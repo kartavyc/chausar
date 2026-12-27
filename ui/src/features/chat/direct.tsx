@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type DirectDraft, useDirectDrafts } from "./direct-drafts";
 import { MessageCircle, Reply, SendHorizonal, Users, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DirectPair, DirectPeer, DirectPeople, DirectQuote } from "@/contracts";
 import { asError, opQuery, useCall, useEngine, useHas, useWorkspace } from "@/engine";
 import { identityColour } from "@/features/agents/use-agents";
@@ -89,9 +89,12 @@ function People({ people, refresh }: { people: DirectPeople; refresh: () => Prom
   const [chosen, pick] = useState(() => memory.restore(people.me));
   const narrow = useNarrow();
   const peer = people.peers.find((p) => p.key === chosen);
-  useEffect(() => {
+  useLayoutEffect(() => {
     memory.opening();
-  }, [memory]);
+    return memory.listen((pair) => {
+      if (pair.me === people.me) pick(pair.peer);
+    });
+  }, [memory, people.me]);
   return (
     <div className="flex h-full min-h-0">
       {(!narrow || !peer) && (

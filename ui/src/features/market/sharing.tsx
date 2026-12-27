@@ -217,9 +217,9 @@ function Submissions() {
 
 const kinds = ["skill", "agent", "workflow", "dashboard", "playbook"] as const;
 type Kind = (typeof kinds)[number];
-function SubmissionDialog({ close }: { close: () => void }) {
-  const [kind, setKind] = useState<Kind>("skill");
-  const [item, setItem] = useState<string | null>(null);
+export function SubmissionDialog({ close, agent }: { close: () => void; agent?: string }) {
+  const [kind, setKind] = useState<Kind>(agent ? "agent" : "skill");
+  const [item, setItem] = useState<string | null>(agent ?? null);
   const [version, setVersion] = useState("1.0.0");
   const [changes, setChanges] = useState("");
   const { choices, query } = useOwnItems(kind);

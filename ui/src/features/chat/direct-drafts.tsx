@@ -8,6 +8,20 @@ export type DirectDraft = { text: string; reply?: DirectQuote; clientId: string 
 class DraftMemory {
   private drafts = new Map<string, DirectDraft & { me: string }>();
   private resume?: DirectPair;
+  // A sidebar pick can arrive while the direct message screen is already open.
+  private onPick?: (pair: DirectPair) => void;
+
+  listen(pick: (pair: DirectPair) => void) {
+    this.onPick = pick;
+    return () => {
+      this.onPick = undefined;
+    };
+  }
+
+  choose(pair: DirectPair) {
+    if (this.onPick) this.onPick(pair);
+    else this.opening(pair);
+  }
   private watch: (needed: boolean) => void;
   constructor(watch: (needed: boolean) => void) {
     this.watch = watch;

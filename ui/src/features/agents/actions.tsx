@@ -63,7 +63,13 @@ export function useAgentActions(detail = false) {
   )?.properties;
   const mayUpdate = can("agents.update");
   const allowChat = can("messages.send") && can("conversations.create");
-  function actions(a: Agent, returnTo: () => RefObject<HTMLElement | null>, move?: Move): MenuItem[] {
+  function actions(
+    a: Agent,
+    returnTo: () => RefObject<HTMLElement | null>,
+    from?: Move | "sidebar",
+  ): MenuItem[] {
+    const sidebar = from === "sidebar";
+    const move = sidebar ? undefined : from;
     const id = a.id;
     const present = a.state !== "archived";
     const change = present && mayUpdate;
@@ -71,13 +77,15 @@ export function useAgentActions(detail = false) {
     const admin = change && owner;
     const notified = a.notify ?? "needs_you";
     const organisation: MenuItem[] = [
-      change &&
+      !sidebar &&
+        change &&
         !!properties?.expected_folder && {
           label: t("Move to group"),
           icon: FolderInput,
           onSelect: () => show({ agent: a, view: "group", returnTo: returnTo() }),
         },
-      change &&
+      !sidebar &&
+        change &&
         !a.lead && {
           label: a.pinned ? t("Unpin") : t("Keep at the top"),
           icon: a.pinned ? PinOff : Pin,
@@ -130,7 +138,7 @@ export function useAgentActions(detail = false) {
               icon: ArchiveRestore,
               onSelect: () => restore.mutate({ id }),
             }),
-      detail &&
+      (detail || sidebar) &&
         !a.lead &&
         owner &&
         can("agents.remove") && {
@@ -146,7 +154,16 @@ export function useAgentActions(detail = false) {
               action: t("Delete"),
               danger: true,
             }).then(
-              (yes) => yes && remove.mutate({ id }, { onSuccess: () => go("/agents", { replace: true }) }),
+              (yes) =>
+                yes &&
+                remove.mutate(
+                  { id },
+                  {
+                    onSuccess: () => {
+                      if (!sidebar || location.pathname === "/agents/" + id) go("/agents", { replace: true });
+                    },
+                  },
+                ),
             ),
         },
     ];
@@ -156,7 +173,8 @@ export function useAgentActions(detail = false) {
         icon: History,
         onSelect: () => show({ agent: a, view: "history", returnTo: returnTo() }),
       },
-      talk &&
+      !sidebar &&
+        talk &&
         allowChat && {
           label: t("New chat"),
           icon: MessageSquarePlus,
@@ -201,7 +219,7 @@ export function useAgentActions(detail = false) {
       },
       ...(!detail ? organisation : []),
       "separator",
-      ...(detail
+      ...(detail || sidebar
         ? management
         : management.filter(Boolean).length > 1
           ? [{ label: t("Manage agent"), icon: Settings2, items: management }]

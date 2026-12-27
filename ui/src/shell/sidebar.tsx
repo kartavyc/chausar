@@ -31,7 +31,7 @@ import { openSearch, ui } from "./layout";
 import { Link, go, usePlace } from "./router";
 import { useMay, useOwner } from "./role";
 import { ActivityButton } from "./activity-switcher";
-import { SidebarAgents, type SidebarGroups } from "./sidebar-agents";
+import { SidebarAgents } from "./sidebar-agents";
 import { WorkspaceDialog } from "./workspace-dialog";
 
 export function Sidebar({ rail, width }: { rail: boolean; width: number }) {
@@ -78,7 +78,7 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
         />
         <Items areas={group("top")} rail={rail} className="mt-3 [@media(max-height:780px)]:mt-1" />
         <ActivityButton rail={rail} />
-        <SidebarAgents rail={rail} folded={folded} />
+        <SidebarAgents rail={rail} />
         <Cluster group="run" title={t("Run")} areas={group("run")} rail={rail} />
         <Cluster group="setup" title={t("Set up")} areas={group("setup")} rail={rail} />
         {rest.length > 0 && (
@@ -96,7 +96,7 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
 }
 
 // Only these static display preferences are shared between windows. Never save names or activity.
-const folded = store<SidebarGroups>("chausar.sidebar.groups", { agents: false, run: false, setup: false });
+const folded = store("chausar.sidebar.groups", { run: false, setup: false });
 
 function Cluster({
   group,

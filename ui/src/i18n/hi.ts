@@ -244,6 +244,25 @@ export const hi: Words = {
   "You can look here. Only people who may work here can write.":
     "आप यहाँ देख सकते हैं। लिखना सिर्फ़ वही कर सकते हैं जो यहाँ काम कर सकते हैं।",
   // Sidebar agents
+  "New sidebar folder": "साइडबार में नया फ़ोल्डर",
+  "New subfolder": "नया उपफ़ोल्डर",
+  "Folder {n}": "फ़ोल्डर {n}",
+  "Rename folder": "फ़ोल्डर का नाम बदलें",
+  "Duplicate folder": "फ़ोल्डर की कॉपी बनाएँ",
+  "Copy of {name}": "{name} की कॉपी",
+  "Delete folder": "फ़ोल्डर हटाएँ",
+  "Move to folder": "फ़ोल्डर में ले जाएँ",
+  "Top level": "सबसे ऊपर का स्तर",
+  "Pin to top": "सबसे ऊपर पिन करें",
+  "Pin in folder": "फ़ोल्डर में पिन करें",
+  "Person options": "व्यक्ति के विकल्प",
+  "Submit to Marketplace": "मार्केटप्लेस में समीक्षा के लिए भेजें",
+  "Anything in {name} moves up one level. No chats, people or agents are deleted.":
+    "{name} के अंदर की सभी चीज़ें एक स्तर ऊपर चली जाएँगी। कोई चैट, व्यक्ति या एजेंट नहीं हटेगा।",
+  "Only the folders are copied.": "सिर्फ़ फ़ोल्डरों की कॉपी बनेगी।",
+  "Choose another name in this folder.": "इस फ़ोल्डर में कोई दूसरा नाम चुनें।",
+  "Names stay in this window until you reload. Your layout stays on this device.":
+    "पेज फिर से लोड करने तक नाम इसी विंडो में रहेंगे। फ़ोल्डरों की व्यवस्था इस डिवाइस पर बनी रहेगी।",
   "Your agents": "आपके एजेंट",
   "Latest chat": "ताज़ा चैट",
   "Show chats": "चैट दिखाएँ",
