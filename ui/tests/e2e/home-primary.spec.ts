@@ -336,18 +336,28 @@ test("an engine restart keeps the cap until the next workspace day", async ({ pa
   await section.getByRole("button", { name: "Dismiss update" }).click();
   await expect(section).toHaveCount(0);
   await page.goto("about:blank");
-  fresh.kill();
+  await fresh.kill();
   await fresh.restart();
   expect(await fresh.call("briefings.updates", { expected: 1 }, ws)).toEqual([]);
-  fresh.kill();
-  const original = process.env.CHAUSAR_CLOCK_SHIFT_MS;
+  // A release engine always uses the real clock. Once the test process has
+  // exited, move its one spent slot to yesterday. Kolkata has no DST. Keep
+  // the dismissal and fingerprint, so only new evidence can appear today.
+  await fresh.kill();
+  const db = new DatabaseSync(join(fresh.home, "chausar.sqlite"));
   try {
-    process.env.CHAUSAR_CLOCK_SHIFT_MS = "86400000";
-    await fresh.restart();
+    const aged = db
+      .prepare(
+        `UPDATE briefing_updates
+       SET day=date(day,'-1 day'), shown_at=shown_at-86400000,
+           reset_at=reset_at-86400000, updated_at=updated_at-86400000
+       WHERE workspace_id=? AND state='dismissed'`,
+      )
+      .run(ws);
+    expect(aged.changes).toBe(1);
   } finally {
-    if (original === undefined) delete process.env.CHAUSAR_CLOCK_SHIFT_MS;
-    else process.env.CHAUSAR_CLOCK_SHIFT_MS = original;
+    db.close();
   }
+  await fresh.restart();
   await fresh.open(page, "/", ws);
   await expect(section).toContainText("Next proof");
   await expect(section).not.toContainText("Deliver the print samples");

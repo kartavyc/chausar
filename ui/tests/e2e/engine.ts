@@ -25,7 +25,7 @@ export type World = {
   home: string;
   call: ReturnType<typeof caller>;
   restart(): Promise<void>;
-  kill(): void;
+  kill(): Promise<void>;
   stop(): void;
 };
 
@@ -90,6 +90,7 @@ export async function startEngine(
   const kill = () => {
     child?.kill("SIGKILL");
     child = null;
+    return exited;
   };
   const clean = () => {
     kill();

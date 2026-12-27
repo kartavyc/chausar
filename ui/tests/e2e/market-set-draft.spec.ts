@@ -2,6 +2,8 @@ import type { Agent, MessageSend, Skill } from "../../src/contracts";
 import { test, expect, type Stage } from "./fixtures";
 import type { Page } from "@playwright/test";
 
+// Radix also announces a toast in a transient live region outside the viewport.
+const notices = (page: Page) => page.getByRole("region", { name: /Notifications/ });
 const ids = ["role-fit", "resume-evidence", "interview-practice"];
 async function setup(app: Stage, page: Page, lang = "en") {
   const ws = await app.workspace("Local career coaching");
@@ -109,7 +111,7 @@ test("a changed revision blocks the whole request before chat creation and offer
     ws,
   );
   await edit.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText(/The set or agent changed/)).toBeVisible();
+  await expect(notices(page).getByText(/The set or agent changed/)).toBeVisible();
   await expect(text).toHaveValue("Interview prep for my project.");
   expect(sent).toEqual([]);
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
@@ -163,3 +165,75 @@ test("a Hindi set fits on a phone and cancellation preserves the ordinary draft"
   await expect(other).toHaveValue("Continue my application work.");
   expect(sent).toEqual([]);
 });
+
+for (const change of ["revision", "access"] as const) {
+  test(`a last-moment change to skill ${change} rejects the complete request after chat creation`, async ({
+    app,
+    page,
+  }, info) => {
+    // Pause just the outgoing frame, after the UI preflight has succeeded.
+    // The same engine receives the edit and the original, unchanged frame.
+    let release: (() => void) | undefined;
+    const attempts: MessageSend[] = [];
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const frame = JSON.parse(String(raw));
+        if (frame.op === "messages.send") {
+          attempts.push(frame.input);
+          if (!release) {
+            release = () => host.send(raw);
+            return;
+          }
+        }
+        host.send(raw);
+      });
+    });
+    const { ws, lead, skills, use, edit, group } = await setup(app, page);
+    await use.click();
+    const box = edit.locator("textarea");
+    const task = "Check my application against the reviewed criteria.";
+    await box.fill(task);
+    await edit.getByRole("button", { name: "Send", exact: true }).click();
+    await expect
+      .poll(() => attempts)
+      .toMatchObject([
+        {
+          text: task,
+          to: [lead.id],
+          skills: skills.map((s) => s.id),
+          expect_skills: skills.map((s) => s.current!.id),
+        },
+      ]);
+    const id = attempts[0]!.conversation_id!;
+    expect(await app.call("conversations.get", { id }, ws)).toMatchObject({ id, active: [], queued: 0 });
+    if (change === "revision") {
+      const { id, name, description } = skills[1]!;
+      await app.call(
+        "skills.save",
+        { id, name, description, body: "A revised checklist for the hiring desk." },
+        ws,
+      );
+    } else {
+      await app.call("agents.update", { id: lead.id, skills: [skills[0]!.id] }, ws);
+      await expect(edit).toHaveCount(0);
+    }
+    release!();
+    await expect(notices(page).getByText(/This skill or the agent’s access changed/)).toBeVisible();
+    if (change === "access") {
+      await app.call("agents.update", { id: lead.id, skills: lead.skills ?? [] }, ws);
+      await group.getByRole("button", { name: "Resume task draft" }).click();
+    }
+    await expect(box).toHaveValue(task);
+    await page.screenshot({ path: info.outputPath("rejected-" + change + ".png") });
+    const input = { conversation_id: id };
+    expect(await app.call("messages.list", input, ws)).toEqual([]);
+    expect(await app.call("messages.queue", input, ws)).toEqual([]);
+    expect(await app.call("conversations.get", { id }, ws)).toMatchObject({
+      active: [],
+      queued: 0,
+      preview: "",
+    });
+    expect(attempts).toHaveLength(1);
+  });
+}
