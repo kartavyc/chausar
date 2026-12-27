@@ -4,11 +4,11 @@ mod lifecycle;
 
 use crate::account_browser::{self, CallError, local_engine, open_browser};
 use crate::engine::{Conn, Engine};
-use lifecycle::{AttemptSlot, WindowLifetime, WindowTicket};
+use lifecycle::{AttemptTicket, WindowLifetime, WindowTicket};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use tauri::{
@@ -17,18 +17,33 @@ use tauri::{
 };
 
 #[derive(Default)]
-pub struct Passkeys(AttemptSlot<WindowAttempt>);
+pub struct Passkeys(Mutex<Option<WindowAttempt>>);
 
-#[derive(Clone)]
 struct WindowAttempt {
-    engine: Conn,
+    owner: AttemptTicket,
     id: String,
     launch_failed: Option<Arc<AtomicBool>>,
+}
+
+struct Active<'a> {
+    engine: &'a Engine,
+    ticket: AttemptTicket,
+}
+
+impl Active<'_> {
+    fn while_current<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        self.engine.while_connected(self.ticket.conn(), || self.ticket.while_current(work))?
+    }
+
+    fn is_current(&self) -> bool {
+        self.while_current(|| ()).is_some()
+    }
 }
 
 #[derive(Deserialize)]
 struct Args {
     address: String,
+    token: String,
     request: Request,
 }
 
@@ -36,7 +51,7 @@ struct Args {
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Request {
     Setup,
-    Start { intent: Intent },
+    Start { attempt: String, intent: Intent },
     Finish { attempt: String },
     Cancel { attempt: String },
 }
@@ -84,7 +99,7 @@ pub enum Mode {
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ResultState {
     Setup { setup: Setup },
-    Started { attempt: String, browser: bool },
+    Started { browser: bool },
     Waiting,
     Complete { mode: Mode },
     Cancelled,
@@ -109,115 +124,170 @@ fn authorization_url(address: &str) -> Option<Url> {
     good.then_some(url)
 }
 
-fn operation<T: DeserializeOwned>(engine: &Conn, op: &str, input: Value) -> Result<T, &'static str> {
-    account_browser::operation(engine, op, input).map_err(|error| match error {
-        CallError::Local => "local",
-        CallError::Engine => "engine",
-        CallError::Rejected(code) => match code.as_str() {
-            "conflict" => "conflict",
-            "not_allowed_now" => "changed",
-            "missing" => "missing",
-            "auth_required" => "proof",
-            "not_found" => "unavailable",
-            "denied" => "local",
-            _ => "engine",
-        },
-    })
+trait PasskeyIo {
+    fn operation<T: DeserializeOwned>(
+        &self,
+        conn: &Conn,
+        op: &str,
+        input: Value,
+        admit: impl FnOnce() -> bool,
+    ) -> Result<T, &'static str>;
+
+    fn open_browser(&self, url: Url) -> Result<Arc<AtomicBool>, &'static str>;
+}
+
+struct Native;
+
+impl PasskeyIo for Native {
+    fn operation<T: DeserializeOwned>(
+        &self,
+        conn: &Conn,
+        op: &str,
+        input: Value,
+        admit: impl FnOnce() -> bool,
+    ) -> Result<T, &'static str> {
+        account_browser::operation_if(conn, op, input, admit).ok_or("expired")?.map_err(|error| match error {
+            CallError::Local => "local",
+            CallError::Engine => "engine",
+            CallError::Rejected(code) => match code.as_str() {
+                "conflict" => "conflict",
+                "not_allowed_now" => "changed",
+                "missing" => "missing",
+                "auth_required" => "proof",
+                "not_found" => "unavailable",
+                "denied" => "local",
+                _ => "engine",
+            },
+        })
+    }
+
+    fn open_browser(&self, url: Url) -> Result<Arc<AtomicBool>, &'static str> {
+        open_browser(url)
+    }
 }
 
 impl WindowAttempt {
-    fn matches(&self, engine: &Conn, attempt: &str) -> bool {
-        &self.engine == engine && self.id == attempt
-    }
-
-    fn cancel(&self) -> Result<ResultState, &'static str> {
-        operation(&self.engine, "account.passkey_cancel", json!({ "attempt": self.id }))
+    fn cancel(&self, io: &impl PasskeyIo) {
+        let _: Result<ResultState, _> =
+            io.operation(self.owner.conn(), "account.passkey_cancel", json!({ "attempt": self.id }), || true);
     }
 }
 
 impl Passkeys {
-    fn handle(
+    fn setup(
         &self,
         engine: &Engine,
+        conn: &Arc<Conn>,
         window: &WindowTicket,
-        address: &str,
-        request: Request,
+        io: &impl PasskeyIo,
     ) -> Result<ResultState, &'static str> {
-        let engine = engine.conn().ok_or("engine")?;
-        if address != engine.url || !local_engine(address) {
-            return Err("local");
+        let current = || engine.while_connected(conn, || window.is_current()) == Some(true);
+        let setup = io.operation(conn, "account.passkey_status", json!({}), current);
+        if current() { Ok(ResultState::Setup { setup: setup? }) } else { Err("expired") }
+    }
+
+    fn start(
+        &self,
+        active: &Active<'_>,
+        intent: Intent,
+        io: &impl PasskeyIo,
+    ) -> Result<ResultState, &'static str> {
+        let result = self.begin(active, intent, io);
+        if result.is_err() {
+            active.ticket.retire();
         }
-        let settling = matches!(&request, Request::Cancel { .. } | Request::Finish { .. });
-        let expired = if settling { Ok(ResultState::Expired) } else { Err("expired") };
-        let cancelling = matches!(&request, Request::Cancel { .. });
-        let reply = self.0.run(
-            window,
-            |attempt| {
-                let _ = attempt.cancel();
-            },
-            |current| match request {
-                Request::Setup => {
-                    let setup = operation(&engine, "account.passkey_status", json!({}))?;
-                    Ok(ResultState::Setup { setup })
+        result
+    }
+
+    fn begin(
+        &self,
+        active: &Active<'_>,
+        intent: Intent,
+        io: &impl PasskeyIo,
+    ) -> Result<ResultState, &'static str> {
+        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !active.is_current() {
+            return Err("expired");
+        }
+        // A fresh Start can reach the worker before deferred cleanup.
+        if current.as_ref().is_some_and(|open| {
+            !open.owner.is_current() || !Arc::ptr_eq(active.ticket.conn(), open.owner.conn())
+        }) && let Some(old) = current.take()
+        {
+            old.owner.retire();
+            old.cancel(io);
+        }
+        if current.is_some() {
+            return Err("conflict");
+        }
+
+        let input = serde_json::to_value(intent).map_err(|_| "engine")?;
+        let reply =
+            io.operation(active.ticket.conn(), "account.passkey_begin", input, || active.is_current());
+        let Browser { attempt: id, authorization } = match reply {
+            Ok(reply) => reply,
+            Err(reason) => return Err(if active.is_current() { reason } else { "expired" }),
+        };
+        let mut open = WindowAttempt { owner: active.ticket.clone(), id, launch_failed: None };
+        // The short gates cover the actual launch. Begin's HTTP wait is outside them.
+        let result = active
+            .while_current(|| {
+                open.launch_failed = authorization
+                    .map(|address| {
+                        authorization_url(&address).ok_or("browser").and_then(|url| io.open_browser(url))
+                    })
+                    .transpose()?;
+                Ok(ResultState::Started { browser: open.launch_failed.is_some() })
+            })
+            .unwrap_or(Err("expired"));
+        if result.is_ok() && active.is_current() {
+            *current = Some(open);
+            result
+        } else {
+            open.cancel(io);
+            if active.is_current() { result } else { Err("expired") }
+        }
+    }
+
+    fn finish(&self, active: &Active<'_>, io: &impl PasskeyIo) -> Result<ResultState, &'static str> {
+        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(open) = current.as_ref().filter(|open| open.owner.matches(&active.ticket)) else {
+            return Ok(ResultState::Expired);
+        };
+        let failed = open.launch_failed.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire));
+        let op = if failed { "account.passkey_cancel" } else { "account.passkey_finish" };
+        let result =
+            io.operation(open.owner.conn(), op, json!({ "attempt": open.id }), || active.is_current());
+        match result {
+            Ok(ResultState::Waiting) if active.is_current() => Ok(ResultState::Waiting),
+            Ok(result) if !matches!(result, ResultState::Waiting) => {
+                *current = None;
+                let still_current =
+                    active.engine.while_connected(active.ticket.conn(), || active.ticket.retire());
+                if still_current != Some(true) {
+                    active.ticket.retire();
+                    return Ok(ResultState::Expired);
                 }
-                Request::Start { intent } => {
-                    let input = serde_json::to_value(intent).map_err(|_| "engine")?;
-                    if !window.is_current() {
-                        return Err("expired");
-                    }
-                    let Browser { attempt: id, authorization } =
-                        operation(&engine, "account.passkey_begin", input)?;
-                    let mut open = WindowAttempt { engine, id, launch_failed: None };
-                    // Begin may return after close. Publish and launch together under the
-                    // window gate so close can only precede or follow the browser handoff.
-                    let result = window
-                        .while_current(|| {
-                            open.launch_failed = authorization
-                                .map(|address| {
-                                    authorization_url(&address).ok_or("browser").and_then(open_browser)
-                                })
-                                .transpose()?;
-                            let result = ResultState::Started {
-                                attempt: open.id.clone(),
-                                browser: open.launch_failed.is_some(),
-                            };
-                            *current = Some((window.clone(), open.clone()));
-                            Ok(result)
-                        })
-                        .unwrap_or(Err("expired"));
-                    if result.is_err() {
-                        let _ = open.cancel();
-                    }
-                    result
+                if failed { Err("browser") } else { Ok(result) }
+            }
+            Err(reason) if active.is_current() => Err(reason),
+            _ => {
+                active.ticket.retire();
+                if let Some(open) = current.take() {
+                    open.cancel(io);
                 }
-                Request::Finish { attempt } | Request::Cancel { attempt } => {
-                    let Some((_, open)) = current
-                        .as_ref()
-                        .filter(|(owner, open)| owner.matches(window) && open.matches(&engine, &attempt))
-                    else {
-                        return Ok(ResultState::Expired);
-                    };
-                    let failed = open.launch_failed.as_ref().is_some_and(|f| f.load(Ordering::Acquire));
-                    let op = if cancelling || failed {
-                        "account.passkey_cancel"
-                    } else {
-                        "account.passkey_finish"
-                    };
-                    let input = json!({ "attempt": attempt });
-                    // This is the admission point for settlement. A call already in
-                    // flight may finish while the window closes.
-                    if !window.is_current() {
-                        return Ok(ResultState::Expired);
-                    }
-                    let result = operation(&engine, op, input)?;
-                    if !matches!(result, ResultState::Waiting) {
-                        *current = None;
-                    }
-                    if failed && !cancelling { Err("browser") } else { Ok(result) }
-                }
-            },
-        );
-        if window.is_current() { reply.unwrap_or(expired) } else { expired }
+                Ok(ResultState::Expired)
+            }
+        }
+    }
+
+    fn cleanup(&self, matches: impl FnOnce(&WindowAttempt) -> bool, io: &impl PasskeyIo) {
+        let mut current = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if current.as_ref().is_some_and(matches)
+            && let Some(open) = current.take()
+        {
+            open.cancel(io);
+        }
     }
 }
 
@@ -268,14 +338,64 @@ fn invoke_passkey(Invoke { message, resolver, .. }: Invoke<Wry>) {
         resolver.reject("engine");
         return;
     };
-    let Ok(Args { address, request }) = Args::deserialize(body) else {
+    let Ok(Args { address, token, request }) = Args::deserialize(body) else {
         resolver.reject("engine");
         return;
     };
     let engine = window.state::<Arc<Engine>>().inner().clone();
     let passkeys = window.state::<Arc<Passkeys>>().inner().clone();
+
+    // Register and invalidate at IPC dispatch, before waiting for the worker or a server ID.
+    if let Request::Cancel { attempt } = request {
+        let Some(cancelled) = ticket.cancel(&attempt) else {
+            resolver.resolve(ResultState::Expired);
+            return;
+        };
+        drop(tauri::async_runtime::spawn_blocking(move || {
+            passkeys.cleanup(|open| open.owner.matches(&cancelled), &Native);
+        }));
+        resolver.resolve(ResultState::Cancelled);
+        return;
+    }
+    if let Request::Finish { attempt } = request {
+        let Some(attempt) = ticket.find(&attempt) else {
+            resolver.resolve(ResultState::Expired);
+            return;
+        };
+        respond(resolver, move || passkeys.finish(&Active { engine: &engine, ticket: attempt }, &Native));
+        return;
+    }
+    let Some(conn) = engine.connection() else {
+        resolver.reject("engine");
+        return;
+    };
+    if address != conn.url || token != conn.token || !local_engine(&address) {
+        resolver.reject("local");
+        return;
+    }
+    match request {
+        Request::Setup => respond(resolver, move || passkeys.setup(&engine, &conn, &ticket, &Native)),
+        Request::Start { attempt, intent } => {
+            let attempt = engine
+                .while_connected(&conn, || ticket.start(attempt, conn.clone()))
+                .unwrap_or(Err("expired"));
+            match attempt {
+                Ok(attempt) => respond(resolver, move || {
+                    passkeys.start(&Active { engine: &engine, ticket: attempt }, intent, &Native)
+                }),
+                Err(reason) => resolver.reject(reason),
+            }
+        }
+        Request::Finish { .. } | Request::Cancel { .. } => unreachable!(),
+    }
+}
+
+fn respond(
+    resolver: tauri::ipc::InvokeResolver<Wry>,
+    work: impl FnOnce() -> Result<ResultState, &'static str> + Send + 'static,
+) {
     resolver.respond_async(async move {
-        tauri::async_runtime::spawn_blocking(move || passkeys.handle(&engine, &ticket, &address, request))
+        tauri::async_runtime::spawn_blocking(work)
             .await
             .map_err(|_| InvokeError::from("engine"))?
             .map_err(InvokeError::from)
@@ -287,53 +407,12 @@ pub fn reopen_window(window: &Window) {
 }
 
 pub fn close_window(window: &Window) {
-    let Some(closed) = lifetime(window).close() else { return };
+    let Some(closed) = lifetime(window).close_opening() else { return };
     let passkeys = window.state::<Arc<Passkeys>>().inner().clone();
     drop(tauri::async_runtime::spawn_blocking(move || {
-        passkeys.0.cleanup(&closed, |attempt| {
-            let _ = attempt.cancel();
-        });
+        passkeys.cleanup(|open| open.owner.window.matches(&closed), &Native);
     }));
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_exact_loopback_browser_url_can_open() {
-        let suffix = "passkey/0123456789abcdef0123456789abcdef/";
-        assert!(authorization_url(&format!("http://localhost:43123/{suffix}")).is_some());
-        for root in [
-            "https://localhost:43123",
-            "http://localhost",
-            "http://127.0.0.1:43123",
-            "http://other.localhost:43123",
-            "http://user@localhost:43123",
-            "http://localhost:0",
-            "http://localhost:80",
-            "http://LOCALHOST:43123",
-        ] {
-            assert!(authorization_url(&format!("{root}/{suffix}")).is_none(), "{root}");
-        }
-        let url = format!("http://localhost:43123/{suffix}");
-        for bad in [format!("{url}?auth=none"), format!("{url}#fragment"), url.trim_end_matches('/').into()] {
-            assert!(authorization_url(&bad).is_none(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn settling_an_attempt_requires_the_same_id_and_engine() {
-        let mut engine = Conn {
-            url: "http://127.0.0.1:1234".into(),
-            token: "synthetic".into(),
-            version: "test".into(),
-            pid: 12,
-        };
-        let attempt = WindowAttempt { engine: engine.clone(), id: "test".into(), launch_failed: None };
-        assert!(attempt.matches(&engine, "test"));
-        assert!(!attempt.matches(&engine, "different"));
-        engine.pid += 1;
-        assert!(!attempt.matches(&engine, "test"));
-    }
-}
+mod tests;

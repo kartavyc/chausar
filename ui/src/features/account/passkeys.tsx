@@ -9,7 +9,7 @@ type Shell = {
   core?: {
     invoke: (
       command: "desktop_account_passkey",
-      args: { address: string; request: Parameters<PasskeyCall>[0] },
+      args: { address: string; token: string; request: Parameters<PasskeyCall>[0] },
     ) => ReturnType<PasskeyCall>;
   };
 };
@@ -64,11 +64,21 @@ export function AccountPasskeys(props: Props) {
   }, [engine, status, url, token]);
   const invoke = (globalThis.window?.__TAURI__ as Shell | undefined)?.core?.invoke;
   if (!invoke || !isCurrent()) return null;
-  return <PasskeyWindow address={url} engine={engine} isCurrent={isCurrent} invoke={invoke} {...props} />;
+  return (
+    <PasskeyWindow
+      address={url}
+      token={token}
+      engine={engine}
+      isCurrent={isCurrent}
+      invoke={invoke}
+      {...props}
+    />
+  );
 }
 
 function PasskeyWindow({
   address,
+  token,
   engine,
   isCurrent,
   invoke,
@@ -79,6 +89,7 @@ function PasskeyWindow({
   refresh,
 }: Props & {
   address: string;
+  token: string;
   engine: ReturnType<typeof useEngine>;
   isCurrent: () => boolean;
   invoke: NonNullable<Shell["core"]>["invoke"];
@@ -93,9 +104,9 @@ function PasskeyWindow({
     async (request) => {
       // Cancellation still needs to reach the original native attempt after a drop or switch.
       if (request.action !== "cancel" && !isCurrent()) throw "changed";
-      return invoke("desktop_account_passkey", { address, request });
+      return invoke("desktop_account_passkey", { address, token, request });
     },
-    [address, invoke, isCurrent],
+    [address, invoke, isCurrent, token],
   );
   // A reconnect can be batched into one render without unmounting this window.
   const [view, setView] = useState({ request, accountId, expiresAt });
@@ -109,8 +120,8 @@ function PasskeyWindow({
   const load = useCallback(async () => {
     const serial = invalidate();
     const reply = await request({ action: "setup" }).catch(() => undefined);
-    if (serial === revision.current && reply?.state === "setup") setSetup(reply.setup);
-  }, [invalidate, request]);
+    if (serial === revision.current && isCurrent() && reply?.state === "setup") setSetup(reply.setup);
+  }, [invalidate, isCurrent, request]);
 
   useEffect(() => {
     void load();

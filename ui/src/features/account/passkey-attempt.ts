@@ -16,14 +16,11 @@ type Terminal = { state: "complete"; mode: Intent["mode"] } | { state: "cancelle
 
 type Request =
   | { action: "setup" }
-  | { action: "start"; intent: Intent }
+  | { action: "start"; attempt: string; intent: Intent }
   | { action: "finish" | "cancel"; attempt: string };
 
 type Result =
-  | Terminal
-  | { state: "setup"; setup: Setup }
-  | { state: "started"; attempt: string; browser: boolean }
-  | { state: "waiting" };
+  Terminal | { state: "setup"; setup: Setup } | { state: "started"; browser: boolean } | { state: "waiting" };
 
 export type PasskeyCall = (request: Request) => Promise<Result>;
 
@@ -33,11 +30,17 @@ export function passkeyAttempt(
   verifyConnection: () => Promise<boolean>,
   onBrowser: () => void,
 ) {
+  const attempt = crypto.randomUUID();
   let cancelled = false;
-  let started: string | undefined;
+  let submitted = false;
   let cancellation: Promise<Result> | undefined;
   let wake: (() => void) | undefined;
-  const cancelNative = (attempt: string) => (cancellation ??= request({ action: "cancel", attempt }));
+  const cancelNative = () => (cancellation ??= request({ action: "cancel", attempt }));
+  const stopped = async (): Promise<Terminal> => {
+    const result = await cancelNative();
+    if (result.state === "cancelled" || result.state === "expired") return result;
+    throw "engine";
+  };
   const pause = () =>
     new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 750);
@@ -50,19 +53,20 @@ export function passkeyAttempt(
   async function run(): Promise<Terminal> {
     try {
       if (!(await verifyConnection()) || cancelled) return { state: "cancelled" };
-      const opened = await request({ action: "start", intent });
-      if (opened.state !== "started" || !opened.attempt) throw "engine";
-      started = opened.attempt;
-      if (opened.browser && !cancelled) onBrowser();
+      submitted = true;
+      const opened = await request({ action: "start", attempt, intent });
+      if (cancelled) return await stopped();
+      if (opened.state !== "started") throw "engine";
+      if (opened.browser) onBrowser();
       let wait = opened.browser;
       while (!cancelled) {
         if (wait) await pause();
         if (cancelled) break;
         if (!(await verifyConnection()) || cancelled) break;
-        const result = await request({ action: "finish", attempt: started });
-        if (result.state === "complete") return result;
+        const result = await request({ action: "finish", attempt });
         if (cancelled) break;
         switch (result.state) {
+          case "complete":
           case "cancelled":
           case "expired":
           case "rejected":
@@ -74,14 +78,13 @@ export function passkeyAttempt(
             throw "engine";
         }
       }
-      const result = await cancelNative(started);
-      if (result.state === "cancelled" || result.state === "expired") return result;
-      throw "engine";
+      return await stopped();
     } catch (error) {
-      if (started) await cancelNative(started).catch(() => {});
+      if (cancelled && submitted) return await stopped();
+      if (submitted) await cancelNative().catch(() => {});
       throw error;
     } finally {
-      started = undefined;
+      submitted = false;
       wake = undefined;
     }
   }
@@ -90,8 +93,8 @@ export function passkeyAttempt(
     result: run(),
     cancel() {
       cancelled = true;
-      // A finish call may still be waiting for its native reply.
-      if (started) void cancelNative(started).catch(() => {});
+      // Native can invalidate this ID while either Start or Finish is waiting.
+      if (submitted) void cancelNative().catch(() => {});
       wake?.();
     },
   };

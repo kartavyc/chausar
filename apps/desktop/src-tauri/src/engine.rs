@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -33,7 +33,7 @@ pub struct Engine {
     ui: Option<PathBuf>,
     /// Read once: the app on disk may be replaced by a later build while this one runs.
     version: OnceLock<String>,
-    pub conn: Mutex<Option<Conn>>,
+    conn: Mutex<Option<Arc<Conn>>>,
     /// Set when the person chose to stop the engine: the supervisor then leaves it stopped.
     pub stopping: std::sync::atomic::AtomicBool,
 }
@@ -142,8 +142,8 @@ impl Engine {
     }
     pub fn stop(&self) {
         self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.set_connection(None);
         let _ = self.cmd().args(["stop", "--wait", "30"]).output();
-        *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
     /// The engine we know still answers on its own address, as the same build. One local request,
     /// where asking `chausar status` would start a process every round.
@@ -167,7 +167,7 @@ impl Engine {
             }
             // The supervisor also polls health after a failed restart. Forget the
             // previous address before any command can fail or block.
-            *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            self.set_connection(None);
         }
         let mut current = self.read_conn();
         let bundled = self.bundled_version();
@@ -195,14 +195,29 @@ impl Engine {
             *g = None;
             return Ok(None);
         }
-        if *g != current {
-            *g = current.clone();
+        if g.as_deref() != current.as_ref() {
+            *g = current.clone().map(Arc::new);
             return Ok(current);
         }
         Ok(None)
     }
+    pub(crate) fn set_connection(&self, conn: Option<Conn>) {
+        *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = conn.map(Arc::new);
+    }
+
     pub fn conn(&self) -> Option<Conn> {
+        self.connection().as_deref().cloned()
+    }
+
+    pub(crate) fn connection(&self) -> Option<Arc<Conn>> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    // A reattach can have identical connection details. Its lifetime still starts afresh.
+    // Only short local work belongs under this lock.
+    pub(crate) fn while_connected<T>(&self, conn: &Arc<Conn>, work: impl FnOnce() -> T) -> Option<T> {
+        let current = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+        current.as_ref().filter(|current| Arc::ptr_eq(current, conn)).map(|_| work())
     }
     pub fn call(&self, op: &str, input: Value) -> Option<Value> {
         self.call_in(op, input, None)
@@ -321,7 +336,7 @@ mod tests {
         let stub = Stub::new("0.1.0+a");
         let e = Engine { bin, home: t.clone(), ..Engine::new() };
         let known = Conn { url: stub.url.clone(), token: "t".into(), version: "0.1.0+a".into(), pid: 1 };
-        *e.conn.lock().unwrap() = Some(known.clone());
+        e.set_connection(Some(known.clone()));
         for _ in 0..20 {
             assert!(matches!(e.ensure(), Ok(None)));
         }
@@ -337,8 +352,12 @@ mod tests {
         let (bin, log) = counting_bin(&t);
         let e = Engine { bin, home: t.clone(), ..Engine::new() };
         let stub = Stub::new("0.1.0+a");
-        *e.conn.lock().unwrap() =
-            Some(Conn { url: stub.url.clone(), token: "t".into(), version: "0.1.0+a".into(), pid: 1 });
+        e.set_connection(Some(Conn {
+            url: stub.url.clone(),
+            token: "t".into(),
+            version: "0.1.0+a".into(),
+            pid: 1,
+        }));
         drop(stub);
         let _ = e.ensure();
         let asked = std::fs::read_to_string(&log).unwrap();
@@ -347,8 +366,12 @@ mod tests {
 
         std::fs::remove_file(&log).unwrap();
         let other = Stub::new("0.1.0+b");
-        *e.conn.lock().unwrap() =
-            Some(Conn { url: other.url.clone(), token: "t".into(), version: "0.1.0+a".into(), pid: 1 });
+        e.set_connection(Some(Conn {
+            url: other.url.clone(),
+            token: "t".into(),
+            version: "0.1.0+a".into(),
+            pid: 1,
+        }));
         let _ = e.ensure();
         assert!(
             std::fs::read_to_string(&log).unwrap().lines().any(|l| l == "status"),
@@ -365,8 +388,12 @@ mod tests {
         std::fs::write(&bin, "#!/bin/sh\nexit 1\n").unwrap();
         let engine = Engine { home: home.clone(), bin, ..Engine::new() };
         let other = Stub::new("other");
-        *engine.conn.lock().unwrap() =
-            Some(Conn { url: other.url.clone(), token: "t".into(), version: "expected".into(), pid: 1 });
+        engine.set_connection(Some(Conn {
+            url: other.url.clone(),
+            token: "t".into(),
+            version: "expected".into(),
+            pid: 1,
+        }));
         assert!(matches!(engine.ensure(), Err(Problem::Other(_))));
         assert_eq!(engine.conn(), None);
         std::fs::remove_dir_all(home).unwrap();
@@ -440,7 +467,7 @@ esac
         let started = cpu(pid);
         for _ in 0..rounds {
             if always {
-                *e.conn.lock().unwrap() = None;
+                e.set_connection(None);
             }
             assert!(e.ensure().is_ok());
             assert!(e.call("system.health", serde_json::json!({})).is_some());

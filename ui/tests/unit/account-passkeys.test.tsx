@@ -65,7 +65,7 @@ beforeEach(() => {
       case "setup":
         return { state: "setup", setup };
       case "start":
-        return { state: "started", attempt: "fixture-attempt", browser: false };
+        return { state: "started", browser: false };
       case "cancel":
         return { state: "cancelled" };
       case "finish":
@@ -123,36 +123,46 @@ const connecting = { state: "connecting", since: 1, attempt: 1 } as const;
 const actions = () =>
   native.mock.calls.map(([request]) => request.action).filter((action) => action !== "setup");
 
-it("requires an authenticated connection and a fresh click after cancelling a disconnected attempt", async () => {
-  await show();
-  expect(native).not.toHaveBeenCalled();
-  await act(async () => connect({ state: "denied", message: "fixture" }));
-  expect(native).not.toHaveBeenCalled();
-  await act(async () => connect());
-  expect(removeButtons()).toHaveLength(2);
+it.each(["disconnect", "server switch"])(
+  "requires a fresh click after a %s while Start is pending",
+  async (reason) => {
+    await show();
+    expect(native).not.toHaveBeenCalled();
+    await act(async () => connect({ state: "denied", message: "fixture" }));
+    expect(native).not.toHaveBeenCalled();
+    await act(async () => connect());
+    expect(removeButtons()).toHaveLength(2);
 
-  const pending = Promise.withResolvers<Awaited<ReturnType<PasskeyCall>>>();
-  native.mockImplementationOnce(() => pending.promise);
-  await clickRemove(0);
-  expect(actions()).toEqual(["start"]);
-  await act(async () => {
-    connect(connecting);
-    connect();
-    pending.resolve({ state: "started", attempt: "disconnected", browser: true });
-  });
-
-  expect(actions()).toEqual(["start", "cancel"]);
-  expect(native).toHaveBeenCalledWith({ action: "cancel", attempt: "disconnected" });
-  expect(refresh).not.toHaveBeenCalled();
-  expect(toast).not.toHaveBeenCalled();
-  await clickRemove(1);
-  expect(actions()).toEqual(["start", "cancel", "start", "finish"]);
-  expect(native).toHaveBeenCalledWith({
-    action: "start",
-    intent: { mode: "remove", account_id: setup.account_id, session: setup.session, id: "key-b" },
-  });
-  expect(refresh).toHaveBeenCalledOnce();
-});
+    const pending = Promise.withResolvers<Awaited<ReturnType<PasskeyCall>>>();
+    native.mockImplementationOnce(() => pending.promise);
+    await clickRemove(0);
+    expect(actions()).toEqual(["start"]);
+    const started = native.mock.lastCall?.[0];
+    if (started?.action !== "start") throw new Error("Expected Start");
+    await act(async () => {
+      if (reason === "disconnect") {
+        connect(connecting);
+        connect();
+      } else {
+        windowComputer.set({ selected: remote });
+      }
+    });
+    expect(actions()).toEqual(["start", "cancel"]);
+    expect(native).toHaveBeenCalledWith({ action: "cancel", attempt: started.attempt });
+    await act(async () => pending.resolve({ state: "started", browser: true }));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    await act(async () => windowComputer.set({}));
+    await clickRemove(1);
+    expect(actions()).toEqual(["start", "cancel", "start", "finish"]);
+    expect(native).toHaveBeenCalledWith({
+      action: "start",
+      attempt: expect.any(String),
+      intent: { mode: "remove", account_id: setup.account_id, session: setup.session, id: "key-b" },
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  },
+);
 
 it("drops old confirmations and blocks passkey actions on a different computer", async () => {
   connect();
@@ -178,18 +188,19 @@ it("ignores a finish reply from the previous connection", async () => {
   connect();
   await show();
   const pending = Promise.withResolvers<Awaited<ReturnType<PasskeyCall>>>();
-  native
-    .mockResolvedValueOnce({ state: "started", attempt: "disconnected", browser: false })
-    .mockReturnValueOnce(pending.promise);
+  native.mockResolvedValueOnce({ state: "started", browser: false }).mockReturnValueOnce(pending.promise);
   await clickRemove(0);
   expect(actions()).toEqual(["start", "finish"]);
 
+  const finishing = native.mock.lastCall?.[0];
+  if (finishing?.action !== "finish") throw new Error("Expected Finish");
+  await act(async () => windowComputer.set({ selected: remote }));
+  expect(actions()).toEqual(["start", "finish", "cancel"]);
+  expect(native).toHaveBeenLastCalledWith({ action: "cancel", attempt: finishing.attempt });
   await act(async () => {
-    connect(connecting);
-    connect();
+    windowComputer.set({});
     pending.resolve({ state: "complete", mode: "remove" });
   });
-  expect(actions()).toEqual(["start", "finish", "cancel"]);
   expect(refresh).not.toHaveBeenCalled();
   expect(toast).not.toHaveBeenCalled();
   expect(removeButtons()).toHaveLength(2);

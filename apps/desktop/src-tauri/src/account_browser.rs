@@ -29,8 +29,17 @@ pub fn local_engine(address: &str) -> bool {
 }
 
 pub fn operation<T: DeserializeOwned>(engine: &Conn, op: &str, input: Value) -> Result<T, CallError> {
+    operation_if(engine, op, input, || true).ok_or(CallError::Engine)?
+}
+
+pub fn operation_if<T: DeserializeOwned>(
+    engine: &Conn,
+    op: &str,
+    input: Value,
+    admit: impl FnOnce() -> bool,
+) -> Option<Result<T, CallError>> {
     if !local_engine(&engine.url) {
-        return Err(CallError::Local);
+        return Some(Err(CallError::Local));
     }
     let agent = ureq::Agent::config_builder()
         .proxy(None)
@@ -39,18 +48,21 @@ pub fn operation<T: DeserializeOwned>(engine: &Conn, op: &str, input: Value) -> 
         .timeout_global(Some(Duration::from_secs(5)))
         .build()
         .new_agent();
-    let mut response = agent
+    let request = agent
         .post(format!("{}/api/op/{op}", engine.url.trim_end_matches('/')))
-        .header("authorization", format!("Bearer {}", engine.token))
-        .send_json(input)
-        .map_err(|_| CallError::Engine)?;
-    let body: Value =
-        response.body_mut().with_config().limit(16_384).read_json().map_err(|_| CallError::Engine)?;
-    if let Some(value) = body.get("ok") {
-        return serde_json::from_value(value.clone()).map_err(|_| CallError::Engine);
-    }
-    let code = body["error"]["code"].as_str().ok_or(CallError::Engine)?;
-    Err(CallError::Rejected(code.into()))
+        .header("authorization", format!("Bearer {}", engine.token));
+    // Admission is local. Once admitted, this bounded call may already be in flight
+    // while the window or connection invalidates the attempt.
+    admit().then(|| {
+        let mut response = request.send_json(input).map_err(|_| CallError::Engine)?;
+        let body: Value =
+            response.body_mut().with_config().limit(16_384).read_json().map_err(|_| CallError::Engine)?;
+        if let Some(value) = body.get("ok") {
+            return serde_json::from_value(value.clone()).map_err(|_| CallError::Engine);
+        }
+        let code = body["error"]["code"].as_str().ok_or(CallError::Engine)?;
+        Err(CallError::Rejected(code.into()))
+    })
 }
 
 pub fn open_browser(url: Url) -> Result<Arc<AtomicBool>, &'static str> {

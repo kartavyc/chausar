@@ -4,19 +4,25 @@ import { passkeyAttempt, type PasskeyCall } from "@/features/account/passkey-att
 describe("desktop passkey requests", () => {
   const signIn = { mode: "sign_in", email: "fictional@example.test" } as const;
   const connected = async () => true;
+  const startId = (request: ReturnType<typeof vi.fn<PasskeyCall>>) => {
+    const started = request.mock.calls[0]?.[0];
+    if (started?.action !== "start") throw new Error("Expected Start");
+    return started.attempt;
+  };
 
   it("settles email-backed removal without waiting for a browser", async () => {
     const request = vi
       .fn<PasskeyCall>()
-      .mockResolvedValueOnce({ state: "started", attempt: "native", browser: false })
+      .mockResolvedValueOnce({ state: "started", browser: false })
       .mockResolvedValueOnce({ state: "complete", mode: "remove" });
     const onBrowser = vi.fn();
     const intent = { mode: "remove", id: "key", account_id: "account", session: "session" } as const;
     const attempt = passkeyAttempt(request, intent, connected, onBrowser);
     await expect(attempt.result).resolves.toEqual({ state: "complete", mode: "remove" });
+    const id = startId(request);
     expect(request.mock.calls).toEqual([
-      [{ action: "start", intent }],
-      [{ action: "finish", attempt: "native" }],
+      [{ action: "start", attempt: id, intent }],
+      [{ action: "finish", attempt: id }],
     ]);
     expect(onBrowser).not.toHaveBeenCalled();
   });
@@ -32,30 +38,33 @@ describe("desktop passkey requests", () => {
     await Promise.resolve();
     expect(request).toHaveBeenCalledOnce();
     attempt.cancel();
-    signal.resolve({ state: "started", attempt: "native", browser: true });
+    expect(request).toHaveBeenLastCalledWith({ action: "cancel", attempt: startId(request) });
+    signal.resolve({ state: "started", browser: true });
     await expect(attempt.result).resolves.toEqual({ state: "cancelled" });
+    const id = startId(request);
     expect(request.mock.calls).toEqual([
-      [{ action: "start", intent: signIn }],
-      [{ action: "cancel", attempt: "native" }],
+      [{ action: "start", attempt: id, intent: signIn }],
+      [{ action: "cancel", attempt: id }],
     ]);
     expect(onBrowser).not.toHaveBeenCalled();
   });
 
-  it("polls only the attempt returned by the native window", async () => {
+  it("polls only the request registered with the native window", async () => {
     vi.useFakeTimers();
     try {
       const request = vi
         .fn<PasskeyCall>()
-        .mockResolvedValueOnce({ state: "started", attempt: "native", browser: true })
+        .mockResolvedValueOnce({ state: "started", browser: true })
         .mockResolvedValueOnce({ state: "waiting" })
         .mockResolvedValueOnce({ state: "complete", mode: "sign_in" });
       const onBrowser = vi.fn();
       const attempt = passkeyAttempt(request, signIn, connected, onBrowser);
       await vi.advanceTimersByTimeAsync(1500);
       await expect(attempt.result).resolves.toEqual({ state: "complete", mode: "sign_in" });
+      const id = startId(request);
       expect(request.mock.calls.slice(1)).toEqual([
-        [{ action: "finish", attempt: "native" }],
-        [{ action: "finish", attempt: "native" }],
+        [{ action: "finish", attempt: id }],
+        [{ action: "finish", attempt: id }],
       ]);
       expect(onBrowser).toHaveBeenCalledOnce();
     } finally {
@@ -73,14 +82,15 @@ describe("desktop passkey requests", () => {
   it("cancels instead of finishing when the connection can no longer be confirmed", async () => {
     const request = vi
       .fn<PasskeyCall>()
-      .mockResolvedValueOnce({ state: "started", attempt: "native", browser: false })
+      .mockResolvedValueOnce({ state: "started", browser: false })
       .mockResolvedValueOnce({ state: "cancelled" });
     const verifyConnection = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const attempt = passkeyAttempt(request, signIn, verifyConnection, vi.fn());
     await expect(attempt.result).resolves.toEqual({ state: "cancelled" });
+    const id = startId(request);
     expect(request.mock.calls).toEqual([
-      [{ action: "start", intent: signIn }],
-      [{ action: "cancel", attempt: "native" }],
+      [{ action: "start", attempt: id, intent: signIn }],
+      [{ action: "cancel", attempt: id }],
     ]);
   });
 
@@ -89,7 +99,7 @@ describe("desktop passkey requests", () => {
     const requested = Promise.withResolvers<void>();
     const request = vi
       .fn<PasskeyCall>()
-      .mockResolvedValueOnce({ state: "started", attempt: "native", browser: false })
+      .mockResolvedValueOnce({ state: "started", browser: false })
       .mockImplementationOnce(() => {
         requested.resolve();
         return finish.promise;
@@ -98,8 +108,8 @@ describe("desktop passkey requests", () => {
     const attempt = passkeyAttempt(request, signIn, connected, vi.fn());
     await requested.promise;
     attempt.cancel();
-    expect(request).toHaveBeenLastCalledWith({ action: "cancel", attempt: "native" });
-    finish.resolve({ state: "waiting" });
+    expect(request).toHaveBeenLastCalledWith({ action: "cancel", attempt: startId(request) });
+    finish.resolve({ state: "complete", mode: "sign_in" });
     await expect(attempt.result).resolves.toEqual({ state: "cancelled" });
     expect(request).toHaveBeenCalledTimes(3);
   });
