@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Workspace, Conversation, Dashboard } from "../../src/contracts";
+import type { Workspace, Conversation, Dashboard, ChatJobs } from "../../src/contracts";
 import { expect, test, KEYS, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
@@ -285,6 +285,85 @@ test("both members can ask Chausar in the team room and get separate answers in 
     }
   } finally {
     await Promise.all(members.map(({ tab }) => tab.close()));
+  }
+});
+
+test("two members see shared work with independent read marks and cannot open personal results", async ({
+  fresh,
+  page,
+  browser,
+}, info) => {
+  const { dialog } = await start(fresh, page);
+  const codes = dialog.locator("code");
+  await expect(codes).toHaveCount(2);
+  const [one, two] = await Promise.all(
+    (await codes.allTextContents()).map(async (code) => {
+      const { token } = (await redeem(fresh, code)).ok!;
+      const call = caller(fresh.url, token);
+      const spaces = (await call("workspaces.list")) as Workspace[];
+      const shared = spaces.find((s) => s.kind === "business")!.id;
+      const personal = spaces.find((s) => s.kind === "personal")!.id;
+      const [team] = (await call("conversations.list", {}, shared)) as Conversation[];
+      const [mine] = (await call("conversations.list", {}, personal)) as Conversation[];
+      const tab = await browser.newPage();
+      await tab.goto(fresh.url + "/#token=" + token);
+      await tab.goto(fresh.url + "/chat/" + team!.id);
+      await expect(tab.getByRole("button", { name: "Who can read this chat?" })).toBeVisible();
+      return { call, shared, personal, tab, team: team!, mine: mine! };
+    }),
+  );
+  const begin = (c: Conversation, title: string) => ({
+    title,
+    agent_id: c.agent_ids[0],
+    about: { type: "conversation", id: c.id },
+  });
+  const jobs = (tab: Page) => tab.getByRole("region", { name: "Background tasks" });
+  const chip = (tab: Page) => jobs(tab).getByRole("button", { name: /Review our shared outline/ });
+  try {
+    await one!.call("tasks.create", begin(one!.team, "Review our shared outline"), one!.shared);
+    for (const tab of [one!.tab, two!.tab])
+      await expect(chip(tab)).toHaveAccessibleName(/New result/, { timeout: 15000 });
+    await chip(one!.tab).click();
+    await expect(jobs(one!.tab).getByText("Here is a short answer.")).toBeVisible();
+    await expect(chip(one!.tab)).not.toHaveAccessibleName(/New result/);
+    await two!.tab.reload();
+    await expect(chip(two!.tab)).toHaveAccessibleName(/New result/);
+    for (const [member, other] of [
+      [one!, two!],
+      [two!, one!],
+    ] as const) {
+      const id = member.mine.id;
+      await member.call("tasks.create", begin(member.mine, "Private supplier list"), member.personal);
+      await expect
+        .poll(
+          async () => ((await member.call("tasks.chat_jobs", { id }, member.personal)) as ChatJobs).completed,
+          { timeout: 15000 },
+        )
+        .toBe(1);
+      const {
+        jobs: [job],
+      } = (await member.call("tasks.chat_jobs", { id }, member.personal)) as ChatJobs;
+      expect(job!.conversation_id).toBeTruthy();
+      await expect(other.call("tasks.chat_jobs", { id }, member.personal)).rejects.toThrow();
+      await expect(other.call("tasks.chat_jobs", { id }, other.shared)).rejects.toThrow();
+      await expect(other.call("tasks.get", { id: job!.id }, other.shared)).rejects.toThrow();
+      await expect(
+        other.call("messages.list", { conversation_id: job!.conversation_id }, other.shared),
+      ).rejects.toThrow();
+    }
+    for (const member of [one!, two!]) {
+      await member.tab.reload();
+      await expect(chip(member.tab)).toBeVisible();
+      await expect(jobs(member.tab)).not.toContainText("Private supplier");
+      await expect(
+        member.call("tasks.chat_jobs", { id: member.team.id }, member.shared),
+      ).resolves.toMatchObject({ completed: 1, jobs: [{ title: "Review our shared outline" }] });
+    }
+    await expect(chip(one!.tab)).not.toHaveAccessibleName(/New result/);
+    await expect(chip(two!.tab)).toHaveAccessibleName(/New result/);
+    await two!.tab.screenshot({ path: info.outputPath("shared-task.png") });
+  } finally {
+    await Promise.all([one!.tab.close(), two!.tab.close()]);
   }
 });
 
