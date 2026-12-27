@@ -35,6 +35,7 @@ export default defineFeature({
   },
   panels: {
     "job-application": () => import("./application-panel"),
+    "job-approach": () => import("./approach-panel"),
     "job-email": () => import("./email-panel"),
     "job-fit": () => import("./fit-panel"),
     "job-interview": () => import("./interview-panel"),

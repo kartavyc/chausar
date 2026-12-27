@@ -1,0 +1,129 @@
+/**
+ * The emails to one person at an employer, exactly as they would leave, and the candidate's yes to
+ * them. A yes is recorded in their words, for the text on screen: if it changed, the engine refuses.
+ */
+import type { Candidate, Sequence } from "@/contracts";
+import { useAction, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Empty, ErrorNote, Load, toast } from "@/kit";
+import type { PanelProps } from "@/shell/feature";
+import { Panel, openPanel } from "@/shell/panel";
+import { useCan, useOwner } from "@/shell/role";
+import { Checks, Words } from "../outreach/message";
+import { stoppers } from "../outreach/reading";
+import { APPROACH_PURPOSE, isOver, useCandidateRecord } from "./record";
+import { useTheirWords } from "./their-words";
+import { TOPICS, first } from "./words";
+
+/** `id` is the candidate's id and the sequence's, with a slash between. */
+export default function ApproachPanel({ id }: PanelProps) {
+  const [candidate = "", sequence = ""] = id.split("/");
+  const person = useOp("careers.candidate", { id: candidate }, { topics: TOPICS });
+  const seq = useOp("outreach.get", { id: sequence }, { topics: TOPICS });
+  return (
+    <Panel title={t("Email to an employer")}>
+      <Load query={person}>
+        {(p) => <Load query={seq}>{(s) => <Body key={s.id} c={p.candidate} s={s} />}</Load>}
+      </Load>
+    </Panel>
+  );
+}
+
+function Body({ c, s }: { c: Candidate; s: Sequence }) {
+  const record = useCandidateRecord(c.ref);
+  const theirs =
+    s.purpose === APPROACH_PURPOSE &&
+    s.about?.type === "candidate" &&
+    (s.about.id === c.id || s.about.id === record.id);
+  if (!theirs) {
+    if (record.pending) return null;
+    if (record.error) return <ErrorNote error={record.error} onRetry={record.retry} />;
+    return <Empty title={t("This is not one of their emails to an employer")} />;
+  }
+  const over = isOver(s.state);
+  const drafts = over ? [] : s.steps.filter((x) => x.state === "draft");
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-fg2 text-pretty">{s.reason ?? s.explain}</p>
+      <p className="text-sm text-mute wrap-anywhere">
+        {t("To {to}", {
+          to: s.recipient.name ? `${s.recipient.name} <${s.recipient.address}>` : s.recipient.address,
+        })}
+        {" · "}
+        {t("From {from}", { from: s.sender ?? t("an account that is not connected") })}
+      </p>
+      {s.steps.map((x) => (
+        <section key={x.id} aria-label={t("Email {n}", { n: x.n })} className="flex flex-col gap-2">
+          <h3 className="font-semibold">{t("Email {n}", { n: x.n })}</h3>
+          <Words subject={x.subject} text={x.text} />
+          {x.state === "draft" && !over && <Checks checks={x.checks} due={x.due_at} />}
+        </section>
+      ))}
+      {drafts.length > 0 ? (
+        <TheirYes c={c} s={s} drafts={drafts} />
+      ) : (
+        <p className="text-fg2">{t("Nothing here waits for their yes.")}</p>
+      )}
+      <div>
+        <Button kind="ghost" onClick={() => openPanel("sequence", s.id)}>
+          {t("Change, pause or stop these")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequence["steps"] }) {
+  const known = useOwner() !== undefined;
+  const can = useCan();
+  const words = useTheirWords(c.id);
+  const yes = useAction("careers.approach_approve", {
+    quiet: true,
+    onSuccess: () => {
+      words.reset();
+      toast({ title: t("Their yes is recorded"), tone: "done" });
+    },
+  });
+  if (!can("careers.approach_approve") || !can("careers.statement_add") || !can("outreach.approve"))
+    return known && <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>;
+  // One yes covers them all only where they chose that. Otherwise it is for the next one alone.
+  const all = s.approval === "sequence" && drafts.length > 1;
+  const asked = all ? drafts : drafts.slice(0, 1);
+  const next = asked[0]!;
+  const error = words.error ?? yes.error;
+  const run = async () => {
+    const said = await words.keep();
+    yes.mutate({
+      sequence_id: s.id,
+      step: all ? null : next.n,
+      fingerprint: all ? s.fingerprint : next.fingerprint,
+      ...said,
+    });
+  };
+  return (
+    <section className="flex flex-col gap-3 border-t border-line pt-5">
+      <h3 className="font-semibold">{t("{name} said yes to you directly?", { name: first(c.name) })}</h3>
+      <p className="text-sm text-fg2 text-pretty">
+        {all
+          ? t("Record it only for all the emails above, which you have read. They then go at their times.")
+          : t("Record it only for email {n}, which you have read. It then goes at its time.", { n: next.n })}
+      </p>
+      {words.fields}
+      {error && <ErrorNote error={error} />}
+      <div>
+        <Button
+          kind="primary"
+          busy={words.busy || yes.isPending}
+          why={
+            asked.some((x) => stoppers(x.checks).length > 0)
+              ? t("One of the messages cannot be sent as it is.")
+              : !words.ready && t("Write what they said first")
+          }
+          onClick={() => void run().catch(() => {})}
+        >
+          {t("Record their yes")}
+        </Button>
+      </div>
+    </section>
+  );
+}

@@ -225,44 +225,6 @@ export function Documents({ id }: { id: string }) {
   );
 }
 
-/** Emails to employers, as outreach keeps them. */
-export function Emails({ id }: { id: string }) {
-  const q = useOp("outreach.about", { type: "candidate", id }, { topics: TOPICS });
-  return (
-    <Section title={t("Emails")}>
-      <Load query={q} isEmpty={(r) => r.sequences.length === 0} empty={none}>
-        {(r) => (
-          <>
-            <p className="pb-2 text-sm text-fg2 nums">
-              {[
-                tn(r.sent, "1 sent", "{n} sent"),
-                r.waiting > 0 && tn(r.waiting, "1 not gone yet", "{n} not gone yet"),
-                r.replied > 0 && tn(r.replied, "1 answered", "{n} answered"),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-            <List>
-              {r.sequences.map((s) => (
-                <Row
-                  stack
-                  key={s.id}
-                  title={nice(s.purpose)}
-                  sub={
-                    s.last_sent_at ? t("Last sent {day}", { day: date(s.last_sent_at) }) : t("Not sent yet")
-                  }
-                  meta={<StateLabel state={s.state} />}
-                  onOpen={() => openPanel("sequence", s.id)}
-                />
-              ))}
-            </List>
-          </>
-        )}
-      </Load>
-    </Section>
-  );
-}
-
 /** What they agreed to, and when. */
 export function Consent({ c }: { c: Candidate }) {
   const q = useOp(

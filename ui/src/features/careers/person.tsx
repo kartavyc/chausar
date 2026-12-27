@@ -26,7 +26,8 @@ import {
 import type { ScreenProps } from "@/shell/feature";
 import { useCan } from "@/shell/role";
 import { Frame } from "./frame";
-import { Applications, Consent, Documents, Emails, Jobs, PrivatePage, Told, Wants } from "./person-parts";
+import { Applications, Consent, Documents, Jobs, PrivatePage, Told, Wants } from "./person-parts";
+import { Emails } from "./emails";
 import { Interviews } from "./interviews";
 import { Close, Erase, Pause, Reopen, Resume } from "./person-actions";
 import { Intake } from "./intake";
@@ -80,7 +81,7 @@ export default function PersonScreen({ params }: ScreenProps) {
             <Jobs c={d.candidate} />
             <Applications id={id} />
             <Documents id={id} />
-            <Emails id={id} />
+            <Emails c={d.candidate} />
             <Interviews id={id} />
             <Payments c={d.candidate} />
             <Consent c={d.candidate} />
