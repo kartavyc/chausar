@@ -40,17 +40,20 @@ const groups = {
 };
 type Group = keyof typeof groups;
 
-export function WorkReview() {
+export function WorkReview({ fresh }: { fresh: boolean }) {
   const owner = useOwner();
   const ws = useWorkspace();
   const online = useStatus().state === "online";
   const supported = useHas("insights.list");
   if (!owner || !online || !supported || ws.state !== "active") return null;
-  return <ReviewButton key={ws.id} />;
+  return <ReviewButton key={ws.id} fresh={fresh} />;
 }
 
-function ReviewButton() {
+function ReviewButton({ fresh }: { fresh: boolean }) {
   const [show, set] = useState(false);
+  // The empty-workspace check can finish before today's tasks and findings.
+  // Keep an open review mounted while Home decides which sections to show.
+  if (fresh && !show) return null;
   return (
     <>
       <Button icon={ListChecks} aria-haspopup="dialog" onClick={() => set(true)}>

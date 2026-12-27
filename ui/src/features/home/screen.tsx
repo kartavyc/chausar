@@ -99,7 +99,7 @@ export default function Home() {
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <FollowUps />
-                  {!fresh && <WorkReview />}
+                  <WorkReview fresh={fresh} />
                   {talks && <UseComputer />}
                 </div>
               </div>
