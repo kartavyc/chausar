@@ -993,6 +993,10 @@
       "crate": "business"
     },
     {
+      "text": "Access",
+      "crate": "computer"
+    },
+    {
       "text": "Accessibility is not available.",
       "crate": "computer"
     },
@@ -1371,6 +1375,10 @@
     {
       "text": "An amount of money can only be compared with another amount.",
       "crate": "workflows"
+    },
+    {
+      "text": "An application can only be required for an email to a candidate file.",
+      "crate": "outreach"
     },
     {
       "text": "An application has waited for their yes.",
@@ -2925,6 +2933,10 @@
       "crate": "careers"
     },
     {
+      "text": "Check desktop launcher access",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check email sign-in on this device",
       "crate": "server"
     },
@@ -2977,6 +2989,10 @@
       "crate": "content"
     },
     {
+      "text": "Check rootless Podman and its container storage on the Linux engine host.",
+      "crate": "computer"
+    },
+    {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
       "crate": "server"
     },
@@ -2987,6 +3003,10 @@
     {
       "text": "Check that roles are still advertised",
       "crate": "careers"
+    },
+    {
+      "text": "Check that the configured image contains a working /usr/bin/sleep.",
+      "crate": "computer"
     },
     {
       "text": "Check that the program is installed and the command is right.",
@@ -3577,6 +3597,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a sandbox lifetime between 1 and 120 minutes.",
+      "crate": "computer"
+    },
+    {
       "text": "Choose a shape only for a picture or video.",
       "crate": "content"
     },
@@ -3803,6 +3827,10 @@
     {
       "text": "Choose another tool for this step.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose at least one agent for this MCP client key.",
+      "crate": "server"
     },
     {
       "text": "Choose at least one bot for this model client key.",
@@ -4173,12 +4201,20 @@
       "crate": "connect"
     },
     {
+      "text": "Close a development sandbox",
+      "crate": "computer"
+    },
+    {
       "text": "Close a private tab",
       "crate": "browser"
     },
     {
       "text": "Close a private tab before opening another.",
       "crate": "browser"
+    },
+    {
+      "text": "Close a sandbox and wait for Podman to remove it before trying again.",
+      "crate": "computer"
     },
     {
       "text": "Close a tab",
@@ -4314,6 +4350,10 @@
     },
     {
       "text": "Computer tasks need the owner’s own request in an unshared workspace.",
+      "crate": "computer"
+    },
+    {
+      "text": "Configure rootless Podman and a local sandbox image on the Linux engine host.",
       "crate": "computer"
     },
     {
@@ -4993,6 +5033,10 @@
       "crate": "business"
     },
     {
+      "text": "Disposable development sandboxes are managed on the Linux engine that created them.",
+      "crate": "server"
+    },
+    {
       "text": "Do a fresh person check in a minute. Hourly limits also apply.",
       "crate": "server"
     },
@@ -5227,6 +5271,10 @@
     {
       "text": "Edit a video's timeline",
       "crate": "content"
+    },
+    {
+      "text": "Edit the rejected version before submitting it again.",
+      "crate": "market"
     },
     {
       "text": "Edited",
@@ -6153,6 +6201,10 @@
       "crate": "market"
     },
     {
+      "text": "Give a review reason of 1 to 500 characters without secrets.",
+      "crate": "market"
+    },
+    {
       "text": "Give a server its saved secret, or start it without",
       "crate": "connect"
     },
@@ -6821,6 +6873,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Inspect a development sandbox",
+      "crate": "computer"
+    },
+    {
       "text": "Instagram did not say which picture it made.",
       "crate": "connect"
     },
@@ -6934,6 +6990,10 @@
     },
     {
       "text": "Issue a model client key",
+      "crate": "server"
+    },
+    {
+      "text": "Issue an MCP client key",
       "crate": "server"
     },
     {
@@ -7705,6 +7765,10 @@
       "crate": "providers"
     },
     {
+      "text": "List MCP client keys",
+      "crate": "server"
+    },
+    {
       "text": "List MCP servers",
       "crate": "connect"
     },
@@ -7799,6 +7863,10 @@
     {
       "text": "List design templates",
       "crate": "content"
+    },
+    {
+      "text": "List development sandboxes",
+      "crate": "computer"
     },
     {
       "text": "List each email address only once across To, Cc and Bcc.",
@@ -8069,6 +8137,10 @@
       "crate": "agents"
     },
     {
+      "text": "Local Linux image",
+      "crate": "computer"
+    },
+    {
       "text": "Local MCP program",
       "crate": "connect"
     },
@@ -8087,6 +8159,10 @@
     {
       "text": "Local file submitted once.",
       "crate": "agents"
+    },
+    {
+      "text": "Local sandbox Podman is unavailable.",
+      "crate": "computer"
     },
     {
       "text": "Look after people from here",
@@ -8529,6 +8605,10 @@
       "crate": "careers"
     },
     {
+      "text": "Maximum lifetime",
+      "crate": "computer"
+    },
+    {
       "text": "May use",
       "crate": "agents"
     },
@@ -8795,6 +8875,10 @@
     {
       "text": "Needs",
       "crate": "market"
+    },
+    {
+      "text": "Network access is disabled. No host folders or credentials are shared.",
+      "crate": "computer"
     },
     {
       "text": "Never allow",
@@ -9335,6 +9419,10 @@
     {
       "text": "One browser tab",
       "crate": "browser"
+    },
+    {
+      "text": "One container with 1 CPU, 512 MiB of memory, 128 processes and 256 MiB of workspace storage.",
+      "crate": "computer"
     },
     {
       "text": "One enquiry from a website",
@@ -9977,6 +10065,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Only the owner can settle an imported reply.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can settle an interrupted step.",
       "crate": "business"
     },
@@ -10070,6 +10162,10 @@
     },
     {
       "text": "Only the owner on this computer can manage Chrome access.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can manage MCP client keys.",
       "crate": "server"
     },
     {
@@ -10759,6 +10855,14 @@
     {
       "text": "Playbook",
       "crate": "market"
+    },
+    {
+      "text": "Podman cannot provide the required sandbox isolation.",
+      "crate": "computer"
+    },
+    {
+      "text": "Podman did not find the sandbox it just created.",
+      "crate": "computer"
     },
     {
       "text": "Point at a control",
@@ -11677,6 +11781,10 @@
       "crate": "business"
     },
     {
+      "text": "Record the outcome of an imported reply",
+      "crate": "connect"
+    },
+    {
       "text": "Record their own agreement to a service call at this number first.",
       "crate": "connect"
     },
@@ -12101,12 +12209,20 @@
       "crate": "files"
     },
     {
+      "text": "Resources",
+      "crate": "computer"
+    },
+    {
       "text": "Restore a file",
       "crate": "files"
     },
     {
       "text": "Restore a task to the Work board",
       "crate": "agents"
+    },
+    {
+      "text": "Restore access to the same Podman storage on the Linux engine host.",
+      "crate": "computer"
     },
     {
       "text": "Restore an earlier dashboard version",
@@ -12358,6 +12474,10 @@
     },
     {
       "text": "Revoke a model client key",
+      "crate": "server"
+    },
+    {
+      "text": "Revoke an MCP client key",
       "crate": "server"
     },
     {
@@ -14133,6 +14253,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Start Chausar with --addr 127.0.0.1:4680.",
+      "crate": "server"
+    },
+    {
       "text": "Start WhatsApp device pairing",
       "crate": "connect"
     },
@@ -14147,6 +14271,10 @@
     {
       "text": "Start a design from a template",
       "crate": "content"
+    },
+    {
+      "text": "Start a development sandbox",
+      "crate": "computer"
     },
     {
       "text": "Start a follow-up from the completed task.",
@@ -14235,6 +14363,18 @@
     {
       "text": "Started with the command",
       "crate": "files"
+    },
+    {
+      "text": "Starting a Linux development sandbox requires the owner's approval each time.",
+      "crate": "computer"
+    },
+    {
+      "text": "Starting a development sandbox needs the owner's approval.",
+      "crate": "computer"
+    },
+    {
+      "text": "Starting the sandbox was interrupted. Chausar will check for a container and remove it.",
+      "crate": "computer"
     },
     {
       "text": "Starts",
@@ -14431,6 +14571,10 @@
     {
       "text": "Subject",
       "crate": "connect"
+    },
+    {
+      "text": "Submit a new MCP task in the client.",
+      "crate": "agents"
     },
     {
       "text": "Submit a version for review",
@@ -14781,6 +14925,10 @@
       "crate": "connect"
     },
     {
+      "text": "That MCP task or agent is unavailable.",
+      "crate": "server"
+    },
+    {
       "text": "That Shared page no longer exists.",
       "crate": "dashboards"
     },
@@ -14995,6 +15143,10 @@
     {
       "text": "That date is out of range.",
       "crate": "workflows"
+    },
+    {
+      "text": "That development sandbox no longer exists.",
+      "crate": "computer"
     },
     {
       "text": "That device no longer exists.",
@@ -16025,6 +16177,10 @@
       "crate": "providers"
     },
     {
+      "text": "The MCP client API requires a loopback address.",
+      "crate": "server"
+    },
+    {
       "text": "The MCP event payload is too large.",
       "crate": "connect"
     },
@@ -16047,6 +16203,10 @@
     {
       "text": "The MCP server returned too many event pages.",
       "crate": "connect"
+    },
+    {
+      "text": "The OpenAI-compatible API requires a loopback address.",
+      "crate": "server"
     },
     {
       "text": "The PDF cannot be opened; it may be damaged.",
@@ -16373,6 +16533,10 @@
       "crate": "content"
     },
     {
+      "text": "The candidate approved exactly this version.",
+      "crate": "market"
+    },
+    {
       "text": "The candidate approved the email to {company}. Open it in outreach and approve it to send.",
       "crate": "careers"
     },
@@ -16535,6 +16699,14 @@
     {
       "text": "The departing candidate or their last letter changed after approval.",
       "crate": "market"
+    },
+    {
+      "text": "The development sandbox could not start before its workspace or lifetime became unavailable.",
+      "crate": "computer"
+    },
+    {
+      "text": "The development sandbox did not stay running.",
+      "crate": "computer"
     },
     {
       "text": "The device sign-in was not started.",
@@ -16899,6 +17071,10 @@
     {
       "text": "The local package name or release does not match the request.",
       "crate": "files"
+    },
+    {
+      "text": "The local sandbox runtime could not complete the operation.",
+      "crate": "computer"
     },
     {
       "text": "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
@@ -17687,6 +17863,10 @@
     {
       "text": "The same post is named twice.",
       "crate": "social"
+    },
+    {
+      "text": "The sandbox's original Podman storage is unavailable.",
+      "crate": "computer"
     },
     {
       "text": "The saved event does not match this booking.",
@@ -19289,6 +19469,10 @@
       "crate": "outreach"
     },
     {
+      "text": "This message no longer needs an import review.",
+      "crate": "connect"
+    },
+    {
       "text": "This move is over.",
       "crate": "careers"
     },
@@ -19861,8 +20045,16 @@
       "crate": "connect"
     },
     {
+      "text": "This workspace already has two development sandboxes.",
+      "crate": "computer"
+    },
+    {
       "text": "This workspace already works on another engine.",
       "crate": "server"
+    },
+    {
+      "text": "This workspace cannot start a development sandbox now.",
+      "crate": "computer"
     },
     {
       "text": "This workspace does not work here, so it cannot be taken back from here.",
@@ -20333,6 +20525,10 @@
       "crate": "content"
     },
     {
+      "text": "Use --addr 127.0.0.1:4680 or turn off --openai-compat.",
+      "crate": "server"
+    },
+    {
       "text": "Use 1, 2 or 3.",
       "crate": "careers"
     },
@@ -20477,6 +20673,10 @@
       "crate": "market"
     },
     {
+      "text": "Use an MCP client key.",
+      "crate": "server"
+    },
+    {
       "text": "Use an SRT or WebVTT file.",
       "crate": "content"
     },
@@ -20563,6 +20763,10 @@
     {
       "text": "Use letters, numbers, hyphens or underscores.",
       "crate": "billing"
+    },
+    {
+      "text": "Use local rootless Podman with seccomp and delegated CPU, memory and process limits on cgroup v2.",
+      "crate": "computer"
     },
     {
       "text": "Use lower case letters, digits and underscores, and avoid id, title, state and version.",
@@ -22951,6 +23155,10 @@
     {
       "text": "{to} on {channel}, a group chat",
       "crate": "connect"
+    },
+    {
+      "text": "{ttl_minutes} minutes from reservation",
+      "crate": "computer"
     },
     {
       "text": "{t} does not exist in {tz}: the clocks skip it.",

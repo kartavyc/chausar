@@ -831,6 +831,30 @@ stateDiagram-v2
 | person |  | Handed to you. Chausar waits until you hand it back. |
 | stopped |  | Stopped. Chausar will not use this computer until you allow it again. |
 
+## computer_sandbox
+
+Stored in `computer_sandboxes`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> starting: begin
+    queued --> closed: cancel
+    starting --> active: ready
+    starting --> closing: close
+    active --> closing: close
+    closing --> closed: removed
+    closed --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| queued |  | Waiting for a worker. |
+| starting |  | Podman is starting the sandbox. |
+| active |  | The sandbox started. |
+| closing |  | Waiting for Podman to remove the sandbox. |
+| closed | yes | The sandbox has been removed. |
+
 ## computer_view
 
 Stored in `computer_views`.

@@ -2564,6 +2564,76 @@
     ]
   },
   {
+    "name": "computer_sandbox",
+    "table": "computer_sandboxes",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting for a worker."
+      },
+      {
+        "name": "starting",
+        "terminal": false,
+        "explain": "Podman is starting the sandbox."
+      },
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "The sandbox started."
+      },
+      {
+        "name": "closing",
+        "terminal": false,
+        "explain": "Waiting for Podman to remove the sandbox."
+      },
+      {
+        "name": "closed",
+        "terminal": true,
+        "explain": "The sandbox has been removed."
+      }
+    ],
+    "events": [
+      "begin",
+      "ready",
+      "cancel",
+      "close",
+      "removed"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "begin",
+        "starting"
+      ],
+      [
+        "queued",
+        "cancel",
+        "closed"
+      ],
+      [
+        "starting",
+        "ready",
+        "active"
+      ],
+      [
+        "starting",
+        "close",
+        "closing"
+      ],
+      [
+        "active",
+        "close",
+        "closing"
+      ],
+      [
+        "closing",
+        "removed",
+        "closed"
+      ]
+    ]
+  },
+  {
     "name": "computer_view",
     "table": "computer_views",
     "states": [

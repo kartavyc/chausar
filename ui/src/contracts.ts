@@ -1744,6 +1744,10 @@ export type ById = {
 };
 
 export type ById2 = {
+  id: string;
+};
+
+export type ById3 = {
   installation: string;
 };
 
@@ -3341,6 +3345,10 @@ export type Create = {
 };
 
 export type Create2 = {
+  ttl_minutes?: number;
+};
+
+export type Create3 = {
   name: string;
   phone?: string | null;
   email?: string | null;
@@ -6250,6 +6258,12 @@ export type Inspected = {
   stays: string[];
 };
 
+export type Inspection = {
+  sandbox: RecordType;
+  runtime_state?: RuntimeState | null;
+  runtime_error?: Error | null;
+};
+
 export type InstallInput = {
   /** A listing on this server. Its exact files must still be offered when installation starts. */
   shared_source?: string | null;
@@ -6523,6 +6537,15 @@ export type LastRestore = {
 export type LaunchIn = {
   /** Bundle id or .app path of an allowed app. */
   app?: string;
+};
+
+export type LauncherAccess = {
+  targets: DesktopPageTarget[];
+};
+
+export type LauncherAccessResult = {
+  account: string;
+  current: boolean[];
 };
 
 export type Layout = {
@@ -7555,6 +7578,8 @@ export type MarketRemoved = {
 export type MarketReview = {
   revision: MarketRevision;
   decision: MarketDecision;
+  /** Private feedback for the submitting workspace, only when requesting changes. */
+  feedback?: string | null;
 };
 
 export type MarketRevision = {
@@ -7628,6 +7653,7 @@ export type MarketSubmission = {
   fingerprint: string;
   state: SubmissionState;
   decision?: MarketDecision | null;
+  feedback?: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -7635,6 +7661,8 @@ export type MarketSubmission = {
 export type MarketSubmissions = {
   can_review: boolean;
   items: MarketSubmission[];
+  /** The pending submissions across this service, visible only on the host. */
+  review_queue?: QueuedSubmission[] | null;
 };
 
 export type MarketSubmit = {
@@ -9291,6 +9319,14 @@ export type OutreachApprove = {
   fingerprint: string;
 };
 
+/** The existing record that gives a message its basis. */
+export type OutreachBasis = {
+  type: string;
+  id: string;
+  /** An exact version of work the message depends on, checked by the module that owns it. */
+  requires?: OutreachRecordVersion | null;
+};
+
 export type OutreachByAbout = {
   /** The type of the record the sequences were about, such as `od_invoice`; empty when they were about none. */
   type: string;
@@ -9372,6 +9408,13 @@ export type OutreachRecipient = {
   address: string;
   /** The connected service to write through, such as `gmail` or `whatsapp`. */
   channel: string;
+};
+
+/** A record something is about: a customer, an invoice, an application. */
+export type OutreachRecordVersion = {
+  type: string;
+  id: string;
+  version: string;
 };
 
 export type OutreachRemovedCount = {
@@ -9468,7 +9511,7 @@ export type OutreachStart = {
   /** What it is for, such as `outreach` or `follow_up`. */
   purpose: string;
   /** Required for purposes within an existing relationship, such as a payment reminder: the invoice, order or booking behind it, or `{type: "message", id}` for something they wrote. */
-  basis?: OutreachAbout | null;
+  basis?: OutreachBasis | null;
   /** What replies may mean for you, such as `promise` or `dispute`. A usual list applies otherwise. */
   intents?: ReplyIntent[];
   steps: StepInput[];
@@ -12167,6 +12210,11 @@ export type QueuedMessage = {
   created_at: number;
 };
 
+export type QueuedSubmission = {
+  submission: MarketSubmission;
+  workspace_name: string;
+};
+
 export type QuotaIn = {
   bytes: number;
 };
@@ -12354,6 +12402,19 @@ export type Recommendation = {
   alternative?: string | null;
   /** What to say to the owner, and the call that starts connecting it. */
   offer: string;
+};
+
+export type RecordType = {
+  id: string;
+  workspace_id: string;
+  state: State;
+  image: string;
+  container_name: string;
+  created_at: number;
+  updated_at: number;
+  expires_at: number;
+  start_error?: Error | null;
+  cleanup_error?: Error | null;
 };
 
 export type RecordBelongs = {
@@ -13603,6 +13664,8 @@ export type RunsStopped = {
   stopped: number;
 };
 
+export type RuntimeState = "running" | "stopped" | "missing" | "unavailable";
+
 export type Safety = {
   /** Phones, emails and domains on the do-not-contact list. */
   blocks: number;
@@ -14009,7 +14072,7 @@ export type Sequence = {
   about?: OutreachAbout | null;
   purpose: string;
   /** What the message rests on, for purposes within an existing relationship. */
-  basis?: OutreachAbout | null;
+  basis?: OutreachBasis | null;
   ended_by?: Ended2 | null;
   /** `outreach.start` found this one open and started nothing new. */
   existing?: boolean;
@@ -14299,6 +14362,12 @@ export type Settle = {
   arrived: boolean;
   /** Their reference, when it did. */
   reference?: string | null;
+};
+
+export type SettleImportedReply = {
+  message_id: string;
+  /** The result the owner verified in the original service. */
+  sent: boolean;
 };
 
 /** The owner's answer, for the put back it answers. */
@@ -15157,6 +15226,8 @@ export type StartedByFile = {
   /** It starts only if some of the records match its conditions. */
   conditional: boolean;
 };
+
+export type State = "queued" | "starting" | "active" | "closing" | "closed";
 
 export type StateDef = {
   name: string;
@@ -18940,7 +19011,7 @@ export interface Ops {
   /** Correct how to reach a candidate (write) */
   "careers.candidate_contact_set": { input: Contact; output: Candidate };
   /** Take on a candidate directly (write) */
-  "careers.candidate_create": { input: Create2; output: Candidate };
+  "careers.candidate_create": { input: Create3; output: Candidate };
   /** Erase a candidate's personal data (delete) */
   "careers.candidate_erase": { input: Reason2; output: Forgotten2 };
   /** Record that a candidate agreed to take part (write) */
@@ -19237,6 +19308,14 @@ export interface Ops {
   "computer.release": { input: Empty3; output: Done3 };
   /** Allow computer control again (write) */
   "computer.reset": { input: ComputerReview; output: Done3 };
+  /** Close a development sandbox (delete) */
+  "computer.sandbox_close": { input: ById2; output: RecordType };
+  /** Start a development sandbox (act) */
+  "computer.sandbox_create": { input: Create2; output: RecordType };
+  /** Inspect a development sandbox (read) */
+  "computer.sandbox_inspect": { input: ById2; output: Inspection };
+  /** List development sandboxes (read) */
+  "computer.sandbox_list": { input: Empty3; output: RecordType[] };
   /** Picture of the screen (read) */
   "computer.screenshot": { input: ShotIn2; output: unknown };
   /** Scroll in an app (act) */
@@ -19563,6 +19642,8 @@ export interface Ops {
   "dashboards.data": { input: DataIn; output: Record<string, unknown> };
   /** Ask about one desktop page (write) */
   "dashboards.desktop_ask": { input: Ask2; output: unknown };
+  /** Check desktop launcher access (read) */
+  "dashboards.desktop_launcher_access": { input: LauncherAccess; output: LauncherAccessResult };
   /** Read one desktop page (read) */
   "dashboards.desktop_page": { input: View2; output: ViewResult };
   /** Read the desktop page question (read) */
@@ -19635,6 +19716,12 @@ export interface Ops {
   "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
   "devices.list": { input: Empty; output: Device[] };
+  /** Issue an MCP client key (admin) */
+  "devices.mcp_key_issue": { input: Issue; output: Issued };
+  /** Revoke an MCP client key (admin) */
+  "devices.mcp_key_revoke": { input: Revoke; output: Done };
+  /** List MCP client keys (read) */
+  "devices.mcp_keys": { input: Empty; output: Listed[] };
   /** Issue a model client key (admin) */
   "devices.model_key_issue": { input: Issue; output: Issued };
   /** Revoke a model client key (admin) */
@@ -19829,6 +19916,8 @@ export interface Ops {
   "inbox.settings": { input: Empty; output: Settings };
   /** Change quiet hours (admin) */
   "inbox.settings_save": { input: SettingsSave; output: Settings };
+  /** Record the outcome of an imported reply (write) */
+  "inbox.settle_imported_reply": { input: SettleImportedReply; output: InboxMessage };
   /** Stop watching and remove this reminder (write) */
   "inbox.stop_reply_watch": { input: StopReplyWatch; output: Done };
   /** Ask for a reply suggestion (write) */
@@ -19887,7 +19976,7 @@ export interface Ops {
   "market.installed": { input: MarketSearch; output: MarketFound };
   /** Remove an installed package (delete) */
   "market.remove": { input: MarketInstallation; output: MarketRemoved };
-  /** Decide whether to share this version (publish) */
+  /** Decide whether to share this version (write) */
   "market.review": { input: MarketReview; output: MarketSubmission };
   /** Read the submitted files (read) */
   "market.review_files": { input: MarketRevision; output: MarketEdition };
@@ -20400,7 +20489,7 @@ export interface Ops {
   /** This week in the plan (read) */
   "plans.week": { input: PlanWeekAsk; output: PlanWeek | null };
   /** Switch a playbook on (admin) */
-  "playbooks.activate": { input: ById2; output: View3 };
+  "playbooks.activate": { input: ById3; output: View3 };
   /** Draft the month's invoices to clients (write) */
   "playbooks.bill": { input: BillInput; output: BillOutput };
   /** Compare billed months with payments since (write) */
@@ -20420,7 +20509,7 @@ export interface Ops {
   /** Install a playbook (admin) */
   "playbooks.install": { input: InstallInput; output: View3 };
   /** One installed playbook (read) */
-  "playbooks.installation": { input: ById2; output: View3 };
+  "playbooks.installation": { input: ById3; output: View3 };
   /** Installed playbooks (read) */
   "playbooks.installed": { input: unknown; output: unknown };
   /** Work out a playbook metric (read) */
@@ -20428,19 +20517,19 @@ export interface Ops {
   /** Move a record after checking the playbook's rules (write) */
   "playbooks.move": { input: MoveInput; output: unknown };
   /** Pause a playbook (admin) */
-  "playbooks.pause": { input: ById2; output: View3 };
+  "playbooks.pause": { input: ById3; output: View3 };
   /** Preview a playbook (read) */
   "playbooks.preview": { input: PreviewInput; output: Preview3 };
   /** Score a prospect (read) */
   "playbooks.qualify": { input: QualifyInput; output: Qualified };
   /** Remove a playbook (admin) */
-  "playbooks.remove": { input: ById2; output: View3 };
+  "playbooks.remove": { input: ById3; output: View3 };
   /** Write a message from its template (read) */
   "playbooks.render": { input: RenderInput2; output: Rendered2 };
   /** Carry on installing (admin) */
-  "playbooks.resume": { input: ById2; output: View3 };
+  "playbooks.resume": { input: ById3; output: View3 };
   /** Go back to the version before the last update (admin) */
-  "playbooks.rollback": { input: ById2; output: UpdateView };
+  "playbooks.rollback": { input: ById3; output: UpdateView };
   /** Run a quality check (read) */
   "playbooks.run_check": { input: CheckInput2; output: CheckResult };
   /** Run the playbooks' daily clock (write) */
