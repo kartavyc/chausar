@@ -452,7 +452,24 @@ fn fired_events(c: &Ctx) -> BTreeSet<String> {
     out
 }
 
-/// A stage change agents or the system are meant to make must be made by something.
+/// `market.departure` reconciles the desk file after a Careers stage event.
+fn desk_departure_fires(c: &Ctx, object: &str, tr: &TransitionDef) -> bool {
+    if c.pb.manifest.id != "job-search-service"
+        || object != "js_client"
+        || !tr.by.iter().any(|by| by == "system")
+        || c.k.ops().get("objects.move").is_none()
+    {
+        return false;
+    }
+    let source = match (tr.from.as_str(), tr.event.as_str(), tr.to.as_str()) {
+        ("enquired" | "invited" | "joining" | "active", "leave", "leaving") => "careers.candidate_close",
+        ("leaving", "reopen", "active") | ("leaving", "restart", "invited") => "careers.candidate_reopen",
+        _ => return false,
+    };
+    c.k.ops().get(source).is_some()
+}
+
+/// A stage change agents or the system are meant to make needs a producer.
 fn unfired_events(c: &mut Ctx) {
     let fired = fired_events(c);
     let pb = c.pb;
@@ -461,13 +478,17 @@ fn unfired_events(c: &mut Ctx) {
         let Some(st) = &t.states else { continue };
         for (i, tr) in st.transitions.iter().enumerate() {
             let machine = tr.by.iter().any(|b| matches!(b.as_str(), "agent" | "system"));
-            if machine && !fired.contains(&tr.event) && said.insert((t.name.clone(), tr.event.clone())) {
+            if machine
+                && !fired.contains(&tr.event)
+                && !desk_departure_fires(c, &t.name, tr)
+                && said.insert((t.name.clone(), tr.event.clone()))
+            {
                 c.err(
                     "event_never_fired",
                     "objects.yaml",
                     &format!("types.{ti}.states.transitions.{i}"),
                     format!(
-                        "{}: {} is meant to happen without the owner, but no workflow step or wait makes it.",
+                        "{}: {} is meant to happen without the owner, but no workflow, wait or engine job makes it.",
                         t.title, tr.event
                     ),
                 )

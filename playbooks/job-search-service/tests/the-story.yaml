@@ -394,7 +394,23 @@ steps:
   - answer: {"workflow": "client-replies", "step": "stop", "choice": "stop"}
   # Nothing is erased before the last letter has left.
   - workflow: {"id": "forget", "expect": {}}
+  - call:
+      op: "objects.get"
+      input: {"id": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"state": "leaving"}}
+  - call:
+      op: "playbooks.run_check"
+      input: {"installation": "$installation", "check": "was_told", "record": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: "sandbox.outbox"
+      input: {"to": "nisha@rao-family.example", "contains": "We have ended your job search service."}
+      expect: {"output": {"count": 0}}
   - approve: {"expect": 1}
+  - call:
+      op: "sandbox.outbox"
+      input: {"to": "nisha@rao-family.example", "contains": "our accounts are kept for 8 years"}
+      expect: {"output": {"count": 1, "messages": [{"subject": "We have stopped, and what happens to your details"}]}}
   # The confirmed send is the evidence for the erasure request.
   - call:
       op: "playbooks.run_check"
@@ -409,3 +425,14 @@ steps:
       op: "sandbox.find_anywhere"
       input: {"text": "nisha@rao-family.example"}
       expect: {"output": {"found": []}}
+  - render:
+      message: last-letter
+      with: {fields: {name: Nisha Rao, fee_agreed_on: "2026-12-22"}}
+      expect:
+        contains: ["Hello Nisha Rao,", "our accounts are kept for 8 years", "a one-way mark of your address"]
+  - render:
+      message: last-letter
+      with: {fields: {name: Nisha Rao, fee_agreed_on: null}}
+      expect:
+        contains: ["We have stopped, and what happens to your details", "a one-way mark of your address"]
+        absent: ["What stays is your invoice"]

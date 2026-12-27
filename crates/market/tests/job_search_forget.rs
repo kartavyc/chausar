@@ -134,11 +134,14 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     // Hold a valid approval open while Job search reopens and closes this same person.
     let old_closure = pending_erase(&c, &flow["id"]).await;
     let when = k.now();
-    call(&c, "careers.candidate_reopen", json!({"id": candidate, "why": "They returned."})).await;
+    let reopened =
+        call(&c, "careers.candidate_reopen", json!({"id": candidate, "why": "They returned."})).await;
+    assert_eq!(reopened["stage"], "onboarded");
     testkit::eventually("the desk file is reopened", || {
         c.read(|db| {
             Ok(db.query_row(
-                "SELECT state IN ('active','invited') AND fields ->> '$.final_notice_step' IS NULL
+                "SELECT state='active' AND fields ->> '$.final_notice_sequence' IS NULL
+                     AND fields ->> '$.final_notice_step' IS NULL
                    FROM objects WHERE id=?",
                 [id.as_str()],
                 |row| row.get::<_, bool>(0),

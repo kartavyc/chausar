@@ -131,10 +131,36 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
     assert_eq!(untouched["steps"][0]["state"], "draft");
     assert_eq!(c.call("outreach.start", report.clone()).await.unwrap_err().message, ENDED);
 
-    testkit::eventually("the last letter is prepared for approval", || {
+    let departing = || async {
+        testkit::eventually("the last letter is prepared for approval", || {
+            c.read(|db| {
+                Ok(db.query_row(
+                    "SELECT state='leaving' AND fields ->> '$.final_notice_step' IS NOT NULL FROM objects WHERE id=?",
+                    [client],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+        })
+        .await;
+        call(&c, "objects.get", json!({"id": client})).await
+    };
+
+    // This candidate has no confirmed profile, so starting again returns them to the invitation.
+    let first = departing().await;
+    let old_notice = call(&c, "outreach.get", json!({"id": first["fields"]["final_notice_sequence"]})).await;
+    let restarted = call(
+        &c,
+        "careers.candidate_reopen",
+        json!({"id": candidate["id"], "why": "They asked us to start again."}),
+    )
+    .await;
+    assert_eq!(restarted["stage"], "picked");
+    testkit::eventually("the desk restarts at the invitation and clears the last letter", || {
         c.read(|db| {
             Ok(db.query_row(
-                "SELECT state='leaving' AND fields ->> '$.final_notice_step' IS NOT NULL FROM objects WHERE id=?",
+                "SELECT state='invited' AND fields ->> '$.final_notice_sequence' IS NULL
+                     AND fields ->> '$.final_notice_step' IS NULL FROM objects WHERE id=?",
                 [client],
                 |r| r.get::<_, bool>(0),
             )?)
@@ -142,7 +168,12 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
         .unwrap()
     })
     .await;
-    let departing = call(&c, "objects.get", json!({"id": client})).await;
+    let err = c.call("outreach.approve", approval(&old_notice)).await.unwrap_err();
+    assert_eq!(err.message, ENDED);
+
+    call(&c, "careers.candidate_close", json!({"id": candidate["id"], "why": "They left again."})).await;
+    let departing = departing().await;
+    assert_ne!(departing["fields"]["final_notice_sequence"], old_notice["id"]);
     let notice = call(&c, "outreach.get", json!({"id": departing["fields"]["final_notice_sequence"]})).await;
     let notice_step = notice["steps"][0]["id"].as_str().unwrap();
     assert_eq!(notice["steps"][0]["state"], "draft");
