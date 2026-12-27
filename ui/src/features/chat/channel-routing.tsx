@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { asError, useCall, useHasAll, type Conversation, type OpName } from "@/engine";
+import { asError, useCall, useHasAll, type Conversation, type Input, type Output } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
@@ -8,21 +8,9 @@ import { useOwner } from "@/shell/role";
 import type { Draft } from "./composer";
 import { sendDraft } from "./send";
 
-const reviewOp = "messages.review_channel_route" as OpName;
-const sendOp = "messages.send_channel_route" as OpName;
-type Pick = { agent_id: string; reason: string };
-type Review = { kind: "addressed" | "no_match" } | { kind: "ready"; id: string; lead: string; picks: Pick[] };
-type Request = {
-  conversation_id: string;
-  expected_agents: string[];
-  text: string;
-  files: string[];
-  expect_files: Draft["expect_files"];
-};
-type RouteCall = {
-  (op: typeof reviewOp, input: Request, signal: AbortSignal): Promise<Review>;
-  (op: typeof sendOp, input: { draft: Request; id: string; picks: Pick[] }): Promise<unknown>;
-};
+const reviewOp = "messages.review_channel_route";
+const sendOp = "messages.send_channel_route";
+type Review = Output<typeof reviewOp>;
 type Open = {
   call: ReturnType<typeof useCall>;
   draft: Draft;
@@ -33,7 +21,6 @@ type Open = {
 
 export function useChannelRouting(chat: Conversation, sent: () => void) {
   const call = useCall();
-  const routeCall = call as unknown as RouteCall;
   const supported = useHasAll([reviewOp, sendOp]);
   const owner = useOwner();
   const { byId } = useAgents();
@@ -64,7 +51,7 @@ export function useChannelRouting(chat: Conversation, sent: () => void) {
   );
 
   const current = open?.call === call && open.chat.id === chat.id ? open : undefined;
-  const request = current && {
+  const request: Input<typeof reviewOp> | undefined = current && {
     conversation_id: current.chat.id,
     expected_agents: current.chat.agent_ids,
     text: current.draft.text,
@@ -89,7 +76,7 @@ export function useChannelRouting(chat: Conversation, sent: () => void) {
     setError(undefined);
     try {
       // These operations are optional when connected to an older engine.
-      const answer = await routeCall(reviewOp, request, abort.signal);
+      const answer = await call(reviewOp, request, abort.signal);
       if (!abort.signal.aborted) setReview(answer);
     } catch (e) {
       if (!abort.signal.aborted) setError(asError(e));
@@ -108,8 +95,7 @@ export function useChannelRouting(chat: Conversation, sent: () => void) {
     setBusy("send");
     setError(undefined);
     try {
-      if (review.kind === "ready")
-        await routeCall(sendOp, { draft: request, id: review.id, picks: review.picks });
+      if (review.kind === "ready") await call(sendOp, { draft: request, id: review.id, picks: review.picks });
       else if (review.kind === "addressed") await sendDraft(call, current.chat, current.draft);
       else return;
     } catch (e) {

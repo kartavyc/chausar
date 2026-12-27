@@ -32,6 +32,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
 | Chat → Share a requested file | A paired member cancels selection, changes chats, declines a request and then shares one selected text file once. | chat-local-file-request | 1 | |
+| Chat → Split side tabs | Split groups, move a live editor and keep unsaved work across layout changes. Check mobile and Hindi controls. | panel-tabs | 7 | related.png related-mobile.png |
+| Chat → Trusted sites | Remember one approved HTTPS site for this workspace and login. Check subdomains and misleading addresses separately. | chat-trusted-sites | 3 | |
+| Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
+| Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
+| Work → Set aside quiet tasks | Opt in to a daily check and restore a quiet task in English and Hindi. | task-set-aside | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
 | Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
@@ -112,7 +117,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Browser → Chrome panel | Install a test panel, pair a single workspace and review tab text. Disconnect the panel and test that old requests cannot reconnect. Keep separate profiles available. | chrome-panel | 3 | review.png reply.png |
 | Browser → Site permissions | Change what an agent can do on a site from a live tab and then from its browser profile. Verify that both show the same rule. | browser-sites | 1 | |
 | Browser → Clear one site | Cancel once, then confirm the exact site and selected profile. Verify that cancellation keeps the cookie and confirmation reloads the tab without it. | browser-site-reset | 1 | |
-| Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. | browser-elements | 4 | picker.png phone-hi.png |
+| Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. Review the selected text before adding it to a draft. | browser-elements | 5 | picker.png phone-hi.png |
 | Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |

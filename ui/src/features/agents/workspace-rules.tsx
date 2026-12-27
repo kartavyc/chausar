@@ -1,30 +1,11 @@
 import { FilePenLine } from "lucide-react";
 import { useState } from "react";
-import type { Agent } from "@/contracts";
+import type { Agent, Output } from "@/contracts";
 import { asError, type EngineError, useCall, useHasAll } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Textarea, toast } from "@/kit";
 
-type RulesFile = {
-  name: "AGENTS.md" | "CLAUDE.md";
-  exists: boolean;
-  text: string;
-  revision: string;
-};
-type RulesRequest = { id: string };
-type RulesEdit = RulesRequest & { expected: string };
-
-// Keep these typed until the contracts are regenerated with the engine.
-declare module "@/contracts" {
-  interface Ops {
-    "agents.workspace_rules": { input: RulesRequest; output: RulesFile };
-    "agents.save_workspace_rules": { input: RulesEdit & { text: string }; output: RulesFile };
-    "agents.apply_workspace_rules": {
-      input: RulesEdit & { expected_instructions: string };
-      output: Agent;
-    };
-  }
-}
+type RulesFile = Output<"agents.workspace_rules">;
 
 export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: boolean }) {
   const has = useHasAll([

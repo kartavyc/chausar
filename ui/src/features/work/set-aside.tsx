@@ -1,21 +1,12 @@
 import { useState } from "react";
-import type { ById as RestoreId, Done as RestoreDone, Empty as SettingQuery, Task } from "@/contracts";
+import type { Task } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Load } from "@/kit";
 import { useMay } from "@/shell/role";
 
-type SetAsidePreference = { enabled: boolean };
-declare module "@/contracts" {
-  interface Ops {
-    "tasks.set_aside_setting": { input: SettingQuery; output: SetAsidePreference };
-    "tasks.set_aside_configure": { input: SetAsidePreference; output: SetAsidePreference };
-    "tasks.restore_set_aside": { input: RestoreId; output: RestoreDone };
-  }
-}
-
 export function setAsideAt(task: Task) {
-  return (task as Task & { set_aside_at?: number }).set_aside_at;
+  return task.set_aside_at;
 }
 
 export function SetAsideSettings() {
