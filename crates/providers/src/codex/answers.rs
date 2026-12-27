@@ -1,5 +1,6 @@
-//! Codex sometimes asks its client for a decision. Nobody is watching a Chausar run, so every
-//! question has a fixed answer:
+//! Codex sometimes asks its client for a decision. Native approval is not a review of a
+//! confined action. Even a request with a command or a file name can be for a sandbox
+//! exception. Never translate one into a different action or accept it on the owner's behalf.
 //!
 //! - Its own commands and edits are governed by the sandbox. Anything that needs more than the
 //!   sandbox allows is declined; the model is told and carries on.
@@ -14,20 +15,22 @@ pub enum Answer {
     Refuse(&'static str),
 }
 
+pub fn mcp(p: &Value, live: bool) -> Value {
+    let tool_call = p["_meta"]["codex_approval_kind"] == "mcp_tool_call";
+    if live && p["serverName"] == super::items::SERVER && tool_call {
+        json!({ "action": "accept", "content": {}, "_meta": null })
+    } else {
+        json!({ "action": "decline", "content": null, "_meta": null })
+    }
+}
+
 pub fn answer(method: &str, p: &Value) -> Answer {
     Answer::Give(match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
             json!({ "decision": "decline" })
         }
         "item/permissions/requestApproval" => json!({ "permissions": {}, "scope": "turn" }),
-        "mcpServer/elicitation/request" => {
-            let tool_call = p["_meta"]["codex_approval_kind"] == "mcp_tool_call";
-            if p["serverName"] == super::items::SERVER && tool_call {
-                json!({ "action": "accept", "content": {}, "_meta": null })
-            } else {
-                json!({ "action": "decline", "content": null, "_meta": null })
-            }
-        }
+        "mcpServer/elicitation/request" => mcp(p, false),
         "item/tool/requestUserInput" => {
             let note = "Nobody is at this prompt. Ask in your reply instead, or carry on with a sensible assumption and say which.";
             let answers: serde_json::Map<String, Value> = p["questions"]
@@ -67,10 +70,7 @@ mod tests {
             json!({})
         );
         let ask = |server: &str, kind: &str| {
-            give(
-                "mcpServer/elicitation/request",
-                json!({"serverName": server, "_meta": {"codex_approval_kind": kind}}),
-            )["action"]
+            mcp(&json!({"serverName": server, "_meta": {"codex_approval_kind": kind}}), true)["action"]
                 .clone()
         };
         assert_eq!(ask("chausar", "mcp_tool_call"), "accept");

@@ -228,13 +228,8 @@ impl Codex {
             again["threadId"] = thread.into();
             again["excludeTurns"] = true.into();
             match s.call("thread/resume", again).await {
-                Ok(r) if !reach::took(&r) => return Err(fault::no_rules(ID, NAME)),
-                Ok(r)
-                    if req.reopen.as_ref().is_some_and(|check| check.retry)
-                        && r["thread"]["id"] != thread =>
-                {
-                    return Err(fault::stopped());
-                }
+                Ok(r) if !reach::took(&r, req) => return Err(fault::no_rules(ID, NAME)),
+                Ok(r) if r["thread"]["id"] != thread => return Err(fault::stopped()),
                 Ok(r) => return Ok((thread.into(), false, text(&r["model"]))),
                 // No turn/start has been sent. Unload the old tool token before
                 // allowing a new attempt. An unconfirmed unload is ambiguous.
@@ -267,7 +262,7 @@ impl Codex {
             }
             _ => failed(e, &s.peer),
         })?;
-        if !reach::took(&r) {
+        if !reach::took(&r, req) {
             return Err(fault::no_rules(ID, NAME));
         }
         let id = text(&r["thread"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "thread without an id"))?;
@@ -394,6 +389,16 @@ impl Runtime for Codex {
         // Its sandbox compares real paths.
         req.cwd = req.cwd.canonicalize()?;
         crate::jail::extra_folders(&mut req, &events).await;
+        if !req.own_tools && req.mcp.is_some() {
+            // Include this in the instruction mark so transitions on resume inject the new rule.
+            req.system.push_str(
+                "\nYour own tools are read-only. If the task and your allowed Chausar tools permit it, \
+                 request a file change through files.write with its workspace path and exact text, or a \
+                 confined command through terminals.run with its exact command and workspace folder. \
+                 Use tools_search and tools_call if needed. Never request extra folders or network access. \
+                 If waiting_for_owner is returned, end the turn and wait for the result. Do not repeat the call.",
+            );
+        }
         let s = self.server().await?;
         let account = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
         if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
@@ -485,6 +490,7 @@ impl Runtime for Codex {
         let end = self
             .follow(&s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts)
             .await;
+        drop(news); // Decline any queued consent before waiting for unsubscribe.
         let finish = match end {
             Ok(f) => f,
             Err(e) if fault::why(&e) == Some(fault::reason::LOST) => {
@@ -539,7 +545,8 @@ impl Runtime for Codex {
             .map_err(|e| failed(e, &s.peer))?;
         let mut map = Mapper::default();
         let wait = async {
-            while let Some((method, params)) = news.recv().await {
+            while let Some(note) = news.recv().await {
+                let Note::Event(method, params) = note else { continue };
                 if let (_, Some(f)) = map.on(&method, &params) {
                     return Some(f);
                 }
@@ -597,7 +604,16 @@ impl Codex {
                 stopping.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(86_400));
             tokio::select! {
                 n = news.recv() => {
-                    let Some((method, params)) = n else { return Err(fault::lost(ID, NAME)) };
+                    let (method, params) = match n {
+                        Some(Note::Event(method, params)) => (method, params),
+                        Some(Note::Mcp { turn: asked, reply }) => {
+                            let live = req.mcp.is_some() && asked == turn
+                                && stopping.is_none() && !req.cancel.is_cancelled();
+                            let _ = reply.send(live);
+                            continue;
+                        }
+                        None => return Err(fault::lost(ID, NAME)),
+                    };
                     let (out, finish) = map.on(&method, &params);
                     for e in out {
                         let _ = events.send(e).await;

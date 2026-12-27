@@ -65,7 +65,7 @@ fn app_server() {
                     }
                 }
                 ok(
-                    json!({"thread":{"id":"nursery"},"model":"cedar","activePermissionProfile":{"id":"chausar"}}),
+                    json!({"thread":{"id":"nursery"},"model":"cedar","activePermissionProfile":{"id":p["config"]["default_permissions"]}}),
                 );
             }
             "turn/start" => {

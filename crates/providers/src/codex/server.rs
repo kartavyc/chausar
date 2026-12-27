@@ -11,13 +11,17 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub const QUICK: Duration = Duration::from_secs(30);
 const MODELS_FRESH: Duration = Duration::from_secs(600);
 
-/// A notification for one conversation: method and params.
-pub type Note = (String, Value);
+/// Put consent in the same queue as completion. Even a request immediately after the
+/// turn/start reply must wait for the confirmed turn id, and an ended turn cannot consent.
+pub enum Note {
+    Event(String, Value),
+    Mcp { turn: String, reply: oneshot::Sender<bool> },
+}
 
 pub struct Server {
     pub peer: Arc<Peer>,
@@ -81,7 +85,7 @@ impl Server {
     /// Receive a conversation's notifications. `None` when a turn is already running in it.
     pub fn follow(&self, thread: &str) -> Option<mpsc::UnboundedReceiver<Note>> {
         let mut routes = lock(&self.routes);
-        if routes.get(thread).is_some_and(|t| !t.is_closed()) {
+        if routes.contains_key(thread) {
             return None;
         }
         let (tx, rx) = mpsc::unbounded_channel();
@@ -246,6 +250,20 @@ async fn dispatch(server: Weak<Server>, mut incoming: mpsc::Receiver<Incoming>) 
         match message {
             Incoming::Ask { id, method, params } => {
                 tracing::info!(method, "Codex asked for a decision");
+                if method == "mcpServer/elicitation/request"
+                    && let (Some(thread), Some(turn)) =
+                        (params["threadId"].as_str(), params["turnId"].as_str())
+                    && let Some(route) = lock(&s.routes).get(thread).cloned()
+                {
+                    let (reply, wait) = oneshot::channel();
+                    let _ = route.send(Note::Mcp { turn: turn.into(), reply });
+                    let peer = s.peer.clone();
+                    tokio::spawn(async move {
+                        let live = matches!(tokio::time::timeout(QUICK, wait).await, Ok(Ok(true)));
+                        peer.reply(id, super::answers::mcp(&params, live)).await;
+                    });
+                    continue;
+                }
                 match answer(&method, &params) {
                     Answer::Give(v) => s.peer.reply(id, v).await,
                     Answer::Refuse(why) => s.peer.refuse(id, -32601, why).await,
@@ -287,7 +305,7 @@ impl Server {
         if let Some(thread) = params["threadId"].as_str() {
             let route = lock(&self.routes).get(thread).cloned();
             if let Some(r) = route {
-                let _ = r.send((method, params));
+                let _ = r.send(Note::Event(method, params));
             }
         }
     }

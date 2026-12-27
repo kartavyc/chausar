@@ -32,6 +32,9 @@ fn fixture() {
                 "initialize" => ok(io, json!({ "userAgent": "chausar/9.9.9 (Mac OS)", "somethingNew": true })),
                 // A conversation from the owner's own folder is never looked for here.
                 "thread/resume" if role == "fresh_only" => std::process::exit(9),
+                "thread/resume" if role == "wrong_thread" => {
+                    ok(io, json!({"thread":{"id":"other"},"activePermissionProfile":{"id":"chausar-read-only"}}))
+                }
                 "thread/resume" => ok(io, json!({ "thread": { "id": "t1" }, "model": "m1", "activePermissionProfile": { "id": "chausar" } })),
                 "thread/delete" => ok(io, json!({})),
                 "thread/inject_items" => {
@@ -58,8 +61,9 @@ fn fixture() {
                     assert_eq!(p["config"]["agents"]["enabled"], false);
                     // Its rules, and no older kind of sandbox that would take their place.
                     assert!(p["sandbox"].is_null());
-                    assert_eq!(p["config"]["default_permissions"], "chausar");
-                    let rules = &p["config"]["permissions"]["chausar"];
+                    let profile = if held { "chausar-read-only" } else { "chausar" };
+                    assert_eq!(p["config"]["default_permissions"], profile);
+                    let rules = &p["config"]["permissions"][profile];
                     assert_eq!(rules["filesystem"][p["cwd"].as_str().unwrap()], if held { "read" } else { "write" });
                     assert_eq!(rules["filesystem"]["/a/chausar/home"], "deny");
                     // Finding 28: a closed home is never opened again through an extra folder.
@@ -76,7 +80,7 @@ fn fixture() {
                     if held {
                         assert_eq!(p["config"]["web_search"], "disabled");
                     }
-                    let took = if role == "old" { "" } else { "chausar" };
+                    let took = if role == "old" { "" } else { profile };
                     ok(io, json!({ "thread": { "id": "t1" }, "model": "m1", "activePermissionProfile": { "id": took } }));
                 }
                 "turn/start" => {
@@ -88,6 +92,20 @@ fn fixture() {
                     assert!(role != "old" && p["sandboxPolicy"].is_null());
                     assert_eq!(p["effort"], "low");
                     ok(io, json!({ "turn": { "id": "u1", "status": "inProgress" } }));
+                    if matches!(role, "mcp" | "held") {
+                        for (thread, turn, server, expected) in [
+                            ("t1", "u1", "chausar", if role == "mcp" { "accept" } else { "decline" }),
+                            ("t1", "u0", "chausar", "decline"),
+                            ("t1", "u1", "another", "decline"),
+                            ("other", "u1", "chausar", "decline"),
+                        ] {
+                            io.say(json!({"id":"tool","method":"mcpServer/elicitation/request","params":{
+                                "threadId":thread,"turnId":turn,"serverName":server,
+                                "_meta":{"codex_approval_kind":"mcp_tool_call"}
+                            }}));
+                            assert_eq!(io.hear().unwrap()["result"]["action"], expected);
+                        }
+                    }
                     if role == "duplicates" {
                         for n in 0..3 {
                             let request = io.hear().unwrap();
@@ -122,6 +140,17 @@ fn fixture() {
                     io.say(json!({ "id": "ask-1", "method": "item/commandExecution/requestApproval", "params": { "threadId": "t1" } }));
                     let a = io.hear().unwrap();
                     assert_eq!((&a["id"], &a["result"]["decision"]), (&json!("ask-1"), &json!("decline")));
+                    // A plausible target does not prove that accepting stays in the sandbox.
+                    for (method, params) in [
+                        ("item/commandExecution/requestApproval", json!({"threadId":"t1","turnId":"u1",
+                            "itemId":"cmd","command":"fictional-report","cwd":"/","availableDecisions":["accept","decline"]})),
+                        ("item/fileChange/requestApproval", json!({"threadId":"t1","turnId":"u1",
+                            "itemId":"edit","grantRoot":"/"})),
+                        ("item/fileChange/requestApproval", json!({"threadId":"t1","turnId":"u0","itemId":"old"})),
+                    ] {
+                        io.say(json!({"id":"native","method":method,"params":params}));
+                        assert_eq!(io.hear().unwrap()["result"], json!({"decision":"decline"}));
+                    }
                     io.say(json!({ "id": "ask-2", "method": "future/question", "params": {} }));
                     assert_eq!(io.hear().unwrap()["error"]["code"], -32601);
                     // Two messages without a phase: only the second is the answer.
@@ -154,11 +183,20 @@ async fn run(role: &str) -> (chausar_kernel::Result<Ended>, Vec<TurnEvent>, Code
     if role == "held" {
         (req.own_tools, req.network) = (false, true);
     }
+    if role == "mcp" {
+        req.mcp = Some(McpAddress { url: "http://127.0.0.1:1/mcp".into(), token: token() });
+    }
     let (tx, seen) = collect();
     let end = c.turn(req, tx).await;
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let events = seen.lock().unwrap().clone();
     (end, events, c)
+}
+
+#[tokio::test]
+async fn only_the_live_turn_with_our_mcp_address_can_consent_to_a_tool_call() {
+    run("mcp").await.0.unwrap();
+    run("held").await.0.unwrap();
 }
 
 #[tokio::test]
@@ -218,6 +256,18 @@ async fn without_its_own_tools_it_is_read_only_and_offline_and_says_so() {
 async fn one_that_does_not_take_the_rules_gets_no_work() {
     let e = run("old").await.0.unwrap_err();
     assert_eq!((e.code, e.data.unwrap()["need"].as_str()), (Code::NotAllowedNow, Some("update")));
+}
+
+#[tokio::test]
+async fn a_read_only_resume_rejects_a_stale_writable_profile_or_another_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    for (role, code) in [("stale", Code::NotAllowedNow), ("wrong_thread", Code::Cancelled)] {
+        let c = Codex::new(Some(program(role)));
+        let (mut req, _steer) = request("Review", dir.path(), Tools::none());
+        req.own_tools = false;
+        req.session = Some("t1@chausar#previous".into());
+        assert_eq!(c.turn(req, collect().0).await.unwrap_err().code, code);
+    }
 }
 
 #[tokio::test]

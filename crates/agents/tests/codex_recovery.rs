@@ -66,7 +66,7 @@ fn fixture() {
                     fs::write(file("cwd"), cwd).unwrap();
                 }
                 ok(
-                    json!({"thread":{"id":if probe {"probe"} else {&thread}},"activePermissionProfile":{"id":"chausar"},"model":"model-a"}),
+                    json!({"thread":{"id":if probe {"probe"} else {&thread}},"activePermissionProfile":{"id":p["config"]["default_permissions"]},"model":"model-a"}),
                 )
             }
             "turn/start" if probe => {

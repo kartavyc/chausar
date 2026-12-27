@@ -10,7 +10,11 @@ use crate::runtime::{Input, TurnRequest};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
-const PROFILE: &str = "chausar";
+// A loaded thread can keep its previous profile on resume. A writable profile must
+// never count as confirmation that this turn is read-only.
+fn profile(req: &TurnRequest) -> &'static str {
+    if req.own_tools { "chausar" } else { "chausar-read-only" }
+}
 
 /// Settings that go with a conversation. `private` is the turn's own home and temporary folder.
 pub fn rules(req: &TurnRequest, private: &Path) -> Value {
@@ -51,9 +55,10 @@ pub fn rules(req: &TurnRequest, private: &Path) -> Value {
     if let Some(p) = jail::rustup_home() {
         env["RUSTUP_HOME"] = json!(p);
     }
+    let name = profile(req);
     json!({
-        "default_permissions": PROFILE,
-        "permissions": { PROFILE: {
+        "default_permissions": name,
+        "permissions": { name: {
             "filesystem": files,
             "network": { "enabled": online, "domains": { "*": "allow" }, "allow_local_binding": false },
         } },
@@ -65,6 +70,6 @@ pub fn rules(req: &TurnRequest, private: &Path) -> Value {
     })
 }
 /// Whether Codex really took the rules. An older one ignores names it does not know.
-pub fn took(started: &Value) -> bool {
-    started["activePermissionProfile"]["id"] == PROFILE
+pub fn took(started: &Value, req: &TurnRequest) -> bool {
+    started["activePermissionProfile"]["id"] == profile(req)
 }

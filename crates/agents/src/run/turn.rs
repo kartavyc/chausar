@@ -158,6 +158,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
     let cwd = agent::agent_dir(k.home(), &a)?;
     let (reopen, binding) = attempt.unzip();
+    // A native Codex approval can release a sandbox restriction. In Suggest, keep its own
+    // tools read-only and ask through the same policy-bound MCP calls as a model by key.
+    // Both the run's inherited ceiling and a more recent reduction on the agent hold.
+    let reviewed = hub.is_codex(&r.provider_id)
+        && run.autonomy.min(a.profile.autonomy) == chausar_kernel::Autonomy::Suggest;
     let req = TurnRequest {
         reopen,
         run_id: run.id.clone(),
@@ -174,7 +179,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
         // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
         network: a.profile.network && run.autonomy > chausar_kernel::Autonomy::Suggest,
-        own_tools: run.tools.is_none() && free.is_some(),
+        own_tools: run.tools.is_none() && free.is_some() && !reviewed,
         cancel: turn_cancel.clone(),
         steer: steered,
     };
