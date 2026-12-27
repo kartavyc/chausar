@@ -329,7 +329,8 @@ for (const step of [2, null] as const) {
     const desk = await standInMail();
     const candidateInbox = await standInMail();
     const deskAddress = "questions@desk.example";
-    const candidateAddress = "aarav@mail.example";
+    // The monitored application mailbox cannot be the candidate’s private reply address.
+    const candidateAddress = "aarav@personal.example";
     try {
       const { connection_id } = (await call("connections.start", {
         connector: "mail",
