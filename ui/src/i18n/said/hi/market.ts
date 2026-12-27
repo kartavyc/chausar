@@ -7,8 +7,6 @@ export const hi: Words = {
   "The linked email does not have the exact question or approval needed for this stage.":
     "लिंक किए गए ईमेल के लिए इस चरण में ज़रूरी वही सवाल या मंज़ूरी दर्ज नहीं है।",
   "The linked employer email has no reply yet.": "लिंक किए गए नियोक्ता के ईमेल का जवाब अभी नहीं आया है।",
-  "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.":
-    "नया संदेश तैयार करने से पहले उम्मीदवार के निजी सेवा ईमेल की जाँच करें और उनकी उम्मीदवार फ़ाइल में उसकी पुष्टि करें।",
   "Choose the subject of exactly one sent sandbox email.": "सैंडबॉक्स से भेजे गए किसी एक ईमेल का विषय चुनें।",
   "The conversation belongs to another sandbox mailbox.": "यह बातचीत सैंडबॉक्स के किसी और मेलबॉक्स की है।",
   "Only sandbox email can start an unrelated conversation.": "नई बातचीत सिर्फ़ सैंडबॉक्स के ईमेल से शुरू की जा सकती है।",

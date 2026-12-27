@@ -108,6 +108,22 @@
     }
    },
    {
+    "id": "careers_subject",
+    "kind": "tool",
+    "title": "Find the person in Job search",
+    "config": {
+     "tool": "careers.candidate",
+     "input": {
+      "id": "{{ nodes.client.output.fields.candidate }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": -160
+    },
+    "on_error": "branch"
+   },
+   {
     "id": "thread",
     "kind": "tool",
     "title": "The conversation",
@@ -120,6 +136,42 @@
     "position": {
      "x": 960,
      "y": 0
+    }
+   },
+   {
+    "id": "service_sender",
+    "kind": "condition",
+    "title": "Is this their service address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.client.output.fields.service_email_confirmed | default(false) }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.careers_subject.output.candidate.ref }}",
+       "op": "eq",
+       "to": "{{ nodes.client.output.fields.ref }}"
+      },
+      {
+       "value": "{{ nodes.careers_subject.output.candidate.email }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ nodes.careers_subject.output.candidate.email }}",
+       "op": "eq",
+       "to": "{{ nodes.client.output.fields.email }}"
+      },
+      {
+       "value": "{{ (nodes.thread.output.person.identities | selectattr('id', 'eq', (nodes.thread.output.messages | selectattr('id', 'eq', trigger.data.message_id) | selectattr('direction', 'eq', 'in') | first).identity_id) | first).address }}",
+       "op": "eq",
+       "to": "{{ nodes.careers_subject.output.candidate.email }}"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": -160
     }
    },
    {
@@ -2217,11 +2269,30 @@
    },
    {
     "from": "client",
+    "to": "careers_subject"
+   },
+   {
+    "from": "careers_subject",
     "to": "thread"
    },
    {
+    "from": "careers_subject",
+    "to": "you",
+    "port": "error"
+   },
+   {
     "from": "thread",
-    "to": "words"
+    "to": "service_sender"
+   },
+   {
+    "from": "service_sender",
+    "to": "words",
+    "port": "yes"
+   },
+   {
+    "from": "service_sender",
+    "to": "you",
+    "port": "no"
    },
    {
     "from": "words",

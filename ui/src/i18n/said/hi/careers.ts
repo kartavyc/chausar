@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.":
+    "नया संदेश तैयार करने से पहले उम्मीदवार के निजी सेवा ईमेल की जाँच करें और उनकी उम्मीदवार फ़ाइल में उसकी पुष्टि करें।",
+  "Only the owner can change a candidate's private service email.":
+    "उम्मीदवार का निजी सेवा ईमेल केवल मालिक बदल सकते हैं।",
   "Assign a connected email account to this candidate before using it for employer emails.":
     "नियोक्ताओं को ईमेल भेजने से पहले इस उम्मीदवार को एक जुड़ा हुआ ईमेल खाता सौंपें।",
   "The open draft uses a different mailbox. Stop it before preparing a replacement.":

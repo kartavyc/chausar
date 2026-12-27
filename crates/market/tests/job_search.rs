@@ -62,6 +62,41 @@ async fn desk_mail_requires_the_current_confirmed_service_address() {
     assert!(result.transcript.is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn desk_enrollment_uses_the_confirmed_address_for_the_invitation_and_opt_in() {
+    let mut files = playbook();
+    let cases = [
+        ("two-addresses", "Leena Das", "+447700900128", "leena@signup.example", "leena@private.example"),
+        (
+            "connected-signup",
+            "Isha Bose",
+            "+447700900129",
+            "con_connected_signup@sandbox.invalid",
+            "isha@private.example",
+        ),
+    ];
+    for (id, name, phone, signup, service) in cases {
+        files.insert(
+            format!("tests/{id}.yaml"),
+            include_str!("fixtures/job-search-two-addresses.yaml")
+                .replace("SCENARIO_ID", id)
+                .replace("Leena Das", name)
+                .replace("+447700900128", phone)
+                .replace("SANDBOX_MAILBOX", &format!("con_{}", id.replace('-', "_")))
+                .replace("SIGNUP_ADDRESS", signup)
+                .replace("leena@private.example", service),
+        );
+    }
+    let r = run(&files).await;
+    assert_eq!(r.verdict, Verdict::Pass, "{}", shown(&r));
+    for (id, _, _, _, service) in cases {
+        let scenario = r.scenarios.iter().find(|scenario| scenario.id == id).unwrap();
+        assert_eq!((scenario.failed, scenario.blocked), (0, 0), "{}", shown(&r));
+        assert_eq!(scenario.transcript.len(), 2);
+        assert!(scenario.transcript.iter().all(|mail| mail.to == service));
+    }
+}
+
 /// Takes one protection out: `from` must be there exactly once.
 async fn fails_without(file: &str, from: &str, to: &str) {
     let mut f = playbook();

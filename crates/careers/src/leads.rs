@@ -4,7 +4,7 @@
 use crate::candidates::{self, Candidate, NewCandidate};
 use crate::db::{after, all, count, opt};
 use crate::machines::*;
-use crate::{stages, text};
+use crate::{service_email, stages, text};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
 use chausar_kernel::{
     ById, Code, Ctx, Empty, Error, MINUTE, Ms, NewEvent, Op, Result, Setup, enum_col, json_col, new_id,
@@ -275,6 +275,9 @@ pub fn register(s: &mut Setup) {
             let who = c.actor.to_string();
             let out: Candidate = c.write(|tx| {
                 let l = one(tx, &i.id)?;
+                let email = service_email::for_lead(tx, &ws, &l.reference)?
+                    .map(|confirmed| confirmed.email)
+                    .or_else(|| l.form.email.clone());
                 tx.advance::<LeadMachine>(&i.id, LeadEvent::Pick, None)?;
                 let id = candidates::create(
                     tx,
@@ -284,7 +287,7 @@ pub fn register(s: &mut Setup) {
                         lead: Some(&l.id),
                         name: &l.name,
                         phone: Some(l.phone.clone()),
-                        email: l.form.email.clone(),
+                        email,
                         operator: Some(&who),
                         stage: Stage::Picked,
                         how: "taken on",

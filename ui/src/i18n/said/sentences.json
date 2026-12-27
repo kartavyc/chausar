@@ -493,6 +493,10 @@
       "crate": "server"
     },
     {
+      "text": "A different email is already open for this review.",
+      "crate": "careers"
+    },
+    {
       "text": "A document has between 1 and 200 lines.",
       "crate": "business"
     },
@@ -9517,6 +9521,10 @@
       "crate": "files"
     },
     {
+      "text": "Only the owner can change a candidate's private service email.",
+      "crate": "careers"
+    },
+    {
       "text": "Only the owner can change a check-in with its own AI.",
       "crate": "workflows"
     },
@@ -10622,6 +10630,10 @@
     },
     {
       "text": "Prepare a candidate for an interview",
+      "crate": "careers"
+    },
+    {
+      "text": "Prepare a candidate's review email",
       "crate": "careers"
     },
     {
@@ -14561,6 +14573,10 @@
       "crate": "careers"
     },
     {
+      "text": "That client no longer exists.",
+      "crate": "careers"
+    },
+    {
       "text": "That code did not work.",
       "crate": "server"
     },
@@ -16493,6 +16509,14 @@
       "crate": "business"
     },
     {
+      "text": "The linked email does not have the exact question or approval needed for this stage.",
+      "crate": "market"
+    },
+    {
+      "text": "The linked employer email has no reply yet.",
+      "crate": "market"
+    },
+    {
       "text": "The list at that address is larger than 8 MB.",
       "crate": "market"
     },
@@ -17239,6 +17263,10 @@
     {
       "text": "The result of this step is too big to pass on.",
       "crate": "workflows"
+    },
+    {
+      "text": "The review email is still being prepared.",
+      "crate": "careers"
     },
     {
       "text": "The review model did not give a valid decision. Please decide.",
@@ -19113,6 +19141,10 @@
       "crate": "agents"
     },
     {
+      "text": "This review email is out of date. Prepare it again.",
+      "crate": "careers"
+    },
+    {
       "text": "This role can no longer go ahead. {text}",
       "crate": "careers"
     },
@@ -20169,6 +20201,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use the job search workflow to record this employer email stage.",
+      "crate": "market"
+    },
+    {
       "text": "Use the latest email on the device that requested it, or ask for a new code.",
       "crate": "server"
     },
@@ -20258,7 +20294,7 @@
     },
     {
       "text": "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.",
-      "crate": "market"
+      "crate": "careers"
     },
     {
       "text": "Version",

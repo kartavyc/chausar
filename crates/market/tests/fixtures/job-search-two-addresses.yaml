@@ -1,0 +1,90 @@
+id: SCENARIO_ID
+title: The verified service address is used for invitation and agreement
+kind: edge
+model:
+  - {when: "- not_now:", step: 12, data: {intent: interested, summary: She agrees., asks_to_stop: false}}
+  - {when: "Say what they mean", step: 12, data: {intent: "yes", summary: She agrees., asks_to_stop: false}}
+  - {when: "- not_now:", step: 17, data: {intent: interested, summary: She agrees., asks_to_stop: false}}
+  - {when: "Say what they mean", step: 17, data: {intent: "yes", summary: She agrees., asks_to_stop: false}}
+  - {when: "- not_now:", step: 23, data: {intent: interested, summary: She agrees., asks_to_stop: false}}
+  - {when: "Say what they mean", step: 23, data: {intent: "yes", summary: She agrees., asks_to_stop: false}}
+steps:
+  - call: {op: sandbox.connect, input: {ids: [SANDBOX_MAILBOX]}, expect: {}}
+  - call:
+      op: careers.lead_submit
+      input: {name: Leena Das, phone: "+447700900128", is_adult: true, form: {email: SIGNUP_ADDRESS}}
+      expect: {output: {ok: true}}
+  - workflow: {id: new-sign-up, expect: {}}
+  - call:
+      op: sandbox.belongs
+      input: {id: SANDBOX_MAILBOX, to: {type: js_client, id: "$record:js_client:Leena Das"}}
+      expect: {}
+  - owner: {op: careers.lead_pick, input: {name: Leena Das}, expect: {code: conflict}}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: leena@private.example, service_email_confirmed: true}}
+      expect: {}
+  - owner:
+      op: careers.lead_pick
+      input: {name: Leena Das}
+      expect: {output: {email: leena@private.example, stage: picked}}
+  - call:
+      op: careers.leads
+      input: {}
+      expect: {output: [{name: Leena Das, form: {email: SIGNUP_ADDRESS}, state: picked}]}
+  - workflow: {id: desk-round, expect: {}}
+  - approve: {expect: 1, to: leena@private.example}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: SIGNUP_ADDRESS}}
+      expect: {}
+  # A reply to the invitation cannot enroll anyone after the desk's address is edited.
+  - reply: {from: leena@private.example, text: "Yes", expect: reply}
+  - answer: {workflow: client-replies, step: you, choice: done}
+  - call:
+      op: careers.candidates
+      input: {}
+      expect: {output: [{name: Leena Das, email: leena@private.example, stage: picked, consent_at: null}]}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: leena@private.example}}
+      expect: {}
+  - sent: {expect: 1}
+  # Changing the address back still requires a fresh owner confirmation.
+  - reply: {from: leena@private.example, text: "Yes", expect: reply}
+  - answer: {workflow: client-replies, step: you, choice: done}
+  - call:
+      op: careers.candidates
+      input: {}
+      expect: {output: [{name: Leena Das, email: leena@private.example, stage: picked, consent_at: null}]}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {service_email_confirmed: false}}
+      expect: {}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {service_email_confirmed: true}}
+      expect: {}
+  - call:
+      op: consent.check
+      input: {address: leena@private.example, channel: email, purpose: service}
+      expect: {output: {allowed: false}}
+  - reply: {from: leena@private.example, text: "Yes", expect: reply}
+  - call:
+      op: careers.candidates
+      input: {}
+      expect: {output: [{name: Leena Das, email: leena@private.example, stage: opted_in}]}
+  - call:
+      op: consent.check
+      input: {address: leena@private.example, channel: email, purpose: service}
+      expect: {output: {allowed: true}}
+  - call:
+      op: consent.check
+      input: {address: SIGNUP_ADDRESS, channel: email, purpose: service}
+      expect: {output: {allowed: false}}
+  - call:
+      op: consent.check
+      input: {address: "+447700900128", channel: whatsapp, purpose: service}
+      expect: {output: {allowed: false}}
+  - approve: {expect: 1, to: leena@private.example}
+  - sent: {expect: 2}

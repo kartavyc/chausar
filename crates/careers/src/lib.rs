@@ -47,6 +47,7 @@ pub mod released;
 pub mod report;
 mod review_email;
 pub mod roles;
+mod service_email;
 pub mod shadow;
 pub mod sources;
 pub mod stages;
@@ -276,6 +277,9 @@ impl Module for Careers {
         ws: &str,
         m: &chausar_kernel::Releasing,
     ) -> Result<Option<chausar_kernel::Withheld>> {
+        if let Some(why) = service_email::withheld(c, ws, m)? {
+            return Ok(Some(why));
+        }
         if let Some(review) = review_email::withheld(c, ws, m)? {
             return Ok(Some(review));
         }

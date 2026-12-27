@@ -5,10 +5,11 @@ use crate::guard::{self, Employers};
 use crate::heard::{self, Heard};
 use crate::machines::*;
 use crate::stages::{self, WaitingOn};
-use crate::{access, evidence, flags, text};
+use crate::{access, evidence, flags, service_email, text};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
 use chausar_kernel::{
-    ById, Ctx, Effect, Empty, Error, Facts, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str, new_id,
+    Actor, ById, Code, Ctx, Effect, Empty, Error, Facts, Ms, NewEvent, Op, Result, Setup, Tx, enum_col,
+    enum_str, new_id,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -311,8 +312,19 @@ pub fn register(s: &mut Setup) {
     s.ops.add(Op::read("careers.candidate", "Open a candidate"), |c: Ctx, i: ById| async move {
         access::check(&c, &i.id, "careers.candidate")?;
         c.read(|db| {
+            let mut candidate = get(db, &i.id)?;
+            if matches!(c.actor, Actor::Workflow { .. }) {
+                // A workflow uses this address to decide which desk replies it can act on.
+                // Hold it back while the file's confirmation or link needs the owner's review.
+                match service_email::for_candidate(db, c.workspace()?, &i.id) {
+                    Ok(Some(confirmed)) if !confirmed.matches_email(candidate.email.as_deref()) => candidate.email = None,
+                    Err(e) if e.code == Code::Conflict => candidate.email = None,
+                    Err(e) => return Err(e),
+                    Ok(_) => {}
+                }
+            }
             Ok(Detail {
-                candidate: get(db, &i.id)?,
+                candidate,
                 questions: flags::open_questions(db, &i.id)?,
                 history: all(db, "SELECT from_stage, to_stage, reason, actor, at FROM careers_stage_log WHERE candidate_id=? ORDER BY at DESC, id DESC LIMIT 100", [&i.id], |r| {
                     Ok(StageEntry { from: r.get(0)?, to: r.get(1)?, reason: r.get(2)?, actor: r.get(3)?, at: r.get(4)? })
@@ -377,6 +389,19 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::invalid("Use a timezone such as Asia/Kolkata."));
             }
             c.write(|tx| {
+                let email = if let Some(email) = &email
+                    && let Some(confirmed) = service_email::for_candidate(tx, &ws, &i.id)?
+                {
+                    if !matches!(c.actor, Actor::Owner) {
+                        return Err(Error::new(Code::Denied, "Only the owner can change a candidate's private service email."));
+                    }
+                    if !confirmed.matches_email(Some(email)) {
+                        return Err(service_email::check_file());
+                    }
+                    Some(confirmed.email)
+                } else {
+                    email
+                };
                 if let Some(p) = &phone
                     && opt(tx, "SELECT 1 FROM careers_candidates WHERE workspace_id=? AND phone=? AND id!=?", [&ws, p, &i.id], |_| Ok(()))?.is_some()
                 {
@@ -399,18 +424,46 @@ pub fn register(s: &mut Setup) {
             if i.words.trim().is_empty() || i.notice.trim().is_empty() {
                 return Err(Error::invalid("Give what they said and the notice they agreed to."));
             }
-            if c.read(|db| get(db, &i.id))?.opted_out_at.is_some() {
-                return Err(Error::conflict("They asked us to stop. That is final unless they write to us again and the owner reopens the case."));
+            let still_in = |who: &Candidate| {
+                if who.opted_out_at.is_some() {
+                    return Err(Error::conflict("They asked us to stop. That is final unless they write to us again and the owner reopens the case."));
+                }
+                Ok(())
+            };
+            let (who, confirmed) = c.read(|db| {
+                let who = get(db, &i.id)?;
+                still_in(&who)?;
+                let confirmed = service_email::for_candidate(db, &ws, &i.id)?;
+                if confirmed.as_ref().is_some_and(|confirmed| !confirmed.matches_email(who.email.as_deref())) {
+                    return Err(service_email::check_file());
+                }
+                Ok((who, confirmed))
+            })?;
+            let proof = heard::require_for(&c, &who, &i.words, i.heard.as_ref()).await?;
+            if let (Some(confirmed), Some(proof)) = (&confirmed, &proof)
+                && proof.email.as_ref() != Some(&confirmed.address)
+            {
+                return Err(service_email::check_file());
             }
-            let proof = heard::require(&c, &i.id, &i.words, i.heard.as_ref()).await?;
             if heard::is_helper(&c.actor.to_string()) && !evidence::means_yes(&i.words) {
                 return Err(Error::conflict("Their message is not a clear yes.")
                     .recovery("Ask them to answer yes if they agree, or ask the owner to record it."));
             }
+            let same_contact = |db: &Connection| {
+                let current = get(db, &i.id)?;
+                still_in(&current)?;
+                if current.email != who.email || current.phone != who.phone
+                    || service_email::for_candidate(db, &ws, &i.id)? != confirmed
+                {
+                    return Err(service_email::check_file());
+                }
+                Ok(())
+            };
+            c.read(same_contact)?;
             let sys = c.clone().with_actor(chausar_kernel::Actor::system("careers"));
-            let who = c.read(|db| get(db, &i.id))?;
-            // Agreement is checked against the address a message goes to, so it is kept for each one.
-            let at = [(who.phone, "whatsapp"), (who.email, "email")].into_iter().filter(|a| a.0.is_some());
+            // The desk's email notice only covers the verified service address.
+            let phone = if confirmed.is_none() { &who.phone } else { &None };
+            let at = [(phone, "whatsapp"), (&who.email, "email")].into_iter().filter(|a| a.0.is_some());
             for (address, channel) in at {
                 need(&sys, "consent.record", "Recording consent", json!({
                     "address": address, "about": {"type": "candidate", "id": i.id}, "purpose": "service", "channel": channel, "granted": true,
@@ -418,6 +471,7 @@ pub fn register(s: &mut Setup) {
                 })).await?;
             }
             c.write(|tx| {
+                same_contact(tx)?;
                 evidence::keep(tx, &ws, &i.id, evidence::StatementKind::Chat, None, &i.words, tx.now, proof.as_ref())?;
                 stages::opted_in(tx, &ws, &i.id, tx.now)?;
                 get(tx, &i.id)

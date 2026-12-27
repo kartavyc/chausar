@@ -7,6 +7,7 @@
 use crate::db::need;
 use crate::{candidates, text};
 use chausar_connect::inbox::direct_email::{self, DirectReply, SenderAuthentication};
+use chausar_kernel::address::Address;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Error, Ms, Reach, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -25,6 +26,7 @@ pub struct Proof {
     /// The whole message: a few words out of it can say the opposite.
     pub text: String,
     pub at: Ms,
+    pub email: Option<Address>,
 }
 
 /// For employer consent, a verified sender alone proves too little. Keep the exact direct
@@ -109,6 +111,10 @@ fn nobodys_word() -> Error {
 /// Find the message and make sure the candidate sent it with these words in it.
 pub async fn verify(c: &Ctx, candidate: &str, words: &str, h: &Heard) -> Result<Proof> {
     let who = c.read(|db| candidates::get(db, candidate))?;
+    verify_for(c, &who, words, h).await
+}
+
+async fn verify_for(c: &Ctx, who: &candidates::Candidate, words: &str, h: &Heard) -> Result<Proof> {
     let sys = c.clone().with_actor(Actor::system("careers"));
     let t = need(&sys, "inbox.thread", "Reading messages", json!({ "id": h.thread_id })).await?;
     let m = t["messages"]
@@ -124,25 +130,40 @@ pub async fn verify(c: &Ctx, candidate: &str, words: &str, h: &Heard) -> Result<
         .find(|i| i["id"].is_string() && i["id"] == m["identity_id"])
         .and_then(|i| i["address"].as_str())
         .unwrap_or_default();
-    let theirs = text::phone(from).is_some_and(|p| who.phone.as_deref() == Some(&p))
-        || text::email(from)
-            .is_some_and(|e| who.email.as_deref().is_some_and(|w| w.eq_ignore_ascii_case(&e)));
     let whole = m["text"].as_str().unwrap_or_default();
+    let at = m["sent_at"].as_i64().unwrap_or(c.k.now()).min(c.k.now());
+    let received_at = m["received_at"].as_i64().unwrap_or(at);
+    let email = Address::parse(from, Some("email")).ok();
+    let theirs = match &email {
+        Some(from) => {
+            let ws = c.workspace()?;
+            let confirmed = c.read(|db| crate::service_email::for_candidate(db, ws, &who.id))?;
+            who.email.as_deref().and_then(|e| Address::parse(e, Some("email")).ok()).as_ref() == Some(from)
+                && confirmed.is_none_or(|current| current.address == *from && received_at >= current.at)
+        }
+        None => !from.contains('@') && text::phone(from).is_some_and(|p| who.phone.as_deref() == Some(&p)),
+    };
     if !theirs || !text::quotes(whole, words) {
         return Err(nobodys_word());
     }
-    Ok(Proof {
-        message_id: h.message_id.clone(),
-        text: whole.into(),
-        at: m["sent_at"].as_i64().unwrap_or(c.k.now()).min(c.k.now()),
-    })
+    Ok(Proof { message_id: h.message_id.clone(), text: whole.into(), at, email })
 }
 /// For an answer. A person's word is enough. An assistant or workflow has to show the message, and
 /// the answer is all of it.
 pub async fn require(c: &Ctx, candidate: &str, words: &str, h: Option<&Heard>) -> Result<Option<Proof>> {
+    let who = c.read(|db| candidates::get(db, candidate))?;
+    require_for(c, &who, words, h).await
+}
+
+pub(super) async fn require_for(
+    c: &Ctx,
+    who: &candidates::Candidate,
+    words: &str,
+    h: Option<&Heard>,
+) -> Result<Option<Proof>> {
     match h {
         Some(h) => {
-            let p = verify(c, candidate, words, h).await?;
+            let p = verify_for(c, who, words, h).await?;
             if text::squash(&p.text) != text::squash(words) {
                 return Err(Error::invalid("That is only part of what they wrote.")
                     .recovery("Pass their whole message, word for word."));
