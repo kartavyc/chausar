@@ -7,8 +7,7 @@ use crate::types::*;
 use chausar_kernel::kernel::{ChatReader, ChatReaders};
 use chausar_kernel::people::agents::{AgentLevel, Tie};
 use chausar_kernel::{
-    ById, Code, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str,
-    new_id,
+    ById, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str, new_id,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use schemars::JsonSchema;
