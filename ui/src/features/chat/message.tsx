@@ -8,7 +8,10 @@ import {
   ChevronRight,
   Copy,
   FileInput,
+  Forward,
   GitBranch,
+  Image,
+  ImageOff,
   Info,
   MessageSquareReply,
   MoreHorizontal,
@@ -59,6 +62,8 @@ import { readingSpeed } from "./voice-input";
 import { useVoiceChoice } from "./voice-choices";
 import { useCan, useMay, useOwner } from "@/shell/role";
 import { replySource } from "./record";
+import { type useChatBackdrop, backdropImages } from "./backdrop";
+import { type useForwardMessage, forwardWords } from "./forward-message";
 
 import { replyWords } from "@/features/content/reply-words";
 
@@ -82,6 +87,9 @@ export type MessageProps = {
   again?: boolean;
   quoted?: Message;
   onShare?: (preview: string) => void;
+  onForward?: ReturnType<typeof useForwardMessage>["open"];
+  onBackdrop?: ReturnType<typeof useChatBackdrop>["set"];
+  onClearBackdrop?: () => void;
   onReply?: (m: Message) => void;
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
@@ -103,7 +111,8 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   ]);
   const allowPost = useMemo(() => owner && designs && Boolean(replyWords(m)), [owner, designs, m]);
   const composePost = allowPost ? () => makePost(true) : undefined;
-  const items = useMessageMenu(p, () => setEditing(true), composePost);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const items = useMessageMenu(p, menuButton, () => setEditing(true), composePost);
   const teamPost = parts.some((p) => p.type === "team_post");
   const replies = useMay("messages.send") && !teamPost && !!p.onReply;
   const mine = p.mine;
@@ -248,7 +257,13 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             )}
             <Menu
               trigger={
-                <IconButton size="sm" icon={MoreHorizontal} label={t("More for this message")} plainTip />
+                <IconButton
+                  ref={menuButton}
+                  size="sm"
+                  icon={MoreHorizontal}
+                  label={t("More for this message")}
+                  plainTip
+                />
               }
               items={items}
             />
@@ -454,7 +469,8 @@ function EditMessage({ message: m, onClose }: { message: Message; onClose: () =>
 }
 
 function useMessageMenu(
-  { message: m, store, onFollow, onShare, agent, mine }: MessageProps,
+  { message: m, store, onFollow, onShare, onForward, onBackdrop, onClearBackdrop, agent, mine }: MessageProps,
+  menuButton: React.RefObject<HTMLButtonElement | null>,
   onEdit: () => void,
   onPost?: () => void,
 ): MenuItem[] {
@@ -468,6 +484,7 @@ function useMessageMenu(
   const reading = useSpeaking() === m.id && reader?.state.get().id === m.id;
   const voices = useVoiceChoice();
   const text = () => textOf(store.partsOf(m.id));
+  const images = onBackdrop ? backdropImages(m) : [];
   return [
     can("messages.react") && {
       label: t("React"),
@@ -505,6 +522,26 @@ function useMessageMenu(
         icon: SendHorizontal,
         onSelect: () => onShare(text().slice(0, 240)),
       },
+    onForward &&
+      Boolean(forwardWords(m)) && {
+        label: t("Forward to channel"),
+        icon: Forward,
+        onSelect: () => onForward(m, menuButton.current),
+      },
+    onBackdrop &&
+      images.length > 0 && {
+        label: t("Use as chat backdrop"),
+        icon: Image,
+        ...(images.length === 1
+          ? { onSelect: () => void onBackdrop(m, images[0]!) }
+          : {
+              items: images.map((image) => ({
+                label: image.name,
+                onSelect: () => void onBackdrop(m, image),
+              })),
+            }),
+      },
+    onClearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: onClearBackdrop },
     onPost && { label: t("Use in a post"), icon: ImagePlus, onSelect: onPost },
     mine &&
       can("messages.edit") &&

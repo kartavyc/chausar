@@ -9,6 +9,7 @@ import {
   Download,
   FoldVertical,
   FolderOpen,
+  ImageOff,
   PanelsTopLeft,
   GitBranch,
   ListPlus,
@@ -51,6 +52,7 @@ import { LearningReview, useMayReview } from "./review-learning";
 import { FollowUps } from "./follow-ups";
 import { WaitForRoutine } from "./wait-routine";
 import { NewTask } from "@/features/work/new-task";
+import { useBackdropPreference } from "./backdrop";
 
 /** Everything that can be done to a conversation. */
 export function ConversationMenu({
@@ -78,6 +80,7 @@ export function ConversationMenu({
   const hasTerminal = useAgentTerminal();
   const call = useCall();
   const { id } = c;
+  const { clear: clearBackdrop } = useBackdropPreference(c);
   const update = useAction("conversations.update");
   const pause = useAction("conversations.pause");
   const resume = useAction("conversations.resume");
@@ -210,6 +213,7 @@ export function ConversationMenu({
         onSelect: () => setReviewFor(id),
       },
     usage,
+    clearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: clearBackdrop },
     "separator",
     c.state === "paused"
       ? can("conversations.resume") && {

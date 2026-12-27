@@ -24,6 +24,8 @@ import { CatchUpBar, useCatchUp } from "./catch-up";
 import { MessageRow } from "./message";
 import type { ChatFind } from "./find-here";
 import { revealFindText, useFindHighlights } from "./find-highlights";
+import { useForwardMessage } from "./forward-message";
+import { useChatBackdrop } from "./backdrop";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -58,6 +60,8 @@ export function TranscriptView({
   const { messages, store, loadOlder, older, latest, reach } = data;
   const lessons = useLessonHints(conversation);
   const { share, dialog } = useSendItem();
+  const forward = useForwardMessage(conversation);
+  const backdrop = useChatBackdrop(conversation);
   const { byId, actor, mine, self } = useWho();
   const shareable =
     (conversation.kind === "group" || conversation.kind === "direct") &&
@@ -184,6 +188,7 @@ export function TranscriptView({
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      {backdrop.picture}
       {failed}
       {batch && <CatchUpBar batch={batch} index={index} v={v} dismiss={dismiss} />}
       <div
@@ -196,7 +201,7 @@ export function TranscriptView({
         role="log"
         aria-label={t("Conversation")}
         aria-live="off"
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
+        className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
         onScroll={() => {
           setAway(!v.isAtEnd(80));
           if (batch && v.isAtEnd(1)) dismiss();
@@ -233,6 +238,9 @@ export function TranscriptView({
                   <MessageRow
                     message={m}
                     group={conversation.kind === "group"}
+                    onForward={forward.open}
+                    onBackdrop={backdrop.set}
+                    onClearBackdrop={backdrop.clear}
                     onShare={
                       share && shareable
                         ? (preview) =>
@@ -272,6 +280,7 @@ export function TranscriptView({
         {foot}
       </div>
       {dialog}
+      {forward.dialog}
       {away && !failed && (
         <Button
           size="sm"
