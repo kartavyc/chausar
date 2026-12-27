@@ -48,14 +48,10 @@ import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
-import type { AutomatedUpdatePart, RoomDigestPart } from "./room-digest-types";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
 
-function fromWire(part: Part): Part | AutomatedUpdatePart | RoomDigestPart {
-  return part;
-}
 /** Neighbouring steps become one line, neighbouring files one row. */
 export function blocksOf(parts: Part[]): Block[] {
   const out: Block[] = [];
@@ -121,7 +117,7 @@ export function Parts({
   requestingChat?: string;
 }) {
   const rendered = blocksOf(parts).map((b, i) => {
-    const part = b.kind === "one" ? fromWire(b.part) : null;
+    const part = b.kind === "one" ? b.part : null;
     if (part?.type === "room_digest") {
       return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
     }

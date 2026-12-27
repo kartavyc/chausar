@@ -178,13 +178,7 @@ const attemptWords = {
   malformed: "Invalid decision",
 };
 
-function Decided({
-  d,
-  who,
-}: {
-  d: DecisionRow & { review?: { attempts: (keyof typeof attemptWords)[] } };
-  who: string;
-}) {
+function Decided({ d, who }: { d: DecisionRow; who: string }) {
   const attempts = d.review?.attempts.map((result, i) =>
     t("{reviewer} · {decision}", {
       reviewer: i === 0 ? t("Primary review model") : t("Backup review model {n}", { n: i }),

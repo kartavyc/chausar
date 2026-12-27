@@ -314,7 +314,7 @@ export type AgentBundle = {
 /** What agents changed on the page a tab shows. */
 export type AgentChanges = {
   /** At most ten. */
-  changes: Change2[];
+  changes: Change3[];
   /** How many more there are. */
   more: number;
   /** What the tab sends is judged as an agent's until the owner says these are right. */
@@ -886,9 +886,15 @@ export type Ask = {
   key?: string | null;
 };
 
-export type Ask2 = "budget" | "timeline" | "loan" | "visit";
+export type Ask2 = {
+  target: Page2;
+  question: string;
+  key: string;
+};
 
-export type Ask3 = {
+export type Ask3 = "budget" | "timeline" | "loan" | "visit";
+
+export type Ask4 = {
   sequence_id: string;
   step?: number | null;
   fingerprint: string;
@@ -897,7 +903,7 @@ export type Ask3 = {
   direct?: boolean;
 };
 
-export type Ask4 = {
+export type Ask5 = {
   code: string;
   /** A sentence only a person can stand behind. */
   text: string;
@@ -1992,8 +1998,18 @@ export type Change = {
   at: number;
 };
 
-/** Something an agent changed on a page, as the page shows it. */
 export type Change2 = {
+  field: "check";
+  checked: boolean;
+  revision: number;
+} | {
+  field: "note";
+  note: string;
+  revision: number;
+};
+
+/** Something an agent changed on a page, as the page shows it. */
+export type Change3 = {
   /** The control's label on the page. */
   label: string;
   /** `ticked`, `not_ticked`, `chosen`, `typed` or `moved`. */
@@ -2002,7 +2018,7 @@ export type Change2 = {
   value?: string | null;
 };
 
-export type Change3 = {
+export type Change4 = {
   /** `kept`, `reworded`, `added` or `left_out`, against the candidate's own CV. */
   kind: string;
   before?: string | null;
@@ -2257,7 +2273,7 @@ export type CheckReport = {
   playbook?: string | null;
   version?: string | null;
   /** `pass`: no errors and nothing blocked. `incomplete`: no errors, but some checks need modules this engine lacks. `fail`: errors to fix. */
-  verdict: Verdict2;
+  verdict: Verdict3;
   errors: number;
   warnings: number;
   blocked: number;
@@ -2331,6 +2347,13 @@ export type Choices2 = {
 
 export type ChoicesFor = {
   agent_id: string;
+};
+
+export type Choose = {
+  connection_id: string;
+  account_id: string;
+  folder_id: string;
+  enabled: boolean;
 };
 
 export type ChooseAi = {
@@ -3508,6 +3531,7 @@ export type DecisionRow = {
   because: string;
   summary?: string | null;
   at: number;
+  review?: ReviewAudit | null;
 };
 
 export type Decline = "wrong_level" | "wrong_work" | "wrong_city" | "pay_too_low" | "already_applied" | "other" | "not_this_company";
@@ -3656,6 +3680,20 @@ export type DiffIn = {
   site_id: string;
   from: number;
   to: number;
+};
+
+export type DigestEntry = {
+  message_id: string;
+  conversation_id: string;
+  excerpt: string;
+};
+
+export type DigestSender = {
+  sender_id: string;
+  name: string;
+  revision: string;
+  hours?: number | null;
+  count_unread: boolean;
 };
 
 export type Dir = "asc" | "desc";
@@ -3866,7 +3904,7 @@ export type Document = {
   version: number;
   lines: Line3[];
   problems: Problem2[];
-  changes: Change3[];
+  changes: Change4[];
   /** Identifies these exact words for this exact role. Approval is for this and nothing else. */
   fingerprint: string;
   state: DocumentState;
@@ -4919,6 +4957,12 @@ export type Flag = {
 
 export type FlagState = "open" | "decided" | "cleared";
 
+export type Folder = {
+  id: string;
+  name: string;
+  path: string[];
+};
+
 export type FollowUp = {
   id: string;
   thread_id: string;
@@ -5122,7 +5166,7 @@ export type FormSettings = {
   /** For `service`: the https address the client's form service gave them. */
   action?: string | null;
   /** Questions that help the client call back the right people first. */
-  asks?: Ask2[];
+  asks?: Ask3[];
   /** Budget bands, as upper limits, in the listing currency. The last band is "more". */
   budget_bands?: Money[];
 };
@@ -5265,7 +5309,7 @@ export type FromTemplate2 = {
 
 export type Gate = {
   checks: Check2[];
-  confirm: Ask4[];
+  confirm: Ask5[];
 };
 
 export type GenKind = "image" | "video" | "voice" | "3d";
@@ -6599,7 +6643,7 @@ export type Line = {
 
 export type Line2 = {
   what: string;
-  verdict: Verdict;
+  verdict: Verdict2;
   /** A difference here has to be gone before anybody is moved. */
   must: boolean;
   looked_at: number;
@@ -6945,6 +6989,11 @@ export type Mail = {
   working_days?: number | null;
   subject?: string | null;
   text: string;
+};
+
+export type Mailbox = {
+  connection_id: string;
+  account_id: string;
 };
 
 export type Make = {
@@ -9431,6 +9480,14 @@ export type Page = {
   widgets?: Widget[];
 };
 
+export type Page2 = {
+  id: string;
+  page: string;
+  version: number;
+  /** The native installation's saved scope. Omitted only when reviewing an installation. */
+  scope?: string | null;
+};
+
 export type PageItem = {
   /** Such as `role:opp_...`. */
   id: string;
@@ -9631,6 +9688,15 @@ export type Part = {
   type: "card";
   kind: CardKind;
   id: string;
+} | {
+  type: "automated_update";
+  sender_name: string;
+  text: string;
+} | {
+  type: "room_digest";
+  sender_name: string;
+  count: number;
+  count_unread: boolean;
 } | {
   type: "question";
   id: string;
@@ -10969,6 +11035,13 @@ export type PostProblem = {
 
 export type PostState = "draft" | "ready" | "needs_yes" | "sending" | "posted" | "failed" | "unknown" | "done" | "cancelled";
 
+export type PostUpdate = {
+  conversation_id: string;
+  text: string;
+  /** Stable event ID when one exists. Otherwise use this automation run and step. */
+  request_id?: string | null;
+};
+
 export type PostView = {
   id: string;
   workspace_id: string;
@@ -11677,6 +11750,8 @@ export type Provider = {
   account?: string | null;
   base_url?: string | null;
   models: ModelInfo[];
+  /** Exact models that can make a single decision under a known price bound. */
+  approval_review_models?: string[];
   capabilities?: Capabilities | null;
   /** How much of the plan is used, where the provider tells. */
   limits: Limit[];
@@ -11993,6 +12068,19 @@ export type ReaderPage = {
   captured_at: number;
   blocks: ReaderBlock[];
   truncated: boolean;
+};
+
+export type ReaderState = {
+  checked: boolean;
+  check_revision: number;
+  note: string;
+  note_revision: number;
+};
+
+export type ReaderView = {
+  binding: string;
+  state: ReaderState;
+  conflict: boolean;
 };
 
 export type Reason = {
@@ -12672,6 +12760,13 @@ export type Review3 = {
 
 export type ReviewAction = "submit" | "approve" | "request_changes" | "withdraw" | "archive" | "restore";
 
+export type ReviewAudit = {
+  /** One verdict per attempted slot, in configured order. No provider text or call inputs. */
+  attempts: Verdict[];
+  outcome: ReviewOutcome;
+  configuration_revision?: number | null;
+};
+
 export type ReviewChat = {
   id: string;
   key: string;
@@ -12683,6 +12778,8 @@ export type ReviewInput = {
   event_id: string;
   connection_id: string;
 };
+
+export type ReviewOutcome = "allowed" | "asked" | "exhausted" | "malformed" | "changed" | "invalid_settings";
 
 export type ReviewSelection = {
   provider: string;
@@ -13324,6 +13421,12 @@ export type Said2 = {
 };
 
 export type Save = {
+  share: Share;
+  binding: string;
+  change: Change2;
+};
+
+export type Save2 = {
   id?: string | null;
   title: string;
   pages: Page[];
@@ -13331,7 +13434,7 @@ export type Save = {
   note?: string | null;
 };
 
-export type Save2 = {
+export type Save3 = {
   /** Leave out to make a new site. */
   site_id?: string | null;
   /** The site's name in Chausar, such as the client's business name. */
@@ -13524,7 +13627,7 @@ export type Seen2 = {
   at: number;
   step: CutoverState;
   checks: Check2[];
-  confirm: Ask4[];
+  confirm: Ask5[];
 };
 
 export type SelectIn = {
@@ -13539,6 +13642,14 @@ export type Selected = {
   name: string;
   /** Exact UTF-8 bytes encoded as hex so the paired-device record filter treats them as opaque data. */
   bytes_hex: string;
+};
+
+export type Selected2 = {
+  id: string;
+  name: string;
+  path: string[];
+  checked_at?: number | null;
+  delayed: boolean;
 };
 
 export type Selection = {
@@ -13870,6 +13981,14 @@ export type SetContextPolicy = {
   timing: Timing;
 };
 
+export type SetDigest = {
+  conversation_id: string;
+  sender_id: string;
+  revision: string;
+  hours?: number | null;
+  count_unread: boolean;
+};
+
 export type SetLearning = {
   level: LearningLevel;
   expected: LearningLevel;
@@ -14001,6 +14120,12 @@ export type Shadow = {
 export type ShadowState = "running" | "stopped";
 
 export type Shape = "rect" | "ellipse" | "line";
+
+export type Share = {
+  token: string;
+  proof?: string | null;
+  page: string;
+};
 
 /** One spreadsheet tab. */
 export type Sheet = {
@@ -16262,6 +16387,10 @@ export type UpdateInput = {
   fingerprint?: string | null;
 };
 
+export type UpdateReceipt = {
+  message_id: string;
+};
+
 export type UpdateView = {
   /** `updated`, `conflicts` (nothing changed), `would_update` for a dry run, or `failed` (rolled back to what was there). */
   outcome: string;
@@ -16275,7 +16404,7 @@ export type UpdateView = {
   added: string[];
   dropped: string[];
   error?: string | null;
-  installation?: View2 | null;
+  installation?: View3 | null;
   /** What the update or going back does, part by part, in sentences: what nobody had changed is updated; what a person changed stays and the new version is offered beside it; what a person removed stays removed; what is new and can act starts switched off. Empty means nothing changes. */
   grant_changes: string[];
   /** The same, one entry for each part. */
@@ -16380,9 +16509,11 @@ export type VerbCard = {
   effect: Effect;
 };
 
-export type Verdict = "same" | "different" | "not_compared";
+export type Verdict = "allow" | "ask" | "unavailable" | "malformed";
 
-export type Verdict2 = "pass" | "incomplete" | "fail";
+export type Verdict2 = "same" | "different" | "not_compared";
+
+export type Verdict3 = "pass" | "incomplete" | "fail";
 
 /** How sure we are that this connector works against the real service. */
 export type Verification = "documented" | "unverified" | "untested";
@@ -16546,6 +16677,11 @@ export type View = {
 };
 
 export type View2 = {
+  target: Page2;
+  render: boolean;
+};
+
+export type View3 = {
   installation: string;
   playbook: string;
   version: string;
@@ -16584,6 +16720,14 @@ export type ViewRequest = {
   previous?: ViewTurn | null;
   task?: WindowTask | null;
   live?: boolean;
+};
+
+export type ViewResult = {
+  title: string;
+  scope: string;
+  records_omitted: boolean;
+  launcher?: string | null;
+  html?: string | null;
 };
 
 export type ViewRole = "host" | "viewer" | "unavailable";
@@ -18439,7 +18583,7 @@ export interface Ops {
   /** Record that a candidate approved an email (write) */
   "careers.approach_approve": { input: ApproveStep; output: unknown };
   /** Prepare an employer email approval question (write) */
-  "careers.approach_question": { input: Ask3; output: Question };
+  "careers.approach_question": { input: Ask4; output: Question };
   /** Prepare emails to someone at an employer (write) */
   "careers.approach_start": { input: Start; output: Prepared2 };
   /** Record when a candidate is free (write) */
@@ -18810,6 +18954,12 @@ export interface Ops {
   "connections.moved_waiting": { input: Empty; output: WaitingRecord[] };
   /** Check a key from the Mac secure field (admin) */
   "connections.native_key": { input: NativeKey; output: Done };
+  /** Choose whether to check an Outlook folder for new mail (admin) */
+  "connections.outlook_choose_folder": { input: Choose; output: Selected2[] };
+  /** Read selected Outlook folders (read) */
+  "connections.outlook_folder_status": { input: Mailbox; output: Selected2[] };
+  /** List folders in one Outlook account (fetch) */
+  "connections.outlook_folders": { input: Mailbox; output: Folder[] };
   /** Does this record belong to that client (read) */
   "connections.record_belongs": { input: RecordBelongs; output: Answer4 };
   /** Disconnect an account (admin) */
@@ -18992,6 +19142,8 @@ export interface Ops {
   "conversations.context_policy": { input: Empty; output: ContextPolicy };
   /** Start a conversation (write) */
   "conversations.create": { input: ConversationCreate; output: Conversation };
+  /** See automated senders in a room (read) */
+  "conversations.digest_senders": { input: ById; output: DigestSender[] };
   /** Start a team discussion (write) */
   "conversations.discuss": { input: StartDiscussion; output: Conversation };
   /** Look at one conversation (read) */
@@ -19016,6 +19168,8 @@ export interface Ops {
   "conversations.set_channel": { input: ChannelSettings; output: ChannelSettings };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
+  /** Change how a room groups automated updates (write) */
+  "conversations.set_digest": { input: SetDigest; output: Done };
   /** Change automatic follow-up suggestions (admin) */
   "conversations.set_suggestions": { input: SetSuggestions; output: Done };
   /** Ask a temporary question without tools (write) */
@@ -19054,6 +19208,10 @@ export interface Ops {
   "dashboards.conversion": { input: Conversion; output: unknown };
   /** Numbers for a dashboard (read) */
   "dashboards.data": { input: DataIn; output: Record<string, unknown> };
+  /** Ask about one desktop page (write) */
+  "dashboards.desktop_ask": { input: Ask2; output: unknown };
+  /** Read one desktop page (read) */
+  "dashboards.desktop_page": { input: View2; output: ViewResult };
   /** Draft a dashboard from a request (write) */
   "dashboards.draft": { input: DraftIn; output: Drafted };
   /** Export as a report (read) */
@@ -19072,6 +19230,10 @@ export interface Ops {
   "dashboards.publish": { input: Publish; output: Published };
   /** See what publishing would share (read) */
   "dashboards.publish_preview": { input: PreviewRequest; output: PublishPreview };
+  /** Save your private shared page notes (write) */
+  "dashboards.reader_save": { input: Save; output: ReaderView };
+  /** Read your private shared page notes (read) */
+  "dashboards.reader_state": { input: Share; output: ReaderView };
   /** Preview a report page (read) */
   "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
   /** Remove a report page (delete) */
@@ -19081,7 +19243,7 @@ export interface Ops {
   /** Restore an earlier dashboard version (write) */
   "dashboards.restore": { input: Restore; output: Dashboard };
   /** Save a dashboard (write) */
-  "dashboards.save": { input: Save; output: Dashboard };
+  "dashboards.save": { input: Save2; output: Dashboard };
   /** Take snapshots on a schedule (write) */
   "dashboards.schedule": { input: Schedule; output: Dashboard };
   /** Keep today's numbers (write) */
@@ -19504,6 +19666,8 @@ export interface Ops {
   "messages.answer_teammate": { input: MessageAnswer; output: Done };
   /** Ask the owner a question (read) */
   "messages.ask": { input: MessageAsk; output: Told };
+  /** Read the updates in a room digest (read) */
+  "messages.digest_entries": { input: ById; output: DigestEntry[] };
   /** Edit a message (write) */
   "messages.edit": { input: MessageEdit; output: Message };
   /** Exclude an image from future AI replies (write) */
@@ -19524,6 +19688,8 @@ export interface Ops {
   "messages.local_file_request": { input: Request2; output: Review };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
+  /** Post an automated update to a room (write) */
+  "messages.post_automated_update": { input: PostUpdate; output: UpdateReceipt };
   /** Post to the team without asking an agent (write) */
   "messages.post_to_team": { input: TeamPost; output: Message };
   /** Messages waiting their turn (read) */
@@ -19853,7 +20019,7 @@ export interface Ops {
   /** This week in the plan (read) */
   "plans.week": { input: PlanWeekAsk; output: PlanWeek | null };
   /** Switch a playbook on (admin) */
-  "playbooks.activate": { input: ById2; output: View2 };
+  "playbooks.activate": { input: ById2; output: View3 };
   /** Draft the month's invoices to clients (write) */
   "playbooks.bill": { input: BillInput; output: BillOutput };
   /** Compare billed months with payments since (write) */
@@ -19869,9 +20035,9 @@ export interface Ops {
   /** Check onboarding answers (read) */
   "playbooks.form_check": { input: FormInput; output: FormChecked };
   /** Install a playbook (admin) */
-  "playbooks.install": { input: InstallInput; output: View2 };
+  "playbooks.install": { input: InstallInput; output: View3 };
   /** One installed playbook (read) */
-  "playbooks.installation": { input: ById2; output: View2 };
+  "playbooks.installation": { input: ById2; output: View3 };
   /** Installed playbooks (read) */
   "playbooks.installed": { input: unknown; output: unknown };
   /** Work out a playbook metric (read) */
@@ -19879,17 +20045,17 @@ export interface Ops {
   /** Move a record after checking the playbook's rules (write) */
   "playbooks.move": { input: MoveInput; output: unknown };
   /** Pause a playbook (admin) */
-  "playbooks.pause": { input: ById2; output: View2 };
+  "playbooks.pause": { input: ById2; output: View3 };
   /** Preview a playbook (read) */
   "playbooks.preview": { input: PreviewInput; output: Preview3 };
   /** Score a prospect (read) */
   "playbooks.qualify": { input: QualifyInput; output: Qualified };
   /** Remove a playbook (admin) */
-  "playbooks.remove": { input: ById2; output: View2 };
+  "playbooks.remove": { input: ById2; output: View3 };
   /** Write a message from its template (read) */
   "playbooks.render": { input: RenderInput2; output: Rendered2 };
   /** Carry on installing (admin) */
-  "playbooks.resume": { input: ById2; output: View2 };
+  "playbooks.resume": { input: ById2; output: View3 };
   /** Go back to the version before the last update (admin) */
   "playbooks.rollback": { input: ById2; output: UpdateView };
   /** Run a quality check (read) */
@@ -20095,7 +20261,7 @@ export interface Ops {
   /** Go back to an earlier website version (write) */
   "sites.restore": { input: VersionIn; output: VersionView };
   /** Save a website's record (write) */
-  "sites.save": { input: Save2; output: SiteView };
+  "sites.save": { input: Save3; output: SiteView };
   /** Approve or turn down a website's texts (write) */
   "sites.texts_decide": { input: Decide; output: SiteView };
   /** Propose texts for a website (write) */

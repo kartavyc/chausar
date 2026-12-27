@@ -16,7 +16,7 @@ import type {
   Policy,
   Preview3,
   Skill,
-  View2,
+  Ops,
   WorkflowView,
 } from "../../src/contracts";
 import { basename, dirname, join } from "node:path";
@@ -324,7 +324,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     connection_id: "{{ settings.params.desk_mailbox }}",
     account_id: "{{ settings.params.owner_name }}",
   };
-  const part = (book: View2, key: string) => {
+  const part = (book: Ops["playbooks.installation"]["output"], key: string) => {
     const id = book.items.find((item) => item.key === key)?.id;
     if (!id) throw new Error("Missing playbook part " + key);
     return id;
@@ -355,7 +355,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     const original = (await here("playbooks.install", {
       ...setup,
       fingerprint: preview.fingerprint,
-    })) as View2;
+    })) as Ops["playbooks.installation"]["output"];
     const skill = (await here("skills.get", { id: part(original, "skill:reminder-ladder") })) as Skill;
     const proposal = skill.proposed!;
     const removed = proposal.body.split("\n").find((line) => line.startsWith("After step 4 "))!;
@@ -533,7 +533,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     expect(installations).toHaveLength(1);
     const copy = (await there("playbooks.installation", {
       installation: installations[0]!.installation,
-    })) as View2;
+    })) as Ops["playbooks.installation"]["output"];
     expect(copy.state).toBe("installed");
     const newSkill = { id: part(copy, "skill:reminder-ladder") };
     await expect(there("skills.get", newSkill)).resolves.toMatchObject({ proposed: { body: edited } });

@@ -6,7 +6,7 @@ import { t, tn } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
-import type { DigestSender, RoomDigestPart } from "./room-digest-types";
+import type { DigestSender, Part } from "@/contracts";
 
 export function RoomDigestButton({ chat }: { chat: Conversation }) {
   const [open, setOpen] = useState(false);
@@ -67,7 +67,7 @@ function SenderSettings({ chat, close }: { chat: Conversation; close: () => void
                 />
               ) : (
                 <p className="text-sm text-fg2">
-                  {sender.hours === null
+                  {sender.hours == null
                     ? t("Grouping off")
                     : tn(sender.hours, "Digest every hour", "Digest every {n} hours")}
                 </p>
@@ -81,13 +81,13 @@ function SenderSettings({ chat, close }: { chat: Conversation; close: () => void
 }
 
 function SenderForm({ sender, room, refresh }: { sender: DigestSender; room: string; refresh: () => void }) {
-  const [group, setGroup] = useState(sender.hours !== null);
+  const [group, setGroup] = useState(sender.hours != null);
   const [hours, setHours] = useState(String(sender.hours ?? 6));
   const [countUnread, setCountUnread] = useState(sender.count_unread);
   const save = useAction("conversations.set_digest", { quiet: true, onSuccess: refresh });
   const next = group ? Number(hours) : null;
   const valid = next === null || (/^\d+$/.test(hours) && next >= 1 && next <= 720);
-  const changed = next !== sender.hours || countUnread !== sender.count_unread;
+  const changed = next !== (sender.hours ?? null) || countUnread !== sender.count_unread;
   return (
     <form
       className="space-y-3"
@@ -125,7 +125,7 @@ function SenderForm({ sender, room, refresh }: { sender: DigestSender; room: str
           />
         </div>
       )}
-      {!group && sender.hours !== null && (
+      {!group && sender.hours != null && (
         <p className="text-sm text-fg2">
           {t("Pending updates will stay in the room as individual messages.")}
         </p>
@@ -140,7 +140,7 @@ function SenderForm({ sender, room, refresh }: { sender: DigestSender; room: str
   );
 }
 
-export function RoomDigest({ id, part }: { id: string; part: RoomDigestPart }) {
+export function RoomDigest({ id, part }: { id: string; part: Extract<Part, { type: "room_digest" }> }) {
   const [open, setOpen] = useState(false);
   const can = useCan();
   return (
