@@ -2,7 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
 import type { Conversation, Message } from "@/contracts";
-import { asError, opQuery, useAction, useCall, useEngine, useHas, useWorkspace } from "@/engine";
+import {
+  asError,
+  opQuery,
+  useAction,
+  useCall,
+  useEngine,
+  useHas,
+  useHasAll,
+  useOp,
+  useWorkspace,
+} from "@/engine";
+import { useAgents } from "@/features/agents/use-agents";
+import { backgroundReviewOps } from "@/features/settings/experiments";
+import { goToSetting } from "@/features/settings/target";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Spinner, store, useStore } from "@/kit";
 import type { DraftStore } from "./drafts";
@@ -73,6 +86,27 @@ function Offer({
   const call = useCall();
   const pref = useStore(preferences, (s) => s[identity]);
   const automatic = useHas("conversations.suggestion");
+  const reviewSupported = useHasAll(backgroundReviewOps);
+  const reviews = useOp(
+    "agents.background_reviews",
+    {},
+    {
+      enabled: automatic && reviewSupported,
+      topics: ["background_reviews", "providers", "agents", "workspaces"],
+    },
+  );
+  const agentId = chat.agent_ids[0]!;
+  const profile = useAgents().byId.get(agentId);
+  const review = reviews.data;
+  const reviewAllowed =
+    review?.agent_id === agentId && !!review.selection && !review.needs_consent && !!profile;
+  const sameAI =
+    profile?.provider_id === reply.provenance?.provider &&
+    (!chat.choice?.provider_id || chat.choice.provider_id === profile?.provider_id) &&
+    (!chat.choice?.model || chat.choice.model === profile?.model) &&
+    (!chat.choice?.effort || chat.choice.effort === profile?.effort);
+  const canEnable = !reviewSupported || (reviewAllowed && sameAI);
+  const reviewBlocked = reviewSupported && reviews.isSuccess && !canEnable;
   const request = { conversation_id: chat.id, question_id: question.id, reply_id: reply.id };
   // A read can only collect a finished offer for this exact pair. A reconnect,
   // remount or another window must never start a model request.
@@ -175,8 +209,8 @@ function Offer({
       ) : problem ? (
         <span role="status">{problem}</span>
       ) : (
-        !enabled &&
-        !hide && (
+        !hide &&
+        (!enabled || reviewBlocked) && (
           <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
             <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
             {t("Suggest a follow-up")}
@@ -186,18 +220,28 @@ function Offer({
       {display && <IconButton size="sm" icon={X} label={t("Dismiss suggestion")} onClick={close} />}
       {!busy && automatic && (display || enabled || pref?.enabled) && (
         <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <Checkbox
-            label={t("Suggest after each reply here")}
-            checked={enabled}
-            disabled={change.isPending}
-            onChange={(value) => {
-              if (!value) close();
-              change.mutate({ conversation_id: chat.id, enabled: value });
-            }}
-          />
-          <span>
-            {t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
-          </span>
+          {(canEnable || enabled) && (
+            <Checkbox
+              label={t("Suggest after each reply here")}
+              checked={enabled}
+              disabled={change.isPending}
+              onChange={(value) => {
+                if (!value) close();
+                change.mutate({ conversation_id: chat.id, enabled: value });
+              }}
+            />
+          )}
+          {canEnable ? (
+            <span>
+              {t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
+            </span>
+          ) : reviews.isSuccess && !reviewAllowed ? (
+            <Button kind="ghost" size="sm" onClick={() => goToSetting("experiments")}>
+              {t("Set up background reviews for automatic suggestions")}
+            </Button>
+          ) : reviews.isSuccess && !sameAI ? (
+            <span>{t("Automatic suggestions use the same AI as background reviews.")}</span>
+          ) : null}
         </div>
       )}
     </div>

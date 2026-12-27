@@ -99,6 +99,8 @@ pub(crate) fn open(home: PathBuf) -> anyhow::Result<Kernel> {
     let opts = Options { home: Home::new(home), clock: clock(), sealer: Arc::new(sealer), slots: 16 };
     // Bringing back a backup needs the engine's own files and its start, so it lives here.
     let mut modules = assembly::modules();
+    #[cfg(debug_assertions)]
+    assembly::review_stand_in(&mut modules)?;
     modules.push(Box::new(restore::Restores));
     // What to do comes with it: a home whose key is not on this computer says how to go on.
     Kernel::open(opts, modules).map_err(|e| {

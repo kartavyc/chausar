@@ -1,6 +1,26 @@
 import { DatabaseSync } from "node:sqlite";
-import { test, expect } from "./fixtures";
-import type { Conversation, Message } from "../../src/contracts";
+import { test, expect, reviewModel, reviewProvider, type Stage } from "./fixtures";
+import type { Conversation, Message, ReviewStatus } from "../../src/contracts";
+
+async function allowReviews(app: Stage, ws: string, agent_id: string) {
+  await app.call("agents.update", { id: agent_id, provider_id: reviewProvider, model: reviewModel }, ws);
+  const before = (await app.call("agents.background_reviews", { agent_id }, ws)) as ReviewStatus;
+  expect(before.selection).toMatchObject({ model: reviewModel });
+  await app.call(
+    "agents.set_background_reviews",
+    {
+      previous: before.revision,
+      enable: {
+        agent_id,
+        seen: before.selection!.seen,
+        daily_limit: { minor: 10, currency: "USD" },
+        allow_reviews: true,
+        proactive_messages: false,
+      },
+    },
+    ws,
+  );
+}
 
 test("a suggested question is optional, can be accepted with Tab and never sends itself", async ({
   app,
@@ -33,6 +53,10 @@ test("a suggested question is optional, can be accepted with Tab and never sends
   await ask.click();
   const proposed = page.getByRole("button", { name: new RegExp("What would a smaller box") });
   await expect(proposed).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Set up background reviews for automatic suggestions" }),
+  ).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("suggestion.png") });
   const box = page.getByRole("textbox", { name: /Message Chausar/ });
   await expect(box).toHaveValue("");
@@ -55,12 +79,43 @@ test("a suggested question is optional, can be accepted with Tab and never sends
   ).toBeNull();
   expect(samples).toBe(1);
 });
-test("suggestions wait for opt-in and a dismissed suggestion stays dismissed after a refresh", async ({
+
+test("a saved chat opt-in still allows manual suggestions when background reviews are unavailable", async ({
   app,
+  page,
+}) => {
+  const ws = await app.workspace("Manual fallback");
+  const chat = (await app.call("conversations.create", { title: "Box sizes" }, ws)) as Conversation;
+  await app.call("conversations.set_suggestions", { conversation_id: chat.id, enabled: true }, ws);
+  let samples = 0;
+  app.ai.turns.push({
+    when: "last question",
+    steps: [
+      () => {
+        samples++;
+        return { text: "What size fits the shelf?" };
+      },
+    ],
+  });
+  await app.call("messages.send", { conversation_id: chat.id, text: "I need some boxes." }, ws);
+  await app.open(page, "/chat/" + chat.id, ws);
+  await expect(page.getByRole("checkbox", { name: "Suggest after each reply here" })).toBeChecked();
+  await expect(
+    page.getByRole("button", { name: "Set up background reviews for automatic suggestions" }),
+  ).toBeVisible();
+  expect(samples).toBe(0);
+  await page.getByRole("button", { name: "Suggest a follow-up", exact: true }).click();
+  await expect(page.getByRole("button", { name: /What size fits the shelf/ })).toBeVisible();
+  expect(samples).toBe(1);
+});
+
+test("suggestions wait for opt-in and a dismissed suggestion stays dismissed after a refresh", async ({
+  reviewApp: app,
   page,
 }) => {
   const ws = await app.workspace("Next steps");
   const chat = (await app.call("conversations.create", { title: "New order" }, ws)) as Conversation;
+  await allowReviews(app, ws, chat.agent_ids[0]!);
   let samples = 0;
   app.ai.turns.push({
     when: "last question",
@@ -91,9 +146,14 @@ test("suggestions wait for opt-in and a dismissed suggestion stays dismissed aft
   expect(samples).toBe(2);
 });
 
-test("an opted-in chat prepares its question while the owner is away", async ({ app, page }) => {
+test("an opted-in chat prepares its question while the owner is away", async ({ reviewApp: app, page }) => {
   const ws = await app.workspace("Away from the chat");
-  const { id } = (await app.call("conversations.create", { title: "Box sizes" }, ws)) as Conversation;
+  const { id, agent_ids } = (await app.call(
+    "conversations.create",
+    { title: "Box sizes" },
+    ws,
+  )) as Conversation;
+  await allowReviews(app, ws, agent_ids[0]!);
   const other = (await app.call("conversations.create", { title: "Invoices" }, ws)) as Conversation;
   const list = async () => (await app.call("messages.list", { conversation_id: id }, ws)) as Message[];
   let samples = 0;

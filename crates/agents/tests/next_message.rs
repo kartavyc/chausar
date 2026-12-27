@@ -135,6 +135,29 @@ async fn opt_in_is_local_to_this_chat_and_owner_and_never_backfills() {
     assert_eq!(jobs(&d, "done") + jobs(&d, "queued") + jobs(&d, "running"), 0);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_opt_in_does_not_grant_background_review_consent() {
+    let brain = Scripted::new([answer(REPLY)]);
+    brain.then([answer(OFFER)]).then([answer(REPLY)]).then([answer(OFFER)]);
+    let d = Desk::new(brain).await;
+    let agent = d.review_agent().await;
+    let chat = d.chat().await;
+    set(&d, &chat, true).await;
+    let pair = turn(&d, &chat, QUESTION).await;
+    assert_eq!(jobs(&d, "done") + jobs(&d, "queued") + jobs(&d, "running"), 0);
+    assert_eq!(d.ok(GET, pair.clone()).await, json!({"enabled":true,"text":null}));
+    assert_eq!(d.ok(ASK, pair.clone()).await, OFFER);
+    assert_eq!(d.ok("agents.background_reviews", json!({})).await["counted_micros"], 0);
+
+    d.allow_reviews(&agent, 10, false).await;
+    assert_eq!(d.ok(GET, pair).await["text"], Value::Null);
+    assert_eq!(jobs(&d, "done") + jobs(&d, "queued") + jobs(&d, "running"), 0);
+    let next = turn(&d, &chat, "What would the larger box cost?").await;
+    finished(&d, 1).await;
+    assert_eq!(d.ok(GET, next).await["text"], OFFER);
+    assert_eq!(d.brain.seen().len(), 4);
+}
+
 // Hold the return of a real scripted sample until the test changes the chat.
 struct Held(Arc<Scripted>, Arc<Notify>);
 #[async_trait::async_trait]

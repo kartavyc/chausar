@@ -24,29 +24,46 @@ export type Stage = World & {
   open(page: Page, path?: string, workspace?: string): Promise<void>;
 };
 type Connected = { id: string; base_url?: string | null; connected: boolean };
+export const reviewModel = "gpt-4o-mini";
+export const reviewProvider = "review-fixture";
 
-async function stage(slot: number): Promise<Stage> {
+async function stage(slot: number, reviews = false): Promise<Stage> {
   if (!existsSync(join(ui, "index.html"))) throw new Error("Build the app first: npm run build");
   const bare = mkdtempSync(join(tmpdir(), "chausar-bare-"));
   mkdirSync(join(bare, "bin"));
   const discard = () => rmSync(bare, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  const world = await startEngine(testPort(slot), { ui, env: { HOME: bare, PATH: "/usr/bin:/bin" } }).catch(
-    (e) => {
-      discard();
-      throw e;
-    },
-  );
+  const ai = new StandInAi(testPort(40 + slot));
+  if (reviews) ai.models = [reviewModel];
+  const world = await (async () => {
+    await ai.start();
+    const env: Record<string, string> = { HOME: bare, PATH: "/usr/bin:/bin" };
+    if (reviews) {
+      env.CHAUSAR_E2E_REVIEW_STAND_IN_PORT = String(ai.port);
+      env.CHAUSAR_KEY = "file";
+      env.NO_PROXY = "127.0.0.1";
+    }
+    return startEngine(testPort(slot), { ui, env });
+  })().catch(async (e) => {
+    await ai.stop();
+    discard();
+    throw e;
+  });
   const stop = () => {
     world.stop();
     discard();
   };
-  const ai = new StandInAi(testPort(40 + slot));
   try {
-    await ai.start();
-    // Connecting and switching off again leaves the address and no key.
-    await world.call("providers.connect", { id: "openai", base_url: ai.url, key: KEYS.good });
-    const off = (await world.call("providers.disconnect", { id: "openai" })) as Connected;
-    if (off.base_url !== ai.url || off.connected) throw new Error("OpenAI does not point at the stand-in");
+    if (reviews) {
+      const providers = (await world.call("providers.list", {})) as Connected[];
+      if (!providers.some(({ id }) => id === reviewProvider))
+        throw new Error("Build the debug engine with the loopback review fixture to run these tests");
+      await world.call("providers.connect", { id: reviewProvider });
+    } else {
+      // Connecting and switching off again leaves the address and no key.
+      await world.call("providers.connect", { id: "openai", base_url: ai.url, key: KEYS.good });
+      const off = (await world.call("providers.disconnect", { id: "openai" })) as Connected;
+      if (off.base_url !== ai.url || off.connected) throw new Error("OpenAI does not point at the stand-in");
+    }
   } catch (e) {
     // Otherwise the engine lives on and keeps the port from the next run.
     await ai.stop();
@@ -109,8 +126,8 @@ async function stage(slot: number): Promise<Stage> {
 }
 
 // Tests that kill both engines must leave the worker's shared engine alone.
-async function isolated(slot: number, give: (s: Stage) => Promise<void>) {
-  const s = await stage(slot);
+async function isolated(slot: number, give: (s: Stage) => Promise<void>, reviews = false) {
+  const s = await stage(slot, reviews);
   try {
     await give(s);
   } finally {
@@ -121,7 +138,10 @@ async function isolated(slot: number, give: (s: Stage) => Promise<void>) {
 
 /** Reuse the engine and its connection. A test's model behaviour and captured input
  * must never affect another workspace (e.g. "Brief" in a campaign planner prompt). */
-export const test = base.extend<{ fresh: Stage; second: Stage; app: Stage }, { shared: Stage }>({
+export const test = base.extend<
+  { fresh: Stage; second: Stage; app: Stage; reviewApp: Stage },
+  { shared: Stage }
+>({
   app: async ({ shared }, give) => {
     shared.ai.turns = [];
     shared.ai.asked = null;
@@ -132,6 +152,8 @@ export const test = base.extend<{ fresh: Stage; second: Stage; app: Stage }, { s
   fresh: async ({}, give, info) => isolated(20 + info.workerIndex, give),
   // oxlint-disable-next-line no-empty-pattern
   second: async ({}, give, info) => isolated(100 + info.workerIndex, give),
+  // oxlint-disable-next-line no-empty-pattern
+  reviewApp: async ({}, give, info) => isolated(180 + info.workerIndex, give, true),
   shared: [
     // oxlint-disable-next-line no-empty-pattern
     async ({}, give, info) => {
