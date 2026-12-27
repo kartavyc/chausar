@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use chausar_kernel::kernel::{OwnerDevice, OwnerDevices};
 use chausar_kernel::testkit::{eventually, kernel, owner};
 use chausar_kernel::{Module, Result, Setup};
-use chausar_providers::backend::{Backend, Found, Health};
+use chausar_providers::backend::{Backend, Found, Health, SignIn, SignInWay};
 use chausar_providers::manage::{ProviderKind, Providers};
 use chausar_providers::runtime::{Capabilities, Ended, ModelInfo, Runtime, TurnEvent, TurnRequest};
 use serde_json::json;
@@ -44,6 +44,9 @@ impl Runtime for SlowProgram {
 
 #[async_trait]
 impl Backend for SlowProgram {
+    async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
+        panic!("discovery must not start sign-in")
+    }
     async fn check(&self) -> Health {
         panic!("discovery must not check an account")
     }

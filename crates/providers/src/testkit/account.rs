@@ -71,6 +71,9 @@ impl Account {
 
 #[async_trait]
 impl Runtime for Account {
+    fn supports_one_request(&self) -> bool {
+        self.brain.supports_one_request()
+    }
     fn capabilities(&self) -> Capabilities {
         self.brain.capabilities()
     }
