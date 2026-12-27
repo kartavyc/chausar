@@ -2,6 +2,8 @@
 
 Start Chausar with `chausar serve --openai-compat` or `chausar start --openai-compat`. For the desktop sidecar, set `CHAUSAR_OPENAI_COMPAT=true` in the app's launch environment and restart the engine. The API is off by default.
 
+If Chausar runs at login as a service, use `chausar service print --openai-compat` to preview the definition. `chausar service install --openai-compat` writes the opt-in so it takes effect when the service next starts. Include `--mcp-client` as well if you use both APIs. Keep the address on loopback and set the API key in the client.
+
 ## Issue a key
 
 On the computer running Chausar, choose a paired **member** device as the reader. Find its ID with `chausar call devices.list`. Find workspace IDs with `chausar call workspaces.list` and bot IDs with `chausar call agents.list --workspace WS_ID`.

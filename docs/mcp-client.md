@@ -4,6 +4,8 @@ Run Chausar with `chausar serve --mcp-client` or `chausar start --mcp-client`. F
 
 The endpoint is off by default. It requires a direct connection from a program on the same computer to a loopback listener. Use Streamable HTTP at `http://127.0.0.1:4680/mcp/client`, adjusting the port to match the engine.
 
+If Chausar runs at login as a service, use `chausar service print --mcp-client` to preview the definition. `chausar service install --mcp-client` writes the opt-in so it takes effect when the service next starts. Include `--openai-compat` as well if you use both APIs. Keep the address on loopback and set the key in the client.
+
 ## Authorize one client
 
 From a terminal on the computer running Chausar, use the owner's CLI for the same home. Run `chausar call devices.list` to find a paired member device, `chausar call workspaces.list` for its workspace ID, and `chausar call agents.list --workspace WORKSPACE_ID` for agent IDs. The device must have chat access to each chosen agent. The owner's device settings can constrain the member's agent access first.

@@ -179,13 +179,10 @@ pub enum EngineCmd {
 pub enum ServiceCmd {
     /// Write the definition (and turn it on with --enable).
     Install {
-        #[arg(long, default_value = "127.0.0.1:4680")]
-        addr: String,
+        #[command(flatten)]
+        args: service::Args,
         #[arg(long)]
         enable: bool,
-        /// Linux: a system unit instead of a user unit.
-        #[arg(long)]
-        system: bool,
     },
     /// Turn it off and remove the definition.
     Uninstall {
@@ -194,10 +191,8 @@ pub enum ServiceCmd {
     },
     /// Show what would be written, change nothing.
     Print {
-        #[arg(long, default_value = "127.0.0.1:4680")]
-        addr: String,
-        #[arg(long)]
-        system: bool,
+        #[command(flatten)]
+        args: service::Args,
     },
 }
 
@@ -339,15 +334,15 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
         EngineCmd::Service { cmd } => {
             let exe = std::env::current_exe()?;
             match cmd {
-                ServiceCmd::Print { addr, system } => {
-                    let p = service::plan(&exe, &home, &addr, system)?;
+                ServiceCmd::Print { args } => {
+                    let p = service::plan(&exe, &home, &args)?;
                     println!("# {}\n{}", p.path.display(), p.contents);
                     for c in &p.enable {
                         println!("# then: {}", c.join(" "));
                     }
                 }
-                ServiceCmd::Install { addr, enable, system } => {
-                    let p = service::plan(&exe, &home, &addr, system)?;
+                ServiceCmd::Install { args, enable } => {
+                    let p = service::plan(&exe, &home, &args)?;
                     if let Some(d) = p.path.parent() {
                         std::fs::create_dir_all(d)?;
                     }
@@ -370,7 +365,7 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
                     }
                 }
                 ServiceCmd::Uninstall { system } => {
-                    let p = service::plan(&exe, &home, "127.0.0.1:4680", system)?;
+                    let p = service::plan(&exe, &home, &service::Args { system, ..Default::default() })?;
                     let _ = service::run(&p.disable);
                     if p.path.exists() {
                         std::fs::remove_file(&p.path)?;
