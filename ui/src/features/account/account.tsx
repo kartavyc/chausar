@@ -19,6 +19,14 @@ export function Account() {
   const session = account?.session;
   const page = checkPage(account?.check_url);
   const configured = !!account?.check_url;
+  // Older engines cannot guard a write against newer settings. Only offer setup
+  // with the revision that came with this form.
+  const revision =
+    account?.can_configure &&
+    "configuration_revision" in account &&
+    typeof account.configuration_revision === "string"
+      ? account.configuration_revision
+      : undefined;
 
   // Keep credentials out of query keys, mutation caches and form drafts.
   async function run(action: () => Promise<void>) {
@@ -29,7 +37,9 @@ export function Account() {
       await action();
       await status.refetch();
     } catch (e) {
-      setError(asError(e));
+      const failure = asError(e);
+      setError(failure);
+      if (failure.code === "conflict") await status.refetch();
     } finally {
       setBusy(false);
     }
@@ -40,6 +50,7 @@ export function Account() {
       setPending(undefined);
     });
   const change = async (service?: NonNullable<OpInput<"account.configure">["service"]>) => {
+    if (!revision) return;
     if (
       configured &&
       !(await confirm({
@@ -50,7 +61,8 @@ export function Account() {
     )
       return;
     await run(async () => {
-      await call("account.configure", { disable: !service, service });
+      const input = { disable: !service, service, expected_revision: revision };
+      await call("account.configure", input);
       setPending(undefined);
     });
   };
@@ -143,8 +155,8 @@ export function Account() {
           <p>{t("Email sign-in needs setup on the computer running Chausar.")}</p>
         )}
         {error && <ErrorNote error={error} />}
-        {account?.can_configure && !status.error && (
-          <details key={String(configured)} open={!configured} className="border-t border-line pt-4">
+        {revision && !status.error && (
+          <details key={revision} open={!configured} className="border-t border-line pt-4">
             <summary className="cursor-pointer font-medium">{t("Email sign-in settings")}</summary>
             <form
               className="mt-3 space-y-3"

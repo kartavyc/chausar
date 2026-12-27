@@ -10,12 +10,14 @@ use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{
     Actor, Code, Ctx, DONE, Done, Effect, Empty, Error, Facts, Kernel, Op, Result, Secret, Setup, Tx, Vault,
+    new_id,
 };
 use chausar_net::Url;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 const SERVICE: &str = "account:service";
+const REVISION: &str = "account:configuration_revision";
 const KEY: &str = "account:verifier";
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -30,6 +32,7 @@ struct EmailService {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ConfigureEmail {
+    expected_revision: String,
     service: Option<EmailService>,
     // Omitting the service must never turn it off accidentally.
     disable: bool,
@@ -45,6 +48,7 @@ struct EmailSession {
 #[derive(Serialize, JsonSchema)]
 struct EmailAccountStatus {
     can_configure: bool,
+    configuration_revision: Option<String>,
     check_url: Option<String>,
     session: Option<EmailSession>,
 }
@@ -89,6 +93,18 @@ fn service(c: &Ctx, db: &Connection) -> Result<Option<EmailService>> {
         .transpose()
 }
 
+// The public revision is independent of the credentials and of the vault's private
+// fingerprint. Keep it across disable so an old first-time setup cannot silently win.
+fn configuration(c: &Ctx, db: &Connection) -> Result<(Option<EmailService>, String)> {
+    let service = service(c, db)?;
+    let revision = match c.k.vault().versioned_in(db, REVISION)? {
+        Some((id, _)) => id.expose().to_owned(),
+        None if service.is_some() => "legacy".to_owned(),
+        None => "initial".to_owned(),
+    };
+    Ok((service, revision))
+}
+
 fn configure(c: &Ctx, input: ConfigureEmail) -> Result<Done> {
     if !c.is_host_owner() {
         return Err(Error::new(Code::Denied, "Only the owner on this computer can set up email sign-in."));
@@ -119,6 +135,10 @@ fn configure(c: &Ctx, input: ConfigureEmail) -> Result<Done> {
         _ => return Err(Error::invalid("Enter the email settings or turn off email sign-in.")),
     };
     c.write(|tx| {
+        if input.expected_revision != configuration(c, tx)?.1 {
+            return Err(Error::conflict("Email sign-in settings changed. Review them and try again."));
+        }
+        c.k.vault().put(tx, REVISION, &Secret::new(new_id("email_settings")))?;
         codes::close(tx, None)?;
         tx.execute("DELETE FROM account_sessions", [])?;
         if let Some(config) = next {
@@ -190,11 +210,15 @@ pub(super) fn register(s: &mut Setup) {
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
         |c: Ctx, _: Empty| async move {
             c.read(|db| {
-                let device = device(&c, db)?;
+                // Never pair an old setup screen with the revision of a newer configuration.
+                let snapshot = db.unchecked_transaction()?;
+                let device = device(&c, &snapshot)?;
+                let (service, revision) = configuration(&c, &snapshot)?;
                 Ok(EmailAccountStatus {
                     can_configure: c.is_host_owner(),
-                    check_url: service(&c, db)?.map(|s| s.check_url),
-                    session: session(db, device, c.k.now())?,
+                    configuration_revision: c.is_host_owner().then_some(revision),
+                    check_url: service.map(|s| s.check_url),
+                    session: session(&snapshot, device, c.k.now())?,
                 })
             })
         },

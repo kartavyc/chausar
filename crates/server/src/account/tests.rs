@@ -49,7 +49,11 @@ struct PauseDelivery {
     resume: tokio::sync::Notify,
 }
 
-async fn start_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox) {
+async fn unconfigured() -> (Ctx, Inbox, Value) {
+    unconfigured_at(Autonomy::Suggest, None).await
+}
+
+async fn unconfigured_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox, Value) {
     let inbox = Inbox::default();
     let received = inbox.clone();
     let config = config();
@@ -104,6 +108,18 @@ async fn start_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, I
     let c = testkit::owner(&k);
     assert!(c.call(STATUS, json!({})).await.unwrap()["check_url"].is_null());
     assert_eq!(c.call(REQUEST, request(EMAIL)).await.unwrap_err().code, Code::Missing);
+    (c, inbox, config)
+}
+
+async fn revision(c: &Ctx) -> Value {
+    let revision = c.call(STATUS, json!({})).await.unwrap()["configuration_revision"].clone();
+    assert!(revision.as_str().is_some_and(|s| !s.is_empty()));
+    revision
+}
+
+async fn start_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox) {
+    let (c, inbox, mut config) = unconfigured_at(level, pause).await;
+    config["expected_revision"] = revision(&c).await;
     c.call(SETUP, config).await.unwrap();
     (c, inbox)
 }
@@ -135,6 +151,70 @@ fn paired(k: &Kernel, id: &str) -> Ctx {
         })
         .unwrap();
     testkit::owner(k).with_device(Some(id), true).with_remote_origin(true)
+}
+
+#[tokio::test]
+async fn stale_settings_cannot_end_new_sessions_or_cancel_pending_codes() {
+    let (first, inbox, mut setup) = unconfigured().await;
+    let second = testkit::owner(&first.k);
+    let initial = revision(&first).await;
+    assert_eq!(second.call(SETUP, setup.clone()).await.unwrap_err().code, Code::InvalidInput);
+    setup["expected_revision"] = revision(&second).await;
+    second.call(SETUP, setup.clone()).await.unwrap();
+
+    // Replace with identical values in the same clock tick. A dialog in the first window
+    // still refers to the previous settings, even though the public URL is unchanged.
+    let previous = revision(&first).await;
+    assert_ne!(previous, initial);
+    setup["expected_revision"] = revision(&second).await;
+    second.call(SETUP, setup).await.unwrap();
+    let current = revision(&second).await;
+    assert_ne!(current, previous);
+    let login = challenge(&second, &inbox).await;
+    let session = second.call(VERIFY, login).await.unwrap();
+    first.k.clock().advance(MINUTE);
+    let other = phone(&first.k);
+    let pending = challenge(&other, &inbox).await;
+    assert!(other.call(STATUS, json!({})).await.unwrap()["configuration_revision"].is_null());
+
+    for stale in [&initial, &previous] {
+        let mut replace = config();
+        replace["expected_revision"] = stale.clone();
+        let disable = json!({"disable":true,"expected_revision":stale});
+        for input in [replace, disable] {
+            assert_eq!(first.call(SETUP, input).await.unwrap_err().code, Code::Conflict);
+        }
+    }
+    assert_eq!(revision(&second).await, current);
+    assert_eq!(second.call(STATUS, json!({})).await.unwrap()["session"], session);
+    other.call(VERIFY, pending).await.unwrap();
+
+    second.call(SETUP, json!({"disable":true,"expected_revision":current})).await.unwrap();
+    for window in [&first, &other] {
+        let status = window.call(STATUS, json!({})).await.unwrap();
+        assert!(status["session"].is_null() && status["check_url"].is_null());
+    }
+    let disabled = revision(&first).await;
+    assert_ne!(disabled, initial);
+    assert_ne!(disabled, current);
+    assert!(first.k.vault().get(super::SERVICE).unwrap().is_none());
+    assert!(first.k.vault().get(super::KEY).unwrap().is_none());
+    first.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_existing_installation_without_a_revision_is_not_first_time_setup() {
+    let (c, _, mut setup) = unconfigured().await;
+    setup["expected_revision"] = revision(&c).await;
+    // A previous release stored the service but had no revision entry.
+    let old = Secret::new(setup["service"].to_string());
+    c.write(|tx| c.k.vault().put(tx, super::SERVICE, &old)).unwrap();
+    let existing = revision(&c).await;
+    assert_eq!(c.call(SETUP, setup.clone()).await.unwrap_err().code, Code::Conflict);
+    setup["expected_revision"] = existing.clone();
+    c.call(SETUP, setup).await.unwrap();
+    assert_ne!(revision(&c).await, existing);
+    c.k.shutdown().await;
 }
 
 #[tokio::test]
@@ -196,7 +276,8 @@ async fn attempts_expiry_replacement_and_sign_out_close_the_request() {
     assert!(c.call(VERIFY, current).await.is_err());
     c.k.clock().advance(MINUTE);
     let current = challenge(&c, &inbox).await;
-    c.call(SETUP, json!({"disable":true})).await.unwrap();
+    assert_eq!(c.call(SETUP, json!({"disable":true})).await.unwrap_err().code, Code::InvalidInput);
+    c.call(SETUP, json!({"disable":true,"expected_revision":revision(&c).await})).await.unwrap();
     assert!(c.call(VERIFY, current).await.is_err());
     assert!(c.call(STATUS, json!({})).await.unwrap()["session"].is_null());
     c.k.shutdown().await;
@@ -258,8 +339,10 @@ async fn setup_is_host_only_and_automation_and_team_roles_are_always_refused() {
         );
         let ws = testkit::first_workspace(&k);
         let owner = testkit::owner(&k);
-        assert!(phone(&k).call(SETUP, config()).await.is_err());
-        let mut bad = config();
+        let mut setup = config();
+        setup["expected_revision"] = revision(&owner).await;
+        assert!(phone(&k).call(SETUP, setup.clone()).await.is_err());
+        let mut bad = setup.clone();
         bad["service"]["check_url"] = json!("http://check.example.test");
         assert!(owner.call(SETUP, bad).await.is_err());
         let workflow = Actor::Workflow {
@@ -277,7 +360,7 @@ async fn setup_is_host_only_and_automation_and_team_roles_are_always_refused() {
             owner.clone().with_remote_origin(true),
         ] {
             for (op, input) in [
-                (SETUP, config()),
+                (SETUP, setup.clone()),
                 (STATUS, json!({})),
                 (REQUEST, request(EMAIL)),
                 (VERIFY, json!({"email":EMAIL,"code":"bad","request_id":"x"})),
@@ -295,6 +378,7 @@ async fn setup_is_host_only_and_automation_and_team_roles_are_always_refused() {
 async fn sessions_survive_an_ordinary_restart_but_not_a_restored_copy() {
     let (c, inbox) = start().await;
     let home = c.k.home().clone();
+    let configured = revision(&c).await;
     let login = challenge(&c, &inbox).await;
     let signed_in = c.call(VERIFY, login.clone()).await.unwrap();
     c.k.shutdown().await;
@@ -304,6 +388,7 @@ async fn sessions_survive_an_ordinary_restart_but_not_a_restored_copy() {
     let k = open(home);
     k.start().await.unwrap();
     let owner = testkit::owner(&k);
+    assert_eq!(revision(&owner).await, configured);
     assert_eq!(owner.call(STATUS, json!({})).await.unwrap()["session"], signed_in);
     assert!(owner.call(VERIFY, login).await.is_err());
     let copy = testkit::temp_home();

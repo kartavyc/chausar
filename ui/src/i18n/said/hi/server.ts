@@ -43,6 +43,8 @@ export const hi: Words = {
     "पुष्टि करें कि आप यह ईमेल खाता हमेशा के लिए मिटाना चाहते हैं।",
   "An earlier sign-in code may still work. Try again in ten minutes.":
     "पहले का साइन इन कोड अभी भी काम कर सकता है। दस मिनट बाद फिर कोशिश करें।",
+  "Email sign-in settings changed. Review them and try again.":
+    "ईमेल से साइन इन की सेटिंग बदल गई है। इसे जाँचें और फिर कोशिश करें।",
   "Check email sign-in on this device": "इस डिवाइस पर ईमेल से साइन इन की स्थिति जाँचें",
   "Set up email sign-in": "ईमेल से साइन इन करने की सेटिंग करें",
   "Email a sign-in code": "साइन इन कोड ईमेल से भेजें",

@@ -43,6 +43,7 @@ function page(can_configure: boolean, check_url?: string, expires_at?: number) {
   state.read.mockReturnValue({
     data: {
       can_configure,
+      configuration_revision: can_configure ? "revision" : null,
       check_url,
       session: expires_at ? { email: "reader@example.test", expires_at } : null,
     },
@@ -115,4 +116,12 @@ it("waits for the final answer and sends only the reviewed proof after confirmat
   await confirmDeletion(call, email, proof);
   expect(call).toHaveBeenCalledExactlyOnceWith("account.delete", { ...proof, confirm: true });
   expect(state.toast).toHaveBeenCalledOnce();
+});
+
+it("withholds settings if the engine cannot check the revision", () => {
+  state.read.mockReturnValue({ data: { can_configure: true, check_url: "https://check.example.test/" } });
+  const html = renderToStaticMarkup(<Account />);
+  expect(html).toContain("Email me a code");
+  expect(html).not.toContain("Save email settings");
+  expect(html).not.toContain("Turn off email sign-in");
 });
