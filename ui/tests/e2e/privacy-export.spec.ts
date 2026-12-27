@@ -26,10 +26,10 @@ for (const s of [
     await page.setViewportSize({ width: s.width, height: s.height });
     await page.emulateMedia({ colorScheme: s.scheme, reducedMotion: "reduce" });
     await app.open(page, `/customers?panel=customer:${c.id}`, ws);
-    // Until the panel is there, the last "More" is the sidebar's.
+    // Match the full label. The Hindi shortcut to the customer record also contains “और”.
     await expect(page.getByRole("heading", { name: "Imran Siddiqui" }).last()).toBeVisible();
     await page
-      .getByRole("button", { name: w("More", "और") })
+      .getByRole("button", { name: w("More", "और"), exact: true })
       .last()
       .click();
     await page
