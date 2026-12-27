@@ -1156,6 +1156,9 @@ stateDiagram-v2
     open --> stale: clear
     acting --> done: succeed
     acting --> open: fail
+    acting --> review: interrupt
+    review --> done: resolve
+    review --> dismissed: dismiss
     done --> [*]
     dismissed --> [*]
     stale --> [*]
@@ -1165,6 +1168,7 @@ stateDiagram-v2
 |---|---|---|
 | open |  | Waiting for you to look. |
 | acting |  | The suggested step is running. |
+| review |  | Check whether the suggested step happened. It will not run again. |
 | done | yes | Handled. |
 | dismissed | yes | You said it does not matter. It will not come back unless things change. |
 | stale | yes | The cause went away on its own. |

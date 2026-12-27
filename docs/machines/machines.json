@@ -3548,6 +3548,11 @@
         "explain": "The suggested step is running."
       },
       {
+        "name": "review",
+        "terminal": false,
+        "explain": "Check whether the suggested step happened. It will not run again."
+      },
+      {
         "name": "done",
         "terminal": true,
         "explain": "Handled."
@@ -3567,6 +3572,7 @@
       "act",
       "succeed",
       "fail",
+      "interrupt",
       "dismiss",
       "resolve",
       "clear"
@@ -3601,6 +3607,21 @@
         "acting",
         "fail",
         "open"
+      ],
+      [
+        "acting",
+        "interrupt",
+        "review"
+      ],
+      [
+        "review",
+        "resolve",
+        "done"
+      ],
+      [
+        "review",
+        "dismiss",
+        "dismissed"
       ]
     ]
   },
