@@ -327,6 +327,9 @@ export const hi = {
   "From the tool": "टूल से",
   "This tool receives your answers and may repeat them in chat. Never enter passwords, codes, payment details or other private information.":
     "इस टूल को आपके जवाब मिलेंगे और यह उन्हें चैट में दोहरा सकता है। पासवर्ड, कोड, भुगतान का विवरण या कोई भी निजी जानकारी कभी न भरें।",
+  "Restricted by team": "टीम ने रोक लगाई है",
+  "Personal integrations are switched off for this team.": "इस टीम के निजी इंटीग्रेशन बंद हैं।",
+  "The owner can allow personal integrations in Settings.": "मालिक सेटिंग में निजी इंटीग्रेशन की अनुमति दे सकते हैं।",
   ...pluginHi,
   ...resourcesHi,
   ...accessHi,

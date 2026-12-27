@@ -17,6 +17,7 @@ mod offer_ops;
 pub(crate) mod offers;
 mod output_schema;
 mod plugin;
+pub(crate) mod restrictions;
 mod result;
 pub(crate) mod routing;
 pub(crate) mod selection;
@@ -133,6 +134,9 @@ pub struct McpServer {
     pub last_error: Option<String>,
     /// Switched off: nothing starts it and agents do not see its tools.
     pub enabled: bool,
+    /// The saved team has switched off this personal server. Its configuration stays saved.
+    #[serde(default)]
+    pub restricted: bool,
     /// Signed in (tokens are kept; never shown).
     pub signed_in: bool,
     /// The owner registered an app with it by hand (its secret, if any, is never shown).
@@ -161,6 +165,7 @@ impl McpTool {
 
 impl McpServer {
     pub(crate) fn ensure_enabled(&self) -> Result<()> {
+        self.ensure_policy()?;
         self.ensure_offered()?;
         if self.enabled {
             return Ok(());
@@ -170,6 +175,7 @@ impl McpServer {
     }
     fn available(&self) -> bool {
         self.enabled
+            && !self.restricted
             && self.offered.as_ref().is_none_or(|o| o.current)
             && self.state == McpServerState::Ready
             && self.asking.is_none()
@@ -216,6 +222,7 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
         selection,
         last_error: r.get("last_error")?,
         enabled: r.get::<_, i64>("enabled")? != 0,
+        restricted: false,
         signed_in: r.get::<_, Option<String>>("oauth")?.is_some(),
         own_client: r.get::<_, Option<String>>("client_id")?.is_some(),
         origin,
@@ -228,20 +235,29 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
     })
 }
 pub fn get(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<McpServer> {
-    c.query_row(
-        &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
-        params![id, ws],
-        load,
-    )
-    .optional()?
-    .ok_or_else(|| Error::not_found("MCP server", id))
+    let mut server = c
+        .query_row(
+            &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
+            params![id, ws],
+            load,
+        )
+        .optional()?
+        .ok_or_else(|| Error::not_found("MCP server", id))?;
+    server.restricted = server.offered.is_none() && restrictions::restricted(c, ws)?;
+    Ok(server)
 }
 pub fn list(c: &rusqlite::Connection, ws: &str) -> Result<Vec<McpServer>> {
     let mut q = c.prepare_cached(&format!(
         "{} WHERE workspace_id=? AND state<>'removed' ORDER BY name",
         offers::SERVERS
     ))?;
-    Ok(q.query_map([ws], load)?.collect::<rusqlite::Result<_>>()?)
+    let mut servers = q.query_map([ws], load)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if !servers.is_empty() && restrictions::restricted(c, ws)? {
+        for server in &mut servers {
+            server.restricted = server.offered.is_none();
+        }
+    }
+    Ok(servers)
 }
 
 /// Letters, digits and underscores, so names are safe in tool names.
@@ -336,8 +352,12 @@ fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, from: Source<'_>) -> Result<O
     let id = new_id("mcp");
     let (stored, secrets) = split_secrets(&id, i.transport)?;
     ctx.write(|tx| {
+        if matches!(from, Source::Owner) {
+            restrictions::require_personal(tx, &ws)?;
+        }
         if let Some(parent) = parent {
             let source = get(tx, &ws, parent)?;
+            source.ensure_policy()?;
             if !matches!((&source.transport,&stored),
                 (Transport::Http { url: a, legacy_sse: legacy_a, .. },
                 Transport::Http { url: b, legacy_sse: legacy_b, .. }) if a == b && legacy_a == legacy_b
@@ -553,6 +573,12 @@ impl Manager {
             Ok(Err(e)) => Err(e),
             Err(_) => Err(Error::new(Code::Timeout, format!("{} did not start within 30 seconds.", s.title))),
         };
+        if let Err(e) = restrictions::Live::new(ctx, &active).check() {
+            if let Ok((c, _)) = &result {
+                c.cancellation_token().cancel();
+            }
+            return Err(e);
+        }
         match result {
             Ok((c, expires)) => {
                 let c = Arc::new(c);
@@ -605,6 +631,7 @@ impl Manager {
 
 fn record_failure(ctx: &Ctx, id: &str, why: &str, tail: &[String]) {
     let _ = ctx.write(|tx| {
+        get(tx, ctx.workspace()?, id)?.ensure_policy()?;
         let detail = if tail.is_empty() { why.to_string() } else { format!("{why}\n{}", tail.join("\n")) };
         tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![detail, id])?;
         tx.advance::<McpServerMachine>(id, McpServerEvent::Fail, Some(why))?;
@@ -620,6 +647,8 @@ async fn start(
 ) -> Result<(Client, Option<Ms>)> {
     // Its secrets go only where the owner agreed they go; what runs is the file that was checked.
     let place = crate::mcp_place::here(ctx, s).await;
+    let live = restrictions::Live::new(ctx, s);
+    live.check()?;
     crate::mcp_place::check(ctx, s, &place)?;
     match &s.transport {
         Transport::Stdio { command, args, env, cwd } => {
@@ -655,6 +684,7 @@ async fn start(
                     }
                 }
             }
+            live.check()?;
             let (proc, err) = rmcp::transport::TokioChildProcess::builder(cmd)
                 .max_line_length(result::WIRE_LIMIT)
                 .stderr(std::process::Stdio::piped())
@@ -683,7 +713,7 @@ async fn start(
             }
             let mut session = forms::Session::new(ctx, s);
             session.program = fingerprint;
-            session.serve(proc).await.map(|c| (c, None)).map_err(|e| {
+            session.serve(restrictions::Stdio::new(proc, live)).await.map(|c| (c, None)).map_err(|e| {
                 Error::unavailable(format!("{} started but did not speak MCP.", s.title)).detail(e)
             })
         }
@@ -692,7 +722,7 @@ async fn start(
             let (extra, oauth) = http_credentials(ctx, s, url, headers).await?;
             let expires = oauth.as_ref().and_then(|(_, exp)| *exp);
             if *legacy_sse {
-                let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t)).await?;
+                let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t), live).await?;
                 let stop = t.stop_token();
                 return forms::Session::new(ctx, s)
                     .serve_with_ct(t, stop)
@@ -715,7 +745,7 @@ async fn start(
                 .pool_max_idle_per_host(0)
                 .build()
                 .map_err(|e| Error::internal("http client").detail(e))?;
-            let http = routing::HttpClient::new(http, &extra);
+            let http = routing::HttpClient::new(http, &extra, live);
             let t =
                 rmcp::transport::StreamableHttpClientTransport::with_client(http, cfg.custom_headers(extra));
             forms::Session::new(ctx, s).serve(t).await.map(|c| (c, expires)).map_err(|e| {
@@ -800,6 +830,7 @@ pub async fn refresh(ctx: &Ctx, hub: &Hub, id: &str) -> Result<McpServer> {
 async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> Result<McpServer> {
     let id = s.id.as_str();
     let ws = &s.workspace_id;
+    restrictions::Live::new(ctx, s).check()?;
     let _request = client.service().other();
     let version = client.service().watch.version();
     let tools = match tokio::time::timeout(CALL_TIMEOUT, client.list_all_tools()).await {
@@ -891,6 +922,9 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
             )
             .optional()?
             .ok_or_else(|| Error::not_found("MCP server", id))?;
+        if current.offered.is_none() {
+            restrictions::require_personal(tx, ws)?;
+        }
         current.ensure_enabled()?;
         if s.signed_in != current.signed_in || s.name != current.name {
             return Err(Error::new(Code::AuthRequired, format!("{} needs you to sign in.", s.title)));
@@ -929,7 +963,15 @@ async fn current_catalog(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Clien
     let listed = hub.mcp.running.lock().await.get(&s.id).is_some_and(|r| {
         r.listed == Some(client.service().watch.version()) && Arc::ptr_eq(&r.client, client)
     });
-    if listed { ctx.read(|db| get(db, &s.workspace_id, &s.id)) } else { discover(ctx, hub, s, client).await }
+    if listed {
+        ctx.read(|db| {
+            let current = get(db, &s.workspace_id, &s.id)?;
+            current.ensure_policy()?;
+            Ok(current)
+        })
+    } else {
+        discover(ctx, hub, s, client).await
+    }
 }
 
 /// Tools of every server in this workspace, as agents see them.
@@ -1058,6 +1100,7 @@ async fn call_bound(
             return Err(crate::mcp_place::program_changed());
         }
         let schema = result::schema(current_tool)?;
+        restrictions::Live::new(ctx, &current).check()?;
         let _request = client.service().lookup(ctx, s, t);
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
         let call = routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref());
@@ -1105,6 +1148,7 @@ pub fn register(s: &mut Setup) {
     account_status::register(s);
     events::register(s);
     accounts::register(s);
+    s.subscribe("connect.team_policy", &["mcp_servers"], restrictions::StopRestricted);
     crate::mcp_oauth::device::register(s);
     forms::register(s);
     memory::register(s);
@@ -1115,7 +1159,10 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "mcp.add", "Add an MCP server")
             .describe("Add an MCP server using stdio, Streamable HTTP or legacy HTTP + SSE. Its tools count as sending until the owner classifies them.")
-            .ready(|_c: Ctx, v: Value| async move {
+            .ready(|c: Ctx, v: Value| async move {
+                if let Some(ws) = c.workspace_opt() {
+                    c.read(|db| restrictions::require_personal(db, &ws))?;
+                }
                 if let Ok(t) = serde_json::from_value::<Transport>(v["transport"].clone()) {
                     check_transport(&t)?;
                 }
@@ -1136,6 +1183,7 @@ pub fn register(s: &mut Setup) {
         Op::new(Effect::Admin, "mcp.hand_over", "Give a server its saved secret, or start it without")
             .describe("Answer the question a server asks when its saved secret would go to another program or address than before. give=false starts it without the secret.")
             .owners_yes("It hands a saved secret to a program or address it was not saved for.")
+            .ready(restrictions::ready)
             .shows_in(|c: Ctx, v: Value| async move {
                 use chausar_kernel::shown::Shown;
                 let id = v["id"].as_str().unwrap_or_default().to_string();
@@ -1168,13 +1216,18 @@ pub fn register(s: &mut Setup) {
         if !matches!(c.actor, chausar_kernel::Actor::Owner) {
             for server in &mut servers {
                 server.not_offered.clear();
+                if server.restricted {
+                    server.tools.clear();
+                    server.withheld.clear();
+                }
             }
         }
         Ok::<_, Error>(servers)
     });
     o.add(
         Op::new(Effect::Act, "mcp.test", "Start or check an MCP server")
-            .describe("Start the server if needed and refresh its list of tools."),
+            .describe("Start the server if needed and refresh its list of tools.")
+            .ready(restrictions::ready),
         |c: Ctx, i: ById| async move { refresh(&c, &*hub(&c)?, &i.id).await },
     );
     o.add(
@@ -1197,6 +1250,7 @@ pub fn register(s: &mut Setup) {
             let h = hub(&c)?;
             let server = c.write(|tx| {
                 let s = get(tx, &ws, &i.id)?;
+                s.ensure_policy()?;
                 if i.enabled {
                     offers::renew(&c, tx, &s)?;
                 }
@@ -1228,6 +1282,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: McpClient| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_policy()?;
             if s.account_key() {
                 return Err(s.token_sign_in_error());
             }
@@ -1250,6 +1305,7 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let h = hub(&c)?;
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_policy()?;
             if s.account_key() {
                 return Err(s.token_sign_in_error());
             }
@@ -1261,6 +1317,7 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::new(Effect::Admin, "mcp.remove", "Remove an MCP server")
+            .ready(restrictions::ready)
             // Which server, and every tool agents lose with it; read from the server as registered.
             .shows_or(|c: Ctx, v: Value| async move {
                 let ws = c.workspace()?.to_string();
@@ -1286,13 +1343,13 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let h = hub(&c)?;
-            c.read(|db| get(db, &ws, &i.id))?;
-            h.mcp.cancel_sign_in(&i.id);
             c.write(|tx| {
+                get(tx, &ws, &i.id)?.ensure_policy()?;
                 c.k.vault().remove_prefix(tx, &format!("mcp:{}:", i.id))?;
                 tx.advance::<McpServerMachine>(&i.id, McpServerEvent::Remove, None)?;
                 Ok(())
             })?;
+            h.mcp.cancel_sign_in(&i.id);
             h.mcp.stop(&i.id).await;
             h.mcp.retry_now(&i.id);
             Ok::<Done, Error>(DONE)
@@ -1306,6 +1363,7 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let s = get(tx, &ws, &i.id)?;
+                s.ensure_policy()?;
                 // Either the server's own name or the full tool name.
                 let Some(name) = s.tools.iter().find(|t| t.name == i.tool || t.tool == i.tool).map(|t| t.name.clone()) else {
                     return Err(Error::not_found("tool", &i.tool));
@@ -1320,7 +1378,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::new(Effect::Act, "mcp.resources", "List an MCP server's resources"),
+        Op::new(Effect::Act, "mcp.resources", "List an MCP server's resources").ready(restrictions::ready),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
@@ -1333,7 +1391,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::new(Effect::Act, "mcp.read_resource", "Read an MCP resource"),
+        Op::new(Effect::Act, "mcp.read_resource", "Read an MCP resource").ready(restrictions::ready),
         |c: Ctx, i: McpResourceRead| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
@@ -1348,7 +1406,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::new(Effect::Act, "mcp.prompts", "List an MCP server's prompts"),
+        Op::new(Effect::Act, "mcp.prompts", "List an MCP server's prompts").ready(restrictions::ready),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
@@ -1361,7 +1419,7 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::new(Effect::Act, "mcp.get_prompt", "Get an MCP prompt"),
+        Op::new(Effect::Act, "mcp.get_prompt", "Get an MCP prompt").ready(restrictions::ready),
         |c: Ctx, i: McpPromptGet| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;

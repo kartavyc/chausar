@@ -498,6 +498,7 @@ pub fn check(ctx: &Ctx, s: &McpServer, now: &Place) -> Result<()> {
         Some(a) => {
             let id = s.id.clone();
             ctx.write(|tx| {
+                crate::mcp::get(tx, &s.workspace_id, &id)?.ensure_policy()?;
                 tx.execute(
                     "UPDATE mcp_servers SET asking=? WHERE id=?",
                     params![serde_json::to_string(&a)?, id],
@@ -600,10 +601,12 @@ fn question_at(ctx: &Ctx, s: &McpServer, now: &Place) -> Result<Option<Asking>> 
 /// The owner's answer. Yes: the secrets go to where the server starts now. No: they are taken out
 /// of this server, which then starts without them.
 pub async fn answer(ctx: &Ctx, s: &McpServer, seen: &str, give: bool) -> Result<()> {
+    s.ensure_policy()?;
     let Some(q) = question(ctx, s).await? else { return Ok(()) };
     let id = s.id.clone();
     if q.seen != seen {
         ctx.write(|tx| {
+            crate::mcp::get(tx, &s.workspace_id, &id)?.ensure_policy()?;
             tx.execute(
                 "UPDATE mcp_servers SET asking=? WHERE id=?",
                 params![serde_json::to_string(&q)?, id],
@@ -615,6 +618,7 @@ pub async fn answer(ctx: &Ctx, s: &McpServer, seen: &str, give: bool) -> Result<
             .data(json!({ "asking": q })));
     }
     ctx.write(|tx| {
+        crate::mcp::get(tx, &s.workspace_id, &id)?.ensure_policy()?;
         if !give {
             ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:env:"))?;
             ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:header:"))?;

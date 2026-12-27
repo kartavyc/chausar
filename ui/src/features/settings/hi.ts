@@ -48,6 +48,12 @@ export const hi = {
     "$0.01 से $10.00 तक। सीमा हर दिन आधी रात UTC पर फिर से शुरू होती है।",
   "Save automatic review": "अपने आप होने वाली समीक्षा की सेटिंग सेव करें",
   "Turn off automatic review": "अपने आप होने वाली समीक्षा बंद करें",
+  "Team integration settings": "टीम के इंटीग्रेशन की सेटिंग",
+  "Allow personal integrations": "निजी इंटीग्रेशन की अनुमति दें",
+  "Open a workspace in a saved team to change its integration settings.":
+    "इंटीग्रेशन की सेटिंग बदलने के लिए सहेजी हुई टीम का कोई कार्यक्षेत्र खोलें।",
+  "Applies to personal tool servers, plugin connections and custom API tools in every workspace of this team. Turning it off keeps their saved settings. Shared offers still work.":
+    "यह इस टीम के हर कार्यक्षेत्र के निजी टूल सर्वर, प्लगइन कनेक्शन और कस्टम API टूल पर लागू होता है। इसे बंद करने पर उनकी सेटिंग सहेजी रहती हैं। साझा ऑफ़र काम करते रहते हैं।",
   "Integration inventory": "इंटीग्रेशन का ब्योरा",
   "Open a workspace in a saved team to see its integration counts.":
     "इंटीग्रेशन की गिनती देखने के लिए किसी सहेजी गई टीम का कार्यक्षेत्र खोलें।",

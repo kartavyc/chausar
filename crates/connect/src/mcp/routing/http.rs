@@ -1,5 +1,5 @@
 use super::{PREFIX, Parameters};
-use crate::mcp::{CALL_TIMEOUT, Client, McpServer, McpTool, Transport, get};
+use crate::mcp::{CALL_TIMEOUT, Client, McpServer, McpTool, Transport, get, restrictions::Live};
 use chausar_kernel::{Ctx, Effect, db::Db};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{
@@ -136,16 +136,21 @@ pub(in crate::mcp) struct HttpClient {
     http: reqwest::Client,
     /// Keep these even when the SDK makes a conflicting guess from its cache.
     configured: Arc<Headers>,
+    live: Live,
 }
 
 impl HttpClient {
-    pub(in crate::mcp) fn new(http: reqwest::Client, headers: &Headers) -> Self {
+    pub(in crate::mcp) fn new(http: reqwest::Client, headers: &Headers, live: Live) -> Self {
         let configured = headers
             .iter()
             .filter(|(name, _)| is_routing(name))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        Self { http, configured: Arc::new(configured) }
+        Self { http, configured: Arc::new(configured), live }
+    }
+
+    fn check(&self) -> Result<(), HttpError> {
+        self.live.check().map_err(|err| StreamableHttpError::UnexpectedServerResponse(err.message.into()))
     }
 }
 
@@ -201,6 +206,7 @@ impl StreamableHttpClient for HttpClient {
             }
             headers.extend(routing.headers.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
+        self.check()?;
         self.http.post_message_with_response_limits(uri, message, session, auth, headers, limits).await
     }
 
@@ -212,6 +218,7 @@ impl StreamableHttpClient for HttpClient {
         auth: Option<String>,
         headers: Headers,
     ) -> Result<BoxedSseResponse, HttpError> {
+        self.check()?;
         self.http.get_stream(uri, session, last_id, auth, headers).await
     }
 
@@ -224,6 +231,7 @@ impl StreamableHttpClient for HttpClient {
         headers: Headers,
         limit: usize,
     ) -> Result<BoxedSseResponse, HttpError> {
+        self.check()?;
         self.http.get_stream_with_max_sse_event_size(uri, session, last_id, auth, headers, limit).await
     }
 
@@ -234,6 +242,7 @@ impl StreamableHttpClient for HttpClient {
         auth: Option<String>,
         headers: Headers,
     ) -> Result<(), HttpError> {
+        self.check()?;
         self.http.delete_session(uri, session, auth, headers).await
     }
 }

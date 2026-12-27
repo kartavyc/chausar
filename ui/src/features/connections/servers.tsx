@@ -26,7 +26,10 @@ import { ManageOffers } from "./offer-management";
 import { OfferedHere } from "./workspace-offers";
 
 /** What a server is doing, in the words the rest of Connections uses. */
-export function serverState(s: Pick<McpServer, "enabled" | "state" | "offered">): string {
+export function serverState(
+  s: Pick<McpServer, "enabled" | "state" | "offered"> & { restricted?: boolean },
+): string {
+  if (s.restricted) return "team_restricted";
   if (s.offered && !s.offered.assigned) return "offer_withdrawn";
   if (!s.enabled) return "switched_off";
   const m: Record<McpServerState, string> = {
@@ -38,6 +41,7 @@ export function serverState(s: Pick<McpServer, "enabled" | "state" | "offered">)
   return m[s.state];
 }
 export const serverWords: StateWords = {
+  team_restricted: ["needs", "Restricted by team"],
   switched_off: ["quiet", "Switched off"],
   offer_withdrawn: ["needs", "Offer withdrawn"],
   not_tried: ["quiet", "Not tried yet"],
@@ -53,22 +57,32 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
   const [importing, setImporting] = useState(false);
   const canImport = useHas("mcp.import");
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  const policy = useOp(
+    "devices.team_integration_policy",
+    {},
+    { enabled: owner === true, topics: ["devices", "mcp_servers"] },
+  );
+  const restricted = policy.data?.allow_personal_integrations === false;
   if (!has) return null;
   const add = owner ? (
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" onClick={() => setBrowse(true)}>
-        {t("Browse MCP servers")}
-      </Button>
-      <ManageOffers />
-      <ImportPlugin />
-      {canImport && (
-        <Button size="sm" onClick={() => setImporting(true)}>
-          {t("Import MCP settings")}
-        </Button>
+      {!restricted && (
+        <>
+          <Button size="sm" onClick={() => setBrowse(true)}>
+            {t("Browse MCP servers")}
+          </Button>
+          <ImportPlugin />
+          {canImport && (
+            <Button size="sm" onClick={() => setImporting(true)}>
+              {t("Import MCP settings")}
+            </Button>
+          )}
+          <Button size="sm" icon={Plus} onClick={() => setAdding({ name: "", url: "" })}>
+            {t("Add a tool server")}
+          </Button>
+        </>
       )}
-      <Button size="sm" icon={Plus} onClick={() => setAdding({ name: "", url: "" })}>
-        {t("Add a tool server")}
-      </Button>
+      <ManageOffers />
     </div>
   ) : undefined;
   const term = filter.toLowerCase();
@@ -83,6 +97,9 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
         {t("A tool server gives agents more tools, such as reading a calendar or searching a database.")}
       </p>
       <div className="mb-3">{add}</div>
+      {restricted && (
+        <p className="mb-3 text-fg2">{t("Personal integrations are switched off for this team.")}</p>
+      )}
       <Load
         isEmpty={(v) => !v.some(match)}
         query={list}
@@ -113,7 +130,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
         )}
       </Load>
       {owner && <OfferedHere key={workspace.id} filter={filter} />}
-      {browse && (
+      {!restricted && browse && (
         <Directory
           servers={list.data ?? []}
           initial={filter}
@@ -124,7 +141,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
           }}
         />
       )}
-      {importing && (
+      {!restricted && importing && (
         <ImportServers
           onClose={() => {
             setImporting(false);
@@ -132,7 +149,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
           }}
         />
       )}
-      {adding && <Add initial={adding} onClose={() => setAdding(null)} />}
+      {!restricted && adding && <Add initial={adding} onClose={() => setAdding(null)} />}
     </Section>
   );
 }

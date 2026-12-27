@@ -13,6 +13,8 @@ export const hi: Words = {
   "Choose a connected Outlook account in this workspace.": "इस कार्यस्थान में जुड़ा हुआ Outlook खाता चुनें।",
   "Choose a folder from this Outlook account.": "इस Outlook खाते का कोई फ़ोल्डर चुनें।",
   "Choose up to 12 additional Outlook folders for this account.": "इस खाते के लिए Outlook के 12 और फ़ोल्डर तक चुनें।",
+  "Personal integrations are switched off for this team.": "इस टीम के निजी इंटीग्रेशन बंद हैं।",
+  "The owner can allow personal integrations in Settings.": "मालिक सेटिंग में निजी इंटीग्रेशन की अनुमति दे सकते हैं।",
   "Refresh the calendar list or reconnect the calendar account.":
     "कैलेंडर की सूची ताज़ा करें या कैलेंडर खाता फिर से जोड़ें।",
   "Choose up to 20 calendars for private reminders.": "निजी रिमाइंडर के लिए ज़्यादा से ज़्यादा 20 कैलेंडर चुनें।",

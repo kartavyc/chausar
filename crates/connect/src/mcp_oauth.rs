@@ -12,7 +12,7 @@
 pub(crate) mod device;
 
 use crate::hub::Hub;
-use crate::mcp::{self, McpServer, Transport};
+use crate::mcp::{self, McpServer, Transport, restrictions::Live};
 use axum::extract::{Query, State};
 use axum::response::Html;
 use base64::Engine;
@@ -88,23 +88,37 @@ fn refuse(what: &str) -> Error {
         .recovery("Sign-in only goes to encrypted addresses, or to the server's own address.")
 }
 
-async fn fetch(ctx: &Ctx, server: &Url, r: chausar_net::Request) -> Result<chausar_net::Answer> {
+async fn fetch(ctx: &Ctx, live: &Live, server: &Url, r: chausar_net::Request) -> Result<chausar_net::Answer> {
+    live.check()?;
     chausar_net::send(r, &guard(ctx, server)).await
 }
 
-async fn get_json(ctx: &Ctx, server: &Url, url: Url) -> Result<Option<Value>> {
+async fn get_json(ctx: &Ctx, live: &Live, server: &Url, url: Url) -> Result<Option<Value>> {
     let mut r = chausar_net::Request::get(url);
     r.headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
     r.max_bytes = 256 * 1024;
-    let a = fetch(ctx, server, r).await?;
+    let a = fetch(ctx, live, server, r).await?;
     Ok((a.status == 200).then(|| serde_json::from_slice(&a.body).ok()).flatten())
 }
 
-async fn post_form(ctx: &Ctx, server: &Url, url: Url, form: &[(&str, &str)]) -> Result<(u16, Value)> {
+async fn post_form(
+    ctx: &Ctx,
+    live: &Live,
+    server: &Url,
+    url: Url,
+    form: &[(&str, &str)],
+) -> Result<(u16, Value)> {
     let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(form).finish();
-    post(ctx, server, url, "application/x-www-form-urlencoded", body).await
+    post(ctx, live, server, url, "application/x-www-form-urlencoded", body).await
 }
-async fn post(ctx: &Ctx, server: &Url, url: Url, kind: &'static str, body: String) -> Result<(u16, Value)> {
+async fn post(
+    ctx: &Ctx,
+    live: &Live,
+    server: &Url,
+    url: Url,
+    kind: &'static str,
+    body: String,
+) -> Result<(u16, Value)> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(kind));
     headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
@@ -116,7 +130,7 @@ async fn post(ctx: &Ctx, server: &Url, url: Url, kind: &'static str, body: Strin
         timeout: Duration::from_secs(30),
         max_bytes: 256 * 1024,
     };
-    let a = fetch(ctx, server, r).await?;
+    let a = fetch(ctx, live, server, r).await?;
     Ok((a.status, serde_json::from_slice(&a.body).unwrap_or(Value::Null)))
 }
 
@@ -128,12 +142,13 @@ struct Found {
     scopes: Vec<String>,
 }
 
-async fn discover(ctx: &Ctx, server: &Url, legacy_sse: bool) -> Result<Found> {
+async fn discover(ctx: &Ctx, live: &Live, server: &Url, legacy_sse: bool) -> Result<Found> {
     // 1. An unauthenticated call: a server that wants a sign-in answers 401 and may say where its
     //    metadata is.
     let timeout = Duration::from_secs(20);
     let (status, headers) = if legacy_sse {
         let addresses = chausar_net::resolve(server, &guard(ctx, server)).await?;
+        live.check()?;
         let answer = chausar_net::pinned(server, &addresses, timeout)?
             .get(server.clone())
             .header(ACCEPT, "text/event-stream")
@@ -156,7 +171,7 @@ async fn discover(ctx: &Ctx, server: &Url, legacy_sse: bool) -> Result<Found> {
             timeout,
             max_bytes: 64 * 1024,
         };
-        let answer = fetch(ctx, server, probe).await?;
+        let answer = fetch(ctx, live, server, probe).await?;
         (answer.status, answer.headers)
     };
     let hint = headers
@@ -175,7 +190,7 @@ async fn discover(ctx: &Ctx, server: &Url, legacy_sse: bool) -> Result<Found> {
     let mut resource = None;
     for c in candidates {
         let Ok(u) = named(&c, server, "address for the server's details") else { continue };
-        if let Some(v) = get_json(ctx, server, u).await? {
+        if let Some(v) = get_json(ctx, live, server, u).await? {
             resource = Some(v);
             break;
         }
@@ -200,7 +215,9 @@ async fn discover(ctx: &Ctx, server: &Url, legacy_sse: bool) -> Result<Found> {
         format!("{base}/.well-known/oauth-authorization-server{path}"),
         format!("{base}/.well-known/openid-configuration{path}"),
     ] {
-        if let Some(v) = get_json(ctx, server, Url::parse(&c).map_err(|_| refuse("sign-in server"))?).await? {
+        if let Some(v) =
+            get_json(ctx, live, server, Url::parse(&c).map_err(|_| refuse("sign-in server"))?).await?
+        {
             meta = Some(v);
             break;
         }
@@ -255,6 +272,7 @@ struct Back {
 struct Flow {
     ctx: Ctx,
     server_id: String,
+    live: Live,
     server: Url,
     state: String,
     verifier: Secret,
@@ -278,7 +296,8 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
             .recovery("A program on this computer takes its key in its environment."));
     };
     let server = Url::parse(url).map_err(|_| Error::invalid("That server address is not a web address."))?;
-    let found = discover(ctx, &server, *legacy_sse).await?;
+    let live = Live::new(ctx, &s);
+    let found = discover(ctx, &live, &server, *legacy_sse).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| Error::unavailable("Could not open a local port for the sign-in.").detail(e))?;
@@ -304,7 +323,8 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
                 "response_types": ["code"],
                 "token_endpoint_auth_method": "none",
             });
-            let (status, reg) = post(ctx, &server, register, "application/json", body.to_string()).await?;
+            let (status, reg) =
+                post(ctx, &live, &server, register, "application/json", body.to_string()).await?;
             reg["client_id"]
                 .as_str()
                 .filter(|_| (200..300).contains(&status))
@@ -335,10 +355,12 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
             q.append_pair("scope", &found.scopes.join(" "));
         }
     }
+    live.check()?;
     let stop = device::Login::replace(hub, id);
     let flow = Arc::new(Flow {
         ctx: ctx.clone(),
         server_id: id.to_string(),
+        live,
         server,
         state,
         verifier: Secret::new(verifier),
@@ -410,7 +432,7 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
     if let Some(s) = &f.client_secret {
         form.push(("client_secret", s.expose()));
     }
-    let (status, v) = post_form(&f.ctx, &f.server, f.token.clone(), &form).await?;
+    let (status, v) = post_form(&f.ctx, &f.live, &f.server, f.token.clone(), &form).await?;
     let row = Stored {
         client_id: f.client_id.clone(),
         token_endpoint: f.token.to_string(),
@@ -489,6 +511,8 @@ fn keep(
 /// The access token to use now, and when it runs out. After a sign-in an expired token is
 /// refreshed first; a server never signed in to has only what the owner stored by hand.
 pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms>)>> {
+    let live = Live::new(ctx, s);
+    live.check()?;
     let vault = ctx.k.vault();
     let Some(row) = stored(ctx, &s.id)? else {
         return Ok(vault.get(&vault_key(&s.id, "token"))?.map(|t| (t, None)));
@@ -524,7 +548,7 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
     if let Some(s) = &secret {
         form.push(("client_secret", s.expose()));
     }
-    let (status, v) = post_form(ctx, &server, endpoint.clone(), &form).await?;
+    let (status, v) = post_form(ctx, &live, &server, endpoint.clone(), &form).await?;
     if !(200..300).contains(&status) || v["access_token"].as_str().is_none() {
         // Refused: it will not work again without the owner.
         return Err(if status >= 500 || status == 429 || status == 408 {
@@ -555,9 +579,10 @@ fn reset_access(tx: &chausar_kernel::db::Tx, mut s: McpServer) -> Result<()> {
 /// Forget the sign-in: tokens and what the row remembers.
 pub fn sign_out(ctx: &Ctx, id: &str) -> Result<()> {
     ctx.write(|tx| {
+        let s = mcp::get(tx, ctx.workspace()?, id)?;
+        s.ensure_policy()?;
         ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:token"))?;
         ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:refresh"))?;
-        let s = mcp::get(tx, ctx.workspace()?, id)?;
         if s.signed_in {
             let why = format!("{} needs you to sign in.", s.title);
             reset_access(tx, s)?;
@@ -573,6 +598,7 @@ pub fn sign_out(ctx: &Ctx, id: &str) -> Result<()> {
 pub fn set_client(ctx: &Ctx, id: &str, client_id: &str, client_secret: Option<&str>) -> Result<()> {
     let client_id = client_id.trim();
     ctx.write(|tx| {
+        mcp::get(tx, ctx.workspace()?, id)?.ensure_policy()?;
         let v = ctx.k.vault();
         v.remove_prefix(tx, &vault_key(id, "client_secret"))?;
         if client_id.is_empty() {

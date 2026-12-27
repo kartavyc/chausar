@@ -24,6 +24,7 @@ import { WorkspaceSettings } from "./workspace";
 import { FindSetting } from "./find-setting";
 import { useSettingsAccess } from "./target";
 import { BrowserLanguage } from "./browser-language";
+import { TeamIntegrationPolicy } from "./team-integration-policy";
 import { IntegrationInventory } from "./integration-inventory";
 import { CalendarReminderSettings } from "@/features/calendar/reminders";
 
@@ -48,6 +49,13 @@ const parts: Part[] = [
     needs: "connections.inventory",
     owner: true,
     Body: IntegrationInventory,
+  },
+  {
+    id: "team-integration-policy",
+    title: "Team integration settings",
+    needs: "devices.team_integration_policy",
+    owner: true,
+    Body: TeamIntegrationPolicy,
   },
   { id: "account", title: "Email account", needs: "account.status", owner: true, Body: Account },
   { id: "this-device", title: "This device", Body: ThisDevice },

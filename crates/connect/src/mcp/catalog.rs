@@ -92,6 +92,7 @@ impl Watch {
         self.version.fetch_add(1, Ordering::SeqCst);
         let _ = self.db.write(|tx| {
             let mut s = get(tx, &self.workspace, &self.id)?;
+            s.ensure_policy()?;
             s.tools.append(&mut s.withheld);
             s.tools.append(&mut s.not_offered);
             if s.name == self.namespace && !s.tools.is_empty() {

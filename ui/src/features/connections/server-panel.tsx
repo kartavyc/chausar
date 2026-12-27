@@ -46,7 +46,16 @@ export default function ServerPanel({ id }: PanelProps) {
     <Panel title={t("Tool server")}>
       <Load query={list}>
         {(v) => {
-          const s = v.find((x) => x.id === serverId);
+          const s: (McpServer & { restricted?: boolean }) | undefined = v.find((x) => x.id === serverId);
+          if (s?.restricted) {
+            return (
+              <div className="space-y-2">
+                <p className="font-medium">{s.title}</p>
+                <p>{t("Personal integrations are switched off for this team.")}</p>
+                <p className="text-fg2">{t("The owner can allow personal integrations in Settings.")}</p>
+              </div>
+            );
+          }
           return s ? (
             <Detail
               key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}

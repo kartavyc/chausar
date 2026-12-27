@@ -80,6 +80,7 @@ fn server_changed() -> Error {
 }
 
 fn address(s: &McpServer) -> Result<&str> {
+    s.ensure_policy()?;
     if let Transport::Http { url, legacy_sse: false, .. } = &s.transport
         && s.enabled
         && s.asking.is_none()

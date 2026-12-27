@@ -2465,6 +2465,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change team integration settings",
+      "crate": "server"
+    },
+    {
       "text": "Change that one.",
       "crate": "plans"
     },
@@ -9693,6 +9697,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can manage team integration settings.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner can manage website links.",
       "crate": "content"
     },
@@ -10439,6 +10447,10 @@
     {
       "text": "Permanently delete your email account on this server",
       "crate": "server"
+    },
+    {
+      "text": "Personal integrations are switched off for this team.",
+      "crate": "connect"
     },
     {
       "text": "Personality",
@@ -15273,6 +15285,10 @@
       "crate": "agents"
     },
     {
+      "text": "That saved team no longer exists.",
+      "crate": "server"
+    },
+    {
       "text": "That schedule never comes round.",
       "crate": "workflows"
     },
@@ -16698,6 +16714,10 @@
     },
     {
       "text": "The outreach checks gave an answer we could not read, so nothing was sent.",
+      "crate": "connect"
+    },
+    {
+      "text": "The owner can allow personal integrations in Settings.",
       "crate": "connect"
     },
     {
@@ -20255,6 +20275,10 @@
     {
       "text": "View integration inventory",
       "crate": "connect"
+    },
+    {
+      "text": "View team integration settings",
+      "crate": "server"
     },
     {
       "text": "Visible to",

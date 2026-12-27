@@ -58,6 +58,13 @@ impl McpServer {
     }
     /// `tool` is the full name, `mcp.<server>.<tool>`.
     pub(super) fn ensure_chosen(&self, tool: &str) -> Result<()> {
+        if tool
+            .strip_prefix("mcp.")
+            .and_then(|name| name.split_once('.'))
+            .is_some_and(|(server, _)| server == self.name)
+        {
+            self.ensure_policy()?;
+        }
         if let Some(t) = self.not_offered.iter().find(|t| t.tool == tool) {
             self.ensure_offered()?;
             return Err(Error::new(
@@ -138,6 +145,7 @@ fn store(tx: &Tx, s: &McpServer, chosen: Option<&McpSelection>) -> Result<McpSer
         if one.id != root && one.account_of.as_deref() != Some(root) {
             continue;
         }
+        one.ensure_policy()?;
         tx.execute(
             "UPDATE mcp_servers SET selection=?, updated_at=? WHERE id=?",
             params![raw, tx.now, one.id],

@@ -161,6 +161,7 @@ fn create(ctx: &Ctx, i: McpOfferCreate) -> Result<McpOffer> {
     let ws = ctx.workspace()?;
     ctx.write(|tx| {
         let s = get(tx, ws, &i.id)?;
+        s.ensure_policy()?;
         if s.account_of.is_some() {
             return Err(Error::invalid("Choose the original tool server to make an offer."));
         }

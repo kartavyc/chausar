@@ -164,6 +164,7 @@ fn seconds(v: &Value) -> Result<Ms> {
 
 async fn request(
     ctx: &Ctx,
+    live: &super::Live,
     stop: &CancellationToken,
     resource: &str,
     url: &Url,
@@ -172,8 +173,8 @@ async fn request(
     let server = Url::parse(resource).map_err(|_| changed())?;
     tokio::select! {
         _ = stop.cancelled() => Err(changed()),
-        reply = tokio::time::timeout(TIMEOUT, post_form(ctx, &server, url.clone(), form)) =>
-            reply.map_err(|_| failed())?.map_err(|_| failed()),
+        reply = tokio::time::timeout(TIMEOUT, post_form(ctx, live, &server, url.clone(), form)) =>
+            reply.map_err(|_| failed())?.map_err(|err| if err.code == Code::Denied { err } else { failed() }),
     }
 }
 
@@ -192,9 +193,15 @@ async fn start(ctx: Ctx, input: McpDeviceStart) -> Result<McpDevicePrompt> {
     let guard = stop.clone().drop_guard();
     let started = ctx.k.now();
     let code_url = base.join("/login/device/code").map_err(|_| failed())?;
-    let (status, v) =
-        request(&ctx, &stop, resource, &code_url, &[("client_id", client), ("scope", "repo read:org")])
-            .await?;
+    let (status, v) = request(
+        &ctx,
+        &super::Live::new(&ctx, &s),
+        &stop,
+        resource,
+        &code_url,
+        &[("client_id", client), ("scope", "repo read:org")],
+    )
+    .await?;
     if status != 200 || v["verification_uri"] != VERIFY || v.get("error").is_some() {
         return Err(failed());
     }
@@ -300,6 +307,7 @@ async fn poll(ctx: Ctx, input: McpDeviceAttempt) -> Result<McpDeviceStatus> {
     rate.next = now + rate.interval * SECOND;
     let reply = request(
         &ctx,
+        &super::Live::new(&ctx, &s),
         &session.stop,
         &session.resource,
         &session.endpoint,

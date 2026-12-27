@@ -1,7 +1,7 @@
 //! The 2024-11-05 HTTP transport. A single GET carries server messages and
 //! tells us where to POST. Losing that stream ends the session.
 
-use super::{CALL_TIMEOUT, McpServer, START_TIMEOUT, result::WIRE_LIMIT};
+use super::{CALL_TIMEOUT, McpServer, START_TIMEOUT, restrictions::Live, result::WIRE_LIMIT};
 use axum::body::Bytes;
 use chausar_kernel::{Error, Result, Secret};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
@@ -59,6 +59,7 @@ pub(super) async fn connect(
     address: &str,
     headers: HashMap<HeaderName, HeaderValue>,
     oauth: Option<Secret>,
+    live: Live,
 ) -> Result<LegacySse> {
     let address = Url::parse(address).map_err(|_| unavailable(server))?;
     let host = address.host_str().ok_or_else(|| unavailable(server))?.trim_matches(['[', ']']);
@@ -112,6 +113,7 @@ pub(super) async fn connect(
     let mut get_headers = post_headers.clone();
     get_headers.insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
     post_headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    live.check()?;
     let response =
         http.get(address.clone()).headers(get_headers).send().await.map_err(|_| unavailable(server))?;
     if response.status() == StatusCode::UNAUTHORIZED {
@@ -139,6 +141,7 @@ pub(super) async fn connect(
         headers: post_headers,
         posts: Arc::new(Semaphore::new(MAX_POSTS)),
         stop: CancellationToken::new(),
+        live,
     })
 }
 
@@ -165,6 +168,7 @@ pub(super) struct LegacySse {
     headers: HeaderMap,
     posts: Arc<Semaphore>,
     stop: CancellationToken,
+    live: Live,
 }
 
 impl LegacySse {
@@ -185,6 +189,7 @@ impl Transport<RoleClient> for LegacySse {
         let headers = self.headers.clone();
         let posts = self.posts.clone();
         let stop = self.stop.clone();
+        let live = self.live.clone();
         async move {
             let _permit = posts.try_acquire_owned().map_err(|_| WireError::Limit)?;
             let body = serde_json::to_vec(&item).map_err(|_| WireError::Invalid)?;
@@ -192,6 +197,7 @@ impl Transport<RoleClient> for LegacySse {
                 return Err(WireError::Limit);
             }
             let request = http.post(endpoint).headers(headers).body(body).timeout(CALL_TIMEOUT);
+            live.check().map_err(|_| WireError::Closed)?;
             let response = tokio::select! {
                 biased;
                 _ = stop.cancelled() => return Err(WireError::Closed),

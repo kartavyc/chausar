@@ -110,6 +110,9 @@ pub fn parse(doc: &Value) -> Vec<(String, Transport)> {
 }
 
 pub fn run(ctx: &Ctx, i: McpImport) -> Result<Vec<Found>> {
+    if !i.preview {
+        ctx.read(|db| mcp::restrictions::require_personal(db, ctx.workspace()?))?;
+    }
     let path = match (&i.path, i.app) {
         (Some(p), _) => PathBuf::from(p),
         (None, Some(a)) => {

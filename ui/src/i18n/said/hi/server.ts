@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "That saved team no longer exists.": "वह सहेजी हुई टीम अब मौजूद नहीं है।",
+  "View team integration settings": "टीम के इंटीग्रेशन की सेटिंग देखें",
+  "Change team integration settings": "टीम के इंटीग्रेशन की सेटिंग बदलें",
+  "Only the owner can manage team integration settings.": "सिर्फ़ मालिक टीम के इंटीग्रेशन की सेटिंग बदल सकते हैं।",
   "List custom roles for linked devices": "जुड़े डिवाइस की कस्टम भूमिकाएँ दिखाएँ",
   "Save a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका सहेजें",
   "Apply or revoke a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका लागू करें या वापस लें",

@@ -11,6 +11,7 @@ pub(crate) mod connections;
 mod custom_roles;
 mod direct;
 pub(crate) mod history;
+mod integration_policy;
 pub(crate) mod invites;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
@@ -378,6 +379,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     teams::register(s);
+    integration_policy::register(s);
     team_access::register(s);
     audience::register(s);
     direct::register(s);
