@@ -97,7 +97,8 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     mode: d.mode,
     reply_to: d.reply_to,
     to: c.kind === "group" && !d.explicitTo ? [] : d.to,
-    ...(c.kind === "group" && { request_id: crypto.randomUUID() }),
+    // Only unaddressed channel messages can enter automatic routing.
+    ...(c.kind === "group" && !d.explicitTo && !d.reply_to && { request_id: crypto.randomUUID() }),
   };
   return call("messages.send", request);
 }
