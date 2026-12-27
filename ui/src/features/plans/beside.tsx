@@ -4,6 +4,7 @@
  */
 import { Signpost } from "lucide-react";
 import { useHas, useOp } from "@/engine";
+import { useOpenTranscript } from "@/features/chat/live";
 import { t } from "@/i18n";
 import { Button, IconButton, Menu } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -16,10 +17,20 @@ export function Beside({ conversation }: { conversation: string }) {
   const facts = useOp("profile.get", {}, { topics: ["plans", "profile"], enabled: here });
   const narrow = useNarrow();
   const plan = plans.data?.find((p) => p.conversation_id === conversation);
-  // What we know is worth a place here only where it came from here or is being used here.
-  const about = facts.data?.facts.some(
-    (f) => f.origin.kind === "message" && f.origin.conversation_id === conversation,
-  );
+  // A CV can be the only source before the owner answers a follow-up. Match
+  // the file itself, never a shared filename or a document in a different chat.
+  const { messages } = useOpenTranscript(conversation);
+  const documents = new Set<string>();
+  for (const { origin } of facts.data?.facts ?? []) {
+    if (origin.kind === "document" && origin.file_id) documents.add(origin.file_id);
+  }
+  const about =
+    facts.data?.facts.some((f) => f.origin.kind === "message" && f.origin.conversation_id === conversation) ||
+    (documents.size > 0 &&
+      messages.some(
+        (m) =>
+          m.sender.kind === "owner" && m.parts.some((p) => p.type === "file" && documents.has(p.file_id)),
+      ));
   const all = [
     about && { label: t("What we know about you"), onSelect: () => openPanel("about", "me") },
     Boolean(ways.data?.length) && {

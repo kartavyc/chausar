@@ -228,15 +228,21 @@ export function writtenAgain(messages: Message[]): Set<string> {
   return again;
 }
 
-export function useTranscript(conversation: string) {
+/** Observe the open chat without starting another fetch or live subscription. */
+export function useOpenTranscript(conversation: string) {
   const server = useCurrentServer();
   const workspace = useWorkspace();
-  const call = useCall();
   const me = useOp("people.me", {}).data;
   const reader = me?.device_id ?? me?.role ?? "";
   const store = transcriptFor(JSON.stringify([server.id, workspace.id, reader, conversation]));
-  const latest = useOp("messages.list", { conversation_id: conversation, limit: PAGE });
   const messages = useSyncExternalStore(store.subscribe, store.getList);
+  return { store, messages, reader };
+}
+
+export function useTranscript(conversation: string) {
+  const { store, messages, reader } = useOpenTranscript(conversation);
+  const call = useCall();
+  const latest = useOp("messages.list", { conversation_id: conversation, limit: PAGE });
   const [older, setOlder] = useState<{ busy: boolean; error: EngineError | null }>({
     busy: false,
     error: null,
