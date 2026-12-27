@@ -124,7 +124,7 @@ test("one package of each kind goes all the way, and the screens show it", async
 
   // Browse and find.
   await page.goto(`${app.url}/market`);
-  await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
   await look(page, "browse");
   await page.getByRole("searchbox", { name: "Search the marketplace" }).fill("late invoices");
   await expect(page.getByText("Late invoices, every Monday")).toBeVisible();
