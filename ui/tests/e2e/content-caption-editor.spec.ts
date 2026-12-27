@@ -72,9 +72,13 @@ test("correct an existing caption by keyboard, set timing and check actual subti
   await expect(live).toBeVisible({ timeout: 15000 });
   const draft = await live.getAttribute("src");
   await page.setViewportSize({ width: 1440, height: 960 });
-  expect((await live.boundingBox())!.height).toBeGreaterThan(300);
+  // A viewport change can resolve before Chromium recalculates the preview's vh clamp.
+  const previewHeight = async () => (await live.boundingBox())?.height;
+  await expect.poll(previewHeight).toBeGreaterThan(300);
   await page.screenshot({ path: info.outputPath("caption-editor.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expect.poll(previewHeight).toBeLessThan(300);
+  await expect(live).toBeVisible();
   await page.screenshot({ path: info.outputPath("compact.png") });
   await save.click();
   await expect(editor).toBeHidden();
