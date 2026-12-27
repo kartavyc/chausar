@@ -282,8 +282,8 @@
       {
         "id": "OB-messaging-012",
         "status": "partial",
-        "file": "ui/src/features/chat/message.tsx",
-        "note": "The menu covers reactions, pins, editing, branching and reading aloud. Backdrops and forwarding to a channel are absent."
+        "file": "ui/tests/e2e/chat-message-menu.spec.ts",
+        "note": "A reviewed forward checks channel membership and access again before posting. The local background follows the exact attachment version and disappears on removal. Cross-channel attachments and the complete mobile action menu remain open."
       },
       {
         "id": "OB-messaging-013",
@@ -515,9 +515,9 @@
       },
       {
         "id": "OB-workspace-019",
-        "status": "partial",
-        "file": "crates/agents/tests/team.rs",
-        "note": "Team tests cover parallel assignments and delegation limits. Add channel-specific controls and check that raising the limit never silently restarts stopped work or cancels work already running."
+        "status": "tested",
+        "file": "crates/agents/tests/channel_limits.rs",
+        "note": "Channel settings enforce simultaneous assignments across a group, its discussions and associated tasks. Waiting work reacquires a slot. Raising capacity admits eligible work. After a handoff limit, only the owner can continue the request, even after restart."
       },
       {
         "id": "OB-workspace-020",
@@ -751,7 +751,7 @@
         "id": "OB-browser-007",
         "status": "partial",
         "file": "crates/browser/tests/checkout_takeover.rs",
-        "note": "A recognized verification page hands control to the owner. The owner enters verification information directly in the live tab. Automatic bank code entry is absent. Detection and changed totals still need local regression checks."
+        "note": "Local Chromium paused a recognized verification page for the owner. Changing the reviewed details invalidates consent. Handback removes the page. The owner handles sensitive verification directly. Automatic code entry is absent."
       },
       {
         "id": "OB-browser-008",
@@ -840,8 +840,8 @@
       {
         "id": "OB-browser-022",
         "status": "partial",
-        "file": "crates/browser/src/ops.rs",
-        "note": "Site permissions can be set by profile and origin. Add a device-side decision for the requesting page, scope reuse to its owner and clear any override on navigation. A server location must never substitute for the member’s location."
+        "file": "crates/browser/tests/browser/location.rs",
+        "note": "Scripted readings in local Chromium check owner-only consent, device, tab, origin, page visit, reload, expiry and cancellation. A different device cannot reuse a decision. Real hardware location and cross-device prompts remain unverified."
       },
       {
         "id": "OB-computer_use-001",
@@ -1535,15 +1535,15 @@
       },
       {
         "id": "OB-automation-022",
-        "status": "partial",
-        "file": "ui/tests/e2e/home-primary.spec.ts",
-        "note": "Home removes a suggestion when its source record is resolved. Match a teammate’s returned work to the specific outstanding request, including an early reply, and leave unrelated reminders and unfinished work open."
+        "status": "tested",
+        "file": "crates/agents/tests/chat_follow_ups.rs",
+        "note": "In a direct main chat, a reviewed delegation closes on the matching posted result. An early result survives restart and waits for review. Editing the request prevents a stale match, and replay cannot duplicate the post."
       },
       {
         "id": "OB-automation-023",
-        "status": "partial",
-        "file": "crates/connect/tests/reply_watch.rs",
-        "note": "A dated Gmail watch survives restart. It checks account, recipient, time, subject, sender and an unambiguous yes. A refusal, forward or unrelated mail cannot close it. Other mailbox types and live delivery remain open."
+        "status": "tested",
+        "file": "crates/connect/tests/mail/reply_watch.rs",
+        "note": "Scripted Gmail and IMAP watches verify the account, sender, recipient, timing, subject and clear reply. Refusals, forwards, ambiguous messages and duplicate deliveries cannot grant permission. Only the reminder is closed."
       },
       {
         "id": "OB-automation-024",
@@ -2914,9 +2914,9 @@
         "id": "RZ-075",
         "area": "Connections",
         "name": "Offer one shared MCP installation in selected or future spaces",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/mcp_offers.rs",
-        "note": "Owners offer the configuration to current or future workspaces. Each space must grant access and supply its own credentials. Transfer, archival and revocation still need integrated checks.",
+        "note": "Eight local tests cover owner-only sharing with existing and future workspaces, per-workspace setup, accounts, revocation and transfers. An offered configuration alone cannot activate a tool or carry credentials.",
         "upstream": [
           "apps/api/src/integrations/organization-server-spaces.ts"
         ]
@@ -2995,9 +2995,9 @@
         "id": "RZ-082",
         "area": "Connections",
         "name": "Validate structured results against the advertised output schema",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/mcp_results.rs",
-        "note": "The configured client checks structured tool outputs against the current bounded schema subset. Integration tests must verify refusal of unsupported schemas and uncertain outcomes.",
+        "note": "A local MCP server changes its advertised schema. Invalid or missing structured results cannot become successful delivery. Uncertain writes block automatic retry. Unsupported schema features are refused.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-output-schema.ts"
         ]
@@ -3006,9 +3006,9 @@
         "id": "RZ-083",
         "area": "Connections",
         "name": "Handle image parts and oversized MCP results",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/mcp_results.rs",
-        "note": "The desktop can display bounded still images from pinned workspace files. Verify the combined client, workspace access and omission of encoded bytes in the provider result.",
+        "note": "A local server returns mixed text, images and an oversized result. The engine bounds text and saves valid still images as pinned workspace files without sending their encoded bytes in the tool preview.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-result-images.ts",
           "packages/adapters/src/mcp/mcp-result-limit.ts"
