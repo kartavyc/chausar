@@ -4265,6 +4265,10 @@
       "crate": "agents"
     },
     {
+      "text": "Connect this browser securely to Chausar to save private notes.",
+      "crate": "server"
+    },
+    {
       "text": "Connect to the internet, then try again.",
       "crate": "providers"
     },
@@ -7243,6 +7247,10 @@
     {
       "text": "Keep passwords, codes and keys out of reply facts.",
       "crate": "connect"
+    },
+    {
+      "text": "Keep private notes to 4,000 characters.",
+      "crate": "dashboards"
     },
     {
       "text": "Keep report pages unchanged. Open the report to edit or remove it.",
@@ -10613,6 +10621,10 @@
       "crate": "business"
     },
     {
+      "text": "Private notes and checkmarks belong to readers of this engine.",
+      "crate": "server"
+    },
+    {
       "text": "Private reminders to check for your reply",
       "crate": "connect"
     },
@@ -11115,6 +11127,10 @@
     {
       "text": "Read your Notion pages and databases, and add rows and pages.",
       "crate": "connect"
+    },
+    {
+      "text": "Read your private shared page notes",
+      "crate": "dashboards"
     },
     {
       "text": "Reads the record name and chosen fields in this workspace.",
@@ -12219,6 +12235,10 @@
     {
       "text": "Save workspace instructions",
       "crate": "agents"
+    },
+    {
+      "text": "Save your private shared page notes",
+      "crate": "dashboards"
     },
     {
       "text": "Saved pages, storage and cache: {mb} MB",
@@ -14299,6 +14319,10 @@
     {
       "text": "That MCP server no longer exists.",
       "crate": "connect"
+    },
+    {
+      "text": "That Shared page no longer exists.",
+      "crate": "dashboards"
     },
     {
       "text": "That WhatsApp template no longer exists.",
@@ -17003,6 +17027,10 @@
     {
       "text": "The queue changed while you were moving things.",
       "crate": "agents"
+    },
+    {
+      "text": "The reader changed. Open the page again.",
+      "crate": "dashboards"
     },
     {
       "text": "The recipient or sending account changed. Check this conversation before sending.",

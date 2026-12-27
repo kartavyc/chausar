@@ -3,6 +3,10 @@ import type { Words } from "../../said-match";
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
   Dashboard: "डैशबोर्ड",
+  "Keep private notes to 4,000 characters.": "निजी नोट 4,000 अक्षरों तक रखें।",
+  "Read your private shared page notes": "साझा पेज पर अपने निजी नोट पढ़ें",
+  "Save your private shared page notes": "साझा पेज पर अपने निजी नोट सहेजें",
+  "The reader changed. Open the page again.": "पाठक बदल गया है। पेज फिर से खोलें।",
   "Add another page before removing the last report.": "आखिरी रिपोर्ट हटाने से पहले एक और पेज जोड़ें।",
   "Current report": "मौजूदा रिपोर्ट",
   "Current text": "मौजूदा पाठ",

@@ -14,6 +14,7 @@ pub(crate) mod history;
 pub(crate) mod invites;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
+pub mod page_reader;
 pub(crate) mod scim;
 mod sign_out;
 pub(crate) mod task_people;

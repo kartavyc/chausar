@@ -1,0 +1,68 @@
+#reader-state {
+  max-width: 70ch;
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+#reader-state [hidden] {
+  display: none;
+}
+#reader-state fieldset {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+  min-width: 0;
+}
+#reader-state label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+#reader-state .reader-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+#reader-state textarea,
+#reader-state select,
+#reader-state button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.65rem;
+}
+#reader-state textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  display: block;
+  margin-bottom: 0.6rem;
+}
+#reader-state select {
+  max-width: 100%;
+}
+#reader-state button:enabled {
+  cursor: pointer;
+}
+#reader-state button:disabled {
+  opacity: 0.6;
+}
+#reader-state a {
+  color: inherit;
+}
+#reader-other {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--line);
+  padding: 0.65rem;
+}
+#reader-status:empty {
+  display: none;
+}
+@media print {
+  #reader-state {
+    display: none;
+  }
+}

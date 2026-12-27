@@ -104,6 +104,9 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
         // Verification, revocation and erasure serialize with both reservation
         // and redemption. A delivery already in flight cannot reopen a missing row.
         codes::erase(c, tx, &account.email)?;
+        if let Some(erase) = c.k.ext::<crate::devices::page_reader::EraseAccountReader>() {
+            (erase.0)(tx, &account.account_id)?;
+        }
         tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
         if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
             return Err(stale());

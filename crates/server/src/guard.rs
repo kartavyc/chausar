@@ -36,6 +36,27 @@ fn host_name(h: &str) -> &str {
 pub(crate) const DESKTOP_ORIGINS: [&str; 3] =
     ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
 
+/// The report can remember a successful passcode check for its private controls
+/// without sending the passcode itself back or giving this proof any other authority.
+fn page_reader_mac(code_hash: &str) -> hmac::Hmac<sha2::Sha256> {
+    use hmac::{KeyInit, Mac};
+    let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(code_hash.as_bytes())
+        .expect("HMAC keys can have any length");
+    mac.update(b"chausar shared page reader state v1");
+    mac
+}
+
+pub fn page_reader_proof(code_hash: &str) -> String {
+    use hmac::Mac;
+    hex::encode(page_reader_mac(code_hash).finalize().into_bytes())
+}
+
+pub fn accepts_page_reader_proof(code_hash: &str, proof: &str) -> bool {
+    use hmac::Mac;
+    let mut bytes = [0; 32];
+    hex::decode_to_slice(proof, &mut bytes).is_ok() && page_reader_mac(code_hash).verify_slice(&bytes).is_ok()
+}
+
 impl Allowed {
     /// IP literals cannot be rebound and `localhost` names never leave the machine; any other name
     /// must be listed, otherwise a hostile page could point its own domain at 127.0.0.1.

@@ -210,13 +210,17 @@ impl Role {
         self.may_call_with_effect(op, op.spec.effect)
     }
     fn may_call_with_effect(self, op: &crate::op::Operation, effect: Effect) -> bool {
-        // The sole credential change even a viewer can make is to give up its own session.
-        // Only a built-in UI operation can do this. Dynamic tools keep their ordinary checks.
+        // Viewers can give up their own session or update their own page notes.
+        // Dynamic tools keep their ordinary checks.
         let sign_out = op.spec.name == "devices.sign_out"
             && !op.spec.agent
             && op.spec.effect == Effect::Admin
             && effect == Effect::Admin;
-        (self.allows(effect) || sign_out) && (self == Role::Owner || !op.owners_only())
+        let reader_state = op.spec.name == "dashboards.reader_save"
+            && !op.spec.agent
+            && op.spec.effect == Effect::Write
+            && effect == Effect::Write;
+        (self.allows(effect) || sign_out || reader_state) && (self == Role::Owner || !op.owners_only())
     }
 }
 impl Actor {

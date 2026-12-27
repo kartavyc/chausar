@@ -8,6 +8,7 @@ pub mod doc;
 pub mod draft;
 mod history;
 pub mod measures;
+mod reader_state;
 mod records;
 pub mod render;
 mod report_html;
@@ -34,6 +35,7 @@ use store::{Alert, Dashboard};
 pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 1, sql: include_str!("schema.sql") },
     Migration { module: "dashboards", version: 2, sql: include_str!("sharing.sql") },
+    Migration { module: "dashboards", version: 3, sql: include_str!("reader_state.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -344,6 +346,7 @@ impl Module for Dashboards {
         scrub_table_with(tx, "dashboard_comments", "id", &["text"], ws, &who)?;
         scrub_table_with(tx, "dashboard_alerts", "id", &["title", "measure"], ws, &who)?;
         scrub_table_with(tx, "dashboard_shares", "token_hash", &["html"], ws, &who)?;
+        reader_state::forget(tx, f, &who)?;
         Ok(Some(vec![]))
     }
     fn waking(
@@ -358,11 +361,15 @@ impl Module for Dashboards {
     }
     fn register(&self, s: &mut Setup) {
         s.provide(std::sync::Arc::new(chausar_kernel::kernel::SharedPage(store::shareable)));
+        s.provide(std::sync::Arc::new(chausar_server::devices::page_reader::EraseAccountReader(
+            reader_state::erase_account,
+        )));
         s.job(SNAPSHOT_JOB, SnapshotJob);
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
         reports::register(o);
+        reader_state::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {
@@ -628,6 +635,7 @@ impl Module for Dashboards {
                 let passcode = i.protection.map(|_| sharing::new_code());
                 let digest = passcode.as_ref().map(|code| sharing::digest(&t, code));
                 let expires_at = i.protection.map(|p| c.k.now() + p.duration());
+                let reader_pages = reader_state::targets(&d.pages)?;
                 let description = match i.protection {
                     Some(protection) => format!("Share \"{}\". {}", d.title, protection.audience()),
                     None => format!("Publish \"{}\" to anyone with the link", d.title),
@@ -646,7 +654,7 @@ impl Module for Dashboards {
                         if current.protected_until.is_some() || (current.published && digest.is_some()) {
                             return Err(Error::conflict("This page already has a link. Stop sharing before making another one."));
                         }
-                        tx.execute("INSERT INTO dashboard_shares(token_hash, dashboard_id, workspace_id, html, created_at, code_hash, expires_at) VALUES(?,?,?,?,?,?,?)", params![h2, id2, ws2, html, tx.now, digest, expires_at])?;
+                        tx.execute("INSERT INTO dashboard_shares(token_hash, dashboard_id, workspace_id, html, created_at, code_hash, expires_at, reader_pages) VALUES(?,?,?,?,?,?,?,?)", params![h2, id2, ws2, html, tx.now, digest, expires_at, reader_pages])?;
                         tx.emit(chausar_kernel::NewEvent::new(&ws2, "dashboards", "published", &id2, json!({})))?;
                         Ok(())
                     });

@@ -13,6 +13,8 @@ export const hi: Words = {
     "इस डिवाइस की कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
   "This device's agent access changed. Review it again.":
     "इस डिवाइस की एजेंट तक पहुँच बदल गई है। इसकी फिर से समीक्षा करें।",
+  "Connect this browser securely to Chausar to save private notes.":
+    "निजी नोट सहेजने के लिए इस ब्राउज़र को सुरक्षित तरीके से चौसर से जोड़ें।",
   "Questions and answers authorizing employer email stay on the original engine":
     "नियोक्ता को ईमेल भेजने की अनुमति के सवाल और जवाब मूल इंजन पर रहते हैं",
   "Change which agents a device can use": "इस डिवाइस के लिए उपलब्ध एजेंट बदलें",

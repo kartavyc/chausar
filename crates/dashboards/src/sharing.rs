@@ -1,6 +1,6 @@
 //! Public readers see one frozen report. No login cookie, passcode in the URL,
 //! cached response or redirect. A new read always checks the original grant.
-use crate::{Dashboards, hash};
+use crate::{Dashboards, hash, reader_state};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
@@ -78,28 +78,57 @@ impl chausar_server::Routes for Dashboards {
 }
 
 enum Page {
-    Report(String),
+    Report { html: String, pages: String, code_hash: Option<String> },
     Locked,
     Gone,
 }
 
+pub(super) const LIVE_SHARE: &str =
+    "FROM dashboard_shares s JOIN dashboards d ON d.id=s.dashboard_id AND d.workspace_id=s.workspace_id
+     WHERE s.token_hash=?1 AND s.revoked_at IS NULL AND d.archived_at IS NULL
+       AND (s.expires_at IS NULL OR s.expires_at>?2)";
+
+pub(super) fn token_hash(token: &str) -> Option<String> {
+    (token.len() == 64 && token.bytes().all(|c| c.is_ascii_hexdigit())).then(|| hash(token))
+}
+
 fn lookup(k: &Kernel, token: &str, password: Option<&str>) -> Page {
-    if token.len() != 64 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
+    let Some(token_hash) = token_hash(token) else {
         return Page::Gone;
-    }
+    };
     let code = password.map(|v| digest(token, v));
-    k.db().read(|db| {
-        // Nothing from the report is selected for an unauthorised reader.
-        Ok(db.query_row(
-            "SELECT CASE WHEN (s.code_hash IS NULL AND s.expires_at IS NULL AND ?1 IS NULL)
-                    OR (s.code_hash = ?1 AND s.expires_at IS NOT NULL) THEN s.html END
-             FROM dashboard_shares s JOIN dashboards d ON d.id=s.dashboard_id AND d.workspace_id=s.workspace_id
-             WHERE s.token_hash=?2 AND s.revoked_at IS NULL AND d.archived_at IS NULL
-               AND (s.expires_at IS NULL OR s.expires_at>?3)",
-            params![code, hash(token), k.now()],
-            |row| Ok(row.get::<_,Option<String>>(0)?.map_or(Page::Locked, Page::Report)),
-        ).optional()?)
-    }).ok().flatten().unwrap_or(Page::Gone)
+    k.db()
+        .read(|db| {
+            // Nothing from the report is selected for an unauthorised reader.
+            Ok(db
+                .query_row(
+                    &format!(
+                        "SELECT CASE WHEN (s.code_hash IS NULL AND s.expires_at IS NULL AND ?3 IS NULL)
+                           OR (s.code_hash = ?3 AND s.expires_at IS NOT NULL) THEN s.html END,
+                         s.reader_pages {LIVE_SHARE}"
+                    ),
+                    params![token_hash, k.now(), code],
+                    |row| {
+                        let Some(html) = row.get::<_, Option<String>>(0)? else { return Ok(Page::Locked) };
+                        Ok(Page::Report { html, pages: row.get(1)?, code_hash: code.clone() })
+                    },
+                )
+                .optional()?)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(Page::Gone)
+}
+fn report(html: String, pages: &str, code_hash: Option<&str>) -> Response {
+    let Some((before, after)) = html.rsplit_once("</body>") else {
+        return respond(StatusCode::OK, html);
+    };
+    let panel = reader_state::panel(pages, code_hash);
+    let mut response = respond(StatusCode::OK, format!("{before}{panel}</body>{after}"));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_SECURITY_POLICY, chausar_server::headers::shared_page(reader_state::SCRIPT));
+    response
 }
 
 fn respond(status: StatusCode, body: String) -> Response {
@@ -123,7 +152,7 @@ fn gone() -> Response {
 }
 async fn open(State(r): State<Reader>, Path(token): Path<String>) -> Response {
     match lookup(&r.k, &token, None) {
-        Page::Report(html) => respond(StatusCode::OK, html),
+        Page::Report { html, pages, code_hash } => report(html, &pages, code_hash.as_deref()),
         Page::Locked => locked(StatusCode::OK, ""),
         Page::Gone => gone(),
     }
@@ -141,9 +170,9 @@ async fn unlock(
         return wait;
     }
     match lookup(&r.k, &token, Some(&form.passcode)) {
-        Page::Report(html) => {
+        Page::Report { html, pages, code_hash } => {
             r.attempts.success(peer.ip());
-            respond(StatusCode::OK, html)
+            report(html, &pages, code_hash.as_deref())
         }
         Page::Locked => {
             r.attempts.failure(peer.ip());

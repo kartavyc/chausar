@@ -12,6 +12,16 @@ use sha2::{Digest, Sha256};
 /// For anything that is not one of the app's own pages.
 const NOTHING: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
+/// Public reports may run one fixed script for their private reader controls.
+pub fn shared_page(script: &str) -> HeaderValue {
+    let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(script));
+    HeaderValue::from_str(&format!(
+        "default-src 'none'; script-src 'sha256-{digest}'; style-src 'unsafe-inline'; img-src data:; \
+         connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ))
+    .unwrap_or(HeaderValue::from_static(NOTHING))
+}
+
 /// On every answer. A page with a policy of its own keeps it.
 pub async fn guard(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;

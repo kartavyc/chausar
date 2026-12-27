@@ -82,6 +82,16 @@ pub const WITHOUT_A_WORKSPACE: &[(&str, Without, &str)] = &[
     ("content.tools", Without::Harmless, "which free tools this engine has, the same for everyone"),
     ("dashboards.templates", Without::Harmless, "Chausar's own dashboard templates"),
     (
+        "dashboards.reader_state",
+        Without::Limits,
+        "reads only this reader’s state on the page opened by its share link",
+    ),
+    (
+        "dashboards.reader_save",
+        Without::Limits,
+        "writes only this reader’s state on the page opened by its share link",
+    ),
+    (
         "dashboards.ai_usage",
         Without::Refused,
         "what the AI used and cost, from usage.summary, which is refused too",
@@ -416,7 +426,7 @@ impl Ctx {
 
 /// The door for a person's call, before anything is looked up for it: an operation kept from
 /// everyone but the owner, a workspace that is not theirs, or the id of something in one, ends it.
-pub(crate) fn door(c: &Ctx, name: &str, input: Value) -> Result<(Door, Value)> {
+pub(crate) fn door(c: &Ctx, name: &str, mut input: Value) -> Result<(Door, Value)> {
     let decided = decided(name);
     let theirs = c.admit(decided.is_some())?;
     // Someone who sees every workspace (as all did before the owner could choose) keeps what they had.
@@ -425,8 +435,18 @@ pub(crate) fn door(c: &Ctx, name: &str, input: Value) -> Result<(Door, Value)> {
             .recovery("Ask the owner if you need it."));
     }
     let mut door = Door { theirs, unknown: false, stand_ins: vec![], chosen: None };
+    // This text is copied verbatim to the calling reader's private note. It
+    // never identifies a record, so preserve it through the record checks.
+    let note = if name == "dashboards.reader_save" {
+        input.pointer_mut("/change/note").map(Value::take)
+    } else {
+        None
+    };
     let input = if door.theirs == Theirs::Every { input } else { own_workspaces(c, &mut door, input)? };
-    let input = agents::door(c, name, &mut door, input)?;
+    let mut input = agents::door(c, name, &mut door, input)?;
+    if let (Some(note), Some(field)) = (note, input.pointer_mut("/change/note")) {
+        *field = note;
+    }
     Ok((door, input))
 }
 fn own_workspaces(c: &Ctx, door: &mut Door, input: Value) -> Result<Value> {
@@ -507,13 +527,22 @@ pub(crate) fn answer(run: &Ctx, name: &str, door: &Door, out: Result<Value>) -> 
             Err(Error::new(Code::Denied, "Only the owner can use this.")
                 .recovery("Ask the owner if you need it."))
         }
-        Ok(v) => {
+        Ok(mut v) => {
+            let note = if matches!(name, "dashboards.reader_state" | "dashboards.reader_save") {
+                v.pointer_mut("/state/note").map(Value::take)
+            } else {
+                None
+            };
             let v = run.k.keep_theirs(theirs, v)?;
             let v = match &door.chosen {
                 Some(chosen) => agents::answer(&run.k, chosen, v)?,
                 None => v,
             };
-            Ok(door.restore(v))
+            let mut v = door.restore(v);
+            if let (Some(note), Some(field)) = (note, v.pointer_mut("/state/note")) {
+                *field = note;
+            }
+            Ok(v)
         }
         Err(e) if e.code == Code::NotFound || door.unknown => Err(nothing_here()),
         Err(e) => {

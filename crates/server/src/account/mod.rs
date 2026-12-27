@@ -166,6 +166,10 @@ fn session(db: &Connection, device: &str, now: i64) -> Result<Option<EmailSessio
     ).optional()?)
 }
 
+pub(super) fn signed_in_reader(db: &Connection, device: &str, now: i64) -> Result<Option<String>> {
+    Ok(session(db, device, now)?.map(|s| format!("account:{}", s.account_id)))
+}
+
 // Tell other open windows to refresh without putting the identity on the event feed.
 fn changed(tx: &Tx) -> Result<()> {
     tx.emit(chausar_kernel::NewEvent {
