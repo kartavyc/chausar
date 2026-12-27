@@ -81,6 +81,7 @@ export function Composer({
   onStop,
   stopping,
   recent,
+  homeSource,
   under,
   autoFocus,
   conversationId,
@@ -108,6 +109,7 @@ export function Composer({
   stopping?: boolean;
   /** Latest receipt, or what to do after an interruption. */
   recent?: ReactNode;
+  homeSource?: ReactNode;
   /** Quiet controls under the text: the model, how full the context is. */
   under?: ReactNode;
   autoFocus?: boolean;
@@ -121,7 +123,7 @@ export function Composer({
     areaKey === "new" && window.__CHAUSAR_SCREEN__ ? draftStore(null) : null,
   );
   const draftSource = scratch ?? draftStore(draftKey);
-  const { text, choice, replyTo } = useStore(draftSource);
+  const { text, choice, replyTo, home } = useStore(draftSource);
   const workspace = useWorkspace();
   const mayRead = useMay("messages.get");
   const replying = replyTo !== undefined;
@@ -195,7 +197,7 @@ export function Composer({
     conversation && conversation.kind !== "group" && conversation.agent_ids.length === 1
       ? team
       : areaKey === "home"
-        ? team.filter((a) => a.lead)
+        ? (recipients ?? team.filter((a) => a.lead))
         : (areaKey === "new" || areaKey.startsWith("dock-")) && !scratch
           ? recipients
           : undefined;
@@ -275,6 +277,7 @@ export function Composer({
   const empty = !text.trim() && !ready.length;
   const send = async (other = false, computer?: { scope: string; id: string }) => {
     if (
+      draftSource.get().home !== home ||
       draftSource.get().tab !== tab ||
       (computer && tab) ||
       replyBlocked ||
@@ -424,6 +427,7 @@ export function Composer({
           )}
       </div>
       <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
+        {homeSource}
         {suggest.chip}
         {suggest.toolChip}
         {suggest.tabs.chip}
@@ -561,7 +565,7 @@ export function Composer({
                   : team.filter((a) => a.lead))
               }
               source={draftSource}
-              disabled={sending || voice.mode !== null}
+              disabled={sending || voice.mode !== null || (areaKey === "home" && recipients?.length === 0)}
             />
           )}
           {otherRequest && !empty && !side && (

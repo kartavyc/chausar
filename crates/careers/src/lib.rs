@@ -6,6 +6,7 @@ pub mod access;
 pub mod applications;
 pub mod approach;
 mod booking;
+mod booking_review;
 pub mod candidates;
 pub mod conflicts;
 pub mod contacts;
@@ -161,6 +162,7 @@ impl Module for Careers {
             Migration { module: "careers", version: 2, sql: include_str!("schema_2.sql") },
             Migration { module: "careers", version: 3, sql: include_str!("schema_3.sql") },
             Migration { module: "careers", version: 4, sql: include_str!("schema_4.sql") },
+            Migration { module: "careers", version: 5, sql: include_str!("schema_5.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {
@@ -258,6 +260,7 @@ impl Module for Careers {
         out::leave_alone(c, ws, m)
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        booking_review::recover(k)?;
         if self.timers {
             wind(k, None)?;
         }

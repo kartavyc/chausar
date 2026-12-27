@@ -10,6 +10,7 @@ import { spendHi } from "./spend-hi";
 import { markupHi } from "./markup-hi";
 import { designHi } from "./design-hi";
 import { videoHi } from "./video-hi";
+import { walkthroughHi } from "./walkthrough-hi";
 
 export const hi = {
   "Sending request": "अनुरोध भेज रहे हैं",
@@ -175,6 +176,7 @@ export const hi = {
   "Write your idea first": "पहले विचार लिखें",
   "Brainstorm in chat": "चैट में सुझाव लें",
   ...videoHi,
+  ...walkthroughHi,
   "Checking connections": "कनेक्शन जाँच रहे हैं",
   "Could not read {name}": "{name} पढ़ नहीं पाए",
   "File added": "फ़ाइल जोड़ी गई",

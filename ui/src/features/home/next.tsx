@@ -43,14 +43,15 @@ const open = (p: Place) => (p.panel !== undefined ? openPanel(p.panel, p.id) : g
  * Up to three things worth doing next, found in the person's own records. The most serious come
  * first; among equals, the one with the most money at stake; then the one that has waited longest.
  */
-export function Next() {
+export function Next({ updated }: { updated: Set<string> }) {
   const found = useOp("insights.list", { states: ["open"], limit: 3 }, { topics: ["insights"] });
-  if (!found.data?.length) return null;
+  const items = found.data?.slice(0, 3).filter((i) => !i.evidence.some((id) => updated.has(id)));
+  if (!items?.length) return null;
   return (
     <Section title={t("Worth doing next")}>
       <p className="text-sm text-mute">{t("Most serious first, then the most money at stake")}</p>
       <List>
-        {found.data.slice(0, 3).map((i) => (
+        {items.map((i) => (
           <Step key={i.id} i={i} />
         ))}
       </List>

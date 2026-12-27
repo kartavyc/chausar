@@ -192,3 +192,32 @@ pub(super) async fn verify(ctx: &Ctx, row: &Connection, external: &str, change: 
 /// Returns the original confirmed time only for a still-linked reservation.
 pub type ReviewSource = fn(&rusqlite::Connection, &str, &Event, &DirectCalendar) -> Result<Event>;
 pub struct CalendarReview(pub ReviewSource);
+
+/// Only the reason a linked reservation needs review. No provider text, guest
+/// identities or suggested times leave the booking comparison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BookingConcern {
+    Cancelled,
+    Moved,
+    Guests,
+    Details,
+    Unavailable,
+    Recheck,
+}
+
+/// Only a fresh direct check on the original account can report a clean match.
+/// Ordinary sync may flag a difference but cannot clear one.
+pub type RecordReview = fn(&chausar_kernel::Tx, &str, &Event, Option<BookingConcern>) -> Result<()>;
+pub struct CalendarFinding(pub RecordReview);
+
+/// For services upgrading from before reviews were tracked, or for an event
+/// synced between booking and the service attaching the event ID.
+pub fn existing_concern(
+    c: &Ctx,
+    db: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+) -> Result<Option<BookingConcern>> {
+    super::check::existing_concern(c, db, ws, id)
+}

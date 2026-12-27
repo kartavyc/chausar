@@ -4,11 +4,9 @@
  * (Shift for bigger steps), and the view beside it shows roughly what the visitor sees there. The
  * page made for the web bends the photo into a real view; this one only crops it.
  */
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
-import type { ContentProject } from "@/contracts";
-import { useAction } from "@/engine";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Input, Section, Select, toast } from "@/kit";
+import { Button, Dialog, Field, Input, Section, Select } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Pick, ThumbOf } from "./common";
 
@@ -33,64 +31,66 @@ const at = (s: { yaw: number; pitch: number }) => ({
   y: ((90 - s.pitch) / 180) * 100,
 });
 
-export function LookingAround({ p, rooms }: { p: ContentProject; rooms: Room[] }) {
+export function LookingAround({
+  rooms,
+  onChange,
+  action,
+  children,
+  locked,
+}: {
+  rooms: Room[];
+  onChange: (rooms: Room[]) => void;
+  action: ReactNode;
+  children: ReactNode;
+  locked: boolean;
+}) {
   const can = useCan();
   const may = can("content.project_save");
-  const [draft, setDraft] = useState<Room[]>(rooms);
-  const [adding, setAdding] = useState<string | null>(null);
-  const save = useAction("content.project_save", {
-    quiet: true,
-    onSuccess: () => toast({ title: t("Saved as a new version"), tone: "done" }),
-  });
-  const changed = JSON.stringify(draft) !== JSON.stringify(rooms);
-  const set = (id: string, r: Partial<Room>) =>
-    setDraft(draft.map((x) => (x.id === id ? { ...x, ...r } : x)));
+  // Keep the project snapshot the picker was opened on. A refresh while it
+  // is open must not attach the chosen photo to somebody else's edit.
+  const [adding, setAdding] = useState<{ room: Room; choose: (id: string) => void } | null>(null);
+  const set = (id: string, r: Partial<Room>) => {
+    if (may && !locked) onChange(rooms.map((x) => (x.id === id ? { ...x, ...r } : x)));
+  };
   return (
     <Section
       title={t("Looking around")}
-      aside={
-        may && (
-          <Button
-            size="sm"
-            kind="primary"
-            busy={save.isPending}
-            why={!changed && t("Nothing has changed")}
-            onClick={() =>
-              save.mutate({ id: p.id, version: p.version, body: { ...(p.body as object), rooms: draft } })
-            }
-          >
-            {t("Save")}
-          </Button>
-        )
-      }
+      aside={may && action}
+      className="[&>header]:sticky [&>header]:top-0 [&>header]:z-10 [&>header]:bg-bg [&>header]:py-1.5"
     >
+      {children}
       <p className="mb-4 text-sm text-fg2">
         {t("A 360-degree photo of a room lets the visitor look around it. Spots on it lead to other rooms.")}
       </p>
-      <ol className="flex flex-col gap-8">
-        {draft.map((r) => (
-          <li key={r.id}>
-            <h3 className="mb-2 text-sm font-medium">{r.name}</h3>
-            {r.panorama ? (
-              <Editor room={r} rooms={draft} may={may} onChange={(x) => set(r.id, x)} />
-            ) : (
-              <p className="text-sm text-mute">{t("No 360-degree photo yet.")}</p>
-            )}
-            {may && (
-              <Button size="sm" className="mt-2" onClick={() => setAdding(r.id)}>
-                {r.panorama ? t("Choose another 360-degree photo") : t("Add a 360-degree photo")}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ol>
-      {save.error && <ErrorNote error={save.error} />}
-      {adding && (
+      <fieldset className="min-w-0" disabled={locked}>
+        <ol className="flex flex-col gap-8">
+          {rooms.map((r) => (
+            <li key={r.id}>
+              <h3 className="mb-2 text-sm font-medium">{r.name}</h3>
+              {r.panorama ? (
+                <Editor room={r} rooms={rooms} may={may} onChange={(x) => set(r.id, x)} />
+              ) : (
+                <p className="text-sm text-mute">{t("No 360-degree photo yet.")}</p>
+              )}
+              {may && (
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => setAdding({ room: r, choose: (panorama) => set(r.id, { panorama }) })}
+                >
+                  {r.panorama ? t("Choose another 360-degree photo") : t("Add a 360-degree photo")}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </fieldset>
+      {adding && may && (
         <Choose
-          room={draft.find((r) => r.id === adding)!}
+          room={adding.room}
           onClose={() => setAdding(null)}
           onPick={(id) => {
-            set(adding, { panorama: id });
+            adding.choose(id);
             setAdding(null);
           }}
         />
@@ -153,8 +153,10 @@ function Editor({
 }) {
   const spots = room.hotspots ?? [];
   const others = rooms.filter((r) => r.id !== room.id);
-  const [chosen, setChosen] = useState<number | null>(spots.length ? 0 : null);
-  const [to, setTo] = useState(others[0]?.id ?? "");
+  const [selected, setChosen] = useState<number | null>(spots.length ? 0 : null);
+  const chosen = selected !== null && spots[selected] ? selected : spots.length ? 0 : null;
+  const [target, setTo] = useState(others[0]?.id ?? "");
+  const to = others.some((r) => r.id === target) ? target : (others[0]?.id ?? "");
   const box = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
   const name = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
@@ -200,6 +202,8 @@ function Editor({
             if (d) put(dragging.current, d);
           }}
           onPointerUp={() => (dragging.current = null)}
+          onPointerCancel={() => (dragging.current = null)}
+          onLostPointerCapture={() => (dragging.current = null)}
         >
           {/* A click on the photo moves the chosen spot there; the keys do it from the spot itself. */}
           <button
@@ -234,10 +238,10 @@ function Editor({
                   if (!may) return;
                   setChosen(n);
                   dragging.current = n;
-                  (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+                  e.currentTarget.setPointerCapture(e.pointerId);
                 }}
-                className={`absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow ${
-                  chosen === n ? "bg-fg outline-2 outline-offset-2 outline-focus" : "bg-fg/70"
+                className={`absolute size-5 touch-none -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-on-selected shadow ${
+                  chosen === n ? "bg-selected outline-2 outline-offset-2 outline-focus" : "bg-selected/70"
                 }`}
                 style={{ left: `${p.x}%`, top: `${p.y}%` }}
               />
@@ -325,7 +329,7 @@ function Visitor({ panorama, spot, label }: { panorama: string; spot: Spot; labe
       >
         <ThumbOf id={panorama} whole label="" />
       </div>
-      <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-md bg-black/70 px-2 py-1 text-xs text-white">
+      <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[90%] rounded-full bg-selected px-3 py-1.5 text-center text-xs text-on-selected shadow wrap-anywhere">
         {label}
       </span>
     </div>

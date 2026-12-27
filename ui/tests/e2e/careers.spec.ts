@@ -238,7 +238,8 @@ test("an interview goes from offered times to booked, confirmed and prepared", a
   await book.getByLabel("Written on").fill(new Date().toISOString().slice(0, 10));
   await book.getByRole("button", { name: "Book it" }).click();
   await expect(panel.getByText("The calendar entry waits until they confirm the time.")).toBeVisible();
-  await expect(panel.getByText("It counts towards what was promised.")).toBeVisible();
+  await expect(panel.getByText("Included in the interview total.")).toBeVisible();
+  await expect(panel.getByText(/promised/i)).toHaveCount(0);
 
   await panel.getByRole("button", { name: "They confirmed the time" }).click();
   await panel.getByLabel("Their words").fill("Yes, Thursday at 11 works");

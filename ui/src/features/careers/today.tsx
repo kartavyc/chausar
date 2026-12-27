@@ -28,6 +28,7 @@ import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { useCan, useOwner } from "@/shell/role";
 import { Frame } from "./frame";
+import { at } from "./interviews";
 import { ServiceConnections } from "./connections";
 import { WhoIsThis, WhoseIsIt } from "./who";
 import { OWNER_WORK, STAGE, TOPICS, flagWord, isLate } from "./words";
@@ -130,7 +131,7 @@ export default function TodayScreen() {
               </Section>
             )}
             <Trouble />
-            <People all={all} />
+            <People all={all} reviews={yes.filter((x) => x.kind === "interview_review")} />
             {work.length > 0 && <Work work={work} names={names} />}
           </div>
         )}
@@ -155,6 +156,21 @@ function useWaitingApplications(people: Candidate[]): Application[] {
 /** An email or an application someone said yes to, waiting for the owner to let it go. */
 function Approval({ todo, who }: { todo: Todo; who?: Candidate }) {
   const data = (todo.data ?? {}) as { sequence_id?: string; application_id?: string; interview_id?: string };
+  if (todo.kind === "interview_review") {
+    const { company, starts_at } = todo.data as { company: string; starts_at: number };
+    const interview = data.interview_id;
+    const person = todo.candidate_id;
+    return (
+      <Row
+        stack
+        lead={<StateIcon tone="needs" />}
+        title={t("Check the interview for {name}", { name: who?.name ?? t("Interview") })}
+        sub={[company, at(starts_at), t("Not counted until checked")].join(" · ")}
+        meta={<Time at={todo.created_at} />}
+        onOpen={interview && person ? () => openPanel("job-interview", person + "~" + interview) : undefined}
+      />
+    );
+  }
   if (todo.kind === "calendar") {
     const interview = data.interview_id;
     const person = todo.candidate_id;
@@ -269,32 +285,46 @@ function Decide({ flag, who }: { flag: Flag; who?: Candidate }) {
 }
 
 /** How the people are doing, in one line, and who is late. */
-function People({ all }: { all: Candidate[] }) {
+function People({ all, reviews }: { all: Candidate[]; reviews: Todo[] }) {
   const now = useNow();
   const active = all.filter((c) => c.stage !== "closed" && !c.is_test);
   const late = active
     .filter((c) => isLate(c, now))
     .sort((a, b) => (a.deadline_at ?? 0) - (b.deadline_at ?? 0));
   const paused = active.filter((c) => c.clock === "paused");
-  const by = (on: string) => active.filter((c) => c.waiting_on === on && c.clock === "running").length;
+  // The interview stage defaults to a third-party wait. A booking under
+  // review needs us first, even when an employer has already answered.
+  const checking = new Set(reviews.map((x) => x.candidate_id));
+  const running = active.filter((c) => c.clock === "running");
+  const next = (c: Candidate) => {
+    if (checking.has(c.id)) return "review";
+    if (c.stage === "interview" && c.waiting_on === "third_party" && !c.waiting_for) return "interview";
+    return c.waiting_on;
+  };
+  const by = (on: string) => running.filter((c) => next(c) === on).length;
   const parts = [
-    tn(by("us"), "1 waiting for us", "{n} waiting for us"),
-    tn(by("candidate"), "1 waiting for them", "{n} waiting for them"),
-    tn(by("third_party"), "1 waiting for an employer", "{n} waiting for an employer"),
-    tn(paused.length, "1 paused", "{n} paused"),
-  ].filter((_, i) => [by("us"), by("candidate"), by("third_party"), paused.length][i]);
+    [by("review"), "1 with a booking to check", "{n} with bookings to check"],
+    [by("us"), "1 waiting for us", "{n} waiting for us"],
+    [by("candidate"), "1 waiting for them", "{n} waiting for them"],
+    [by("third_party"), "1 waiting for an employer", "{n} waiting for an employer"],
+    [by("interview"), "1 interviewing", "{n} interviewing"],
+    [paused.length, "1 paused", "{n} paused"],
+  ] as const;
   return (
     <Section title={t("Your people")} aside={<Link to="/careers/people">{t("See everyone")}</Link>}>
       <p className="py-1 text-fg2">
         <span className="nums">
           {tn(active.length, "1 person in the service", "{n} people in the service")}
         </span>
-        {parts.map((w) => (
-          <span key={w} className="nums">
-            {" · "}
-            {w}
-          </span>
-        ))}
+        {parts.map(
+          ([n, one, many]) =>
+            n > 0 && (
+              <span key={one} className="nums">
+                {" · "}
+                {tn(n, one, many)}
+              </span>
+            ),
+        )}
       </p>
       {late.length > 0 && (
         <List aria-label={t("Late")}>

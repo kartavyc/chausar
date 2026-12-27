@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { HowItWent, Interview, Prep, Reference, InterviewSlot } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
+import { bookingTime } from "@/features/calendar/booking";
 import {
   Button,
   ErrorNote,
@@ -64,12 +65,22 @@ function Body({ i }: { i: Interview }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <StateLabel state={i.state} words={INTERVIEW} />
+        {i.calendar_review ? (
+          <Status tone="needs" className="font-medium whitespace-normal">
+            {t("Not counted until checked")}
+          </Status>
+        ) : (
+          <StateLabel state={i.state} words={INTERVIEW} />
+        )}
         {i.round > 1 && <p className="text-sm text-mute">{t("round {n}", { n: i.round })}</p>}
         {i.starts_at && (
           <p className="nums">
-            {at(i.starts_at)}
-            {i.ends_at && ` · ${tn((i.ends_at - i.starts_at) / 60_000, "1 minute", "{n} minutes")}`}
+            {i.calendar_review && i.ends_at
+              ? t("Original time · {time}", { time: bookingTime(i.starts_at, i.ends_at) })
+              : at(i.starts_at)}
+            {!i.calendar_review &&
+              i.ends_at &&
+              ` · ${tn((i.ends_at - i.starts_at) / 60_000, "1 minute", "{n} minutes")}`}
             {i.place && ` · ${i.place}`}
           </p>
         )}
@@ -88,11 +99,15 @@ function Body({ i }: { i: Interview }) {
         {i.state === "scheduled" && (
           <p className="text-sm text-fg2">{t("The calendar entry waits until they confirm the time.")}</p>
         )}
-        <p className="text-sm text-mute">
-          {i.counts
-            ? t("It counts towards what was promised.")
-            : t("It does not count yet: only an interview booked with a dated message does.")}
-        </p>
+        {!i.calendar_review && (
+          <p className="text-sm text-mute">
+            {i.counts
+              ? t("Included in the interview total.")
+              : i.state === "proposed"
+                ? t("A dated message is needed before this interview counts.")
+                : t("Excluded from the interview total.")}
+          </p>
+        )}
         {i.outcome && (
           <p>
             {t(OUTCOME[i.outcome as HowItWent] ?? i.outcome)}
@@ -107,11 +122,15 @@ function Body({ i }: { i: Interview }) {
       <CalendarStatus i={i} />
       {i.calendar_name && i.calendar_event && (doing === "move" || doing === "cancel") && (
         <p className="text-sm text-fg2">
-          {doing === "move"
+          {i.calendar_review
             ? t(
-                "The original entry stays until you approve removal. The new time needs fresh confirmation from the candidate and a separate booking approval.",
+                "Check the original calendar before making other plans. Removing an entry still needs approval.",
               )
-            : t("The original entry stays until you approve its removal.")}
+            : doing === "move"
+              ? t(
+                  "The original entry stays until you approve removal. The new time needs fresh confirmation from the candidate and a separate booking approval.",
+                )
+              : t("The original entry stays until you approve its removal.")}
         </p>
       )}
       {i.state === "proposed" && i.slots.length > 0 && (
@@ -162,7 +181,7 @@ function Body({ i }: { i: Interview }) {
         </div>
       )}
 
-      {(live || i.state === "attended") && <Preparation i={i} />}
+      {!i.calendar_review && (live || i.state === "attended") && <Preparation i={i} />}
     </div>
   );
 }
@@ -236,7 +255,7 @@ function Book({
     >
       {op === "careers.interview_reschedule" && (
         <p className="text-sm text-fg2">
-          {t("The old time stops counting and the new one starts with its own message. They confirm again.")}
+          {t("The new time needs its own dated message and a fresh confirmation.")}
         </p>
       )}
       {offered ? (
@@ -336,7 +355,7 @@ function Cancel({ i, onClose }: { i: Interview; onClose: () => void }) {
   const cancel = useAction("careers.interview_cancel", { quiet: true, onSuccess: onClose });
   return (
     <section className="flex flex-col gap-3">
-      <Field label={t("Why")} hint={t("It stops counting.")}>
+      <Field label={t("Why")} hint={i.counts ? t("It stops counting.") : undefined}>
         <Textarea autoFocus value={why} onChange={(e) => setWhy(e.target.value)} />
       </Field>
       {cancel.error && <ErrorNote error={cancel.error} />}

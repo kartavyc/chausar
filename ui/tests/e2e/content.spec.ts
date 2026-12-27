@@ -1,6 +1,7 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
-import { picture } from "./pictures";
+import { picture, png } from "./pictures";
 
 /** Choose what to make from the New menu. */
 async function make(page: Page, what: string) {
@@ -284,12 +285,53 @@ test("a video is cut on its timeline and given captions", async ({ page, app }) 
   expect(p.body.captions.cues).toHaveLength(2);
 });
 
-test("a walkthrough is made from rooms and becomes a page once approved", async ({ page, app }) => {
+// Hold the real engine's save response and the project refresh independently.
+// A disabled Save alone is not proof of which version the review buttons will send.
+async function delayTourSave(page: Page) {
+  const held = {
+    saving: false,
+    refreshing: false,
+    saves: [] as (() => void)[],
+    reads: [] as (() => void)[],
+    reviews: [] as unknown[],
+    exports: [] as unknown[],
+    restores: [] as unknown[],
+  };
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    const saves = new Set<number>();
+    socket.onMessage((raw) => {
+      const request = JSON.parse(String(raw));
+      if (request.op === "content.project_restore") held.restores.push(request.input);
+      if (request.op === "content.review") held.reviews.push(request.input);
+      if (request.op === "content.walkthrough_export") held.exports.push(request.input);
+      if (request.op === "content.project_save" && held.saving) saves.add(request.id);
+      if (request.op === "content.project_get" && held.refreshing) held.reads.push(() => server.send(raw));
+      else server.send(raw);
+    });
+    server.onMessage((raw) => {
+      if (saves.delete(JSON.parse(String(raw)).id)) held.saves.push(() => socket.send(raw));
+      else socket.send(raw);
+    });
+  });
+  return held;
+}
+
+test("a walkthrough is made from rooms and becomes a page once approved", async ({ page, app }, info) => {
   test.setTimeout(90_000);
   const ws = await app.workspace("Mehta Homes walk");
   await picture(app.call, ws, "living.png", 30);
   await picture(app.call, ws, "balcony.png", 140);
-  await picture(app.call, ws, "living-360.png", 200);
+  await app.call(
+    "content.asset_import",
+    {
+      name: "living-360.png",
+      base64: png(640, 320, 200),
+      rights: { licence: "owned", uses: ["web"] },
+    },
+    ws,
+  );
+  const held = await delayTourSave(page);
   await app.open(page, "/content?view=projects", ws);
   await make(page, "Walkthrough");
   const d = page.getByRole("dialog", { name: "New walkthrough" });
@@ -322,8 +364,19 @@ test("a walkthrough is made from rooms and becomes a page once approved", async 
   await expect(spot).toHaveAccessibleName("Spot to Balcony, 20 degrees across, 1 up");
   await expect(look.getByText("As the visitor sees it")).toBeVisible();
   await expect(look).toContainText("Go to Balcony");
+  const review = page.getByRole("region", { name: "Review" });
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Make a file" })).toBeDisabled();
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await look.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("walkthrough-spot.png") });
+  held.saving = held.refreshing = true;
   await look.getByRole("button", { name: "Save" }).click();
   await expect(look.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
+  await expect.poll(() => held.saves.length).toBe(1);
+  await expect(look.getByRole("status")).toHaveText("Saving the walkthrough");
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Go back to this" })).toBeDisabled();
   const id = page.url().split("/").pop()!;
   const saved = (await app.call("content.project_get", { id }, ws)) as {
     body: { rooms: { panorama?: string; hotspots?: { to: string; yaw: number; pitch: number }[] }[] };
@@ -333,7 +386,163 @@ test("a walkthrough is made from rooms and becomes a page once approved", async 
 
   const web = page.getByRole("region", { name: "Page for the web" });
   await expect(web.getByRole("button", { name: "Make the page" })).toHaveAttribute("aria-disabled", "true");
-  await page.getByRole("region", { name: "Review" }).getByRole("button", { name: "Approve" }).click();
+  held.saves[0]!();
+  await expect.poll(() => held.reads.length).toBeGreaterThan(0);
+  await expect(page.getByText("Walkthrough · Version 2")).toBeVisible();
+  await expect(look.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
+  await review.getByRole("button", { name: "Approve" }).click();
+  await expect
+    .poll(() => held.reviews)
+    .toEqual([{ id, expected_version: 2, expected_state: "draft", action: "approve" }]);
+  held.refreshing = false;
+  held.reads.forEach((deliver) => deliver());
+  await expect(review.getByText("Approved", { exact: true })).toBeVisible();
   await web.getByRole("button", { name: "Make the page" }).click();
   await expect(web.getByRole("status")).toContainText("It is in the library as");
+  expect(held.exports).toEqual([{ id, expected_version: 2 }]);
+  await web.screenshot({ path: info.outputPath("walkthrough-page.png") });
+  const ready = page.waitForEvent("download");
+  await web.getByRole("button", { name: "Download" }).click();
+  const download = await ready;
+  expect(download.suggestedFilename()).toMatch(/walkthrough\.html$/);
+  const visitor = await page.context().newPage();
+  await visitor.setContent(await readFile(await download.path(), "utf8"));
+  await expect(visitor.getByRole("heading", { name: "2 BHK, Baner" })).toBeVisible();
+  await visitor.getByRole("button", { name: "Go to Balcony" }).click();
+  await expect(visitor.getByRole("button", { name: "Balcony" })).toHaveAttribute("aria-current", "true");
+  await expect(visitor.getByRole("img", { name: "Balcony, photo 1" })).toBeVisible();
+  await visitor.close();
+});
+
+test("walkthrough edits survive late saves, a second editor and switching projects", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Grove tours");
+  const photo = await picture(app.call, ws, "living.png");
+  const body = {
+    property: "Grove Court",
+    area: "East",
+    rooms: [
+      {
+        id: "a",
+        name: "Living room",
+        photos: [photo],
+        panorama: photo,
+        hotspots: [{ to: "b", yaw: 0, pitch: 0, label: "Visit" }],
+      },
+      { id: "b", name: "Garden", photos: [photo] },
+    ],
+  };
+  const { id } = (await app.call(
+    "content.project_save",
+    { kind: "walkthrough", title: body.property, body },
+    ws,
+  )) as { id: string };
+  await app.call(
+    "content.review",
+    { id, action: "approve", expected_version: 1, expected_state: "draft" },
+    ws,
+  );
+  const held = await delayTourSave(page);
+  const path = "/content/projects/" + id;
+  await app.open(page, path, ws);
+  const look = page.getByRole("region", { name: "Looking around" });
+  const label = look.getByLabel("Words on the spot");
+  const save = look.getByRole("button", { name: "Save", exact: true });
+  const review = page.getByRole("region", { name: "Review" });
+  const makePage = page.getByRole("button", { name: "Make the page" });
+  await expect(makePage).toBeEnabled();
+  await expect(look.getByRole("button", { name: "Discard" })).toHaveCount(0);
+  await label.fill("Step into the garden");
+  await expect(makePage).toBeDisabled();
+  await expect(review).toHaveCount(0);
+  held.saving = true;
+  await save.click();
+  await expect.poll(() => held.saves.length).toBe(1);
+  // The event is visible before the response. Keep the owner's next keystrokes.
+  await expect(page.getByText("Walkthrough · Version 2")).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await label.fill("See the trees");
+  held.saving = false;
+  held.saves[0]!();
+  await expect(save).toBeEnabled();
+  await expect(label).toHaveValue("See the trees");
+  await expect(review).toHaveCount(0);
+  const restore = page.getByRole("button", { name: "Go back to this" });
+  await expect(restore).toBeDisabled();
+  await save.click();
+  await expect(page.getByText("Walkthrough · Version 3")).toBeVisible();
+  await expect(review.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(label).toHaveValue("See the trees");
+  await label.fill("My unsaved tour");
+  await page.reload();
+  await expect(look.getByText("Draft recovered in this tab")).toBeVisible();
+  await expect(label).toHaveValue("My unsaved tour");
+  await expect(review).toHaveCount(0);
+  held.refreshing = true;
+  await app.call(
+    "content.project_save",
+    {
+      id,
+      version: 3,
+      body: { ...body, area: "West", rooms: [body.rooms[1]] },
+    },
+    ws,
+  );
+  // A colleague's event is still on the way. The server refuses the stale save.
+  await expect.poll(() => held.reads.length).toBeGreaterThan(0);
+  await save.click();
+  await expect(look.getByRole("alert")).toContainText("saved a newer version");
+  await expect(save).toBeDisabled();
+  await expect(review).toHaveCount(0);
+  await expect(label).toHaveValue("My unsaved tour");
+  held.refreshing = false;
+  held.reads.forEach((deliver) => deliver());
+  await expect(look.getByRole("alert")).toContainText("A newer version was saved");
+  await expect(save).toHaveCount(0);
+  await expect(label).toHaveValue("My unsaved tour");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await look.getByRole("heading", { name: "Looking around" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("walkthrough-conflict-narrow.png") });
+  expect(await page.locator("#page-scroll").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await look.getByRole("button", { name: "Make a copy" }).click();
+  await expect(page).not.toHaveURL(new RegExp(id));
+  const copy = page.url().split("/").pop()!;
+  await expect(label).toHaveValue("My unsaved tour");
+  await expect(save).toBeDisabled();
+  expect(await app.call("content.project_get", { id: copy }, ws)).toMatchObject({
+    parent_id: id,
+    version: 1,
+    state: "draft",
+    body: { area: "East", rooms: [{ hotspots: [{ label: "My unsaved tour" }] }, body.rooms[1]] },
+  });
+  expect(await app.call("content.project_get", { id }, ws)).toMatchObject({
+    version: 4,
+    body: { area: "West", rooms: [body.rooms[1]] },
+  });
+
+  await label.fill("Only in the copy");
+  await page.goto(app.url + path);
+  await expect(page.getByText("Walkthrough · Version 4")).toBeVisible();
+  await expect(label).toHaveCount(0);
+  await expect(look.getByRole("button", { name: "Discard" })).toHaveCount(0);
+  await restore.last().click();
+  await expect(page.getByText("Walkthrough · Version 5")).toBeVisible();
+  await expect(label).toHaveValue("Visit");
+  expect(held.restores).toEqual([{ id, version: 1, expected_version: 4 }]);
+  await page.goto(app.url + "/content/projects/" + copy);
+  await expect(label).toHaveValue("Only in the copy");
+  const discard = look.getByRole("button", { name: "Discard" });
+  const dialog = page.getByRole("dialog", { name: "Discard this draft?" });
+  await discard.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(label).toHaveValue("Only in the copy");
+  await discard.click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(label).toHaveValue("My unsaved tour");
+  await expect(discard).toHaveCount(0);
+  await page.reload();
+  await expect(label).toHaveValue("My unsaved tour");
+  await expect(review.getByRole("button", { name: "Approve" })).toBeVisible();
 });

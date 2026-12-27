@@ -1158,6 +1158,9 @@ export type Book = {
   key: string;
 };
 
+/** Only the reason a linked reservation needs review. No provider text, guest identities or suggested times leave the booking comparison. */
+export type BookingConcern = "cancelled" | "moved" | "guests" | "details" | "unavailable" | "recheck";
+
 export type BookingFinding = "matches" | "changed" | "cancelled" | "unavailable";
 
 export type BookingIds = {
@@ -2001,6 +2004,14 @@ export type ChooseAi = {
 export type ChooseInterviewCalendar = {
   /** The fingerprint from careers.interview_calendar, or "local" for Chausar. */
   choice: string;
+};
+
+export type ChoosePrimary = {
+  expected: number;
+  agent_id: string;
+  daily: number;
+  /** True pauses until tomorrow in the workspace. False resumes now. Leave out to keep the current pause. */
+  snooze?: boolean | null;
 };
 
 export type Chosen = {
@@ -2925,6 +2936,17 @@ export type CvAdded = {
   tell?: string | null;
 };
 
+export type DailyUpdate = {
+  id: string;
+  kind: DailyUpdateKind;
+  source_id: string;
+  title: string;
+  on_date?: string | null;
+  received_at?: number | null;
+};
+
+export type DailyUpdateKind = "commitment" | "reply" | "opportunity";
+
 export type Dashboard = {
   id: string;
   title: string;
@@ -3254,6 +3276,11 @@ export type DirectorySearch = {
 export type Dismiss = {
   id: string;
   reason?: string | null;
+};
+
+export type DismissHomeUpdate = {
+  id: string;
+  expected: number;
 };
 
 export type Doc = {
@@ -5029,6 +5056,10 @@ export type HomeSince = {
   since?: number | null;
 };
 
+export type HomeUpdates = {
+  expected: number;
+};
+
 export type Hook = {
   id: string;
   workflow_id: string;
@@ -5427,6 +5458,8 @@ export type Interview = {
   calendar_event?: string | null;
   calendar_name?: string | null;
   calendar_error?: string | null;
+  /** A conflict about the booking, separate from the candidate's original confirmation. */
+  calendar_review?: BookingConcern | null;
   /** The interview this one replaced. */
   replaces?: string | null;
   outcome?: string | null;
@@ -7593,6 +7626,8 @@ export type Numbers = {
   applications_reported: number;
   replies: number;
   interviews: number;
+  /** Confirmed bookings left out of the total until reviewed. */
+  interviews_to_check: number;
   /** Offers with dated proof. */
   offers_proven: number;
   /** Offers on the candidate's word. */
@@ -9937,6 +9972,18 @@ export type Priced = {
   tax_treatment?: Treatment | null;
 };
 
+export type PrimaryAgent = {
+  /** No choice yet means the existing lead answers new Home chats. */
+  agent_id?: string | null;
+  available: boolean;
+  daily: number;
+  snooze_until?: number | null;
+  quiet: boolean;
+  quiet_from: string;
+  quiet_to: string;
+  revision: number;
+};
+
 export type PrivateAction = {
   kind: "navigate";
   url: string;
@@ -10202,7 +10249,10 @@ export type ProjectPatch = {
 
 export type ProjectRestore = {
   id: string;
+  /** The historical version to bring back as a new one. */
   version: number;
+  /** The current version on screen when the person chose to restore. */
+  expected_version?: number | null;
 };
 
 export type ProjectSave = {
@@ -11072,6 +11122,8 @@ export type Report3 = {
   sections: Section2[];
   /** The same thing in words. */
   text: string;
+  /** Saved reports keep the text originally written. These bookings have since entered or left review, or stopped counting. */
+  changed_interviews?: string[];
 };
 
 export type ReportPreview = {
@@ -14749,6 +14801,12 @@ export type Waking = {
 
 export type WakingKind = "rule" | "agent" | "workflow" | "routine" | "sequence" | "message" | "share" | "connection" | "consent" | "program" | "schedule";
 
+export type WalkthroughExport = {
+  id: string;
+  /** The approved version on screen when the person asked for a page. */
+  expected_version?: number | null;
+};
+
 export type WasShown = {
   /** False when another screen or device showed it first. */
   shown: boolean;
@@ -16095,12 +16153,20 @@ export interface Ops {
   "briefings.notice_shown": { input: NoticeId; output: WasShown };
   /** Briefings waiting to be shown (read) */
   "briefings.notices": { input: Empty; output: BriefingNotice[] };
+  /** Check the primary agent for Home (read) */
+  "briefings.primary": { input: Empty; output: PrimaryAgent };
+  /** Choose the primary agent and daily updates (write) */
+  "briefings.primary_save": { input: ChoosePrimary; output: PrimaryAgent };
   /** When the daily briefing comes (read) */
   "briefings.settings": { input: Empty; output: BriefingTimesView };
   /** Change when the daily briefing comes (write) */
   "briefings.settings_save": { input: BriefingTimes; output: BriefingTimesView };
   /** Today's briefing (read) */
   "briefings.today": { input: Empty; output: Briefing };
+  /** Dismiss this update on Home (write) */
+  "briefings.update_dismiss": { input: DismissHomeUpdate; output: null };
+  /** Show today's updates on Home (write) */
+  "briefings.updates": { input: HomeUpdates; output: DailyUpdate[] };
   /** What an agent changed on a page (read) */
   "browser.agent_changes": { input: TabIn; output: AgentChanges };
   /** Mark something on the page (write) */
@@ -16786,7 +16852,7 @@ export interface Ops {
   /** Play a draft video with sound (read) */
   "content.video_preview": { input: VideoPreview; output: DraftSegment };
   /** Make a walkthrough web page (write) */
-  "content.walkthrough_export": { input: ById; output: WebExport };
+  "content.walkthrough_export": { input: WalkthroughExport; output: WebExport };
   /** Archive a conversation (write) */
   "conversations.archive": { input: ById; output: Conversation };
   /** Branch a conversation (write) */

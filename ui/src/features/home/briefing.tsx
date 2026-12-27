@@ -60,10 +60,12 @@ function Named({ items, timed }: { items: Item[]; timed?: boolean }) {
 export type Yours = { task_id: string; title: string };
 
 export function Briefing({
+  updated,
   since,
   yours = [],
   quiet = false,
 }: {
+  updated: Set<string>;
   since: number;
   yours?: Yours[];
   quiet?: boolean;
@@ -72,6 +74,7 @@ export function Briefing({
   // The same three Next shows: what it already names is left out here, so nothing is said twice.
   const next = useOp("insights.list", { states: ["open"], limit: 3 }, { topics: ["insights"] });
   const named = new Set((next.data ?? []).slice(0, 3).flatMap((i) => i.evidence));
+  for (const id of updated) named.add(id);
   const data = q.data;
   if (!data) return null;
   const b = {
@@ -182,6 +185,7 @@ export function Briefing({
       </Link>,
     );
   }
+  if (!lines.length) return null;
   return (
     <Section title={title}>
       <ul className="flex flex-col gap-1.5 py-1">

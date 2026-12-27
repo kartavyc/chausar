@@ -3,6 +3,18 @@
 
 Use `python3 scripts/desktop-comparison.py` from the repository root to check the evidence paths and see counts. The review covers the entries in [the OpenBot inventory](../../ledger/openbot-parity.json) and a selection of Rakazo capabilities. It does not measure the fraction of either product Chausar can replace. The upstream revisions, findings and local evidence are in [the review](../../ledger/status/desktop-comparison.json).
 
+## Recent desktop changes to check
+
+The inventory keeps its original reference points so a reviewer can reproduce earlier findings. The additional source review below uses [OpenBot](https://github.com/openbot-hub/openbot/tree/9747bd5086ee9031f26acf0dac89474c68a6b0fd), [Rakazo](https://github.com/elie222/rakazo/tree/e15b826175fff4ea7e8c34241916678dbdb392a4) and [T3 Code](https://github.com/pingdotgg/t3code/tree/8fb9f6273b833ca7644292281049bc3e554ec811). Each comparison identifies a specific behaviour to check. A similar screen alone does not qualify as tested.
+
+| Source change | What to try in Chausar | Where to check it |
+| --- | --- | --- |
+| OpenBot [shows a resumed task](https://github.com/openbot-hub/openbot/commit/caeb0a042b9d180f2db20e1252fcd0b18bc37967) and [explains why work stopped](https://github.com/openbot-hub/openbot/commit/7ee7456734445d215a4dd8e4836e1f80bb23be60) | Leave the conversation. Return from the task status, see the dependency and read the result without losing a separate draft. Check another member still has their own unread result. | [Task tests](../../ui/tests/e2e/chat-jobs.spec.ts) and [two people](../../ui/tests/e2e/two-people.spec.ts) |
+| Rakazo [lets the owner choose a primary bot and limit suggestions](https://github.com/elie222/rakazo/commit/7a3d82b1e9e7ec41a0dd08809391e29720f6e14a) | Set a limit, snooze, reopen Home and change the agent. Confirm that a shown suggestion uses a slot even after dismissal. Confirm a prepared request still requires a deliberate send. | [Daily limits](../../crates/business/tests/initiative.rs) and [Home](../../ui/tests/e2e/home-primary.spec.ts) |
+| T3 Code [preserves the order of slow uploads](https://github.com/pingdotgg/t3code/commit/8fb9f6273b833ca7644292281049bc3e554ec811) | Drop into two visible panes, let the last file finish first, then hide one pane. Check each conversation for its own files in order. The simulated drop cannot verify Finder. | [Two panes](../../ui/tests/e2e/desktop-drop.spec.ts) |
+
+## Reading the inventory
+
 - Use `--status missing` to see where reviewers could find no equivalent.
 - Use `--status partial` to see which tasks have limits or require different steps.
 - Use `--status unverified` for unsettled comparisons. Use `--status deferred` for mobile work.

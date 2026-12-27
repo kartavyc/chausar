@@ -29,6 +29,9 @@ export type Attached = {
 };
 
 type Contents = {
+  /** A Home draft keeps its addressee across setting changes and restores.
+   * Older drafts without an addressee belong to the built-in lead. */
+  home?: { agent: string; update?: string };
   /** Only the message ID. Resolve its current text in this chat, never from storage. */
   replyTo?: string;
   text: string;
@@ -40,7 +43,10 @@ type Contents = {
 };
 type Saved = Contents & { id: string; uncertain?: boolean };
 type State = Contents & { saved: Saved[]; unsaved?: boolean };
-export type DraftStore = Store<State> & { refresh?: () => void };
+export type DraftStore = Store<State> & { refresh?: () => void; forNewHomeDrafts?: (id?: string) => void };
+export function hasContents(d: Contents) {
+  return Boolean(d.text || d.replyTo !== undefined || d.files.length || d.tool || d.skill || d.tab);
+}
 export function needsOriginalWindow(draft: State) {
   return (
     draft.unsaved ||
@@ -65,8 +71,9 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, choice, skill, tool, tab, replyTo }: Contents) {
+function encode({ text, files, choice, skill, tool, tab, replyTo, home }: Contents) {
   return {
+    home,
     text,
     replyTo,
     choice,
@@ -91,10 +98,17 @@ function read(key: string): State {
       const legacy = JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}")?.[key];
       return typeof legacy === "string" ? { ...blank, text: legacy } : blank;
     }
-    const decode = ({ text, files, choice, skill, tool, tab, replyTo }: Contents): Contents => {
+    const decode = ({ text, files, choice, skill, tool, tab, replyTo, home }: Contents): Contents => {
       if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
       return {
         text,
+        home:
+          home === undefined
+            ? undefined
+            : {
+                agent: typeof home?.agent === "string" ? home.agent : "",
+                update: home?.update === undefined || typeof home?.update === "string" ? home?.update : "",
+              },
         // Malformed references must remain blocked until explicitly removed.
         replyTo:
           replyTo === undefined
@@ -224,8 +238,12 @@ export function draftStore(key: string | null): DraftStore {
   const seen = sessions.get(key);
   if (seen) return seen;
   const memory = store<State>(null, read(key));
+  let homeDefault: string | undefined;
   const session: DraftStore = {
     ...memory,
+    forNewHomeDrafts(id) {
+      homeDefault = id;
+    },
     refresh() {
       const local = memory.get();
       if (needsOriginalWindow(local)) return;
@@ -235,8 +253,19 @@ export function draftStore(key: string | null): DraftStore {
     },
     set(change) {
       const current = memory.get();
-      const next = typeof change === "function" ? change(current) : change;
+      let next = typeof change === "function" ? change(current) : change;
       if (next === current) return;
+      if (next.home && !hasContents(next)) next = { ...next, home: undefined };
+      // Set the destination on the first edit only, never on restoring an old
+      // draft or receiving another window's storage event.
+      if (
+        homeDefault &&
+        !next.home &&
+        !hasContents(current) &&
+        hasContents(next) &&
+        next.saved.length >= current.saved.length
+      )
+        next = { ...next, home: { agent: homeDefault } };
       let unsaved = false;
       try {
         // Each conversation gets a separate key, so edits in other windows
@@ -336,9 +365,9 @@ export function quotedDraft(now: string, words: string) {
 /** Keep the outgoing draft until the engine acknowledges it. Never resend from storage. */
 export function park(source: DraftStore, uncertain = false) {
   const id = crypto.randomUUID();
-  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo }) => ({
+  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo, home }) => ({
     ...empty(),
-    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, uncertain }, ...saved],
+    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, home, uncertain }, ...saved],
   }));
   return id;
 }
@@ -356,6 +385,7 @@ export function restore(source: DraftStore, id: string) {
       saved.unshift({
         id: crypto.randomUUID(),
         text: d.text,
+        home: d.home,
         replyTo: d.replyTo,
         files: d.files,
         choice: d.choice,
@@ -365,6 +395,7 @@ export function restore(source: DraftStore, id: string) {
       });
     return {
       text: entry.text,
+      home: entry.home,
       replyTo: entry.replyTo,
       files: entry.files,
       choice: entry.choice,

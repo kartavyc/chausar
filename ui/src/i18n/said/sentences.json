@@ -2657,6 +2657,14 @@
       "crate": "careers"
     },
     {
+      "text": "Check the interview with the organiser first.",
+      "crate": "careers"
+    },
+    {
+      "text": "Check the interview with {company} before counting it.",
+      "crate": "careers"
+    },
+    {
       "text": "Check the limit in Content under Generations.",
       "crate": "content"
     },
@@ -2693,6 +2701,10 @@
       "crate": "content"
     },
     {
+      "text": "Check the primary agent for Home",
+      "crate": "business"
+    },
+    {
       "text": "Check the proxy connection, then reopen the page. Chausar will not switch to a direct connection.",
       "crate": "browser"
     },
@@ -2727,6 +2739,10 @@
     {
       "text": "Check the symbol or add the matching package.json and type files to Files.",
       "crate": "files"
+    },
+    {
+      "text": "Check the time on this computer.",
+      "crate": "business"
     },
     {
       "text": "Check the time, or write it with its offset, such as 2026-03-29 02:30+01:00.",
@@ -3010,7 +3026,7 @@
     },
     {
       "text": "Choose an active agent in this workspace.",
-      "crate": "connect"
+      "crate": "business"
     },
     {
       "text": "Choose an active workspace of the right kind.",
@@ -3109,6 +3125,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose no updates, one or three a day.",
+      "crate": "business"
+    },
+    {
       "text": "Choose one agent and share a shorter page excerpt.",
       "crate": "agents"
     },
@@ -3191,6 +3211,14 @@
     {
       "text": "Choose the last message you read before advancing the read position.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose the primary agent and daily updates",
+      "crate": "business"
+    },
+    {
+      "text": "Choose the primary agent and daily updates again on the other engine.",
+      "crate": "server"
     },
     {
       "text": "Choose the project folder itself.",
@@ -3994,6 +4022,10 @@
     },
     {
       "text": "Dismiss an insight",
+      "crate": "business"
+    },
+    {
+      "text": "Dismiss this update on Home",
       "crate": "business"
     },
     {
@@ -5475,6 +5507,10 @@
     {
       "text": "Hold a queued message while editing it",
       "crate": "agents"
+    },
+    {
+      "text": "Home keeps its daily update history on this engine.",
+      "crate": "server"
     },
     {
       "text": "How",
@@ -8297,6 +8333,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can manage daily updates on Home.",
+      "crate": "business"
+    },
+    {
       "text": "Only the owner can manage devices.",
       "crate": "server"
     },
@@ -9806,6 +9846,10 @@
     },
     {
       "text": "Record whether a claim is true",
+      "crate": "careers"
+    },
+    {
+      "text": "Record whether the interview took place before adding an outcome.",
       "crate": "careers"
     },
     {
@@ -11491,6 +11535,10 @@
     {
       "text": "Show them what it says now and ask.",
       "crate": "plans"
+    },
+    {
+      "text": "Show today's updates on Home",
+      "crate": "business"
     },
     {
       "text": "Show what AI providers used",
@@ -13361,6 +13409,10 @@
       "crate": "careers"
     },
     {
+      "text": "That update no longer exists.",
+      "crate": "business"
+    },
+    {
       "text": "That upload is not valid base64.",
       "crate": "content"
     },
@@ -14627,6 +14679,10 @@
     {
       "text": "The price of {id} must be more than zero, in rupees.",
       "crate": "content"
+    },
+    {
+      "text": "The primary agent or daily updates changed. Review your choices again.",
+      "crate": "business"
     },
     {
       "text": "The private tab is unavailable. Close it and open a new private tab.",

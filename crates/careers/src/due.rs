@@ -92,6 +92,9 @@ pub fn tidy(tx: &Tx, who: &str) -> Result<()> {
                 crate::db::setting::<serde_json::Value>(tx, &ws, &format!("prep.{}", about(&key)))?.is_some()
             }
             "interview_prep" | "rearrange" => !coming(tx, about(&key))?,
+            "interview_review" => !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM careers_interviews WHERE id=? AND state='confirmed' AND calendar_review IS NOT NULL)",
+                [about(&key)], |r| r.get::<_,bool>(0))?,
             "calendar" => {
                 let booked: bool = tx.query_row(
                     "SELECT calendar_event IS NOT NULL FROM careers_interviews WHERE id=?",

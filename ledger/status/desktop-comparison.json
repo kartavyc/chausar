@@ -2034,8 +2034,8 @@
         "area": "Connections",
         "name": "Google inbox and calendar access",
         "status": "partial",
-        "file": "ui/tests/e2e/calendar-check.spec.ts",
-        "note": "Gmail chat access through Composio is separate from direct inbox sync. Check a booking against its original Google or Outlook calendar. Interview checks compare with the confirmed time even after sync. Accounts are simulated. No real inbox or calendar was used.",
+        "file": "ui/tests/e2e/careers-interview-calendar.spec.ts",
+        "note": "Inbox checks direct Gmail separately from chat access through Composio. Google and Outlook booking checks can flag a confirmed interview for review, stop dated notices and remove it from current totals. Real accounts and unattended checks across every calendar are unverified.",
         "upstream": [
           "packages/adapters/src/integrations"
         ]

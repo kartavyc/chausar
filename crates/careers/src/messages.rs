@@ -114,6 +114,9 @@ pub async fn ready(c: &Ctx, ws: &str, who: &candidates::Candidate, t: &Tell) -> 
     if matches!(t.kind.as_str(), "interview_confirm" | "interview_prep") {
         // A delayed template reply or restart can come after the interview, or a reschedule.
         let meeting = c.read(|db| crate::interviews::get(db, about))?;
+        if meeting.calendar_review.is_some() {
+            return Ok(Err(crate::booking_review::CHECK.into()));
+        }
         if meeting.candidate_id != who.id
             || !matches!(
                 meeting.state,

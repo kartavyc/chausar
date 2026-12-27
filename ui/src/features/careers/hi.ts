@@ -83,6 +83,10 @@ export const hi = {
   "{n} waiting for us": "{n} हमारे इंतज़ार में",
   "1 waiting for them": "1 पर उनका जवाब बाकी",
   "{n} waiting for them": "{n} पर उनका जवाब बाकी",
+  "1 with a booking to check": "1 की बुकिंग जाँचनी है",
+  "{n} with bookings to check": "{n} की बुकिंग जाँचनी है",
+  "1 interviewing": "1 का इंटरव्यू चल रहा है",
+  "{n} interviewing": "{n} के इंटरव्यू चल रहे हैं",
   "1 waiting for an employer": "1 नियोक्ता के इंतज़ार में",
   "{n} waiting for an employer": "{n} नियोक्ता के इंतज़ार में",
   "1 paused": "1 रुका हुआ",
@@ -587,9 +591,23 @@ export const hi = {
   "Set by {what} of {day}: {id}": "{day} के {what} से तय: {id}",
   "They confirmed on {day}": "उन्होंने {day} को पुष्टि की",
   "The calendar entry waits until they confirm the time.": "कैलेंडर में तब तक नहीं जुड़ता जब तक वे समय की पुष्टि न करें।",
-  "It counts towards what was promised.": "यह वादे में गिना जाता है।",
-  "It does not count yet: only an interview booked with a dated message does.":
-    "अभी नहीं गिना जाता: सिर्फ़ तारीख़ वाले संदेश से तय इंटरव्यू गिना जाता है।",
+  "An interview in this saved report has changed.": "इस सहेजी गई रिपोर्ट में शामिल एक इंटरव्यू में बदलाव हुआ है।",
+  "Check interview": "इंटरव्यू जाँचें",
+  "Not counted until checked": "जाँच होने तक गिनती से बाहर",
+  "Original time · {time}": "पहले तय समय · {time}",
+  "Included in the interview total.": "कुल इंटरव्यू में गिना गया है।",
+  "Excluded from the interview total.": "कुल इंटरव्यू में नहीं गिना गया है।",
+  "A dated message is needed before this interview counts.":
+    "इसे गिनने के लिए समय तय करने वाला तारीख़ सहित संदेश चाहिए।",
+  "Check the interview for {name}": "{name} का इंटरव्यू जाँचें",
+  "Interviews to check": "जिन इंटरव्यू की जाँच बाकी है",
+  "One per job and round, with a dated reference": "हर नौकरी के हर दौर में तारीख़ वाले सबूत के साथ एक बार",
+  "Ask the organiser what changed. If the original booking is back, check it again to include it in the total.":
+    "आयोजक से पूछें कि क्या बदला है। अगर पुरानी बुकिंग बहाल हो गई है तो उसे फिर जाँचें ताकि इंटरव्यू गिनती में आ जाए।",
+  "Ask the owner to check the original booking with the organiser.":
+    "मालिक से कहें कि आयोजक से पुरानी बुकिंग की पुष्टि कर लें।",
+  "Check the original calendar before making other plans. Removing an entry still needs approval.":
+    "कुछ और तय करने से पहले मूल कैलेंडर जाँचें। कार्यक्रम हटाने के लिए अब भी मंज़ूरी चाहिए।",
   "their word, not counted in results": "उनकी बात, नतीजों में नहीं गिना जाता",
   "Called off: {why}": "रद्द: {why}",
   "Times offered that they can do": "दिए गए समय जो उनके लिए ठीक हैं",
@@ -601,8 +619,8 @@ export const hi = {
   "What set it": "किसने तय किया",
   "Its link, subject or id": "उसका लिंक, विषय या पहचान",
   "Written on": "लिखा गया",
-  "The old time stops counting and the new one starts with its own message. They confirm again.":
-    "पुराना समय गिनना बंद होता है और नया अपने संदेश के साथ शुरू होता है। वे फिर पुष्टि करते हैं।",
+  "The new time needs its own dated message and a fresh confirmation.":
+    "नए समय के लिए तारीख़ वाला अलग संदेश और दोबारा पुष्टि चाहिए।",
   "Which time": "कौन सा समय",
   "Choose a time first": "पहले समय चुनें",
   "Say which dated message set it": "बताएँ कि किस तारीख़ वाले संदेश ने इसे तय किया",

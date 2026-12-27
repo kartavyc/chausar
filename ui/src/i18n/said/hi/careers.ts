@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the interview with {company} before counting it.": "{company} के इंटरव्यू को गिनने से पहले उसकी पुष्टि करें।",
+  "Record whether the interview took place before adding an outcome.":
+    "नतीजा लिखने से पहले दर्ज करें कि इंटरव्यू हुआ या नहीं।",
+  "Check the interview with the organiser first.": "पहले आयोजक से इंटरव्यू की पुष्टि करें।",
   "Check the interview calendar": "इंटरव्यू का कैलेंडर जाँचें",
   "Choose the interview calendar": "इंटरव्यू का कैलेंडर चुनें",
   "Retry an interview calendar update": "इंटरव्यू के कैलेंडर में बदलाव फिर से आज़माएँ",

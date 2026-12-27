@@ -215,7 +215,7 @@ const MESSAGE: Record<string, string> = {
 export const messageWord = (kind: string) => t(MESSAGE[kind] ?? "A message");
 
 /** To-dos only a person may do, with what happens when they say yes. */
-export const OWNER_WORK = new Set(["release_email", "submit", "calendar"]);
+export const OWNER_WORK = new Set(["release_email", "submit", "calendar", "interview_review"]);
 
 /** Where somebody's words came from. */
 export const SOURCE_OF: Record<string, string> = {

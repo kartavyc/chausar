@@ -9,16 +9,21 @@ export const hi = {
   "Last checked": "पिछली जाँच",
   "The saved calendar entry differs from the confirmed interview.":
     "कैलेंडर में सहेजी जानकारी तय हुए इंटरव्यू से अलग है।",
-  "Reads one event on the original calendar. Nothing changes.":
-    "मूल कैलेंडर में सिर्फ़ यह कार्यक्रम देखा जाएगा। कुछ बदलेगा नहीं।",
-  "Check with the organiser before changing plans. Nothing was updated.":
-    "योजना बदलने से पहले आयोजक से पूछें। कोई बदलाव नहीं हुआ।",
+  "Reads one event on the original calendar. The booking stays unchanged.":
+    "मूल कैलेंडर में सिर्फ़ यह कार्यक्रम देखा जाएगा। बुकिंग नहीं बदलेगी।",
+  "Check with the organiser before changing plans. The booking stays unchanged.":
+    "योजना बदलने से पहले आयोजक से पूछें। बुकिंग नहीं बदली है।",
+  "The calendar previously reported a cancellation.": "पहले कैलेंडर में कार्यक्रम रद्द दिखा था।",
+  "The calendar previously showed a different time.": "पहले कैलेंडर में दूसरा समय दिखा था।",
+  "The event was unavailable at an earlier check.": "पिछली बार जाँचने पर कार्यक्रम नहीं मिला था।",
+  "Check this booking again on the original calendar.": "इस बुकिंग को मूल कैलेंडर में फिर से जाँचें।",
   "Cancelled on the original calendar": "मूल कैलेंडर में रद्द हो गया है",
   "Event unavailable. It may have moved or access may have changed.":
     "कार्यक्रम नहीं मिला। हो सकता है उसे कहीं और ले जाया गया हो या उसे देखने की अनुमति बदल गई हो।",
   "Time, guests and details matched at the last check.": "पिछली जाँच में समय, मेहमान और विवरण मेल खाते थे।",
   "All-day event. Check the date on the original calendar.": "पूरे दिन का कार्यक्रम है। मूल कैलेंडर में तारीख़ जाँचें।",
-  "Calendar time · {start} to {end} ({zone})": "कैलेंडर का समय · {start} से {end} ({zone})",
+  "Calendar time · {time}": "कैलेंडर का समय · {time}",
+  "{start} to {end} ({zone})": "{start} से {end} ({zone})",
   "The guest list changed.": "मेहमानों की सूची बदली है।",
   "Other event details changed.": "कार्यक्रम की दूसरी जानकारी बदली है।",
   "Book time": "समय तय करें",

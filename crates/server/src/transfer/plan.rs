@@ -65,8 +65,19 @@ pub const FATES: &[(&str, Fate)] = &[
     ),
     ("bank_lines", Data),
     ("briefing_notes", Data),
+    (
+        "briefing_primary",
+        Dropped {
+            why: "Choose the primary agent and daily updates again on the other engine.",
+            moves: false,
+        },
+    ),
     ("briefing_sends", Data),
     ("briefing_settings", Power("value: when a briefing goes out by itself", Asleep)),
+    (
+        "briefing_updates",
+        Dropped { why: "Home keeps its daily update history on this engine.", moves: false },
+    ),
     ("browser_agent_defaults", THIS_COMPUTER),
     ("browser_annotations", Data),
     ("browser_downloads", Data),

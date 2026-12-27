@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose an active agent in this workspace.": "इस कार्यक्षेत्र का कोई सक्रिय एजेंट चुनें।",
+  "Check the primary agent for Home": "होम का मुख्य एजेंट देखें",
+  "Check the time on this computer.": "इस कंप्यूटर का समय जाँचें।",
+  "Choose no updates, one or three a day.": "रोज़ एक या तीन अपडेट चुनें या अपडेट बंद रखें।",
+  "Choose the primary agent and daily updates": "मुख्य एजेंट और रोज़ के अपडेट चुनें",
+  "Dismiss this update on Home": "होम से यह अपडेट हटाएँ",
+  "Only the owner can manage daily updates on Home.": "सिर्फ़ मालिक होम के रोज़ के अपडेट बदल सकते हैं।",
+  "Show today's updates on Home": "होम पर आज के अपडेट दिखाएँ",
+  "That update no longer exists.": "यह अपडेट अब उपलब्ध नहीं है।",
+  "The primary agent or daily updates changed. Review your choices again.":
+    "मुख्य एजेंट या रोज़ के अपडेट बदल गए हैं। अपने चुनाव फिर से जाँचें।",
   "An agent can only take charge of a new table. Choose a new name.":
     "एजेंट सिर्फ़ नई तालिका का ज़िम्मा ले सकता है। नया नाम चुनें।",
   "An agent table cannot belong to a module.": "एजेंट की तालिका किसी मॉड्यूल की नहीं हो सकती।",

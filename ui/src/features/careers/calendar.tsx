@@ -164,7 +164,18 @@ export function CalendarStatus({ i }: { i: Interview }) {
           ? t("Interview calendar · {name}", { name: calendar })
           : t("Booked on {calendar}", { calendar })}
       </p>
-      {owner && i.calendar_name && i.calendar_event && !removing && <InterviewCheck id={i.calendar_event} />}
+      {owner && i.calendar_name && i.calendar_event && !removing && (
+        <InterviewCheck id={i.calendar_event} review={i.calendar_review} />
+      )}
+      {i.calendar_review && (
+        <p className="text-fg2">
+          {owner
+            ? t(
+                "Ask the organiser what changed. If the original booking is back, check it again to include it in the total.",
+              )
+            : t("Ask the owner to check the original booking with the organiser.")}
+        </p>
+      )}
       {i.calendar_error ? (
         <p role="alert">{said(i.calendar_error)}</p>
       ) : (

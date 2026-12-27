@@ -392,17 +392,25 @@ fn conflicts(ctx: &Ctx, cal: &Calendar, from: Ms, to: Ms, except: Option<&str>) 
         .data(json!({ "conflicts": clash.iter().map(|e| json!({"id": e.id, "title": e.title, "start_at": e.start_at, "end_at": e.end_at})).collect::<Vec<_>>() })))
 }
 
-fn upsert(tx: &Tx, ws: &str, cal_id: &str, e: &RemoteEvent, tz: &str, origin: &str) -> Result<String> {
-    let existing: Option<String> = tx
+/// Only existing managed entries need a follow-up comparison.
+fn upsert(
+    tx: &Tx,
+    ws: &str,
+    cal_id: &str,
+    e: &RemoteEvent,
+    tz: &str,
+    origin: &str,
+) -> Result<Option<String>> {
+    let existing: Option<(String, String)> = tx
         .query_row(
-            "SELECT id FROM cal_events WHERE calendar_id=? AND external_id=?",
-            params![cal_id, e.external_id],
-            |r| r.get(0),
+            "SELECT id,origin FROM cal_events WHERE workspace_id=? AND calendar_id=? AND external_id=?",
+            params![ws, cal_id, e.external_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     let tz = e.timezone.clone().unwrap_or_else(|| tz.to_string());
     match existing {
-        Some(id) => {
+        Some((id, prior_origin)) => {
             // A cancellation may contain only an ID. Keep the prior time and
             // description for the connected interview and its audit trail.
             if !e.cancelled {
@@ -420,7 +428,7 @@ fn upsert(tx: &Tx, ws: &str, cal_id: &str, e: &RemoteEvent, tz: &str, origin: &s
                     Some("cancelled in the source calendar"),
                 )?;
             }
-            Ok(id)
+            Ok(prior_origin.starts_with("key:managed:").then_some(id))
         }
         None => {
             let id = new_id("evt");
@@ -428,7 +436,7 @@ fn upsert(tx: &Tx, ws: &str, cal_id: &str, e: &RemoteEvent, tz: &str, origin: &s
                 "INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,description,location,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 params![id, ws, cal_id, e.external_id, e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, if e.cancelled { "cancelled" } else { "scheduled" }, origin, tx.now, tx.now],
             )?;
-            Ok(id)
+            Ok(None)
         }
     }
 }
@@ -516,7 +524,11 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
                         {
                             return Err(managed::changed());
                         }
-                        upsert(tx, &ws, &cal_id, e, &tz, &format!("sync:{}", row.connector))?;
+                        if let Some(id) =
+                            upsert(tx, &ws, &cal_id, e, &tz, &format!("sync:{}", row.connector))?
+                        {
+                            check::synced(ctx, tx, &ws, &id, e)?;
+                        }
                     }
                     if cursor.is_none() {
                         tx.execute(

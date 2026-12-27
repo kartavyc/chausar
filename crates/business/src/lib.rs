@@ -9,6 +9,7 @@ pub mod csvio;
 pub mod detectors;
 pub mod detectors_work;
 pub mod goal;
+pub mod initiative;
 pub mod insights;
 pub mod intake;
 pub mod merge;
@@ -37,6 +38,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "business", version: 3, sql: include_str!("schema_v3.sql") },
     Migration { module: "business", version: 4, sql: include_str!("schema_v4.sql") },
     Migration { module: "business", version: 5, sql: include_str!("schema_v5.sql") },
+    Migration { module: "business", version: 6, sql: include_str!("schema_v6.sql") },
 ];
 
 /// The business module. Add it to the engine assembly.
@@ -90,6 +92,7 @@ impl Module for Business {
         ops_money::register(s);
         ops_insights::register(s);
         briefing_send::register(s);
+        initiative::register(s);
         watch::register(s);
         ops_data::register(s);
         intake::ops::register(s);

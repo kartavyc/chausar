@@ -83,7 +83,6 @@ export const hi: Words = {
     "यह दूसरा खाता है। मूल खाते से साइन इन करें या इसे अलग से जोड़ें।",
   "This connection changed during the check. Review it again.": "जाँच के दौरान यह कनेक्शन बदल गया। फिर जाँचें।",
   "Ask for a reply suggestion": "जवाब के लिए सुझाव माँगें",
-  "Choose an active agent in this workspace.": "इस कार्यक्षेत्र का कोई सक्रिय एजेंट चुनें।",
   "Draft help needs a direct message awaiting a reply from a contact you can write to.":
     "मसौदे में मदद के लिए ऐसा सीधा संदेश चुनें जिसका जवाब देना बाकी है और जिसके भेजने वाले को आप लिख सकते हैं।",
   "Keep the instructions under 1,500 characters.": "निर्देश 1,500 अक्षरों से कम रखें।",

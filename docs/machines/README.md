@@ -1015,6 +1015,22 @@ stateDiagram-v2
 | retired | yes | A newer version is used instead. |
 | discarded | yes | Never confirmed. |
 
+## home_update
+
+Stored in `briefing_updates`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> shown
+    shown --> dismissed: dismiss
+    dismissed --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| shown |  | Offered on Home. |
+| dismissed | yes | Hidden on Home for this evidence. |
+
 ## inbox_follow_up
 
 Stored in `inbox_followups`.

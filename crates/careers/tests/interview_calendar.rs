@@ -19,6 +19,7 @@ struct Remote {
     reads: usize,
     deny: bool,
     missing_id: bool,
+    unavailable: bool,
 }
 type Fake = Arc<Mutex<Remote>>;
 async fn calendars(State(r): State<Fake>) -> Json<Value> {
@@ -41,14 +42,20 @@ async fn create(State(r): State<Fake>, Json(mut input): Json<Value>) -> Json<Val
     r.events.push(input.clone());
     if r.missing_id { Json(json!({})) } else { Json(input) }
 }
-async fn lookup(State(r): State<Fake>, axum::extract::Path(id): axum::extract::Path<String>) -> Json<Value> {
+async fn lookup(
+    State(r): State<Fake>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Result<Json<Value>, axum::http::StatusCode> {
     let mut r = r.lock().unwrap();
     r.reads += 1;
+    if r.unavailable {
+        return Err(axum::http::StatusCode::NOT_FOUND);
+    }
     let mut event = r.events.iter().find(|e| e["id"] == id).unwrap().clone();
     if event["status"].is_null() {
         event["status"] = json!("confirmed");
     }
-    Json(event)
+    Ok(Json(event))
 }
 async fn cancel(State(r): State<Fake>, axum::extract::Path(id): axum::extract::Path<String>) -> Json<Value> {
     let mut r = r.lock().unwrap();
@@ -57,6 +64,9 @@ async fn cancel(State(r): State<Fake>, axum::extract::Path(id): axum::extract::P
     Json(json!({}))
 }
 async fn world() -> (World, Fake) {
+    world_with_records(false).await
+}
+async fn world_with_records(business: bool) -> (World, Fake) {
     let remote = Fake::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -69,7 +79,7 @@ async fn world() -> (World, Fake) {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let hub = Arc::new(Hub::new(vec![Arc::new(GoogleCalendar::new())]));
     hub.set_base("gcal", &base);
-    let w = Make { calendar: Some(hub), ..Default::default() }.go().await;
+    let w = Make { business, calendar: Some(hub), ..Default::default() }.go().await;
     w.c.write(|tx|{
         tx.execute("INSERT INTO connections(id,workspace_id,connector,label,method,state,account,scopes,config,created_at,updated_at)
           VALUES('con_fixture',?,'gcal','Calendar','api_key','ready',?,'[]',?,?,?)",params![
@@ -294,6 +304,14 @@ async fn direct_checks_keep_comparing_with_the_confirmed_interview_after_sync() 
         for _ in 0..2 {
             w.ok("calendar.sync", json!({})).await;
             let saved = w.ok("calendar.booking_status", json!({"ids":[id]})).await;
+            let evidence = w.ok("careers.interviews", json!({"candidate_id":i["candidate_id"]})).await;
+            assert_eq!(
+                evidence[0]["counts"],
+                stage == "matches",
+                "sync must flag the conflict before a direct check"
+            );
+            assert_eq!(evidence[0]["reference"], i["reference"]);
+            assert_eq!(evidence[0]["starts_at"], i["starts_at"]);
             assert_eq!(saved[0]["saved_mismatch"], stage != "matches");
             let checked =
                 w.ok("calendar.check_booking", json!({"id":id,"version":saved[0]["version"]})).await;
@@ -312,4 +330,189 @@ async fn direct_checks_keep_comparing_with_the_confirmed_interview_after_sync() 
     let remote = r.lock().unwrap();
     assert!(remote.removed.is_empty());
     assert_eq!(remote.posts.len(), 1);
+}
+
+async fn checked(w: &World, id: &str) -> Value {
+    let saved = w.ok("calendar.booking_status", json!({"ids":[id]})).await;
+    w.ok("calendar.check_booking", json!({"id":id,"version":saved[0]["version"]})).await
+}
+
+async fn totals(w: &World, i: &Value, issue: Option<&str>) {
+    let at = i["starts_at"].as_i64().unwrap();
+    let args = json!({"candidate_id":i["candidate_id"]});
+    let list = w.ok("careers.interviews", args).await;
+    let saved = &list[0];
+    assert_eq!(saved["reference"], i["reference"]);
+    assert_eq!(saved["starts_at"], i["starts_at"]);
+    assert_eq!(saved["ends_at"], i["ends_at"]);
+    assert_eq!(saved["confirmed_at"], i["confirmed_at"]);
+    assert_eq!(saved["calendar_review"], json!(issue), "{saved}");
+    assert_eq!(saved["counts"], issue.is_none());
+    let n = w.ok("careers.numbers", json!({})).await;
+    assert_eq!(n["interviews"], usize::from(issue.is_none()));
+    assert_eq!(n["interviews_to_check"], usize::from(issue.is_some()));
+    let report = w.ok("careers.report", json!({"candidate_id":i["candidate_id"],"in_week_of":at})).await;
+    let owner = w.ok("careers.owner_report", json!({"in_week_of":at})).await;
+    for v in [&report, &owner] {
+        let sections = v["sections"].as_array().unwrap();
+        let section = |title: &str| sections.iter().find(|s| s["title"] == title);
+        assert_eq!(section("Interviews").unwrap()["count"], n["interviews"]);
+        let check = section("Interviews to check");
+        assert_eq!(check.is_some(), issue.is_some());
+        if let Some(review) = check {
+            assert_eq!(review["count"], 1);
+            assert_eq!(review["items"][0]["id"], i["id"]);
+            assert_eq!(review["items"][0]["proof"], "email-1");
+        }
+        assert!(!v["text"].as_str().unwrap().contains("promis"));
+    }
+    assert_eq!(w.todos("interview_review").await.len(), usize::from(issue.is_some()));
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_terms"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_direct_match_settles_a_conflict_without_changing_the_interview() {
+    let (w, r) = world().await;
+    choose(&w).await;
+    let original = ready(&w).await;
+    confirm(&w, &original).await;
+    approval(&w, "calendar.book", true).await;
+    let i = w.ok("careers.interviews", json!({"candidate_id":original["candidate_id"]})).await[0].clone();
+    let event = i["calendar_event"].as_str().unwrap();
+    let correct = r.lock().unwrap().events[0].clone();
+    totals(&w, &i, None).await;
+    let status = w.ok("calendar.booking_status", json!({"ids":[event]})).await;
+    let ws = w.c.workspace().unwrap();
+    let before = r.lock().unwrap().reads;
+    for actor in [Role::Viewer, Role::Member] {
+        let c = w.k.ctx(Actor::Person { device_id: "fixture".into(), role: actor }, Some(ws));
+        assert!(
+            c.call("calendar.check_booking", json!({"id":event,"version":status[0]["version"]}))
+                .await
+                .is_err()
+        );
+    }
+    for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
+        assert!(
+            w.at("run", level)
+                .call("calendar.check_booking", json!({"id":event,"version":status[0]["version"]}))
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(before, r.lock().unwrap().reads);
+    r.lock().unwrap().unavailable = true;
+    assert_eq!(checked(&w, event).await["last"]["finding"], "unavailable");
+    totals(&w, &i, Some("unavailable")).await;
+    assert!(w.todos("interview_prep").await.is_empty());
+    let task = w.todos("interview_review").await.remove(0);
+    w.no("careers.todo_finish", json!({"id":task["id"]})).await;
+    w.no("careers.interview_prep", json!({"id":i["id"]})).await;
+    {
+        let mut fake = r.lock().unwrap();
+        fake.unavailable = false;
+        fake.events[0]["start"] = json!({"dateTime":"2027-03-01T09:00:00Z"});
+        fake.events[0]["end"] = json!({"dateTime":"2027-03-01T09:30:00Z"});
+    }
+    checked(&w, event).await;
+    totals(&w, &i, Some("moved")).await;
+    r.lock().unwrap().events[0] = json!({"id":"event-1","status":"cancelled"});
+    checked(&w, event).await;
+    totals(&w, &i, Some("cancelled")).await;
+    {
+        let mut fake = r.lock().unwrap();
+        fake.events[0] = correct.clone();
+        fake.events[0]["attendees"] = json!([{"email":"extra@example.test"}]);
+    }
+    checked(&w, event).await;
+    assert_eq!(w.todos("interview_review").await[0]["id"], task["id"]);
+    totals(&w, &i, Some("cancelled")).await;
+    // The versioned comparison disappears on edit, then the saved event matches
+    // again. Neither a normal sync nor an engine restart resolves the review.
+    w.ok("calendar.sync", json!({})).await;
+    r.lock().unwrap().events[0] = correct.clone();
+    w.ok("calendar.sync", json!({})).await;
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM cal_booking_checks"), 0);
+    let w = w.restart().await;
+    totals(&w, &i, Some("cancelled")).await;
+    checked(&w, event).await;
+    totals(&w, &i, None).await;
+    assert_eq!(w.todos("interview_prep").await.len(), 1);
+    assert_eq!(w.one::<String>("SELECT state FROM careers_interviews"), "confirmed");
+    assert_eq!(r.lock().unwrap().posts.len(), 1);
+    assert!(r.lock().unwrap().removed.is_empty());
+    assert!(w.waiting().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restored_copy_needs_a_fresh_check_and_attendance_is_independent_evidence() {
+    let (w, r) = world().await;
+    choose(&w).await;
+    let original = ready(&w).await;
+    confirm(&w, &original).await;
+    approval(&w, "calendar.book", true).await;
+    let i = w.ok("careers.interviews", json!({"candidate_id":original["candidate_id"]})).await[0].clone();
+    let event = i["calendar_event"].as_str().unwrap();
+    checked(&w, event).await;
+    w.c.write(|tx| {
+        tx.execute(
+            "INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('engine.put_back.last',?,?)",
+            params![
+                json!({"why":"behind","data_from":tx.now-1000,"noticed_at":tx.now,"carried":{}}).to_string(),
+                tx.now
+            ],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let w = w.restart().await;
+    totals(&w, &i, Some("recheck")).await;
+    checked(&w, event).await;
+    let w = w.restart().await;
+    totals(&w, &i, None).await;
+    r.lock().unwrap().events[0] = json!({"id":"event-1","status":"cancelled"});
+    checked(&w, event).await;
+    totals(&w, &i, Some("cancelled")).await;
+    w.later(4 * chausar_kernel::DAY).await;
+    w.no("careers.interview_outcome", json!({"id":i["id"],"outcome":"unknown"})).await;
+    let happened = w.ok("careers.interview_attended", json!({"id":i["id"]})).await;
+    assert_eq!(happened["state"], "attended");
+    checked(&w, event).await;
+    totals(&w, &i, None).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dispute_stops_a_pending_preparation_message_and_updates_projected_counts() {
+    let (w, r) = world_with_records(true).await;
+    choose(&w).await;
+    let i = ready(&w).await;
+    confirm(&w, &i).await;
+    approval(&w, "calendar.book", true).await;
+    w.ok(
+        "careers.text_save",
+        json!({"kind":"interview_prep","text":"Your preparation for {company} is ready."}),
+    )
+    .await;
+    w.o.answers(|_| Ok(json!({"strengths":[],"topics":[]})));
+    w.ok("careers.interview_prep", json!({"id":i["id"]})).await;
+    w.calm().await;
+    let pending = w.waiting().into_iter().find(|x| x.1 == "inbox.send").unwrap();
+    let event = w.one::<String>("SELECT calendar_event FROM careers_interviews");
+    let correct = r.lock().unwrap().events[0].clone();
+    r.lock().unwrap().events[0]["attendees"] = json!([{"email":"added@example.test"}]);
+    checked(&w, &event).await;
+    w.calm().await;
+    let a = w.ok("approvals.get", json!({"id":pending.0})).await;
+    assert_eq!(a["state"], "withdrawn");
+    assert!(w.o.called("inbox.send").is_empty());
+    let check = || async {
+        w.ok("objects.query", json!({"type":"interview"})).await["rows"][0]["fields"]["counts"].clone()
+    };
+    assert_eq!(check().await, false);
+    r.lock().unwrap().events[0] = correct;
+    checked(&w, &event).await;
+    w.calm().await;
+    assert_eq!(check().await, true);
+    assert!(w.o.called("inbox.send").is_empty());
+    assert!(w.waiting().is_empty());
 }

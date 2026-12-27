@@ -3,18 +3,20 @@
  * made from it once it is approved and every photo may be used on the web. Looking around a room
  * and the spots that lead between rooms are in `hotspots.tsx`.
  */
-import { useState, type RefObject } from "react";
+import { hashKey } from "@tanstack/react-query";
+import { type ReactNode, type RefObject, useEffect, useState } from "react";
 import type { ContentProject } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, usePatch } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Field, Input, Section } from "@/kit";
+import { Button, confirm, Dialog, ErrorNote, Field, Input, Section, toast } from "@/kit";
 import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { Pick, ThumbOf, TOPICS } from "./common";
-import { LookingAround, type Room as Looked } from "./hotspots";
+import { Download } from "./assets";
+import { readDraft, writeDraft } from "./draft";
+import { LookingAround, type Room } from "./hotspots";
 
-type Room = { id: string; name: string; photos: string[]; note?: string | null };
 type Body = { property: string; area?: string | null; price?: string | null; rooms: Room[] };
 
 export function WalkthroughForm({
@@ -110,24 +112,161 @@ export function WalkthroughForm({
   );
 }
 
-export default function WalkthroughBody({ p }: { p: ContentProject }) {
+type Draft = Pick<ContentProject, "version" | "title" | "brand_id"> & { body: Body; recovered?: boolean };
+
+// Rust defaults missing lists and labels. Adding and then removing the first
+// spot should return to the saved tour even if it did not have a hotspots key.
+function tourKey(body: Body) {
+  return hashKey([
+    {
+      ...body,
+      rooms: (body.rooms ?? []).map((room) => ({
+        ...room,
+        hotspots: (room.hotspots ?? []).map((s) => ({ ...s, label: s.label ?? null })),
+      })),
+    },
+  ]);
+}
+
+function recover(key: string): Draft | null {
+  const draft = readDraft<Draft>(key);
+  if (
+    !draft ||
+    !Number.isInteger(draft.version) ||
+    typeof draft.title !== "string" ||
+    !Array.isArray(draft.body?.rooms) ||
+    [draft.body.area, draft.body.price].some((s) => s != null && typeof s !== "string") ||
+    !draft.body.rooms.every(
+      (room) =>
+        room &&
+        typeof room.id === "string" &&
+        typeof room.name === "string" &&
+        (room.photos == null ||
+          (Array.isArray(room.photos) && room.photos.every((id) => typeof id === "string"))) &&
+        (room.panorama == null || typeof room.panorama === "string") &&
+        (room.hotspots == null ||
+          (Array.isArray(room.hotspots) &&
+            room.hotspots.every(
+              (spot) =>
+                spot &&
+                typeof spot.to === "string" &&
+                Number.isFinite(spot.yaw) &&
+                Number.isFinite(spot.pitch) &&
+                (spot.label == null || typeof spot.label === "string"),
+            ))),
+    )
+  )
+    return null;
+  return { ...draft, recovered: true };
+}
+
+export default function WalkthroughBody({
+  project,
+  draftKey,
+  refresh,
+  children,
+}: {
+  project: ContentProject;
+  draftKey: string;
+  refresh: () => void;
+  children: (p: ContentProject, blocked: string | null, editor: ReactNode) => ReactNode;
+}) {
   const can = useCan();
-  const body = p.body as Body;
-  const [made, setMade] = useState<{ name: string; notes: string[] } | null>(null);
-  const page = useAction("content.walkthrough_export", {
-    quiet: true,
-    onSuccess: (r) => setMade({ name: r.asset.name, notes: r.notes }),
-  });
-  return (
+  const patch = usePatch();
+  const [draft, setDraft] = useState(() => recover(draftKey));
+  const [stored, setStored] = useState(true);
+  const [committed, setCommitted] = useState<ContentProject | null>(null);
+  // An event can arrive on either side of the write response. Never offer an
+  // older version while waiting for the project query to catch up.
+  const p = committed && committed.version > project.version ? committed : project;
+  const save = useAction("content.project_save", { quiet: true });
+  const saving = save.isPending;
+  const body = draft?.body ?? (p.body as Body);
+  const rooms = body.rooms ?? [];
+  // Object keys can come back in a different order. Undoing all edits or
+  // recovering an already committed save should leave no phantom draft.
+  // A rejected write can also beat the refresh. Until the newer project
+  // arrives, discarding or reverting must not reopen review of the stale one.
+  const waiting =
+    draft && (draft.version > p.version || (draft.version === p.version && save.error?.code === "conflict"));
+  if (draft && !saving && !waiting && tourKey(draft.body) === tourKey(p.body as Body)) setDraft(null);
+  const conflict = draft && !saving && draft.version < p.version;
+  const blocked = saving
+    ? t("Saving the walkthrough")
+    : waiting
+      ? t("Refresh to see the latest walkthrough.")
+      : conflict
+        ? t("Your draft is based on version {n}.", { n: draft.version })
+        : draft
+          ? t("Save your changes before review or export.")
+          : null;
+  useEffect(() => {
+    const ok = writeDraft(draftKey, draft);
+    if (ok !== stored) queueMicrotask(() => setStored(ok));
+  }, [draftKey, draft, stored]);
+  const change = (rooms: Room[]) => {
+    const { version, title, brand_id } = draft ?? p;
+    setDraft({ version, title, brand_id, body: { ...body, rooms } });
+  };
+  const store = () => {
+    if (!draft || saving || waiting || !can("content.project_save")) return;
+    save.mutate(
+      conflict
+        ? {
+            kind: "walkthrough",
+            title: t("{title} (copy)", { title: draft.title }),
+            brand_id: draft.brand_id,
+            parent_id: p.id,
+            body: draft.body,
+          }
+        : { id: p.id, version: draft.version, body: draft.body },
+      {
+        // These callbacks only run while this project's editor is still mounted.
+        onSuccess(saved) {
+          if (saved.id !== p.id) {
+            writeDraft(draftKey, null);
+            toast({ title: t("Saved a separate copy"), tone: "done" });
+            go("/content/projects/" + saved.id);
+            return;
+          }
+          patch("content.project_get", { id: saved.id }, (old) =>
+            old.version < saved.version ? saved : old,
+          );
+          setCommitted(saved);
+          // Only this successful save can advance the base of edits made during
+          // the request. An unrelated server update must leave them in conflict.
+          setDraft((latest) => (!latest || latest === draft ? null : { ...latest, version: saved.version }));
+          toast({ title: t("Walkthrough saved as version {n}", { n: saved.version }), tone: "done" });
+        },
+        onError: () => refresh(),
+      },
+    );
+  };
+  const discard = async () => {
+    if (!draft || saving || waiting) return;
+    if (
+      await confirm({
+        title: t("Discard this draft?"),
+        about: t("The last saved walkthrough will stay."),
+        action: t("Discard"),
+      })
+    ) {
+      setDraft(null);
+      save.reset();
+    }
+  };
+  return children(
+    p,
+    blocked,
     <>
       <Section title={t("Rooms")}>
         <p className="mb-3 text-sm text-fg2">{[body.area, body.price].filter(Boolean).join(" · ")}</p>
         <ol className="flex flex-col gap-4">
-          {body.rooms.map((r) => (
+          {rooms.map((r) => (
             <li key={r.id}>
               <h3 className="mb-2 text-sm font-medium">{r.name}</h3>
               <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label={r.name}>
-                {r.photos.map((id) => (
+                {(r.photos ?? []).map((id) => (
                   <li key={id}>
                     <Photo id={id} />
                   </li>
@@ -137,40 +276,97 @@ export default function WalkthroughBody({ p }: { p: ContentProject }) {
           ))}
         </ol>
       </Section>
-      <LookingAround p={p} rooms={body.rooms as Looked[]} />
-      {can("content.walkthrough_export") && (
-        <Section
-          title={t("Page for the web")}
-          aside={
-            <Button
-              size="sm"
-              busy={page.isPending}
-              why={p.state !== "approved" && t("Approve it first")}
-              onClick={() => page.mutate({ id: p.id })}
-            >
-              {t("Make the page")}
-            </Button>
-          }
-        >
-          <p className="text-sm text-fg2">
+      <LookingAround
+        rooms={rooms}
+        onChange={change}
+        locked={saving && !save.variables?.id}
+        action={
+          <Button
+            size="sm"
+            kind={draft ? "primary" : "plain"}
+            busy={saving}
+            why={waiting ? blocked : !draft && t("Nothing has changed")}
+            onClick={store}
+          >
+            {conflict || (saving && !save.variables?.id) ? t("Make a copy") : t("Save")}
+          </Button>
+        }
+      >
+        {draft && (
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-sm text-fg2" role="status">
+              {saving
+                ? t("Saving the walkthrough")
+                : !stored
+                  ? t("This tab could not keep a draft. Save before leaving.")
+                  : draft.recovered
+                    ? t("Draft recovered in this tab")
+                    : t("Draft kept in this tab")}
+            </span>
+            {waiting ? (
+              <Button size="sm" onClick={() => refresh()}>
+                {t("Refresh")}
+              </Button>
+            ) : (
+              <Button size="sm" kind="ghost" disabled={saving} onClick={discard}>
+                {t("Discard")}
+              </Button>
+            )}
+          </div>
+        )}
+        {conflict && (
+          <p role="alert" className="mb-3 text-sm">
             {t(
-              "One page to look around the rooms, made only from photos cleared for the web. It is not put online from here.",
+              "A newer version was saved while you were editing. Make a copy to keep your work, or discard this draft to open the newer version.",
             )}
           </p>
-          {made && (
-            <div className="mt-3 flex flex-col gap-1 text-sm" role="status">
-              <p>{t("It is in the library as {name}.", { name: made.name })}</p>
-              {made.notes.map((n) => (
-                <p key={n} className="text-fg2">
-                  {said(n)}
-                </p>
-              ))}
-            </div>
-          )}
-          {page.error && <ErrorNote error={page.error} />}
-        </Section>
+        )}
+        {draft && save.error && (!conflict || save.error.code !== "conflict") && (
+          <ErrorNote error={save.error} />
+        )}
+      </LookingAround>
+      {can("content.walkthrough_export") && <WebPage key={p.version} p={p} blocked={blocked} />}
+    </>,
+  );
+}
+
+function WebPage({ p, blocked }: { p: ContentProject; blocked: string | null }) {
+  const page = useAction("content.walkthrough_export", { quiet: true });
+  const made = !blocked && p.state === "approved" && page.data;
+  return (
+    <Section
+      title={t("Page for the web")}
+      aside={
+        <Button
+          size="sm"
+          busy={page.isPending}
+          why={blocked ?? (p.state !== "approved" && t("Approve it first"))}
+          onClick={() => page.mutate({ id: p.id, expected_version: p.version })}
+        >
+          {t("Make the page")}
+        </Button>
+      }
+    >
+      <p className="text-sm text-fg2">
+        {t(
+          "One page to look around the rooms, made only from photos cleared for the web. It is not put online from here.",
+        )}
+      </p>
+      {made && (
+        <div className="mt-3 flex flex-col gap-1 text-sm" role="status">
+          <p>{t("It is in the library as {name}.", { name: made.asset.name })}</p>
+          <div>
+            <Download id={made.asset.id} name={made.asset.name} />
+          </div>
+          {made.notes.map((n) => (
+            <p key={n} className="text-fg2">
+              {said(n)}
+            </p>
+          ))}
+        </div>
       )}
-    </>
+      {!blocked && page.error && <ErrorNote error={page.error} />}
+    </Section>
   );
 }
 

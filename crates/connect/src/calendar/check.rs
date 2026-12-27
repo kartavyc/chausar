@@ -9,6 +9,7 @@ use chausar_kernel::{
     Actor, Code, Ctx, Effect, Error, Ms, NewEvent, Op, Result, Setup,
     rusqlite::{Connection as Db, OptionalExtension, params},
 };
+use managed::BookingConcern;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -102,6 +103,19 @@ fn compare(saved: &Event, found: &RemoteEvent, now: Ms) -> BookingObservation {
     out
 }
 
+impl BookingObservation {
+    fn concern(&self) -> Option<BookingConcern> {
+        Some(match self.finding {
+            BookingFinding::Matches => return None,
+            BookingFinding::Cancelled => BookingConcern::Cancelled,
+            BookingFinding::Unavailable => BookingConcern::Unavailable,
+            BookingFinding::Changed if self.all_day || self.moved_start.is_some() => BookingConcern::Moved,
+            BookingFinding::Changed if self.guests_changed => BookingConcern::Guests,
+            BookingFinding::Changed => BookingConcern::Details,
+        })
+    }
+}
+
 struct Target {
     version: String,
     row: Connection,
@@ -174,6 +188,57 @@ fn status(c: &Ctx, db: &Db, ws: &str, id: String) -> Result<BookingStatus> {
     Ok(BookingStatus { id, version: Some(t.version), saved_mismatch: t.saved_mismatch, last })
 }
 
+pub(super) fn existing_concern(c: &Ctx, db: &Db, ws: &str, id: &str) -> Result<Option<BookingConcern>> {
+    let saved = match event(db, ws, id) {
+        Err(e) if e.code == Code::NotFound => return Ok(Some(BookingConcern::Recheck)),
+        other => other?,
+    };
+    if !managed::managed(&saved) {
+        return Ok(Some(BookingConcern::Recheck));
+    }
+    let current = status(c, db, ws, id.to_owned())?;
+    if let Some(last) = current.last {
+        return Ok(last.concern());
+    }
+    Ok(if current.version.is_none() {
+        Some(BookingConcern::Recheck)
+    } else if saved.state == EventState::Cancelled {
+        Some(BookingConcern::Cancelled)
+    } else if current.saved_mismatch
+        || db.query_row("SELECT EXISTS(SELECT 1 FROM cal_booking_checks WHERE event_id=?)", [id], |r| {
+            r.get::<_, bool>(0)
+        })?
+    {
+        // A legacy check survived but its version is no longer trusted.
+        Some(BookingConcern::Recheck)
+    } else {
+        None
+    })
+}
+
+/// Sync is allowed to flag a discrepancy. It is not a deliberate recheck.
+pub(super) fn synced(
+    c: &Ctx,
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    id: &str,
+    found: &RemoteEvent,
+) -> Result<()> {
+    let Some(record) = c.k.ext::<managed::CalendarFinding>() else { return Ok(()) };
+    let saved = event(tx, ws, id)?;
+    if !managed::managed(&saved) {
+        return Ok(());
+    }
+    let concern = match target(c, tx, ws, &saved) {
+        Ok(t) => compare(&t.expected, found, tx.now).concern(),
+        Err(_) => Some(BookingConcern::Recheck),
+    };
+    if concern.is_some() {
+        (record.0)(tx, ws, &saved, concern)?;
+    }
+    Ok(())
+}
+
 async fn check(c: Ctx, i: BookingRequest) -> Result<BookingStatus> {
     let ws = owner(&c)?;
     let load = |db: &Db| {
@@ -222,6 +287,15 @@ async fn check(c: Ctx, i: BookingRequest) -> Result<BookingStatus> {
                 "INSERT INTO cal_booking_checks(event_id,version,observation) VALUES(?,?,?)",
                 params![i.id, i.version, serde_json::to_string(o)?],
             )?;
+        }
+        if managed::managed(&t.expected)
+            && let Some(record) = c.k.ext::<managed::CalendarFinding>()
+        {
+            let concern = match &observed {
+                Some(o) => o.concern(),
+                None => Some(BookingConcern::Recheck),
+            };
+            (record.0)(tx, ws, &t.expected, concern)?;
         }
         tx.emit(NewEvent::new(ws, "calendar", "booking_checked", &i.id, json!({})))?;
         Ok(observed)

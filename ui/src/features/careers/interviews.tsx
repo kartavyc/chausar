@@ -5,8 +5,21 @@
 import { useState } from "react";
 import type { Proposed, InterviewSlot } from "@/contracts";
 import { useAction, useOp } from "@/engine";
-import { t, tn } from "@/i18n";
-import { Button, Field, ErrorNote, Input, List, Load, Row, Section, Select, StateLabel, toast } from "@/kit";
+import { locale, t, tn } from "@/i18n";
+import {
+  Button,
+  Field,
+  ErrorNote,
+  Input,
+  List,
+  Load,
+  Row,
+  Section,
+  Select,
+  StateLabel,
+  Status,
+  toast,
+} from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { useTheirWords } from "./their-words";
@@ -17,7 +30,7 @@ const LENGTHS = [30, 45, 60, 90] as const;
 
 /** A moment in words, on this device's clock. */
 export function at(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
+  return new Date(ms).toLocaleString(locale(), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -126,10 +139,13 @@ export function Interviews({ id }: { id: string }) {
                 meta={
                   <>
                     {i.calendar_error && <span className="text-sm">{t("Check calendar")}</span>}
-                    {!i.counts && i.state !== "cancelled" && (
-                      <span className="text-sm text-mute">{t("Not counted yet")}</span>
+                    {i.calendar_review ? (
+                      <Status tone="needs" className="whitespace-normal">
+                        {t("Not counted until checked")}
+                      </Status>
+                    ) : (
+                      <StateLabel state={i.state} words={INTERVIEW} />
                     )}
-                    <StateLabel state={i.state} words={INTERVIEW} />
                   </>
                 }
                 onOpen={() => openPanel("job-interview", `${id}~${i.id}`)}

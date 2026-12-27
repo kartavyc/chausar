@@ -3151,6 +3151,32 @@
     ]
   },
   {
+    "name": "home_update",
+    "table": "briefing_updates",
+    "states": [
+      {
+        "name": "shown",
+        "terminal": false,
+        "explain": "Offered on Home."
+      },
+      {
+        "name": "dismissed",
+        "terminal": true,
+        "explain": "Hidden on Home for this evidence."
+      }
+    ],
+    "events": [
+      "dismiss"
+    ],
+    "transitions": [
+      [
+        "shown",
+        "dismiss",
+        "dismissed"
+      ]
+    ]
+  },
+  {
     "name": "inbox_follow_up",
     "table": "inbox_followups",
     "states": [

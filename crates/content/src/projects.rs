@@ -357,7 +357,10 @@ pub struct ProjectAt {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct ProjectRestore {
     pub id: String,
+    /// The historical version to bring back as a new one.
     pub version: i64,
+    /// The current version on screen when the person chose to restore.
+    pub expected_version: Option<i64>,
 }
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -384,15 +387,23 @@ pub struct Review {
     pub note: Option<String>,
 }
 
+impl Project {
+    pub(super) fn expect_version(&self, expected: Option<i64>) -> Result<()> {
+        if expected.is_some_and(|v| v != self.version) {
+            return Err(Error::conflict("The project changed. Review the latest version first."));
+        }
+        Ok(())
+    }
+}
+
 pub fn review(tx: &Tx, ws: &str, actor: &Actor, i: &Review) -> Result<Project> {
     let project = get(tx, ws, &i.id)?;
     if matches!(i.action, ReviewAction::Approve) && *actor != Actor::Owner {
         return Err(Error::new(Code::Denied, "Only you can approve work for use.")
             .recovery("Submit it for review; the owner approves it."));
     }
-    if i.expected_version.is_some_and(|v| v != project.version)
-        || i.expected_state.is_some_and(|s| s != project.state)
-    {
+    project.expect_version(i.expected_version)?;
+    if i.expected_state.is_some_and(|s| s != project.state) {
         return Err(Error::conflict("The project changed. Review the latest version first."));
     }
     if let Some(id) = &i.expected_asset_id {
@@ -546,8 +557,9 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ProjectRestore| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                let old = at_version(tx, &ws, &i.id, i.version)?;
                 let cur = get(tx, &ws, &i.id)?;
+                cur.expect_version(i.expected_version)?;
+                let old = at_version(tx, &ws, &i.id, i.version)?;
                 write_version(
                     tx,
                     &ws,

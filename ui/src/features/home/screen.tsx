@@ -3,7 +3,9 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
 import { Page, prefs, useNow } from "@/kit";
-import { useAgents } from "@/features/agents/use-agents";
+import { agentName } from "@/features/agents/names";
+import { PrimaryButton, type Primary, usePrimary } from "./primary";
+import { AttachedUpdate, Updates } from "./updates";
 import { Composer, type ComposerHandle } from "@/features/chat/composer";
 import { useStartChat } from "@/features/chat/send";
 import { UseComputer } from "@/features/computer/start";
@@ -35,6 +37,8 @@ const SETTLED = new Set(["done", "cancelled", "failed"]);
 
 export default function Home() {
   const needs = useNeedsYou();
+  const home = usePrimary();
+  const updated = new Set(home.items.map((u) => u.source_id));
   const now = useNow();
   const can = useCan();
   const reminders = useReplyReminders(now);
@@ -71,6 +75,7 @@ export default function Home() {
     talks && !fresh && can("conversations.list") && can("conversations.get") && can("messages.list");
   const room =
     !resume &&
+    !updated.size &&
     !needs.count &&
     !mine.length &&
     !yours.length &&
@@ -98,11 +103,25 @@ export default function Home() {
                 </div>
               </div>
               <Daily
-                checks={[...needs.checks, reminders.query, week, assigned, next, said]}
+                checks={[
+                  ...needs.checks,
+                  reminders.query,
+                  week,
+                  assigned,
+                  next,
+                  said,
+                  home.settings,
+                  home.updates,
+                ]}
                 counts={{
                   needs: needs.count,
                   yours: yours.length + mine.length,
-                  next: next.isEnabled ? Math.min(next.data?.length ?? 0, 3) : 0,
+                  next:
+                    updated.size +
+                    (next.isEnabled
+                      ? (next.data ?? []).slice(0, 3).filter((i) => !i.evidence.some((id) => updated.has(id)))
+                          .length
+                      : 0),
                   aside: aside + reminders.items.length,
                 }}
                 fresh={fresh}
@@ -115,7 +134,8 @@ export default function Home() {
               {/* A slow or failed briefing must never hide the composer or its draft. */}
               {talks && (
                 <div className="mb-6 [&_textarea]:min-h-20">
-                  <Ask box={box} />
+                  <Updates home={home} box={box} />
+                  <Ask box={box} home={home} />
                   {fresh ? <Begin box={box} /> : <Ideas box={box} />}
                 </div>
               )}
@@ -128,8 +148,8 @@ export default function Home() {
             <div className="order-3 min-w-0">
               {can("skills.list") && <SkillProposals className="mb-10" />}
               <MovedList className="mb-10" />
-              {next.isEnabled && <Next />}
-              <Briefing since={since} yours={yours} quiet={talks} />
+              {next.isEnabled && <Next updated={updated} />}
+              <Briefing updated={updated} since={since} yours={yours} quiet={talks} />
               {week.isEnabled && <Week leave={[...yours.map((y) => y.task_id), ...mine.map((x) => x.id)]} />}
               {can("jobs.list") && <BackgroundLine />}
               {can("runs.list") && (
@@ -149,19 +169,31 @@ export default function Home() {
   );
 }
 
-/** Writing here starts a conversation with the lead agent. */
-function Ask({ box }: { box: RefObject<ComposerHandle | null> }) {
-  const { team, lead } = useAgents();
+/** The Home default is for new drafts. A restored draft keeps its agent. */
+function Ask({ box, home }: { box: RefObject<ComposerHandle | null>; home: Primary }) {
+  const { active, target, choice } = home;
   const start = useStartChat();
   return (
     <>
       <Composer
         ref={box}
         draftKey="home"
-        placeholder={lead ? t("Ask {name} to do something", { name: lead.name }) : t("Ask for something")}
-        team={team}
-        onSend={(d) => start(d)}
+        placeholder={
+          target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
+        }
+        team={active}
+        recipients={target ? [target] : []}
+        recent={<PrimaryButton home={home} />}
+        homeSource={<AttachedUpdate home={home} />}
+        onSend={async (d) => start(...(await home.prepare(d)))}
       />
+      {choice && !target && (
+        <p role="status" className="mt-1 text-sm text-fg2">
+          {home.filled
+            ? t("This draft’s agent is unavailable. Set it aside to start a new chat.")
+            : t("Choose an active primary agent to start a chat.")}
+        </p>
+      )}
       <NoAiYet />
     </>
   );

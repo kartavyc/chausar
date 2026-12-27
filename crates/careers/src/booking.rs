@@ -248,6 +248,7 @@ fn confirmed_slot(
 
 pub fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(managed::CalendarReview(confirmed_slot)));
+    s.provide(std::sync::Arc::new(managed::CalendarFinding(crate::booking_review::observe)));
     s.provide(std::sync::Arc::new(CalendarGuard(check)));
     s.ops.add(
         Op::read("careers.interview_calendar", "Check the interview calendar").ui_only(),

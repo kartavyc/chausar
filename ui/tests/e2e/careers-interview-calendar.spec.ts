@@ -1,5 +1,6 @@
 import { waiting } from "./careers-story";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "./fixtures";
 
@@ -101,6 +102,7 @@ test("an owner can choose a writable interview calendar, see a lost connection a
 });
 
 test("a failed calendar write is actionable from Today and retries only on the original account", async ({
+  browser,
   app,
   page,
 }, info) => {
@@ -130,8 +132,51 @@ test("a failed calendar write is actionable from Today and retries only on the o
     reference: { source: "email", id: "message-1", dated: Date.now() - 1000 },
   });
   const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+  let mode = "moved";
+  const requests: string[] = [];
+  const local = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && req.url === "/v1/models") return res.end('{"data":[]}');
+    requests.push(req.method + " " + req.url);
+    if (req.method !== "GET" || req.url !== "/calendars/Team/events/outside" || mode === "missing") {
+      res.statusCode = 404;
+      return res.end("{}");
+    }
+    const startAt = mode === "moved" ? start + 3600000 : start;
+    res.end(
+      JSON.stringify(
+        mode === "cancelled"
+          ? { id: "outside", status: "cancelled" }
+          : {
+              id: "outside",
+              status: "confirmed",
+              summary: "Interview",
+              start: { dateTime: new Date(startAt).toISOString() },
+              end: { dateTime: new Date(startAt + 30 * 60000).toISOString() },
+              attendees: mode === "guests" ? [{ email: "added@example.test" }] : [],
+            },
+      ),
+    );
+  });
+  const port = await new Promise<number>((resolve) =>
+    local.listen(0, "127.0.0.1", () => {
+      const address = local.address();
+      if (address && typeof address !== "string") resolve(address.port);
+    }),
+  );
   try {
-    const account = seed(db, ws);
+    // Put a fictional bearer in the disposable vault via a key-based connector.
+    // Both that connector and the calendar use this same loopback server.
+    const { connection_id: account } = (await call("connections.start", {
+      connector: "openai",
+      config: { base_url: "http://127.0.0.1:" + port },
+      values: { token: "loopback-only" },
+    })) as { connection_id: string };
+    const sample = seed(db, ws);
+    db.prepare(
+      "UPDATE connections SET connector='gcal', account=(SELECT account FROM connections WHERE id=?),label='Desk' WHERE id=?",
+    ).run(sample, account);
+    db.prepare("UPDATE cal_calendars SET connection_id=? WHERE connection_id=?").run(account, sample);
     const list = (await call("careers.interview_calendar")) as { calendars: { fingerprint: string }[] };
     await call("careers.interview_calendar_save", { choice: list.calendars[0]!.fingerprint });
     db.prepare("UPDATE connections SET orphaned=1 WHERE id=?").run(account);
@@ -161,37 +206,129 @@ test("a failed calendar write is actionable from Today and retries only on the o
     db.prepare(
       `INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at)
       VALUES('linked',?,?,'outside','Interview',?,?,0,'UTC','[]',1,'scheduled',?,?,?)`,
-    ).run(
-      ws,
-      "cal_" + ws + "Team",
-      start + 3600000,
-      slot.ends_at + 3600000,
-      "key:managed:careers:" + id,
-      start,
-      start,
-    );
+    ).run(ws, "cal_" + ws + "Team", start, slot.ends_at, "key:managed:careers:" + id, start, start);
     db.prepare("UPDATE careers_interviews SET calendar_event='linked',calendar_error=NULL WHERE id=?").run(
       id,
     );
     await app.open(page, `/careers?panel=job-interview:${person}~${id}`, ws);
-    await expect(panel.getByText(/The saved calendar entry differs/)).toBeVisible();
-    await expect(panel.getByRole("button", { name: "Check booking" })).toBeVisible();
-    await expect(panel.getByText(/Booked on Team/)).toHaveCount(0);
-    const status = (await call("calendar.booking_status", { ids: ["linked"] })) as { version: string }[];
-    db.prepare("INSERT INTO cal_booking_checks(event_id,version,observation) VALUES('linked',?,?)").run(
-      status[0]!.version,
-      JSON.stringify({
-        checked_at: Date.now(),
-        finding: "cancelled",
-        all_day: false,
-        guests_changed: false,
-        details_changed: false,
-      }),
-    );
-    await page.reload();
+    const check = panel.getByRole("button", { name: /Check booking|Check again/ });
+    await expect(check).toBeVisible();
+    expect(requests).toEqual([]);
+    const numbers = () => call("careers.numbers");
+    const interview = async () =>
+      (
+        (await call("careers.interviews", { candidate_id: person })) as {
+          confirmed_at: number;
+          state: string;
+        }[]
+      )[0];
+    const original = await interview();
+    const saved = (await call("careers.report", { candidate_id: person, in_week_of: start })) as {
+      text: string;
+    };
+    expect(await numbers()).toMatchObject({ interviews: 1, interviews_to_check: 0 });
+    await check.click();
+    await expect(panel.getByText(/Calendar time ·.*\(IST|Calendar time ·.*\(GMT/)).toBeVisible();
+    await expect(panel.getByText(/Original time ·.*\(IST|Original time ·.*\(GMT/)).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
+    await expect(page.getByText("1 with a booking to check")).toBeVisible();
+    await expect(page.getByText("1 waiting for an employer")).toHaveCount(0);
+    await expect(panel.getByText("Not counted until checked")).toBeVisible();
+    await expect(panel.getByText(/promised|Prepare them/)).toHaveCount(0);
+    await expect(page.getByText("Check the interview for Aarav Kulkarni")).toBeVisible();
+    await expect(page.getByText("Check the calendar for Aarav Kulkarni")).toHaveCount(0);
+    await expect(page.getByText(/Prepare the candidate for Orbit/)).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("interview-moved.png") });
+    mode = "missing";
+    await check.click();
+    await expect(panel.getByText(/Event unavailable/)).toBeVisible();
+    await expect(panel.getByText(/Cancelled/)).toHaveCount(0);
+    mode = "cancelled";
+    await check.click();
     await expect(panel.getByText("Cancelled on the original calendar")).toBeVisible();
+    await page.reload();
+    await expect(panel.getByText("Not counted until checked")).toBeVisible();
+    await expect(panel.getByText("Cancelled on the original calendar")).toBeVisible();
+    await expect(panel.getByText(/They confirmed on/)).toBeVisible();
+    await expect(panel.getByText(/message-1/)).toBeVisible();
     await page.screenshot({ path: info.outputPath("interview-mismatch.png") });
+    expect(await interview()).toMatchObject({
+      ...original,
+      counts: false,
+      calendar_review: "cancelled",
+      state: "confirmed",
+    });
+    expect(await numbers()).toMatchObject({ interviews: 0, interviews_to_check: 1 });
+    await page.goto(app.url + "/careers/numbers?panel=job-report:" + person);
+    await expect(panel.getByText("An interview in this saved report has changed.")).toBeVisible();
+    expect(await call("careers.reports", { candidate_id: person })).toMatchObject([
+      { text: saved.text, changed_interviews: [id] },
+    ]);
+    await panel.getByRole("button", { name: "Check interview" }).click();
+    await expect(panel.getByText("Not counted until checked")).toBeVisible();
+    await page.goto(app.url + "/careers/numbers");
+    await expect(page.getByText("Interviews to check")).toBeVisible();
+    await page.getByText("Interviews to check").click();
+    await page.getByText("Check the interview for Aarav Kulkarni").click();
+    await expect(panel.getByText("Not counted until checked")).toBeVisible();
+
+    const pairing = (await app.call("devices.pair_start", {
+      name: "Guest",
+      role: "viewer",
+      workspaces: [ws],
+    })) as { code: string };
+    const paired = await fetch(app.url + "/api/pair", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: pairing.code, name: "Guest" }),
+    });
+    const { ok } = (await paired.json()) as { ok: { token: string } };
+    const viewer = await browser.newPage();
+    try {
+      await viewer.goto(app.url + "/#token=" + ok.token);
+      await expect(viewer.locator("main").first()).toBeVisible();
+      await viewer.goto(app.url + `/careers?panel=job-interview:${person}~${id}`);
+      const readOnly = viewer.getByRole("complementary");
+      await expect(readOnly.getByText(/Ask the owner to check/)).toBeVisible();
+      await expect(
+        readOnly.getByRole("button", { name: /Check booking|Check again|Change the time|It was called off/ }),
+      ).toHaveCount(0);
+      await viewer.screenshot({ path: info.outputPath("interview-viewer.png") });
+    } finally {
+      await viewer.close();
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+      localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi", scheme: "dark" }));
+    });
+    await page.reload();
+    const phone = page.getByRole("dialog", { name: "विवरण" });
+    await expect(phone.getByText("जाँच होने तक गिनती से बाहर")).toBeVisible();
+    await expect(phone.getByText("मूल कैलेंडर में रद्द हो गया है")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("interview-phone-hi.png") });
+    mode = "guests";
+    const again = phone.getByRole("button", { name: "फिर जाँचें" });
+    await again.click();
+    await expect(phone.getByText("मेहमानों की सूची बदली है।")).toBeVisible();
+    await expect(phone.getByText("पहले कैलेंडर में कार्यक्रम रद्द दिखा था।")).toBeVisible();
+    expect(await numbers()).toMatchObject({ interviews: 0, interviews_to_check: 1 });
+    mode = "matches";
+    await again.click();
+    await expect(phone.getByText("कुल इंटरव्यू में गिना गया है।")).toBeVisible();
+    await expect(phone.getByText("जाँच होने तक गिनती से बाहर")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("interview-restored-hi.png") });
+    expect(await numbers()).toMatchObject({ interviews: 1, interviews_to_check: 0 });
+    expect(await interview()).toEqual(original);
+    expect(await call("careers.reports", { candidate_id: person })).toMatchObject([
+      { text: saved.text, changed_interviews: [] },
+    ]);
+    expect(requests).toEqual(Array(5).fill("GET /calendars/Team/events/outside"));
+    expect(((await call("careers.terms")) as { is_set: boolean }[]).every((x) => !x.is_set)).toBe(true);
   } finally {
     db.close();
+    local.closeAllConnections();
+    local.close();
   }
 });

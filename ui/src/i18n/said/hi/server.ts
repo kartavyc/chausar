@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose the primary agent and daily updates again on the other engine.":
+    "दूसरे सिस्टम पर मुख्य एजेंट और रोज़ के अपडेट फिर से चुनें।",
+  "Home keeps its daily update history on this engine.": "होम पर मिले पिछले अपडेट इसी सिस्टम पर रहते हैं।",
   "Send a workspace item to a teammate": "टीम के सदस्य को इस कार्यस्थान से कुछ भेजें",
   "Open an item from a direct message": "सीधे संदेश में भेजी गई चीज़ खोलें",
   "This shared item changed or is unavailable. Check the original before sharing again.":

@@ -168,7 +168,20 @@ export default function NumbersScreen() {
                           meta={n(num.replies)}
                           to="/careers/messages"
                         />
-                        <Row title={t("Interviews")} meta={n(num.interviews)} to="/careers/people" />
+                        <Row
+                          title={t("Interviews")}
+                          sub={t("One per job and round, with a dated reference")}
+                          meta={n(num.interviews)}
+                          to="/careers/people"
+                        />
+                        {num.interviews_to_check > 0 && (
+                          <Row
+                            title={t("Interviews to check")}
+                            sub={t("Excluded from the interview total.")}
+                            meta={n(num.interviews_to_check)}
+                            to="/careers"
+                          />
+                        )}
                         <Row
                           title={t("Offers, with proof")}
                           meta={n(num.offers_proven)}

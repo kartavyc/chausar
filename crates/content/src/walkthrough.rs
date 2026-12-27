@@ -7,13 +7,15 @@ use crate::image::encode;
 use crate::image::{Align, Rect, TextStyle, VAlign};
 use crate::projects::{self, ProjectKind, ProjectState};
 use crate::rights::{self, Origin, Provenance, Rights, Use};
+use crate::store;
 use crate::video::timeline::{Clip, Frame, Motion, Timeline, Track, TrackKind, Transition, TransitionKind};
 use base64::Engine as _;
-use chausar_kernel::{ById, Code, Ctx, Error, Op, Result, Setup};
+use chausar_kernel::{Code, Ctx, Error, Ms, Op, Result, Setup, rusqlite::Connection};
 use image::imageops::FilterType;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::io::Write;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -364,6 +366,99 @@ pub struct WebExport {
     pub notes: Vec<String>,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct WalkthroughExport {
+    pub id: String,
+    /// The approved version on screen when the person asked for a page.
+    pub expected_version: Option<i64>,
+}
+
+fn approved(db: &Connection, ws: &str, id: &str, version: Option<i64>) -> Result<projects::Project> {
+    let p = projects::get(db, ws, id)?;
+    if p.kind != ProjectKind::Walkthrough {
+        return Err(Error::invalid("That project is not a walkthrough."));
+    }
+    p.expect_version(version)?;
+    if p.state != ProjectState::Approved {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "Approve the walkthrough before publishing it as a page.",
+        )
+        .recovery("Submit it for review, then approve it."));
+    }
+    Ok(p)
+}
+
+/// A change of credit or staging can also make the rendered page out of date.
+fn cleared_photos(
+    db: &Connection,
+    ws: &str,
+    ids: &[String],
+    now: Ms,
+) -> Result<Vec<(String, Rights, Provenance)>> {
+    let mut problems = Vec::new();
+    let mut photos = Vec::new();
+    for id in ids {
+        let a = assets::get(db, ws, id)?;
+        for p in rights::check(id, &a.rights, &a.provenance, Use::Web, now) {
+            if p.blocking {
+                problems.push(format!("{}: {}", a.name, p.message));
+            }
+        }
+        photos.push((a.sha256, a.rights, a.provenance));
+    }
+    if !problems.is_empty() {
+        return Err(Error::new(Code::Denied, "Some photos are not cleared for use on the web.")
+            .recovery(problems.join(" "))
+            .data(json!({"problems": problems})));
+    }
+    Ok(photos)
+}
+
+fn export(c: Ctx, i: WalkthroughExport) -> Result<WebExport> {
+    let ws = c.workspace()?;
+    let p = c.read(|db| approved(db, ws, &i.id, i.expected_version))?;
+    let w = Walkthrough::parse(&p.body)?;
+    let ids = w.asset_ids();
+    let photos = c.read(|db| cleared_photos(db, ws, &ids, c.k.now()))?;
+    let (html, notes) = web_page(&c, &w)?;
+    // Stage the page outside the writer lock. A refused export leaves no page behind.
+    let hash = store::sha256(html.as_bytes());
+    let path = store::blob_path(&c.k, &hash)?;
+    let mut staged = tempfile::NamedTempFile::new_in(store::root(&c.k)?)?;
+    staged.write_all(html.as_bytes())?;
+    let asset = c.write(|tx| {
+        // Recheck even legacy calls: the tour may have changed or lost its approval during encoding.
+        approved(tx, ws, &i.id, Some(p.version))?;
+        if cleared_photos(tx, ws, &ids, tx.now)? != photos {
+            return Err(Error::conflict("The project changed. Review the latest version first."));
+        }
+        let page = NewAsset {
+            name: format!("{} walkthrough.html", w.property),
+            mime: "text/html".into(),
+            kind: Some(AssetKind::Document),
+            tags: vec!["walkthrough".into(), "web".into()],
+            rights: Rights { licence: Some("owned".into()), uses: vec![Use::Web], ..Default::default() },
+            provenance: Provenance {
+                origin: Origin::Rendered,
+                project_id: Some(p.id),
+                derived_from: ids,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (asset, _) = assets::record(tx, ws, &hash, html.len() as i64, page)?;
+        std::fs::create_dir_all(path.parent().expect("blob dir"))?;
+        if let Err(e) = staged.persist_noclobber(path)
+            && e.error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e.error.into());
+        }
+        Ok(asset)
+    })?;
+    Ok(WebExport { asset, notes })
+}
+
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
@@ -371,45 +466,8 @@ pub fn register(s: &mut Setup) {
             "Turn an approved walkthrough into one self-contained HTML file: photos per room, a 360-degree viewer for panoramas, hotspots between rooms and a disclosure when anything is virtually staged or generated. Every photo must be cleared for web use.",
         )
         .timeout(300),
-        |c: Ctx, i: ById| async move {
-            let ws = c.workspace()?.to_string();
-            let p = c.read(|db| projects::get(db, &ws, &i.id))?;
-            if p.kind != ProjectKind::Walkthrough {
-                return Err(Error::invalid("That project is not a walkthrough."));
-            }
-            if p.state != ProjectState::Approved {
-                return Err(Error::new(Code::NotAllowedNow, "Approve the walkthrough before publishing it as a page.").recovery("Submit it for review, then approve it."));
-            }
-            let w = Walkthrough::parse(&p.body)?;
-            let now = c.k.now();
-            let problems: Vec<String> = c.read(|db| {
-                Ok(w.asset_ids()
-                    .iter()
-                    .filter_map(|id| assets::get(db, &ws, id).ok())
-                    .flat_map(|a| rights::check(&a.id, &a.rights, &a.provenance, Use::Web, now).into_iter().filter(|p| p.blocking).map(move |p| format!("{}: {}", a.name, p.message)))
-                    .collect())
-            })?;
-            if !problems.is_empty() {
-                return Err(Error::new(Code::Denied, "Some photos are not cleared for use on the web.").recovery(problems.join(" ")).data(json!({"problems": problems})));
-            }
-            let (c2, w2) = (c.clone(), w.clone());
-            let (html, notes) = tokio::task::spawn_blocking(move || web_page(&c2, &w2)).await??;
-            let asset = assets::save_made(
-                &c.k,
-                &ws,
-                &c.actor.to_string(),
-                html.as_bytes(),
-                NewAsset {
-                    name: format!("{} walkthrough.html", w.property),
-                    mime: "text/html".into(),
-                    kind: Some(AssetKind::Document),
-                    tags: vec!["walkthrough".into(), "web".into()],
-                    rights: Rights { licence: Some("owned".into()), uses: vec![Use::Web], ..Default::default() },
-                    provenance: Provenance { origin: Origin::Rendered, project_id: Some(p.id.clone()), derived_from: w.asset_ids(), ..Default::default() },
-                    ..Default::default()
-                },
-            )?;
-            Ok(WebExport { asset, notes })
+        |c: Ctx, i: WalkthroughExport| async move {
+            tokio::task::spawn_blocking(move || export(c, i)).await?
         },
     );
 }

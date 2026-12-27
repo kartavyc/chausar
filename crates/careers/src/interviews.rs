@@ -9,6 +9,7 @@ use crate::machines::*;
 use crate::opportunities::{self, Fit};
 use crate::think::{self, Question};
 use crate::{access, booking, due, flags, lint, messages, out, roles, stages, text, time};
+use chausar_connect::calendar::managed::BookingConcern;
 use chausar_kernel::approval::{self as approvals, ApprovalState};
 use chausar_kernel::rusqlite::{self, Connection, Row, params};
 use chausar_kernel::{
@@ -63,6 +64,8 @@ pub struct Interview {
     pub calendar_event: Option<String>,
     pub calendar_name: Option<String>,
     pub calendar_error: Option<String>,
+    /// A conflict about the booking, separate from the candidate's original confirmation.
+    pub calendar_review: Option<BookingConcern>,
     /// The interview this one replaced.
     pub replaces: Option<String>,
     pub outcome: Option<String>,
@@ -79,6 +82,12 @@ fn row(r: &Row) -> rusqlite::Result<Interview> {
     };
     let state: InterviewState = enum_col(r, "state")?;
     let reference = held("evidence")?;
+    let calendar_review =
+        if state == InterviewState::Confirmed && r.get::<_, Option<String>>("calendar_review")?.is_some() {
+            Some(enum_col(r, "calendar_review")?)
+        } else {
+            None
+        };
     Ok(Interview {
         id: r.get("id")?,
         candidate_id: r.get("candidate_id")?,
@@ -102,7 +111,9 @@ fn row(r: &Row) -> rusqlite::Result<Interview> {
         outcome: r.get("outcome")?,
         outcome_evidence: held("outcome_evidence")?,
         cancel_reason: r.get("cancel_reason")?,
-        counts: reference.is_some()
+        calendar_review,
+        counts: calendar_review.is_none()
+            && reference.is_some()
             && matches!(
                 state,
                 InterviewState::Scheduled
@@ -126,11 +137,20 @@ pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Interview>> {
 }
 /// Interviews that count: one per role and round, attended taking the place of scheduled.
 pub fn credited(c: &Connection, candidate: &str) -> Result<Vec<Interview>> {
+    Ok(totals(c, candidate)?.0)
+}
+
+/// Reuse the same rule in both reports and the service totals. A review is
+/// one open question per booking, separate from credit per role and round.
+pub(crate) fn totals(c: &Connection, candidate: &str) -> Result<(Vec<Interview>, Vec<Interview>)> {
     let mut seen = std::collections::BTreeSet::new();
-    let mut v: Vec<Interview> = of(c, candidate)?.into_iter().filter(|i| i.counts).collect();
-    v.sort_by_key(|i| !matches!(i.state, InterviewState::Attended | InterviewState::Finished));
-    v.retain(|i| seen.insert((i.opportunity_id.clone(), i.round)));
-    Ok(v)
+    let (mut counted, review): (Vec<_>, Vec<_>) = of(c, candidate)?
+        .into_iter()
+        .filter(|i| i.counts || i.calendar_review.is_some())
+        .partition(|i| i.counts);
+    counted.sort_by_key(|i| !matches!(i.state, InterviewState::Attended | InterviewState::Finished));
+    counted.retain(|i| seen.insert((i.opportunity_id.clone(), i.round)));
+    Ok((counted, review))
 }
 
 /// Parts of `wanted` inside times the candidate said they are free.
@@ -331,6 +351,9 @@ impl JobHandler for CalendarJob {
                 tx.execute("UPDATE careers_interviews SET calendar_event=NULL,calendar_error=NULL WHERE id=? AND workspace_id=? AND calendar_event=?",params![i.id,ws,i.calendar_event])?;
             }else if let Some(event)=event{
                 tx.execute("UPDATE careers_interviews SET calendar_event=?,calendar_error=NULL WHERE id=? AND workspace_id=?",params![event,i.id,ws])?;
+                if target.is_some() && current.state == InterviewState::Confirmed {
+                    crate::booking_review::attached(&job,tx,ws,&i.id,&event)?;
+                }
                 // This also covers cancellation between the provider accepting the
                 // booking and us attaching its id to the interview.
                 if matches!(current.state,InterviewState::Rescheduled|InterviewState::Cancelled){
@@ -526,6 +549,9 @@ struct PrepDraft {
 async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
     let ws = c.workspace()?.to_string();
     let i = c.read(|db| get(db, id))?;
+    if i.calendar_review.is_some() {
+        return Err(Error::conflict(crate::booking_review::CHECK));
+    }
     if !matches!(i.state, InterviewState::Scheduled | InterviewState::Confirmed) {
         return Err(Error::conflict("There is no upcoming interview to prepare for."));
     }
@@ -583,6 +609,12 @@ async fn prep(c: &Ctx, id: &str) -> Result<Prep> {
     let dropped = (asked - strengths.len() - topics.len()) as u32;
     let p = Prep { interview_id: id.into(), strengths, employer, topics, dropped };
     c.write(|tx| {
+        let current = get(tx, id)?;
+        if current.calendar_review.is_some()
+            || !matches!(current.state, InterviewState::Scheduled | InterviewState::Confirmed)
+        {
+            return Err(Error::conflict(crate::booking_review::CHECK));
+        }
         let company = i.company.as_str();
         messages::tell(
             tx,
@@ -722,6 +754,7 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::new(Code::NotAllowedNow, "That interview has not started yet."));
                 }
                 tx.advance::<InterviewMachine>(&i.id, ev, Some(&how))?;
+                due::tidy(tx, &v.candidate_id)?;
                 get(tx, &i.id)
             })
         });
@@ -735,6 +768,11 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 i.evidence.as_ref().map(|r| dated(r, tx.now)).transpose()?;
+                if get(tx, &i.id)?.calendar_review.is_some() {
+                    return Err(Error::conflict(
+                        "Record whether the interview took place before adding an outcome.",
+                    ));
+                }
                 if matches!(v.state, InterviewState::Scheduled | InterviewState::Confirmed)
                     && v.starts_at.is_some_and(|t| t <= tx.now)
                 {

@@ -245,7 +245,12 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             let pin = crate::access::scope(&c)?;
-            let rows: Vec<Todo> = c.read(|db| all(db, "SELECT * FROM careers_todos WHERE workspace_id=? AND state='open' ORDER BY created_at LIMIT 300", [&ws], todo_row))?;
+            // Leave preparation intact during review, so a clean recheck brings it back once.
+            let rows: Vec<Todo> = c.read(|db| all(db, "SELECT * FROM careers_todos t WHERE workspace_id=? AND state='open'
+                AND (t.kind!='interview_prep' OR NOT EXISTS (SELECT 1 FROM careers_interviews i
+                  WHERE i.candidate_id=t.candidate_id AND i.state='confirmed' AND i.calendar_review IS NOT NULL
+                  AND t.key IN ('prep:'||i.id, 'interview_prep:'||i.id)))
+                ORDER BY (t.kind='interview_review') DESC, created_at LIMIT 300", [&ws], todo_row))?;
             Ok(rows.into_iter().filter(|t| pin.allows(t.candidate_id.as_deref())).collect::<Vec<_>>())
         },
     );
@@ -260,6 +265,9 @@ pub fn register(s: &mut Setup) {
                 crate::access::check(&c, id, "careers.todo_finish")?;
             }
             c.write(|tx| {
+                if t.kind == "interview_review" {
+                    return Err(chausar_kernel::Error::conflict(crate::booking_review::CHECK));
+                }
                 tx.advance::<TodoMachine>(&i.id, TodoEvent::Finish, i.note.as_deref())?;
                 tx.execute("UPDATE careers_todos SET note=? WHERE id=?", params![i.note, i.id])?;
                 Ok(tx.query_row("SELECT * FROM careers_todos WHERE id=?", [&i.id], todo_row)?)

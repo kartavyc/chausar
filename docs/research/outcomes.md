@@ -27,10 +27,12 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Captions | Split at the playhead, introduce a competing edit, save in Hindi and compare real exported video with the preview. | content-caption-editor | 3 | captioned.mp4 compact.png conflict.png |
 | Marketplace → Photo editor | Compare crops and final pixels, cancel a new edit, switch to a reader and try outdated tool links. | content-photo-editor | 4 | market-create.png photo-editor.png photo-phone-adjustments.png |
 | Calendar → Check booking | Change the time and attendees, then cancel the provider event. Checking must never rebook. | calendar-check | 1 | booking-desktop.png booking-phone-hi.png |
-| Job search → Interview calendar | Disconnect the calendar and recover on the original account. Compare a later booking change with the confirmed interview. | careers-interview-calendar | 2 | calendar-recovery.png interview-mismatch.png |
+| Job search → Interview calendar | Disconnect the calendar and recover on the original account. Keep a disputed interview out of the count. Verify the original confirmation, role limits and recovery on a fresh match. | careers-interview-calendar | 2 | calendar-recovery.png interview-mismatch.png interview-moved.png interview-phone-hi.png interview-viewer.png interview-restored-hi.png |
 | Chat → Drop a file | Open two chats and a folder. Interleave slow and fast drops. A hidden pane, overlay or ambiguous location must never receive the file. | desktop-drop | 2 | split-drops.png |
 | Inbox → Check Sent | Delay a Gmail response and change workspace. Confirm that an uncertain receipt keeps the draft and cannot cause a second send. | gmail-sent | 2 | sent-check.png sent-phone-hi.png |
 | Content → Resume checks | Stop checks while a provider might still charge. Reload, change account and try to resume. No payment or new order should follow. | content-resume | 1 | paused-job.png changed-account.png |
+| Content → Walkthrough | Delay a save and review only its saved version. Open the exported page and follow a room link. Recover unsaved edits after a conflict in another window. | content | 9 | walkthrough-spot.png walkthrough-page.png walkthrough-conflict-narrow.png |
+| Home → Daily updates | Set a daily limit and keep the existing draft with its original agent. Test snoozing, loss of owner access, a removed source and the daily limit after a restart. | home-primary | 6 | choose.png draft.png hindi-phone.png hindi-settings.png |
 
 ## Repeat locally
 

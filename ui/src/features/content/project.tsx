@@ -3,9 +3,9 @@ import { Retry } from "./export-set";
  * One piece of work: where it stands in review, what it is made of, the files made from it, and its
  * history. Each kind brings its own editor.
  */
-import { lazy, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import type { ContentProject, RenderFormat } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, usePatch } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -47,33 +47,59 @@ export default function ProjectScreen({ params }: ScreenProps) {
       up={{ to: "/content?view=projects", label: t("Projects") }}
     >
       <Load query={q}>
-        {(p) => (
-          <>
-            <p className="mb-3 text-sm text-mute">
-              {t(projectKind[p.kind])} · {t("Version {n}", { n: p.version })}
-            </p>
-            <div className="mb-8">
-              {dirty ? (
-                <p className="text-sm text-fg2">{t("Save your changes before review or export.")}</p>
-              ) : (
-                <ProjectReview p={p} />
-              )}
-            </div>
-            <Suspense>
-              {p.kind === "design" && draftKey && (
-                <DesignBody key={draftKey + ":" + p.version} p={p} draftKey={draftKey} onDirty={setEditing} />
-              )}
-              {p.kind === "campaign" && <CampaignBody p={p} />}
-              {p.kind === "image" && <PictureBody p={p} />}
-              {p.kind === "video" && <VideoBody p={p} />}
-              {p.kind === "walkthrough" && <WalkthroughBody p={p} />}
-            </Suspense>
-            {p.kind !== "campaign" && <Files p={p} dirty={dirty} />}
-            <History p={p} dirty={dirty} />
-          </>
-        )}
+        {(p) =>
+          p.kind === "walkthrough"
+            ? draftKey && (
+                <Suspense>
+                  <WalkthroughBody key={draftKey} project={p} draftKey={draftKey} refresh={q.refetch}>
+                    {projectContents}
+                  </WalkthroughBody>
+                </Suspense>
+              )
+            : projectContents(
+                p,
+                dirty ? t("Save your changes before review or export.") : null,
+                <Suspense>
+                  {p.kind === "design" && draftKey && (
+                    <DesignBody
+                      key={draftKey + ":" + p.version}
+                      p={p}
+                      draftKey={draftKey}
+                      onDirty={setEditing}
+                    />
+                  )}
+                  {p.kind === "campaign" && <CampaignBody p={p} />}
+                  {p.kind === "image" && <PictureBody p={p} />}
+                  {p.kind === "video" && <VideoBody p={p} />}
+                </Suspense>,
+              )
+        }
       </Load>
     </Page>
+  );
+}
+
+// The editor and every action on the saved version must agree in the same render,
+// including the first frame after recovering a draft or receiving a save response.
+function projectContents(p: ContentProject, blocked: string | null, editor: ReactNode) {
+  return (
+    <>
+      <p className="mb-3 text-sm text-mute">
+        {t(projectKind[p.kind])} · {t("Version {n}", { n: p.version })}
+      </p>
+      <div className="mb-8">
+        {blocked ? (
+          <p className="text-sm text-fg2" role="status">
+            {blocked}
+          </p>
+        ) : (
+          <ProjectReview key={p.version} p={p} />
+        )}
+      </div>
+      {editor}
+      {p.kind !== "campaign" && <Files p={p} dirty={!!blocked} />}
+      <History p={p} dirty={!!blocked} />
+    </>
   );
 }
 
@@ -150,7 +176,12 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
             why={dirty && t("Save your changes before review or export.")}
             busy={render.isPending}
             onClick={() =>
-              render.mutate({ project_id: p.id, format, preset: preset === "as-is" ? null : preset })
+              render.mutate({
+                project_id: p.id,
+                version: p.version,
+                format,
+                preset: preset === "as-is" ? null : preset,
+              })
             }
           >
             {t("Make a file")}
@@ -211,9 +242,13 @@ export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean
 function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
   const can = useCan();
   const q = useOp("content.project_versions", { id: p.id }, { topics: TOPICS });
+  const patch = usePatch();
   const restore = useAction("content.project_restore", {
     quiet: true,
-    onSuccess: () => toast({ title: t("The earlier version is back, as a new version"), tone: "done" }),
+    onSuccess: (saved) => {
+      patch("content.project_get", { id: saved.id }, (old) => (old.version < saved.version ? saved : old));
+      toast({ title: t("The earlier version is back, as a new version"), tone: "done" });
+    },
   });
   return (
     <Section title={t("Versions")}>
@@ -238,7 +273,9 @@ function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
                         kind="ghost"
                         why={dirty && t("Save your changes before restoring a version.")}
                         busy={restore.isPending}
-                        onClick={() => restore.mutate({ id: p.id, version: v.version })}
+                        onClick={() =>
+                          restore.mutate({ id: p.id, version: v.version, expected_version: p.version })
+                        }
                       >
                         {t("Go back to this")}
                       </Button>

@@ -38,6 +38,10 @@ pub struct Report {
     pub sections: Vec<Section>,
     /// The same thing in words.
     pub text: String,
+    /// Saved reports keep the text originally written. These bookings have
+    /// since entered or left review, or stopped counting.
+    #[serde(default)]
+    pub changed_interviews: Vec<String>,
 }
 fn section(title: &str, note: Option<&str>, items: Vec<Item>) -> Section {
     Section { title: title.into(), count: items.len() as u32, items, note: note.map(Into::into) }
@@ -74,7 +78,8 @@ fn build(c: &Connection, candidate: &str, from: Ms, to: Ms) -> Result<Vec<Sectio
         span,
     )?;
     let zone = crate::candidates::get(c, candidate)?.timezone;
-    let met = interviews::credited(c, candidate)?
+    let (counted, review) = interviews::totals(c, candidate)?;
+    let met = counted
         .into_iter()
         .filter(|i| {
             i.starts_at.is_some_and(|t| t >= from && t < to)
@@ -95,7 +100,15 @@ fn build(c: &Connection, candidate: &str, from: Ms, to: Ms) -> Result<Vec<Sectio
             }
         })
         .collect();
-    Ok(vec![
+    let review = review
+        .into_iter()
+        .filter(|i| {
+            i.starts_at.is_some_and(|t| t >= from && t < to)
+                || i.reference.as_ref().is_some_and(|r| r.dated >= from && r.dated < to)
+        })
+        .map(interview_item)
+        .collect();
+    let mut sections = vec![
         section("Emails sent", None, sent),
         section("Applications sent", None, applied),
         section(
@@ -106,7 +119,29 @@ fn build(c: &Connection, candidate: &str, from: Ms, to: Ms) -> Result<Vec<Sectio
         section("Replies", None, replies),
         section("Interviews", None, met),
         section("Roles shown to you", None, shown),
-    ])
+    ];
+    add_reviews(&mut sections, review);
+    Ok(sections)
+}
+
+fn interview_item(i: interviews::Interview) -> Item {
+    Item {
+        id: i.id,
+        at: i.starts_at.unwrap_or_default(),
+        text: format!("{} at {}", i.title, i.company),
+        proof: i.reference.map(|r| r.id),
+    }
+}
+
+fn add_reviews(sections: &mut Vec<Section>, mut items: Vec<Item>) {
+    if !items.is_empty() {
+        items.sort_by_key(|i| i.at);
+        sections.push(section(
+            "Interviews to check",
+            Some("Left out of the total until the booking is verified."),
+            items,
+        ));
+    }
 }
 /// The same week for everybody together, for the owner. Nobody is named: their records are linked.
 pub fn whole(c: &Connection, ws: &str, from: Ms, to: Ms) -> Result<Vec<Section>> {
@@ -117,7 +152,19 @@ pub fn whole(c: &Connection, ws: &str, from: Ms, to: Ms) -> Result<Vec<Section>>
         );
         items(c, &sql, params![ws, from, to])
     };
-    Ok(vec![
+    let (mut interviews, mut review) = (vec![], vec![]);
+    let in_week = |i: &interviews::Interview| i.starts_at.is_some_and(|t| t >= from && t < to);
+    for id in crate::db::strings(
+        c,
+        "SELECT DISTINCT i.candidate_id FROM careers_interviews i JOIN careers_candidates p ON i.candidate_id=p.id WHERE i.workspace_id=? AND p.is_test=0 AND i.starts_at>=? AND i.starts_at<?",
+        params![ws, from, to],
+    )? {
+        let (counted, pending) = interviews::totals(c, &id)?;
+        interviews.extend(counted.into_iter().filter(in_week).map(interview_item));
+        review.extend(pending.into_iter().filter(in_week).map(interview_item));
+    }
+    interviews.sort_by_key(|i| i.at);
+    let mut sections = vec![
         section(
             "First emails and follow-ups sent",
             None,
@@ -146,13 +193,7 @@ pub fn whole(c: &Connection, ws: &str, from: Ms, to: Ms) -> Result<Vec<Section>>
                 "SELECT a.id, a.reported_at, o.title||' at '||o.company, NULL FROM careers_applications a JOIN careers_opportunities o ON o.id=a.opportunity_id WHERE a.workspace_id=?1 AND a.reported_at>=?2 AND a.reported_at<?3 AND a.submitted_at IS NULL AND a.{real} ORDER BY a.reported_at",
             )?,
         ),
-        section(
-            "Interviews",
-            None,
-            list(
-                "SELECT i.id, i.starts_at, o.title||' at '||o.company, json_extract(i.evidence,'$.id') FROM careers_interviews i JOIN careers_opportunities o ON o.id=i.opportunity_id WHERE i.workspace_id=?1 AND i.starts_at>=?2 AND i.starts_at<?3 AND i.state IN ('scheduled','confirmed','attended','finished') AND i.evidence IS NOT NULL AND i.{real} ORDER BY i.starts_at",
-            )?,
-        ),
+        section("Interviews", None, interviews),
         section(
             "Cases that closed",
             None,
@@ -167,7 +208,9 @@ pub fn whole(c: &Connection, ws: &str, from: Ms, to: Ms) -> Result<Vec<Section>>
                 "SELECT id, created_at, summary, NULL FROM careers_flags WHERE workspace_id=?1 AND ?2<=?3 AND state='open' ORDER BY deadline_at",
             )?,
         ),
-    ])
+    ];
+    add_reviews(&mut sections, review);
+    Ok(sections)
 }
 pub fn words(title: &str, sections: &[Section], from: Ms, to: Ms, zone: &str) -> String {
     let mut out = format!("{title}, {} to {}\n", time::day(from, zone), time::day(to - 1, zone));
@@ -202,6 +245,8 @@ pub struct Numbers {
     pub applications_reported: i64,
     pub replies: i64,
     pub interviews: i64,
+    /// Confirmed bookings left out of the total until reviewed.
+    pub interviews_to_check: i64,
     /// Offers with dated proof.
     pub offers_proven: i64,
     /// Offers on the candidate's word.
@@ -225,7 +270,7 @@ pub fn register(s: &mut Setup) {
             if lint::blocked(&found) {
                 return Err(Error::invalid(format!("The report cannot be used. {}", lint::say(&found))));
             }
-            let r = Report { id: new_id("rpt"), candidate_id: i.candidate_id.clone(), week: time::week(from, &zone), from, to, sections, text };
+            let r = Report { id: new_id("rpt"), candidate_id: i.candidate_id.clone(), week: time::week(from, &zone), from, to, sections, text, changed_interviews: vec![] };
             tx.execute("INSERT INTO careers_reports(id,workspace_id,candidate_id,week,body,created_at) VALUES(?,?,?,?,?,?)", params![r.id, ws, r.candidate_id, r.week, serde_json::to_string(&r)?, tx.now])?;
             Ok(r)
         })
@@ -235,12 +280,29 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: interviews::ForCandidate| async move {
             access::check(&c, &i.candidate_id, "careers.reports")?;
             let out: Vec<Report> = c.read(|db| {
-                all(
+                let mut reports: Vec<Report> = all(
                     db,
-                    "SELECT body FROM careers_reports WHERE candidate_id=? ORDER BY created_at DESC LIMIT 60",
+                    "SELECT body FROM careers_reports WHERE candidate_id=? ORDER BY created_at DESC, rowid DESC LIMIT 60",
                     [&i.candidate_id],
                     |r| chausar_kernel::json_col(r, "body"),
-                )
+                )?;
+                let (counted, review) = interviews::totals(db,&i.candidate_id)?;
+                for report in &mut reports {
+                    report.changed_interviews.clear();
+                    for part in &report.sections {
+                        let now = match part.title.as_str() {
+                            "Interviews" => &counted,
+                            "Interviews to check" => &review,
+                            _ => continue,
+                        };
+                        for item in &part.items {
+                            if !now.iter().any(|i|i.id==item.id) {
+                                report.changed_interviews.push(item.id.clone());
+                            }
+                        }
+                    }
+                }
+                Ok(reports)
             })?;
             Ok(out)
         },
@@ -252,9 +314,11 @@ pub fn register(s: &mut Setup) {
             let real = "candidate_id IN (SELECT id FROM careers_candidates WHERE is_test=0)";
             let n = |sql: &str| crate::db::count(db, sql, [&ws]);
             let live = "SELECT count(*) FROM careers_candidates c WHERE c.workspace_id=? AND c.is_test=0 AND c.state!='closed'";
-            let mut met = 0;
+            let (mut met,mut interviews_to_check) = (0,0);
             for id in crate::db::strings(db, "SELECT id FROM careers_candidates WHERE workspace_id=? AND is_test=0", [&ws])? {
-                met += interviews::credited(db, &id)?.len() as i64;
+                let (counted,review) = interviews::totals(db,&id)?;
+                met += counted.len() as i64;
+                interviews_to_check += review.len() as i64;
             }
             Ok(Numbers {
                 candidates: n(live)?,
@@ -268,6 +332,7 @@ pub fn register(s: &mut Setup) {
                 applications_reported: n(&format!("SELECT count(*) FROM careers_applications WHERE workspace_id=? AND state='reported' AND {real}"))?,
                 replies: n(&format!("SELECT count(*) FROM careers_replies WHERE workspace_id=? AND kind NOT IN ('auto','bounce') AND {real}"))?,
                 interviews: met,
+                interviews_to_check,
                 offers_proven: n(&format!("SELECT count(*) FROM careers_interviews WHERE workspace_id=? AND outcome='offer' AND outcome_evidence IS NOT NULL AND {real}"))?,
                 offers_reported: n(&format!("SELECT count(*) FROM careers_interviews WHERE workspace_id=? AND outcome='offer' AND outcome_evidence IS NULL AND {real}"))?,
                 coverage: sources::coverage(db, &ws, now)?,

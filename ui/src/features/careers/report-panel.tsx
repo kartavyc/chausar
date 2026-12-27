@@ -5,9 +5,9 @@
 import { useState } from "react";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Load, Select } from "@/kit";
+import { Button, Load, Select, Status } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel } from "@/shell/panel";
+import { Panel, openPanel } from "@/shell/panel";
 import { TOPICS } from "./words";
 
 export default function ReportPanel({ id }: PanelProps) {
@@ -37,7 +37,22 @@ export default function ReportPanel({ id }: PanelProps) {
                   options={all.map((x) => ({ value: x.week, label: x.week }))}
                 />
               )}
-              <p className="mb-2 mt-3 text-sm text-mute">{t("As the person gets it")}</p>
+              {r.changed_interviews?.length ? (
+                <div className="my-3 space-y-2" role="status">
+                  <Status tone="needs" className="whitespace-normal">
+                    {t("An interview in this saved report has changed.")}
+                  </Status>
+                  {r.changed_interviews.map((item) => (
+                    <div key={item}>
+                      <Button size="sm" onClick={() => openPanel("job-interview", id + "~" + item)}>
+                        {t("Check interview")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mb-2 mt-3 text-sm text-mute">{t("As the person gets it")}</p>
+              )}
               <div className="whitespace-pre-wrap rounded-md border border-line p-4">{r.text}</div>
             </div>
           );
