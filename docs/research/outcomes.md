@@ -49,7 +49,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Routines → MCP events | Discover events on a local server, save a paused routine and review the event choice before activation in both languages. | mcp-event-routine | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
-| Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
+| Agents → Computers | Reorder servers by mouse or keyboard. Verify unread counts and updated number keys after reload. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 7 | numbered.png |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 3 | recovered.png |
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
@@ -135,7 +135,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
-| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct reply, then test a stop arriving before dispatch, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
+| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct reply with an exact file revision, then test a stop arriving before dispatch, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 2 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
@@ -178,7 +178,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
 | Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
 | Chat → Interrupted action | Lose the service response, restart twice and resolve the exact attempt in the original conversation. Check both decisions and count deliveries. | chat-lost-action | 2 | asked.png settled.png |
-| Chat → Wait for a routine | Follow a scheduled result after restart. Check member and viewer access, late answers and an agent waiting on a run. | routine-wait | 3 | person-wait.png agent-wait.png |
+| Chat → Wait for a routine | Follow a scheduled result after restart. Check member and viewer access, late answers, private prompts and an agent waiting on a run. | routine-wait | 5 | person-wait.png agent-wait.png |
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
@@ -191,6 +191,12 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Forward and set backdrop | Review recipients and attachment revisions before forwarding. Change access, membership or a file before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 5 | |
 | Chat → Incoming calls | Simulate a call on two screens. Only the answering screen should open voice. Decline and expiry leave the microphone off. | incoming-agent-call | 2 | |
 | Settings → Paired agent access | Give a paired device view, chat and management access to different agents. Check the owner's view and reload after granting, narrowing and removing access. | device-agent-access | 1 | |
+| Desktop → Choose a Mac element | In a fixture, review an element and confirm that only Send makes the attached context part of the chat. | mac-element | 1 | |
+| Chat → Compare products | Change quantities, restart the engine, find the source message, switch to Hindi and remove the final item. | chat-products | 1 | |
+| Settings → Team integration policy | Pause and restore personal integrations from the saved team as its owner in English and Hindi. | team-integration-policy | 1 | |
+| Settings → Viewer permissions | Check the owner, member and viewer views. Close the usage dialog with Escape while preserving read-only access. | members | 4 | |
+| Dashboards → Share a chart report | Compare the protected page with its preview and verify all twelve chart types in a script-free offline export. | dashboard-client-charts | 1 | |
+| Dashboards → Private reader notes | Sync notes and checkmarks for one reader across devices. Test conflicts, isolation from another reader and access expiry. | dashboard-reader-state | 2 | |
 
 ## Repeat locally
 
