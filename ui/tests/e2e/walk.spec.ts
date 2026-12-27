@@ -1,5 +1,5 @@
 /**
- * The windows, walked with the keyboard only: each opener is reached with Tab, opens with Enter, takes
+ * Windows and inline find, walked with the keyboard only: each opener is reached with Tab, opens with Enter, takes
  * focus inside, has nothing axe objects to, and gives focus back to its opener when Escape closes it.
  * Run in English at 1440 in light and in Hindi at 390 in dark.
  */
@@ -15,7 +15,7 @@ const sizes = [
 ] as const;
 
 async function fine(page: Page, inside: Locator, name: string, width: number) {
-  await expect(inside).toBeVisible();
+  await expect(inside, `${name}: visible`).toBeVisible();
   // `OUT=folder` keeps a picture of each window, to look at.
   if (process.env.OUT) await page.waitForTimeout(400);
   if (process.env.OUT) await page.screenshot({ path: `${process.env.OUT}/${name}-${width}.png` });
@@ -113,18 +113,25 @@ for (const s of sizes)
     await page.keyboard.press("Escape");
     await expect(more).toBeFocused();
 
-    // Find and pinned, each a window of its own.
-    for (const [en, hindi] of [
-      ["Find in this conversation", "इस बातचीत में खोजें"],
-      ["Pinned messages", "पिन किए संदेश"],
-    ] as const) {
-      const opener = page.getByRole("button", { name: say(en, hindi) });
-      await reach(page, opener);
-      await page.keyboard.press("Enter");
-      const w = page.getByRole("dialog");
-      await fine(page, w, en, s.width);
-      await closesBack(page, w, opener);
-    }
+    // Find opens an inline search bar with focus in its field.
+    const findName = say("Find in this conversation", "इस बातचीत में खोजें");
+    const findButton = page.getByRole("button", { name: findName, exact: true });
+    await reach(page, findButton);
+    await page.keyboard.press("Enter");
+    const find = page.getByRole("search", { name: findName, exact: true });
+    await fine(page, find, "Find in this conversation", s.width);
+    await expect(find.getByRole("searchbox")).toBeFocused();
+    await page.keyboard.type("sweet boxes");
+    await expect(find.getByRole("status")).toHaveText(say("1 of 1 matches", "1 में से 1 नतीजा"));
+    await closesBack(page, find, findButton);
+
+    const pinsName = say("Pinned messages", "पिन किए संदेश");
+    const pinsButton = page.getByRole("button", { name: pinsName, exact: true });
+    await reach(page, pinsButton);
+    await page.keyboard.press("Enter");
+    const pins = page.getByRole("dialog", { name: pinsName, exact: true });
+    await fine(page, pins, "Pinned messages", s.width);
+    await closesBack(page, pins, pinsButton);
 
     // What waits in line: paused, so what is written waits.
     await app.call("conversations.pause", { id: c.id }, ws);
