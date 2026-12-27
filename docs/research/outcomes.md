@@ -125,6 +125,8 @@ out=$(mktemp -d)
 export PLAYWRIGHT_JSON_OUTPUT_NAME="$out/results.json"
 (cd ui && node_modules/.bin/playwright test --reporter=list,json --output "$out/files")
 node scripts/check-outcomes.mjs "$out/results.json" "$out/files"
+node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$out/files" > "$out/references.md"
+node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.

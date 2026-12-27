@@ -69,18 +69,25 @@ for (const line of sources.split("\n")) {
   ) {
     throw Error("Check the source and its desktop test for " + source);
   }
-  bySource.set(key, names);
+  bySource.set(key, { source, task, names, next });
 }
 if (scenarios && bySource.size !== 11)
   throw Error("Expected one row per acceptance scenario from A to K.");
 if (!bySource.size) throw Error("No product references found.");
 
-if (scenarios || args[0] === "--references") {
+const grouped = scenarios || args[0] === "--references";
+if (grouped) {
   args.shift();
-  const selected = new Set([...bySource.values()].flat());
+  const selected = new Set([...bySource.values()].flatMap((row) => row.names));
   for (const name of checks.keys()) {
     if (!selected.has(name)) checks.delete(name);
   }
+}
+const markdown = args[0] === "--markdown";
+if (markdown) {
+  if (!grouped)
+    throw Error("Choose --references or --scenarios before --markdown.");
+  args.shift();
 }
 const [report, dir] = args;
 if (report === "--files") {
@@ -124,6 +131,7 @@ if (report === "--files") {
   );
   const started = Date.parse(data.stats.startTime);
   if (!Number.isFinite(started)) throw Error("Missing test start time.");
+  const failed = new Set();
   for (const { entry, file, min, proof, cases } of checks.values()) {
     const missing = proof.filter(
       (name) =>
@@ -141,12 +149,40 @@ if (report === "--files") {
       cases.size >= min &&
       [...cases.values()].every(Boolean) &&
       !missing.length;
+    if (!markdown)
+      console.log(
+        ok ? "PASS" : "CHECK",
+        entry,
+        cases.size + "/" + min,
+        missing.join(" "),
+      );
+    if (!ok) {
+      failed.add(file + ".spec.ts");
+      process.exitCode = 1;
+    }
+  }
+  if (markdown) {
+    console.log(scenarios ? "# Acceptance scenarios" : "# Feature references");
     console.log(
-      ok ? "PASS" : "CHECK",
-      entry,
-      cases.size + "/" + min,
-      missing.join(" "),
+      "\nLocal run started " + new Date(started).toISOString() + ".\n",
     );
-    if (!ok) process.exitCode = 1;
+    console.log(
+      "Counts show desktop test files that passed every required check. Several rows can use the same file. Live services and the remaining work need separate verification.\n",
+    );
+    console.log(
+      "| " +
+        (scenarios ? "Scenario" : "Reference") +
+        " | Task | Local checks | Test files | Still to verify |",
+    );
+    console.log("| --- | --- | --- | --- | --- |");
+    for (const { source, task, names, next } of bySource.values()) {
+      const passed = names.filter((name) => !failed.has(name)).length;
+      const tests = names.map(
+        (name) => (failed.has(name) ? "**Check** " : "") + "`" + name + "`",
+      );
+      console.log(
+        `| ${source} | ${task} | ${passed}/${names.length} | ${tests.join(", ")} | ${next} |`,
+      );
+    }
   }
 }

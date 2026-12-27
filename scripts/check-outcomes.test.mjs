@@ -72,6 +72,32 @@ test("two references can use the same check without reducing the release suite",
   assert.equal(run("--references", "result.json", "proof").status, 1);
 });
 
+test("the local report keeps each link, missing checks and remaining work visible", (t) => {
+  const { run, report, setSources } = fixture(t);
+  report([{ status: "passed" }]);
+  const render = () =>
+    run("--references", "--markdown", "result.json", "proof");
+  const good = render();
+  assert.equal(good.status, 0);
+  for (const key of ["one", "two"]) {
+    assert.ok(
+      good.stdout.includes(
+        "https://example.org/" +
+          key +
+          ") | Resume | 1/1 | `chat.spec.ts` | Inspect |",
+      ),
+    );
+  }
+  setSources("chat, work");
+  const missing = render();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /1\/2 .*\*\*Check\*\* `work.spec.ts`/);
+  report([{ status: "failed" }, { status: "passed" }]);
+  const retried = render();
+  assert.equal(retried.status, 1);
+  assert.match(retried.stdout, /0\/2 .*\*\*Check\*\* `chat.spec.ts`/);
+});
+
 test("a removed reference check cannot silently disappear from the run", (t) => {
   const { setSources, run } = fixture(t);
   setSources("retired");
