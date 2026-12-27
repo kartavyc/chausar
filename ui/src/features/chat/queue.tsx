@@ -32,6 +32,7 @@ import { useCan } from "@/shell/role";
 import { useWho } from "@/features/agents/use-agents";
 
 type QueueProps = { chat: Conversation; messages: Message[]; enabled: boolean };
+type HandoffMessage = QueuedMessage & { handoff_to?: string[] | null };
 
 export function Queue({ chat, messages, enabled }: QueueProps) {
   const scope = JSON.stringify([useCurrentServer().id, useWorkspace().id, useWho().self, chat.id]);
@@ -84,7 +85,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
       : [];
   if (!list.length && !error && !removed.length) return null;
   const movable = list.length > 1 && (owner || list.every((m) => m.sender && who.mine(m.sender)));
-  const stopped = list.some((m) => m.state === "after_stop");
+  const stopped = list.some((m) => m.state === "after_stop" && m.reason !== "handoff_limit");
   const move = (id: string, to: number) => {
     const ids = list.map((m) => m.id).filter((x) => x !== id);
     ids.splice(to, 0, id);
@@ -130,12 +131,17 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
             {stopped && <> · {t("Held messages stay here until you send them again.")}</>}
           </p>
           <ul className="max-h-[30dvh] overflow-y-auto rounded-lg border border-line bg-surface">
-            {list.map((m, i) => (
+            {list.map((m: HandoffMessage, i) => (
               <Waiting
                 key={m.id}
                 m={m}
                 mine={m.sender ? who.mine(m.sender) : owner}
                 owner={owner}
+                continueHandoff={owner && chat.state === "open" && chat.channel_state !== "archived"}
+                handoffTo={m.handoff_to
+                  ?.map((id) => who.byId.get(id)?.name)
+                  .filter(Boolean)
+                  .join(", ")}
                 from={m.sender ? who.actor(m.sender) : undefined}
                 drafts={drafts}
                 replies={here && m.state === "waiting" ? queueReplies(chat, m, who.byId, messages) : []}
@@ -202,6 +208,8 @@ function Waiting({
   from,
   mine,
   owner,
+  continueHandoff,
+  handoffTo,
   drafts,
   replies,
   onlyActive,
@@ -220,6 +228,8 @@ function Waiting({
   from?: string;
   mine: boolean;
   owner: boolean;
+  continueHandoff: boolean;
+  handoffTo?: string;
   drafts: QueueDrafts;
   replies: Reply[];
   onlyActive: boolean;
@@ -246,6 +256,7 @@ function Waiting({
   const seen = { text: m.text, state: m.state };
   const held = m.state === "held";
   const stopped = m.state === "after_stop";
+  const handoff = m.reason === "handoff_limit";
   const interrupt = onlyActive && replies.length === 1 ? replies[0]?.run : undefined;
   const canReorder = movable && can("messages.queue_reorder");
   const canTransfer = mine && transfer && can("messages.queue_new_chat") && can("conversations.create");
@@ -340,7 +351,15 @@ function Waiting({
         title={m.text}
       >
         {!mine && from && <span className="block truncate text-xs font-semibold">{from}</span>}
-        {stopped && (
+        {handoff && (
+          <span className="block whitespace-normal text-xs text-wait-strong">
+            {stopped
+              ? t("Automatic handoff paused at the request limit.")
+              : t("Handoff waiting for a free slot.")}
+            {handoffTo && <> {t("To {agents}", { agents: handoffTo })}</>}
+          </span>
+        )}
+        {stopped && !handoff && (
           <span className="block whitespace-normal text-xs text-wait-strong">
             {m.reason === "tool_unavailable"
               ? t("The requested tool or account changed. Check it before retrying.")
@@ -357,15 +376,17 @@ function Waiting({
             {t("Requested tool")} · <SavedTool request={m.requested_tool} />
           </span>
         )}
-        <span className="block truncate narrow:line-clamp-2 narrow:whitespace-normal narrow:wrap-anywhere">
-          {m.text || t("Files")}
-        </span>
+        {!handoff && (
+          <span className="block truncate narrow:line-clamp-2 narrow:whitespace-normal narrow:wrap-anywhere">
+            {m.text || t("Files")}
+          </span>
+        )}
       </span>
       {owner && mine && stopped && m.requested_tool && can("messages.queue_tool") && (
         <QueueTool message={m} requested={m.requested_tool} disabled={pending} />
       )}
 
-      {mine && stopped && can("messages.queue_continue") && (
+      {(mine || (handoff && continueHandoff)) && stopped && can("messages.queue_continue") && (
         <Button
           size="sm"
           disabled={pending}
@@ -381,7 +402,7 @@ function Waiting({
             )
           }
         >
-          {t("Send again")}
+          {handoff ? t("Continue handoff") : t("Send again")}
         </Button>
       )}
       {mine && interrupt && !stopped && !held && can("messages.queue_now") && (

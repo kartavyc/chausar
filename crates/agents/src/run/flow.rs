@@ -45,6 +45,8 @@ pub struct NewRun {
     /// Everyone who had a hand in it, when that is more than whoever starts it.
     pub hand: Option<Hand>,
     pub inputs: Vec<NewInput>,
+    pub(crate) channel_request_id: Option<String>,
+    pub(crate) automatic_handoff: bool,
 }
 impl NewRun {
     pub fn new(conversation_id: &str, agent_id: &str, kind: RunKind, title: &str, actor: &Actor) -> Self {
@@ -64,6 +66,8 @@ impl NewRun {
             actor: actor.clone(),
             hand: None,
             inputs: vec![],
+            channel_request_id: None,
+            automatic_handoff: false,
         }
     }
     pub fn input(mut self, kind: &'static str, reference: Option<String>, text: impl Into<String>) -> Self {
@@ -151,12 +155,12 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
         effort: n.choice.effort.or(a.profile.effort),
     });
     tx.execute(
-        "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,people)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23)",
+        "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,channel_request_id,automatic_handoff,people)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23,?24,?25)",
         params![
             id, ws, n.conversation_id, n.agent_id, parent.map(|p| p.id), root, n.task_id, depth, enum_str(&n.kind)?, n.title, n.key,
             n.goal.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.budget.or(&a.profile.budget))?, serde_json::to_string(&choice)?,
-            enum_str(&level)?, n.output_schema.map(|s| s.to_string()), tools.map(|t| json!(t).to_string()), goal_by.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.actor)?, tx.now, json!(hands).to_string(), computer_blocked, json!(people).to_string()
+            enum_str(&level)?, n.output_schema.map(|s| s.to_string()), tools.map(|t| json!(t).to_string()), goal_by.map(|g| serde_json::to_string(&g)).transpose()?, serde_json::to_string(&n.actor)?, tx.now, json!(hands).to_string(), computer_blocked, n.channel_request_id, n.automatic_handoff, json!(people).to_string()
         ],
     )?;
     if mcp_blocked {
@@ -204,6 +208,9 @@ pub fn next(tx: &Tx, conversation: &str) -> Result<()> {
     };
     // Stop, a cancelled last message, or a finished turn can also clear a paused chat.
     crate::chat_ai::when_idle(tx, &c)?;
+    if let Some(channel) = conversation::limits::scope(tx, &c)? {
+        return conversation::limits::schedule(tx, &c.workspace_id, &channel);
+    }
     if c.state != ConversationState::Open {
         return Ok(());
     }
@@ -357,6 +364,8 @@ pub fn stop_agent(tx: &Tx, agent: &str, reason: &str) -> Result<()> {
 pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
     let mut q = tx.prepare(
         "SELECT DISTINCT conversation_id FROM runs WHERE agent_id=?1 AND state='queued'
+         UNION SELECT r.conversation_id FROM agent_channel_runs r WHERE r.agent_id=?1 AND r.state IN ('waiting','blocked')
+           AND EXISTS(SELECT 1 FROM run_inputs i WHERE i.run_id=r.id AND i.turn IS NULL)
          UNION SELECT q.conversation_id FROM queued_messages q JOIN conversations room ON room.id=q.conversation_id JOIN conversation_agents x ON x.conversation_id=coalesce(room.channel_id,room.id) WHERE x.agent_id=?1 AND q.state='waiting'",
     )?;
     let ids: Vec<String> = q.query_map([agent], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

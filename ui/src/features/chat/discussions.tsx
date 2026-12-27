@@ -8,6 +8,8 @@ import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 
+type TeamChatSettings = ChannelSettings & { active_limit?: number | null; handoff_limit?: number | null };
+
 export function Discussions({ chat }: { chat: Conversation }) {
   const supported = useHasAll(["conversations.discuss", "conversations.channel"]);
   if (!supported || chat.kind !== "group" || chat.parent_id || chat.origin === "history_import") return null;
@@ -22,7 +24,7 @@ function Picture({ pixels }: { pixels?: string | null }) {
 function Channel({ chat }: { chat: Conversation }) {
   const id = chat.channel_id ?? chat.id;
   const [open, setOpen] = useState(false);
-  const [editing, edit] = useState<ChannelSettings>();
+  const [editing, edit] = useState<TeamChatSettings>();
   const [title, setTitle] = useState("");
   const can = useCan();
   const details = useOp("conversations.channel", { id }, { topics: ["devices", "workspaces"] });
@@ -143,11 +145,22 @@ function Channel({ chat }: { chat: Conversation }) {
   );
 }
 
-function Edit({ initial, close }: { initial: ChannelSettings; close: () => void }) {
+function Edit({ initial, close }: { initial: TeamChatSettings; close: () => void }) {
   const [value, change] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, failed] = useState(false);
   const [path, browse] = useState(initial.folder);
+  const [active, setActive] = useState(String(initial.active_limit ?? ""));
+  const [handoffs, setHandoffs] = useState(String(initial.handoff_limit ?? ""));
+  const limits = initial.active_limit != null && initial.handoff_limit != null;
+  const activeLimit = Number(active);
+  const handoffLimit = Number(handoffs);
+  const valid =
+    /^\d+$/.test(active) &&
+    activeLimit >= 1 &&
+    activeLimit <= 16 &&
+    /^\d+$/.test(handoffs) &&
+    handoffLimit <= 32;
   const can = useCan();
   const folders = useOp("files.list", { path: path || null }, { enabled: can("files.list") });
   const save = useAction("conversations.set_channel", { quiet: true, onSuccess: close });
@@ -183,9 +196,14 @@ function Edit({ initial, close }: { initial: ChannelSettings; close: () => void 
           <Button onClick={close}>{t("Cancel")}</Button>
           <Button
             kind="primary"
-            disabled={busy || error}
+            disabled={busy || error || (limits && !valid)}
             busy={save.isPending}
-            onClick={() => save.mutate(value)}
+            onClick={() => {
+              const reviewed: TeamChatSettings = limits
+                ? { ...value, active_limit: activeLimit, handoff_limit: handoffLimit }
+                : value;
+              save.mutate(reviewed);
+            }}
           >
             {t("Save")}
           </Button>
@@ -200,6 +218,36 @@ function Edit({ initial, close }: { initial: ChannelSettings; close: () => void 
             onChange={(e) => change({ ...value, purpose: e.target.value })}
           />
         </Field>
+        {limits && (
+          <div className="space-y-3">
+            <Field
+              label={t("Active assignments at once")}
+              hint={t("Choose 1 to 16. Lowering this lets active work finish.")}
+            >
+              <Input
+                type="number"
+                min={1}
+                max={16}
+                step={1}
+                value={active}
+                onChange={(e) => setActive(e.target.value)}
+              />
+            </Field>
+            <Field
+              label={t("Automatic handoffs per request")}
+              hint={t("Choose 0 to 32. At the limit, the owner can continue the handoff from the queue.")}
+            >
+              <Input
+                type="number"
+                min={0}
+                max={32}
+                step={1}
+                value={handoffs}
+                onChange={(e) => setHandoffs(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 items-center">
           <Picture pixels={value.picture} />
           <label className="min-w-0 text-sm">

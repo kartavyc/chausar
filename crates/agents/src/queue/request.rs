@@ -266,7 +266,7 @@ pub(super) fn visible(mut rows: Vec<QueuedMessage>, actor: &Actor) -> Vec<Queued
         if row.actor.as_ref() != Some(actor)
             && !matches!(
                 row.reason.as_str(),
-                "recipient_unavailable" | "skill_unavailable" | "tool_unavailable"
+                "recipient_unavailable" | "skill_unavailable" | "tool_unavailable" | super::handoff::LIMIT
             )
         {
             row.reason.clear();

@@ -3,7 +3,6 @@
 use crate::agent;
 use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
 use crate::hand::{self, Hand};
-use crate::mark;
 use crate::message::{self, MessageState, NewMessage};
 use crate::run::flow::{self, NewRun};
 use crate::run::live::Live;
@@ -18,13 +17,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub(crate) mod computer;
+mod handoff;
 mod ops;
 pub(crate) mod request;
 mod route;
 mod skills;
 mod steering;
+pub(crate) use handoff::pass_floor;
 pub(crate) use ops::register;
 pub use ops::{QueueEdit, QueueOf, QueueReorder, QueueSnapshot};
+
+const WAIT_BY_CHOICE: &str = "You asked for it to wait.";
 
 chausar_kernel::machine! {
     /// A message waiting for its turn.
@@ -101,7 +104,7 @@ pub struct MessageSent {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct QueuedMessage {
     pub sender: Sender,
-    /// Becomes the message's id when it is delivered.
+    /// Becomes the message's id when it is delivered, except for handoffs with an existing message.
     pub id: String,
     pub conversation_id: String,
     pub text: String,
@@ -109,6 +112,8 @@ pub struct QueuedMessage {
     pub skills: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_tool: Option<RequestedTool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_to: Option<Vec<String>>,
     #[serde(skip)]
     expect_skills: Option<Vec<String>>,
     pub reply_to: Option<String>,
@@ -123,6 +128,7 @@ pub struct QueuedMessage {
 fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
     let (actor, to): (Actor, Vec<String>) = json_col(r, "sender")?;
     let (skills, expect_skills, requested_tool) = json_col::<skills::Saved>(r, "skills")?.parts();
+    let reason: String = r.get("reason")?;
     Ok(QueuedMessage {
         id: r.get("id")?,
         conversation_id: r.get("conversation_id")?,
@@ -131,9 +137,10 @@ fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
         skills,
         expect_skills,
         requested_tool,
+        handoff_to: (reason == handoff::LIMIT).then(|| to.clone()),
         reply_to: r.get("reply_to")?,
         state: enum_col(r, "state")?,
-        reason: r.get("reason")?,
+        reason,
         created_at: r.get("created_at")?,
         sender: Sender::of(&actor),
         actor: Some(actor),
@@ -373,6 +380,9 @@ fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String
                     Some(m.id.clone()),
                     m.text.clone(),
                 );
+                if c.kind == ConversationKind::Group {
+                    n.channel_request_id = Some(m.id.clone());
+                }
                 for s in &m.skills {
                     let (key, words) = crate::skill::request(tx, &c.workspace_id, s, &sender)?;
                     n = n.input(kind::NEWS, Some(key), words);
@@ -423,6 +433,17 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
         match m.state {
             QueueState::AfterStop => continue,
             QueueState::Waiting => {
+                if m.reason == handoff::LIMIT {
+                    if handoff::check_held(tx, c, &m)? {
+                        handoff::continue_held(tx, c, &m)?;
+                        tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+                        changed(tx, &c.workspace_id, &c.id)?;
+                        return Ok(true);
+                    }
+                    tx.advance::<QueueMachine>(&m.id, QueueEvent::Stop, None)?;
+                    changed(tx, &c.workspace_id, &c.id)?;
+                    continue;
+                }
                 let reason = if !available(tx, c, &m.to, m.sender.agent_id())?
                     || !reply_available(tx, c, m.reply_to.as_deref())?
                 {
@@ -439,6 +460,19 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                     tx.execute("UPDATE queued_messages SET reason=? WHERE id=?", [reason, m.id.as_str()])?;
                     changed(tx, &c.workspace_id, &c.id)?;
                     continue;
+                }
+                if conversation::limits::channel(c).is_some() {
+                    if m.reason == WAIT_BY_CHOICE
+                        && c.active.iter().any(|r| matches!(r.state, RunState::Working | RunState::Checking))
+                    {
+                        return Ok(false);
+                    }
+                    let to = speakers(tx, c, &m.text, &m.to, m.reply_to.as_deref(), m.sender.agent_id())?;
+                    for agent in to {
+                        if conversation::limits::agent_busy(tx, &c.id, &agent)? {
+                            return Ok(false);
+                        }
+                    }
                 }
                 tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
                 deliver(tx, c, &m)?;
@@ -476,6 +510,7 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
         skills: i.skills,
         expect_skills: i.expect_skills,
         requested_tool: i.requested_tool,
+        handoff_to: None,
         reply_to: i.reply_to,
         state: QueueState::Waiting,
         reason: String::new(),
@@ -547,7 +582,11 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
         if conv.state == ConversationState::Paused {
             return queue("This conversation is paused.");
         }
-        if !busy && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
+        let full = match conversation::limits::channel(&conv) {
+            Some(channel) => !conversation::limits::has_room(tx, channel)?,
+            None => false,
+        };
+        if !busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
             let run_id = deliver(tx, &conv, &m)?;
             flow::next(tx, &conv.id)?;
             return Ok((MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None));
@@ -560,7 +599,10 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
             }) {
                 return queue(steering::OTHER);
             }
-            return queue("You asked for it to wait.");
+            return queue(WAIT_BY_CHOICE);
+        }
+        if !busy && full {
+            return queue("Waiting for the work in progress.");
         }
         if mode == SendMode::Auto && !agent::get(tx, target)?.profile.steer {
             return queue("Waiting for the work in progress.");
@@ -600,11 +642,11 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
 }
 fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, recipients: &[String], reason: &str) -> Result<()> {
     let n: i64 = tx.query_row(
-        "SELECT count(*) FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop')",
-        [&m.conversation_id],
+        "SELECT count(*) FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop') AND reason<>?",
+        [m.conversation_id.as_str(), handoff::LIMIT],
         |r| r.get(0),
     )?;
-    if n >= 50 {
+    if n >= 50 && reason != handoff::LIMIT {
         return Err(Error::new(Code::NotAllowedNow, "There are already 50 messages waiting here.")
             .recovery("Take some out of the queue first."));
     }
@@ -636,72 +678,15 @@ pub fn answer_again(tx: &Tx, ws: &str, actor: &Actor, id: &str) -> Result<()> {
         return Err(computer::changed());
     }
     let pin = request::previous(tx, &c, id, actor, &who)?;
+    let request_id = (c.kind == ConversationKind::Group).then(|| new_id("req"));
     for a in who {
-        let n = NewRun::new(&c.id, &a, RunKind::Chat, &text, actor).input(
+        let mut n = NewRun::new(&c.id, &a, RunKind::Chat, &text, actor).input(
             kind::MESSAGE,
             Some(id.into()),
             text.clone(),
         );
+        n.channel_request_id = request_id.clone();
         flow::start(tx, ws, request::input(n, pin.as_ref())?)?;
     }
     flow::next(tx, &c.id)
-}
-
-/// How many times agents may answer each other before the owner says something.
-const MAX_HANDOFFS: u32 = 8;
-/// In a group, an agent that names another gives it the floor.
-pub fn pass_floor(tx: &Tx, r: &Run) -> Result<()> {
-    let c = conversation::get(tx, &r.conversation_id)?;
-    if c.kind != ConversationKind::Group || r.kind != RunKind::Chat {
-        return Ok(());
-    }
-    let text = r.result.clone().unwrap_or_default();
-    let mut team = vec![];
-    for id in c.agent_ids.iter().filter(|a| **a != r.agent_id) {
-        team.push((id.clone(), agent::get(tx, id)?.name));
-    }
-    let said: u32 = tx.query_row(
-        &format!(
-            "SELECT count(*) FROM messages WHERE conversation_id=?1 AND sender='agent'
-            AND seq>coalesce((SELECT max(seq) FROM messages WHERE conversation_id=?1
-                AND sender IN ('owner','person') AND {}),0)",
-            message::AGENT_HISTORY
-        ),
-        [&c.id],
-        |x| x.get(0),
-    )?;
-    for a in mentions(&text, &team) {
-        if said >= MAX_HANDOFFS {
-            message::note(
-                tx,
-                &c.workspace_id,
-                &c.id,
-                vec![Part::note(
-                    "The agents have answered each other several times, so they stopped here. Say something to let them go on.",
-                )],
-            )?;
-            break;
-        }
-        // Already in line: it will see this when its turn comes.
-        if open_run(tx, &c.id, &a)?.is_some() {
-            continue;
-        }
-        // Whoever asked for this reply may not give work to the one it names.
-        if !crate::access::may_give(tx, &c.workspace_id, &crate::access::of_run(tx, &r.id)?, &a)? {
-            continue;
-        }
-        let from = Actor::Agent { agent_id: r.agent_id.clone(), run_id: r.id.clone() };
-        let who = mark::name_of(tx, &Sender::of(&from));
-        let mut n = NewRun::new(&c.id, &a, RunKind::Chat, &text, &from).input(
-            kind::NEWS,
-            None,
-            format!(
-                "{who} named you in the group. Their message is above. Answer if you have something to add."
-            ),
-        );
-        // The reply belongs to the group, not to a run that has ended. Its limits still hold.
-        n.parent_run_id = None;
-        flow::start(tx, &c.workspace_id, n)?;
-    }
-    Ok(())
 }

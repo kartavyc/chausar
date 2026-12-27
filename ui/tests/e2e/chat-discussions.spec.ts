@@ -29,6 +29,9 @@ test("start empty, review a changed lead and return to a separate draft after ar
   await button("Discussions").click();
   await button("Team chat settings").click();
   await dialog.getByLabel("Purpose").fill("Plan the workshop");
+  await dialog.getByLabel("Active assignments at once").fill("0");
+  await expect(button("Save")).toBeDisabled();
+  await dialog.getByLabel("Active assignments at once").fill("2");
   await button("Plans").click();
   await button("Use this folder").click();
   await dialog.getByRole("checkbox", { name: "Mute alerts for finished replies" }).check();
@@ -44,6 +47,7 @@ test("start empty, review a changed lead and return to a separate draft after ar
   await expect(button("Remove picture")).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toContainText("Finished reply alerts are muted.");
+  expect(await app.call("conversations.channel", { id }, ws)).toMatchObject({ active_limit: 2 });
   await dialog.getByLabel("Discussion name").fill("Invitations");
   await button("Start discussion").click();
   await expect(button("Back to Studio")).toBeVisible();
@@ -119,6 +123,10 @@ test("a paired member loses an open discussion immediately when workspace access
     [new URL(app.url).host, ws] as const,
   );
   await page.goto(app.url + "/chat/" + child.id);
+  await page.getByRole("button", { name: "Discussions", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Studio");
+  await expect(page.getByRole("button", { name: "Team chat settings" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.getByRole("radio", { name: "Team post" }).click();
   await page.getByLabel("Write a team post").fill("A workshop-only message");
   await page.getByRole("button", { name: "Post to team" }).click();
@@ -147,6 +155,51 @@ test("Hindi discussion navigation fits a narrow phone", async ({ app, page }) =>
   await page.getByRole("button", { name: "चर्चाएँ" }).click();
   await expect(page.getByRole("dialog")).toContainText("शुक्रवार की बैठक");
   expect(await page.getByRole("dialog").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBeTruthy();
+});
+
+test("Hindi team limits and deliberate handoffs work from a discussion", async ({ app, page }) => {
+  const { ws, id, first, lead } = await setup(app);
+  const child = (await app.call(
+    "conversations.discuss",
+    { channel_id: id, title: "निमंत्रण" },
+    ws,
+  )) as Conversation;
+  const prompt = "Check badges for the workshop";
+  app.ai.turns = [{ when: prompt, steps: [() => ({ text: "@Chausar Please check the badges." })] }];
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() =>
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" })),
+  );
+  await app.open(page, "/chat/" + child.id, ws);
+  await page.getByRole("button", { name: "चर्चाएँ" }).click();
+  await page.getByRole("button", { name: "टीम की बातचीत की सेटिंग" }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByLabel("एक साथ चलने वाले काम").fill("2");
+  await settings.getByLabel("हर अनुरोध पर अपने आप काम सौंपने की सीमा").fill("0");
+  expect(await settings.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBeTruthy();
+  await settings.getByRole("button", { name: "सहेजें", exact: true }).click();
+  await expect(settings).toContainText("Studio");
+  await page.keyboard.press("Escape");
+  const room = { conversation_id: child.id };
+  await app.call("messages.send", { ...room, text: prompt }, ws);
+  const held = page.getByText("अनुरोध की सीमा पर अपने आप काम सौंपना रुका है।", { exact: false });
+  await expect(held).toBeVisible();
+  await expect(held).toContainText("Chausar");
+  expect(await app.call("runs.list", room, ws)).toMatchObject([{ agent_id: first }]);
+
+  const saved = await app.call("conversations.channel", { id }, ws);
+  expect(saved).toMatchObject({ active_limit: 2, handoff_limit: 0 });
+  await app.call(
+    "conversations.set_channel",
+    { ...(saved as Record<string, unknown>), handoff_limit: 4 },
+    ws,
+  );
+  await page.reload();
+  await expect(held).toBeVisible();
+  expect(await app.call("runs.list", room, ws)).toHaveLength(1);
+  await page.getByRole("button", { name: "काम आगे सौंपें", exact: true }).click();
+  await expect(held).toHaveCount(0);
+  await expect.poll(() => app.call("runs.list", { ...room, agent_id: lead }, ws)).toHaveLength(1);
 });
 
 test("a reply to a removed agent cannot silently reach the new lead", async ({ app, page }) => {

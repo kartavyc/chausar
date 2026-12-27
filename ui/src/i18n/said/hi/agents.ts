@@ -31,6 +31,9 @@ export const hi: Words = {
   "Start a team discussion": "टीम में चर्चा शुरू करें",
   "See team chat settings": "टीम की बातचीत की सेटिंग देखें",
   "Change team chat settings": "टीम की बातचीत की सेटिंग बदलें",
+  "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.":
+    "एक साथ चलने वाले कामों के लिए 1 से 16 और अपने आप काम सौंपने के लिए 0 से 32 तक चुनें।",
+  "Only the owner can continue a handoff that reached its limit.": "सीमा पर रुका काम केवल मालिक आगे सौंप सकते हैं।",
   "Choose a team chat to start a discussion.": "चर्चा शुरू करने के लिए टीम की बातचीत चुनें।",
   "Change the team in the main chat.": "मुख्य बातचीत में टीम बदलें।",
   "Remove the discussions before deleting this team chat.": "टीम की यह बातचीत मिटाने से पहले इसकी चर्चाएँ हटाएँ।",

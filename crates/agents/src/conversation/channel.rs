@@ -162,12 +162,17 @@ struct ChannelSettings {
     folder: String,
     picture: Option<String>,
     quiet: bool,
+    #[serde(default)]
+    active_limit: Option<u32>,
+    #[serde(default)]
+    handoff_limit: Option<u32>,
 }
 
 fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
     root(&in_workspace(db, ws, id)?)?;
     Ok(db.query_row(
-        "SELECT channel_revision, channel_purpose, channel_folder, channel_picture, channel_quiet
+        "SELECT channel_revision, channel_purpose, channel_folder, channel_picture, channel_quiet,
+                channel_active_limit, channel_handoff_limit
          FROM conversations WHERE id=?",
         [id],
         |r| {
@@ -178,6 +183,8 @@ fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
                 folder: r.get(2)?,
                 picture: r.get(3)?,
                 quiet: r.get(4)?,
+                active_limit: Some(r.get(5)?),
+                handoff_limit: Some(r.get(6)?),
             })
         },
     )?)
@@ -198,20 +205,38 @@ fn save(c: Ctx, i: ChannelSettings) -> Result<ChannelSettings> {
     if let Some(rgba) = &i.picture {
         crate::agent::portrait::validate(rgba)?;
     }
+    if i.active_limit.is_some_and(|n| !(1..=16).contains(&n)) || i.handoff_limit.is_some_and(|n| n > 32) {
+        return Err(Error::invalid("Choose 1 to 16 active assignments and 0 to 32 automatic handoffs."));
+    }
     c.write(|tx| {
-        root(&in_workspace(tx, ws, &i.id)?)?;
+        let previous = settings(tx, ws, &i.id)?;
         let revision = uuid::Uuid::new_v4().simple().to_string();
         let changed = tx.execute(
             "UPDATE conversations SET channel_revision=?, channel_purpose=?, channel_folder=?,
-                channel_picture=?, channel_quiet=?, updated_at=?
+                channel_picture=?, channel_quiet=?, channel_active_limit=coalesce(?,channel_active_limit),
+                channel_handoff_limit=coalesce(?,channel_handoff_limit), updated_at=?
              WHERE id=? AND channel_revision=? AND state<>'archived'",
-            params![revision, i.purpose.trim(), i.folder, i.picture, i.quiet, tx.now, i.id, i.revision],
+            params![
+                revision,
+                i.purpose.trim(),
+                i.folder,
+                i.picture,
+                i.quiet,
+                i.active_limit,
+                i.handoff_limit,
+                tx.now,
+                i.id,
+                i.revision
+            ],
         )?;
         if changed == 0 {
             return Err(Error::conflict("The team or chat changed. Review it before posting."));
         }
         tx.emit(NewEvent::new(ws, "conversations", "updated", &i.id, json!({})))?;
-        Ok(ChannelSettings { revision, purpose: i.purpose.trim().into(), ..i })
+        if i.active_limit.is_some_and(|n| Some(n) > previous.active_limit) {
+            super::limits::schedule(tx, ws, &i.id)?;
+        }
+        settings(tx, ws, &i.id)
     })
 }
 

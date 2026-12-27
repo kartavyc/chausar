@@ -144,7 +144,7 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
 }
 
 /// A human post counts for readers, never as model input. Keep it out of
-/// history limits, memory evidence and the cap on consecutive agent turns.
+/// history limits and memory evidence.
 /// Test the part rather than the id because branches get fresh message ids.
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0

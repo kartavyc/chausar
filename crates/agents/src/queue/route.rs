@@ -269,6 +269,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
             skills: vec![],
             expect_skills: None,
             requested_tool: None,
+            handoff_to: None,
             reply_to: None,
             state: QueueState::Waiting,
             reason: String::new(),

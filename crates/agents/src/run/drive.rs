@@ -114,12 +114,20 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
             RunState::Waiting | RunState::Blocked => {
                 let woken = k.db().write(|tx| {
                     // Looked at again inside the transaction, so news cannot slip in between.
-                    if !waits::ready(tx, id)? {
+                    let run = get(tx, id)?;
+                    if !matches!(run.state, RunState::Waiting | RunState::Blocked) || !waits::ready(tx, id)? {
+                        return Ok(None);
+                    }
+                    if let Some(channel) = conversation::limits::for_run(tx, &run)?
+                        && !conversation::limits::may_start(tx, &channel, &run)?
+                    {
+                        conversation::limits::schedule(tx, &run.workspace_id, &channel)?;
                         return Ok(None);
                     }
                     tx.advance::<RunMachine>(id, RunEvent::Resume, None)?;
                     tx.execute("UPDATE runs SET stuck=NULL, ended_at=NULL WHERE id=?", [id])?;
                     crate::task::run_resumed(tx, &run)?;
+                    conversation::limits::schedule_for_run(tx, &run)?;
                     get(tx, id).map(Some)
                 })?;
                 match woken {
@@ -174,22 +182,33 @@ async fn permit(live: &Live, cancel: &CancellationToken) -> Option<tokio::sync::
 
 /// Give a queued run the floor, if it may have it.
 fn begin(tx: &Tx, run: &Run) -> Result<Option<Run>> {
+    let run = get(tx, &run.id)?;
+    if run.state != RunState::Queued {
+        return Ok(None);
+    }
     let a = agent::get(tx, &run.agent_id)?;
     let c = conversation::get(tx, &run.conversation_id)?;
     if a.state != AgentState::Active || c.state != ConversationState::Open {
+        conversation::limits::schedule_for_run(tx, &run)?;
         return Ok(None);
     }
-    let busy: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND id<>? AND state IN ('working','checking'))",
-        [&run.conversation_id, &run.id],
-        |r| r.get(0),
-    )?;
+    let busy = if let Some(channel) = conversation::limits::for_run(tx, &run)? {
+        !conversation::limits::may_start(tx, &channel, &run)?
+    } else {
+        tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND state IN ('working','checking'))",
+            [&run.conversation_id],
+            |r| r.get(0),
+        )?
+    };
     if busy {
+        conversation::limits::schedule_for_run(tx, &run)?;
         return Ok(None); // `flow::next` gives it the floor when the other one lets go
     }
     tx.advance::<RunMachine>(&run.id, RunEvent::Start, None)?;
     tx.execute("UPDATE runs SET started_at=coalesce(started_at,?) WHERE id=?", params![tx.now, run.id])?;
-    crate::task::run_started(tx, run)?;
+    crate::task::run_started(tx, &run)?;
+    conversation::limits::schedule_for_run(tx, &run)?;
     get(tx, &run.id).map(Some)
 }
 
@@ -320,6 +339,19 @@ pub fn recover(k: &Kernel) -> Result<()> {
             }
             Ok(())
         })?;
+    }
+    // A capacity wait can live entirely in the message queue, with no run or job yet.
+    let queued_channels: Vec<String> = k.db().read(|db| {
+        let mut q = db.prepare(
+            "SELECT DISTINCT coalesce(c.channel_id,c.id) FROM queued_messages m
+             JOIN conversations c ON c.id=m.conversation_id AND c.workspace_id=m.workspace_id
+             WHERE m.state='waiting' AND c.state='open' AND c.kind='group' AND c.parent_id IS NULL
+               AND c.origin<>'history_import'",
+        )?;
+        Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    })?;
+    for channel in queued_channels {
+        k.db().write(|tx| flow::next(tx, &channel))?;
     }
     let (k, mut events) = (k.clone(), k.db().watch());
     let Some(live) = k.ext::<Live>() else { return Ok(()) };

@@ -4,7 +4,7 @@ use super::{MessageSend, QueueEvent, QueueMachine, QueueState, changed, check_re
 use crate::conversation;
 use crate::run::flow;
 use crate::types::*;
-use chausar_kernel::{Actor, Ctx, DONE, Error, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, DONE, Error, Op, Result, Setup};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,7 +77,11 @@ fn queue_event(
     let ws = c.workspace()?.to_string();
     c.write(|tx| {
         let m = item(tx, &ws, id)?;
-        if !(c.actor == Actor::Owner && matches!(e, QueueEvent::Cancel)) {
+        let handoff = m.reason == super::handoff::LIMIT && matches!(e, QueueEvent::Continue);
+        if handoff && c.actor != Actor::Owner {
+            return Err(Error::new(Code::Denied, "Only the owner can continue a handoff that reached its limit."));
+        }
+        if !(c.actor == Actor::Owner && (handoff || matches!(e, QueueEvent::Cancel))) {
             require_author(c, &m.sender)?;
         }
         if let Some(snapshot) = snapshot { snapshot.check(&m)?; }
@@ -92,6 +96,9 @@ fn queue_event(
         }
         if matches!(e, QueueEvent::Continue | QueueEvent::Release) {
             let chat=conversation::in_workspace(tx,&ws,&m.conversation_id)?;
+            if handoff && !super::handoff::check_held(tx, &chat, &m)? {
+                return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+            }
             check_recipient(
                 tx,
                 &chat,
