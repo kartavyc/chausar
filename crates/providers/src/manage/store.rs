@@ -69,6 +69,14 @@ pub enum ProviderKind {
 pub struct Reach {
     /// Explicit grants are required even for a personal workspace. Existing setups are unchanged.
     pub scoped: bool,
+    /// Opaque identity of an explicit client replacement. Independent of health checks,
+    /// timestamps and vault rewrites, including re-entering the same credential.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub client_id: String,
+    /// Only a direct replacement of a connected client can retire its wait.
+    /// Disconnecting and entering the same key again is not a replacement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
     /// A key replacement invalidates the previous runtime, even mid-turn. This is an opaque
     /// vault slot identifier. No credential is included in provider settings.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,6 +96,13 @@ pub struct Reach {
     pub hosts: Vec<String>,
     /// The owner added it, so the owner can remove it.
     pub custom: bool,
+}
+
+impl Reach {
+    pub fn replace_client(&mut self, connected: bool) {
+        self.replaces = connected.then(|| self.client_id.clone());
+        self.client_id = chausar_kernel::new_id("client");
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -353,12 +368,13 @@ fn settle(tx: &Tx, before: &Provider, to: ProviderState) -> Result<Provider> {
 }
 
 /// How a real turn went. An answer is the only thing that makes a provider `ready`.
-pub fn outcome(tx: &Tx, id: &str, error: Option<&Error>) -> Result<()> {
+pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -> Result<()> {
     let p = match get(tx, id) {
         Err(e) if e.code == Code::NotFound => return Ok(()), // removed while it worked
         p => p?,
     };
-    if p.disabled {
+    // An old response cannot prove or discredit the client that replaced it.
+    if p.disabled || client.is_some_and(|id| id != p.reach.client_id) {
         return Ok(());
     }
     let Some(e) = error else {
@@ -367,6 +383,9 @@ pub fn outcome(tx: &Tx, id: &str, error: Option<&Error>) -> Result<()> {
             params![tx.now, id],
         )?;
         settle(tx, &p, ProviderState::Ready)?;
+        if p.connected && p.answered_at.is_none() && p.reach.replaces.is_some() {
+            tx.wake_jobs(&format!("provider-limit:{id}"))?;
+        }
         return Ok(());
     };
     let Some(why) = explain(&p, e) else { return Ok(()) };
@@ -403,8 +422,8 @@ pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
 /// The owner says it may not be used any more.
 pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
     let p = get(tx, id)?;
-    if p.reach.key_id.is_some() {
-        set_reach(tx, id, &Reach { key_id: None, ..p.reach.clone() })?;
+    if p.reach.key_id.is_some() || p.reach.replaces.is_some() {
+        set_reach(tx, id, &Reach { key_id: None, replaces: None, ..p.reach.clone() })?;
     }
     tx.execute(
         "UPDATE providers SET connected_at=NULL, answered_at=NULL, known_as=NULL, disabled=1, spent=0, account=NULL, limits='[]', fix=NULL,

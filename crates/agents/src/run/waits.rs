@@ -89,11 +89,11 @@ pub fn on(tx: &Tx, run: &Run, kind: WaitKind, key: &str, title: &str, until: Opt
         params![id, run.workspace_id, run.id, enum_str(&kind)?, key, title, until, tx.now],
     )?;
     if let Some(at) = until {
-        tx.enqueue(
-            NewJob::new(&run.workspace_id, "agents.timer", json!({ "id": id }))
-                .at(at)
-                .dedupe(format!("timer:{id}")),
-        )?;
+        let timer =
+            NewJob::new(&run.workspace_id, "agents.timer", json!({ "id": id })).dedupe(format!("timer:{id}"));
+        // One job owns both the deadline and any earlier replacement. It checks
+        // immediately in case the old client's reply arrived after the switch.
+        tx.enqueue(if kind == WaitKind::Provider && run.limited.is_some() { timer } else { timer.at(at) })?;
     }
     if matches!(kind, WaitKind::Connection | WaitKind::Provider) && until.is_none() {
         tx.enqueue(
@@ -228,14 +228,32 @@ impl JobHandler for Timer {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let id = job.payload::<TimerOf>()?.id;
         job.k.db().write(|tx| {
-            let row: Option<(String, String, String)> = tx
+            let row: Option<(String, String, String, String, Ms)> = tx
                 .query_row(
-                    "SELECT run_id, kind, title FROM run_waits WHERE id=? AND state='open'",
-                    [&id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    "SELECT run_id, kind, title, key, until FROM run_waits
+                     WHERE id=? AND workspace_id=? AND state='open' AND until IS NOT NULL",
+                    params![id, job.workspace()?],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
-            let Some((run, kind, title)) = row else { return Ok(()) };
+            let Some((run, kind, title, key, at)) = row else { return Outcome::done() };
+            if tx.now < at {
+                if kind != "provider" {
+                    return Ok(Outcome::Again { at });
+                }
+                let r = get(tx, &run)?;
+                let (Some(previous), Some(provider), Some(hub)) =
+                    (&r.limited, &r.choice.provider_id, job.k.ext::<chausar_providers::ProviderHub>())
+                else {
+                    return Ok(Outcome::Again { at });
+                };
+                if r.workspace_id != job.workspace()? || key != format!("provider:{provider}") {
+                    return Ok(Outcome::Again { at });
+                }
+                if hub.verified_client(tx, &r.workspace_id, &r.choice, Some(previous), tx.now)?.is_none() {
+                    return Ok(Outcome::Wait { key: format!("provider-limit:{provider}"), until: Some(at) });
+                }
+            }
             let text = match kind.as_str() {
                 "time" => {
                     format!("The time you were waiting for has come: {}.", inline("you, earlier", &title))
@@ -248,11 +266,11 @@ impl JobHandler for Timer {
                     inline("what you waited for", &title)
                 ),
             };
-            tx.advance::<WaitMachine>(&id, WaitEvent::Meet, Some("time"))?;
+            let why = if tx.now < at { "provider replaced" } else { "time" };
+            tx.advance::<WaitMachine>(&id, WaitEvent::Meet, Some(why))?;
             tell(tx, &run, kind::NEWS, Some(&id), &text)?;
-            Ok(())
-        })?;
-        Outcome::done()
+            Outcome::done()
+        })
     }
 }
 

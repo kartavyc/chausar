@@ -140,7 +140,7 @@ impl Desk {
         if i.manual_model.is_some() && listed.api() != Some(models::Kind::Compatible) {
             return Err(Error::invalid("Enter a model name only for a custom server."));
         }
-        if listed.api().is_none() {
+        let Some(api) = listed.api() else {
             if key.is_some() || i.base_url.is_some() {
                 return Err(Error::invalid(format!(
                     "{} has its own sign-in and takes no key or address here.",
@@ -153,7 +153,7 @@ impl Desk {
             self.backend(&p.id)?.signed_in().await?;
             c.write(|tx| store::connect(tx, &p.id))?;
             return self.prove(&c.k, &payer(c)?, &p.id).await;
-        }
+        };
         super::service::safe_label(
             key,
             &[
@@ -186,9 +186,23 @@ impl Desk {
         let source = match (&key, moved) {
             (Some(k), _) => roster::this_key(Some(k.clone())),
             (None, true) => roster::this_key(None),
-            (None, false) => roster::saved_key(c.k.vault(), &listed, &p.reach),
+            (None, false) => roster::saved_key(&c.k, &listed, &p.reach),
         };
         let mut reach = Reach { base_url: base, manual_model: manual.clone(), ..p.reach.clone() };
+        let old_url = p.base_url.as_deref().unwrap_or(api.address());
+        let new_url = if reach.base_url.is_empty() { api.address() } else { &reach.base_url };
+        let new_key = match &key {
+            Some(key) => {
+                c.k.vault()
+                    .get(&roster::credential_name(&p.id, &p.reach))?
+                    .is_none_or(|old| old.expose() != key.expose())
+            }
+            None => false,
+        };
+        let new_client = new_key || old_url != new_url;
+        if new_client {
+            reach.replace_client(p.connected);
+        }
         if p.custom && (key.is_some() || moved) {
             reach.key_id = key.as_ref().map(|_| chausar_kernel::new_id("slot"));
         }
@@ -221,15 +235,13 @@ impl Desk {
             None
         };
         c.write(|tx| {
-            if p.custom {
-                // Checking a server takes time. Never undo a change made in another window.
-                let current = store::get(tx, &p.id)?;
-                if current.reach != p.reach
-                    || current.connected != p.connected
-                    || (p.reach.scoped && p.connected && !store::granted(tx, &p.id, &workspace)?)
-                {
-                    return Err(fault::no_access(&p.id));
-                }
+            // Checking a server takes time. Never undo a change made in another window.
+            let current = store::get(tx, &p.id)?;
+            if current.reach != p.reach
+                || current.connected != p.connected
+                || (p.reach.scoped && p.connected && !store::granted(tx, &p.id, &workspace)?)
+            {
+                return Err(fault::no_access(&p.id));
             }
             if (p.reach.scoped || local) && !p.connected {
                 store::keep_default(tx)?;
@@ -257,16 +269,13 @@ impl Desk {
             store::connect(tx, &p.id)?;
             store::apply(tx, &p.id, &health, Look::Check)?;
             if let Some(usage) = &proof {
-                store::outcome(tx, &p.id, None)?;
+                store::outcome(tx, &p.id, Some(&reach.client_id), None)?;
                 super::usage::record(tx, usage)?;
             }
             Ok(())
         })?;
-        self.hub.add_backend(
-            &p.id,
-            &p.name,
-            listed.build(c.k.home(), &reach, roster::saved_key(c.k.vault(), &listed, &reach))?,
-        );
+        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
+        self.install(&c.k, &p, &reach, backend)?;
         // Connecting a model server discloses its list, not consent to load a
         // possibly paid model. Wait for a choice and a separate, explicit test.
         if local {

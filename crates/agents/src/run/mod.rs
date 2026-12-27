@@ -124,6 +124,8 @@ pub struct Run {
     pub choice: Choice,
     #[serde(skip)]
     pub(crate) check_in: Option<check_in::Mode>,
+    #[serde(skip)]
+    pub(crate) limited: Option<String>,
     pub tried: Vec<String>,
     /// The tightest autonomy of everyone who passed this work along.
     pub autonomy: Autonomy,
@@ -195,6 +197,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         used: json_col(r, "used")?,
         choice: saved.choice,
         check_in: saved.check_in,
+        limited: saved.limited,
         tried: json_col(r, "tried")?,
         autonomy: enum_col(r, "autonomy")?,
         tools: limit(r)?,

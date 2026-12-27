@@ -20,6 +20,10 @@ pub(super) struct Saved {
     pub choice: Choice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_in: Option<Mode>,
+    /// Client that returned a limit. The retry stays on this provider even if
+    /// it was selected implicitly and the default has since changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited: Option<String>,
 }
 
 pub(super) fn unavailable() -> Error {
@@ -76,7 +80,7 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         r.effort = want.effort;
     }
     let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
-    let saved = Saved { choice: pick, check_in: Some(mode) };
+    let saved = Saved { choice: pick, check_in: Some(mode), limited: None };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
         k.db().read(check)?;

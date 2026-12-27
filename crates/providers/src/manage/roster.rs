@@ -9,7 +9,7 @@ use crate::backend::Backend;
 use crate::claude::{self, Claude};
 use crate::codex::{self, Codex};
 use crate::models::{Api, KeySource, Kind};
-use chausar_kernel::{Home, Result, Secret, Vault};
+use chausar_kernel::{Home, Kernel, Result, Secret};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -104,13 +104,20 @@ pub fn credential_name(id: &str, reach: &Reach) -> String {
     }
 }
 /// An in-flight turn must never pick up a replacement key for another server or workspace.
-pub fn saved_key(vault: &Vault, provider: &Listed, reach: &Reach) -> KeySource {
+pub fn saved_key(k: &Kernel, provider: &Listed, reach: &Reach) -> KeySource {
     let slot = credential_name(&provider.id, reach);
     let required = reach.key_id.is_some();
-    let (vault, id, name) = (vault.clone(), provider.id.clone(), provider.name.clone());
+    let (vault, db) = (k.vault().clone(), k.db().clone());
+    let (id, name, client) = (provider.id.clone(), provider.name.clone(), reach.client_id.clone());
     Arc::new(move || {
         let value = vault.get(&slot)?;
-        if required && value.is_none() {
+        // Built-ins share a fixed vault slot with the owner's connector settings.
+        // Check after reading so a retired runtime cannot carry a new key away.
+        let current = db.read(|c| Ok(c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM providers WHERE id=? AND coalesce(json_extract(setup,'$.client_id'),'')=?)",
+            [&id, &client], |r| r.get::<_, bool>(0),
+        )?))?;
+        if !current || (required && value.is_none()) {
             return Err(crate::fault::auth(&id, &name));
         }
         Ok(value)

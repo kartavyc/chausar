@@ -28,6 +28,8 @@ pub struct Resolved {
     pub model: Option<String>,
     pub effort: Option<Effort>,
     pub runtime: Arc<dyn Runtime>,
+    /// The client doing the work, including while a replacement is being tested.
+    pub client_id: String,
 }
 
 /// One turn's cost, kept for `usage.summary`. Recording the same `run_id` and `turn` again
@@ -47,6 +49,8 @@ pub struct RunUsage {
 pub(crate) struct Entry {
     pub name: String,
     pub runtime: Arc<dyn Runtime>,
+    /// The client doing the work, including while a replacement is being tested.
+    pub client_id: String,
     /// Missing for runtimes added by hand, which are simply there.
     pub backend: Option<Arc<dyn Backend>>,
     /// One check at a time.
@@ -80,6 +84,7 @@ impl ProviderHub {
             Entry {
                 name: name.into(),
                 runtime,
+                client_id: String::new(),
                 backend: None,
                 looking: Arc::default(),
                 trying: Arc::default(),
@@ -87,11 +92,12 @@ impl ProviderHub {
             },
         );
     }
-    pub(crate) fn add_backend(&self, id: &str, name: &str, b: Arc<dyn Backend>) {
+    pub(crate) fn add_backend(&self, id: &str, name: &str, client_id: &str, b: Arc<dyn Backend>) {
         let old = self.entry(id);
         let e = Entry {
             name: name.into(),
             runtime: b.clone(),
+            client_id: client_id.into(),
             backend: Some(b),
             looking: old.as_ref().map(|e| e.looking.clone()).unwrap_or_default(),
             trying: old.as_ref().map(|e| e.trying.clone()).unwrap_or_default(),
@@ -165,6 +171,7 @@ impl ProviderHub {
             model: want.model,
             effort: want.effort,
             runtime: e.runtime,
+            client_id: e.client_id,
         })
     }
     /// One with tools Chausar cannot control works for a business only where the owner allowed it.
@@ -275,16 +282,49 @@ impl ProviderHub {
                 model: c.model,
                 effort: c.effort,
                 runtime: e.runtime,
+                client_id: e.client_id,
             })
         });
         Ok(next)
+    }
+    /// Return the installed, verified client allowed to retry this work. Before
+    /// expiry it must specifically supersede the client that imposed the limit.
+    pub fn verified_client(
+        &self,
+        db: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        pick: &Choice,
+        replaces: Option<&str>,
+        now: chausar_kernel::Ms,
+    ) -> Result<Option<String>> {
+        let Some(id) = &pick.provider_id else { return Ok(None) };
+        let Some(entry) = self.entry(id) else { return Ok(None) };
+        if !self.managed || replaces == Some(&entry.client_id) || self.check_pick(db, ws, pick).is_err() {
+            return Ok(None);
+        }
+        let p = store::get(db, id)?;
+        let ready = p.reach.client_id == entry.client_id
+            && replaces.is_none_or(|old| p.reach.replaces.as_deref() == Some(old))
+            && p.answered_at.is_some()
+            && !p.spent
+            && p.reason.is_none()
+            && !p.limits.iter().any(|l| l.used_percent >= 100.0 && l.resets_at.is_none_or(|t| t > now));
+        Ok(ready.then_some(entry.client_id))
+    }
+
+    /// Report only for the client that actually took the turn.
+    pub fn report_turn(&self, k: &Kernel, r: &Resolved, error: Option<&Error>) -> Result<()> {
+        if !self.managed {
+            return Ok(());
+        }
+        k.db().write(|tx| store::outcome(tx, &r.provider_id, Some(&r.client_id), error))
     }
     /// Tell the hub how a turn went, so its health reflects real use.
     pub fn report(&self, k: &Kernel, provider_id: &str, error: Option<&Error>) -> Result<()> {
         if !self.managed {
             return Ok(());
         }
-        k.db().write(|tx| store::outcome(tx, provider_id, error))
+        k.db().write(|tx| store::outcome(tx, provider_id, None, error))
     }
     /// Has this optional model turn already incurred usage, even in another window?
     pub fn has_usage(&self, k: &Kernel, ws: &str, run_id: &str, turn: u32) -> Result<bool> {

@@ -155,3 +155,47 @@ async fn an_older_turn_cannot_send_the_replacement_key_to_the_previous_address()
     assert_eq!(next.seen.lock().unwrap()[0].headers["authorization"], "Bearer test-two");
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_retired_builtin_cannot_read_or_prove_the_new_client() {
+    use chausar_providers::testkit::{Tools, request};
+    let models = json!({"data":[{"id":"gpt-6.2-sol","object":"model","created":3}]});
+    let old = Server::start(vec![Say::Stream(speak(Kind::OpenAi, &says("ready")))]).await.page(
+        "/models",
+        200,
+        models.clone(),
+    );
+    let new = Server::start(vec![
+        Say::Fail(503, vec![], json!({"error":{"message":"Unavailable"}})),
+        Say::Stream(speak(Kind::OpenAi, &says("ready"))),
+    ])
+    .await
+    .page("/models", 200, models);
+    let k = testkit::kernel(vec![Box::new(Providers::known(&["openai"]))]).await;
+    support::desk::settled(&k).await;
+    let connect = |s: &Server, key: &str| json!({"id":"openai","base_url":s.url,"key":key});
+    op(&k, "providers.connect", connect(&old, "test-first")).await.unwrap();
+    let hub = k.ext::<ProviderHub>().unwrap();
+    let ws = testkit::first_workspace(&k);
+    let pick = Choice { provider_id: Some("openai".into()), ..Choice::default() };
+    let first = hub.resolve(&k, &ws, &pick).unwrap();
+    let changed = op(&k, "providers.connect", connect(&new, "test-second")).await.unwrap();
+    assert_eq!(changed["state"], "unhealthy");
+    hub.report_turn(&k, &first, None).unwrap();
+    let ready = || {
+        k.db()
+            .read(|db| hub.verified_client(db, &ws, &pick, Some(&first.client_id), k.now()))
+            .unwrap()
+            .is_some()
+    };
+    assert!(!ready());
+    assert!(one(&k, "openai").await["answered_at"].is_null());
+    let dir = tempfile::tempdir().unwrap();
+    let (req, _steer) = request("Private draft", dir.path(), Tools::none());
+    assert_eq!(first.runtime.turn(req, support::collect().0).await.unwrap_err().code, Code::AuthRequired);
+    assert_eq!((old.count(), new.count()), (1, 1));
+    assert_eq!(op(&k, "providers.test", json!({"id":"openai"})).await.unwrap()["ok"], true);
+    assert!(ready());
+    assert!(k.vault().get("provider:openai:key").unwrap().is_some());
+    k.shutdown().await;
+}

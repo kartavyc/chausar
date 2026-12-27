@@ -80,10 +80,27 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let r = match resolved {
         Ok(r) => r,
         Err(e) => {
-            let provider = run.choice.provider_id.clone().unwrap_or_else(|| "default".into());
-            return failed(k, &hub, &run, &a, &provider, e, false);
+            return failed(k, &hub, &run, &a, None, e, false);
         }
     };
+
+    // A grant or the client itself may have changed again since the timer ran.
+    // A deadline alone never proves a replacement can receive the conversation.
+    if let Some(old) = &run.limited
+        && old != &r.client_id
+        && k.db().read(|c| hub.verified_client(c, &run.workspace_id, &run.choice, None, k.now()))?.as_ref()
+            != Some(&r.client_id)
+    {
+        return failed(
+            k,
+            &hub,
+            &run,
+            &a,
+            None,
+            Error::new(Code::Missing, "Choose an AI that is ready to answer."),
+            false,
+        );
+    }
 
     // A provider may still know private notes from an earlier request, even when
     // this one gets no such notes. Start from the visible conversation instead.
@@ -268,7 +285,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         && hub.is_codex(&t.r.provider_id)
         && result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
     if !lost_codex {
-        hub.report(k, &t.r.provider_id, result.as_ref().err().filter(|e| e.code != Code::Cancelled))?;
+        hub.report_turn(k, &t.r, result.as_ref().err())?;
     }
     hub.record(
         k,
@@ -323,7 +340,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 live::signal(k, &r, None);
                 return Ok(());
             }
-            failed(k, &hub, &t.run, &t.agent, &t.r.provider_id, e, t.calls > 0 || t.changed)
+            failed(k, &hub, &t.run, &t.agent, Some(&t.r), e, t.calls > 0 || t.changed)
         }
     }
 }
@@ -472,6 +489,9 @@ impl Turn<'_> {
             )?;
             if !text.is_empty() {
                 tx.execute("UPDATE runs SET result=? WHERE id=?", params![text, run.id])?;
+            }
+            if run.limited.is_some() {
+                tx.execute("UPDATE runs SET choice=json_remove(choice,'$.limited') WHERE id=?", [&run.id])?;
             }
             self.decide(tx, &get(tx, &run.id)?, e, &text)
         })?;

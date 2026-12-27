@@ -168,7 +168,7 @@ async fn run(c: &Ctx, t: Think, inherit: bool, attempts: u32) -> Result<Thought>
         if again && out.is_err() && !c.cancel.is_cancelled() {
             continue; // the plan comes first now, so it thinks again without tools of its own
         }
-        hub.report(&c.k, &r.provider_id, out.as_ref().err())?;
+        hub.report_turn(&c.k, &r, out.as_ref().err())?;
         let e = out?;
         let by =
             Provenance { provider: Some(r.provider_id.clone()), model: e.model.clone().or(r.model.clone()) };

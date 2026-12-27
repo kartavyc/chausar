@@ -77,7 +77,7 @@ impl Desk {
         }
         // Pin the account and URL for the whole test. A key replaced while
         // discovery is running must not follow the old address.
-        let key = roster::saved_key(c.k.vault(), &listed, &p.reach)()?;
+        let key = roster::saved_key(&c.k, &listed, &p.reach)()?;
         let api = Arc::new(
             Api::new(&p.id, &p.name, kind, &i.address, roster::this_key(key.clone()))?.verify_model(),
         );
@@ -94,7 +94,7 @@ impl Desk {
         }
         i.exact(&health.models)?;
         c.read(unchanged)?;
-        if roster::saved_key(c.k.vault(), &listed, &p.reach)()?.as_ref().map(|k| k.expose())
+        if roster::saved_key(&c.k, &listed, &p.reach)()?.as_ref().map(|k| k.expose())
             != key.as_ref().map(|k| k.expose())
         {
             return Err(changed());
@@ -138,7 +138,7 @@ impl Desk {
             return Err(changed());
         }
         i.exact(&after.models)?;
-        if roster::saved_key(c.k.vault(), &listed, &p.reach)()?.as_ref().map(|k| k.expose())
+        if roster::saved_key(&c.k, &listed, &p.reach)()?.as_ref().map(|k| k.expose())
             != key.as_ref().map(|k| k.expose())
         {
             return Err(changed());
@@ -147,7 +147,7 @@ impl Desk {
             unchanged(tx)?;
             store::connect(tx, &p.id)?;
             store::apply(tx, &p.id, &after, Look::Check)?;
-            store::outcome(tx, &p.id, None)?;
+            store::outcome(tx, &p.id, Some(&p.reach.client_id), None)?;
             store::set_default(
                 tx,
                 &Choice { provider_id: Some(p.id.clone()), model: Some(i.model.clone()), effort: None },

@@ -20,17 +20,19 @@ pub(super) fn failed(
     hub: &ProviderHub,
     run: &Run,
     a: &Agent,
-    provider: &str,
+    client: Option<&Resolved>,
     e: Error,
     provider_activity: bool,
 ) -> Result<()> {
+    let provider =
+        client.map(|r| r.provider_id.as_str()).or(run.choice.provider_id.as_deref()).unwrap_or("default");
     tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
     let mut tried = run.tried.clone();
     if !tried.iter().any(|t| t == provider) {
         tried.push(provider.to_string());
     }
     let switchable = ProviderHub::worth_falling_back(&e);
-    let pinned = run.check_in == Some(Mode::Selected);
+    let pinned = run.check_in == Some(Mode::Selected) || run.limited.is_some();
     let other = if !pinned && switchable && !provider_activity && !a.profile.wait_for_ai {
         fallback(k, hub, a, &tried, &e)?
     } else {
@@ -38,7 +40,7 @@ pub(super) fn failed(
     };
     let failures = run.failures + 1;
     let r = k.db().write(|tx| {
-        let now = get(tx, &run.id)?;
+        let mut now = get(tx, &run.id)?;
         if now.state != RunState::Working {
             return Ok(now);
         }
@@ -61,7 +63,7 @@ pub(super) fn failed(
             && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
-            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in })?;
+            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in, limited: None })?;
             flow::set_json(tx, &run.id, "tried", &tried)?;
             message::note(
                 tx,
@@ -72,6 +74,14 @@ pub(super) fn failed(
             return get(tx, &run.id);
         }
         tx.execute("UPDATE runs SET failures=? WHERE id=?", params![failures, run.id])?;
+        if let Some(client) = client && (e.code == Code::RateLimited || now.limited.is_some()) {
+            // A replacement gets just this retry. A second limit belongs to the
+            // new client, and an outage must return to ordinary timed backoff.
+            now.choice.provider_id = Some(client.provider_id.clone());
+            now.limited = (e.code == Code::RateLimited).then(|| client.client_id.clone());
+            let saved = Saved { choice: now.choice.clone(), check_in: now.check_in, limited: now.limited.clone() };
+            flow::set_json(tx, &run.id, "choice", &saved)?;
+        }
         let wait = |title: String, until: Option<Ms>| -> Result<Run> {
             waits::on(tx, &now, WaitKind::Provider, &format!("provider:{provider}"), &title, until)?;
             tx.advance::<RunMachine>(&run.id, RunEvent::Wait, Some(&title))?;

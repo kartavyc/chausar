@@ -98,8 +98,8 @@ impl Module for Providers {
         })?;
         for p in k.db().read(store::list)? {
             let Some(l) = desk.listed(&p) else { continue }; // known to a newer version only
-            match l.build(k.home(), &p.reach, roster::saved_key(k.vault(), &l, &p.reach)) {
-                Ok(b) => self.hub.add_backend(&p.id, &p.name, b),
+            match l.build(k.home(), &p.reach, roster::saved_key(k, &l, &p.reach)) {
+                Ok(b) => self.hub.add_backend(&p.id, &p.name, &p.reach.client_id, b),
                 Err(e) => tracing::warn!(provider = p.id, error = ?e, "could not set up"),
             }
         }
@@ -172,9 +172,31 @@ impl Desk {
         self.hub.entry(id).and_then(|e| e.backend).ok_or_else(|| Error::not_found("provider", id))
     }
 
+    /// Installation follows the committed vault write. A newer save may already
+    /// have won. A pre-tested candidate may also have woken timers before this swap.
+    fn install(
+        &self,
+        k: &Kernel,
+        p: &Provider,
+        reach: &store::Reach,
+        backend: Arc<dyn Backend>,
+    ) -> Result<()> {
+        k.db().write(|tx| {
+            let current = store::get(tx, &p.id)?;
+            if &current.reach != reach {
+                return Err(fault::no_access(&p.id));
+            }
+            self.hub.add_backend(&p.id, &p.name, &reach.client_id, backend);
+            if reach.replaces.as_ref() == Some(&p.reach.client_id) && current.answered_at.is_some() {
+                tx.wake_jobs(&format!("provider-limit:{}", p.id))?;
+            }
+            Ok(())
+        })
+    }
+
     async fn look(&self, k: &Kernel, id: &str, how: Look) -> Result<Provider> {
         let e = self.hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
-        let backend = self.backend(id)?;
+        let backend = e.backend.ok_or_else(|| Error::not_found("provider", id))?;
         let _one = e.looking.lock().await;
         let work = async {
             match how {
@@ -189,7 +211,13 @@ impl Desk {
             Ok(Err(_)) => Health::broken(&Error::internal(format!("{} could not be checked.", e.name))),
             Err(_) => Health::broken(&Error::unavailable(format!("{} did not answer in time.", e.name))),
         };
-        k.db().write(|tx| store::apply(tx, id, &h, how))
+        k.db().write(|tx| {
+            let current = store::get(tx, id)?;
+            if current.reach.client_id != e.client_id {
+                return Ok(current);
+            }
+            store::apply(tx, id, &h, how)
+        })
     }
 
     /// Everything, or only one, side by side.
@@ -260,9 +288,10 @@ impl Desk {
         // Try what will be used, unless another model was asked for.
         let chosen = k.db().read(store::choices)?.default;
         let model = model.or(chosen.filter(|c| c.provider_id.as_deref() == Some(id)).and_then(|c| c.model));
-        let runtime = self.backend(id)?;
+        let entry = self.hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
+        let runtime = entry.backend.ok_or_else(|| Error::not_found("provider", id))?;
         let usage = Self::probe(k, workspace, id, model, runtime).await;
-        self.hub.report(k, id, usage.as_ref().err())?;
+        k.db().write(|tx| store::outcome(tx, id, Some(&entry.client_id), usage.as_ref().err()))?;
         self.hub.record(k, usage?)?;
         // Some show their models only in a conversation.
         let known = k.db().read(|c| store::get(c, id))?;

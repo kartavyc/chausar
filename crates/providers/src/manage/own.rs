@@ -90,7 +90,7 @@ impl Desk {
         };
         let id = new_id("provider");
         let listed = roster::Listed::custom(&id, &name, &reach);
-        let backend = listed.build(c.k.home(), &reach, roster::saved_key(c.k.vault(), &listed, &reach))?;
+        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
         if let Some(what) = backend.before().filter(|_| !i.agreed) {
             return Err(fault::not_agreed(&id, &name, &what));
         }
@@ -102,7 +102,7 @@ impl Desk {
             }
             store::ensure(tx, &id, &name, listed.kind, &reach)
         })?;
-        self.hub.add_backend(&id, &name, backend);
+        self.hub.add_backend(&id, &name, &reach.client_id, backend);
         let connect =
             Connect { id: id.clone(), key: i.key, base_url: None, manual_model: None, agreed: i.agreed };
         let done = self.connect(c, connect).await;
@@ -137,10 +137,39 @@ impl Desk {
             Error::new(Code::NotAllowedNow, format!("{} needs no addresses.", p.name))
                 .recovery("This is only for programs that Chausar shuts in.")
         })?;
-        let reach = Reach { hosts: good_hosts(&i.hosts)?, ..p.reach.clone() };
-        c.write(|tx| store::set_reach(tx, &p.id, &reach))?;
-        let backend = listed.build(c.k.home(), &reach, roster::saved_key(c.k.vault(), &listed, &reach))?;
-        self.hub.add_backend(&p.id, &p.name, backend);
+        let hosts = good_hosts(&i.hosts)?;
+        let mut reach = Reach { hosts, ..p.reach.clone() };
+        let changed = reach.hosts != p.hosts;
+        if changed {
+            reach.replace_client(p.connected);
+        }
+        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
+        let needs_test = c.write(|tx| {
+            let current = store::get(tx, &p.id)?;
+            if current.reach != p.reach || current.connected != p.connected {
+                return Err(fault::no_access(&p.id));
+            }
+            store::set_reach(tx, &p.id, &reach)?;
+            if changed && current.answered_at.is_some() {
+                // An old answer does not prove the new launch. Changing hosts alone
+                // does not authorize a new paid test for a working program.
+                tx.execute("UPDATE providers SET answered_at=NULL WHERE id=?", [&p.id])?;
+                if current.state == store::ProviderState::Ready {
+                    store::apply(
+                        tx,
+                        &p.id,
+                        &crate::backend::Health::new(crate::backend::Found::Unproven),
+                        super::Look::Glance,
+                    )?;
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })?;
+        self.install(&c.k, &p, &reach, backend)?;
+        if needs_test {
+            return c.read(|db| store::get(db, &p.id));
+        }
         self.answer(&c.k, &payer(c)?, &p.id).await
     }
 }
