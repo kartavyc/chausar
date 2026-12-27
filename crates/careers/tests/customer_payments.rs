@@ -175,6 +175,7 @@ impl Desk {
                 timers: false,
                 bases: Default::default(),
                 submitters: vec![],
+                bridge: None,
             }),
             Box::new(chausar_business::Business),
             Box::new(connect),
