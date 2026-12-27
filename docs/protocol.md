@@ -22,3 +22,7 @@ Under **Settings → This device → Connection on this device**, turn on **Priv
 The desktop checks the destination before sending a pairing code or key, opening or retrying a socket, or transferring files. Use a trusted HTTPS certificate for the literal IP address. The allowed remote ranges are `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, shared space `100.64.0.0/10` used by some VPNs, and IPv6 `fc00::/7`. Local loopback addresses `127.0.0.1` and `[::1]` are also allowed, subject to the desktop's existing transport restrictions. Names are blocked without a DNS lookup. There is no public fallback or separate signaling server.
 
 This checks the address the app opens. It cannot verify the path through a system proxy, VPN or forwarding tunnel. It does not change incoming access to the engine, browser clients, or the engine's own outgoing connections, including work delegated to another server.
+
+## Local MCP clients
+
+A local program can use Streamable HTTP to list its assigned agents, submit a text task and follow its own run. The interface uses separately issued client keys. See [Connect a local MCP client](mcp-client.md).

@@ -16,6 +16,8 @@ pub mod devices;
 mod follow_ups;
 pub mod guard;
 pub mod headers;
+mod mcp_client;
+pub use mcp_client::{MCP_REQUEST_PREFIX, McpTaskWork, mcp_run_current};
 pub mod moving;
 mod openai;
 pub use openai::{MODEL_CHAT_PREFIX, ModelClientWork};
@@ -69,7 +71,7 @@ impl Gate for OwnerToken {
     fn admit(&self, _: &Kernel, token: &str) -> Option<Admitted> {
         use sha2::{Digest, Sha256};
         // Compare digests so timing says nothing about the token.
-        (!token.starts_with(devices::model_keys::PREFIX)
+        (!devices::model_keys::scoped_token(token)
             && Sha256::digest(token.as_bytes()) == Sha256::digest(self.0.as_bytes()))
         .then_some(Admitted { actor: Actor::Owner, device: None })
     }
@@ -110,6 +112,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 15, sql: include_str!("server_15.sql") },
             Migration { module: "server", version: 16, sql: include_str!("server_16.sql") },
             Migration { module: "server", version: 17, sql: include_str!("server_17.sql") },
+            Migration { module: "server", version: 18, sql: include_str!("server_18.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }
@@ -233,6 +236,8 @@ pub struct Config {
     pub allow_remote: bool,
     /// Expose the opt-in OpenAI-compatible bot API.
     pub openai_compat: bool,
+    /// Expose the opt-in MCP client task API on a loopback listener.
+    pub mcp_client: bool,
     /// Certificate chain and private key (PEM) to serve HTTPS directly.
     pub tls: Option<(PathBuf, PathBuf)>,
 }
@@ -245,6 +250,7 @@ impl Config {
             hosts: vec![],
             allow_remote: false,
             openai_compat: false,
+            mcp_client: false,
             tls: None,
         }
     }
@@ -278,6 +284,9 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
     if cfg.openai_compat {
         r = r.merge(openai::routes(app.k.clone(), cfg.addr.ip().is_loopback()));
     }
+    if cfg.mcp_client && cfg.addr.ip().is_loopback() {
+        r = r.merge(mcp_client::routes(app.k.clone()));
+    }
     for x in extra {
         r = r.merge(x.routes(&app.k));
     }
@@ -310,6 +319,10 @@ pub fn check_reach(cfg: &Config) -> Result<()> {
     if cfg.openai_compat && !cfg.addr.ip().is_loopback() {
         return Err(Error::invalid("The OpenAI-compatible API requires a loopback address.")
             .recovery("Use --addr 127.0.0.1:4680 or turn off --openai-compat."));
+    }
+    if cfg.mcp_client && !cfg.addr.ip().is_loopback() {
+        return Err(Error::invalid("The MCP client API requires a loopback address.")
+            .recovery("Start Chausar with --addr 127.0.0.1:4680."));
     }
     if !cfg.addr.ip().is_loopback() && !cfg.allow_remote {
         return Err(Error::invalid(format!("Chausar would be reachable from other computers at {}.", cfg.addr))

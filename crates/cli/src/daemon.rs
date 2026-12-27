@@ -27,6 +27,9 @@ pub struct EngineInfo {
     /// Whether this engine registered the OpenAI-compatible API. Older engines omit the field.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub openai_compat: Option<bool>,
+    /// Whether this engine registered the local MCP client API.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_client: Option<bool>,
 }
 
 /// Held for the life of the engine. Dropping it (or the process dying) releases the home.
@@ -85,6 +88,7 @@ pub fn running(home: &Path) -> Option<EngineInfo> {
                 home: home.display().to_string(),
                 remote: false,
                 openai_compat: None,
+                mcp_client: None,
             })
         }),
         _ => None,
@@ -174,7 +178,7 @@ pub async fn watchdog(k: chausar_kernel::Kernel) {
 pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<EngineInfo> {
     args.check_reach()?;
     if let Some(info) = running(home) {
-        return reuse_running(info, args.openai_compat);
+        return reuse_running(info, args);
     }
     let logs = home.join("logs");
     std::fs::create_dir_all(&logs)?;
@@ -190,11 +194,11 @@ pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<Eng
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(30) {
         if let Some(status) = child.try_wait()? {
-            if args.openai_compat
+            if (args.openai_compat || args.mcp_client)
                 && status.code() == Some(EXIT_RUNNING)
                 && let Some(info) = running(home)
             {
-                return reuse_running(info, args.openai_compat);
+                return reuse_running(info, args);
             }
             let tail = crate::admin::tail(&logs.join("engine.out"), 15).unwrap_or_default();
             return Err(anyhow!("the engine stopped straight away ({status}).\n{tail}"));
@@ -209,26 +213,38 @@ pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<Eng
     Err(anyhow!("the engine did not answer within 30 seconds; see `chausar logs`"))
 }
 
-fn reuse_running(info: EngineInfo, openai_compat: bool) -> anyhow::Result<EngineInfo> {
-    if !openai_compat {
-        return Ok(info);
-    }
-    let status = match info.openai_compat {
-        Some(true)
-            if !info.remote
-                && info.addr.parse::<std::net::SocketAddr>().is_ok_and(|a| a.ip().is_loopback()) =>
-        {
-            return Ok(info);
+fn reuse_running(info: EngineInfo, args: &ServeArgs) -> anyhow::Result<EngineInfo> {
+    for (requested, enabled, api, flag, env) in [
+        (
+            args.openai_compat,
+            info.openai_compat,
+            "OpenAI-compatible API",
+            "--openai-compat",
+            "CHAUSAR_OPENAI_COMPAT",
+        ),
+        (args.mcp_client, info.mcp_client, "MCP client API", "--mcp-client", "CHAUSAR_MCP_CLIENT"),
+    ] {
+        if !requested {
+            continue;
         }
-        Some(true) => "The OpenAI-compatible API requires a verified loopback address.",
-        Some(false) => "The OpenAI-compatible API is off.",
-        None => "The running engine has not reported whether the OpenAI-compatible API is enabled.",
-    };
-    bail!(
-        "Chausar is already running for this home. {status}\n\
-         For the same home, run `chausar stop` followed by `chausar start --openai-compat`, keeping any other start options.\n\
-         If the desktop app or a service manages the engine, set `CHAUSAR_OPENAI_COMPAT=true` in its launch environment and restart it there."
-    );
+        let status = match enabled {
+            Some(true)
+                if !info.remote
+                    && info.addr.parse::<std::net::SocketAddr>().is_ok_and(|a| a.ip().is_loopback()) =>
+            {
+                continue;
+            }
+            Some(true) => format!("The {api} requires a verified loopback address."),
+            Some(false) => format!("The {api} is off."),
+            None => format!("The running engine has not reported whether the {api} is enabled."),
+        };
+        bail!(
+            "Chausar is already running for this home. {status}\n\
+             For the same home, run `chausar stop` followed by `chausar start {flag}`, keeping any other start options.\n\
+             If the desktop app or a service manages the engine, set `{env}=true` in its launch environment and restart it there."
+        );
+    }
+    Ok(info)
 }
 
 /// Ask the engine to stop and wait for it to let go of the home.

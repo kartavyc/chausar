@@ -1,4 +1,7 @@
-//! The OpenAI endpoints over real loopback HTTP, with disposable engines and simulated providers.
+//! The scoped client endpoints over loopback HTTP, with disposable engines and simulated providers.
+
+#[path = "openai_compat/mcp_client.rs"]
+mod mcp_client;
 
 use chausar_kernel::{Actor, Ctx, Kernel, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call, say};
@@ -20,6 +23,10 @@ struct Desk {
 
 impl Desk {
     async fn start(brain: Arc<Scripted>, enabled: bool) -> Self {
+        Self::start_clients(brain, enabled, false).await
+    }
+
+    async fn start_clients(brain: Arc<Scripted>, openai_compat: bool, mcp_client: bool) -> Self {
         let mut modules = chausar_engine::modules();
         modules.retain(|m| m.name() != "providers");
         modules.push(Box::new(chausar_providers::testkit::module(brain)));
@@ -27,7 +34,13 @@ impl Desk {
         let owner = owner_token(&k).unwrap();
         let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: owner.clone() }) };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        let cfg = Config { openai_compat: enabled, ..Config::local("127.0.0.1:0".parse().unwrap()) };
+        let cfg = Config {
+            openai_compat,
+            mcp_client,
+            hosts: vec!["example.test".into()],
+            origins: vec!["http://127.0.0.1:9999".into()],
+            ..Config::local("127.0.0.1:0".parse().unwrap())
+        };
         tokio::spawn(serve(app, chausar_engine::routes(), cfg, move |addr| {
             let _ = tx.send(addr);
         }));

@@ -796,7 +796,7 @@ pub struct Ctx {
     protected_device: Option<String>,
     authenticated_device: Option<String>,
     remote: bool,
-    /// The request bound by the OpenAI-compatible transport, never by operation input.
+    /// The request bound by a text-only client transport, never by operation input.
     model_request: Option<String>,
     /// Set by the desktop dashboard operation after checking the installed grant.
     desktop_question: Option<String>,

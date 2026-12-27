@@ -126,7 +126,7 @@ impl Gate for DeviceGate {
     }
 
     fn admit(&self, k: &Kernel, token: &str) -> Option<Admitted> {
-        if token.starts_with(model_keys::PREFIX) {
+        if model_keys::scoped_token(token) {
             return None;
         }
         if Sha256::digest(token.as_bytes()) == Sha256::digest(self.owner.as_bytes()) {

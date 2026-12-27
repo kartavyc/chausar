@@ -133,6 +133,7 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     let (mut level, mut tools) =
         (a.profile.autonomy.min(hand.autonomy), only::narrow(n.tools, hand.tools.as_deref()));
     if model_chat {
+        crate::queue::openai::mcp::check_start(tx, &n.conversation_id, n.kind, n.key.as_deref())?;
         level = level.min(Autonomy::Suggest);
         tools = Some(vec![]);
     }

@@ -33,6 +33,9 @@ pub struct ServeArgs {
     /// Enable the OpenAI-compatible bot API on a loopback address.
     #[arg(long, env = "CHAUSAR_OPENAI_COMPAT")]
     pub openai_compat: bool,
+    /// Enable the local MCP client task API.
+    #[arg(long, env = "CHAUSAR_MCP_CLIENT")]
+    pub mcp_client: bool,
     /// PEM certificate chain, to serve HTTPS directly.
     #[arg(long, env = "CHAUSAR_TLS_CERT", requires = "tls_key")]
     pub tls_cert: Option<PathBuf>,
@@ -44,6 +47,7 @@ impl ServeArgs {
         let cfg = Config {
             allow_remote: self.allow_remote,
             openai_compat: self.openai_compat,
+            mcp_client: self.mcp_client,
             ..Config::local(self.addr)
         };
         chausar_server::check_reach(&cfg)
@@ -66,6 +70,9 @@ impl ServeArgs {
         }
         if self.openai_compat {
             a.push("--openai-compat".into());
+        }
+        if self.mcp_client {
+            a.push("--mcp-client".into());
         }
         if let (Some(c), Some(k)) = (&self.tls_cert, &self.tls_key) {
             a.extend([
@@ -220,6 +227,9 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
             println!("Chausar is running at {} (process {}, version {}).", info.url, info.pid, info.version);
             if a.openai_compat {
                 println!("The OpenAI-compatible API is enabled.");
+            }
+            if a.mcp_client {
+                println!("The MCP client API is enabled.");
             }
         }
         EngineCmd::Stop { wait } => match daemon::stop(&home, Duration::from_secs(wait)).await? {
@@ -439,6 +449,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
         hosts: a.hosts,
         allow_remote: a.allow_remote,
         openai_compat: a.openai_compat,
+        mcp_client: a.mcp_client,
         tls: a.tls_cert.zip(a.tls_key),
     };
     let k = crate::open(home.clone())?;
@@ -456,7 +467,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     tokio::spawn(daemon::watchdog(k.clone()));
     let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: token }) };
     let (remote, tls) = (cfg.allow_remote && !cfg.addr.ip().is_loopback(), cfg.tls.is_some());
-    let openai_compat = cfg.openai_compat;
+    let (openai_compat, mcp_client) = (cfg.openai_compat, cfg.mcp_client);
     // A desktop on an automatically selected port reconnects to this exact origin after restore.
     let mut bound = None;
     let served = serve(app, crate::assembly::routes(), cfg, |addr| {
@@ -476,6 +487,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
             home: home.display().to_string(),
             remote,
             openai_compat: Some(openai_compat),
+            mcp_client: Some(mcp_client),
         };
         if let Err(e) = daemon::write_info(&home, &info) {
             tracing::warn!(error = %e, "could not write engine.json");

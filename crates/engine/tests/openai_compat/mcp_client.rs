@@ -1,0 +1,254 @@
+use super::*;
+use reqwest::RequestBuilder;
+
+fn request(desk: &Desk, key: &str) -> RequestBuilder {
+    desk.http
+        .post(format!("{}/mcp/client", desk.url))
+        .bearer_auth(key)
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", "2025-11-25")
+}
+
+fn rpc(method: &str, params: Value) -> Value {
+    json!({"jsonrpc":"2.0","id":1,"method":method,"params":params})
+}
+
+async fn issue(desk: &Desk, member: &str, ws: &str, ids: &[&str]) -> (String, String) {
+    let r = desk
+        .op(
+            &desk.owner,
+            "devices.mcp_key_issue",
+            json!({
+                "name":"Fictional MCP client", "device_id":member, "workspace_id":ws, "bot_ids":ids,
+            }),
+        )
+        .await;
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let r = good(r).await;
+    (r["ok"]["key"].as_str().unwrap().to_owned(), r["ok"]["id"].as_str().unwrap().to_owned())
+}
+
+async fn call_tool(desk: &Desk, key: &str, name: &str, arguments: Value) -> Value {
+    good(
+        request(desk, key)
+            .json(&rpc("tools/call", json!({"name":name,"arguments":arguments})))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await
+}
+
+async fn submit(desk: &Desk, key: &str, agent: &str, message: &str) -> String {
+    let r = call_tool(desk, key, "submit_task", json!({"agent_id":agent,"message":message})).await;
+    r["result"]["structuredContent"]["run_id"].as_str().unwrap_or_else(|| panic!("{r}")).to_owned()
+}
+
+async fn follow(desk: &Desk, key: &str, run: &str) -> Value {
+    call_tool(desk, key, "get_task", json!({"run_id":run})).await["result"].clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_enabled_loopback_endpoint_accepts_mcp_client_keys() {
+    let off = Desk::start_clients(Scripted::echo(), false, false).await;
+    let ws = testkit::first_workspace(&off.k);
+    let active = bot(&off.ctx(&ws), "Offline assistant").await;
+    let (_, device) = off.pair(&ws, "member").await;
+    let (key, _) = issue(&off, &device, &ws, &[&active]).await;
+    let ping = rpc("ping", json!({}));
+    assert_eq!(request(&off, &key).json(&ping).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    off.k.shutdown().await;
+
+    let desk = Desk::start_clients(Scripted::echo(), true, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let active = bot(&desk.ctx(&ws), "Local assistant").await;
+    let (member, member_id) = desk.pair(&ws, "member").await;
+    let (key, key_id) = issue(&desk, &member_id, &ws, &[&active]).await;
+    let (model, model_id) = desk.key(&member_id, &ws, &[&active]).await;
+    let (paired_owner, _) = desk.pair(&ws, "owner").await;
+    for rejected in [&desk.owner, &member, &model, &paired_owner] {
+        let r = request(&desk, rejected).json(&ping).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(r.headers()["www-authenticate"], "Bearer realm=\"chausar-mcp\"");
+    }
+    assert_eq!(desk.op(&key, "people.me", json!({})).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(desk.rpc(&key).await.1["error"]["code"], "auth_required");
+    assert_eq!(desk.list(&key).await.status(), StatusCode::UNAUTHORIZED);
+    let runtime = desk.http.post(format!("{}/mcp", desk.url)).bearer_auth(&key).json(&ping);
+    assert_eq!(runtime.send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    for (header, value) in [
+        ("forwarded", "for=127.0.0.1"),
+        ("x-forwarded-for", "127.0.0.1"),
+        ("x-chausar-relay", "local"),
+        ("host", "example.test:4680"),
+    ] {
+        let r = request(&desk, &key).header(header, value).json(&ping).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    }
+    let browser = request(&desk, &key).header("origin", "http://127.0.0.1:9999").json(&ping);
+    assert_eq!(browser.send().await.unwrap().status(), StatusCode::FORBIDDEN);
+    let remote =
+        Config { mcp_client: true, allow_remote: true, ..Config::local("0.0.0.0:4680".parse().unwrap()) };
+    assert!(chausar_server::check_reach(&remote).is_err());
+
+    for unauthorized in [&member, &paired_owner] {
+        assert_eq!(
+            desk.op(unauthorized, "devices.mcp_keys", json!({})).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let remote_issue = desk
+        .http
+        .post(format!("{}/api/op/devices.mcp_key_issue", desk.url))
+        .bearer_auth(&desk.owner)
+        .header("x-forwarded-for", "127.0.0.1")
+        .json(&json!({"name":"Forwarded","device_id":member_id,"workspace_id":ws,"bot_ids":[active]}));
+    assert_eq!(remote_issue.send().await.unwrap().status(), StatusCode::FORBIDDEN);
+
+    let keys = good(desk.op(&desk.owner, "devices.mcp_keys", json!({})).await).await;
+    assert_eq!(keys["ok"].as_array().unwrap().len(), 1);
+    assert_eq!(keys["ok"][0]["id"], key_id);
+    assert!(keys["ok"][0].get("key").is_none() && keys["ok"][0].get("token_hash").is_none());
+    assert!(!keys.to_string().contains(&key));
+    good(desk.op(&desk.owner, "devices.model_key_revoke", json!({"id":key_id})).await).await;
+    good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":model_id})).await).await;
+    assert_eq!(desk.list(&model).await.status(), StatusCode::OK);
+    let hello = request(&desk, &key).json(&rpc("initialize", json!({"protocolVersion":"2025-06-18"})));
+    assert_eq!(good(hello.send().await.unwrap()).await["result"]["protocolVersion"], "2025-06-18");
+    let list = request(&desk, &key).json(&rpc("tools/list", json!({})));
+    let tools = good(list.send().await.unwrap()).await;
+    let names: Vec<_> =
+        tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["list_agents", "submit_task", "get_task"]);
+    let get = desk.http.get(format!("{}/mcp/client", desk.url)).bearer_auth(&key);
+    assert_eq!(get.send().await.unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
+    let oversized = request(&desk, &key).json(&rpc("ping", json!({"padding":"x".repeat(1024 * 1024)})));
+    assert_eq!(oversized.send().await.unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
+    desk.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_clients_submit_text_only_and_can_follow_only_their_own_runs() {
+    let brain = Scripted::replying(|turn| {
+        if turn.text().contains("Hold synthetic task") {
+            return vec![Step::Hang];
+        }
+        vec![
+            call("files.write", json!({"path":"forbidden.txt","text":"Never written"})),
+            answer("Synthetic final answer"),
+        ]
+    });
+    let desk = Desk::start_clients(brain.clone(), false, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let mut agents = Vec::new();
+    for autonomy in ["suggest", "prepare", "within_limits", "autonomous"] {
+        let id = c
+            .call("agents.create", json!({"name":autonomy, "autonomy":autonomy,"network":true}))
+            .await
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        agents.push(id);
+    }
+    let excluded = bot(&c, "Excluded assistant").await;
+    let (member, device) = desk.pair(&ws, "member").await;
+    let ids: Vec<_> = agents.iter().map(String::as_str).collect();
+    let (a, a_id) = issue(&desk, &device, &ws, &ids).await;
+    let (b, _) = issue(&desk, &device, &ws, &ids).await;
+    let listing = call_tool(&desk, &a, "list_agents", json!({})).await;
+    let listed = listing["result"]["structuredContent"]["agents"].as_array().unwrap();
+    assert_eq!(listed.len(), agents.len());
+    assert!(listed.iter().all(|a| agents.iter().any(|id| a["id"] == id.as_str())));
+
+    let unknown =
+        call_tool(&desk, &a, "submit_task", json!({"agent_id":excluded,"message":"Excluded"})).await;
+    assert_eq!(unknown["result"]["isError"], true);
+    let extra = call_tool(
+        &desk,
+        &a,
+        "submit_task",
+        json!({
+            "agent_id":agents[0],"message":"No permissions from the client","tools":["files.write"],
+        }),
+    )
+    .await;
+    assert_eq!(extra["error"]["code"], -32602);
+    let notice = request(&desk, &a).json(&json!({
+        "jsonrpc":"2.0","method":"tools/call",
+        "params":{"name":"submit_task","arguments":{"agent_id":agents[0],"message":"Never runs"}},
+    }));
+    assert_eq!(notice.send().await.unwrap().status(), StatusCode::ACCEPTED);
+    assert!(brain.seen().is_empty());
+
+    for (i, agent) in agents.iter().enumerate() {
+        let run = submit(&desk, &a, agent, &format!("Synthetic task {i}")).await;
+        testkit::eventually("MCP task completed", || run_state(&desk, &run).is_some_and(|s| s == "done"))
+            .await;
+        assert_eq!(
+            follow(&desk, &a, &run).await["structuredContent"],
+            json!({
+                "run_id":run,"state":"done","result":"Synthetic final answer",
+            })
+        );
+        assert_eq!(follow(&desk, &b, &run).await, follow(&desk, &b, "run_missing").await);
+    }
+    let b_run = submit(&desk, &b, &agents[0], "Independent synthetic task").await;
+    testkit::eventually("independent MCP task completed", || {
+        run_state(&desk, &b_run).is_some_and(|s| s == "done")
+    })
+    .await;
+    let conversation: String = desk
+        .k
+        .db()
+        .read(|db| Ok(db.query_row("SELECT conversation_id FROM runs WHERE id=?", [&b_run], |r| r.get(0))?))
+        .unwrap();
+    let appended = desk.op(&member, "agents.ask", json!({
+        "conversation_id":conversation,"agent_id":agents[0],"prompt":"Never appended","background":true,
+    })).await;
+    assert_eq!(appended.status(), StatusCode::BAD_REQUEST);
+    let seen = brain.seen();
+    assert_eq!(seen.len(), agents.len() + 1);
+    for turn in &seen {
+        assert!(turn.text().contains("<outside source=\"model client\">"));
+        assert!(turn.history.is_empty());
+        assert!(turn.tools.is_empty() && !turn.network && !turn.own_tools && !turn.had_mcp);
+        assert_eq!(turn.results.len(), 1);
+        assert!(turn.results[0].is_err());
+    }
+
+    let a_run = submit(&desk, &a, &agents[0], "Hold synthetic task from A").await;
+    let b_pending = submit(&desk, &b, &agents[0], "Hold synthetic task from B").await;
+    testkit::eventually("both MCP tasks working", || {
+        let seen = brain.seen();
+        [&a_run, &b_pending].iter().all(|id| seen.iter().any(|turn| &turn.run_id == *id))
+    })
+    .await;
+    assert!(follow(&desk, &a, &a_run).await["structuredContent"]["result"].is_null());
+    good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":a_id})).await).await;
+    assert_eq!(run_state(&desk, &a_run).as_deref(), Some("stopped"));
+    assert_eq!(run_state(&desk, &b_pending).as_deref(), Some("working"));
+    assert_eq!(
+        request(&desk, &a).json(&rpc("ping", json!({}))).send().await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(desk.op(&member, "people.me", json!({})).await.status(), StatusCode::OK);
+
+    c.call(
+        "devices.set_agents",
+        json!({"id":device,"workspace_id":ws,"agents":{(agents[0].clone()):"view"}}),
+    )
+    .await
+    .unwrap();
+    let listed = call_tool(&desk, &b, "list_agents", json!({})).await;
+    assert_eq!(listed["result"]["structuredContent"]["agents"], json!([]));
+    assert_eq!(run_state(&desk, &b_pending).as_deref(), Some("stopped"));
+    assert_eq!(follow(&desk, &b, &b_run).await, follow(&desk, &b, "run_missing").await);
+    desk.k.shutdown().await;
+}
+
+fn run_state(desk: &Desk, run: &str) -> Option<String> {
+    desk.k.db().read(|db| Ok(db.query_row("SELECT state FROM runs WHERE id=?", [run], |r| r.get(0))?)).ok()
+}

@@ -353,6 +353,7 @@ mod tests {
             home: home.path().display().to_string(),
             remote: false,
             openai_compat: None,
+            mcp_client: None,
         };
         daemon::write_info(home.path(), &info).unwrap();
         assert_eq!(engine_url(home.path(), None).unwrap(), "http://127.0.0.1:48871");

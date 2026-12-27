@@ -56,7 +56,10 @@ pub(super) fn visible_for(
         let agent: Option<String> = db.prepare_cached(
             "SELECT agent_id FROM conversation_agents WHERE conversation_id=? GROUP BY conversation_id HAVING count(*)=1",
         )?.query_row([id], |r| r.get(0)).optional()?;
-        if !agent.is_some_and(|agent| binding == origin(&ws, &reader, &agent)) {
+        if !agent.is_some_and(|agent| {
+            binding.strip_suffix(super::mcp::ORIGIN_SUFFIX).unwrap_or(&binding)
+                == origin(&ws, &reader, &agent)
+        }) {
             return Ok(false);
         }
     }

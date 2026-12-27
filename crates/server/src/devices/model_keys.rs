@@ -1,4 +1,4 @@
-//! A model API key delegates chat as one current reader, in one workspace, with named bots.
+//! Client keys delegate text-only work as one current reader, in one workspace, with named agents.
 
 use super::{Sessions, hash, random_bytes, task_people};
 use base64::Engine;
@@ -12,7 +12,31 @@ use serde::{Deserialize, Serialize, Serializer};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-pub(crate) const PREFIX: &str = "cmk_";
+#[derive(Clone, Copy)]
+pub(crate) enum Audience {
+    Model,
+    Mcp,
+}
+
+impl Audience {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Model => "model",
+            Self::Mcp => "mcp",
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Model => "cmk_",
+            Self::Mcp => "cmcp_",
+        }
+    }
+}
+
+pub(crate) fn scoped_token(token: &str) -> bool {
+    [Audience::Model, Audience::Mcp].into_iter().any(|audience| token.starts_with(audience.prefix()))
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -60,15 +84,17 @@ pub(crate) struct Credential {
     pub(crate) workspace_id: String,
     pub(crate) bot_ids: BTreeSet<String>,
     reader_grant: String,
+    audience: Audience,
 }
 
-fn credential(row: &Row<'_>) -> Result<Credential> {
+fn credential(row: &Row<'_>, audience: Audience) -> Result<Credential> {
     Ok(Credential {
         id: row.get("id")?,
         device_id: row.get("device_id")?,
         workspace_id: row.get("workspace_id")?,
         bot_ids: serde_json::from_str(&row.get::<_, String>("bot_ids")?)?,
         reader_grant: row.get("reader_grant")?,
+        audience,
     })
 }
 
@@ -80,8 +106,8 @@ fn grant(db: &Connection, device: &str, ws: &str) -> Result<Option<String>> {
 }
 
 impl Credential {
-    pub(crate) fn admit(k: &Kernel, token: &str) -> Result<Option<Self>> {
-        if !token.strip_prefix(PREFIX).is_some_and(|s| {
+    pub(crate) fn admit(k: &Kernel, token: &str, audience: Audience) -> Result<Option<Self>> {
+        if !token.strip_prefix(audience.prefix()).is_some_and(|s| {
             s.len() == 43 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         }) {
             return Ok(None);
@@ -89,11 +115,11 @@ impl Credential {
         k.db().read(|db| {
             let mut q = db.prepare_cached(
                 "SELECT id,device_id,workspace_id,bot_ids,reader_grant
-                 FROM model_client_keys WHERE token_hash=? AND revoked_at IS NULL",
+                 FROM model_client_keys WHERE token_hash=? AND revoked_at IS NULL AND audience=?",
             )?;
-            let mut rows = q.query([hash(token)])?;
+            let mut rows = q.query(params![hash(token), audience.name()])?;
             let Some(row) = rows.next()? else { return Ok(None) };
-            let credential = credential(row)?;
+            let credential = credential(row, audience)?;
             Ok(credential.reader_current(db)?.then_some(credential))
         })
     }
@@ -105,9 +131,9 @@ impl Credential {
     pub(crate) fn current(&self, db: &Connection) -> Result<bool> {
         let live: bool = db
             .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM model_client_keys WHERE id=? AND revoked_at IS NULL)",
+                "SELECT EXISTS(SELECT 1 FROM model_client_keys WHERE id=? AND revoked_at IS NULL AND audience=?)",
             )?
-            .query_row([&self.id], |r| r.get(0))?;
+            .query_row(params![self.id, self.audience.name()], |r| r.get(0))?;
         Ok(live && self.reader_current(db)?)
     }
 
@@ -118,11 +144,14 @@ impl Credential {
     }
 }
 
-fn host(c: &Ctx) -> Result<()> {
+fn host(c: &Ctx, audience: Audience) -> Result<()> {
     if !c.is_host_owner() {
         return Err(Error::new(
             Code::Denied,
-            "Only the owner on this computer can manage model client keys.",
+            match audience {
+                Audience::Model => "Only the owner on this computer can manage model client keys.",
+                Audience::Mcp => "Only the owner on this computer can manage MCP client keys.",
+            },
         ));
     }
     Ok(())
@@ -139,17 +168,21 @@ fn changed(tx: &Tx, kind: &str, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn issue(c: &Ctx, i: Issue) -> Result<Issued> {
+fn issue(c: &Ctx, i: Issue, audience: Audience) -> Result<Issued> {
     let name = i.name.trim();
     if name.is_empty() || name.chars().count() > 80 {
         return Err(Error::invalid("Choose a name of up to 80 characters."));
     }
     if i.bot_ids.is_empty() {
-        return Err(Error::invalid("Choose at least one bot for this model client key."));
+        return Err(Error::invalid(match audience {
+            Audience::Model => "Choose at least one bot for this model client key.",
+            Audience::Mcp => "Choose at least one agent for this MCP client key.",
+        }));
     }
     let id = new_id("mkey");
     let key = Secret::new(format!(
-        "{PREFIX}{}",
+        "{}{}",
+        audience.prefix(),
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<32>()),
     ));
     c.write(|tx| {
@@ -165,10 +198,10 @@ fn issue(c: &Ctx, i: Issue) -> Result<Issued> {
             }
         }
         tx.execute(
-            "INSERT INTO model_client_keys(id,name,device_id,workspace_id,bot_ids,reader_grant,token_hash,created_at)
-             VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO model_client_keys(id,name,device_id,workspace_id,bot_ids,reader_grant,token_hash,created_at,audience)
+             VALUES(?,?,?,?,?,?,?,?,?)",
             params![id, name, i.device_id, i.workspace_id, serde_json::to_string(&i.bot_ids)?,
-                reader_grant, hash(key.expose()), tx.now],
+                reader_grant, hash(key.expose()), tx.now, audience.name()],
         )?;
         changed(tx, "issued", &id)?;
         Ok(())
@@ -176,15 +209,15 @@ fn issue(c: &Ctx, i: Issue) -> Result<Issued> {
     Ok(Issued { id, key })
 }
 
-fn list(db: &Connection) -> Result<Vec<Listed>> {
+fn list(db: &Connection, audience: Audience) -> Result<Vec<Listed>> {
     let mut q = db.prepare(
         "SELECT id,name,device_id,workspace_id,bot_ids,reader_grant,created_at,revoked_at
-                            FROM model_client_keys ORDER BY created_at DESC, id",
+                            FROM model_client_keys WHERE audience=? ORDER BY created_at DESC, id",
     )?;
-    let mut rows = q.query([])?;
+    let mut rows = q.query([audience.name()])?;
     let mut list = Vec::new();
     while let Some(row) = rows.next()? {
-        let entry = credential(row)?;
+        let entry = credential(row, audience)?;
         let reader_grant_active = entry.reader_current(db)?;
         list.push(Listed {
             id: entry.id,
@@ -200,33 +233,59 @@ fn list(db: &Connection) -> Result<Vec<Listed>> {
     Ok(list)
 }
 
+pub(crate) fn mcp_run_current(tx: &Tx, id: &str, ws: &str, agent: &str) -> Result<bool> {
+    let mut q = tx.prepare_cached(
+        "SELECT id, device_id, workspace_id, bot_ids, reader_grant FROM model_client_keys
+         WHERE id=? AND workspace_id=? AND audience='mcp' AND revoked_at IS NULL",
+    )?;
+    let mut rows = q.query(params![id, ws])?;
+    let Some(row) = rows.next()? else { return Ok(false) };
+    let key = credential(row, Audience::Mcp)?;
+    Ok(key.reader_current(tx)?
+        && key.bot_ids.contains(agent)
+        && tx
+            .agent_scope(&key.device_id, &key.workspace_id)?
+            .is_none_or(|s| s.level(agent) >= AgentLevel::Chat))
+}
+
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
-    s.ops.add(
-        Op::new(Effect::Admin, "devices.model_key_issue", "Issue a model client key").ui_only(),
-        |c: Ctx, i: Issue| async move {
-            host(&c)?;
-            issue(&c, i)
-        },
-    );
-    s.ops.add(
-        Op::read("devices.model_keys", "List model client keys").ui_only().owner_only(),
-        |c: Ctx, _: Empty| async move {
-            host(&c)?;
-            c.read(list)
-        },
-    );
-    s.ops.add(
-        Op::new(Effect::Admin, "devices.model_key_revoke", "Revoke a model client key").ui_only(),
-        move |c: Ctx, i: Revoke| {
+    for audience in [Audience::Model, Audience::Mcp] {
+        let (issue_op, list_op, revoke_op) = match audience {
+            Audience::Model => (
+                Op::new(Effect::Admin, "devices.model_key_issue", "Issue a model client key"),
+                Op::read("devices.model_keys", "List model client keys"),
+                Op::new(Effect::Admin, "devices.model_key_revoke", "Revoke a model client key"),
+            ),
+            Audience::Mcp => (
+                Op::new(Effect::Admin, "devices.mcp_key_issue", "Issue an MCP client key"),
+                Op::read("devices.mcp_keys", "List MCP client keys"),
+                Op::new(Effect::Admin, "devices.mcp_key_revoke", "Revoke an MCP client key"),
+            ),
+        };
+        s.ops.add(issue_op.ui_only(), move |c: Ctx, i: Issue| async move {
+            host(&c, audience)?;
+            issue(&c, i, audience)
+        });
+        s.ops.add(list_op.ui_only().owner_only(), move |c: Ctx, _: Empty| async move {
+            host(&c, audience)?;
+            c.read(|db| list(db, audience))
+        });
+        let sessions = sessions.clone();
+        s.ops.add(revoke_op.ui_only(), move |c: Ctx, i: Revoke| {
             let sessions = sessions.clone();
             async move {
-                host(&c)?;
+                host(&c, audience)?;
                 let revoked = c.write(|tx| {
                     let count = tx.execute(
-                        "UPDATE model_client_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
-                        params![tx.now, i.id],
+                        "UPDATE model_client_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL AND audience=?",
+                        params![tx.now, i.id, audience.name()],
                     )?;
                     if count > 0 {
+                        if matches!(audience, Audience::Mcp)
+                            && let Some(work) = c.k.ext::<crate::McpTaskWork>()
+                        {
+                            (work.revoke)(tx, &i.id)?;
+                        }
                         changed(tx, "revoked", &i.id)?;
                     }
                     Ok(count > 0)
@@ -236,6 +295,6 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
                 }
                 Ok(DONE)
             }
-        },
-    );
+        });
+    }
 }

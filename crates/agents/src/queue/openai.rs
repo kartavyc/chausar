@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+pub(crate) mod mcp;
 mod privacy;
 
 pub(crate) fn private(origin: &str) -> bool {
@@ -70,6 +71,7 @@ fn origin(ws: &str, reader: &str, agent: &str) -> String {
 pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(ModelClientWork { stop, owns_event }));
     s.provide(Arc::new(ReaderAccess(privacy::record_visible)));
+    mcp::register(s);
 }
 
 const CLIENT_TITLE: &str = "Model client";
@@ -80,12 +82,14 @@ pub(crate) fn recover(k: &Kernel) -> Result<()> {
     k.db().write(|tx| {
         let sql = format!(
             "SELECT r.id FROM runs r JOIN conversations c ON r.conversation_id=c.id
-            WHERE c.origin GLOB ?1 AND r.key GLOB ?1 AND r.state IN {}",
+            WHERE c.origin GLOB ?1 AND r.key GLOB ?1 AND r.key NOT GLOB ?2 AND r.state IN {}",
             run::OPEN
         );
         let mut q = tx.prepare(&sql)?;
         let ids = q
-            .query_map([format!("{MODEL_CHAT_PREFIX}*")], |r| r.get::<_, String>(0))?
+            .query_map([format!("{MODEL_CHAT_PREFIX}*"), format!("{}*", mcp::RUN_KEY_PREFIX)], |r| {
+                r.get::<_, String>(0)
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for id in ids {
             flow::stop(tx, &id, DISCONNECTED, false)?;
@@ -116,6 +120,8 @@ fn owns_event(k: &Kernel, e: &Event) -> Result<bool> {
 
 pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result<MessageSent> {
     let ws = c.workspace()?;
+    let mcp = request.is_some_and(|request| request.starts_with(chausar_server::MCP_REQUEST_PREFIX));
+    let title = if mcp { mcp::TITLE } else { CLIENT_TITLE };
     if request.is_some() && c.is_paired() && c.actor == Actor::Owner {
         return Err(nothing_here());
     }
@@ -161,15 +167,20 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         }
         let reader = privacy::reader_key(&c.k, tx, &c.actor, ws)?.ok_or_else(nothing_here)?;
         let origin = origin(ws, &reader, agent);
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT c.id FROM conversations c WHERE workspace_id=? AND origin=? AND (?3 IS NULL OR id=?3)
-             AND kind='direct'
-             AND parent_id IS NULL AND channel_id IS NULL AND about IS NULL ORDER BY created_at, id LIMIT 1",
-                params![ws, origin, selected.as_ref().map(|chat| &chat.id)],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let (origin, existing): (_, Option<String>) = if mcp {
+            (format!("{origin}{}", mcp::ORIGIN_SUFFIX), None)
+        } else {
+            let existing = tx
+                .query_row(
+                    "SELECT c.id FROM conversations c WHERE workspace_id=? AND origin=? AND (?3 IS NULL OR id=?3)
+                     AND kind='direct' AND parent_id IS NULL AND channel_id IS NULL AND about IS NULL
+                     ORDER BY created_at, id LIMIT 1",
+                    params![ws, &origin, selected.as_ref().map(|chat| &chat.id)],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            (origin, existing)
+        };
         let chat = match existing {
             Some(id) => {
                 if !crate::access::chat_readers(tx, ws, &id)?
@@ -197,7 +208,7 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
                 tx,
                 ws,
                 conversation::New {
-                    title: CLIENT_TITLE.into(),
+                    title: title.into(),
                     kind: ConversationKind::Direct,
                     agent_ids: std::slice::from_ref(agent),
                     about: None,
@@ -221,7 +232,7 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
                 ..NewMessage::new(ws, &chat, &sender, vec![Part::text(text)])
             },
         )?;
-        let mut run = flow::NewRun::new(&chat, agent, RunKind::Chat, CLIENT_TITLE, &c.actor).input(
+        let mut run = flow::NewRun::new(&chat, agent, RunKind::Chat, title, &c.actor).input(
             kind::MESSAGE,
             Some(message_id.clone()),
             "",

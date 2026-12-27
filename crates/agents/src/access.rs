@@ -83,6 +83,9 @@ pub(crate) fn run_is_allowed(tx: &Tx, r: &run::Run) -> Result<bool> {
     {
         return Ok(false);
     }
+    if model_chat && !crate::queue::openai::mcp::run_current(tx, r)? {
+        return Ok(false);
+    }
     for device in &people {
         if (model_chat && !openai::current_reader(tx, &r.conversation_id, device)?)
             || (tx.agent_scope(device, &r.workspace_id)?.is_some()

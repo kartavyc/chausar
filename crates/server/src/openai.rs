@@ -1,7 +1,7 @@
 //! Translate the OpenAI chat protocol at the edge. The operation registry still owns the work.
 
 use crate::devices::connections::{self, ConnectionGuard};
-use crate::devices::model_keys::Credential;
+use crate::devices::model_keys::{Audience, Credential};
 use crate::guard;
 use axum::extract::{DefaultBodyLimit, Extension, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -118,7 +118,7 @@ impl Caller {
             .and_then(|header| header.strip_prefix("Bearer "))
             .ok_or_else(Failure::auth)?;
         let k = api.k.clone();
-        let key = Credential::admit(&k, token)?.ok_or_else(Failure::auth)?;
+        let key = Credential::admit(&k, token, Audience::Model)?.ok_or_else(Failure::auth)?;
         let device_connection = connections::track(&k, &key.device_id)?;
         let key_connection = connections::watch(&k, &key.id)?;
         // A revoke can commit before the request registers its cancellation handles.

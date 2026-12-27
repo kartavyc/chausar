@@ -30,6 +30,29 @@ export const hi: Words = {
   "Use the shared workspace naming control to change this name.":
     "यह नाम बदलने के लिए साझा कार्यक्षेत्र के नाम का नियंत्रण इस्तेमाल करें।",
   "View shared workspace naming": "साझा कार्यक्षेत्र के नाम बदलने की अनुमति देखें",
+  "Issue an MCP client key": "MCP क्लाइंट की नई कुंजी बनाएँ",
+  "List MCP client keys": "MCP क्लाइंट की कुंजियाँ देखें",
+  "Revoke an MCP client key": "MCP क्लाइंट की कुंजी रद्द करें",
+  "Only the owner on this computer can manage MCP client keys.":
+    "MCP क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",
+  "Choose at least one agent for this MCP client key.":
+    "इस MCP क्लाइंट कुंजी के लिए कम से कम एक एजेंट चुनें।",
+  "The MCP client API requires a loopback address.":
+    "MCP क्लाइंट API के लिए इसी कंप्यूटर का लूपबैक पता चाहिए।",
+  "Start Chausar with --addr 127.0.0.1:4680.":
+    "Chausar को --addr 127.0.0.1:4680 के साथ शुरू करें।",
+  "Use an MCP client key.": "MCP क्लाइंट की कुंजी इस्तेमाल करें।",
+  "Use a local MCP client.": "इसी कंप्यूटर पर चल रहा MCP क्लाइंट इस्तेमाल करें।",
+  "MCP is temporarily unavailable.": "MCP फ़िलहाल उपलब्ध नहीं है।",
+  "Unsupported MCP version.": "यह MCP वर्शन समर्थित नहीं है।",
+  "Send a JSON MCP request.": "MCP अनुरोध JSON में भेजें।",
+  "Invalid MCP request.": "MCP अनुरोध मान्य नहीं है।",
+  "Invalid MCP request ID.": "MCP अनुरोध की ID मान्य नहीं है।",
+  "That MCP task or agent is unavailable.": "वह MCP कार्य या एजेंट उपलब्ध नहीं है।",
+  "Check the agent and task message.": "एजेंट और कार्य का संदेश जाँचें।",
+  "Chausar could not complete the MCP request.": "Chausar MCP अनुरोध पूरा नहीं कर सका।",
+  "Invalid MCP tool or arguments.": "MCP टूल या उसके आर्ग्युमेंट मान्य नहीं हैं।",
+  "Unknown MCP method.": "यह MCP मेथड पहचाना नहीं गया।",
   "Issue a model client key": "मॉडल क्लाइंट की नई कुंजी बनाएँ",
   "List model client keys": "मॉडल क्लाइंट की कुंजियाँ देखें",
   "Revoke a model client key": "मॉडल क्लाइंट की कुंजी रद्द करें",
