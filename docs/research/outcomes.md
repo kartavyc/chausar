@@ -153,6 +153,9 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Careers → Employer outreach | Find the right candidate’s earlier approaches and review an email before approving its delivery to the local mailbox. | careers-employer-emails | 1 | |
 | Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
 | Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
+| Chat → Interrupted action | Lose the service response, restart twice and resolve the exact attempt in the original conversation. Check both decisions and count deliveries. | chat-lost-action | 2 | asked.png settled.png |
+| Chat → Wait for a routine | Follow a scheduled result after restart. Check member and viewer access, late answers and an agent waiting on a run. | routine-wait | 3 | person-wait.png agent-wait.png |
+| Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 
 ## Repeat locally
 
