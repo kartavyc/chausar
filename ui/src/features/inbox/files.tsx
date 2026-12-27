@@ -72,7 +72,12 @@ export function savedFiles(d: InboxMessage): Picked[] | "review" | null {
   return expect;
 }
 
-export function useSelection(picks: Picked[], allowed: boolean, saved = false) {
+export function useSelection(
+  picks: Picked[],
+  allowed: boolean,
+  saved = false,
+  extra?: (file: StoredFile) => string | undefined,
+) {
   const engine = useEngine();
   const ws = useWorkspace().id;
   const can = useCan();
@@ -101,7 +106,7 @@ export function useSelection(picks: Picked[], allowed: boolean, saved = false) {
             ? saved
               ? t("This file changed. Copy the text and attach the correct version in a new reply.")
               : t("This file changed. Remove it and choose the version you want.")
-            : restricted(f);
+            : (restricted(f) ?? extra?.(f));
     return { pin, warning, size: warning ? undefined : f?.size };
   });
   const full = total > 20 * mb ? t("Together, attachments must fit within 20 MB.") : undefined;
@@ -112,6 +117,7 @@ export function useSelection(picks: Picked[], allowed: boolean, saved = false) {
     if (picks.length >= 10) return t("You can attach up to 10 files.");
     return (
       restricted(f) ??
+      extra?.(f) ??
       (total + f.size > 20 * mb ? t("Together, attachments must fit within 20 MB.") : undefined)
     );
   }

@@ -135,6 +135,13 @@ export const hi = {
   "A file with this name is already attached.": "इस नाम की फ़ाइल पहले से जुड़ी है।",
   "You can attach up to 10 files.": "आप 10 फ़ाइलें तक जोड़ सकते हैं।",
   "Attach a file": "फ़ाइल जोड़ें",
+  Attachment: "संलग्न फ़ाइल",
+  "File path": "फ़ाइल का स्थान",
+  "File version": "फ़ाइल का संस्करण",
+  "Choose a file stored in this workspace.": "इस कार्यस्थल में सहेजी गई फ़ाइल चुनें।",
+  "Choose a WhatsApp attachment between 1 byte and 16 MB.": "WhatsApp के लिए 1 बाइट से 16 MB तक की फ़ाइल चुनें।",
+  "Chausar checks this chat and file again before sending one WhatsApp document with your text.":
+    "आपके टेक्स्ट के साथ एक WhatsApp दस्तावेज़ भेजने से पहले चौसर इस चैट और फ़ाइल को फिर जाँचता है।",
   "Choose a file from this workspace for {recipient}. Only the version you review will be sent.":
     "इस कार्यस्थल से {recipient} के लिए फ़ाइल चुनें। सिर्फ़ वही संस्करण भेजा जाएगा जिसे आप देखेंगे।",
   "Remove {file} from reply": "जवाब से {file} हटाएँ",

@@ -25,7 +25,7 @@ impl WhatsAppDevice {
             name: "WhatsApp linked device".into(),
             category: "messaging".into(),
             enables:
-                "Import selected direct chats and review each text reply before sending from your linked phone."
+                "Import selected direct chats and review each reply and attachment before sending from your linked phone."
                     .into(),
             sign_in: vec![key_sign_in(
                 SignInKind::ApiKey,
@@ -79,7 +79,7 @@ fn lookup(ctx: &Ctx, id: &str) -> Result<Connection> {
 }
 
 pub(crate) fn read_only() -> Error {
-    Error::invalid("Only the owner can review and send a direct text reply from Inbox.")
+    Error::invalid("Only the owner can review and send a direct WhatsApp reply from Inbox.")
 }
 
 fn changed() -> Error {

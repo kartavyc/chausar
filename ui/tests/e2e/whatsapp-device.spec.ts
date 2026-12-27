@@ -3,20 +3,21 @@ import { expect, test } from "./fixtures";
 import { listenLocal } from "./loopback";
 
 // Only a fictional number, a one-pixel placeholder and a local WAHA stand-in.
-test("the owner links, reviews exact replies, and respects a stop received after review", async ({
+test("the owner reviews an exact WhatsApp file and respects a stop received after review", async ({
   app,
   page,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const key = "fictional-local-key";
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
   const created: string[] = [];
   const deleted: string[] = [];
   const incomingOnly: boolean[] = [];
-  const sentTexts: unknown[] = [];
+  const posts: { method: string; input: unknown }[] = [];
   let status = "SCAN_QR_CODE";
   let timestamp = 0;
   let partial = false;
+  let beforeHistory: (() => Promise<unknown>) | undefined;
   const laterMessages: unknown[] = [];
   const bridge = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://127.0.0.1");
@@ -31,18 +32,18 @@ test("the owner links, reviews exact replies, and respects a stop received after
       return json({ name: session.name, status: "STARTING" });
     }
     const name = created.at(-1);
-    if (req.method === "POST" && url.pathname === "/api/sendText") {
+    if (req.method === "POST" && ["/api/sendText", "/api/sendFile"].includes(url.pathname)) {
       let body = "";
       for await (const piece of req) body += piece;
       const input = JSON.parse(body);
-      sentTexts.push(input);
+      posts.push({ method: url.pathname, input });
       return json({
         id: "true_12025550102@c.us_fictional",
         from: "12025550101@c.us",
         to: "12025550102@c.us",
         fromMe: true,
-        hasMedia: false,
-        body: input.text,
+        hasMedia: url.pathname === "/api/sendFile",
+        body: input.caption ?? input.text,
       });
     }
     if (url.pathname === `/api/sessions/${name}`) {
@@ -66,6 +67,11 @@ test("the owner links, reviews exact replies, and respects a stop received after
       )
     ) {
       incomingOnly.push(url.searchParams.get("filter.fromMe") === "false");
+      if (beforeHistory) {
+        const change = beforeHistory;
+        beforeHistory = undefined;
+        await change();
+      }
       if (partial) return json([{ id: "incomplete" }]);
       // Return both even if the caller asked for incoming messages only.
       return json([
@@ -160,7 +166,7 @@ test("the owner links, reviews exact replies, and respects a stop received after
     await expect(button("Send this WhatsApp reply")).toHaveCount(0);
     await button("Review WhatsApp reply").click();
     await expect(review).toContainText("They are ready for collection.");
-    expect(sentTexts).toEqual([]);
+    expect(posts).toEqual([]);
     partial = true;
     await button("Send this WhatsApp reply").click();
     const failure = page
@@ -169,18 +175,52 @@ test("the owner links, reviews exact replies, and respects a stop received after
     await expect(failure).toContainText("Nothing was sent.");
     await expect(failure).toContainText("Check the chat on your phone and refresh it from Connections");
     await expect(reply).toHaveValue("They are ready for collection.");
-    expect(sentTexts).toEqual([]);
+    expect(posts).toEqual([]);
     partial = false;
+
+    const file = "Collection slip.txt";
+    const words = "Lantern order 42";
+    await app.call("files.write", { path: file, text: "Original slip" }, ws);
+    const attach = async (label: string, confirm: string) => {
+      await button(label).click();
+      const picker = page.getByRole("dialog", { name: label });
+      await expect(picker).toContainText("+12025550102");
+      await picker.getByRole("button", { name: /Collection slip.txt/ }).click();
+      await picker.getByRole("button", { name: confirm, exact: true }).click();
+    };
+    await attach("Attach a file", "Attach this version");
+    await button("Review WhatsApp reply").click();
+    await expect(review).toContainText(file);
+    await expect(review).toContainText("File version");
+    await expect(review.locator("dd").filter({ hasText: /^1$/ })).toBeVisible();
+    await expect(review).toContainText("text/plain");
+    expect(posts).toEqual([]);
+    // Change the local file after the send reaches WAHA's history check.
+    beforeHistory = () => app.call("files.write", { path: file, text: words, expect_version: 1 }, ws);
+    await button("Send this WhatsApp reply").click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "The selected files or their sharing restrictions changed." }),
+    ).toBeVisible();
+    expect(posts).toEqual([]);
+    await button("Remove Collection slip.txt from reply").click();
+    await attach("Attach a file", "Attach this version");
     await button("Review WhatsApp reply").click();
     await expect(review).toContainText("They are ready for collection.");
+    await expect(review.locator("dd").filter({ hasText: /^2$/ })).toBeVisible();
     await button("Send this WhatsApp reply").click();
-    await expect(button("View receipt")).toBeVisible();
-    expect(sentTexts).toEqual([
+    await expect(reply).toHaveCount(0);
+    await expect(button("View receipt").last()).toBeVisible();
+    expect(posts).toEqual([
       {
-        session: created.at(-1),
-        chatId: "12025550102@c.us",
-        text: "They are ready for collection.",
-        linkPreview: false,
+        method: "/api/sendFile",
+        input: {
+          session: created.at(-1),
+          chatId: "12025550102@c.us",
+          caption: "They are ready for collection.",
+          file: { mimetype: "text/plain", filename: file, data: Buffer.from(words).toString("base64") },
+        },
       },
     ]);
     // A fresh message can be reviewed normally. A later stop is still only in WAHA when Send is clicked.
@@ -208,17 +248,21 @@ test("the owner links, reviews exact replies, and respects a stop received after
     await page.goto(app.url + `/inbox?t=${thread.id}`);
     await expect(page.getByText(later.body).first()).toBeVisible();
     await page.getByRole("textbox", { name: "जवाब दें", exact: true }).fill("Six in the evening.");
+    await attach("फ़ाइल जोड़ें", "यह संस्करण जोड़ें");
     await button("WhatsApp का जवाब जाँचें").click();
     const hindiReview = page.getByRole("region", { name: "WhatsApp का जवाब जाँचें" });
     await expect(hindiReview).toContainText("+12025550102");
     await expect(hindiReview).toContainText("Six in the evening.");
+    await expect(hindiReview).toContainText("संलग्न फ़ाइल");
+    await expect(hindiReview).toContainText("फ़ाइल का संस्करण");
+    await expect(hindiReview).toContainText(file);
     laterMessages.push({ ...later, id: "opt-out", body: "बंद करें।" });
     await button("WhatsApp पर यह जवाब भेजें").click();
     const stopped = page.getByRole("alert").filter({ hasText: "उन्होंने संपर्क न करने को कहा है।" });
     await expect(stopped).toContainText("कुछ नहीं भेजा गया।");
     await expect(stopped).toContainText("जब तक वे फिर से अनुमति न दें, उनसे संपर्क न करें।");
     await expect(button("WhatsApp पर यह जवाब भेजें")).toHaveCount(0);
-    expect(sentTexts).toHaveLength(1);
+    expect(posts).toHaveLength(1);
     await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "en" })));
     await page.goto(app.url + path);
     await button("Unlink").click();

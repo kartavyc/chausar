@@ -1,5 +1,8 @@
 //! A linked phone has no general send verb. The owner reviews a reply to an
 //! imported message, then submits that exact review. No queue or caller-supplied key.
+mod file;
+mod grant;
+
 use super::*;
 use crate::{
     adapters::whatsapp_device::{self as device, Bridge, dispatch},
@@ -10,6 +13,7 @@ use chausar_kernel::{
     Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, Tx, external, new_id, rusqlite::Connection as Db,
     shown::Shown,
 };
+use file::{WhatsAppAttachment, WhatsAppFileRevision};
 use serde_json::json;
 
 const SEND: &str = "inbox.whatsapp_reply";
@@ -20,9 +24,11 @@ struct WhatsAppReply {
     thread_id: String,
     reply_revision: String,
     text: String,
+    #[serde(default)]
+    attachment: Option<WhatsAppFileRevision>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WhatsAppReview {
     thread_id: String,
@@ -31,6 +37,8 @@ struct WhatsAppReview {
     from: String,
     to: String,
     review: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attachment: Option<WhatsAppAttachment>,
 }
 
 fn stale() -> Error {
@@ -85,6 +93,7 @@ fn target(db: &Db, t: &Thread) -> Result<Target> {
         row.account,
         row.config,
         row.belongs_to,
+        linked,
         incoming
     ]));
     Ok(Target { row, from, to, incoming, incoming_at, route })
@@ -95,10 +104,7 @@ pub(super) fn route(db: &Db, t: &Thread) -> Result<String> {
     Ok(target(db, t)?.route)
 }
 
-fn review(db: &Db, t: &Thread, revision: &str, text: &str) -> Result<(WhatsAppReview, Target)> {
-    if text.trim().is_empty() || text.chars().count() > 4000 || text.contains('\0') {
-        return Err(Error::invalid("Write a WhatsApp reply of up to 4,000 characters."));
-    }
+fn review_target(db: &Db, t: &Thread, revision: &str) -> Result<Target> {
     let dest = target(db, t)?;
     let (current, block) = assist::review(db, t)?;
     if matches!(block, Some(assist::DraftBlock::NoContact)) {
@@ -107,27 +113,17 @@ fn review(db: &Db, t: &Thread, revision: &str, text: &str) -> Result<(WhatsAppRe
     if block.is_some() || revision != current {
         return Err(stale());
     }
-    let review = content_hash(&json!([dest.route, revision, text]));
-    Ok((
-        WhatsAppReview {
-            thread_id: t.id.clone(),
-            reply_revision: current,
-            text: text.into(),
-            from: dest.from.clone(),
-            to: dest.to.clone(),
-            review,
-        },
-        dest,
-    ))
+    Ok(dest)
 }
 
-fn check(db: &Db, ws: &str, i: &WhatsAppReview, now: Ms) -> Result<(Thread, Target)> {
+fn check(ctx: &Ctx, db: &Db, ws: &str, i: &WhatsAppReview) -> Result<(Thread, Target)> {
     let t = thread(db, ws, &i.thread_id)?;
-    let (current, dest) = review(db, &t, &i.reply_revision, &i.text)?;
-    if current != *i {
-        return Err(stale());
+    let dest = review_target(db, &t, &i.reply_revision)?;
+    grant::check(ctx, db, &dest, i)?;
+    if let Some(file) = &i.attachment {
+        file.check(ctx, db, ws)?;
     }
-    quiet_hours(db, &t, now)?;
+    quiet_hours(db, &t, ctx.k.now())?;
     Ok((t, dest))
 }
 
@@ -173,10 +169,11 @@ fn claim(tx: &Tx, t: &Thread, key: &str, i: &WhatsAppReview) -> Result<String> {
         id
     } else {
         let id = new_id("msg");
+        let attachments: Vec<_> = i.attachment.iter().map(WhatsAppAttachment::listed).collect();
         tx.execute(
             "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,attachments,sent_at,received_at,meta)
-             VALUES(?,?,?,'out','owner',?,'[]',?,?,?)",
-            params![id,ws,t.id,i.text,tx.now,tx.now,json!({"purpose":"reply"}).to_string()],
+             VALUES(?,?,?,'out','owner',?,?,?,?,?)",
+            params![id,ws,t.id,i.text,json!(attachments).to_string(),tx.now,tx.now,json!({"purpose":"reply"}).to_string()],
         )?;
         tx.execute(
             "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)",
@@ -233,17 +230,25 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     device::owner(&ctx)?;
     let ws = ctx.workspace()?;
     let fingerprint = content_hash(&json!(i));
-    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+    let previous = |db: &Db| {
+        grant::owner(&ctx, db)?;
+        replay(db, ws, &fingerprint)
+    };
+    if let Some(outcome) = ctx.read(previous)? {
         return Ok(outcome);
     }
-    let (t, dest) = ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
+    let (t, dest) = ctx.read(|db| check(&ctx, db, ws, &i))?;
     let row = &dest.row;
     // The review includes this link. The action survives replacing that link.
     let scope = content_hash(&json!([ingest::source(row), t.external_thread]));
-    let key = format!("{SEND}:{}", content_hash(&json!([scope, dest.incoming, i.text])));
+    let action = match &i.attachment {
+        Some(file) => json!([scope, dest.incoming, i.text, file]),
+        None => json!([scope, dest.incoming, i.text]),
+    };
+    let key = format!("{SEND}:{}", content_hash(&action));
     let hub = crate::poll::hub(&ctx)?;
     let _chat = hub.refresh_lock(&format!("{SEND}:{ws}:{scope}")).lock_owned().await;
-    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+    if let Some(outcome) = ctx.read(previous)? {
         return Ok(outcome);
     }
     ctx.read(|db| pending(db, ws, &scope))?;
@@ -255,12 +260,12 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
         return Err(e);
     }
     ctx.read(|db| {
-        check(db, ws, &i, ctx.k.now())?;
+        check(&ctx, db, ws, &i)?;
         guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)
     })?;
     send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, (&row.id, None)).await?;
     let id = ctx.write(|tx| {
-        check(tx, ws, &i, tx.now)?;
+        check(&ctx, tx, ws, &i)?;
         claim(tx, &t, &key, &i)
     })?;
     let phone = format!("{}@c.us", row.account.as_ref().ok_or_else(stale)?.id);
@@ -305,9 +310,17 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
             });
             return Dispatch::Rejected(saved.err().unwrap_or_else(dispatch::stopped));
         }
+        let file = match &i.attachment {
+            Some(file) => match file.load(&ctx).await {
+                Ok(file) => Some(file),
+                Err(e) => return Dispatch::Rejected(e),
+            },
+            None => None,
+        };
+        let request = bridge.reply(&t.external_thread, &i.text, file.as_ref());
         // One local snapshot with no awaited work before the POST. Local revocation,
         // changes to the reviewed words or route, and an incomplete chat all hold it.
-        if let Err(e) = ctx.read(|db| {
+        if let Err(e) = ctx.write(|db| {
             let latest = thread(db, ws, &t.id)?;
             device::still_linked(db, row)?;
             if let Some(person) = &latest.person_id
@@ -322,11 +335,15 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
             if let Some(history) = &latest_history {
                 history.unchanged(db, row, &t.id, &dest.incoming)?;
             }
+            grant::check(&ctx, db, &dest, &i)?;
+            if let Some(file) = &i.attachment {
+                file.check(&ctx, db, ws)?;
+            }
             Ok(())
         }) {
             return Dispatch::Rejected(e);
         }
-        let result = bridge.send_text(&phone, &t.external_thread, &i.text).await;
+        let result = bridge.send_reply(request, &phone, &t.external_thread, &i.text, file.as_ref()).await;
         if let Dispatch::Confirmed(answer) = &result {
             let fresh = ctx.read(|db| Ok(db.query_row(
                 "SELECT NOT EXISTS(SELECT 1 FROM inbox_seen WHERE workspace_id=? AND source=? AND external_id=?)",
@@ -383,34 +400,57 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    grant::register(s);
     s.ops.add(
-        Op::read("inbox.whatsapp_review", "Review a direct WhatsApp reply").ui_only(),
+        Op::read("inbox.whatsapp_review", "Review a direct WhatsApp reply").ui_only().owner_only(),
         |ctx: Ctx, i: WhatsAppReply| async move {
             device::owner(&ctx)?;
             let ws = ctx.workspace()?;
+            if i.text.trim().is_empty() || i.text.chars().count() > 4000 || i.text.contains('\0') {
+                return Err(Error::invalid("Write a WhatsApp reply of up to 4,000 characters."));
+            }
             ctx.read(|db| {
+                grant::owner(&ctx, db)?;
                 let t = thread(db, ws, &i.thread_id)?;
-                Ok(review(db, &t, &i.reply_revision, &i.text)?.0)
+                let dest = review_target(db, &t, &i.reply_revision)?;
+                let attachment =
+                    i.attachment.map(|f| WhatsAppAttachment::review(&ctx, db, ws, f)).transpose()?;
+                let mut review = WhatsAppReview {
+                    thread_id: t.id,
+                    reply_revision: i.reply_revision,
+                    text: i.text,
+                    from: dest.from.clone(),
+                    to: dest.to.clone(),
+                    review: String::new(),
+                    attachment,
+                };
+                review.review = grant::issue(&ctx, db, &dest, &review)?;
+                Ok(review)
             })
         },
     );
     s.ops.add(
         Op::new(Effect::Send, SEND, "Send one reviewed WhatsApp reply")
             .ui_only()
+            .owner_only()
             .facts(|v| Facts {
                 recipient: v["to"].as_str().map(str::to_owned),
                 account: v["from"].as_str().map(str::to_owned),
                 object_id: v["thread_id"].as_str().map(str::to_owned),
                 connector: Some(device::ID.into()),
-                content: Some(content_hash(&v["text"])),
+                content: Some(content_hash(&json!([v["text"], v["attachment"]]))),
                 ..Default::default()
             })
             .shows(|v| {
-                vec![
+                let mut shown = vec![
                     Shown::new("To", v["to"].as_str().unwrap_or_default()),
                     Shown::new("From", v["from"].as_str().unwrap_or_default()),
                     Shown::new("Message", v["text"].as_str().unwrap_or_default()),
-                ]
+                ];
+                if let Some(file) = v.pointer("/attachment/revision/name").and_then(Value::as_str) {
+                    shown.push(Shown::new("Attachment", file));
+                }
+                shown
             }),
         send,
     );

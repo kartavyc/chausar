@@ -211,8 +211,8 @@ export const hi: Words = {
   "Could not check WhatsApp. Check that WAHA is running locally with GOWS.":
     "WhatsApp जाँच नहीं सके। देखें कि इस कंप्यूटर पर WAHA, GOWS के साथ चल रहा है।",
   "Enter the local WAHA port number.": "इस कंप्यूटर पर WAHA का पोर्ट नंबर डालें।",
-  "Import selected direct chats and review each text reply before sending from your linked phone.":
-    "चुनी हुई निजी चैट इनबॉक्स में लाएँ और जुड़े फ़ोन से भेजने से पहले हर टेक्स्ट जवाब जाँचें।",
+  "Import selected direct chats and review each reply and attachment before sending from your linked phone.":
+    "चुनी हुई निजी चैट इनबॉक्स में लाएँ और जुड़े फ़ोन से भेजने से पहले हर जवाब और उससे जुड़ी फ़ाइल जाँचें।",
   "Review a direct WhatsApp reply": "निजी WhatsApp चैट का जवाब जाँचें",
   "Send one reviewed WhatsApp reply": "WhatsApp पर एक जाँचा हुआ जवाब भेजें",
   "Check the latest WhatsApp conversation and linked number, then review the reply again.":
@@ -243,8 +243,11 @@ export const hi: Words = {
   "Start WhatsApp device pairing": "WhatsApp डिवाइस जोड़ना शुरू करें",
   "The WhatsApp link expired. Unlink the device and start again.":
     "WhatsApp लिंक की मियाद खत्म हो गई। डिवाइस हटाकर फिर से शुरू करें।",
-  "Only the owner can review and send a direct text reply from Inbox.":
-    "केवल मालिक ही इनबॉक्स से निजी चैट का टेक्स्ट जवाब जाँचकर भेज सकते हैं।",
+  "Only the owner can review and send a direct WhatsApp reply from Inbox.":
+    "केवल मालिक ही इनबॉक्स से निजी WhatsApp चैट का जवाब जाँचकर भेज सकते हैं।",
+  "Choose a WhatsApp attachment between 1 byte and 16 MB.": "WhatsApp के लिए 1 बाइट से 16 MB तक की फ़ाइल चुनें।",
+  "Rename this file before attaching it.": "फ़ाइल जोड़ने से पहले इसका नाम बदलें।",
+  Attachment: "संलग्न फ़ाइल",
   "Unlink the WhatsApp device": "WhatsApp डिवाइस हटाएँ",
   "Unlink this device before linking a new one.": "नया डिवाइस जोड़ने से पहले इस डिवाइस को हटाएँ।",
   "WAHA refused access. Check your WAHA API key.": "WAHA ने पहुँच नहीं दी। अपनी WAHA API कुंजी जाँचें।",

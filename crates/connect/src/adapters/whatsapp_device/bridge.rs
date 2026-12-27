@@ -1,9 +1,10 @@
 //! WAHA's documented Sessions and Chats REST APIs. Never follow redirects,
 //! inherit proxies, expose provider errors, or save session responses in receipts.
 use super::*;
+use crate::inbox::send::OutFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chausar_kernel::{Dispatch, Secret};
-use reqwest::{Client, Method, StatusCode, header::HeaderValue};
+use chausar_kernel::{Dispatch, Secret, rusqlite::Connection as Db};
+use reqwest::{Client, Method, RequestBuilder, StatusCode, header::HeaderValue};
 use std::time::Duration;
 
 pub(crate) struct Bridge {
@@ -61,6 +62,10 @@ impl Bridge {
         let Some(secret) = ctx.k.vault().get(&key(row))? else { return Ok(None) };
         let port = row.config["port"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(expired)?;
         Self::new(row, port, &secret).map(Some)
+    }
+
+    pub(crate) fn grant(ctx: &Ctx, db: &Db, row: &Connection) -> Result<String> {
+        ctx.k.vault().versioned_in(db, &key(row))?.map(|(_, version)| version).ok_or_else(expired)
     }
 
     fn session(&self) -> String {
@@ -205,18 +210,39 @@ impl Bridge {
         }
     }
 
+    pub(crate) fn reply(&self, chat: &str, text: &str, file: Option<&OutFile>) -> RequestBuilder {
+        // WAHA's sendFile accepts inline base64 and a caption in one document message.
+        // The bridge never receives a local path or a URL to fetch.
+        let (method, body) = match file {
+            Some(file) => (
+                "sendFile",
+                json!({
+                    "session":self.name, "chatId":chat, "caption":text,
+                    "file":{"mimetype":file.mime, "filename":file.name, "data":file.base64}
+                }),
+            ),
+            None => (
+                "sendText",
+                json!({
+                    "session":self.name, "chatId":chat, "text":text, "linkPreview":false
+                }),
+            ),
+        };
+        self.client.post(format!("{}/{method}", self.origin)).json(&body)
+    }
+
     // Only a full, matching echo can prove acceptance. Never keep a raw bridge
     // response, follow a redirect or try another endpoint after a POST.
-    pub(crate) async fn send_text(&self, from: &str, chat: &str, text: &str) -> Dispatch {
+    pub(crate) async fn send_reply(
+        &self,
+        request: RequestBuilder,
+        from: &str,
+        chat: &str,
+        text: &str,
+        file: Option<&OutFile>,
+    ) -> Dispatch {
         let unknown = || Dispatch::Unknown("Check this reply in WhatsApp before writing again.".into());
-        let response = self
-            .client
-            .post(format!("{}/sendText", self.origin))
-            .json(&json!({
-                "session":self.name, "chatId":chat, "text":text, "linkPreview":false
-            }))
-            .send()
-            .await;
+        let response = request.send().await;
         let response = match response {
             Ok(r) if r.status().is_success() => r,
             Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
@@ -230,12 +256,20 @@ impl Bridge {
         let Some(stanza) = id.strip_prefix(&format!("true_{chat}_")).filter(|id| inbox::valid_id(id)) else {
             return unknown();
         };
+        let media = match file {
+            Some(file) => {
+                m["hasMedia"] == true
+                    && (m["media"].is_null() || m["media"].is_object())
+                    && (m["media"]["filename"].is_null() || m["media"]["filename"] == file.name)
+                    && (m["media"]["mimetype"].is_null() || m["media"]["mimetype"] == file.mime)
+            }
+            None => m["hasMedia"] == false && m["media"].is_null(),
+        };
         if m["fromMe"] != true
             || m["from"] != from
             || m["to"] != chat
             || m["body"] != text
-            || m["hasMedia"] != false
-            || !m["media"].is_null()
+            || !media
             || !m["participant"].is_null()
             || (!m["isGroup"].is_null() && m["isGroup"] != false)
             || (!m["chatId"].is_null() && m["chatId"] != chat)

@@ -1,6 +1,6 @@
 # Bring selected WhatsApp texts into Inbox
 
-Use **Connections → WhatsApp linked device** to pair your own phone. Only the owner can review and send individual text replies through this connection. The WhatsApp Business connector still uses Meta credentials and has its own permissions.
+Use **Connections → WhatsApp linked device** to pair your own phone. Only the owner can review and send individual replies through this connection. The WhatsApp Business connector still uses Meta credentials and has its own permissions.
 
 ## Before linking
 
@@ -31,7 +31,9 @@ To include manual replies from your phone, select the option to include sent tex
 
 Choose **Open Inbox** and open the direct chat. Write a text or ask for a draft. Choose **Review WhatsApp reply**, check both numbers and the entire text, then choose **Send this WhatsApp reply**. Editing the text or changing the conversation requires a new review. Only a direct incoming chat with a verified phone number is eligible. Reply on your phone if you see only a WhatsApp ID or the bridge cannot confirm that groups are disabled.
 
-This action sends one text. There are no automatic sends, new conversations, group posts, attachments or scheduled replies. Quiet hours and outreach checks apply. If the result is unclear, check the chat on your phone and settle the receipt in Activity. Relinking the same number does not clear an unresolved receipt.
+Use **Attach a file** to include one finished file from this workspace, up to 16 MB. Open the file in the picker, select **Attach this version**, and check the name, version and type alongside the words and both phone numbers. A reply with a file goes as one WhatsApp document with your text as its caption. This requires a GOWS installation with WAHA's [Send File](https://waha.devlike.pro/docs/how-to/send-messages/) API. Choose the file again if it changes or loses permission to be shared. Review expires after ten minutes and must be repeated if the engine restarts before the reply is sent.
+
+Quiet hours and outreach checks apply. Automatic sends, new conversations, group posts and scheduled replies are unavailable on the linked device. If the result is unclear, check the chat on your phone and settle the receipt in Activity. Relinking the same number does not clear an unresolved receipt.
 
 Before sending, Chausar checks the selected chat again, including replies from your phone, from the second of the incoming message you reviewed. If the chat changed or WAHA cannot return a complete, readable list within the 100-message limit, nothing is sent. Check the chat on your phone and import it again from Connections before reviewing a reply. To bring in a phone reply, select the option to include sent texts. The send check itself files only a stop request, which also blocks later replies. The check depends on what WAHA has received by then.
 

@@ -21,7 +21,7 @@ fn unchecked() -> Error {
 
 pub(crate) struct History {
     pub(crate) stop: Option<Inbound>,
-    messages: Vec<Inbound>,
+    messages: Vec<(Inbound, bool)>,
     complete: bool,
 }
 
@@ -61,26 +61,36 @@ impl History {
                 out.stop = Some(item);
                 break;
             }
+            // Media that we cannot match to our own confirmed send leaves the
+            // history incomplete. Never download it to try to resolve that.
+            let media = m["hasMedia"] != false || !m["media"].is_null();
+            if media && !(item.ours && m["hasMedia"] == true) {
+                out.complete = false;
+                continue;
+            }
             out.complete &= seen.insert(item.external_id.clone());
-            out.messages.push(item);
+            out.messages.push((item, media));
         }
         Ok(out)
     }
 
     pub(crate) fn unchanged(&self, db: &Db, row: &Connection, thread: &str, anchor: &str) -> Result<()> {
-        if !self.complete || !self.messages.iter().any(|m| !m.ours && m.external_id == anchor) {
+        if !self.complete || !self.messages.iter().any(|(m, _)| !m.ours && m.external_id == anchor) {
             return Err(unchecked());
         }
         let source = ingest::source(row);
         let mut q = db.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM inbox_seen s JOIN inbox_messages m ON m.id=s.message_id
              WHERE s.workspace_id=? AND s.source=? AND s.external_id=? AND m.thread_id=?
-             AND m.direction=? AND m.sent_at=? AND (m.direction='out' OR m.text=?))",
+             AND m.direction=? AND (
+                (?6 AND m.author='owner' AND json_array_length(m.attachments)=1 AND m.text=?7)
+                OR (NOT ?6 AND m.sent_at=?8 AND (m.direction='out' OR m.text=?7))
+             ))",
         )?;
-        for m in &self.messages {
+        for (m, media) in &self.messages {
             let direction = if m.ours { "out" } else { "in" };
             let known: bool = q.query_row(
-                params![row.workspace_id, source, m.external_id, thread, direction, m.sent_at, m.text],
+                params![row.workspace_id, source, m.external_id, thread, direction, media, m.text, m.sent_at],
                 |r| r.get(0),
             )?;
             if !known {
@@ -114,11 +124,6 @@ fn checked_message(m: &Value, phone: &str, chat: &str, at: Ms, now: Ms) -> Optio
         || !m["participant"].is_null()
         || (!m["isGroup"].is_null() && m["isGroup"] != false)
     {
-        return None;
-    }
-    // Media or an unreadable message in the checked window can change the conversation.
-    // Treat it as an incomplete check rather than silently skipping it.
-    if m["hasMedia"] != false || !m["media"].is_null() {
         return None;
     }
     let body = m["body"].as_str().filter(|s| !s.trim().is_empty() && s.len() <= 65536)?;

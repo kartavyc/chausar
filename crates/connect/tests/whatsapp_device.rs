@@ -1,5 +1,7 @@
 //! WAHA over loopback. No WhatsApp account, browser or outgoing messages.
 mod common;
+#[path = "whatsapp_device/files.rs"]
+mod files;
 #[path = "whatsapp_device/replies.rs"]
 mod replies;
 #[path = "whatsapp_device/send.rs"]
@@ -43,6 +45,7 @@ struct Mock {
     messages: Mutex<Vec<Value>>,
     expect_sent: AtomicBool,
     pause: AtomicBool,
+    pause_history: AtomicBool,
     pause_post: AtomicBool,
     entered: Notify,
     resume: Notify,
@@ -115,6 +118,10 @@ async fn chats(
         q["filter.timestamp.gte"],
         (m.linked.lock().unwrap().unwrap_or(testkit::START) / SECOND + 1).to_string()
     );
+    if m.pause_history.swap(false, Ordering::SeqCst) {
+        m.entered.notify_one();
+        m.resume.notified().await;
+    }
     // Deliberately ignore the filters. The client must also check the response.
     Json(json!(*m.messages.lock().unwrap()))
 }
@@ -133,6 +140,8 @@ async fn server() -> (Arc<Mock>, String) {
         Router::new()
             .route("/api/sessions", post(create))
             .route("/api/sendText", post(send::send_text))
+            .route("/api/sendFile", post(files::send_file))
+            .layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024))
             .route("/api/sessions/{name}", get(status).delete(remove))
             .route("/api/{name}/auth/qr", get(qr))
             .route("/api/{name}/chats/{chat}/messages", get(chats))
@@ -328,7 +337,12 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
         }
     }
     let (m, port) = server().await;
-    let k = testkit::kernel(vec![Box::new(chausar_connect::Connect::default()), Box::new(Levels)]).await;
+    let k = testkit::kernel(vec![
+        Box::new(chausar_connect::Connect::default()),
+        Box::new(chausar_files::FilesModule::default()),
+        Box::new(Levels),
+    ])
+    .await;
     let c = testkit::owner(&k);
     let id = start(&c, &port).await;
     let input = json!({"id":id});
@@ -389,11 +403,15 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
     let view = send::import(&c, &m, &id, "first").await;
     let request = send::request(&view, "Fictional");
     let checked = c.call(send::REVIEW, request.clone()).await.unwrap();
+    let file_request = files::request(&c, &view).await;
+    let checked_file = c.call(send::REVIEW, file_request.clone()).await.unwrap();
     assert!(elsewhere.call(send::REVIEW, request.clone()).await.is_err());
     assert!(elsewhere.call(send::SEND, checked.clone()).await.is_err());
     for actor in &denied {
         assert!(actor.call(send::REVIEW, request.clone()).await.is_err());
         assert!(actor.call(send::SEND, checked.clone()).await.is_err());
+        assert!(actor.call(send::REVIEW, file_request.clone()).await.is_err());
+        assert!(actor.call(send::SEND, checked_file.clone()).await.is_err());
         assert!(actor.call(CHATS, input.clone()).await.is_err());
         assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT})).await.is_err());
         assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT,"include_sent":true})).await.is_err());
