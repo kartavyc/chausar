@@ -4,10 +4,16 @@
 //! ordinary workflow run of a three step definition, so it resumes, waits for approvals and keeps
 //! receipts like any other.
 
+mod copy;
 mod tick;
 pub mod week;
 
-pub use tick::{definition, ended, register, run_now};
+pub use tick::{definition, ended, run_now};
+
+pub fn register(s: &mut chausar_kernel::Setup) {
+    tick::register(s);
+    s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
+}
 
 use crate::def::{CatchUp, Match};
 use crate::engine::data::iso;

@@ -134,6 +134,7 @@ test("right click changes a group, copies only the ID, duplicates and archives w
   await edit();
   await item("Manage agent").hover();
   await item("Make a copy").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create copy" }).click();
   await expect(page.getByRole("heading", { name: "Rhea copy" })).toBeVisible();
   await page.goBack();
   await edit();
@@ -143,6 +144,7 @@ test("right click changes a group, copies only the ID, duplicates and archives w
   await page.getByRole("button", { name: "1 archived agent" }).click();
   await edit();
   await item("Manage agent").hover();
+  await expect(item("Make a copy")).toHaveCount(0);
   await item("Bring back").click();
   await expect.poll(async () => (await get()).state).toBe("active");
 });

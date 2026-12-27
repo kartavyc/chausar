@@ -125,6 +125,9 @@ pub struct Agent {
     pub name: String,
     #[serde(flatten)]
     pub profile: Profile,
+    /// Owner review from agents.get. Changes to chat activity do not invalidate it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_revision: Option<String>,
     /// Only an opaque revision. Pixels are never part of a profile or model tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
@@ -159,6 +162,7 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         workspace_id: r.get("workspace_id")?,
         name: r.get("name")?,
         profile: json_col(r, "profile")?,
+        copy_revision: None,
         portrait: r.get("portrait")?,
         folder: r.get("folder")?,
         lead: r.get("lead")?,

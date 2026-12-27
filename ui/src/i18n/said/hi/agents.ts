@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can copy check-ins.": "सिर्फ़ मालिक नियमित जाँचों की कॉपी बना सकता है।",
+  "Review this agent before copying check-ins.": "नियमित जाँचों की कॉपी बनाने से पहले इस एजेंट को देखें।",
+  "This agent changed. Review the agent before copying it.": "यह एजेंट बदल गया है। कॉपी बनाने से पहले इसे फिर से देखें।",
+  "Check-ins are unavailable on this server.": "इस सर्वर पर नियमित जाँचें उपलब्ध नहीं हैं।",
+  "Give the agent a name.": "एजेंट का नाम दें।",
   "Choose a listed review interval.": "सूची से समीक्षा का अंतराल चुनें।",
   "Choose an open one-to-one chat with learning enabled.": "किसी एक एजेंट की खुली चैट चुनें जहाँ सीखना चालू है।",
   "Choose when to review chats for learning": "चुनें कि सीखने के लिए चैट की समीक्षा कब हो",

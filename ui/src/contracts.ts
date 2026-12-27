@@ -263,6 +263,8 @@ export type Agent = {
   dir?: string;
   /** Ask the AI to show a short plan at the start of longer work. Does not grant permission. */
   brief_plan?: boolean;
+  /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
+  copy_revision?: string | null;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
   portrait?: string | null;
   folder?: string | null;
@@ -341,6 +343,10 @@ export type AgentDraft = {
 export type AgentDuplicate = {
   id: string;
   name?: string | null;
+  /** Owner review from agents.get. Use the exact name or fail if it is taken. */
+  expected?: string | null;
+  /** Only the owner may select recurring check-ins. Routine ID to reviewed revision. */
+  check_ins?: Record<string, string>;
 };
 
 export type AgentMessage = {

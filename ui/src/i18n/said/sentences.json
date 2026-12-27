@@ -433,6 +433,10 @@
       "crate": "agents"
     },
     {
+      "text": "A check-in changed or cannot be copied. Review the check-ins again.",
+      "crate": "workflows"
+    },
+    {
       "text": "A claim behind it is no longer confirmed.",
       "crate": "careers"
     },
@@ -2745,6 +2749,10 @@
       "crate": "providers"
     },
     {
+      "text": "Check-ins are unavailable on this server.",
+      "crate": "agents"
+    },
+    {
       "text": "Checked",
       "crate": "outreach"
     },
@@ -4991,6 +4999,10 @@
     {
       "text": "Give the Workday careers address.",
       "crate": "connect"
+    },
+    {
+      "text": "Give the agent a name.",
+      "crate": "agents"
     },
     {
       "text": "Give the amount before tax, in minor units.",
@@ -8101,6 +8113,10 @@
       "crate": "content"
     },
     {
+      "text": "Only the owner can copy check-ins.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can copy notes to an agent.",
       "crate": "agents"
     },
@@ -10043,6 +10059,10 @@
     {
       "text": "Review sharing history",
       "crate": "market"
+    },
+    {
+      "text": "Review this agent before copying check-ins.",
+      "crate": "agents"
     },
     {
       "text": "Revise it first, or make a new offer.",
@@ -15449,6 +15469,10 @@
       "crate": "agents"
     },
     {
+      "text": "This agent changed. Review the agent before copying it.",
+      "crate": "agents"
+    },
+    {
       "text": "This agent is not paused, so there is nothing to resume.",
       "crate": "agents"
     },
@@ -16583,6 +16607,10 @@
     {
       "text": "Twenty things are watched already.",
       "crate": "business"
+    },
+    {
+      "text": "Two check-ins do the same work at the same time. Choose one.",
+      "crate": "workflows"
     },
     {
       "text": "Two listings have the id {id}.",

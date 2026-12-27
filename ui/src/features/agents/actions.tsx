@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useId, useState, type RefObject } from "react";
 import type { Notify } from "@/contracts";
-import { type Agent, useAction, useHasAll, useOperations, useWorkspace } from "@/engine";
+import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
@@ -29,11 +29,12 @@ import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
 import { agentName } from "./names";
 import { notifyWords } from "./details";
+import { CopyAgent } from "./copy-agent";
 import { AgentHistory } from "./history";
 import { useAgents } from "./use-agents";
 
 type Move = { up?: () => void; down?: () => void };
-type Panel = { agent: Agent; view: "history" | "group"; returnTo: RefObject<HTMLElement | null> };
+type Panel = { agent: Agent; view: "history" | "group" | "copy"; returnTo: RefObject<HTMLElement | null> };
 
 export function useAgentActions(detail = false) {
   const can = useCan();
@@ -48,7 +49,8 @@ export function useAgentActions(detail = false) {
   const resume = useAction("agents.resume");
   const archive = useAction("agents.archive");
   const restore = useAction("agents.restore");
-  const duplicate = useAction("agents.duplicate");
+  const server = useCurrentServer();
+  const mayCopy = owner && can("agents.duplicate") && can("agents.get");
   const remove = useAction("agents.remove");
   const history =
     useHasAll(["conversations.list", "conversations.get", "messages.list"]) &&
@@ -91,11 +93,11 @@ export function useAgentActions(detail = false) {
         },
     ];
     const management: MenuItem[] = [
-      owner &&
-        can("agents.duplicate") && {
+      present &&
+        mayCopy && {
           label: t("Make a copy"),
           icon: Copy,
-          onSelect: () => duplicate.mutate({ id }, { onSuccess: (n) => go("/agents/" + n.id) }),
+          onSelect: () => show({ agent: a, view: "copy", returnTo: returnTo() }),
         },
       !!navigator.clipboard?.writeText && {
         label: t("Copy agent ID"),
@@ -215,6 +217,8 @@ export function useAgentActions(detail = false) {
       id &&
       (panel.view === "history" && history ? (
         <AgentHistory key={id} {...panel} close={close} />
+      ) : panel.view === "copy" && mayCopy ? (
+        <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
       ) : panel.view === "group" && mayUpdate ? (
         <Group key={id} {...panel} close={close} />
       ) : null),

@@ -44,6 +44,18 @@ pub struct TaskPerson {
 
 pub struct TaskPeople(pub fn(&Connection, &str, &Actor) -> Result<Vec<TaskPerson>>);
 
+/// Workflows checks the selected routine revisions and saves only paused copies,
+/// within the same transaction as the new agent. No other routine operations.
+pub struct CopyCheckIns(pub fn(&crate::Tx, CheckInCopy<'_>) -> Result<()>);
+pub struct CheckInCopy<'a> {
+    pub workspace: &'a str,
+    pub source: &'a str,
+    pub lead: bool,
+    pub target: &'a str,
+    pub name: &'a str,
+    pub selected: &'a BTreeMap<String, String>,
+}
+
 /// Resolve a reader inside this transaction. Private to read receipts and
 /// display labels. Never grants authority to act from a different device.
 pub struct ChatReader {

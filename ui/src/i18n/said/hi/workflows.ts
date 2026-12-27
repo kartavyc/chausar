@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A check-in changed or cannot be copied. Review the check-ins again.":
+    "एक नियमित जाँच बदल गई है या उसकी कॉपी नहीं बन सकती। जाँचों को फिर से देखें।",
+  "Two check-ins do the same work at the same time. Choose one.":
+    "दो नियमित जाँचें एक ही समय पर एक ही काम करती हैं। एक चुनें।",
   "This request is limited to a chosen tool. Start the workflow separately.":
     "यह अनुरोध चुने हुए टूल तक सीमित है। वर्कफ़्लो अलग से शुरू करें।",
   "This lesson already has a workflow. Open it in Workflows.": "इस पाठ का वर्कफ़्लो पहले से है। उसे वर्कफ़्लो में खोलें।",

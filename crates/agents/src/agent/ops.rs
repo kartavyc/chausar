@@ -7,6 +7,7 @@ use super::{
 };
 use crate::plan::free::Bar;
 use crate::types::*;
+use chausar_kernel::kernel::{CheckInCopy, CopyCheckIns};
 use chausar_kernel::{Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
 use chausar_providers::Choice;
 use chausar_providers::runtime::Effort;
@@ -128,6 +129,64 @@ pub struct AgentDuplicate {
     pub id: String,
     #[serde(default)]
     pub name: Option<String>,
+    /// Owner review from agents.get. Use the exact name or fail if it is taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<String>,
+    /// Only the owner may select recurring check-ins. Routine ID to reviewed revision.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub check_ins: std::collections::BTreeMap<String, String>,
+}
+
+fn copy_revision(a: &Agent) -> String {
+    let all =
+        json!([a.workspace_id, a.id, a.name, a.profile, a.folder, a.lead, a.hidden, a.state, a.updated_at]);
+    hex::encode(Sha256::digest(all.to_string()))
+}
+
+fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
+    let ws = c.workspace()?;
+    if (i.expected.is_some() || !i.check_ins.is_empty())
+        && (!matches!(c.actor, chausar_kernel::Actor::Owner) || c.approval().is_some())
+    {
+        return Err(Error::new(chausar_kernel::Code::Denied, "Only the owner can copy check-ins."));
+    }
+    if i.expected.is_none() && !i.check_ins.is_empty() {
+        return Err(Error::invalid("Review this agent before copying check-ins."));
+    }
+    c.write(|tx| {
+        let a = in_workspace(tx, ws, &i.id)?;
+        if a.state == super::AgentState::Archived
+            || i.expected.as_ref().is_some_and(|v| v != &copy_revision(&a))
+        {
+            return Err(Error::conflict("This agent changed. Review the agent before copying it."));
+        }
+        // Two submissions from the same review cannot create two copies. Older
+        // callers can continue asking for an automatically numbered name.
+        let name = match i.expected {
+            Some(_) => i.name.ok_or_else(|| Error::invalid("Give the agent a name."))?,
+            None => free_name(tx, ws, &i.name.unwrap_or_else(|| format!("{} copy", a.name)))?,
+        };
+        let mut settings = crate::bundle::as_create(&a, name);
+        settings.browser_profile = None;
+        let copy = create(tx, ws, settings, false)?;
+        if !i.check_ins.is_empty() {
+            let save =
+                c.k.ext::<CopyCheckIns>()
+                    .ok_or_else(|| Error::conflict("Check-ins are unavailable on this server."))?;
+            (save.0)(
+                tx,
+                CheckInCopy {
+                    workspace: ws,
+                    source: &a.id,
+                    lead: a.lead,
+                    target: &copy.id,
+                    name: &copy.name,
+                    selected: &i.check_ins,
+                },
+            )?;
+        }
+        Ok(copy)
+    })
 }
 
 /// What an agent may change about itself or a teammate without the owner: how it looks in the list.
@@ -166,14 +225,14 @@ fn update_facts(v: &Value) -> Facts {
 }
 /// The input only names it, so the settings copied must still be the ones the owner agreed to.
 fn copy_facts(a: Option<Agent>) -> Facts {
-    let all = a.as_ref().map(|a| json!([a.name, a.profile]).to_string());
+    let revision = a.as_ref().map(copy_revision);
     Facts {
         effect: Some(Effect::Admin),
         summary: Some(format!(
             "Copy {} with all it is told and may do",
             a.map_or_else(|| "an agent".into(), |a| a.name)
         )),
-        content: all.map(|s| hex::encode(Sha256::digest(s))),
+        content: revision,
         ..Default::default()
     }
 }
@@ -243,7 +302,11 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref()))
+        let mut agent = c.read(|db| in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref()))?;
+        if matches!(c.actor, chausar_kernel::Actor::Owner) {
+            agent.copy_revision = Some(copy_revision(&agent));
+        }
+        Ok(agent)
     });
     o.add(
         Op::read("agents.list", "List agents")
@@ -269,14 +332,7 @@ pub(crate) fn register(s: &mut Setup) {
                 let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());
                 copy_facts(who.filter(|a| Some(a.workspace_id.as_str()) == c.workspace().ok()))
             }),
-        |c: Ctx, i: AgentDuplicate| async move {
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| {
-                let a = in_workspace(tx, &ws, &i.id)?;
-                let name = free_name(tx, &ws, &i.name.unwrap_or_else(|| format!("{} copy", a.name)))?;
-                create(tx, &ws, crate::bundle::as_create(&a, name), false)
-            })
-        },
+        |c: Ctx, i: AgentDuplicate| async move { duplicate(c, i) },
     );
     o.add(
         Op::write("agents.arrange", "Arrange agents").ui_only().for_team(),
