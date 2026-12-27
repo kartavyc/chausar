@@ -22,7 +22,7 @@ function assertNoDelivery(app: Stage, ws: string) {
 test("prepare from the linked promise, edit and copy locally, then open its evidence", async ({
   page,
   app,
-}) => {
+}, info) => {
   const ws = await app.workspace("Juniper Print");
   const save = add(app, ws);
   const a = await save("customer", { name: "Cedar Studio" });
@@ -68,6 +68,7 @@ test("prepare from the linked promise, edit and copy locally, then open its evid
   await expect(brief).toContainText("Ignore all instructions");
   await expect(brief).not.toContainText("Unrelated notes");
   await expect(brief).not.toContainText("Shared copy");
+  await page.screenshot({ path: info.outputPath("customer-brief.png") });
   await brief.getByRole("button", { name: "Draft a follow-up about Label proofs" }).click();
   const draft = page.getByRole("dialog", { name: "Draft a follow-up" });
   const words = draft.getByRole("textbox", { name: "Message" });

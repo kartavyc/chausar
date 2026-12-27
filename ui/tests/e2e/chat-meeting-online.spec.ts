@@ -17,7 +17,7 @@ async function online(page: Page, hindi = false) {
 test("paid join, manual reply, leave and private speaker review survive reopening", async ({
   page,
   fresh,
-}) => {
+}, info) => {
   test.setTimeout(90_000);
   const ws = await fresh.workspace("Paper moon");
   await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
@@ -103,6 +103,7 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await button(page, "Review meeting").click();
     await expect(join).toBeDisabled();
     expect(posts).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath("meeting-consent.png") });
     await page.getByRole("checkbox", { name: /Everyone has agreed/ }).click();
     await page.getByRole("checkbox", { name: /approve the Recall.ai charges/ }).click();
     await join.click();
@@ -128,6 +129,9 @@ test("paid join, manual reply, leave and private speaker review survive reopenin
     await reply.fill("We are ready.");
     const send = button(page, "Send to everyone");
     await expect(send).toBeDisabled();
+    await expect(reply).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath("meeting-edited.png") });
     await approve.click();
     await send.click();
     await expect(page.getByText(/Check delivery in the meeting chat/)).toBeVisible();
