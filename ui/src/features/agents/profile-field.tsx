@@ -15,12 +15,12 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Textarea, toast } from "@/kit";
 
 type Name = "name" | "role" | "description" | "instructions" | "personality" | "folder";
-type Edit = { before: string; text: string };
-type Props = { a: Agent; field: Name; label: string; hint?: string; className?: string };
+type Edit = { before: string; text: string; initial?: string };
+type Props = { a: Agent; field: Name; label: string; hint?: string; className?: string; inherited?: boolean };
 
 // Capture the displayed value on focus, including when it was blank. Never
 // substitute a later value as the basis of somebody's in-progress edit.
-export function ProfileField({ a, field, label, hint, className }: Props) {
+export function ProfileField({ a, field, label, hint, className, inherited }: Props) {
   const call = useCall();
   const change = useAction("agents.update", { quiet: true });
   const schema = useOperations().data?.get("agents.update")?.input_schema as
@@ -44,6 +44,9 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
     a,
   );
   const saved = current[field] ?? "";
+  // An inherited style can mask the lead's built-in sentence. Compare writes
+  // against the stored text, but don't turn an untouched blank into an edit.
+  const displayed = inherited && current.lead && current[field] === a[field] ? "" : saved;
   // Freeze the reviewed version. Do not authorize a third edit that arrived during review.
   const reviewed = conflict?.[field] ?? "";
   const pending = change.isPending || checking;
@@ -105,14 +108,14 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
       }
     }
   };
-  const write = (text: string) => edit((prev) => ({ before: prev?.before ?? saved, text }));
+  const write = (text: string) => edit((prev) => ({ ...prev, before: prev?.before ?? saved, text }));
   const props = {
-    value: draft?.text ?? saved,
+    value: draft?.text ?? displayed,
     readOnly: pending,
-    onFocus: () => edit((prev) => prev ?? { before: saved, text: saved }),
+    onFocus: () => edit((prev) => prev ?? { before: saved, text: displayed, initial: displayed }),
     onBlur: () => {
       if (!draft || pending || conflict || error) return;
-      if (draft.text === draft.before) clear();
+      if (draft.text === (draft.initial ?? draft.before)) clear();
       else void save(draft.before);
     },
   };
@@ -128,6 +131,20 @@ export function ProfileField({ a, field, label, hint, className }: Props) {
           <Input maxLength={field === "folder" ? 40 : undefined} {...props} onChange={update} />
         )}
       </Field>
+      {field === "personality" && inherited === false && saved && !conflict && !error && (
+        <Button
+          className="mt-2"
+          size="sm"
+          disabled={pending || (!!draft && (draft.text !== draft.before || draft.before !== saved))}
+          onClick={() => {
+            const reset = { before: saved, text: "" };
+            edit(reset);
+            void save(saved, reset);
+          }}
+        >
+          {t("Use workspace style")}
+        </Button>
+      )}
       {field === "instructions" && (
         <InstructionFile
           key={a.workspace_id + "-" + a.id}

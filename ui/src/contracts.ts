@@ -353,6 +353,13 @@ export type AgentDuplicate = {
   check_ins?: Record<string, string>;
 };
 
+export type AgentGuidance = {
+  workspace_id: string;
+  shared: WorkspaceGuidance;
+  /** With an agent selected, whether its next turn uses the shared reply style. */
+  inherits_style?: boolean | null;
+};
+
 export type AgentMessage = {
   /** Teammate's name or id. */
   to: string;
@@ -4710,6 +4717,10 @@ export type Get = {
   links?: boolean;
   /** Include which source or run last set each field. */
   lineage?: boolean;
+};
+
+export type GetAgentGuidance = {
+  agent_id?: string | null;
 };
 
 export type GetPortrait = {
@@ -12292,6 +12303,12 @@ export type SetAgentDefaults = {
   defaults: NewAgentDefaults;
 };
 
+export type SetAgentGuidance = {
+  workspace_id: string;
+  expected: WorkspaceGuidance;
+  shared: WorkspaceGuidance;
+};
+
 export type SetBrowserDefault = {
   agent: string;
   /** shared, own, or the ID of an allowed named profile. */
@@ -16105,6 +16122,11 @@ export type WorkspaceCreate = {
   color?: string | null;
 };
 
+export type WorkspaceGuidance = {
+  instructions: string;
+  personality: string;
+};
+
 export type WorkspaceInput = {
   workspace_id: string;
 };
@@ -16220,6 +16242,8 @@ export interface Ops {
   "agents.export": { input: AgentsExport; output: AgentBundle };
   /** Look at one agent (read) */
   "agents.get": { input: ById; output: Agent };
+  /** See shared agent instructions and style (read) */
+  "agents.guidance": { input: GetAgentGuidance; output: AgentGuidance };
   /** Import agents (admin) */
   "agents.import": { input: AgentsImport; output: Imported2 };
   /** Get the lead agent (read) */
@@ -16240,6 +16264,8 @@ export interface Ops {
   "agents.resume": { input: ById; output: Agent };
   /** Set defaults for new agents (admin) */
   "agents.set_defaults": { input: SetAgentDefaults; output: NewAgentDefaults };
+  /** Change shared agent instructions and style (admin) */
+  "agents.set_guidance": { input: SetAgentGuidance; output: WorkspaceGuidance };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
   /** Agent templates (read) */

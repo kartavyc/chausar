@@ -74,6 +74,9 @@ fn may(a: Autonomy) -> &'static str {
 }
 
 pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
+    if a.workspace_id != run.workspace_id || a.id != run.agent_id {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     let w = base::workspace(c, &run.workspace_id)?;
     let p = &a.profile;
     let mut s = format!("You are {}", name(&a.name));
@@ -92,7 +95,8 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
             " Answer in the language the owner writes in."
         }
     );
-    for (title, text) in [("What you are for", &p.description), ("How you talk", &p.personality)] {
+    let shared = agent::guidance::WorkspaceGuidance::from_settings(&w.settings);
+    for (title, text) in [("What you are for", p.description.as_str()), ("How you talk", shared.style(a))] {
         if !text.is_empty() {
             s += &format!("\n{title}\n{text}\n");
         }
@@ -100,8 +104,11 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
     if !p.instructions.is_empty() {
         s += &format!("\nThe owner's standing instructions for you\n{}\n", p.instructions);
     }
-    if let Some(i) = w.settings["instructions"].as_str().filter(|i| !i.trim().is_empty()) {
-        s += &format!("\nThe owner's instructions for everyone here\n{i}\n");
+    if !shared.instructions.trim().is_empty() {
+        s += &format!("\nThe owner's instructions for everyone here\n{}\n", shared.instructions);
+        if !p.instructions.is_empty() {
+            s += "If the two sets conflict, the owner's standing instructions specifically for you take priority. Neither changes your permissions.\n";
+        }
     }
     let can = |tool: &str| within(run.tools.as_deref(), tool);
     let how = if run.tools.is_some() { FEW } else { WORK };

@@ -33,6 +33,7 @@ import { useProviders } from "@/features/ai/use-providers";
 import { useOwner } from "@/shell/role";
 import { CheckIns } from "./check-ins";
 import { Details } from "./details";
+import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
 import { Powers } from "./powers";
 import { Face } from "./use-agents";
@@ -127,6 +128,7 @@ function About({ a }: { a: Agent }) {
         )}
         <ProfileField a={a} field="description" label={t("What it is for")} />
         <ProfileField a={a} field="instructions" label={t("How it should work")} />
+        {owner && <SharedGuidance agent={a} />}
       </div>
       {owner && a.state !== "archived" && <CheckIns a={a} />}
       <Mind a={a} onChange={save} />

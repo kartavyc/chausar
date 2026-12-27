@@ -35,6 +35,16 @@ static FIELD: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid field pattern")
 });
 
+/// Reject likely credentials and direction controls before sharing an owner's words with other agents.
+pub(crate) fn safe_to_share(text: &str) -> bool {
+    static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)PRIVATE KEY-----|(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key)["']?\s*(?:[:=]|\sis\s)\s*\S+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[A-Za-z0-9_-]{10,}|://[^/\s:]+:[^/\s@]+@"#).unwrap()
+    });
+    !text.chars().any(|ch| matches!(ch, '\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        && !PRIVATE.is_match(text)
+        && crate::redact::text(text) == text
+}
+
 pub fn text(t: &str) -> String {
     let mut out = Cow::Borrowed(t);
     for (re, with) in PATTERNS.iter() {

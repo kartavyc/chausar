@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
 mod defaults;
+pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;
 pub(crate) mod yes;
@@ -519,7 +520,7 @@ fn lead_for(tx: &Tx, ws: &str, device: Option<&str>) -> Result<Agent> {
             name: "Chausar".into(),
             role: Some("Lead".into()),
             description: Some("Runs things here. Takes any request, does it or hands it to the right teammate, and reports back.".into()),
-            personality: Some("Calm, direct and practical. Leads with the result.".into()),
+            personality: Some(guidance::LEAD_STYLE.into()),
             avatar: Some(Avatar { icon: Some("chausar".into()), color: None }),
             origin: Some("chausar".into()),
             ..Default::default()

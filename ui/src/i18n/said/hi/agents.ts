@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "See shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली देखें",
+  "Change shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली बदलें",
+  "Only the owner can manage shared agent instructions and style.":
+    "सिर्फ़ मालिक एजेंटों के साझा निर्देश और शैली तय कर सकते हैं।",
+  "Shared instructions or style changed. Reopen them to check the latest text.":
+    "साझा निर्देश या शैली बदल गई है। नया पाठ देखने के लिए इन्हें फिर से खोलें।",
+  "Keep the reply style within 1,200 characters and the instructions within 6,000.":
+    "जवाब देने की शैली 1,200 अक्षरों तक और निर्देश 6,000 अक्षरों तक रखें।",
+  "Use plain text without hidden controls, passwords or keys.":
+    "सादा पाठ लिखें। छिपे नियंत्रण चिह्न, पासवर्ड या कुंजियाँ शामिल न करें।",
   "Find new messages in a group chat": "ग्रुप चैट में नए संदेश ढूँढें",
   "Post to the team without asking an agent": "एजेंट से पूछे बिना टीम को संदेश भेजें",
   "The team or chat changed. Review it before posting.": "टीम या चैट बदल गई है। भेजने से पहले जाँचें।",

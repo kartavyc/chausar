@@ -260,6 +260,7 @@ pub(crate) fn register(s: &mut Setup) {
         super::lead(tx, ws).map(|_| ())
     })));
     super::defaults::register(s);
+    super::guidance::register(s);
     s.machine::<AgentMachine>();
     let o = &mut s.ops;
     o.add(

@@ -15,6 +15,7 @@ import { Button, ContextMenu, IconButton, List, Load, Menu, Page, Row, Section, 
 import { useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AgentDefaults } from "./defaults";
+import { SharedGuidance } from "./guidance";
 import { useCorrectComputer } from "./open-computer";
 import { useComputers } from "./computers";
 import { Transfer } from "./transfer";
@@ -96,6 +97,7 @@ function CurrentTeam() {
       <Load query={query}>
         {() => (
           <>
+            {owner && <SharedGuidance />}
             {owner && <AgentDefaults agents={(query.data ?? []).filter((a) => a.state !== "archived")} />}
             {groups.map((g) => (
               <Section key={g} title={g || undefined} className={g ? "mt-8" : undefined}>

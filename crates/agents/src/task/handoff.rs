@@ -4,6 +4,7 @@ use super::{Task, TaskCreate, TaskDelegate, TaskState, create, delegate, in_work
 use crate::agent;
 use crate::hand::Hand;
 use crate::mark;
+use crate::redact::safe_to_share;
 use crate::run::waits::{self, kind};
 use chausar_kernel::{Actor, Ctx, Error, Ms, Op, Result, Setup, Tx};
 use rusqlite::{Connection, params};
@@ -46,15 +47,6 @@ pub(super) struct HandoffDetails {
     follow_up_title: Option<String>,
 }
 
-fn safe(text: &str) -> bool {
-    static PRIVATE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r#"(?i)PRIVATE KEY-----|(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key)["']?\s*(?:[:=]|\sis\s)\s*\S+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[A-Za-z0-9_-]{10,}|://[^/\s:]+:[^/\s@]+@"#).unwrap()
-    });
-    !text.chars().any(|ch| matches!(ch, '\0'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-        && !PRIVATE.is_match(text)
-        && crate::redact::text(text) == text
-}
-
 fn results(db: &Connection, task: &Task) -> Result<Vec<HandoffResult>> {
     // A run id alone proves nothing. Require the run's work thread, subject and
     // membership to agree, even if the chat or task changed after completion.
@@ -77,8 +69,8 @@ fn results(db: &Connection, task: &Task) -> Result<Vec<HandoffResult>> {
         let agent_id: String = row.get(1)?;
         let name: String = row.get(2)?;
         if text.trim().is_empty()
-            || !safe(&text)
-            || !safe(&name)
+            || !safe_to_share(&text)
+            || !safe_to_share(&name)
             || !routing::on_team(db, &task.workspace_id, task.about.as_ref(), Some(&agent_id))?
         {
             continue;
@@ -155,8 +147,8 @@ pub(super) fn accept(
     if instructions.chars().count() > 1200
         || title.chars().count() > 140
         || title.contains(['\r', '\n'])
-        || !safe(instructions)
-        || !safe(title)
+        || !safe_to_share(instructions)
+        || !safe_to_share(title)
     {
         return Err(Error::invalid("Keep the handoff short and leave out passwords, keys and codes."));
     }

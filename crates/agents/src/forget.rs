@@ -59,6 +59,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
             tx.execute("UPDATE conversations SET summary=NULL, summary_upto=0 WHERE id=?", [&id])?;
         }
     }
+    crate::agent::guidance::forget(tx, ws, who)?;
     words(tx, ws, who)?;
     still_there(tx, ws, who, names)
 }

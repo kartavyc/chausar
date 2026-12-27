@@ -30,6 +30,7 @@ import { useMay, useOwner } from "@/shell/role";
 import { agentName } from "./names";
 import { Appearance } from "./portrait";
 import { ProfileField } from "./profile-field";
+import { ReplyStyle } from "./guidance";
 import { ReplyColour } from "./reply-colour";
 
 export const notifyWords: Record<Notify, { title: string; about: string }> = {
@@ -82,14 +83,7 @@ function Look({ a, save, owner }: { a: Agent; save: Save; owner: boolean }) {
       <div className="flex flex-col gap-5 pt-1">
         <Appearance a={a} change={(color) => save({ avatar: { ...a.avatar, color } })} />
         {owner && <ReplyColour key={a.id} agent={a} />}
-        {owner && (
-          <ProfileField
-            a={a}
-            field="personality"
-            label={t("How it talks")}
-            hint={t("For example: short and friendly, no jargon.")}
-          />
-        )}
+        {owner && <ReplyStyle agent={a} />}
       </div>
     </Section>
   );

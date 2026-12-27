@@ -1,3 +1,4 @@
+import { guidanceHi } from "./guidance-hi";
 import { copyHi } from "./copy-hi";
 import { defaultBrowserHi } from "./default-browser-hi";
 import { memoryBudgetHi } from "./memory-budget-hi";
@@ -7,6 +8,7 @@ import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
 export const hi = {
+  ...guidanceHi,
   ...defaultBrowserHi,
   ...copyHi,
   ...briefPlanHi,

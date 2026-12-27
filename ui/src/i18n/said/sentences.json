@@ -2177,6 +2177,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Change shared agent instructions and style",
+      "crate": "agents"
+    },
+    {
       "text": "Change that one.",
       "crate": "plans"
     },
@@ -6293,6 +6297,10 @@
       "crate": "plans"
     },
     {
+      "text": "Keep the reply style within 1,200 characters and the instructions within 6,000.",
+      "crate": "agents"
+    },
+    {
       "text": "Keep the version you have.",
       "crate": "market"
     },
@@ -8379,6 +8387,10 @@
     {
       "text": "Only the owner can manage servers.",
       "crate": "server"
+    },
+    {
+      "text": "Only the owner can manage shared agent instructions and style.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner can manage website links.",
@@ -11125,6 +11137,10 @@
       "crate": "connect"
     },
     {
+      "text": "See shared agent instructions and style",
+      "crate": "agents"
+    },
+    {
       "text": "See the comparison and the move under way",
       "crate": "careers"
     },
@@ -11515,6 +11531,10 @@
     {
       "text": "Share this version with all workspaces on this service",
       "crate": "market"
+    },
+    {
+      "text": "Shared instructions or style changed. Reopen them to check the latest text.",
+      "crate": "agents"
     },
     {
       "text": "Sheet \"{name}\" has something in column {number}, past the {cols} columns a table may have.",
@@ -17307,6 +17327,10 @@
     {
       "text": "Use plain instructions for a browser lesson.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use plain text without hidden controls, passwords or keys.",
+      "crate": "agents"
     },
     {
       "text": "Use port 993 for reading mail.",
