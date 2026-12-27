@@ -108,7 +108,7 @@ impl Module for Connect {
         let hub = self.hub.clone();
         s.provide(Arc::new(chausar_kernel::kernel::AppSignIn(Box::new(move || {
             let browser = !hub.pending().is_empty();
-            browser || hub.mcp.flows().values().any(|flow| !flow.is_cancelled())
+            browser || hub.mcp.flows().values().any(|flow| !flow.stop.is_cancelled())
         }))));
         s.machine::<connection::ConnectionMachine>();
         s.tools("connect", tools::Tools(self.hub.clone()));

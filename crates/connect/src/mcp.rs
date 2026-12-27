@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::hub::Hub;
+use crate::mcp_oauth::device::Login;
 
 chausar_kernel::machine! {
     /// An MCP server the owner added.
@@ -447,17 +448,15 @@ pub struct Manager {
     running: tokio::sync::Mutex<HashMap<String, Running>>,
     /// Earliest time to try a failed server again, so a broken one is not respawned in a loop.
     retry_at: Mutex<HashMap<String, Ms>>,
-    /// Browser sign-ins waiting for the owner to come back, by server.
-    flows: Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
+    /// Browser and device sign-ins, one at a time per server.
+    flows: Mutex<HashMap<String, Login>>,
 }
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 impl Manager {
-    pub(crate) fn flows(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<String, tokio_util::sync::CancellationToken>> {
+    pub(crate) fn flows(&self) -> std::sync::MutexGuard<'_, HashMap<String, Login>> {
         self.flows.lock().unwrap_or_else(|p| p.into_inner())
     }
     async fn client(&self, ctx: &Ctx, s: &McpServer) -> Result<Arc<Client>> {
@@ -527,7 +526,7 @@ impl Manager {
     }
     pub(crate) fn cancel_sign_in(&self, id: &str) {
         if let Some(flow) = self.flows().remove(id) {
-            flow.cancel();
+            flow.stop.cancel();
         }
     }
     pub async fn stop(&self, id: &str) {
@@ -968,6 +967,7 @@ pub fn register(s: &mut Setup) {
     s.provide(Arc::new(chausar_kernel::tool_choice::ToolChoices(choice::choices)));
     account_status::register(s);
     accounts::register(s);
+    crate::mcp_oauth::device::register(s);
     forms::register(s);
     memory::register(s);
     selection::register(s);

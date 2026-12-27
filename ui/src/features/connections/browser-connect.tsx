@@ -6,7 +6,7 @@ import { useAction, useOp, useHas } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Status } from "@/kit";
 import { openPanel } from "@/shell/panel";
-import { checkedLogin, type Route } from "./browser-route";
+import { checkedLogin, githubDeviceUrl, type Route } from "./browser-route";
 
 const tab = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
 
@@ -54,6 +54,12 @@ export function BrowserConnect({
 
   function connect(s: McpServer) {
     if (!s.enabled || s.asking) return;
+    // Device consent and the code belong to one exact account in its panel.
+    if (authorize === githubDeviceUrl && !s.signed_in) {
+      onLeave?.();
+      openPanel("mcp", s.id);
+      return;
+    }
     if (!authorize || s.signed_in) {
       check.mutate({ id: s.id }, { onSuccess: () => void list.refetch() });
       return;
@@ -143,7 +149,7 @@ export function BrowserConnect({
               : !authorize
                 ? t("Enable {name}", { name })
                 : t("Connect {name}", { name })}
-            {needsLogin && <ArrowUpRight size={16} />}
+            {needsLogin && authorize !== githubDeviceUrl && <ArrowUpRight size={16} />}
           </Button>
         </>
       )}

@@ -5,6 +5,23 @@ import { resourcesHi } from "./resources-hi";
 import { selectionHi } from "./selection-hi";
 
 export const hi = {
+  "Check the GitHub account and permissions before approving access for {name}.":
+    "{name} के लिए अनुमति देने से पहले GitHub खाता और अनुमतियाँ जाँचें।",
+  "Enter this code only on that page. It is valid for {n} seconds. Keep this panel open.":
+    "यह कोड सिर्फ़ उसी पेज पर डालें। यह {n} सेकंड तक मान्य है। यह पैनल खुला रखें।",
+  "Open GitHub": "GitHub खोलें",
+  "GitHub will ask for read and write access to repositories, including private ones, and permission to read organization membership.":
+    "GitHub निजी सहित सभी रिपॉज़िटरी पढ़ने और बदलने की अनुमति माँगेगा। यह संगठन की सदस्यता देखने की अनुमति भी माँगेगा।",
+  "GitHub OAuth app client ID": "GitHub OAuth ऐप की क्लाइंट आईडी",
+  "Use your own app with device flow enabled in GitHub developer settings. Never enter an app secret.":
+    "अपने ऐप के लिए GitHub की डेवलपर सेटिंग में डिवाइस फ़्लो चालू करें। ऐप का सीक्रेट कभी न डालें।",
+  "Could not sign in to GitHub. Check the client ID and try again.":
+    "GitHub में साइन इन नहीं हो सका। क्लाइंट आईडी जाँचकर फिर कोशिश करें।",
+  "GitHub access was denied.": "GitHub की अनुमति नहीं मिली।",
+  "The GitHub code expired.": "GitHub कोड की अवधि खत्म हो गई।",
+  "Sign-in was cancelled": "साइन इन रद्द हो गया",
+  "Get a GitHub code": "GitHub कोड लें",
+  "Get a new code": "नया कोड लें",
   "Recall.ai workspace name": "Recall.ai कार्यस्थान का नाम",
   "Choose a different account name.": "खाते के लिए कोई दूसरा नाम चुनें।",
   "This name appears when you approve meeting costs. Leave out keys and passwords.":

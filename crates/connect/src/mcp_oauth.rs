@@ -9,6 +9,8 @@
 //! encrypted unless it is that same host, and nothing secret goes anywhere else. Tokens live in
 //! the vault only; the database keeps the client id and when the token expires.
 
+pub(crate) mod device;
+
 use crate::hub::Hub;
 use crate::mcp::{self, McpServer, Transport};
 use axum::extract::{Query, State};
@@ -316,10 +318,7 @@ pub async fn begin(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<String> {
             q.append_pair("scope", &found.scopes.join(" "));
         }
     }
-    let stop = tokio_util::sync::CancellationToken::new();
-    if let Some(old) = hub.mcp.flows().insert(id.to_string(), stop.clone()) {
-        old.cancel();
-    }
+    let stop = device::Login::replace(hub, id);
     let flow = Arc::new(Flow {
         ctx: ctx.clone(),
         server_id: id.to_string(),
@@ -401,7 +400,7 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
         resource: f.server.to_string(),
         expires_at: None,
     };
-    keep(&f.ctx, &f.server_id, row, Some(&f.stop), status, &v)?;
+    keep(&f.ctx, &f.server_id, row, Some(SignIn::Browser(&f.stop)), status, &v)?;
     // Start from a clean connection, then see what it offers: that is what makes it ready.
     hub.mcp.stop(&f.server_id).await;
     hub.mcp.retry_now(&f.server_id);
@@ -409,12 +408,17 @@ async fn exchange(f: &Flow, hub: &Arc<Hub>, code: &str) -> Result<()> {
     Ok(())
 }
 
+enum SignIn<'a> {
+    Browser(&'a tokio_util::sync::CancellationToken),
+    Device(&'a device::Session),
+}
+
 /// Store a token answer: the secrets in the vault, the rest in the row.
 fn keep(
     ctx: &Ctx,
     id: &str,
     mut row: Stored,
-    sign_in: Option<&tokio_util::sync::CancellationToken>,
+    sign_in: Option<SignIn<'_>>,
     status: u16,
     v: &Value,
 ) -> Result<()> {
@@ -426,7 +430,13 @@ fn keep(
     ctx.write(|tx| {
         let server = mcp::get(tx, ctx.workspace()?, id)?;
         server.ensure_enabled()?;
-        if sign_in.map_or(!server.signed_in, |flow| flow.is_cancelled()) {
+        if let Some(SignIn::Device(session)) = &sign_in {
+            session.check(&server, tx.now)?;
+        }
+        if !matches!(&server.transport, Transport::Http { url, .. } if Url::parse(url).is_ok_and(|u| u.as_str() == row.resource))
+            || matches!(sign_in, Some(SignIn::Browser(flow)) if flow.is_cancelled())
+            || (sign_in.is_none() && !server.signed_in)
+        {
             return Err(Error::new(Code::AuthRequired, "The server did not accept the sign-in."));
         }
         let vault = ctx.k.vault();
@@ -465,6 +475,10 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
     let Some(row) = stored(ctx, &s.id)? else {
         return Ok(vault.get(&vault_key(&s.id, "token"))?.map(|t| (t, None)));
     };
+    if !matches!(&s.transport, Transport::Http { url, .. } if Url::parse(url).is_ok_and(|u| u.as_str() == row.resource))
+    {
+        return Err(s.require_sign_in());
+    }
     let access = vault.get(&vault_key(&s.id, "token"))?;
     let now = ctx.k.now();
     if let (Some(a), true) = (&access, row.expires_at.is_none_or(|t| t > now + 60 * SECOND)) {

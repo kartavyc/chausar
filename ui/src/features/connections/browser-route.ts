@@ -1,7 +1,13 @@
 import { destinations, type Destination } from "./catalog";
 
+export const githubDeviceUrl = "https://github.com/login/device";
+export function githubMcp(url: string) {
+  return url === "https://api.githubcopilot.com/mcp/" || url === "https://api.githubcopilot.com/mcp";
+}
+
 // Only trusted presets may start sign-in from the list. Never use a search result's name alone.
 const authorization: Record<string, string> = {
+  GitHub: githubDeviceUrl,
   Hindsight: "https://api.hindsight.ai/oauth/authorize",
   Mem0: "https://mcp.mem0.ai/authorize",
   Neon: "https://mcp.neon.tech/api/authorize",
@@ -40,7 +46,7 @@ export function browserRoute(d: Destination): Route | null {
   const dest = destinations.find((x) => x.url === d.url && x.name === d.name);
   if (!dest) return null;
   if (publicTools.has(dest.name)) return { dest, authorize: null };
-  if (dest.name === "Slack" || dest.name === "GitHub") return forConnector(dest.name.toLowerCase());
+  if (dest.name === "Slack") return forConnector(dest.name.toLowerCase());
   const authorize = authorization[dest.name];
   return authorize ? { dest, authorize } : null;
 }

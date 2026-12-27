@@ -5,11 +5,12 @@ import { destinations } from "@/features/connections/catalog";
 test("browser routes are bound to both the known destination and the sign-in page", () => {
   const routes = destinations.map(browserRoute).filter((r) => r !== null);
   expect(routes).toHaveLength(destinations.length);
-  expect(routes.filter((r) => r.authorize && !r.via)).toHaveLength(23);
+  expect(routes.filter((r) => r.authorize && !r.via)).toHaveLength(24);
   expect(routes.filter((r) => r.authorize)).toHaveLength(25);
   expect(routes.filter((r) => !r.authorize)).toHaveLength(6);
   expect(new Set(destinations.map((d) => d.url)).size).toBe(destinations.length);
   for (const [name, url] of [
+    ["GitHub", "https://github.com/login/device"],
     ["Hindsight", "https://api.hindsight.ai/oauth/authorize"],
     ["Mem0", "https://mcp.mem0.ai/authorize"],
     ["Webflow", "https://mcp.webflow.com/oauth/authorize"],

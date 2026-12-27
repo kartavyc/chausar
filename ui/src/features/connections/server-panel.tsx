@@ -23,6 +23,8 @@ import type { PanelProps } from "@/shell/feature";
 import { closePanel, Panel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { Note } from "./belongs";
+import { githubMcp } from "./browser-route";
+import { GitHubDevice } from "./github-device";
 import { serverState, serverWords } from "./servers";
 import { effectWords } from "./words";
 import { ToolAccess } from "./access";
@@ -45,7 +47,7 @@ export default function ServerPanel({ id }: PanelProps) {
           const s = v.find((x) => x.id === serverId);
           return s ? (
             <Detail
-              key={JSON.stringify([s.id, s.enabled, s.signed_in])}
+              key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}
               s={s}
               addAccount={intent === "account"}
               servers={v}
@@ -75,8 +77,10 @@ function Detail({
   const mayAnswer = useHas("mcp.hand_over");
   const hasOutput = useHas("mcp.output");
   const http = s.transport.kind === "http";
-  const browser = http && !tokenAccount(s);
-  const needsLogin = s.account_of && browser && !s.signed_in;
+  const github = s.transport.kind === "http" && githubMcp(s.transport.url);
+  const device = github && s.transport.kind === "http" && !Object.keys(s.transport.headers ?? {}).length;
+  const browser = http && !tokenAccount(s) && (!github || device || s.signed_in);
+  const needsLogin = (s.account_of || device) && browser && !s.signed_in;
   const [registering, setRegistering] = useState(false);
   const [signin, setSignin] = useState<URL | "expired" | "invalid" | null>(null);
   const waiting = signin instanceof URL && !s.signed_in;
@@ -216,7 +220,7 @@ function Detail({
             >
               {t("Check")}
             </Button>
-            {browser && !s.signed_in && (
+            {browser && !device && !s.signed_in && (
               <Button
                 size="sm"
                 kind="primary"
@@ -254,6 +258,9 @@ function Detail({
               {t("Remove")}
             </Button>
           </div>
+          {device && !s.signed_in && s.enabled && !s.asking && (
+            <GitHubDevice server={s} disabled={pending} refresh={refresh} />
+          )}
           {waiting && (
             <div className="flex flex-wrap items-center gap-2">
               <Status tone="working">{t("Waiting for sign-in")}</Status>
@@ -275,7 +282,7 @@ function Detail({
           {signIn.error && !needsApp && <Note tone="trouble">{said(signIn.error.message)}</Note>}
         </div>
       )}
-      {browser && owner && s.enabled && !s.asking && !waiting && (needsApp || registering) && (
+      {browser && !device && owner && s.enabled && !s.asking && !waiting && (needsApp || registering) && (
         <Registered
           s={s}
           intro={needsApp}
@@ -285,7 +292,7 @@ function Detail({
           }}
         />
       )}
-      {browser && owner && s.enabled && !s.asking && !waiting && !needsApp && !registering && (
+      {browser && !device && owner && s.enabled && !s.asking && !waiting && !needsApp && !registering && (
         <div>
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => setRegistering(true)}>
             {t("Use an app I registered")}

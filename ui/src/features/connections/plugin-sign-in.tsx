@@ -4,7 +4,7 @@ import type { McpServer } from "@/contracts";
 import { useCall, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Waiting } from "@/kit";
-import { browserRoute, checkedLogin } from "./browser-route";
+import { browserRoute, checkedLogin, githubMcp } from "./browser-route";
 import { preset } from "./plugin-folder";
 import type { PluginPlan } from "./plugin-file";
 
@@ -85,6 +85,7 @@ export function usePluginSignIn(plan: PluginPlan) {
     try {
       const server = await read();
       if (!live.current || !mayStart(server, plan, ws) || server.signed_in) return;
+      if (githubMcp(plan.url)) return; // Review the device code in this account’s panel.
       const url = reopen ?? destination(await call("mcp.sign_in", { id }));
       if (!live.current || !url) return;
       const latest = await read();
@@ -152,7 +153,9 @@ export function PluginSignIn({
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        {!signed && !link && <Button onClick={() => void start(id)}>{t("Try signing in again")}</Button>}
+        {!signed && !link && !githubMcp(plan.url) && (
+          <Button onClick={() => void start(id)}>{t("Try signing in again")}</Button>
+        )}
         <Button onClick={() => open(id)}>{t("Open existing tool")}</Button>
       </div>
     </div>
