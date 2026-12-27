@@ -42,7 +42,10 @@ export function PlaybookDialog({ d, onClose }: { d: Detail; onClose: () => void 
     useWorkspace().id,
     d.id,
     d.version,
-    ...(shared_source ? [shared_source] : []),
+    // An imported edition can share its id and version with another file or the built-in copy.
+    // Never prefill its mailbox or owner details from a different package.
+    d.source.id,
+    d.content,
   ]);
   const [given, setGiven] = useState<Record<string, { kind: string; text: string }>>(() => {
     try {

@@ -18,6 +18,8 @@ export const hi: Words = {
   "Stop checking at {end}.": "{end} पर जाँच बंद करें।",
   "Test in a separate conversation": "अलग बातचीत में आज़माएँ",
   "This routine has ended.": "यह नियमित काम समाप्त हो गया है।",
+  "This step needs an account.": "इस चरण के लिए एक खाता चाहिए।",
+  "Choose an account in this workspace.": "इस वर्कस्पेस में कोई खाता चुनें।",
   "A date cannot change who or what the check can access.":
     "तारीख बदलने से जाँच की पहुँच किसी दूसरे व्यक्ति या रिकॉर्ड तक नहीं बढ़ सकती।",
   "Choose a whole date value in the check.": "जाँच के लिए पूरी तारीख चुनें।",

@@ -121,6 +121,11 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
     if let Some(params) = manifest.get_mut("parameters").and_then(Value::as_array_mut) {
         for p in params.iter_mut() {
             let Some(id) = p["id"].as_str().map(str::to_string) else { continue };
+            if kind_of(p) == "connection"
+                && let Some(fields) = p.as_object_mut()
+            {
+                fields.remove("default");
+            }
             let question = p["question"].as_str().unwrap_or(&id).to_string();
             let Some(given) = inst.answers.get(&id).filter(|v| !v.is_null()) else { continue };
             if TRAVELS.contains(&kind_of(p)) {
@@ -151,10 +156,8 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
     let was: Value = serde_norway::from_str(&manifest_text).unwrap_or_default();
     if was != manifest {
         let lines = new_lines(&serde_norway::to_string(&was).unwrap_or_default(), &new_manifest);
-        if !lines.is_empty() {
-            files.insert("playbook.yaml".into(), new_manifest);
-            changed.push(change("playbook.yaml".into(), "Your prices and settings".into(), lines));
-        }
+        files.insert("playbook.yaml".into(), new_manifest);
+        changed.push(change("playbook.yaml".into(), "Your prices and settings".into(), lines));
     }
 
     // The parts the owner may have changed since: workflows, agent instructions, skills.
@@ -173,19 +176,18 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
         let key = p.item.key.as_str();
         if let Some(name) = key.strip_prefix("workflow:") {
             let Some((path, mut file)) = workflow_file(&files, name) else { continue };
-            let Ok(live) = c.call("workflows.get", json!({"id": id})).await else { continue };
-            let mut def = live["definition"].clone();
-            unbake(&mut def, &agents);
+            // Use the workflow owner's portable definition. A failed read must not quietly
+            // substitute the original file for the version the owner wanted to share.
             let was = file["definition"].clone();
+            let mut def = portable_workflow(c, id).await?;
+            unbake(&mut def, &agents);
             if same(&def, &was) {
                 continue;
             }
             file["definition"] = def;
             let text = serde_json::to_string_pretty(&file).map_err(Error::internal)?;
             let lines = new_lines(&serde_json::to_string_pretty(&was).unwrap_or_default(), &text);
-            if lines.is_empty() {
-                continue;
-            }
+            // Deleting a step or an attachment need not add a line.
             files.insert(path.clone(), text);
             changed.push(change(path, format!("Your workflow {}", p.item.title), lines));
         } else if let Some(name) = key.strip_prefix("agent:") {
@@ -258,6 +260,41 @@ fn workflow_file(files: &BTreeMap<String, String>, name: &str) -> Option<(String
         let v: Value = serde_json::from_str(t).ok()?;
         (v["id"].as_str() == Some(name)).then(|| (p.clone(), v))
     })
+}
+
+/// Standalone workflow files omit all outreach attachments. A playbook can also have a
+/// *recipe* for an attachment, such as the invoice PDF made in the same run. Retain those
+/// output references from the same version, never a stored file or a literal mixed into one.
+async fn portable_workflow(c: &Ctx, id: &str) -> Result<Value> {
+    static OUTPUT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\{\{\s*nodes\.\w+\.output(?:\.\w+)+\s*\}\}$").expect("output reference")
+    });
+    let live = c.call("workflows.get", json!({"id": id})).await?;
+    let mut file = c.call("workflows.export", json!({"id": id, "version": live["version"]})).await?;
+    let mut def = file["definition"].take();
+    let saved = live["definition"]["nodes"].as_array().into_iter().flatten();
+    let exported = def["nodes"].as_array_mut().into_iter().flatten();
+    for (node, copy) in saved.zip(exported) {
+        if node["id"] != copy["id"] || node["config"]["tool"] != "outreach.start" {
+            continue;
+        }
+        let steps = "/config/input/steps";
+        let before = node.pointer(steps).and_then(Value::as_array).into_iter().flatten();
+        let after = copy.pointer_mut(steps).and_then(Value::as_array_mut).into_iter().flatten();
+        for (step, target) in before.zip(after) {
+            let Some(files) = step["files"].as_array() else { continue };
+            if !files.is_empty() && files.iter().all(|v| v.as_str().is_some_and(|s| OUTPUT.is_match(s))) {
+                let mut restored = target.clone();
+                if let Some(fields) = restored.as_object_mut() {
+                    fields.insert("files".into(), json!(files));
+                    if &restored == step {
+                        *target = restored;
+                    }
+                }
+            }
+        }
+    }
+    Ok(def)
 }
 
 /// Where team.yaml keeps an agent's instructions.

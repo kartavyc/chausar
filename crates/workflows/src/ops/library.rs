@@ -539,6 +539,7 @@ fn export(ctx: &Ctx, i: WorkflowGet) -> Result<WorkflowFile> {
         let w = library::get(c, &ws, &i.id)?;
         let version = i.version.unwrap_or(w.version);
         let mut definition = library::definition(c, &w.id, version)?;
+        crate::portable::clear_accounts(&mut definition);
         // A file belongs to the workspace it is in and to the customer it is about. What is shared
         // or exported carries the steps, never the files a message was attached to.
         for n in &mut definition.nodes {

@@ -420,6 +420,32 @@ pub fn problems(e: &Entry, owner: &[String], pinned: Option<&str>) -> (Vec<Findi
     (findings, blocked)
 }
 
+/// Show the same editable settings for a file and a built-in playbook. An account is always a choice.
+fn playbook_values(manifest: &Value) -> Vec<MarketValue> {
+    manifest["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let text = |k: &str| p[k].as_str().map(str::to_string);
+            Some(MarketValue {
+                name: text("id")?,
+                question: text("question")?,
+                secret: false,
+                default: p.get("default").filter(|v| !v.is_null() && p["kind"] != "connection").cloned(),
+                kind: text("kind"),
+                options: p["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|o| o.as_str().map(str::to_string))
+                    .collect(),
+                help: text("help"),
+            })
+        })
+        .collect()
+}
+
 pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<MarketDetail> {
     let ws = c.workspace()?.to_string();
     let listing = listing(c, e, all, h).await;
@@ -441,6 +467,11 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
                     .iter()
                     .filter(|(k, _)| k.as_str() != package::MANIFEST && k.as_str() != package::SIGNATURE)
                     .collect();
+                if let Some(text) = p.files.get("playbook.yaml")
+                    && let Ok(manifest) = serde_norway::from_str::<Value>(text)
+                {
+                    values = playbook_values(&manifest);
+                }
                 about = json!({ "files": folder });
             }
             let owner = owner_names(c).await;
@@ -523,7 +554,9 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
                     },
                 });
             }
-            if let Ok(s) = super::content::server(p) {
+            if m.kind == PackageKind::Mcp
+                && let Ok(s) = super::content::server(p)
+            {
                 values = s
                     .values
                     .iter()
@@ -601,29 +634,7 @@ pub async fn detail(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> Result<Marke
             description = manifest["summary"].as_str().unwrap_or_default().into();
             cost = "What it costs to run is in its preview.".into();
             about = json!({"path": path});
-            // Its settings, so the owner can change the ones that come filled in before installing.
-            values = manifest["parameters"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|p| {
-                    let text = |k: &str| p[k].as_str().map(str::to_string);
-                    Some(MarketValue {
-                        name: text("id")?,
-                        question: text("question")?,
-                        secret: false,
-                        default: p.get("default").filter(|v| !v.is_null()).cloned(),
-                        kind: text("kind"),
-                        options: p["options"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|o| o.as_str().map(str::to_string))
-                            .collect(),
-                        help: text("help"),
-                    })
-                })
-                .collect();
+            values = playbook_values(manifest);
         }
     }
     let update_changes = update_of(c, e, all, &listing, h).await;

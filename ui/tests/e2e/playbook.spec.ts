@@ -6,6 +6,16 @@
  * and removing it with what stays said first. Mailboxes are stand-ins on this computer; the AI is the
  * stand-in that every test here uses. Invented people only.
  */
+import { readFile } from "node:fs/promises";
+import type {
+  Agent,
+  Approval,
+  Conversation,
+  Policy,
+  Preview3,
+  View2,
+  WorkflowView,
+} from "../../src/contracts";
 import { basename, dirname, join } from "node:path";
 import { engineBinary } from "./engine";
 import AxeBuilder from "@axe-core/playwright";
@@ -139,7 +149,7 @@ test("a business from the marketplace to its first reminder, on the screens", as
       page.waitForEvent("download"),
       review.getByRole("button", { name: "Save as a file" }).click(),
     ]);
-    const contents = await (await import("node:fs/promises")).readFile(await pkg.path(), "utf8");
+    const contents = await readFile(await pkg.path(), "utf8");
     expect(JSON.parse(contents)).toBeTruthy();
     expect(contents).not.toContain("desk@ledgerdesk.example");
     expect(contents).not.toContain("ledgerdesk@okaxis");
@@ -284,5 +294,258 @@ test("a business from the marketplace to its first reminder, on the screens", as
   } finally {
     await desk.stop();
     await theirs.stop();
+  }
+});
+
+// Scenario I, across two workspaces. Set up existing work through its operations, then use the
+// reviewed download itself for installation. No catalogue copy or hand-built package in between.
+test("a customised playbook starts clean in a second workspace and sends only with its owner's approval", async ({
+  page: source,
+  app,
+}) => {
+  test.setTimeout(240_000);
+  const first = await app.workspace("Juniper Desk");
+  const second = await app.workspace("Willow Desk");
+  const here = (op: string, input: object = {}) => app.call(op, input, first);
+  const there = (op: string, input: object = {}) => app.call(op, input, second);
+  const oldBox = await standInMail();
+  const newBox = await standInMail();
+  const oldAddress = "desk@juniper.example";
+  const newAddress = "desk@willow.example";
+  const instruction = "Always end the daily summary with the oldest unpaid invoice.";
+  const subject = "Please check this invoice list";
+  const part = (book: View2, key: string) => {
+    const id = book.items.find((item) => item.key === key)?.id;
+    if (!id) throw new Error("Missing playbook part " + key);
+    return id;
+  };
+  try {
+    const oldId = await connectMailbox(here, oldBox, oldAddress);
+    const { about } = (await here("market.get", {
+      kind: "playbook",
+      id: "overdue-payment-follow-up",
+      source: "chausar",
+    })) as { about: { path: string } };
+    const setup = {
+      path: about.path,
+      answers: {
+        business_name: "Juniper Desk",
+        owner_name: "Devika Desai",
+        city: "Surat",
+        desk_mailbox: oldId,
+        monthly_fee: 4500,
+        success_share: 5,
+        payment_details: "juniper@localbank",
+        accounts_kept_years: 8,
+        part_months: "by_days",
+        max_reminders: 3,
+      },
+    };
+    const preview = (await here("playbooks.preview", setup)) as Preview3;
+    const original = (await here("playbooks.install", {
+      ...setup,
+      fingerprint: preview.fingerprint,
+    })) as View2;
+    const agent = part(original, "agent:desk-lead");
+    const workflow = part(original, "workflow:invoice-intake");
+    const lead = (await here("agents.get", { id: agent })) as Agent;
+    await here("agents.update", { id: agent, instructions: lead.instructions + "\n" + instruction });
+    const { definition, revision } = (await here("workflows.get", { id: workflow })) as WorkflowView;
+    const send = definition.nodes!.find((node) => node.id === "send")!;
+    const attachment = (await here("files.write", {
+      path: "juniper-ledger.csv",
+      text: "Customer,Amount\nAzalea Exports,7200",
+    })) as { id: string };
+    const input = send.config!.input as { steps: { subject: string; files?: string[] }[] };
+    input.steps[0]!.subject = subject;
+    input.steps[0]!.files = [attachment.id];
+    send.position = { x: 2834.5, y: 24.25 };
+    send.note = "Review totals before sending.";
+    await here("workflows.save", { id: workflow, definition, revision });
+    const client = (await here("objects.create", {
+      type: "od_client",
+      state: "onboarding",
+      fields: {
+        business_name: "Azalea Exports",
+        contact_name: "Saira Bedi",
+        email: "saira@azalea.example",
+        tone: "warm",
+      },
+    })) as { id: string };
+    const grant = (await here("permissions.save", {
+      policy: {
+        title: "Juniper archive access",
+        rule: "allow",
+        scope: { tools: ["files.write"], agent_ids: [agent] },
+      },
+    })) as Policy;
+    const assistant = ((await here("agents.list")) as Agent[]).find((a) => a.name === "Chausar")!;
+    await here("agents.update", { id: assistant.id, autonomy: "suggest" });
+    const chat = (await here("conversations.create", { title: "Local filing" })) as Conversation;
+    const request = "File the private Juniper note";
+    app.ai.turns.push({
+      when: request,
+      steps: [
+        () => ({
+          tool: { name: "files.write", input: { path: "juniper-note.txt", text: "Private filing" } },
+        }),
+        () => ({ text: "Done." }),
+      ],
+    });
+    await here("messages.send", { conversation_id: chat.id, text: request });
+    const pending = async () => (await here("approvals.list", { state: "pending" })) as Approval[];
+    await expect.poll(async () => (await pending())[0]?.tool).toBe("files.write");
+    const approval = (await pending())[0]!;
+
+    await app.open(source, "/playbooks", first);
+    await source.getByRole("button", { name: "Download playbook" }).click();
+    const review = source.getByRole("dialog", { name: "Check your download" });
+    await expect(review.getByText("Your prices and settings")).toBeVisible({ timeout: 45_000 });
+    await expect(review.getByText(instruction, { exact: false })).toBeVisible();
+    await expect(review.getByText(subject, { exact: false })).toBeVisible();
+    const [download] = await Promise.all([
+      source.waitForEvent("download", { timeout: 45_000 }),
+      review.getByRole("button", { name: "Save as a file" }).click(),
+    ]);
+    const file = await readFile(await download.path());
+    const text = file.toString();
+    const privateValues = {
+      workspace: first,
+      installation: original.installation,
+      agent,
+      workflow,
+      mailbox: oldId,
+      address: oldAddress,
+      password: oldBox.values(oldAddress).password!,
+      owner: "Devika Desai",
+      payment: "juniper@localbank",
+      client: client.id,
+      attachment: attachment.id,
+      filename: "juniper-ledger.csv",
+      customer: "Azalea Exports",
+      contact: "Saira Bedi",
+      email: "saira@azalea.example",
+      permission: grant.title,
+      policy: grant.id,
+      approval: approval.id,
+      request: "juniper-note.txt",
+    };
+    for (const [kind, value] of Object.entries(privateValues)) {
+      expect(text.includes(value), "Download contains private " + kind).toBe(false);
+    }
+
+    const page = await source.context().newPage();
+    page.setDefaultTimeout(20_000);
+    await app.open(page, "/playbooks", second);
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    await page.getByLabel("Choose a package file").setInputFiles({
+      name: download.suggestedFilename(),
+      mimeType: "application/json",
+      buffer: file,
+    });
+    const details = page.getByRole("complementary", { name: "Details" });
+    await expect(details.getByText(/Unknown publisher: not signed/)).toBeVisible();
+    await expect(there("playbooks.installed")).resolves.toEqual({ installations: [] });
+    await details.getByRole("button", { name: "Start this business" }).click();
+    const start = page.getByRole("dialog", { name: `Start ${TITLE}` });
+    await expect(start.getByText("Nothing connected yet")).toBeVisible();
+    await expect(there("connections.list")).resolves.toEqual([]);
+    await start.getByText(/Settings you can change/).click();
+    await expect(start.getByLabel(/After how many reminders without payment/)).toHaveValue("3");
+    const business = start.getByLabel(/What is your follow-up business called/);
+    await expect(business).toHaveValue("");
+    await business.fill("Willow Desk");
+    await start.getByLabel(/What name do you sign/).fill("Nina Jha");
+    await start.getByLabel(/Which city or industrial area/).fill("Mumbai");
+    await start.getByLabel(/charge a client each month/).fill("4100");
+    await start.getByLabel(/years do you keep/).fill("7");
+    await start.getByRole("combobox", { name: /partway through a month/ }).click();
+    await page.getByRole("option", { name: "By days" }).click();
+    await start.getByLabel(/What share do you charge/).fill("4");
+    await start.getByLabel(/How should clients pay you/).fill("Willow Desk by bank transfer");
+    const install = start.getByRole("button", { name: "Install", exact: true });
+    await expect(install).toBeDisabled();
+    const newId = await connectMailbox(there, newBox, newAddress);
+    const mailbox = start.getByRole("combobox", { name: /connected mailboxes/ });
+    await mailbox.click();
+    await expect(page.getByRole("option", { name: /juniper/ })).toHaveCount(0);
+    await page.getByRole("option", { name: /desk@willow.example/ }).click();
+    await install.click();
+    const done = page.getByRole("dialog", { name: `${TITLE} is installed` });
+    await expect(done.getByRole("button", { name: "Turn it on" })).toBeVisible();
+    const { installations } = (await there("playbooks.installed")) as {
+      installations: { installation: string }[];
+    };
+    expect(installations).toHaveLength(1);
+    const copy = (await there("playbooks.installation", {
+      installation: installations[0]!.installation,
+    })) as View2;
+    expect(copy.state).toBe("installed");
+    const newLead = (await there("agents.get", { id: part(copy, "agent:desk-lead") })) as Agent;
+    expect(newLead.instructions).toContain(instruction);
+    const copied = (await there("workflows.get", {
+      id: part(copy, "workflow:invoice-intake"),
+    })) as WorkflowView;
+    expect(copied.definition.settings?.values).toMatchObject({
+      playbook: copy.installation,
+      params: { desk_mailbox: newId, max_reminders: 3, business_name: "Willow Desk" },
+    });
+    expect(copied.definition.nodes?.find((node) => node.id === "send")).toMatchObject({
+      note: send.note,
+      position: send.position,
+      config: {
+        input: { from: { connection_id: "{{ settings.params.desk_mailbox }}" }, steps: [{ subject }] },
+      },
+    });
+    await expect(there("objects.query", { type: "od_client" })).resolves.toMatchObject({ rows: [] });
+    await expect(there("approvals.list")).resolves.toEqual([]);
+    expect(((await there("permissions.list")) as Policy[]).some((p) => p.title === grant.title)).toBe(false);
+    await there("outreach.limits_save", { undo_minutes: 0 });
+    await done.getByRole("button", { name: "Turn it on" }).click();
+    await expect(done.getByText("Running.")).toBeVisible();
+    await done.getByRole("button", { name: "Open it" }).click();
+    await there("objects.create", {
+      type: "od_client",
+      state: "onboarding",
+      fields: {
+        business_name: "Lotus Print",
+        contact_name: "Mira Seth",
+        email: "mira@lotus.example",
+        tone: "neutral",
+        sender_name: "Mira Seth, Accounts",
+      },
+    });
+    const title = "Import a client's invoice list";
+    await page
+      .getByRole("region", { name: "Start by hand" })
+      .getByRole("listitem")
+      .filter({ hasText: title })
+      .getByRole("button", { name: "Run" })
+      .click();
+    const run = page.getByRole("dialog", { name: title });
+    await run.getByRole("combobox", { name: "Client" }).click();
+    await page.getByRole("option", { name: "Lotus Print" }).click();
+    await run.getByLabel("The invoice list, as CSV").fill(CSV);
+    await run.getByRole("button", { name: "Run it" }).click();
+    await expect(page).toHaveURL(/\/workflows\/runs\//);
+    await page.goBack();
+    const waiting = page.getByRole("region", { name: "Waiting for you" });
+    await expect(waiting.getByText("1 message waits for your approval")).toBeVisible({ timeout: 30_000 });
+    await waiting.getByRole("button", { name: "Read and approve" }).click();
+    await page.getByRole("button", { name: "Mira Seth" }).click();
+    await expect(page.getByText(subject, { exact: false }).first()).toBeVisible();
+    expect(newBox.sent).toHaveLength(0);
+    await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+    await expect.poll(() => newBox.sent.length, { timeout: 30_000 }).toBe(1);
+    expect(newBox.sent[0]).toMatchObject({ from: newAddress, to: ["mira@lotus.example"] });
+    expect(newBox.sent[0]!.data).toContain(subject);
+    expect(oldBox.sent).toHaveLength(0);
+    expect((await pending()).map((a) => a.id)).toContain(approval.id);
+    await expect(here("objects.get", { id: client.id })).resolves.toMatchObject({
+      fields: { contact_name: "Saira Bedi" },
+    });
+  } finally {
+    await oldBox.stop();
+    await newBox.stop();
   }
 });

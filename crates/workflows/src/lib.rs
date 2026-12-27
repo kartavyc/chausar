@@ -20,6 +20,7 @@ pub mod http;
 pub mod library;
 pub mod machines;
 pub mod ops;
+mod portable;
 pub mod routines;
 pub mod schedule;
 pub mod shape;

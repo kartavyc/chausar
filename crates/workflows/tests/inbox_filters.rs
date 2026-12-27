@@ -109,3 +109,79 @@ async fn exact_address_and_no_file_match_three_mail_providers_but_never_a_chat_o
     );
     b.k.shutdown().await;
 }
+
+#[tokio::test]
+async fn sharing_a_selected_mailbox_requires_a_new_choice_without_widening_the_filter() {
+    let b = bench().await;
+    let on = json!({"on":"message", "channel":"any_email", "subject":"Quote",
+        "mailbox":{"connection_id":"email_one", "account_id":"chosen"}});
+    let id = b
+        .live(json!({
+            "nodes":[node("arrived","trigger",on.clone()), tool("put","shop.put",json!({"text":"Quote"}))],
+            "edges":lines("arrived>put")
+        }))
+        .await;
+    let file = b.op("workflows.export", json!({"id":id})).await;
+    let config = &file["definition"]["nodes"][0]["config"];
+    assert_eq!(config["mailbox"], json!({"connection_id":"", "account_id":""}));
+    assert_eq!(config["subject"], "Quote");
+    assert_eq!(config["channel"], "any_email");
+    let saved = b.op("workflows.get", json!({"id": id})).await;
+    assert_eq!(saved["definition"]["nodes"][0]["config"], on);
+    let copy = b.op("workflows.import", file).await;
+    assert!(
+        copy["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["field"] == "mailbox" && p["severity"] == "error")
+    );
+    assert!(b.owner().call("workflows.publish", json!({"id": copy["id"]})).await.is_err());
+
+    // An explicit choice, including a deliberate choice of all accounts, clears the error.
+    let mut def = saved["definition"].clone();
+    def["nodes"][0]["config"]["mailbox"] = json!({"connection_id":"email_two","account_id":"second"});
+    let changed =
+        b.op("workflows.save", json!({"id":copy["id"], "definition":def, "revision":copy["revision"]})).await;
+    b.op("workflows.publish", json!({"id":copy["id"], "hash":changed["hash"]})).await;
+    def["nodes"][0]["config"].as_object_mut().unwrap().remove("mailbox");
+    let all = b.live(def).await;
+    let file = b.op("workflows.export", json!({"id":all})).await;
+    assert!(file["definition"]["nodes"][0]["config"].get("mailbox").is_none());
+    b.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn sharing_a_step_clears_local_senders_and_the_settings_behind_them() {
+    let b = bench().await;
+    let definition = json!({
+        "settings":{"values":{
+            "playbook":"private-installation", "params":{"desk_mailbox":"private-desk","name":"private-owner"},
+            "outgoing":{"box":"private-outgoing"}, "rounds":2
+        }},
+        "nodes":[node("start","trigger",json!({"on":"manual"})),
+            tool("mail","outreach.start",json!({
+                "from":{"connection_id":"{{ settings.params.desk_mailbox }}"},
+                "steps":[{"files":["private-file"],"subject":"Please review"}]
+            })),
+            tool("other","tools.call",json!({"name":"inbox.send","input":{
+                "from":{"connection_id":"{{ settings.outgoing.box }}"},
+                "accounts":[{"account_id":"private-account","connection_id":"private-id"}],
+                "where":[{"field":"data.connection_id","value":"private-filter"}]
+            }}))
+        ],
+        "edges":lines("start>mail,mail>other")
+    });
+    let w = b.op("workflows.save", json!({"title":"Reminders","definition":definition})).await;
+    let file = b.op("workflows.export", json!({"id":w["id"]})).await;
+    assert!(!file.to_string().contains("private-"));
+    let d = &file["definition"];
+    assert_eq!(d["settings"]["values"]["rounds"], 2);
+    let mail = &d["nodes"][1]["config"]["input"];
+    assert_eq!(mail["from"]["connection_id"], "{{ settings.params.desk_mailbox }}");
+    assert_eq!(mail["steps"], json!([{"subject":"Please review"}]));
+    let other = &d["nodes"][2]["config"]["input"]["input"];
+    assert_eq!(other["accounts"][0], json!({"connection_id":"","account_id":""}));
+    assert_eq!(other["from"]["connection_id"], "{{ settings.outgoing.box }}");
+    b.k.shutdown().await;
+}

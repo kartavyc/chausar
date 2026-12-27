@@ -15,6 +15,15 @@ pub(super) fn settings(c: &mut Check, i: usize) {
     use ProblemCode::*;
     let n = c.plan.node(i).clone();
     unused(c, i, &n);
+    if let Err(e) = crate::portable::check_accounts(&n.config) {
+        c.error(
+            MissingInput,
+            i,
+            if n.kind == Kind::Trigger { "mailbox" } else { "input" },
+            e.message,
+            e.recovery.unwrap_or_default(),
+        );
+    }
     if let Some(x) = crate::fixed::chosen_later(&n, &c.plan.def.settings.values) {
         c.error(ChosenLater, i, &x.field, x.message(), x.fix());
     }

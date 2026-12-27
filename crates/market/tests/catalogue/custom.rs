@@ -240,6 +240,10 @@ async fn a_customised_playbook_travels_without_what_must_stay() {
     let there =
         ok(&o, "market.get", json!({"kind": "playbook", "id": kept["id"], "source": kept["source"]})).await;
     assert_eq!(there["install_via"], "playbook");
+    assert_eq!(there["blocked"], json!([]), "{}", there["blocked"]);
+    let defaults = there["values"].as_array().unwrap();
+    assert!(defaults.iter().any(|p| p["name"] == "first_gap_days" && p["default"] == 5));
+    assert!(defaults.iter().any(|p| p["name"] == "desk_mailbox" && p["default"].is_null()));
     assert!(
         there["findings"].to_string().contains("sign") || there["identity"]["kind"] == "unsigned",
         "{}",
@@ -251,8 +255,23 @@ async fn a_customised_playbook_travels_without_what_must_stay() {
         .unwrap_err();
     assert!(refused.message.contains("its own steps"), "{}", refused.message);
     let files = there["about"]["files"].clone();
+    let billing = files["workflows/monthly-billing.json"].as_str().unwrap();
+    assert!(billing.contains("{{ nodes.pdf.output.file_id }}"));
     let con2 = mailbox(&d, other["id"].as_str().unwrap(), "desk@seconddesk.in");
+    // A package cannot even supply the id of a valid account here as a default.
+    let mut with_default = files.clone();
+    let mut manifest: Value = serde_norway::from_str(files["playbook.yaml"].as_str().unwrap()).unwrap();
+    let params = manifest["parameters"].as_array_mut().unwrap();
+    params.iter_mut().find(|p| p["id"] == "desk_mailbox").unwrap()["default"] = json!(con2);
+    with_default["playbook.yaml"] = json!(serde_norway::to_string(&manifest).unwrap());
+    let preview = ok(&o, "playbooks.preview", json!({"files":with_default})).await;
+    assert!(preview["questions"].as_array().unwrap().iter().any(|q| q["id"] == "desk_mailbox"));
     let v2 = start(&o, json!({"files": files}), &con2).await;
+    let restored = ok(&o, "workflows.get", json!({"id":item(&v2,"workflow:reminder-run")})).await;
+    let def = &restored["definition"];
+    assert!(def.to_string().contains("Keep it under 120 words."));
+    assert_eq!(def["settings"]["values"]["params"]["desk_mailbox"], con2);
+    assert!(!def.to_string().contains(&con));
     let lead2 = item(&v2, "agent:desk-lead");
     let a2 = ok(&o, "agents.get", json!({"id": lead2})).await;
     assert!(a2["instructions"].as_str().unwrap().contains("Never write before ten in the morning."));

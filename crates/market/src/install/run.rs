@@ -80,10 +80,17 @@ impl Source {
 
 pub(crate) fn parse(files: &BTreeMap<String, String>) -> Result<Playbook> {
     let mut r = Report::default();
-    load::load(files, &mut r).ok_or_else(|| {
+    let mut pb = load::load(files, &mut r).ok_or_else(|| {
         let first = r.problems.first().map(|p| format!(" {}: {}", p.file, p.message)).unwrap_or_default();
         Error::invalid(format!("This playbook does not load.{first} Run playbooks.check for the full list."))
-    })
+    })?;
+    // A file cannot choose a local account, even if it knows a valid connection id.
+    for p in &mut pb.manifest.parameters {
+        if p.kind == crate::format::ParamKind::Connection {
+            p.default = None;
+        }
+    }
+    Ok(pb)
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -192,6 +199,7 @@ async fn connections(c: &Ctx) -> Vec<Value> {
     let list = v.get("connections").or(Some(&v)).and_then(Value::as_array).cloned().unwrap_or_default();
     list.iter()
         .filter(|x| x["state"].as_str().is_none_or(|s| s == "ready"))
+        .filter(|x| x["belongs_to"].is_null() && x["orphaned"] != true)
         .map(|x| json!({"connection_id": x["id"], "label": x["label"], "connector": x["connector"], "account": x["account"]}))
         .collect()
 }
