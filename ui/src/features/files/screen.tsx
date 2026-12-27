@@ -1,10 +1,9 @@
+import { FileRow } from "./entry-row";
 import {
   AppWindow,
   File as FileIcon,
   Folder,
-  FolderGit2,
   FolderPlus,
-  Link2,
   MoreHorizontal,
   SquareTerminal,
   Trash2,
@@ -32,7 +31,6 @@ import {
   Section,
   Segmented,
   Time,
-  bytes,
   confirm,
   cx,
   toast,
@@ -519,7 +517,6 @@ function EntryRow({
   trash: () => void;
 }) {
   const move = useAction("files.move");
-  const Icon = e.kind === "folder" ? (e.repository ? FolderGit2 : e.linked ? Link2 : Folder) : FileIcon;
   if (renaming)
     return (
       <li className="py-1.5">
@@ -540,18 +537,10 @@ function EntryRow({
       </li>
     );
   return (
-    <Row
-      lead={<Icon size={16} aria-hidden className={e.kind === "folder" ? "text-fg2" : "text-mute"} />}
-      title={<span data-path={e.path}>{e.name}</span>}
-      sub={e.linked ? t("Linked folder") : e.repository ? t("Git repository") : undefined}
+    <FileRow
+      e={e}
       selected={selected}
-      onOpen={go}
-      meta={
-        <>
-          {e.kind === "file" && <span className="nums w-20 text-right">{bytes(e.size)}</span>}
-          <Time at={e.modified} className="w-28 text-right" />
-        </>
-      }
+      go={go}
       actions={<IconButton icon={Trash2} label={t("Move to trash")} size="sm" kind="ghost" onClick={trash} />}
     />
   );

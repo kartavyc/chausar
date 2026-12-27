@@ -14,7 +14,11 @@ export default defineFeature({
   keywords: ["conversation", "message", "talk", "ask"],
   needs: ["conversations.list", "messages.list", "messages.send"],
   routes: { "/chat": () => import("./screen"), "/chat/:id": () => import("./screen") },
-  panels: { conversation: () => import("./conversation-panel"), run: () => import("./run-panel") },
+  panels: {
+    "agent-terminal": () => import("./agent-terminal"),
+    conversation: () => import("./conversation-panel"),
+    run: () => import("./run-panel"),
+  },
   Always: RecentSwitcher,
   commands: [
     {

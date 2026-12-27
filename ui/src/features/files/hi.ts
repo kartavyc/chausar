@@ -1,4 +1,22 @@
 export const hi = {
+  "Agent files": "एजेंट की फ़ाइलें",
+  "Agent files are unavailable here.": "यहाँ एजेंट की फ़ाइलें उपलब्ध नहीं हैं।",
+  "Own folder": "अपना फ़ोल्डर",
+  "Shared folders appear here when the same folder is linked in Files and allowed in Details.":
+    "साझा फ़ोल्डर यहाँ तब दिखते हैं जब वही फ़ोल्डर फ़ाइलों में जोड़ा गया हो और विवरण में उसकी अनुमति दी गई हो।",
+  "This shared folder is no longer available. Choose another folder.":
+    "यह साझा फ़ोल्डर अब उपलब्ध नहीं है। दूसरा फ़ोल्डर चुनें।",
+  "The file or its access changed. Return to the folder and check again.":
+    "फ़ाइल या उसकी अनुमति बदल गई है। फ़ोल्डर में लौटकर फिर जाँचें।",
+  "Back to folder": "फ़ोल्डर पर वापस जाएँ",
+  "Create {folder}": "{folder} बनाएँ",
+  "This terminal changed. Choose a session again.": "यह टर्मिनल बदल गया है। सत्र फिर से चुनें।",
+  "Agent terminal": "एजेंट का टर्मिनल",
+  "Terminal for {name}": "{name} के लिए टर्मिनल",
+  "This terminal is unavailable here.": "यह टर्मिनल यहाँ उपलब्ध नहीं है।",
+  "Open a direct chat with an active agent.": "किसी सक्रिय एजेंट के साथ सीधी चैट खोलें।",
+  "Commands run as you on the computer running Chausar. They can reach beyond this folder. Hiding the panel keeps the terminal running.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, उस पर कमांड आपकी अनुमतियों से चलते हैं। वे इस फ़ोल्डर के बाहर भी पहुँच सकते हैं। पैनल छिपाने पर टर्मिनल चलता रहता है।",
   "File not added. Open one chat or folder and try again.":
     "फ़ाइल नहीं जोड़ी गई। एक ही चैट या फ़ोल्डर खोलकर फिर कोशिश करें।",
   "Choose Upload to add a file to another computer.": "दूसरे कंप्यूटर पर फ़ाइल जोड़ने के लिए अपलोड चुनें।",

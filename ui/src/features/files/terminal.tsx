@@ -191,7 +191,7 @@ function Drawer({ cwd, close, expanded, expand }: Props) {
   );
 }
 
-function sessionChoices(sessions: Terminal[], exclude?: string) {
+export function sessionChoices(sessions: Terminal[], exclude?: string) {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
   for (const s of sessions) {
@@ -212,7 +212,7 @@ function sessionChoices(sessions: Terminal[], exclude?: string) {
     }));
 }
 
-function Pane({
+export function Pane({
   current,
   sessions,
   exclude,

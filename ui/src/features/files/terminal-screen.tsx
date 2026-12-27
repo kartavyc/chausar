@@ -3,7 +3,7 @@ import { Terminal as Xterm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import type { Terminal } from "@/contracts";
-import { asError, useCall, useEngine, useStatus, type EngineError } from "@/engine";
+import { asError, useCall, useEngine, useStatus, useWorkspace, EngineError } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote } from "@/kit";
 import { useCan } from "@/shell/role";
@@ -30,7 +30,8 @@ export function TerminalScreen({ session }: { session: Terminal }) {
  * Listen first and replay only output newer than the snapshot's byte position.
  * Input travels separately, in order. Never replay it after disconnecting. */
 function Attached({ session, retry }: { session: Terminal; retry: () => void }) {
-  const { id, kind, state } = session;
+  const { id, kind, state, cwd, by, title } = session;
+  const workspace = useWorkspace().id;
   const box = useRef<HTMLDivElement>(null);
   const [error, fail] = useState<EngineError>();
   const engine = useEngine();
@@ -74,6 +75,7 @@ function Attached({ session, retry }: { session: Terminal; retry: () => void }) 
     const listen =
       state === "running"
         ? engine.onSignal(id, (s) => {
+            if (s.workspace_id !== workspace) return;
             if (s.kind === "exit") {
               exited = true;
               writable = false;
@@ -123,6 +125,19 @@ function Attached({ session, retry }: { session: Terminal; retry: () => void }) 
     fitWindow();
     void call("terminals.get", { id }, ctl.signal).then((snapshot) => {
       if (ctl.signal.aborted) return;
+      const actual = snapshot.terminal;
+      if (
+        actual.id !== id ||
+        actual.kind !== kind ||
+        actual.cwd !== cwd ||
+        actual.by !== by ||
+        actual.title !== title
+      ) {
+        report(
+          new EngineError({ code: "conflict", message: t("This terminal changed. Choose a session again.") }),
+        );
+        return;
+      }
       seen = snapshot.seq;
       // Some terminal escape sequences request a response. Stdin stays disabled
       // during replay, including for an owner's old interactive shell.
@@ -146,7 +161,7 @@ function Attached({ session, retry }: { session: Terminal; retry: () => void }) 
       observer.disconnect();
       x.dispose();
     };
-  }, [id, state, input, resize, engine, call]);
+  }, [id, kind, state, cwd, by, title, workspace, input, resize, engine, call]);
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-[#111316]">
       <div

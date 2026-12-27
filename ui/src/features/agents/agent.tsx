@@ -1,8 +1,10 @@
+import { AgentFiles } from "@/features/files/agent-files";
+import { agentRoot, useAgentOwner } from "@/features/files/agent-scope";
 import { ProfileField } from "./profile-field";
 import { MoreHorizontal } from "lucide-react";
 import { useRef } from "react";
 import { useAgentActions } from "./actions";
-import { type Agent, type AgentUpdate, useAction, useOp } from "@/engine";
+import { type Agent, type AgentUpdate, useAction, useHas, useWorkspace, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -40,7 +42,7 @@ import { Face } from "./use-agents";
 import { agentName } from "./names";
 import { useCan } from "@/shell/role";
 
-type Tab = "about" | "may" | "work" | "knows" | "details";
+type Tab = "about" | "may" | "work" | "knows" | "details" | "files";
 export default function AgentScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
   const q = useOp("agents.get", { id }, { topics: ["runs"] });
@@ -48,6 +50,9 @@ export default function AgentScreen({ params }: ScreenProps) {
   const now = (tab ?? "about") as Tab;
   const up = { to: "/agents", label: t("Agents") };
   const a = q.data;
+  const dir = agentRoot(a, id, useWorkspace().id);
+  const hasFiles = useHas("files.list");
+  const browse = useAgentOwner() && hasFiles && !q.error && dir;
   const controls = useAgentActions(true);
   const ref = useRef<HTMLButtonElement>(null);
   if (!a)
@@ -88,6 +93,7 @@ export default function AgentScreen({ params }: ScreenProps) {
             { value: "may", label: t("What it may do") },
             { value: "work", label: t("Work") },
             { value: "knows", label: t("What it knows") },
+            ...(browse ? [{ value: "files" as const, label: t("Files") }] : []),
             { value: "details", label: t("Details") },
           ]}
         />
@@ -100,6 +106,14 @@ export default function AgentScreen({ params }: ScreenProps) {
         <Powers a={a} />
       ) : now === "work" ? (
         <Work a={a} />
+      ) : now === "files" ? (
+        browse ? (
+          <AgentFiles key={id + ":" + browse} agent={a} dir={browse} />
+        ) : q.error ? (
+          <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+        ) : (
+          <Empty title={t("Agent files are unavailable here.")} />
+        )
       ) : now === "details" ? (
         <Details key={a.id} a={a} />
       ) : (

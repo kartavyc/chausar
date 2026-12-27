@@ -16,10 +16,11 @@ import {
   Pencil,
   Pin,
   PinOff,
+  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall, useHas } from "@/engine";
+import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -33,10 +34,12 @@ import {
   toast,
   toastError,
 } from "@/kit";
+import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
+import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import { downloadChat } from "./record";
 import { useSideQuestion } from "./side-question";
-import { go } from "@/shell/router";
+import { go, usePath } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
@@ -63,6 +66,9 @@ export function ConversationMenu({
   const { actor, byId } = useWho();
   const openAgent = useAgentWindow();
   const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
+  const ws = useWorkspace().id;
+  const current = usePath("/chat/:id")?.id;
+  const hasTerminal = useAgentTerminal();
   const call = useCall();
   const { id } = c;
   const update = useAction("conversations.update");
@@ -114,6 +120,15 @@ export function ConversationMenu({
         onSelect: () => openAgent(agent.id, id),
       },
     results,
+    current === id &&
+      hasTerminal &&
+      !!agent &&
+      directAgent(c, id, ws) === agent.id &&
+      !!agentRoot(agent, agent.id, ws) && {
+        label: t("Agent terminal"),
+        icon: SquareTerminal,
+        onSelect: () => openPanel("agent-terminal", agent.id),
+      },
     can("messages.list") &&
       can("conversations.update") && {
         label: downloading ? t("Preparing conversation") : t("Download conversation"),
