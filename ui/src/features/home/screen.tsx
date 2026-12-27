@@ -2,7 +2,7 @@ import { NoAiYet } from "@/features/ai/no-ai-yet";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useHas, useOp, useWorkspace } from "@/engine";
 import { language, locale, t } from "@/i18n";
-import { ErrorNote, Page, Waiting, prefs, useNow } from "@/kit";
+import { Page, prefs, useNow } from "@/kit";
 import { useAgents } from "@/features/agents/use-agents";
 import { Composer, type ComposerHandle } from "@/features/chat/composer";
 import { useStartChat } from "@/features/chat/send";
@@ -14,7 +14,7 @@ import { useReplyReminders, ReplyReminders } from "./reply-reminders";
 import { Briefing } from "./briefing";
 import { Finished } from "./finished";
 import { Desk } from "./desk";
-import { headline } from "./headline";
+import { Daily } from "./daily";
 import { Ideas, useEmptyWorkspace } from "./ideas";
 import { Notices } from "./notices";
 import { OpenQuestions } from "@/features/workflows/waits";
@@ -27,7 +27,7 @@ import { useNeedsYou } from "./use-needs-you";
 import { MovedList } from "@/features/connections/moved";
 import { MyWork, useMyWork } from "@/features/work/mine";
 import { Week } from "@/features/plans/week";
-import { useMay } from "@/shell/role";
+import { useCan } from "@/shell/role";
 import { BackgroundLine, BackgroundTrouble } from "@/features/activity/background";
 
 /** Task states that are over: nothing left for the person to do. */
@@ -36,18 +36,33 @@ const SETTLED = new Set(["done", "cancelled", "failed"]);
 export default function Home() {
   const needs = useNeedsYou();
   const now = useNow();
+  const can = useCan();
   const reminders = useReplyReminders(now);
-  // The running plan's work: the person's own open to-dos need them today; the rest is the plan's.
-  const work = useOp("plans.week", {}, { topics: ["plans", "tasks"] }).data?.work ?? [];
-  const mine = useMyWork();
-  const yours = work.filter((x) => !x.agent_id && !x.has_person && !SETTLED.has(x.state));
   // Counted as the sections below show them, so the heading and the page tell one story.
-  const next = useOp("insights.list", { states: ["open"], limit: 3 }, { topics: ["insights"] });
-  const said = useOp("notices.list", { language: language() }, { topics: ["sites"] });
-  const aside = (said.data?.list ?? []).filter((n) => n.kind === "enquiries").length;
+  const week = useOp("plans.week", {}, { enabled: can("plans.week"), topics: ["plans", "tasks"] });
+  const work = week.isEnabled ? (week.data?.work ?? []) : [];
+  const people = useHas("tasks.people");
+  const assigned = useOp(
+    "tasks.board",
+    { focus: "mine" },
+    { enabled: people && can("tasks.board"), topics: ["devices", "runs"] },
+  );
+  const personal = useMyWork();
+  const mine = assigned.isEnabled ? personal : [];
+  const yours = work.filter((x) => !x.agent_id && !x.has_person && !SETTLED.has(x.state));
+  const next = useOp(
+    "insights.list",
+    { states: ["open"], limit: 3 },
+    { enabled: can("insights.list"), topics: ["insights"] },
+  );
+  const said = useOp(
+    "notices.list",
+    { language: language() },
+    { enabled: can("notices.list"), topics: ["sites"] },
+  );
+  const aside = said.isEnabled ? (said.data?.list ?? []).filter((n) => n.kind === "enquiries").length : 0;
   const since = useSince();
-  const may = useMay("conversations.create");
-  const talks = useHas("conversations.create") && may;
+  const talks = useHas("conversations.create") && can("conversations.create");
   const resume = usePlanStep();
   const fresh = useEmptyWorkspace() && talks && !resume;
   const box = useRef<ComposerHandle>(null);
@@ -70,25 +85,21 @@ export default function Home() {
                   {talks && <UseComputer />}
                 </div>
               </div>
-              <h2 className="mb-5 min-h-10 text-[2rem] leading-tight font-semibold tracking-[-.04em] text-balance narrow:text-2xl">
-                {headline(
-                  needs.ready && !next.isLoading
-                    ? {
-                        needs: needs.count,
-                        yours: yours.length + mine.length,
-                        next: Math.min(next.data?.length ?? 0, 3),
-                        aside: aside + reminders.length,
-                      }
-                    : null,
-                  fresh,
-                  Boolean(resume),
-                ) ?? " "}
-              </h2>
-              {/* Keep the first actionable request beside the headline and keep the
-                  composer mounted as questions arrive and finish. */}
-              {needs.ready && <NeedsYou list={needs.list} />}
-              <ReplyReminders items={reminders} />
-              {needs.ready && resume && <ContinuePlan step={resume} />}
+              <Daily
+                checks={[...needs.checks, reminders.query, week, assigned, next, said]}
+                counts={{
+                  needs: needs.count,
+                  yours: yours.length + mine.length,
+                  next: next.isEnabled ? Math.min(next.data?.length ?? 0, 3) : 0,
+                  aside: aside + reminders.items.length,
+                }}
+                fresh={fresh}
+                continuing={Boolean(resume)}
+              />
+              {/* A slow check must not hide an already known request. */}
+              <NeedsYou list={needs.list} />
+              <ReplyReminders items={reminders.items} />
+              {resume && <ContinuePlan step={resume} />}
               {/* A slow or failed briefing must never hide the composer or its draft. */}
               {talks && (
                 <div className="mb-6 [&_textarea]:min-h-20">
@@ -96,32 +107,22 @@ export default function Home() {
                   {fresh ? <Begin box={box} /> : <Ideas box={box} />}
                 </div>
               )}
-              {needs.error && !needs.ready && (
-                <ErrorNote className="mb-8" error={needs.error} onRetry={needs.retry} />
-              )}
-              {!needs.ready && !needs.error ? (
-                <Waiting rows={3} />
-              ) : (
-                <>
-                  <MyWork tasks={mine} />
-                  <Notices />
-                  <BackgroundTrouble />
-                  <OpenQuestions />
-                </>
+              <MyWork tasks={mine} />
+              {said.isEnabled && <Notices />}
+              {can("jobs.list") && <BackgroundTrouble />}
+              {can("workflows.questions") && <OpenQuestions />}
+            </div>
+            <div className="order-3 min-w-0">
+              {can("skills.list") && <SkillProposals className="mb-10" />}
+              <MovedList className="mb-10" />
+              {next.isEnabled && <Next />}
+              <Briefing since={since} yours={yours} quiet={talks} />
+              {week.isEnabled && <Week leave={[...yours.map((y) => y.task_id), ...mine.map((x) => x.id)]} />}
+              {can("jobs.list") && <BackgroundLine />}
+              {can("runs.list") && (
+                <Finished earning={resume?.source} since={since} shown={work.map((x) => x.task_id)} />
               )}
             </div>
-            {needs.ready && (
-              <div className="order-3 min-w-0">
-                <SkillProposals className="mb-10" />
-                <MovedList className="mb-10" />
-                <Next />
-                <Briefing since={since} yours={yours} quiet={talks} />
-                <Week leave={[...yours.map((y) => y.task_id), ...mine.map((x) => x.id)]} />
-
-                <BackgroundLine />
-                <Finished earning={resume?.source} since={since} shown={work.map((x) => x.task_id)} />
-              </div>
-            )}
           </div>
           <div className="contents min-w-0 @min-[52rem]:block">
             {talks && !fresh && <ContinueWork earning={resume?.source} />}

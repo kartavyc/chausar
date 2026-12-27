@@ -1,7 +1,8 @@
 import type { Approval } from "@/contracts";
-import { type Run, type Task, useHas, useOp } from "@/engine";
+import { type Run, type Task, useOp, useWorkspace } from "@/engine";
 import { useWaiting } from "@/features/approvals/waiting";
-import { useBackground } from "@/features/activity/background";
+import { useCan } from "@/shell/role";
+import { checkHome } from "./checks";
 import { useMovedWaiting } from "@/features/connections/moved";
 
 type Wait = Run["waiting"][number];
@@ -15,25 +16,39 @@ export type Need =
 
 /** Everything that cannot go on without the person, newest first. */
 export function useNeedsYou() {
+  const can = useCan();
+  const me = useOp("people.me", {});
+  const ws = useWorkspace().id;
   const approvals = useWaiting();
-  const runs = useOp("runs.list", { state: "waiting", limit: 50 }, { topics: ["messages", "approvals"] });
-  const stuck = useOp("tasks.board", { focus: "needs_help" }, { topics: ["runs"] });
+  const pending = can("approvals.list") ? approvals.list.filter((a) => a.workspace_id === ws) : [];
+  const approvalCount = can("approvals.list") ? approvals.count : 0;
+  const runs = useOp(
+    "runs.list",
+    { state: "waiting", limit: 50 },
+    { enabled: can("runs.list"), topics: ["messages", "approvals"] },
+  );
+  const stuck = useOp(
+    "tasks.board",
+    { focus: "needs_help" },
+    { enabled: can("tasks.board"), topics: ["runs"] },
+  );
   // A workflow's question has its own cards (OpenQuestions), under the same heading and count.
-  const asks = useHas("workflows.questions");
   const questions = useOp(
     "workflows.questions",
     {},
-    { topics: ["workflow_runs", "workflow_steps"], enabled: asks },
+    { topics: ["workflow_runs", "workflow_steps"], enabled: can("workflows.questions") },
   );
+  const waits = runs.isEnabled ? (runs.data?.filter((r) => r.workspace_id === ws) ?? []) : [];
+  const tasks = stuck.isEnabled ? (stuck.data?.tasks.filter((task) => task.workspace_id === ws) ?? []) : [];
   const list: Need[] = [
-    ...approvals.list.map((a) => ({ kind: "approval" as const, key: a.id, at: a.created_at, approval: a })),
+    ...pending.map((a) => ({ kind: "approval" as const, key: a.id, at: a.created_at, approval: a })),
     // An approval has its own card, and waiting for a teammate or a time is nothing to act on.
-    ...(runs.data ?? []).flatMap((run) =>
+    ...waits.flatMap((run) =>
       run.waiting
         .filter(needsYou)
         .map((wait) => ({ kind: "wait" as const, key: wait.id, at: wait.created_at, run, wait })),
     ),
-    ...(stuck.data?.tasks ?? []).map((task) => ({
+    ...tasks.map((task) => ({
       kind: "stuck" as const,
       key: task.id,
       at: task.updated_at,
@@ -41,30 +56,42 @@ export function useNeedsYou() {
     })),
   ];
   // A skill an agent proposed waits for the owner's yes (SkillProposals draws them).
-  const skills = useOp("skills.list", {}, { topics: ["skills", "skill_versions"] });
-  const proposed = (skills.data ?? []).filter((s) => s.proposed).length;
+  const skills = useOp(
+    "skills.list",
+    {},
+    { enabled: can("skills.list"), topics: ["skills", "skill_versions"] },
+  );
+  const proposed = skills.isEnabled ? (skills.data ?? []).filter((s) => s.proposed).length : 0;
   // Background work that stopped for good waits for a try again or a drop (BackgroundTrouble).
-  const stopped = useBackground().failed.length;
+  const jobs = useOp("jobs.list", {}, { enabled: can("jobs.list") });
+  const stopped = jobs.isEnabled
+    ? (jobs.data?.filter((j) => j.workspace_id === ws && j.kind !== "agents.run" && j.state === "failed")
+        .length ?? 0)
+    : 0;
   // A record an agent or workflow moved to another client, and a message refused for it (MovedList).
-  const moved = useMovedWaiting().list.length;
+  const moved = useMovedWaiting();
+  // Desktop notifications announce only the cards in list. Waiting for unrelated
+  // background requests there could suppress a new question during an outage.
+  const cardChecks = [me, ...(can("approvals.list") ? [approvals.query] : []), runs, stuck];
+  const checks = [...cardChecks, questions, skills, jobs, moved.query];
   return {
     /** Conversations with something in them that only the person can move. */
     conversations: new Set(
-      (runs.data ?? [])
+      waits
         .filter((r) => r.waiting.some((w) => w.kind === "approval" || needsYou(w)))
         .map((r) => r.conversation_id),
     ),
     list: list.toSorted((a, b) => b.at - a.at),
     count:
       list.length -
-      approvals.list.length +
-      approvals.count +
-      (questions.data?.length ?? 0) +
+      pending.length +
+      approvalCount +
+      (questions.isEnabled ? (questions.data?.length ?? 0) : 0) +
       proposed +
       stopped +
-      moved,
-    error: approvals.query.error,
-    ready: approvals.query.data !== undefined,
-    retry: () => void approvals.query.refetch(),
+      (moved.query.isEnabled ? moved.list.length : 0),
+    checks,
+    ready: checkHome(checks).ready,
+    cardsReady: checkHome(cardChecks).ready,
   };
 }

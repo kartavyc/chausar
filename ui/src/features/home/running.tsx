@@ -1,21 +1,37 @@
 import { Square } from "lucide-react";
-import { type Run, useAction, useOp } from "@/engine";
+import { type Run, useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Elapsed, List, Progress, Row, Section, StateLabel, cx } from "@/kit";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
-import { useMay } from "@/shell/role";
+import { useCan, useMay } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { busy } from "@/features/chat/progress";
 
 /** Work going on now. Work that waits for the person is already further up. */
-export function Running() {
-  const runs = useOp("runs.list", { open: true, limit: 50 }, { topics: ["messages", "tasks"] });
+export function useCurrentRuns() {
+  const can = useCan();
+  const ws = useWorkspace().id;
+  const runs = useOp(
+    "runs.list",
+    { open: true, limit: 50 },
+    { enabled: can("runs.list"), topics: ["messages", "tasks", "approvals"] },
+  );
   const asleep = useAsleep();
-  const visible = (runs.data ?? []).filter((r) => r.kind !== "ask" && (r.state !== "waiting" || away(r)));
+  const visible =
+    runs.isEnabled && !runs.error
+      ? (runs.data ?? []).filter(
+          (r) => r.workspace_id === ws && r.kind !== "ask" && (r.state !== "waiting" || away(r)),
+        )
+      : [];
   const working = visible.filter((r) => !asleep && busy(r));
   const pending = visible.filter((r) => asleep || !busy(r));
-  if (!visible.length) return null;
+  return { runs, working, pending, asleep };
+}
+
+export function Running() {
+  const { working, pending, asleep } = useCurrentRuns();
+  if (!working.length && !pending.length) return null;
   return (
     <>
       {working.length > 0 && <Group title={t("Working now")} runs={working} asleep={false} />}

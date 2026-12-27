@@ -11,12 +11,17 @@ export function useReplyReminders(now: number) {
   const supported = useHas("inbox.remind");
   const may = useMay("inbox.threads");
   // Sorted on the server. A new date can come due while Home remains open.
-  const { data } = useOp(
+  const query = useOp(
     "inbox.threads",
     { reminders: true, limit: 3 },
     { enabled: supported && may, topics: ["inbox", "inbox_threads", "inbox_outbox"] },
   );
-  return (data ?? []).filter((row) => row.remind_at != null && row.remind_at <= now);
+  return {
+    query,
+    items: query.isEnabled
+      ? (query.data ?? []).filter((row) => row.remind_at != null && row.remind_at <= now)
+      : [],
+  };
 }
 
 export function ReplyReminders({ items }: { items: ThreadRow[] }) {

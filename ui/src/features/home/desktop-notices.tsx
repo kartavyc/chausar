@@ -17,7 +17,7 @@ const whose = (n: Need): string[] =>
 
 export function DesktopNotices() {
   const on = useStore(prefs, (p) => p.desktopNotices);
-  const { list, ready } = useNeedsYou();
+  const { list, cardsReady: ready } = useNeedsYou();
   const { byId } = useAgents();
   const central = useHas("notices.list");
   const notices = useOp("notices.list", { language: language() }, { enabled: on && central, every: 30000 });
