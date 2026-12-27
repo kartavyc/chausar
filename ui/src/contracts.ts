@@ -6433,6 +6433,8 @@ export type Kind = "bool" | "number" | "date" | "error";
 
 export type Kind2 = "apartment" | "villa" | "row_house" | "plot" | "office" | "shop";
 
+export type Kind3 = "profile" | "papers";
+
 /** One event people can choose, in their words. */
 export type KnownEvent = {
   topic: string;
@@ -7982,6 +7984,8 @@ export type McpServer = {
   last_error?: string | null;
   /** Switched off: nothing starts it and agents do not see its tools. */
   enabled: boolean;
+  /** The saved team has switched off this personal server. Its configuration stays saved. */
+  restricted?: boolean;
   /** Signed in (tokens are kept; never shown). */
   signed_in: boolean;
   /** The owner registered an app with it by hand (its secret, if any, is never shown). */
@@ -8346,7 +8350,10 @@ export type MessageAnswer = {
 };
 
 export type MessageAsk = {
+  /** The ordinary question. Leave this empty when sensitive is true. */
   question: string;
+  /** The input is private or secret. This shows safe sign-in guidance only and never asks for a reply. */
+  sensitive?: boolean;
   /** In the first turn of a paired member's direct chat, request one local UTF-8 text file by basename. The person chooses whether to share it. Never include a path. */
   file_name?: string | null;
   /** Keep the question with people, even on delegated work. */
@@ -9896,6 +9903,44 @@ export type Person4 = {
   name: string;
 };
 
+export type PersonalFollowUpAction = "close" | "snooze";
+
+export type PersonalFollowUpChange = {
+  id: string;
+  connection?: string | null;
+  topic: PersonalFollowUpTopic;
+  scope: string;
+  day: number;
+  revision: string;
+  expected?: string | null;
+  action: PersonalFollowUpAction;
+};
+
+export type PersonalFollowUpDecision = {
+  id: string;
+  ref: string;
+  source?: string | null;
+  topic?: PersonalFollowUpTopic | null;
+  item_at?: number | null;
+  at: number;
+  until?: number | null;
+};
+
+export type PersonalFollowUpQuery = {
+  refs: string[];
+};
+
+export type PersonalFollowUpState = {
+  scope: string;
+  day: number;
+  name: string;
+  zone: string;
+  created_at: number;
+  decisions: PersonalFollowUpDecision[];
+};
+
+export type PersonalFollowUpTopic = "pinned" | "unread" | "reply" | "meeting";
+
 export type PhoneCall = {
   parties: PhoneParties;
   incoming: boolean;
@@ -11183,6 +11228,21 @@ export type Prepare = {
   answers?: FormAnswer[];
   /** What the candidate should have ready, when they apply themselves. */
   checklist?: string[];
+};
+
+export type Prepare2 = {
+  client_id: string;
+  /** The client record version used to render this email. */
+  client_version: number;
+  kind: Kind3;
+  review_id: string;
+  review_version: string;
+  connection_id: string;
+  /** For a profile, the message to which the email replies. */
+  message_id?: string | null;
+  subject: string;
+  text: string;
+  asked_on: string;
 };
 
 /** One message as the person approving it reads it. */
@@ -14046,6 +14106,11 @@ export type SetSuggestions = {
   enabled: boolean;
 };
 
+export type SetTeamIntegrationPolicy = {
+  team_id: string;
+  allow_personal_integrations: boolean;
+};
+
 /** What the owner chose for a device. */
 export type SetWorkspaces = {
   id: string;
@@ -15031,6 +15096,8 @@ export type StepCondition = {
   is: unknown;
   /** The same in plain words for whoever approves, such as "the appointment is still at 10:30 on 17 December". Shown beside the exact condition, never instead of it. */
   words?: string | null;
+  /** The condition can become true after the draft is written. It must hold before approval and sending, just like any other condition. */
+  after_draft?: boolean;
 };
 
 export type StepInput = {
@@ -15654,6 +15721,11 @@ export type TeamChat = {
 export type TeamChatLookup = {
   team_id: string;
   personal: boolean;
+};
+
+export type TeamIntegrationPolicy = {
+  team_id: string;
+  allow_personal_integrations: boolean;
 };
 
 export type TeamPost = {
@@ -18778,6 +18850,8 @@ export interface Ops {
   "careers.report": { input: Make; output: Report3 };
   /** List a candidate's weekly reports (read) */
   "careers.reports": { input: ForCandidate; output: Report3[] };
+  /** Prepare a candidate's review email (write) */
+  "careers.review_email_prepare": { input: Prepare2; output: unknown };
   /** Open a role (read) */
   "careers.role": { input: ById; output: RoleDetail };
   /** Add a role found elsewhere (write) */
@@ -19298,12 +19372,16 @@ export interface Ops {
   "devices.set_chrome_access": { input: ChromeAccess; output: ChromeAccess };
   /** Change what a device may do (admin) */
   "devices.set_role": { input: SetRole; output: Done };
+  /** Change team integration settings (admin) */
+  "devices.set_team_integration_policy": { input: SetTeamIntegrationPolicy; output: TeamIntegrationPolicy };
   /** Change which workspaces a device sees (admin) */
   "devices.set_workspaces": { input: SetWorkspaces; output: Done };
   /** Sign out of this device (admin) */
   "devices.sign_out": { input: SignOut; output: Revoked };
   /** Set up two people (admin) */
   "devices.team_create": { input: DeviceTeamCreate; output: DeviceTeam };
+  /** View team integration settings (read) */
+  "devices.team_integration_policy": { input: Empty; output: TeamIntegrationPolicy | null };
   /** List saved device teams (read) */
   "devices.teams": { input: Empty; output: DeviceTeam[] };
   /** Run test work (write) */
@@ -19408,6 +19486,10 @@ export interface Ops {
   "files.versions": { input: IdIn; output: Version2[] };
   /** Write a file (write) */
   "files.write": { input: WriteIn; output: File };
+  /** Change your follow-up (write) */
+  "follow_ups.decide": { input: PersonalFollowUpChange; output: PersonalFollowUpDecision };
+  /** Read your follow-up decisions (read) */
+  "follow_ups.state": { input: PersonalFollowUpQuery; output: PersonalFollowUpState };
   /** Assign a conversation (write) */
   "inbox.assign": { input: Assign; output: Thread };
   /** Check the original Gmail Sent folder (fetch) */
