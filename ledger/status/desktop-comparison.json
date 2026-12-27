@@ -72,8 +72,8 @@
       {
         "id": "OB-agents-012",
         "status": "partial",
-        "file": "crates/agents/src/conversation.rs",
-        "note": "Separate chats and side questions exist. Background work returning into named tabs is incomplete."
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "Start separate tasks from a chat, check their progress, review each attempt and quote a result without sending. The task chat keeps its own draft. The same tab ordering, move-from-queue and archive controls for each thread remain open."
       },
       {
         "id": "OB-agents-013",
@@ -1836,8 +1836,8 @@
         "area": "Agent work",
         "name": "Helpers independent of a parent conversation",
         "status": "partial",
-        "file": "ui/tests/e2e/helpers.spec.ts",
-        "note": "Delegated runs can be followed, guided and stopped individually. Some remain tied to parent work.",
+        "file": "ui/tests/e2e/chat-jobs.spec.ts",
+        "note": "Start independent work from a chat and follow its progress across later turns. A reassigned task retains its attempts and drops the old preview. Helpers started inside a run may still depend on that run.",
         "upstream": [
           "packages/adapters/src/tasks/background-helpers.ts"
         ]

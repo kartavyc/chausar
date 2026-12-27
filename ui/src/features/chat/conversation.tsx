@@ -21,6 +21,7 @@ import { TranscriptView, type TranscriptHandle } from "./transcript";
 import { openPanel } from "@/shell/panel";
 import { EditRoutine } from "@/features/routines/edit";
 import { ChatHelpers } from "./helpers";
+import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
 import { Audience } from "./audience";
 import { SkillTarget } from "./use-here";
@@ -96,6 +97,13 @@ export function ConversationView({
 
   return (
     <div ref={speech.pane} className="relative flex h-full min-h-0 flex-col" {...(writes ? drop.on : {})}>
+      {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
+        <ChatJobs
+          key={c.id}
+          chat={c}
+          quote={writes && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
+        />
+      )}
       {last || !data.latest.data ? (
         <MessageReader value={speech.owned}>
           <SkillTarget

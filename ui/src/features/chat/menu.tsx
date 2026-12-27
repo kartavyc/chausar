@@ -10,6 +10,7 @@ import {
   FolderOpen,
   PanelsTopLeft,
   GitBranch,
+  ListPlus,
   MessageSquareDashed,
   MoreHorizontal,
   Pencil,
@@ -18,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall } from "@/engine";
+import { asError, type Conversation, useAction, useCall, useHas } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -41,6 +42,7 @@ import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
 import { LearningReview, useMayReview } from "./review-learning";
 import { FollowUps } from "./follow-ups";
+import { NewTask } from "@/features/work/new-task";
 
 /** Everything that can be done to a conversation. */
 export function ConversationMenu({
@@ -54,6 +56,8 @@ export function ConversationMenu({
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
+  const [newTaskFor, setNewTaskFor] = useState<string>();
+  const jobs = useHas("tasks.chat_jobs");
   const [follows, setFollows] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const { actor, byId } = useWho();
@@ -71,6 +75,13 @@ export function ConversationMenu({
   const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const mayStart =
+    jobs &&
+    c.state === "open" &&
+    (c.kind === "direct" || c.kind === "group") &&
+    can("tasks.create") &&
+    can("tasks.get") &&
+    can("tasks.chat_jobs");
   const results = can("messages.list") && {
     label: t("Files and results"),
     icon: FolderOpen,
@@ -114,6 +125,12 @@ export function ConversationMenu({
         },
       },
     "separator",
+    mayStart && {
+      label: t("New task"),
+      icon: ListPlus,
+      hint: t("Choose an agent to work in a separate chat"),
+      onSelect: () => setNewTaskFor(id),
+    },
     can("routines.save") &&
       can("routines.list") &&
       can("routines.get") && {
@@ -196,6 +213,9 @@ export function ConversationMenu({
       )}
       {review && reviewFor === id && agent && (
         <LearningReview key={id} id={id} agent={agent} close={() => setReviewFor(undefined)} />
+      )}
+      {mayStart && newTaskFor === id && (
+        <NewTask key={id} conversation={c} onClose={() => setNewTaskFor(undefined)} />
       )}
       {follows && <FollowUps c={c} close={() => setFollows(false)} />}
       {!readOnly && (

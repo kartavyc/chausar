@@ -1,0 +1,212 @@
+import { expect, test } from "./fixtures";
+import type { ChatJobs, Conversation, Task } from "../../src/contracts";
+
+test("keep a finished background task across turns, review its thread and quote without sending", async ({
+  page,
+  app,
+}, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const ws = await app.workspace("Studio jobs");
+  const c = (await app.call("conversations.create", { title: "Campaign review" }, ws)) as Conversation;
+  const path = "/chat/" + c.id;
+  await app.call("messages.send", { conversation_id: c.id, text: "Check the campaign draft" }, ws);
+  await app.open(page, path, ws);
+  const main = page.getByRole("textbox", { name: "Message Chausar", exact: true }).first();
+  await main.fill("Keep the first draft");
+  const jobs = page.getByRole("region", { name: "Background tasks" });
+  await expect(jobs).toHaveCount(0);
+  await page.getByRole("button", { name: "More for this conversation" }).focus();
+  await page.keyboard.press("Enter");
+  const entry = page.getByRole("menuitem", { name: /^New task/ });
+  await expect(entry).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(entry).toBeFocused();
+  await page.screenshot({ path: info.outputPath("quick-start.png") });
+  await page.keyboard.press("Enter");
+  const create = page.getByRole("dialog", { name: "New task" });
+  await create.getByLabel("What needs doing").fill("Proofread the headline");
+  await create.getByRole("button", { name: "Add and start · Chausar", exact: true }).click();
+  await page.getByRole("button", { name: "Close panel" }).click();
+  const first = jobs.getByRole("button", { name: /Proofread the headline/ });
+  await expect(first).toHaveAccessibleName(/New result/);
+  const about = { type: "conversation", id: c.id };
+  const tasks = async () => (await app.call("tasks.chat_jobs", { id: c.id }, ws)) as ChatJobs;
+  const initial = await tasks();
+  const work = initial.jobs[0]!;
+  expect(work.conversation_id).toBeTruthy();
+  const wait = (await app.call("tasks.create", { title: "Collect photos" }, ws)) as Task;
+  const next = (await app.call(
+    "tasks.create",
+    { title: "Choose the cover", agent_id: c.agent_ids[0], about, depends_on: [wait.id] },
+    ws,
+  )) as Task;
+  await app.call("messages.send", { conversation_id: c.id, text: "Start another turn" }, ws);
+  await expect(main).toHaveValue("Keep the first draft");
+  const second = jobs.getByRole("button", { name: /Choose the cover/ });
+  await expect(second).toHaveAccessibleName(/Waiting/);
+  await second.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(jobs.getByText("Here is a short answer.")).toBeVisible();
+  await expect(first).not.toHaveAccessibleName(/New result/);
+  await page.screenshot({ path: info.outputPath("tasks.png") });
+  await page.keyboard.press("Escape");
+  await expect(first).toBeFocused();
+  await first.click();
+  await jobs.getByRole("button", { name: "Open work chat" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const other = panel.getByRole("textbox", { name: /Message Chausar/ });
+  await other.fill("Keep the second draft");
+  const switcher = page.getByRole("button", { name: "New conversation", exact: true });
+  const count = jobs.getByRole("button", { name: "Tasks in this chat" });
+  await expect(switcher).toBeVisible();
+  const control = (await switcher.boundingBox())!;
+  expect((await count.boundingBox())!.x).toBeGreaterThanOrEqual(control.x + control.width);
+  await page.screenshot({ path: info.outputPath("threads.png") });
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(main).toHaveValue("Keep the first draft");
+  await page.reload();
+  await expect(first).not.toHaveAccessibleName(/New result/);
+  await first.click();
+  await jobs.getByRole("button", { name: "Open work chat" }).click();
+  await expect(other).toHaveValue("Keep the second draft");
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await first.click();
+  const messages = () => app.call("messages.list", { conversation_id: c.id }, ws);
+  const before = await messages();
+  await jobs.getByRole("button", { name: "Quote in draft" }).click();
+  await expect(main).toHaveValue("Keep the first draft\n\n> Here is a short answer.\n\n");
+  expect(await messages()).toEqual(before);
+  await app.call("tasks.update", { id: wait.id, event: "cancel" }, ws);
+  await expect(second).toHaveAccessibleName(/Needs your help/);
+  await second.click();
+  await expect(jobs.getByText(/Collect photos/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: info.outputPath("attention-390.png") });
+  await jobs.getByRole("button", { name: "Tasks in this chat" }).click();
+  const all = page.getByRole("dialog", { name: "Tasks in this chat" });
+  await all.getByRole("button", { name: /Finished 1/ }).click();
+  await expect(all.getByRole("button", { name: /Choose the cover/ })).toHaveCount(0);
+  await all.getByRole("button", { name: /Proofread the headline/ }).click();
+  await all.getByRole("button", { name: "View task" }).click();
+  await expect(all).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(work.id));
+  expect((await tasks()).jobs.map((j) => j.id)).toEqual([next.id, work.id]);
+});
+
+test("background jobs stay in their own chat, in Hindi on a narrow screen", async ({ app, page }, info) => {
+  const ws = await app.workspace("Local tasks");
+  const c = (await app.call("conversations.create", { title: "Summer launch" }, ws)) as Conversation;
+  const blank = (await app.call("conversations.create", { title: "Other shop" }, ws)) as Conversation;
+  const job = (await app.call(
+    "tasks.create",
+    {
+      title: "Identify promising leads",
+      about: { type: "conversation", id: c.id },
+      agent_id: c.agent_ids[0],
+    },
+    ws,
+  )) as Task;
+  await expect
+    .poll(async () => ((await app.call("tasks.get", { id: job.id }, ws)) as Task).state)
+    .toBe("done");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" }));
+  });
+  await app.open(page, "/chat/" + c.id, ws);
+  const jobs = page.getByRole("region", { name: "साथ चल रहे काम" });
+  await jobs.getByRole("button", { name: /Identify promising leads/ }).click();
+  await expect(jobs.getByRole("button", { name: "काम की चैट खोलें" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: info.outputPath("hindi.png") });
+  await app.open(page, "/chat/" + blank.id, ws);
+  await expect(jobs).toHaveCount(0);
+});
+
+test("the same job on a second agent drops the first preview, preserves receipts and shows the running attempt", async ({
+  page,
+  app,
+}, info) => {
+  const ws = await app.workspace("Cross-check");
+  const lead = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const agent = (await app.call("agents.create", { name: "Ira" }, ws)) as { id: string };
+  const c = (await app.call(
+    "conversations.create",
+    { title: "Stock review", kind: "group", agent_ids: [lead.id, agent.id] },
+    ws,
+  )) as Conversation;
+  const title =
+    "Prepare the summer catalogue and verify every order number against the quantity and delivery location before Friday";
+  const first = (await app.call(
+    "tasks.create",
+    { title, about: { type: "conversation", id: c.id }, agent_id: lead.id },
+    ws,
+  )) as Task;
+  await app.open(page, "/chat/" + c.id, ws);
+  const jobs = page.getByRole("region", { name: "Background tasks" });
+  const chip = jobs.getByRole("button", { name: /Prepare the summer catalogue/ });
+  await expect(chip).toHaveAccessibleName(/New result/);
+  await chip.click();
+  await expect(jobs.getByText("Here is a short answer.")).toBeVisible();
+  const second = (await app.call(
+    "tasks.delegate",
+    { id: first.id, agent: agent.id, brief: "Make a long list of supplies" },
+    ws,
+  )) as Task;
+  expect(second.run_id).not.toEqual(first.run_id);
+  await expect(chip).toHaveAttribute("aria-expanded", "false");
+  await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
+  await chip.click();
+  await expect(jobs.getByText("Ira", { exact: true })).toBeVisible();
+  await expect(jobs.getByText("Attempt 2")).toBeVisible();
+  await expect(jobs.getByRole("button", { name: "Quote in draft" })).toHaveCount(0);
+  await jobs.getByRole("button", { name: "Attempt history" }).click();
+  const before = jobs.getByRole("button", { name: /Chausar.*Done/ });
+  await expect(before).toBeVisible();
+  await page.screenshot({ path: info.outputPath("attempts.png") });
+  await before.click();
+  await expect(page).toHaveURL(new RegExp(first.run_id!));
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(chip).toHaveAccessibleName(/New result/, { timeout: 15000 });
+  await chip.click();
+  await expect(jobs.getByText(/Line 1 of the list/)).toBeVisible();
+  await expect(jobs.getByText("Here is a short answer.")).toHaveCount(0);
+});
+
+test("a missing prerequisite has a reason in the agent dock and cancellation removes it", async ({
+  page,
+  app,
+}, info) => {
+  const ws = await app.workspace("Dock shop");
+  const agent = (await app.call("agents.create", { name: "Aditya" }, ws)) as { id: string };
+  await page.setViewportSize({ width: 390, height: 610 });
+  await app.open(page, "/index.html?compact=1", ws);
+  await page.getByRole("button", { name: /^Aditya/ }).click();
+  await page.getByRole("textbox").first().fill("Check the studio opening.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("article").nth(1)).toBeVisible();
+  const c = ((await app.call("conversations.list", {}, ws)) as Conversation[]).find((c) =>
+    c.agent_ids.includes(agent.id),
+  )!;
+  const dep = (await app.call("tasks.create", { title: "Find the venue" }, ws)) as Task;
+  const job = (await app.call(
+    "tasks.create",
+    {
+      title: "Choose dates",
+      agent_id: agent.id,
+      depends_on: [dep.id],
+      about: { type: "conversation", id: c.id },
+    },
+    ws,
+  )) as Task;
+  const jobs = page.getByRole("region", { name: "Background tasks" });
+  const chip = jobs.getByRole("button", { name: /Choose dates/ });
+  await chip.click();
+  await app.call("tasks.update", { id: dep.id, event: "cancel" }, ws);
+  await expect(jobs.getByText(/Find the venue/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("dock.png") });
+  await app.call("tasks.update", { id: job.id, event: "cancel" }, ws);
+  await expect(jobs).toHaveCount(0);
+});

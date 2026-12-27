@@ -1,3 +1,4 @@
+import { jobsHi } from "./jobs-hi";
 import { uploadHi } from "./upload-hi";
 import { tabHi } from "./tab-hi";
 import { modelScheduleHi } from "./model-schedule-hi";
@@ -21,6 +22,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...jobsHi,
   "Review the reply": "जवाब जाँचें",
   "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",
   "The last change failed.": "आखिरी बदलाव विफल रहा।",
