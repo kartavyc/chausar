@@ -69,6 +69,7 @@ export function ReviewMeeting({
   const latest = useRef(meeting);
   const name = item.title || t("Meeting");
   useEffect(() => {
+    if (meeting.online) return;
     let disposed = false;
     let url: string | undefined;
     void recording(meeting)
@@ -260,7 +261,11 @@ export function ReviewMeeting({
       )}
       <Field
         label={t("Transcript and notes")}
-        hint={t("Review before adding to chat. Only the text goes into your unsent draft.")}
+        hint={
+          item.online
+            ? t("Private notes stay in this browser profile.")
+            : t("Review before adding to chat. Only the text goes into your unsent draft.")
+        }
       >
         <Textarea
           maxRows={8}
@@ -270,12 +275,16 @@ export function ReviewMeeting({
         />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button kind="primary" disabled={busy || !item.notes.trim()} onClick={() => draft(true)}>
-          {t("Draft follow-up")}
-        </Button>
-        <Button disabled={busy || !item.notes.trim()} onClick={() => draft(false)}>
-          {t("Add notes to draft")}
-        </Button>
+        {!item.online && (
+          <>
+            <Button kind="primary" disabled={busy || !item.notes.trim()} onClick={() => draft(true)}>
+              {t("Draft follow-up")}
+            </Button>
+            <Button disabled={busy || !item.notes.trim()} onClick={() => draft(false)}>
+              {t("Add notes to draft")}
+            </Button>
+          </>
+        )}
         <Button
           kind="ghost"
           disabled={!item.notes.trim()}
@@ -286,7 +295,11 @@ export function ReviewMeeting({
       </div>
       {asking ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p>{t("Delete this recording and its notes from this device?")}</p>
+          <p>
+            {item.online
+              ? t("Delete these private notes from this device?")
+              : t("Delete this recording and its notes from this device?")}
+          </p>
           <Button
             kind="danger"
             onClick={() => {

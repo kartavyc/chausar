@@ -37,6 +37,7 @@ import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
 import { AskScreen } from "./ask-screen";
+import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { sideNotice, useSideQuestion } from "./side-question";
 
@@ -502,6 +503,9 @@ export function Composer({
           className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-read outline-none"
           {...suggest.aria}
         />
+        {owner && !scratch && !side && !sending && !talking && !voice.mode && (
+          <ChatMeeting key={"meeting" + draftKey} text={text} />
+        )}
         <VoiceLine v={voice} />
         {!side && !scratch && (
           <DraftTools

@@ -1,4 +1,25 @@
 export const meetingHi = {
+  "Last update at {time}": "पिछली जानकारी {time} पर मिली",
+  "Google Meet": "Google Meet",
+  "Invite Chausar to Google Meet": "चौसर को Google Meet में बुलाएँ",
+  "The host may need to admit Chausar and enable captions and chat. Your message stays as it is.":
+    "होस्ट को चौसर को प्रवेश देना और कैप्शन व चैट चालू करना पड़ सकता है। आपका संदेश जैसा है वैसा ही रहेगा।",
+  "Recent visits to this room": "इस बैठक में शामिल होने के हाल के अनुरोध",
+  "For other visits, open Online meetings in Meeting notes.":
+    "बाकी बैठकें देखने के लिए बैठक के नोट्स में ऑनलाइन बैठकें खोलें।",
+  "Back to invitation": "निमंत्रण पर लौटें",
+  "If the host has already admitted Chausar, cancelling asks it to leave.":
+    "अगर होस्ट ने चौसर को प्रवेश दे दिया है, तो रद्द करने पर चौसर से बैठक छोड़ने को कहा जाएगा।",
+  "Cancel join request": "शामिल होने का अनुरोध रद्द करें",
+  "Check status every 10 seconds while open": "खिड़की खुली रहने तक हर 10 सेकंड में स्थिति जाँचें",
+  "Refresh transcript": "लिखी हुई बातचीत फिर लाएँ",
+  "Mark excerpt": "अंश चुनें",
+  "Private summary and excerpts": "निजी सारांश और चुने हुए अंश",
+  "Private notes stay in this browser profile.": "निजी नोट्स इसी ब्राउज़र प्रोफ़ाइल में रहते हैं।",
+  "Save private notes": "निजी नोट्स सहेजें",
+  "Private notes": "निजी नोट्स",
+  "Could not save here. Copy your notes and reopen the visit.": "यहाँ सहेज नहीं सके। नोट्स कॉपी करके बैठक फिर खोलें।",
+  "Delete these private notes from this device?": "इस डिवाइस से ये निजी नोट्स मिटाएँ?",
   "Open API keys in the Recall.ai workspace that will pay for meetings.":
     "जिस Recall.ai वर्कस्पेस से बैठकों का भुगतान होगा, उसमें API कुंजियाँ खोलें।",
   "Enter its region and key. Signing in checks access without joining a meeting.":

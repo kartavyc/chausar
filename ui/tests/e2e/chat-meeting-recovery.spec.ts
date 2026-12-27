@@ -76,13 +76,18 @@ test("a lost join can be verified, left and reviewed again without a duplicate",
       ws,
     );
     await fresh.open(page, "/", ws);
-    await open();
+    await page.locator("textarea[data-message]").first().fill(link);
+    await button("Invite Chausar to Google Meet").click();
     const input = page.getByRole("textbox", { name: "Meeting link" });
-    await input.fill(link);
     await button("Review meeting").click();
     await approve();
     const unconfirmed = page.getByRole("button", { name: /Google Meet .*Unconfirmed/ });
     await expect(unconfirmed).toBeVisible();
+    await button("Review meeting").click();
+    await expect(button("Join meeting")).toHaveCount(0);
+    await unconfirmed.click();
+    await expect(page.getByRole("textbox", { name: "Recall.ai bot ID" })).toBeVisible();
+    expect(posts).toEqual(["/api/v1/bot/"]);
     const [visit] = (await fresh.call("meetings.list", {}, ws)) as { id: string }[];
     await fresh.call("receipts.settle", { id: visit!.id, happened: true }, ws);
     await page.reload();

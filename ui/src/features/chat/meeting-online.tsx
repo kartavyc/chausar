@@ -1,14 +1,16 @@
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Connection, MeetingReview, MeetingStatus, MeetingTranscript, MeetingVisit } from "@/contracts";
 import { asError, type EngineError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Input, Load, Select } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { reference, VisitHistory } from "./meeting-history";
+import { PrivateNotes } from "./meeting-excerpts";
 import { RecoverParticipant } from "./meeting-reconcile";
 
 // Call directly. Expiring links, transcripts and drafts have no place in a query or mutation cache.
-function useRequest() {
+function useRequest(onError?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, problem] = useState<EngineError>();
   const running = useRef(false);
@@ -20,6 +22,7 @@ function useRequest() {
     try {
       await work();
     } catch (e) {
+      onError?.();
       problem(asError(e));
     } finally {
       running.current = false;
@@ -29,11 +32,22 @@ function useRequest() {
   return { busy, error, run };
 }
 
-function reference(visit: MeetingVisit) {
-  return [visit.platform, new Date(visit.requested_at).toLocaleString(), visit.id.slice(-6)].join(" · ");
-}
+export type MeetingUpdate = MeetingStatus["phase"] | "leaving";
+type Report = (phase: MeetingUpdate) => void;
 
-export function OnlineMeetings({ back, close }: { back: () => void; close: () => void }) {
+export function OnlineMeetings({
+  back,
+  close,
+  invitation,
+  report,
+  scope,
+}: {
+  back?: () => void;
+  close: () => void;
+  invitation?: string;
+  report?: Report;
+  scope: string;
+}) {
   const accounts = useOp("connections.list", { connector: "recall" });
   const history = useOp("meetings.list", {}, { topics: ["receipts"] });
   const [visit, show] = useState<MeetingVisit>();
@@ -42,25 +56,46 @@ export function OnlineMeetings({ back, close }: { back: () => void; close: () =>
     if (!visit) void reload();
   }, [visit, reload]);
 
-  if (visit) return <Participant key={visit.id} visit={visit} back={() => show(undefined)} />;
+  if (visit)
+    return (
+      <Participant
+        scope={scope}
+        invitation={invitation}
+        report={report}
+        key={visit.id}
+        visit={visit}
+        back={() => show(undefined)}
+      />
+    );
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-semibold">{t("Online meetings")}</h3>
-        <Button size="sm" icon={ArrowLeft} kind="ghost" onClick={back}>
-          {t("Local recordings")}
-        </Button>
-      </div>
+      {back && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">{t("Online meetings")}</h3>
+          <Button size="sm" icon={ArrowLeft} kind="ghost" onClick={back}>
+            {t("Local recordings")}
+          </Button>
+        </div>
+      )}
       <p className="text-sm text-fg2">
-        {t(
-          "Use a Google Meet, Zoom or Microsoft Teams work link. The host may need to admit Chausar and enable captions and chat.",
-        )}
+        {invitation
+          ? t("The host may need to admit Chausar and enable captions and chat. Your message stays as it is.")
+          : t(
+              "Use a Google Meet, Zoom or Microsoft Teams work link. The host may need to admit Chausar and enable captions and chat.",
+            )}
       </p>
       <Load query={accounts}>
         {(all) => {
           const ready = all.filter((a) => a.state === "ready" && a.account && !a.orphaned && !a.belongs_to);
           return ready.length ? (
-            <Join accounts={ready} joined={show} />
+            <Join
+              invitation={invitation}
+              accounts={ready}
+              joined={(v) => {
+                report?.("requested");
+                show(v);
+              }}
+            />
           ) : (
             <div className="flex flex-col items-start gap-2">
               <p>{t("Connect a Recall.ai account for this workspace. Meeting time can cost money.")}</p>
@@ -77,33 +112,25 @@ export function OnlineMeetings({ back, close }: { back: () => void; close: () =>
         }}
       </Load>
       <Load query={history}>
-        {(visits) =>
-          visits.length > 0 && (
-            <section className="border-t border-line pt-3">
-              <h3 className="mb-2 font-medium">{t("Recent online meetings")}</h3>
-              {visits.map((v) => (
-                <button
-                  type="button"
-                  key={v.id}
-                  className="block w-full rounded-md p-2 text-left hover:bg-hover"
-                  onClick={() => show(v)}
-                >
-                  {reference(v)} {!v.bot && t("Unconfirmed")}
-                </button>
-              ))}
-            </section>
-          )
-        }
+        {(visits) => <VisitHistory visits={visits} invitation={invitation} show={show} />}
       </Load>
     </>
   );
 }
 
-function Join({ accounts, joined }: { accounts: Connection[]; joined: (v: MeetingVisit) => void }) {
+function Join({
+  invitation,
+  accounts,
+  joined,
+}: {
+  invitation?: string;
+  accounts: Connection[];
+  joined: (v: MeetingVisit) => void;
+}) {
   const call = useCall();
   const [id, choose] = useState(accounts.length === 1 ? accounts[0]!.id : "");
   const account = accounts.find((a) => a.id === id);
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(invitation ?? "");
   const [review, setReview] = useState<MeetingReview>();
   const [agreed, agree] = useState(false);
   const [cost, allowCost] = useState(false);
@@ -152,7 +179,7 @@ function Join({ accounts, joined }: { accounts: Connection[]; joined: (v: Meetin
           spellCheck={false}
           maxLength={4096}
           value={link}
-          readOnly={!!review}
+          readOnly={!!review || !!invitation}
           disabled={busy}
           onChange={(e) => setLink(e.target.value)}
         />
@@ -218,8 +245,10 @@ function Join({ accounts, joined }: { accounts: Connection[]; joined: (v: Meetin
   );
 }
 
-function describe(phase: MeetingStatus["phase"]) {
+export function describeMeeting(phase: MeetingUpdate) {
   switch (phase) {
+    case "leaving":
+      return t("Leave requested. Check the status or ask the host to remove Chausar.");
     case "requested":
       return t("Request accepted. Entry is not confirmed.");
     case "joining":
@@ -245,12 +274,25 @@ function describe(phase: MeetingStatus["phase"]) {
   }
 }
 
-function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () => void }) {
+function Participant({
+  visit: initial,
+  back,
+  invitation,
+  report,
+  scope,
+}: {
+  visit: MeetingVisit;
+  back: () => void;
+  invitation?: string;
+  report?: Report;
+  scope: string;
+}) {
   const [visit, setVisit] = useState(initial);
   const call = useCall();
-  const { busy, error, run } = useRequest();
   const [status, setStatus] = useState<MeetingStatus>();
-  const [leaving, setLeaving] = useState(false);
+  const [tracking, track] = useState(false);
+  const { busy, error, run } = useRequest(() => track(false));
+  const [departure, setDeparture] = useState<"requested" | "unknown">();
   const [transcript, read] = useState<MeetingTranscript>();
   const [draft, write] = useState("");
   const [approved, approve] = useState<string>();
@@ -259,14 +301,31 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
   const id = visit.id;
   const token = status?.reply_review;
   function check() {
-    approve(undefined);
-    setStatus(undefined);
     void run(async () => {
-      const current = await call("meetings.status", { id });
-      setStatus(current);
-      if (ended.includes(current.phase)) setVisit({ ...visit, terminal: current.phase });
+      try {
+        const current = await call("meetings.status", { id });
+        setStatus(current);
+        setDeparture(undefined);
+        if (!current.reply_review || current.reply_review !== token) approve(undefined);
+        report?.(current.leave_requested && !ended.includes(current.phase) ? "leaving" : current.phase);
+        if (ended.includes(current.phase)) {
+          track(false);
+          setVisit({ ...visit, terminal: current.phase });
+        }
+      } catch (e) {
+        approve(undefined);
+        report?.("unknown");
+        setStatus(undefined);
+        throw e;
+      }
     });
   }
+  const refresh = useEffectEvent(check);
+  useEffect(() => {
+    if (!tracking || busy) return;
+    const timer = setTimeout(() => refresh(), 10_000);
+    return () => clearTimeout(timer);
+  }, [tracking, busy]);
   function reply() {
     if (!token || !approved || !draft.trim()) return;
     void run(async () => {
@@ -285,19 +344,28 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
   function leave() {
     approve(undefined);
     void run(async () => {
-      await call("meetings.leave", { id });
-      setLeaving(true);
+      try {
+        await call("meetings.leave", { id });
+        setDeparture("requested");
+        report?.("leaving");
+      } catch (e) {
+        setDeparture("unknown");
+        report?.("unknown");
+        setStatus(undefined);
+        throw e;
+      }
     });
   }
-  const requested = leaving || status?.leave_requested;
-  const phase = status?.phase ?? visit.terminal;
-  const canLeave = status?.can_leave ?? !visit.terminal;
+  const requested = departure === "requested" || status?.leave_requested;
+  const phase = status?.phase ?? visit.terminal ?? (error ? "unknown" : "requested");
+  const waiting = ["requested", "joining", "waiting"].includes(phase);
+  const canLeave = departure !== "unknown" && (status?.can_leave ?? !visit.terminal);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">{reference(visit)}</h3>
         <Button size="sm" kind="ghost" disabled={busy} onClick={back}>
-          {t("Online meetings")}
+          {invitation ? t("Back to invitation") : t("Online meetings")}
         </Button>
       </div>
       {!visit.bot ? (
@@ -311,13 +379,16 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
       ) : (
         <>
           <p role="status" className="font-medium">
-            {phase ? describe(phase) : t("Request accepted. Entry is not confirmed.")}
+            {describeMeeting(phase)}
           </p>
           <p className="text-sm text-fg2 wrap-anywhere">
             {t("Recall.ai participant {id}", { id: visit.bot })}
           </p>
-          {requested && !ended.includes(phase ?? "") && (
-            <p>{t("Leave requested. Check the status or ask the host to remove Chausar.")}</p>
+          {requested && !ended.includes(phase) && <p>{describeMeeting("leaving")}</p>}
+          {invitation && waiting && canLeave && !requested && (
+            <p className="text-sm text-fg2">
+              {t("If the host has already admitted Chausar, cancelling asks it to leave.")}
+            </p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button icon={RefreshCw} disabled={busy} onClick={check}>
@@ -325,11 +396,22 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
             </Button>
             {canLeave && !requested && (
               <Button kind="danger" disabled={busy} onClick={leave}>
-                {t("Leave meeting")}
+                {invitation && waiting ? t("Cancel join request") : t("Leave meeting")}
               </Button>
             )}
           </div>
           {error && <ErrorNote error={error} />}
+          {!visit.terminal && (
+            <Checkbox
+              checked={tracking}
+              disabled={busy}
+              onChange={(yes) => {
+                track(yes);
+                if (yes) check();
+              }}
+              label={t("Check status every 10 seconds while open")}
+            />
+          )}
           {token && !requested && (
             <section className="flex flex-col gap-3 border-t border-line pt-3">
               <Field
@@ -387,7 +469,7 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
               disabled={busy}
               onClick={() => void run(async () => read(await call("meetings.transcript", { id })))}
             >
-              {t("Review transcript")}
+              {transcript ? t("Refresh transcript") : t("Review transcript")}
             </Button>
           )}
           {status?.captions === "pending" && (
@@ -396,52 +478,9 @@ function Participant({ visit: initial, back }: { visit: MeetingVisit; back: () =
           {status?.captions === "unavailable" && (
             <p>{t("No captions are available. They may be disabled or expired.")}</p>
           )}
-          {transcript && <Speakers transcript={transcript} />}
+          <PrivateNotes scope={scope} visit={visit} transcript={transcript} />
         </>
       )}
     </>
-  );
-}
-
-function Speakers({ transcript }: { transcript: MeetingTranscript }) {
-  const parts = transcript.lines.some((l) => l.recording > 1);
-  const lines = transcript.lines.map((line) => {
-    const name = line.name || t("Speaker {number}", { number: line.participant_id });
-    const seconds = line.seconds;
-    const at = seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    const label = [parts && t("Part {n}", { n: line.recording }), at, name].filter(Boolean).join(" · ");
-    return { label, text: line.text };
-  });
-  function download() {
-    const warning = transcript.incomplete
-      ? t("Only part of this transcript is available here.") + "\n\n"
-      : "";
-    const body = warning + lines.map((line) => line.label + "\n" + line.text).join("\n\n");
-    const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
-    Object.assign(document.createElement("a"), { href: url, download: "meeting.txt" }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  }
-  return (
-    <section className="space-y-3 border-t border-line pt-3">
-      <h3 className="font-semibold">{t("Meeting transcript")}</h3>
-      {transcript.incomplete && <p role="alert">{t("Only part of this transcript is available here.")}</p>}
-      {!lines.length ? (
-        <p>{t("No speech was transcribed.")}</p>
-      ) : (
-        <>
-          <div className="max-h-72 space-y-3 overflow-auto wrap-anywhere">
-            {lines.map(({ label, text }, index) => (
-              <p key={index} className="whitespace-pre-wrap">
-                <span className="block text-sm font-medium text-fg2">{label}</span>
-                {text}
-              </p>
-            ))}
-          </div>
-          <Button size="sm" onClick={download}>
-            {t("Download transcript")}
-          </Button>
-        </>
-      )}
-    </section>
   );
 }

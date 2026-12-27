@@ -9,6 +9,7 @@ export type Meeting = {
   heard: number;
   language?: "en" | "hi";
   finished: boolean;
+  online?: boolean;
   revision: number;
 };
 
@@ -62,6 +63,13 @@ export function savedMeetings(scope: string): Promise<Meeting[]> {
   return transact("readonly", (meetings) => {
     const request = meetings.getAll(IDBKeyRange.bound([scope, ""], [scope, []]));
     return () => (request.result as Meeting[]).sort((a, b) => b.started - a.started);
+  });
+}
+
+export function savedMeeting(scope: string, id: string): Promise<Meeting | undefined> {
+  return transact("readonly", (meetings) => {
+    const request = meetings.get([scope, id]);
+    return () => request.result;
   });
 }
 

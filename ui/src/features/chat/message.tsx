@@ -1,5 +1,6 @@
 import type { LessonHint } from "@/contracts";
 import { SuggestedSkill, Teach } from "./correction";
+import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { useEditTool } from "./edit-tool";
 import {
@@ -166,7 +167,14 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
               {body}
               {lesson && lesson.proposed.length > 0 && <SuggestedSkill ids={lesson.proposed} />}
             </div>
-            {!editing && !imported && !teamPost && <ChatConnections sent text={textOf(parts)} />}
+            {!editing && !imported && !teamPost && (
+              <>
+                <ChatConnections sent text={textOf(parts)} />
+                {owner && m.sender.kind === "owner" && m.state === "complete" && (
+                  <ChatMeeting text={textOf(parts)} />
+                )}
+              </>
+            )}
           </div>
         ) : (
           <div className="flex gap-3">

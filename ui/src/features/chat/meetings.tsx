@@ -1,10 +1,11 @@
-import { NotebookPen, Mic, Square } from "lucide-react";
+import { NotebookPen, Mic, Square, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Spinner } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { OnlineMeetings } from "./meeting-online";
+import { googleMeetLink } from "./meeting-link";
+import { describeMeeting, type MeetingUpdate, OnlineMeetings } from "./meeting-online";
 import { canRecord, micProblem } from "./voice";
 import { MeetingRecorder } from "./meeting-recorder";
 import { type Meeting, meetingScope, savedMeetings } from "./meeting-store";
@@ -12,14 +13,75 @@ import { ReviewMeeting, duration } from "./meeting-review";
 
 type Draft = (words: string) => void;
 
-export function useMeetingNotes(add: Draft) {
-  const [open, show] = useState(false);
+function useMeetingScope() {
   const server = useCurrentServer();
   const ws = useWorkspace();
   const me = useOp("people.me", {}).data;
   const identity = me?.device_id ?? (me?.role === "owner" ? "owner" : null);
-  if (!identity) return null;
-  const { scope, local } = meetingScope(server, ws.id, identity);
+  return identity ? meetingScope(server, ws.id, identity) : null;
+}
+
+function useOnlineMeetings() {
+  return useHasAll([
+    "meetings.list",
+    "meetings.review",
+    "meetings.join",
+    "meetings.status",
+    "meetings.leave",
+    "meetings.transcript",
+    "meetings.review_reply",
+    "meetings.reply",
+  ]);
+}
+
+export function ChatMeeting({ text }: { text: string }) {
+  const link = googleMeetLink(text);
+  return link ? <Invitation key={link} link={link} /> : null;
+}
+
+function Invitation({ link }: { link: string }) {
+  const owner = useOwner();
+  const supported = useOnlineMeetings();
+  const here = useMeetingScope();
+  if (!owner || !supported || !here) return null;
+  return <InvitationCard key={here.scope} link={link} scope={here.scope} />;
+}
+
+function InvitationCard({ link, scope }: { link: string; scope: string }) {
+  const [open, show] = useState(false);
+  const [last, update] = useState<{ phase: MeetingUpdate; time: string }>();
+  const close = () => show(false);
+  return (
+    <>
+      <Button className="mx-2 my-1" size="sm" icon={Video} onClick={() => show(true)}>
+        {t("Invite Chausar to Google Meet")}
+      </Button>
+      {!open && last && (
+        <p className="mx-3 mb-1 text-sm text-fg2" role="status">
+          {t("Last update at {time}", { time: last.time })} · {describeMeeting(last.phase)}
+        </p>
+      )}
+      {open && (
+        <Dialog open onOpenChange={(value) => !value && close()} title={t("Google Meet")} width="lg">
+          <div className="flex flex-col gap-4">
+            <OnlineMeetings
+              scope={scope}
+              invitation={link}
+              close={close}
+              report={(phase) => update({ phase, time: new Date().toLocaleTimeString() })}
+            />
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function useMeetingNotes(add: Draft) {
+  const [open, show] = useState(false);
+  const here = useMeetingScope();
+  if (!here) return null;
+  const { scope, local } = here;
   return {
     item: { label: t("Meeting notes"), icon: NotebookPen, onSelect: () => show(true) },
     dialog: open && <Meetings key={scope} scope={scope} local={local} close={() => show(false)} add={add} />,
@@ -39,16 +101,7 @@ function Meetings({
 }) {
   const [online, showOnline] = useState(false);
   const owner = useOwner();
-  const supportsOnline = useHasAll([
-    "meetings.list",
-    "meetings.review",
-    "meetings.join",
-    "meetings.status",
-    "meetings.leave",
-    "meetings.transcript",
-    "meetings.review_reply",
-    "meetings.reply",
-  ]);
+  const supportsOnline = useOnlineMeetings();
   const [items, setItems] = useState<Meeting[]>();
   const [review, select] = useState<Meeting>();
   const [error, problem] = useState("");
@@ -69,11 +122,11 @@ function Meetings({
     };
   }, []);
   useEffect(() => {
-    if (review || !ready) return;
+    if (online || review || !ready) return;
     let alive = true;
     void savedMeetings(scope).then(
       (list) => {
-        if (alive) setItems(list);
+        if (alive) setItems(list.filter((item) => !item.online || owner));
       },
       () => {
         if (alive) problem(t("Cannot open local storage. Allow site data and try again."));
@@ -82,7 +135,7 @@ function Meetings({
     return () => {
       alive = false;
     };
-  }, [scope, review, ready]);
+  }, [scope, review, ready, owner, online]);
 
   const begin = async () => {
     if (recorder.current || !agreed || !items) return;
@@ -165,8 +218,8 @@ function Meetings({
           </p>
         )}
         {online && owner && supportsOnline ? (
-          <OnlineMeetings back={() => showOnline(false)} close={close} />
-        ) : review ? (
+          <OnlineMeetings scope={scope} back={() => showOnline(false)} close={close} />
+        ) : review && (!review.online || owner) ? (
           <ReviewMeeting
             meeting={review}
             back={back}
@@ -204,6 +257,7 @@ function Meetings({
                 className="self-start"
                 onClick={() => {
                   agree(false);
+                  setItems(undefined);
                   showOnline(true);
                 }}
               >
@@ -254,7 +308,13 @@ function Meetings({
                       <span className="text-sm text-mute">{new Date(m.started).toLocaleString()}</span>
                     </span>
                     <span className="shrink-0 text-sm tabular-nums">
-                      {!m.finished && t("Interrupted")} {duration(m.bytes)}
+                      {m.online ? (
+                        t("Private notes")
+                      ) : (
+                        <>
+                          {!m.finished && t("Interrupted")} {duration(m.bytes)}
+                        </>
+                      )}
                     </span>
                   </button>
                 ))}
