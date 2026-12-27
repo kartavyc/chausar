@@ -20,6 +20,9 @@ pub(super) struct Saved {
     pub choice: Choice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backups: Option<Vec<Choice>>,
+    /// The original agent preference for this run. Explicit chat and request choices omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_choice: Option<Choice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_in: Option<Mode>,
     /// Client that returned a limit. The retry stays on this provider even if

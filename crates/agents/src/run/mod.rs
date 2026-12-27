@@ -15,6 +15,7 @@ pub mod flow;
 pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
+pub(crate) mod model_route;
 mod notices;
 pub(crate) mod outside;
 mod paid_media;
@@ -137,6 +138,8 @@ pub struct Run {
     #[serde(skip)]
     pub(crate) backups: Option<Vec<Choice>>,
     #[serde(skip)]
+    pub(crate) agent_choice: Option<Choice>,
+    #[serde(skip)]
     pub(crate) check_in: Option<check_in::Mode>,
     #[serde(skip)]
     pub(crate) limited: Option<String>,
@@ -218,6 +221,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         used: json_col(r, "used")?,
         choice: saved.choice,
         backups: saved.backups,
+        agent_choice: saved.agent_choice,
         check_in: saved.check_in,
         limited: saved.limited,
         reopen: saved.reopen,

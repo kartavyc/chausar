@@ -132,6 +132,12 @@ pub struct Agent {
     pub name: String,
     #[serde(flatten)]
     pub profile: Profile,
+    /// The owner's choice waiting for work already in progress to finish.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ai: Option<Choice>,
+    /// The effective backup while the primary is out of quota. Shown to the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_ai: Option<Choice>,
     /// Owner review from agents.get. Changes to chat activity do not invalidate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy_revision: Option<String>,
@@ -169,7 +175,8 @@ const SELECT: &str = "WITH RECURSIVE model_chats(id) AS (
     SELECT id,workspace_id,agent_id,state,updated_at FROM runs
     WHERE state IN ('queued','working','checking','waiting','blocked') AND conversation_id NOT IN model_chats
   )
-  SELECT a.*, (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
+  SELECT a.*, coalesce((SELECT choice FROM agent_next_ai WHERE agent_id=a.id),'null') AS next_ai,
+  (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
   (SELECT id FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_id,
   (SELECT state FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
   (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id
@@ -186,6 +193,8 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         workspace_id: r.get("workspace_id")?,
         name: r.get("name")?,
         profile: json_col(r, "profile")?,
+        next_ai: json_col(r, "next_ai")?,
+        fallback_ai: None,
         copy_revision: None,
         portrait: r.get("portrait")?,
         folder: r.get("folder")?,
@@ -408,6 +417,9 @@ pub(crate) fn patched(old: &Agent, i: &AgentUpdate) -> (String, Option<String>, 
     patch(&mut p.browser_profile, i.browser_profile.clone());
     p.avatar = i.avatar.clone().unwrap_or(p.avatar);
     p.effort = i.effort.or(p.effort);
+    if let Some(ai) = &i.ai {
+        set_ai(&mut p, ai);
+    }
     p.fallbacks = i.fallbacks.clone().unwrap_or(p.fallbacks);
     p.wait_for_ai = i.wait_for_ai.unwrap_or(p.wait_for_ai);
     p.autonomy = i.autonomy.unwrap_or(p.autonomy);
@@ -468,6 +480,10 @@ fn validated_patch(
 
 fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Agent> {
     let old = in_workspace(tx, ws, &i.id)?;
+    let active_ai = ai_choice(&old.profile);
+    if i.expected_ai.as_ref().is_some_and(|seen| seen != old.next_ai.as_ref().unwrap_or(&active_ai)) {
+        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
+    }
     for (seen, current) in [
         (i.expected_name.as_deref(), old.name.as_str()),
         (i.expected_role.as_deref(), old.profile.role.as_str()),
@@ -491,7 +507,17 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
         return Err(Error::conflict("This agent’s skills changed. Check them and try again."));
     }
     let was_plan_first = old.profile.plan_first;
-    let (name, folder, p) = validated_patch(tx, ws, &old, &i)?;
+    let (name, folder, mut p) = validated_patch(tx, ws, &old, &i)?;
+    if let Some(ai) = &i.ai {
+        if ai != &active_ai && crate::run::model_route::busy(tx, &i.id)? {
+            crate::run::model_route::schedule(tx, &i.id, ai)?;
+            set_ai(&mut p, &active_ai);
+        } else {
+            crate::run::model_route::cancel(tx, &i.id)?;
+        }
+    } else if i.provider_id.is_some() || i.model.is_some() || i.effort.is_some() {
+        crate::run::model_route::cancel(tx, &i.id)?;
+    }
     tx.execute(
         "UPDATE agents SET name=?, folder=?, pinned=?, hidden=?, profile=?, updated_at=? WHERE id=?",
         params![
@@ -508,12 +534,26 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
         != (old.profile.provider_id.as_ref(), old.profile.model.as_ref(), old.profile.effort)
     {
         crate::background_review::invalidate(tx, ws, Some(&i.id))?;
+        crate::run::model_route::clear(tx, &i.id)?;
+        if i.ai.is_some() {
+            crate::run::model_route::detach_idle_sessions(tx, &i.id)?;
+        }
     }
     if p.plan_first != was_plan_first {
         crate::plan::switched(tx, ws)?;
     }
     tx.emit(NewEvent::new(ws, "agents", "updated", &i.id, json!({"name": name})))?;
     get_for(tx, &i.id, device)
+}
+
+pub(crate) fn ai_choice(p: &Profile) -> Choice {
+    Choice { provider_id: p.provider_id.clone(), model: p.model.clone(), effort: p.effort }
+}
+
+pub(crate) fn set_ai(p: &mut Profile, choice: &Choice) {
+    p.provider_id.clone_from(&choice.provider_id);
+    p.model.clone_from(&choice.model);
+    p.effort = choice.effort;
 }
 
 /// The workspace's built-in lead agent, created the first time it is needed.

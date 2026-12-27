@@ -78,6 +78,12 @@ pub struct AgentUpdate {
     pub model: Option<String>,
     pub effort: Option<Effort>,
     pub fallbacks: Option<Vec<Choice>>,
+    /// Replace the agent's complete AI choice, including its optional thinking level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai: Option<Choice>,
+    /// The agent choice seen when opening the picker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_ai: Option<Choice>,
     pub wait_for_ai: Option<bool>,
     pub autonomy: Option<Autonomy>,
     pub tools: Option<Vec<String>>,
@@ -200,7 +206,7 @@ fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
 /// What an agent may change about itself or a teammate without the owner: how it looks in the list.
 /// Every other setting changes what an agent can do, what it is told or what the owner hears of it,
 /// and one added later counts as such until it is listed here.
-const LOOKS: [&str; 5] = ["id", "avatar", "folder", "expected_folder", "pinned"];
+const LOOKS: [&str; 6] = ["id", "avatar", "folder", "expected_folder", "pinned", "expected_ai"];
 
 /// What is being set, with the words themselves, so the owner sees what they say yes to.
 fn settings(v: &Value, but: &[&str]) -> Vec<String> {
@@ -348,6 +354,11 @@ pub(crate) fn register(s: &mut Setup) {
             let changing_dirs = i.extra_dirs.is_some();
             let agreed = c.agreed()?;
             c.write(|tx| {
+                if let Some(ai) = &i.ai {
+                    let hub = c.k.ext::<chausar_providers::ProviderHub>()
+                        .ok_or_else(|| Error::internal("missing provider hub"))?;
+                    hub.check_pick(tx, &ws, ai)?;
+                }
                 let agent = update(tx, &ws, i, read_key(&c, tx)?.as_deref())?;
                 if changing_dirs {
                     dirs::hold(agreed.as_ref(), &agent.profile.extra_dirs)?;
@@ -358,11 +369,16 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        let mut agent = c.read(|db| in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref()))?;
-        if matches!(c.actor, chausar_kernel::Actor::Owner) {
-            agent.copy_revision = Some(copy_revision(&agent));
-        }
-        Ok(agent)
+        c.read(|db| {
+            let mut agent = in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref())?;
+            if matches!(c.actor, chausar_kernel::Actor::Owner) {
+                agent.copy_revision = Some(copy_revision(&agent));
+                if let Some(hub) = c.k.ext::<chausar_providers::ProviderHub>() {
+                    agent.fallback_ai = crate::run::model_route::current(db, &hub, &agent)?;
+                }
+            }
+            Ok(agent)
+        })
     });
     o.add(
         Op::read("agents.list", "List agents")

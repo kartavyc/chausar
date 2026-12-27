@@ -287,6 +287,68 @@ async fn reconnecting_after_a_restart_does_not_erase_the_original_limit() {
     k.shutdown().await;
 }
 
+#[tokio::test]
+async fn an_agents_backup_survives_restart_detection_and_a_failed_primary_trial() {
+    let (k, c) = start().await;
+    let primary = Server::start(None).await;
+    let backup = Server::start(None).await;
+    let a = primary.add(&c, "Primary").await;
+    let b = backup.add(&c, "Backup").await;
+    backup.replace(&c, &b, "test-ok").await;
+    let agent = c
+        .call(
+            "agents.create",
+            json!({
+                "name":"Fixture desk", "provider_id":a, "model":"small", "fallbacks":[{"provider_id":b}],
+            }),
+        )
+        .await
+        .unwrap();
+    let chat = c.call("conversations.create", json!({"agent_ids":[agent["id"]]})).await.unwrap();
+    let id = chat["id"].as_str().unwrap();
+    let reply = |c: Ctx, text: &'static str| async move {
+        let sent = c.call("messages.send", json!({"conversation_id":id,"text":text})).await.unwrap();
+        until(&c, sent["run_id"].as_str().unwrap(), "done").await
+    };
+    assert_eq!(reply(c.clone(), "First").await["choice"]["provider_id"], b);
+    assert_eq!(primary.count(), 1);
+    let home = k.home().clone();
+    let clock = k.clock().clone();
+    k.shutdown().await;
+    drop((k, c));
+    let k = testkit::open(home, clock, vec![Box::new(Providers::known(&[])), Box::new(Agents)]);
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    c.call("providers.detect", json!({"id":a})).await.unwrap();
+    c.call("providers.test", json!({"id":a})).await.unwrap();
+    assert_eq!(reply(c.clone(), "Still limited").await["choice"]["provider_id"], b);
+    assert_eq!(
+        c.call("agents.get", json!({"id":agent["id"]})).await.unwrap()["fallback_ai"]["provider_id"],
+        b
+    );
+    assert_eq!(primary.count(), 1);
+
+    k.clock().advance(3601 * 1000);
+    let trial = reply(c.clone(), "Primary is still limiting").await;
+    assert_eq!(trial["choice"]["provider_id"], b);
+    assert_eq!(trial["turn"], 2);
+    assert_eq!(primary.count(), 2);
+    assert_eq!(reply(c.clone(), "Keep using the backup").await["choice"]["provider_id"], b);
+    assert_eq!(primary.count(), 2);
+
+    primary.replace(&c, &a, "test-ok").await;
+    assert_eq!(reply(c.clone(), "A connection test is not work").await["choice"]["provider_id"], b);
+    k.clock().advance(3601 * 1000);
+    assert_eq!(reply(c.clone(), "The primary really answered").await["choice"]["provider_id"], a);
+    assert_eq!(reply(c.clone(), "Stay on the primary").await["choice"]["provider_id"], a);
+    assert_eq!(primary.count(), 4);
+    assert_eq!(backup.count(), 5);
+    let ended = c.call("agents.get", json!({"id":agent["id"]})).await.unwrap();
+    assert_eq!(ended["provider_id"], a);
+    assert!(ended["fallback_ai"].is_null());
+    k.shutdown().await;
+}
+
 /// A named key goes for good, or only loses this workspace, while its answer is still on the way.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_named_account_taken_away_mid_answer_hands_over_only_to_a_listed_backup() {

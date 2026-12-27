@@ -23,6 +23,7 @@ import { TeamButton } from "./team";
 import { useMay } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { Beside } from "@/features/plans/beside";
+import { AgentModel } from "./agent-model";
 
 export default function ChatScreen(props: ScreenProps) {
   return (
@@ -144,6 +145,7 @@ function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
   const full = Math.max(0, ...(context.data?.agents.map((a) => a.percent ?? 0) ?? []));
   return (
     <>
+      <AgentModel chat={c} />
       {canRead && full >= 50 && (
         <button
           type="button"

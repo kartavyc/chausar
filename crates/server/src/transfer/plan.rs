@@ -50,8 +50,10 @@ pub const FATES: &[(&str, Fate)] = &[
     ("account_rate_limits", ENGINE),
     ("account_requests", ENGINE),
     ("account_sessions", ENGINE),
+    ("agent_ai_fallbacks", THIS_COMPUTER),
     ("agent_call_preferences", THIS_COMPUTER),
     ("agent_calls", HISTORY),
+    ("agent_next_ai", THIS_COMPUTER),
     ("agent_portraits", Data),
     ("agent_session_history", THIS_COMPUTER),
     (

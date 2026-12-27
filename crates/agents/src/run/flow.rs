@@ -105,6 +105,7 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     if model_chat && !openai::accepts_run(tx, ws, &n.conversation_id, &n.agent_id, n.kind, &n.actor)? {
         return Err(chausar_kernel::people::nothing_here());
     }
+    super::model_route::apply(tx, ws, &n.agent_id)?;
     let a = agent::in_workspace(tx, ws, &n.agent_id)?;
     if a.state == AgentState::Archived {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is archived.", a.name))
@@ -162,12 +163,18 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
         } else {
             (None, None)
         };
+    let inherits_agent = n.kind == RunKind::Chat
+        && !model_chat
+        && override_ai.is_none()
+        && backups.is_none()
+        && n.choice == Choice::default();
     let choice = override_ai.unwrap_or(Choice {
         provider_id: n.choice.provider_id.or(a.profile.provider_id),
         model: n.choice.model.or(a.profile.model),
         effort: n.choice.effort.or(a.profile.effort),
     });
-    let selection = super::check_in::Saved { choice, backups, ..Default::default() };
+    let agent_choice = inherits_agent.then(|| choice.clone());
+    let selection = super::check_in::Saved { choice, backups, agent_choice, ..Default::default() };
     tx.execute(
         "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,task_id,depth,kind,title,key,state,goal,budget,choice,autonomy,output_schema,tools,goal_by,actor,hands,created_at,updated_at,computer_blocked,channel_request_id,automatic_handoff,people)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'queued',?12,?13,?14,?15,?16,?17,?18,?19,?21,?20,?20,?22,?23,?24,?25)",
@@ -220,6 +227,7 @@ pub fn next(tx: &Tx, conversation: &str) -> Result<()> {
         Ok(c) => c,
         _ => return Ok(()),
     };
+    super::model_route::apply_in_chat(tx, &c.workspace_id, conversation)?;
     // Stop, a cancelled last message, or a finished turn can also clear a paused chat.
     crate::chat_ai::when_idle(tx, &c)?;
     if let Some(channel) = conversation::limits::scope(tx, &c)? {

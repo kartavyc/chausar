@@ -102,15 +102,18 @@ pub(super) fn failed(
             return Ok(r);
         }
         let current = crate::agent::get(tx, &run.agent_id)?;
+        let reset_at = e.data.as_ref().and_then(|d| d["retry_at"].as_i64()).filter(|t| *t > tx.now);
         if let Some(o) = &other
             && !current.profile.wait_for_ai
             && backup_still_allowed(hub, tx, &now, a, &current, o)?
         {
+            crate::run::model_route::switched(tx, hub, &now, &current, client, o, e.code == Code::RateLimited, reset_at)?;
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
             let saved = Saved {
                 choice,
                 backups: run.backups.clone(),
+                agent_choice: run.agent_choice.clone(),
                 check_in: run.check_in,
                 ..Default::default()
             };
@@ -125,7 +128,6 @@ pub(super) fn failed(
             return get(tx, &run.id);
         }
         tx.execute("UPDATE runs SET failures=? WHERE id=?", params![failures, run.id])?;
-        let reset_at = e.data.as_ref().and_then(|d| d["retry_at"].as_i64()).filter(|t| *t > tx.now);
         if let Some(client) = client && (e.code == Code::RateLimited || now.limited.is_some()) {
             // A replacement gets just this retry. A second limit belongs to the
             // new client, and an outage must return to ordinary timed backoff.
@@ -134,6 +136,7 @@ pub(super) fn failed(
             let saved = Saved {
                 choice: now.choice.clone(),
                 backups: now.backups.clone(),
+                agent_choice: now.agent_choice.clone(),
                 check_in: now.check_in,
                 limited: now.limited.clone(),
                 reopen: None, reset_at: now.limited.as_ref().and(reset_at),

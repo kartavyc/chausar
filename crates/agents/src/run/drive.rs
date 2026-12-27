@@ -198,6 +198,7 @@ async fn permit(live: &Live, cancel: &CancellationToken) -> Option<tokio::sync::
 
 /// Give a queued run the floor, if it may have it.
 fn begin(tx: &Tx, run: &Run) -> Result<Option<Run>> {
+    super::model_route::apply(tx, &run.workspace_id, &run.agent_id)?;
     let run = get(tx, &run.id)?;
     if run.state != RunState::Queued {
         return Ok(None);

@@ -111,6 +111,7 @@ pub(super) fn wait(k: &Kernel, run: &Run, r: &Resolved, before: &str, error: &Er
         let saved = Saved {
             choice: choice(r),
             backups: run.backups.clone(),
+            agent_choice: run.agent_choice.clone(),
             check_in: run.check_in,
             limited: None,
             reset_at: None,

@@ -294,6 +294,29 @@ impl ProviderHub {
             .chain(&listed)
             .any(|c| c.provider_id.as_ref() == Some(&r.provider_id) && self.check_pick(db, ws, c).is_ok()))
     }
+    /// Resolve a held backup using the current list and workspace permissions.
+    pub fn quota_backup(
+        &self,
+        db: &Connection,
+        ws: &str,
+        own: &[Choice],
+        primary: &str,
+        preferred: &str,
+    ) -> Result<Option<Resolved>> {
+        let global = if self.managed { store::choices(db)?.fallback } else { vec![] };
+        let choices = own.iter().chain(&global);
+        let resolve = |pick: &Choice| {
+            self.check_pick(db, ws, pick).ok()?;
+            self.resolve_in(db, ws, pick).ok()
+        };
+        Ok(choices
+            .clone()
+            .filter(|pick| pick.provider_id.as_deref() == Some(preferred))
+            .find_map(resolve)
+            .or_else(|| {
+                choices.filter(|pick| pick.provider_id.as_deref() != Some(primary)).find_map(resolve)
+            }))
+    }
     /// Validate a human's pick against this installation without starting a model or sending text.
     /// The run still checks availability and workspace permission each time it takes a turn.
     pub fn check_pick(

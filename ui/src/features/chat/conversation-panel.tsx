@@ -5,6 +5,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { ConversationView } from "./conversation";
 import { ConversationMenu } from "./menu";
+import { AgentModel } from "./agent-model";
 
 /** A conversation beside another screen: a side chat, or the thread behind a task. */
 export default function ConversationPanel({ id }: PanelProps) {
@@ -20,7 +21,14 @@ export default function ConversationPanel({ id }: PanelProps) {
       tabTitle={!q.error && c ? c.title || t("Conversation") : null}
       title={c?.title || (c?.kind === "side" ? t("On the side") : t("Conversation"))}
       openAs={`/chat/${id}`}
-      actions={c && <ConversationMenu conversation={c} />}
+      actions={
+        c && (
+          <>
+            <AgentModel chat={c} />
+            <ConversationMenu conversation={c} />
+          </>
+        )
+      }
     >
       {c ? (
         <ConversationView key={id} conversation={c} beside />

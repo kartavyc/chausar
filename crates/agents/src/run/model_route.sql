@@ -1,0 +1,9 @@
+CREATE TABLE agent_ai_fallbacks(
+  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  route TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE agent_next_ai(
+  agent_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+  choice TEXT NOT NULL
+) STRICT;

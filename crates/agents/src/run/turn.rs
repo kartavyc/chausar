@@ -61,6 +61,7 @@ struct Turn<'a> {
     r: Resolved,
     writer: Arc<Writer>,
     started: Instant,
+    began_at: chausar_kernel::Ms,
     usage: Usage,
     calls: u32,
     /// Even a provider-managed command may have changed files without a tool call.
@@ -79,6 +80,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let hub =
         k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
     let a = k.db().read(|c| agent::get(c, &run.agent_id))?;
+    let run = if run.turn == 0 && run.agent_choice.is_some() {
+        k.db().write(|tx| super::model_route::bind(tx, &hub, get(tx, &run.id)?))?
+    } else {
+        run
+    };
+    if run.state != RunState::Working {
+        return Ok(());
+    }
     let model_chat = k.db().read(|c| crate::queue::openai::private_chat(c, &run.conversation_id))?;
     let answer_only = model_chat || run.desktop_question.is_some();
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
@@ -245,6 +254,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         r,
         writer,
         started: Instant::now(),
+        began_at: k.now(),
         usage: Usage::default(),
         calls: 0,
         changed: false,
@@ -420,7 +430,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         return Ok(());
     }
     match result {
-        Ok(e) => match t.ended(&e, &told, &delivered) {
+        Ok(e) => match t.ended(&hub, &e, &told, &delivered) {
             Err(x) if x.code == Code::Cancelled => t.let_go(e.session.as_deref(), &x.message),
             r => r,
         },
@@ -589,7 +599,7 @@ impl Turn<'_> {
     }
 
     /// The runtime finished its turn.
-    fn ended(&self, e: &Ended, told: &Assembled, delivered: &[i64]) -> Result<()> {
+    fn ended(&self, hub: &ProviderHub, e: &Ended, told: &Assembled, delivered: &[i64]) -> Result<()> {
         let text = if e.text.trim().is_empty() {
             self.last_words.clone().unwrap_or_default()
         } else {
@@ -613,6 +623,7 @@ impl Turn<'_> {
             self.count(tx)?;
             deliver(tx, &self.run, delivered)?;
             let run = get(tx, &self.run.id)?;
+            super::model_route::answered(tx, hub, &run, &self.r, self.began_at)?;
             let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
             let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
             self.save_session(tx, told, id, seen, Some(&self.usage))?;
