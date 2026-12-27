@@ -214,6 +214,29 @@ async fn snooze_uses_workspace_wall_time_and_never_frees_a_home_slot() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approved_overnight_snooze_returns_the_original_home_reminder_once() {
+    let d = Desk::new("prepare").await;
+    let c = &d.c;
+    let agent = d.chat(&[&d.primary]).await;
+    let shown = home(c, 2).await;
+    let items = list(&agent).await;
+    let input = json!({"id":items[0]["id"],"action":"snooze","until":"2026-01-06 10:05"});
+    approve(c, ask(&agent, input).await).await;
+    assert_eq!(home(c, 2).await, json!([shown[1]]));
+    d.clock.advance(chausar_kernel::DAY + 4 * MINUTE);
+    assert_eq!(home(c, 2).await, json!([]));
+    d.clock.advance(MINUTE);
+    let returned = home(c, 2).await;
+    assert_eq!(returned.as_array().unwrap().len(), 1);
+    assert!(shown[0]["id"].is_string());
+    assert_eq!(returned[0]["id"], shown[0]["id"]);
+    assert_eq!(home(c, 2).await, returned);
+    d.clock.advance(chausar_kernel::DAY);
+    assert_eq!(home(c, 2).await, json!([]));
+    c.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn permissions_primary_and_live_evidence_are_rechecked_before_a_yes() {
     let d = Desk::new("autonomous").await;
     let c = &d.c;
