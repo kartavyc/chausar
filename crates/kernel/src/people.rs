@@ -230,15 +230,28 @@ impl Kernel {
             g.clone().unwrap_or_default()
         };
         let prefix = id.split('_').next().unwrap_or_default().to_string();
-        let known = cache.prefixes.lock().unwrap_or_else(|p| p.into_inner()).get(&prefix).cloned();
+        // A prefix is a search hint, not a table identity. For example a queued
+        // message and a copy in a branch both use msg_ without a creation event.
+        // Try known tables first, then learn any other table that uses the prefix.
+        let known = cache
+            .prefixes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&prefix)
+            .cloned()
+            .unwrap_or_default();
         let mut out = BTreeSet::new();
-        for t in known.as_ref().unwrap_or(&tables) {
+        for t in known.iter().chain(tables.iter().filter(|t| !known.contains(t))) {
             let ws: Option<Option<String>> = c
                 .query_row(&format!("SELECT workspace_id FROM \"{t}\" WHERE id=?"), [id], |r| r.get(0))
                 .optional()?;
             if let Some(ws) = ws {
-                if known.is_none() {
-                    cache.prefixes.lock().unwrap_or_else(|p| p.into_inner()).insert(prefix, vec![t.clone()]);
+                if !known.contains(t) {
+                    let mut prefixes = cache.prefixes.lock().unwrap_or_else(|p| p.into_inner());
+                    let names = prefixes.entry(prefix).or_default();
+                    if !names.contains(t) {
+                        names.push(t.clone());
+                    }
                 }
                 out.extend(ws);
                 break;
@@ -295,7 +308,7 @@ impl Kernel {
     }
 }
 
-/// Learned once per engine: which tables say whose a record is, and which table each id prefix is in.
+/// Learned once per engine: which tables say whose a record is, and which tables to try first for each id prefix.
 #[derive(Default)]
 pub(crate) struct Cache {
     tables: Mutex<Option<Vec<String>>>,

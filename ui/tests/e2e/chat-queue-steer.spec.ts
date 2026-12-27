@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Conversation, Message, MessageSent, QueuedMessage } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
 async function busyChat(page: Page, app: Stage) {
@@ -76,10 +76,11 @@ test("a waiting message can start a fresh chat without carrying over the old con
 });
 
 test("a teammate's waiting message cannot borrow the owner's access, but can start their own reply", async ({
-  app,
+  fresh: app,
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await app.workspace("Two artists");
   const chat = (await app.call("conversations.create", { title: "Studio supplies" }, ws)) as Conversation;
   const input = { conversation_id: chat.id };
@@ -106,8 +107,19 @@ test("a teammate's waiting message cannot borrow the owner's access, but can sta
   await expect(page.getByRole("article", { name: "Chausar said" }).first()).toContainText(
     "Line 1 of the list",
   );
+  // Reading a branch first used to make a later queued message invisible to
+  // this member. Branch copies and queued messages share the msg_ prefix.
+  const copy = (await app.call(
+    "conversations.branch",
+    { id: chat.id, message_id: owner.message_id },
+    ws,
+  )) as Conversation;
+  const copied = (await member("messages.list", { conversation_id: copy.id }, ws)) as Message[];
+  expect(copied).toHaveLength(1);
+  expect(copied[0]?.id).not.toBe(owner.message_id);
   const text = "Review blue paint";
   const queued = (await member("messages.send", { ...input, text, mode: "queue" }, ws)) as MessageSent;
+  expect(queued.delivery).toBe("queued");
   const current = (await member("conversations.get", { id: chat.id }, ws)) as Conversation;
   await expect(
     member(

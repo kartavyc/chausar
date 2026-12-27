@@ -29,6 +29,7 @@ impl Module for Leaky {
             module: "leaky",
             version: 1,
             sql: "CREATE TABLE notes(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, text TEXT NOT NULL) STRICT;
+                  CREATE TABLE waiting_notes(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL) STRICT;
                   CREATE TABLE seen_by(device TEXT PRIMARY KEY, workspaces TEXT NOT NULL) STRICT;",
         }]
     }
@@ -129,6 +130,37 @@ async fn world() -> World {
         .unwrap();
     let p = k.ctx(Actor::Person { device_id: "dev_1".into(), role: Role::Member }, Some(&home));
     World { k, home, away, mine, theirs, quiet, p }
+}
+
+#[tokio::test]
+async fn a_waiting_record_can_share_an_id_prefix_with_a_different_table() {
+    // Queued messages and messages share a prefix, but a queue change emits
+    // the conversation id. Each lookup must still resolve the actual record.
+    let w = world().await;
+    let visible = new_id("note");
+    let private = new_id("note");
+    w.k.db()
+        .write(|tx| {
+            tx.execute("INSERT INTO waiting_notes VALUES(?,?)", [&visible, &w.home])?;
+            tx.execute("INSERT INTO waiting_notes VALUES(?,?)", [&private, &w.away])?;
+            Ok(())
+        })
+        .unwrap();
+    // Warm the lookup with a different table, where the ID has no event either.
+    let ask = |id: &str| w.p.call("leaky.fail", json!({"id": id}));
+    assert_eq!(ask(&w.quiet).await.unwrap_err().code, Code::NotFound);
+    for _ in 0..2 {
+        let e = ask(&visible).await.unwrap_err();
+        assert_eq!(e.code, Code::Conflict, "{e:?}");
+        assert!(e.message.contains(&visible));
+        let unknown = ask(&new_id("note")).await.unwrap_err();
+        for hidden in [&private, &w.quiet] {
+            let e = ask(hidden).await.unwrap_err();
+            assert_eq!(e.code, Code::NotFound);
+            assert_eq!(e.message, unknown.message);
+            assert!(!e.message.contains(hidden));
+        }
+    }
 }
 
 #[tokio::test]
