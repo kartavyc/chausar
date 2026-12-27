@@ -36,7 +36,8 @@ types:
     title_field: name
     fields:
       - {name: name, title: Name, kind: text, required: true, sensitive: true}
-      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: email, title: Service email, kind: email, sensitive: true, help: "Use a private address the candidate controls. It must be separate from connected mailboxes, including their aliases."}
+      - {name: service_email_confirmed, title: I verified that the candidate controls this service email and wants desk mail there, kind: boolean}
       - {name: phone, title: Phone, kind: phone, sensitive: true}
       - {name: city, title: City, kind: text}
       - {name: is_adult, title: Says they are 18 or older, kind: boolean}

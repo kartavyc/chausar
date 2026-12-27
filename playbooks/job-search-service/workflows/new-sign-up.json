@@ -1,7 +1,7 @@
 {
  "id": "new-sign-up",
  "title": "Open a file for a new sign-up",
- "summary": "When somebody sends the sign-up form, code opens one candidate file for them, however often they send it, and works out from their answers whether they fit. Nobody is written to: you choose people from the waiting list yourself.",
+ "summary": "When somebody sends the sign-up form, code opens one candidate file and works out from their answers whether they fit. You confirm their service email and choose whom to invite.",
  "definition": {
   "nodes": [
    {
@@ -107,7 +107,6 @@
       "type": "js_client",
       "fields": {
        "name": "{{ item.name }}",
-       "email": "{{ item.form.email | default('') }}",
        "phone": "{{ item.phone }}",
        "ref": "{{ item.ref }}",
        "city": "{{ item.form.city | default('') }}",

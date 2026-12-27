@@ -5,25 +5,25 @@ title: No job fits one person yet, and the next one is still written to
 kind: missing_information
 model:
   - when: "- not_now:"
-    step: 6
+    step: 7
     data: {"intent": "interested", "summary": "She agrees.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 6
+    step: 7
     data: {"intent": "yes", "summary": "She agrees.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 8
+    step: 9
     data: {"intent": "interested", "summary": "She answers the five questions.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 8
+    step: 9
     data: {"intent": "answers", "summary": "She answers the five questions.", "asks_to_stop": false}
   - when: "answered our five questions"
-    step: 8
+    step: 9
     data: {"roles": ["Accountant"], "cities": ["Kochi"], "employer": "Zenith Corp", "site": "zenith.example", "works_now": true, "done": ["I kept the accounts of a shop for 3 years"]}
   - when: "- not_now:"
-    step: 11
+    step: 12
     data: {"intent": "interested", "summary": "She says the profile is right.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 11
+    step: 12
     data: {"intent": "yes", "summary": "She says the profile is right.", "asks_to_stop": false}
 steps:
   - call:
@@ -31,6 +31,10 @@ steps:
       input: {"name": "Meera Pillai", "phone": "+447700900126", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "meera@pillai.example", "city": "Kochi", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Accounts", "why": "I like work where the figures have to agree."}}
       expect: {"output": {"ok": true}}
   - workflow: {"id": "new-sign-up", "expect": {}}
+  - call:
+      op: "objects.update"
+      input: {"id": "$record:js_client:Meera Pillai", "fields": {"email": "meera@pillai.example", "service_email_confirmed": true}}
+      expect: {}
   - owner: {"op": "careers.lead_pick", "input": {"name": "Meera Pillai"}, "expect": {"output": {"name": "Meera Pillai"}}}
   - workflow: {"id": "desk-round", "expect": {}}
   - approve: {"expect": 1}
@@ -49,6 +53,10 @@ steps:
       input: {"name": "Danish Mirza", "phone": "+447700900127", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "danish@mirza.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
       expect: {"output": {"ok": true}}
   - workflow: {"id": "new-sign-up", "expect": {}}
+  - call:
+      op: "objects.update"
+      input: {"id": "$record:js_client:Danish Mirza", "fields": {"email": "danish@mirza.example", "service_email_confirmed": true}}
+      expect: {}
   - owner: {"op": "careers.lead_pick", "input": {"name": "Danish Mirza"}, "expect": {"output": {"name": "Danish Mirza"}}}
   - workflow: {"id": "desk-round", "expect": {}}
   - approve: {"expect": 1}

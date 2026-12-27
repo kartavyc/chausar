@@ -9,6 +9,10 @@ steps:
       input: {"name": "Tariq Shaikh", "phone": "+447700900125", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "tariq@shaikh.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
       expect: {"output": {"ok": true}}
   - workflow: {"id": "new-sign-up", "expect": {}}
+  - call:
+      op: "objects.update"
+      input: {"id": "$record:js_client:Tariq Shaikh", "fields": {"email": "tariq@shaikh.example", "service_email_confirmed": true}}
+      expect: {}
   - owner:
       op: "careers.lead_pick"
       input: {"name": "Tariq Shaikh"}

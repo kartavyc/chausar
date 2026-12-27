@@ -45,6 +45,20 @@ fn shown(r: &CheckReport) -> String {
     all.join("\n")
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn desk_mail_requires_the_current_confirmed_service_address() {
+    let mut files = playbook();
+    files.insert(
+        "tests/service-email.yaml".into(),
+        include_str!("fixtures/job-search-service-email.yaml").into(),
+    );
+    let r = run(&files).await;
+    let result =
+        r.scenarios.iter().find(|s| s.id == "service-email").unwrap_or_else(|| panic!("{}", shown(&r)));
+    assert_eq!((result.failed, result.blocked), (0, 0), "{}", shown(&r));
+    assert!(result.transcript.is_empty());
+}
+
 /// Takes one protection out: `from` must be there exactly once.
 async fn fails_without(file: &str, from: &str, to: &str) {
     let mut f = playbook();

@@ -61,6 +61,7 @@ process:
     goal: Choose whom you have room for, and nobody by chance.
     actions:
       - Read new sign-ups on the Job search screen, under Waiting list.
+      - Verify a private service email with the candidate and confirm it in their Candidate file.
       - Choose a person there. Only you can.
     owner: owner
     wait_days: 30

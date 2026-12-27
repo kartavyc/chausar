@@ -3,9 +3,9 @@ steps:
     title: Open a file for each sign-up
     owner: concierge
     consumes: [the sign-up form]
-    produces: [js_client.name, js_client.email, js_client.phone, js_client.ref, js_client.city, js_client.is_adult, js_client.years, js_client.works_as, js_client.works_at, js_client.wants, js_client.why, js_client.asked]
+    produces: [js_client.name, js_client.phone, js_client.ref, js_client.city, js_client.is_adult, js_client.years, js_client.works_as, js_client.works_at, js_client.wants, js_client.why, js_client.asked]
     workflow: new-sign-up#open
-    how: The form's answers become one candidate file, however often the form is sent, and code says how well the person fits. Nobody is written to yet.
+    how: The form opens one candidate file, however often it is sent, and code says how well the person fits. The service email stays blank until you confirm it with the candidate.
     if_fails: A form without the statement that the person is 18 or older is refused when it is sent.
   - id: choose
     title: Choose a person and invite them
@@ -14,8 +14,8 @@ steps:
     produces: [js_client.candidate, js_client.asked_on, js_client.asked_about, js_client.asked_version, invitation]
     workflow: desk-round#invite_send
     approval: true
-    how: You choose the person on the Job search screen, under Waiting list. The next round ties their file to the candidate there and prepares the invitation, which holds the exact notice they agree to.
-    if_fails: Without a clear yes nothing more is recorded and nothing is looked for.
+    how: Confirm a private service email in their Candidate file before choosing them on the Job search screen, under Waiting list. The next round ties the records together and prepares the invitation with the exact notice they agree to.
+    if_fails: If the service email is missing or has changed, verify where the candidate wants to receive desk mail, then confirm it in their Candidate file. Without a clear yes nothing more is recorded and nothing is looked for.
   - id: answers
     title: Read their answers
     owner: concierge
@@ -142,16 +142,16 @@ checks:
     title: We may write to this person now
     applies_to: js_client
     kind: rule
-    rule: "not in(state, ['left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and outreach.waiting == 0"
+    rule: "not in(state, ['left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 0"
     severity: block
-    fail: Not now. Another letter to them still waits, they have left or were never chosen, or we have no address for them.
+    fail: Check that the person is still with the desk, has a confirmed service email in their Candidate file, and has no letter waiting.
   - id: may_ask
     title: We may ask this person something now
     applies_to: js_client
     kind: rule
-    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.email) and outreach.waiting == 0 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)"
+    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.email) and fields.service_email_confirmed and outreach.waiting == 0 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)"
     severity: block
-    fail: Not now. Another letter to them still waits, or they have not answered the last question yet.
+    fail: Check the confirmed service email in their Candidate file and whether another letter or answer still waits.
   - id: was_told
     title: They were told what is erased
     applies_to: js_client
@@ -233,7 +233,7 @@ exceptions:
 
 first_delivery:
   - Answer the install questions. Leave the fee empty until you have decided it.
-  - Fill in your own sign-up form with an invented name and your own second address, choose yourself, and go through the whole service once as a candidate.
+  - Use an invented sign-up to practise confirming a service email in the Candidate file before choosing the candidate.
   - With your first three people, read every letter twice before you approve it, and keep a note of your minutes.
   - Read the first papers against the candidate's own sentences. If you would change a line, tell the writer why.
   - Decide the price and the other terms after those three, with the hours and the costs in front of you.

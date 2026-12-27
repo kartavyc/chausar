@@ -1,0 +1,118 @@
+# This scenario checks drafts and preflight only.
+id: service-email
+title: Only the candidate's confirmed private address can receive desk mail
+kind: edge
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_candidate_mail]}, expect: {}}
+  - call:
+      op: careers.lead_submit
+      input: {name: Leena Das, phone: "+447700900128", is_adult: true, form: {email: "con_candidate_mail+signup@sandbox.invalid"}}
+      expect: {output: {ok: true}}
+  - workflow: {id: new-sign-up, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: js_client, where: [{field: name, op: eq, value: Leena Das}, {field: email, op: empty}]}
+      expect: {output: {total: 1}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: con_candidate_mail+signup@sandbox.invalid
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: false, blocks: [{code: own_address}, {code: cannot_go}]}}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: "leena@das.example"}}
+      expect: {}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: leena@das.example
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: false, blocks: [{code: cannot_go}]}}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {service_email_confirmed: true}}
+      expect: {}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: leena@das.example
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: true}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: leena+other@das.example
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: false, blocks: [{code: cannot_go}]}}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: "third-party@elsewhere.example"}}
+      expect: {}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: third-party@elsewhere.example
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: false, blocks: [{code: cannot_go}]}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: leena@das.example
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        subject: Your invitation
+        text: Here is your invitation to the job search desk.
+      expect: {output: {ok: false, blocks: [{code: cannot_go}]}}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {email: "leena@das.example", service_email_confirmed: false}}
+      expect: {}
+  - call:
+      op: objects.update
+      input: {id: "$record:js_client:Leena Das", fields: {service_email_confirmed: true}}
+      expect: {}
+  - call:
+      op: outreach.start
+      input:
+        recipient: {channel: email, address: "leena@das.example"}
+        from: {connection_id: con_desk}
+        about: {type: js_client, id: "$record:js_client:Leena Das"}
+        basis: {type: js_client, id: "$record:js_client:Leena Das"}
+        purpose: service
+        approval: each
+        steps: [{subject: Your invitation, text: Here is your invitation to the job search desk.}]
+      expect: {output: {from: {connection_id: con_desk}, state: needs_approval}}

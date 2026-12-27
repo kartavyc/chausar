@@ -24,6 +24,8 @@ pub mod store;
 pub mod template;
 pub mod whose;
 
+mod service_email;
+
 use chausar_kernel::{Kernel, Module, Setup};
 use std::sync::Arc;
 
@@ -56,6 +58,14 @@ impl Module for Market {
     }
     fn migrations(&self) -> Vec<chausar_kernel::Migration> {
         [store::migrations(), catalog::migrations()].concat()
+    }
+    fn withheld(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        m: &chausar_kernel::Releasing<'_>,
+    ) -> chausar_kernel::Result<Option<chausar_kernel::Withheld>> {
+        service_email::withheld(c, ws, m)
     }
     fn register(&self, s: &mut Setup) {
         ops::register(s, self.modules.clone());
