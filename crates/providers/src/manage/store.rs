@@ -350,6 +350,16 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     )?;
     settle(tx, &before, to)
 }
+/// An unconnected program was found by reading its installation metadata.
+pub(super) fn note_program_found(tx: &Tx, p: &Provider, version: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE providers SET version=?, reason=NULL, fix=NULL, glanced_at=? WHERE id=?",
+        params![version, tx.now, p.id],
+    )?;
+    settle(tx, p, ProviderState::Off)?;
+    Ok(())
+}
+
 /// Move to `to`, tell the screens if anything they show changed, and wake whoever waited.
 fn settle(tx: &Tx, before: &Provider, to: ProviderState) -> Result<Provider> {
     let reason = get(tx, &before.id)?.reason;

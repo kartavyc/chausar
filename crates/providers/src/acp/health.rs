@@ -55,12 +55,8 @@ impl Acp {
     fn to_test(&self) -> Fix {
         Fix::new(FixKind::Test, format!("Test {}", self.about.name))
     }
-}
-
-#[async_trait]
-impl Backend for Acp {
-    async fn glance(&self) -> Health {
-        match self.launch().await {
+    fn presence(&self) -> Health {
+        match self.program() {
             Some(_) => {
                 let mut h = Health::new(Found::Unproven);
                 h.models = self.known().models; // what a conversation showed
@@ -71,6 +67,19 @@ impl Backend for Acp {
             }
             None => self.not_installed(),
         }
+    }
+}
+
+#[async_trait]
+impl Backend for Acp {
+    async fn glance(&self) -> Health {
+        if self.fixed.is_none() {
+            crate::paths::load().await;
+        }
+        self.presence()
+    }
+    fn program_presence(&self) -> Option<Health> {
+        Some(self.presence())
     }
     async fn check(&self) -> Health {
         let mut live = match self.open(Errand::default()).await {

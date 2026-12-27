@@ -54,6 +54,16 @@ impl Account {
     pub fn glances(&self) -> usize {
         self.glances.load(Ordering::SeqCst)
     }
+    /// Like the real ones: it tells what is missing, and proves nothing.
+    fn presence(&self) -> Health {
+        self.glances.fetch_add(1, Ordering::SeqCst);
+        let h = self.health();
+        match h.found {
+            Found::NotInstalled | Found::NeedsSignIn => h,
+            _ => Health::new(Found::Unproven)
+                .because("It is on this computer.", Fix::new(FixKind::CheckAgain, "Check it")),
+        }
+    }
     fn health(&self) -> Health {
         self.health.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -88,15 +98,11 @@ impl Backend for Account {
         self.checks.fetch_add(1, Ordering::SeqCst);
         self.health()
     }
-    /// Like the real ones: it tells what is missing, and proves nothing.
     async fn glance(&self) -> Health {
-        self.glances.fetch_add(1, Ordering::SeqCst);
-        let h = self.health();
-        match h.found {
-            Found::NotInstalled | Found::NeedsSignIn => h,
-            _ => Health::new(Found::Unproven)
-                .because("It is on this computer.", Fix::new(FixKind::CheckAgain, "Check it")),
-        }
+        self.presence()
+    }
+    fn program_presence(&self) -> Option<Health> {
+        Some(self.presence())
     }
     async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
         Ok(SignIn::OpenUrl { url: "http://127.0.0.1/sign-in".into() })

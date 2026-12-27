@@ -4,7 +4,7 @@
 #![cfg(unix)]
 
 use chausar_kernel::testkit::{agent, eventually, kernel, owner};
-use chausar_kernel::{Actor, Ctx, Kernel};
+use chausar_kernel::{Actor, Code, Ctx, Kernel, Role};
 use chausar_providers::acp::{Acp, catalog::Program};
 use chausar_providers::backend::{Backend, Found, Health};
 use chausar_providers::claude::Claude;
@@ -26,7 +26,16 @@ fn isolated(name: &str) -> Option<PathBuf> {
     let home = dir.path();
     let shell = home.join("shell");
     let starts = home.join("shell-starts");
-    program(&shell, &format!("echo started >> '{}'\nexec /bin/sh -c \"$4\"", starts.display()));
+    let bin = home.join("provider-bin");
+    fs::create_dir(&bin).unwrap();
+    program(
+        &shell,
+        &format!(
+            "echo started >> '{}'\nprintf '%s' '__chausar_path__{}__chausar_path__'",
+            starts.display(),
+            bin.display()
+        ),
+    );
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture"])
         .env_clear()
@@ -71,10 +80,11 @@ fn health(found: Found) -> Health {
 }
 
 #[tokio::test]
-async fn an_agent_listing_finds_a_new_program_without_starting_it() {
-    let Some(home) = isolated("an_agent_listing_finds_a_new_program_without_starting_it") else { return };
-    let file = home.join("studio-ai");
-    let about = Program::custom("studio", "Studio AI", file.to_str().unwrap(), &[]);
+async fn an_agent_recheck_finds_a_new_program_without_starting_it() {
+    let Some(home) = isolated("an_agent_recheck_finds_a_new_program_without_starting_it") else { return };
+    let binary = "studio-ai-recheck-fixture";
+    let file = home.join("provider-bin").join(binary);
+    let about = Program::custom("studio", "Studio AI", binary, &[]);
     let backend: Arc<dyn Backend> = Arc::new(Acp::new(about, None, home.join("studio")));
     let k = start(vec![("studio", "Studio AI", backend)]).await;
     let asking = agent(&k, "agt_asking");
@@ -82,13 +92,17 @@ async fn an_agent_listing_finds_a_new_program_without_starting_it() {
 
     let ran = home.join("ran");
     program(&file, &format!("echo started >> '{}'", ran.display()));
-    // The owner's screens have their own button, so their list only reads.
-    assert_eq!(one(&owner(&k), "studio").await["state"], "not_installed");
-
+    for reader in [owner(&k), asking.clone()] {
+        assert_eq!(one(&reader, "studio").await["state"], "not_installed");
+    }
+    assert_eq!(
+        asking.call("providers.recheck", json!({"id":"studio"})).await.unwrap(),
+        json!([{"id":"studio","status":"present"}])
+    );
     let found = one(&asking, "studio").await;
     assert_eq!((&found["state"], &found["connected"]), (&json!("off"), &json!(false)));
     for _ in 0..5 {
-        one(&asking, "studio").await;
+        assert_eq!(asking.call("providers.recheck", json!({})).await.unwrap(), json!([]));
     }
     assert!(!ran.exists(), "looking must not start a program the owner has not chosen");
     assert_eq!(lines(&home.join("shell-starts")), 1, "asking again does not start the shell again");
@@ -96,47 +110,58 @@ async fn an_agent_listing_finds_a_new_program_without_starting_it() {
 }
 
 #[tokio::test]
-async fn only_what_is_missing_is_looked_at_and_only_a_connected_one_is_started() {
-    let name = "only_what_is_missing_is_looked_at_and_only_a_connected_one_is_started";
-    if isolated(name).is_none() {
+async fn recheck_never_starts_a_connected_program_or_checks_a_disabled_one() {
+    let Some(home) = isolated("recheck_never_starts_a_connected_program_or_checks_a_disabled_one") else {
         return;
-    }
+    };
     let account = |found| Account::new(Scripted::new([answer("ready")]), health(found));
-    let (new, chosen, there) = (account(Found::NotInstalled), account(Found::Proven), account(Found::Proven));
+    let (new, chosen, disabled, scoped) = (
+        account(Found::NotInstalled),
+        account(Found::Proven),
+        account(Found::NotInstalled),
+        account(Found::NotInstalled),
+    );
     let k = start(vec![
         ("new", "New", new.clone() as Arc<dyn Backend>),
         ("chosen", "Chosen", chosen.clone() as Arc<dyn Backend>),
-        ("there", "There", there.clone() as Arc<dyn Backend>),
+        ("disabled", "Disabled", disabled.clone() as Arc<dyn Backend>),
+        ("scoped", "Scoped", scoped.clone() as Arc<dyn Backend>),
     ])
     .await;
     let c = owner(&k);
-    c.call("providers.connect", json!({"id": "chosen"})).await.unwrap();
+    let asking = agent(&k, "agt_asking");
+    assert_eq!(
+        asking.call("providers.recheck", json!({"id":"new"})).await.unwrap(),
+        json!([{"id":"new","status":"missing"}])
+    );
+    assert_eq!(lines(&home.join("shell-starts")), 0, "an empty path cache must not start a shell");
+
+    c.call("providers.connect", json!({"id":"chosen"})).await.unwrap();
     chosen.becomes(health(Found::NotInstalled));
-    c.call("providers.detect", json!({"id": "chosen"})).await.unwrap();
+    c.call("providers.detect", json!({"id":"chosen"})).await.unwrap();
+    c.call("providers.disconnect", json!({"id":"disabled"})).await.unwrap();
     new.becomes(health(Found::Unproven));
     chosen.becomes(health(Found::Proven));
+    disabled.becomes(health(Found::Unproven));
+    scoped.becomes(health(Found::Unproven));
+    c.write(|tx| {
+        tx.execute("UPDATE providers SET setup='{\"scoped\":true}' WHERE id='scoped'", [])?;
+        Ok(())
+    })
+    .unwrap();
     let before = chosen.checks();
 
-    let workflow =
-        Actor::Workflow { workflow_id: "wf".into(), run_id: "run".into(), step: None, reach: None };
-    let asking = k.ctx(workflow, Some(c.workspace().unwrap()));
+    let result = asking.call("providers.recheck", json!({})).await.unwrap();
+    assert_eq!(result, json!([{"id":"new","status":"present"},{"id":"chosen","status":"present"}]));
     assert_eq!(one(&asking, "new").await["state"], "off");
-    assert_eq!((new.checks(), new.glances()), (0, 2));
-    assert_eq!((chosen.checks(), there.glances()), (before, 1), "just checked, and nothing was missing");
+    assert_eq!(one(&asking, "chosen").await["state"], "not_installed");
+    assert_eq!(chosen.checks(), before);
+    assert_eq!((new.checks(), disabled.checks(), disabled.glances()), (0, 0, 1));
+    assert_eq!(scoped.glances(), 1);
+    assert_eq!(asking.call("providers.recheck", json!({"id":"scoped"})).await.unwrap(), json!([]));
 
-    k.clock().advance(10_000);
-    assert_eq!(one(&asking, "chosen").await["state"], "ready");
-    assert_eq!(chosen.checks(), before + 1);
-    assert_eq!((new.glances(), there.glances(), there.checks()), (2, 1, 0));
-
-    // Switched off by the owner: not looked at, however it stands.
-    chosen.becomes(health(Found::NotInstalled));
-    c.call("providers.detect", json!({"id": "chosen"})).await.unwrap();
-    c.call("providers.disconnect", json!({"id": "chosen"})).await.unwrap();
-    let before = (chosen.checks(), chosen.glances());
-    k.clock().advance(10_000);
-    one(&asking, "chosen").await;
-    assert_eq!((chosen.checks(), chosen.glances()), before);
+    let device = k.ctx(Actor::Person { device_id: "peer".into(), role: Role::Member }, c.workspace().ok());
+    assert_eq!(device.call("providers.recheck", json!({})).await.unwrap_err().code, Code::Denied);
     k.shutdown().await;
 }
 
@@ -157,7 +182,15 @@ async fn an_update_to_a_program_found_too_old_is_noticed_without_starting_it() {
     assert_eq!((&old["state"], &old["version"]), (&json!("unhealthy"), &json!("1.0.0")));
     assert_eq!(old["fix"]["kind"], "install", "a look keeps what the check found");
 
+    assert_eq!(
+        asking.call("providers.recheck", json!({})).await.unwrap(),
+        json!([{"id":"claude","status":"outdated"}])
+    );
     version("2.1.300 (updated)");
+    assert_eq!(
+        asking.call("providers.recheck", json!({})).await.unwrap(),
+        json!([{"id":"claude","status":"present"}])
+    );
     let new = one(&asking, "claude").await;
     assert_eq!((&new["state"], &new["version"]), (&json!("off"), &Value::Null));
     assert_eq!(lines(&ran), 1, "only the owner's check started it");

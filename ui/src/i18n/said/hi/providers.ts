@@ -120,6 +120,7 @@ export const hi: Words = {
   "Let an AI provider work for this business": "किसी AI प्रदाता को इस कारोबार के लिए काम करने दें",
   "List AI providers": "AI प्रदाताओं की सूची",
   "Look for AI providers": "AI प्रदाता खोजें",
+  "Check for newly installed AI programs": "हाल में इंस्टॉल किए गए AI प्रोग्राम खोजें",
   "Make one at {page} and enter it here.": "{page} पर एक बनाएँ और यहाँ डालें।",
   "Choose which AI does the work first.": "पहले चुनें कि काम कौन-सा AI करेगा।",
   "Not checked yet.": "अभी जाँचा नहीं गया।",

@@ -125,10 +125,15 @@ impl Acp {
         self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
     async fn launch(&self) -> Option<Launch> {
+        if self.fixed.is_none() {
+            paths::load().await;
+        }
+        self.program()
+    }
+    fn program(&self) -> Option<Launch> {
         if let Some(l) = &self.fixed {
             return Some(l.clone());
         }
-        paths::load().await;
         let program = self.about.binaries.iter().find_map(|b| paths::find(b))?;
         let mut l = Launch::new(program, &[]);
         l.args.clone_from(&self.about.args);

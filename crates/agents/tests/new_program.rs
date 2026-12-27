@@ -1,65 +1,99 @@
-//! An agent that asks for an AI whose program was installed a moment ago. The provider is a stand-in,
-//! and the test runs in a process with a temporary home, so no shell profile here is read.
-#![cfg(unix)]
-
+//! A chat agent looking for an AI program installed a moment ago. Both providers are synthetic.
 use chausar_agents::Agents;
 use chausar_kernel::Code;
 use chausar_kernel::testkit::{self, eventually, kernel, owner};
 use chausar_providers::backend::{Backend, Found, Health};
 use chausar_providers::manage::{ProviderKind, Providers};
-use chausar_providers::testkit::{Account, Scripted};
+use chausar_providers::testkit::{Account, Scripted, answer, call};
 use serde_json::json;
 use std::sync::Arc;
 
-/// True in the fresh process. Outside it, runs `name` there.
-fn isolated(name: &str) -> bool {
-    if std::env::var_os("NEW_PROGRAM_FIXTURE").is_some() {
-        return true;
-    }
-    let home = testkit::temp_home();
-    std::fs::create_dir_all(home.root()).unwrap();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture"])
-        .env_clear()
-        .env("NEW_PROGRAM_FIXTURE", "1")
-        .env("HOME", home.root())
-        .env("TMPDIR", home.root())
-        .env("SHELL", "/bin/sh")
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(home.root())
-        .status()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(home.root());
-    assert!(status.success());
-    false
-}
+const REQUEST: &str = "Look again for New AI. I just installed it.";
 
 #[tokio::test]
-async fn asking_for_a_missing_program_looks_for_it_again() {
-    if !isolated("asking_for_a_missing_program_looks_for_it_again") {
-        return;
-    }
-    let account = Account::new(Scripted::new([]), Health::new(Found::NotInstalled));
-    let backend: Arc<dyn Backend> = account.clone();
-    let providers = Providers::only(vec![("new", "New", ProviderKind::Program, backend)]);
+async fn a_chat_agent_can_recheck_the_program_the_owner_asks_for() {
+    let brain = Scripted::replying(|seen| {
+        if seen.text().contains(REQUEST) {
+            vec![
+                call("tools.search", json!({"query":"providers.recheck"})),
+                call("providers.recheck", json!({"id":"new"})),
+                answer("I found New AI."),
+            ]
+        } else {
+            vec![answer("ready")]
+        }
+    });
+    let chat = Account::new(brain.clone(), Health::new(Found::Proven));
+    let new = Account::new(Scripted::new([]), Health::new(Found::NotInstalled));
+    let providers = Providers::only(vec![
+        ("chat", "Chat AI", ProviderKind::Program, chat as Arc<dyn Backend>),
+        ("new", "New AI", ProviderKind::Program, new.clone() as Arc<dyn Backend>),
+    ]);
     let k = kernel(vec![Box::new(providers), Box::new(Agents)]).await;
     eventually("the first look", || {
-        let sql = "SELECT COUNT(*) FROM providers WHERE glanced_at IS NULL";
-        k.db().read(|c| Ok(c.query_row(sql, [], |r| r.get::<_, i64>(0))?)).unwrap() == 0
+        k.db()
+            .read(|c| {
+                Ok(c.query_row("SELECT COUNT(*) FROM providers WHERE glanced_at IS NULL", [], |r| {
+                    r.get::<_, i64>(0)
+                })?)
+            })
+            .unwrap()
+            == 0
     })
     .await;
     let c = owner(&k);
+    c.call("providers.connect", json!({"id":"chat"})).await.unwrap();
     let lead = c.call("agents.lead", json!({})).await.unwrap();
-    let asking = testkit::agent(&k, lead["id"].as_str().unwrap());
-    account.becomes(Health::new(Found::Unproven));
+    let id = lead["id"].as_str().unwrap();
+    let asking = testkit::agent(&k, id);
 
-    let e = asking.call("agents.create", json!({"name": "Asha", "provider_id": "new"})).await.unwrap_err();
-    assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
-    assert_eq!(account.glances(), 1, "nothing is looked for before the owner's yes");
-    let approval = e.data.unwrap()["approval_id"].clone();
-    let yes = json!({"id": approval, "approve": true, "seen": testkit::seen(&approval)});
-    c.call("approvals.answer", yes).await.unwrap();
-    eventually("the approved request to look", || account.glances() == 2).await;
-    assert_eq!(account.checks(), 0, "nothing was started");
+    for level in ["suggest", "prepare", "within_limits", "autonomous"] {
+        c.call("agents.update", json!({"id":id,"autonomy":level})).await.unwrap();
+        assert_eq!(
+            asking
+                .call("providers.recheck", json!({"id":"new","command":"/some/program"}))
+                .await
+                .unwrap_err()
+                .code,
+            Code::InvalidInput
+        );
+        assert_eq!(asking.call("providers.recheck", json!({"id":"/some/program"})).await.unwrap(), json!([]));
+        assert_eq!(
+            asking.call("providers.detect", json!({"id":"new"})).await.unwrap_err().code,
+            Code::Denied
+        );
+        assert_eq!(
+            asking.call("providers.connect", json!({"id":"new"})).await.unwrap_err().code,
+            Code::Denied
+        );
+    }
+    let policy = c
+        .call(
+            "permissions.save",
+            json!({"policy":{
+                "title":"Keep discovery off", "rule":"deny", "scope":{"tools":["providers.recheck"]}
+            }}),
+        )
+        .await
+        .unwrap();
+    new.becomes(Health::new(Found::Unproven));
+    assert_eq!(asking.call("providers.recheck", json!({"id":"new"})).await.unwrap_err().code, Code::Denied);
+    assert_eq!(new.glances(), 1);
+    c.call("permissions.remove", json!({"id":policy["id"]})).await.unwrap();
+
+    let conversation = c.call("conversations.create", json!({"agent_ids":[id]})).await.unwrap();
+    c.call("messages.send", json!({"conversation_id":conversation["id"], "text":REQUEST})).await.unwrap();
+    eventually("the chat tool results", || brain.seen().iter().any(|seen| seen.results.len() == 2)).await;
+    let seen = brain.seen().into_iter().find(|seen| seen.results.len() == 2).unwrap();
+    let hits = seen.results[0].as_ref().unwrap().as_array().unwrap();
+    assert!(hits.iter().any(|tool| tool["name"] == "providers.recheck"));
+    let result = seen.results[1].as_ref().unwrap().as_str().unwrap();
+    assert!(result.contains("present"), "{result}");
+    let listed = asking.call("providers.list", json!({})).await.unwrap();
+    let found = listed.as_array().unwrap().iter().find(|p| p["id"] == "new").unwrap();
+    assert_eq!(found["state"], "off");
+    assert_eq!(found["connected"], false);
+    assert_eq!(new.glances(), 2);
+    assert_eq!(new.checks(), 0);
     k.shutdown().await;
 }

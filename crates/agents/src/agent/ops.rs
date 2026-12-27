@@ -9,8 +9,8 @@ use crate::plan::free::Bar;
 use crate::types::*;
 use chausar_kernel::kernel::{CheckInCopy, CopyCheckIns};
 use chausar_kernel::{Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
+use chausar_providers::Choice;
 use chausar_providers::runtime::Effort;
-use chausar_providers::{Choice, ProviderHub};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -258,15 +258,6 @@ fn create_facts(v: &Value) -> Facts {
     }
 }
 
-/// The AI an agent asks for may have been installed a moment ago.
-async fn asked_for(c: &Ctx, first: Option<&str>, then: &[Choice]) {
-    let ids: Vec<&str> =
-        first.into_iter().chain(then.iter().filter_map(|f| f.provider_id.as_deref())).collect();
-    if let Some(hub) = c.k.ext::<ProviderHub>().filter(|_| !ids.is_empty()) {
-        hub.look_for_new(c, Some(&ids)).await;
-    }
-}
-
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::base::WorkspaceLead(|tx, ws| {
         super::lead(tx, ws).map(|_| ())
@@ -283,7 +274,6 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::create),
         |c: Ctx, i: AgentCreate| async move {
             let ws = c.workspace()?.to_string();
-            asked_for(&c, i.provider_id.as_deref(), &i.fallbacks).await;
             let agreed = c.agreed()?;
             c.write(|tx| {
                 let mut i = i;
@@ -312,7 +302,6 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::update),
         |c: Ctx, i: AgentUpdate| async move {
             let ws = c.workspace()?.to_string();
-            asked_for(&c, i.provider_id.as_deref(), i.fallbacks.as_deref().unwrap_or_default()).await;
             // Plan first holds from the moment it is saved, so a program that works with tools of
             // its own is stopped before that. Its work goes on without them.
             let _bar = match i.plan_first == Some(true)

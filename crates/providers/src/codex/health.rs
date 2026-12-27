@@ -60,26 +60,37 @@ pub fn limits(r: &Value) -> Vec<Limit> {
     out
 }
 
+impl Codex {
+    fn installed() -> Health {
+        Health::new(Found::Unproven)
+            .because("Codex is on this computer.", Fix::new(FixKind::CheckAgain, "Check Codex"))
+    }
+    fn managed_presence(&self) -> Option<Health> {
+        match self.copies.as_ref()?.selected_version() {
+            Ok(Some(version)) => Some(Health { version: Some(version), ..Self::installed() }),
+            Err(e) => Some(Health::broken(&e)),
+            Ok(None) => None,
+        }
+    }
+    fn system_presence(&self) -> Health {
+        if self.program.is_some() || super::system().is_some() { Self::installed() } else { not_installed() }
+    }
+}
+
 #[async_trait]
 impl Backend for Codex {
     fn codex(&self) -> Option<&Codex> {
         Some(self)
     }
     async fn glance(&self) -> Health {
-        let mut h = Health::new(Found::Unproven)
-            .because("Codex is on this computer.", Fix::new(FixKind::CheckAgain, "Check Codex"));
-        if let Some(copies) = &self.copies {
-            match copies.selected_version() {
-                Ok(Some(version)) => {
-                    h.version = Some(version);
-                    return h;
-                }
-                Err(e) => return Health::broken(&e),
-                Ok(None) => {}
-            }
+        if let Some(health) = self.managed_presence() {
+            return health;
         }
         crate::paths::load().await;
-        if self.program.is_some() || super::system().is_some() { h } else { not_installed() }
+        self.system_presence()
+    }
+    fn program_presence(&self) -> Option<Health> {
+        Some(self.managed_presence().unwrap_or_else(|| self.system_presence()))
     }
     async fn check(&self) -> Health {
         let s = match self.server().await {

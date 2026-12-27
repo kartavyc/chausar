@@ -147,18 +147,20 @@ impl Claude {
     }
     /// The program, ready to start in its own folder.
     async fn launch(&self) -> Result<Launch> {
-        let mut l = self.program().await?;
+        if self.program.is_none() {
+            paths::load().await;
+        }
+        let mut l = self.program()?;
         crate::private::only_ours(self.home())?;
         crate::private::only_ours(&self.profiles())?;
         l.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR" && k != "ANTHROPIC_CONFIG_DIR");
         l.env.extend(self.folders().map(|(k, v)| (k.to_string(), v)));
         Ok(l)
     }
-    async fn program(&self) -> Result<Launch> {
+    fn program(&self) -> Result<Launch> {
         if let Some(p) = &self.program {
             return Ok(p.clone());
         }
-        paths::load().await;
         paths::find("claude").map(|p| Launch::new(p, &[])).ok_or_else(|| fault::not_installed(ID, NAME))
     }
 

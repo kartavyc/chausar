@@ -27,12 +27,6 @@ pub async fn refresh(single: bool) {
     load_path(Some(Instant::now()), if single { Duration::from_secs(8) } else { SCAN }).await;
 }
 
-/// For a look nobody pressed a button for: the shell is only asked again if it was a while ago,
-/// so asking over and over does not keep starting it.
-pub(crate) async fn refresh_older_than(age: Duration) {
-    load_path(Instant::now().checked_sub(age), SCAN).await;
-}
-
 /// An answer from `since` or later will do, any answer if that is left out.
 async fn load_path(since: Option<Instant>, limit: Duration) {
     let mut last = LOADING.lock().await;

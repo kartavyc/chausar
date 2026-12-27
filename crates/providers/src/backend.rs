@@ -177,6 +177,11 @@ pub trait Backend: Runtime {
         None
     }
     async fn check(&self) -> Health;
+    /// Inspect a supported program's installation using paths already known to the engine.
+    /// This must not start processes, load a shell profile, use credentials or contact a service.
+    fn program_presence(&self) -> Option<Health> {
+        None
+    }
     /// Whether it is there at all, without starting it. Used for providers the owner has not chosen:
     /// nobody's program should run because Chausar was curious.
     async fn glance(&self) -> Health {

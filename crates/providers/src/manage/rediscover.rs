@@ -1,83 +1,95 @@
-//! A program installed or updated while Chausar is running, noticed when an agent asks what there is
-//! or asks for one. The background round looks only once for a provider the owner has not connected,
-//! so without this an agent would go on being told that it is missing.
+//! The agent can look for a recently installed program without doing a connection check.
 
+use super::Desk;
 use super::store::{self, Provider, ProviderKind, ProviderState};
-use super::{Look, look};
-use crate::backend::FixKind;
-use crate::hub::ProviderHub;
-use crate::paths;
-use chausar_kernel::{Actor, Ctx, Error, Result};
-use std::time::Duration;
+use crate::backend::{FixKind, Found};
+use chausar_kernel::{Ctx, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-/// The longest a question is kept waiting. What is already known is the answer after that.
-const WAIT: Duration = Duration::from_secs(15);
-/// The login shell is not started again sooner than this.
-const SHELL: Duration = Duration::from_secs(30);
-/// A connected program is not started again sooner than this, however often an agent asks.
-const RECENT: i64 = 10_000;
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Recheck {
+    /// A provider ID from providers.list. Omit it to look for all eligible programs.
+    pub id: Option<String>,
+}
 
-fn too_old(p: &Provider) -> bool {
+#[derive(Serialize, JsonSchema)]
+pub(super) struct ProgramPresence {
+    id: String,
+    status: Presence,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Presence {
+    Missing,
+    Outdated,
+    Present,
+    Unchecked,
+}
+
+fn outdated(p: &Provider) -> bool {
     p.state == ProviderState::Unhealthy && p.fix.as_ref().is_some_and(|f| f.kind == FixKind::Install)
 }
 
-impl ProviderHub {
-    /// Look again for programs that are missing or too old, all of them or only those named. It does
-    /// what the background round does: a connected one is checked, any other is only looked for,
-    /// so nothing the owner has not chosen is started. Nothing is installed, signed in or sent.
-    ///
-    /// Only for agents and workflows. The owner has `providers.detect`.
-    pub async fn look_for_new(&self, c: &Ctx, only: Option<&[&str]>) {
-        if !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
-            return;
-        }
-        match tokio::time::timeout(WAIT, self.look_at_missing(c, only)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => tracing::warn!(error = ?e, "could not look for new programs"),
-            Err(_) => tracing::info!("looking for new programs took too long"),
-        }
+fn eligible(p: &Provider) -> bool {
+    p.kind == ProviderKind::Program
+        && !p.custom
+        && !p.reach.scoped
+        && !p.disabled
+        && (p.state == ProviderState::NotInstalled || outdated(p))
+}
+
+impl Desk {
+    pub(super) async fn recheck(&self, c: &Ctx, input: Recheck) -> Result<Vec<ProgramPresence>> {
+        c.workspace()?;
+        let all = c.read(store::list)?;
+        let wanted =
+            all.into_iter().filter(|p| eligible(p) && input.id.as_ref().is_none_or(|id| *id == p.id));
+        let results = futures::future::join_all(wanted.map(|p| self.program_presence(c, p))).await;
+        Ok(results.into_iter().collect::<Result<Vec<_>>>()?.into_iter().flatten().collect())
     }
 
-    async fn look_at_missing(&self, c: &Ctx, only: Option<&[&str]>) -> Result<()> {
-        let (k, ws) = (&c.k, c.workspace()?);
-        let mut wanted = k.db().read(store::list)?;
-        wanted.retain(|p| {
-            p.kind == ProviderKind::Program
-                && !p.disabled
-                && (p.state == ProviderState::NotInstalled || too_old(p))
-                && only.is_none_or(|ids| ids.contains(&p.id.as_str()))
-                && self.entry(&p.id).is_some_and(|e| e.backend.is_some())
-        });
-        // Another business's account does not exist for this caller.
-        let mut mine = vec![];
-        for p in wanted {
-            if !p.reach.scoped || k.db().read(|db| store::granted(db, &p.id, ws))? {
-                mine.push(p);
+    async fn program_presence(&self, c: &Ctx, p: Provider) -> Result<Option<ProgramPresence>> {
+        let Some(entry) = self.hub.entry(&p.id) else { return Ok(None) };
+        let Some(backend) = entry.backend else { return Ok(None) };
+        // Share the lock with scheduled and owner checks. Keep it in the worker so that even if
+        // the request times out waiting on the filesystem, another request cannot pile up scans.
+        let Ok(one) = entry.looking.try_lock_owned() else {
+            return Ok(Some(ProgramPresence { id: p.id, status: Presence::Unchecked }));
+        };
+        let current = c.read(|db| store::get(db, &p.id))?;
+        if current.reach.client_id != entry.client_id || !eligible(&current) {
+            return Ok(None);
+        }
+        let Ok((_one, Some(health))) =
+            tokio::task::spawn_blocking(move || (one, backend.program_presence())).await
+        else {
+            return Ok(Some(ProgramPresence { id: p.id, status: Presence::Unchecked }));
+        };
+        let status = match health.found {
+            Found::NotInstalled => Presence::Missing,
+            Found::Broken if health.fix.is_some_and(|f| f.kind == FixKind::Install) => Presence::Outdated,
+            Found::Unproven => Presence::Present,
+            _ => Presence::Unchecked,
+        };
+        if matches!(status, Presence::Present) {
+            let still_eligible = c.write(|tx| {
+                let current = store::get(tx, &p.id)?;
+                if current.reach.client_id != entry.client_id || !eligible(&current) {
+                    return Ok(false);
+                }
+                // An installation alone cannot restore a connection or wake work waiting for one.
+                if !current.connected {
+                    store::note_program_found(tx, &current, health.version.as_deref())?;
+                }
+                Ok(true)
+            })?;
+            if !still_eligible {
+                return Ok(None);
             }
         }
-        if mine.is_empty() {
-            return Ok(());
-        }
-        paths::refresh_older_than(SHELL).await;
-        let now = k.now();
-        let looks = mine.iter().filter_map(|p| {
-            let how = match p.connected {
-                false => Look::Glance,
-                true if p.checked_at.is_none_or(|t| now.saturating_sub(t) >= RECENT) => Look::Check,
-                true => return None,
-            };
-            Some(async move {
-                let after = look(self, k, &p.id, how).await?;
-                // The version judged too old is gone, and a glance cannot tell the new one.
-                if how == Look::Glance && too_old(p) && after.state == ProviderState::Off {
-                    k.db().write(|tx| {
-                        tx.execute("UPDATE providers SET version=NULL WHERE id=?", [&p.id])?;
-                        Ok(())
-                    })?;
-                }
-                Ok::<(), Error>(())
-            })
-        });
-        futures::future::join_all(looks).await.into_iter().collect()
+        Ok(Some(ProgramPresence { id: p.id, status }))
     }
 }

@@ -34,6 +34,17 @@ fn old(version: &str) -> bool {
     parts.len() == 3 && parts[..] < OLDEST[..]
 }
 impl Claude {
+    fn presence(&self) -> Health {
+        let Ok(program) = self.program() else { return not_installed() };
+        let judged = self.old.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        match judged {
+            Some((then, version)) if installed(&program).as_ref() == Some(&then) => outdated(version),
+            _ => Health::new(Found::Unproven).because(
+                "Claude Code is on this computer.",
+                Fix::new(FixKind::CheckAgain, "Check Claude Code"),
+            ),
+        }
+    }
     /// Asked once for each installed program, and again after an update.
     pub(super) async fn too_old(&self, program: &Launch) -> Result<bool> {
         let made = std::fs::metadata(&program.program).and_then(|m| m.modified()).ok();
@@ -57,15 +68,13 @@ impl Claude {
 #[async_trait]
 impl Backend for Claude {
     async fn glance(&self) -> Health {
-        let Ok(program) = self.program().await else { return not_installed() };
-        let judged = self.old.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        match judged {
-            Some((then, version)) if installed(&program).as_ref() == Some(&then) => outdated(version),
-            _ => Health::new(Found::Unproven).because(
-                "Claude Code is on this computer.",
-                Fix::new(FixKind::CheckAgain, "Check Claude Code"),
-            ),
+        if self.program.is_none() {
+            crate::paths::load().await;
         }
+        self.presence()
+    }
+    fn program_presence(&self) -> Option<Health> {
+        Some(self.presence())
     }
     async fn check(&self) -> Health {
         let program = match self.launch().await {
