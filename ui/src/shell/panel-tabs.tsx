@@ -1,23 +1,29 @@
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bot,
   ClipboardList,
   Ellipsis,
   FileText,
   Globe,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Pin,
   PinOff,
   Route,
+  Rows2,
   X,
 } from "lucide-react";
-import { createContext, use, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, use, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { t } from "@/i18n";
 import { type OpName } from "@/engine";
 import { IconButton } from "@/kit/button";
 import { cx } from "@/kit/cx";
-import { Menu } from "@/kit/menu";
+import { ContextMenu, Menu, type MenuItem } from "@/kit/menu";
+import { type Drop, type Notes, type PanelTab, type usePanelLayout } from "./panel-layout";
 
 // Only views that can be revisited by reference. In particular, never retain a
 // setup link, approval, secret input or an arbitrary query string in a tab.
@@ -32,14 +38,12 @@ const kinds = new Map<string, { icon: typeof FileText; read: OpName }>([
 export function tabRead(kind: string): OpName | undefined {
   return kinds.get(kind)?.read;
 }
-type Item = { key: string; title: string };
-const limit = 6;
-type Notes = Record<string, string>;
+
 type Tools = {
   close: () => void;
   kept: boolean;
   full: boolean;
-  toggle: (name: string) => void;
+  toggle: () => void;
   label: (name: string) => void;
   notes?: Notes;
   save: (note: Notes) => void;
@@ -74,243 +78,220 @@ export function KeepButton({ name }: { name?: string | null }) {
             : t("Keep this tab")
       }
       disabled={full}
-      onClick={() => tools.toggle(title)}
+      onClick={tools.toggle}
     />
   );
 }
 
-/** The only address used is the active panel. Other tabs are bounded local
- * references, never hidden copies of editors, recordings or live browsers. */
-export function usePanelTabs(key: string | null, go: (key: string | null) => void) {
-  const [kept, setKept] = useState<Item[]>([]);
-  const [shown, show] = useState<Item>();
-  const active = kept.find((x) => x.key === key);
-  const current = key ? (active ?? (shown?.key === key ? shown : { key, title: t("Details") })) : null;
-  const [notes] = useState(() => new Map<string, Notes>());
-  const label = useCallback(
-    (title: string) => {
-      if (!key) return;
-      show((old) => (old?.key === key && old.title === title ? old : { key, title }));
-      setKept((items) =>
-        items.some((x) => x.key === key && x.title !== title)
-          ? items.map((x) => (x.key === key ? { key, title } : x))
-          : items,
-      );
-    },
-    [key],
-  );
-  const keep = (title: string) => {
-    if (!key) return;
-    if (active) setKept(kept.filter((x) => x.key !== key));
-    else if (kept.length < limit) setKept([...kept, { key, title }]);
-  };
-  const drop = (id: string) => {
-    const rest = kept.filter((x) => x.key !== id);
-    const i = kept.findIndex((x) => x.key === id);
-    setKept(rest);
-    if (id === key) go((i >= 0 ? rest[Math.max(0, i - 1)] : rest.at(-1))?.key ?? null);
-  };
-  const close = () => {
-    if (key) drop(key);
-    else go(null);
-  };
-  const only = () => {
-    if (current) setKept(active ? [current] : []);
-  };
-  const clear = () => {
-    setKept([]);
-    go(null);
-  };
-  const move = (from: number, to: number) => {
-    if (from < 0 || from >= kept.length || to < 0 || to >= kept.length || from === to) return;
-    const next = kept.slice();
-    next.splice(to, 0, next.splice(from, 1)[0]!);
-    setKept(next);
-  };
-  const panel = useId();
-  const strip =
-    current && kept.length > 0 ? <Strip {...{ panel, kept, current, move, go, drop, only, clear }} /> : null;
-  const save = useCallback(
-    (note: Notes) => {
-      if (!key) return;
-      notes.delete(key);
-      if (![note.note, note.turns, note.tokens, note.minutes, note.dollars].some(Boolean)) return;
-      // Keep interrupted writing even when it belonged to the temporary tab.
-      // Bound its lifetime to this reader's visit and never evict a kept note.
-      notes.set(key, note);
-      if (notes.size > limit + 1) {
-        const oldest = [...notes.keys()].find((id) => id !== key && !kept.some((x) => x.key === id));
-        if (oldest) notes.delete(oldest);
-      }
-    },
-    [notes, key, kept],
-  );
-  const clearNote = useCallback(
-    (revision: string) => {
-      if (key && notes.get(key)?.revision === revision) notes.delete(key);
-    },
-    [notes, key],
-  );
-  const tools = key
-    ? {
-        close,
-        kept: !!active,
-        full: kept.length === limit,
-        toggle: keep,
-        label,
-        notes: notes.get(key),
-        save,
-        clearNote,
-      }
-    : null;
-  return { strip, tools, close, panel };
+function dropAt(e: PointerEvent, panel: HTMLElement | null, allows: (to: Drop) => boolean): Drop | undefined {
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  const group = hit?.closest<HTMLElement>("[data-panel-group]");
+  if (!group || !panel?.contains(group)) return;
+  const id = Number(group.dataset.panelGroup);
+  const tab = hit?.closest<HTMLElement>("[data-panel-tab]")?.dataset.panelTab;
+  const box = group.getBoundingClientRect();
+  if (!tab && group.dataset.panelBody !== undefined) {
+    const edgeHeight = Math.min(44, box.height / 4);
+    const edge =
+      e.clientY < box.top + edgeHeight ? "top" : e.clientY > box.bottom - edgeHeight ? "bottom" : undefined;
+    if (edge && allows({ group: id, edge })) return { group: id, edge };
+  }
+  const to: Drop = { group: id, tab };
+  if (allows(to)) return to;
 }
 
 type StripProps = {
-  panel: string;
-  kept: Item[];
-  current: Item;
-  move: (from: number, to: number) => void;
-  go: (id: string) => void;
-  drop: (id: string) => void;
-  only: () => void;
-  clear: () => void;
-};
-function Strip({ panel, kept, current, move, go, drop, only, clear }: StripProps) {
-  const buttons = useRef<HTMLDivElement>(null);
-  const active = kept.findIndex((x) => x.key === current.key);
-  const list = active < 0 ? [...kept, current] : kept;
-  const drag = useRef<{ index: number; x: number; to: number } | null>(null);
-  const [mark, hover] = useState<number>();
-  const [announcement, say] = useState("");
-  const button = (index: number) =>
-    buttons.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index];
-  const focus = (index: number) =>
-    requestAnimationFrame(() => {
-      const target = button(index);
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    });
-  const choose = (i: number) => {
-    const tab = list[i];
-    if (tab) {
-      go(tab.key);
-      focus(i);
-    }
+  body: string;
+  tabs: PanelTab[];
+  active: string;
+  group: number;
+  order?: number;
+  layout: ReturnType<typeof usePanelLayout>;
+  desktop?: {
+    mark: Drop | undefined;
+    markDrop: (mark?: Drop) => void;
+    maximized: boolean;
+    maximize: () => void;
   };
-  const order = (from: number, to: number) => {
-    if (!kept[from] || !kept[to] || from === to) return;
-    move(from, to);
-    focus(to);
-    say(t("Moved {name} to position {n}", { name: kept[from].title, n: to + 1 }));
+  focus: (id: string | null) => void;
+  announce: (message: string) => void;
+};
+
+export function PanelStrip({
+  body,
+  tabs,
+  active,
+  group,
+  order,
+  layout,
+  desktop,
+  focus,
+  announce,
+}: StripProps) {
+  const buttons = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  // The DOM is already mounted when a drag starts, even on the first render of a panel.
+  const findDrop = (e: PointerEvent, id: string) =>
+    dropAt(e, buttons.current?.closest<HTMLElement>("[data-panel]") ?? null, (to) => layout.canDrop(id, to));
+  const name = (tab: PanelTab) => tab.title ?? t("Details");
+  const choose = (id: string) => {
+    layout.select(id);
+    focus(id);
+  };
+  const close = (id: string) => focus(layout.close(id));
+  const move = (id: string, to: Drop) => {
+    if (!layout.canDrop(id, to)) return;
+    const from = layout.groups.find((g) => g.tabs.some((tab) => tab.key === id))!;
+    const title = name(from.tabs.find((tab) => tab.key === id)!);
+    layout.move(id, to);
+    focus(id);
+    if (from.id === to.group && to.tab && !to.edge)
+      announce(
+        t("Moved {name} to position {n}", {
+          name: title,
+          n: from.tabs.findIndex((tab) => tab.key === to.tab) + 1,
+        }),
+      );
+    else announce(t("Moved {name} to another group", { name: title }));
+  };
+  const items = (id: string): MenuItem[] => {
+    const index = tabs.findIndex((tab) => tab.key === id);
+    const from = layout.groups.findIndex((g) => g.tabs.some((tab) => tab.key === id));
+    const own = layout.groups[from]!.id;
+    const option = (label: string, icon: typeof ArrowLeft, to: Drop | undefined) => ({
+      label,
+      icon,
+      disabled: !to || !layout.canDrop(id, to),
+      onSelect: () => to && move(id, to),
+    });
+    const above = layout.groups[from - 1];
+    const below = layout.groups[from + 1];
+    return [
+      option(t("Move tab left"), ArrowLeft, { group: own, tab: tabs[index - 1]?.key }),
+      option(t("Move tab right"), ArrowRight, { group: own, tab: tabs[index + 1]?.key }),
+      desktop && "separator",
+      desktop && option(t("Split down"), Rows2, { group: own, edge: "bottom" }),
+      desktop && option(t("Move tab to group above"), ArrowUp, above && { group: above.id }),
+      desktop && option(t("Move tab to group below"), ArrowDown, below && { group: below.id }),
+      desktop && {
+        label: desktop.maximized ? t("Restore side panel") : t("Maximize side panel"),
+        icon: desktop.maximized ? Minimize2 : Maximize2,
+        onSelect: desktop.maximize,
+      },
+      "separator",
+      { label: t("Close tab"), icon: X, onSelect: () => close(id) },
+      {
+        label: t("Close other tabs"),
+        disabled: layout.groups.length === 1 && tabs.length < 2,
+        onSelect: () => {
+          layout.only(id);
+          focus(id);
+        },
+      },
+      { label: t("Close all side tabs"), onSelect: layout.clear },
+    ];
   };
   useLayoutEffect(() => {
     buttons.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [current.key]);
+  }, [active]);
+  const options = order ? t("Side tab options, group {n}", { n: order }) : t("Side tab options");
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-1 border-b border-line px-2 py-1 bg-inner">
+    <div
+      className={cx(
+        "flex min-w-0 shrink-0 items-center gap-1 border-b border-line bg-inner px-2 py-1",
+        (order ?? 1) > 1 && "border-t",
+        desktop?.mark?.group === group && !desktop.mark.tab && !desktop.mark.edge && "bg-accent-soft",
+      )}
+      data-panel-group={group}
+      style={desktop ? { gridRow: (order ?? 1) * 2 - 1, gridColumn: 1 } : undefined}
+    >
       <div
         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         role="tablist"
-        aria-label={t("Side tabs")}
+        aria-label={order ? t("Side tabs, group {n}", { n: order }) : t("Side tabs")}
         ref={buttons}
       >
-        {list.map(({ key, title }, i) => {
+        {tabs.map((tab, i) => {
+          const { key, kept } = tab;
           const Icon = kinds.get(key.slice(0, key.indexOf(":")))?.icon;
-          const selected = key === current.key;
-          const saved = i < kept.length;
-          const name = list.filter((x) => x.title === title).length > 1 ? title + " · " + (i + 1) : title;
+          const selected = key === active;
+          const title = name(tab);
+          const duplicate = tabs.filter((other) => name(other) === title).length > 1;
+          const label = duplicate ? title + " · " + (i + 1) : title;
           return (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              aria-controls={selected ? panel : undefined}
-              tabIndex={selected ? 0 : -1}
-              title={name}
-              className={cx(
-                "flex shrink-0 max-w-40 items-center gap-1.5 px-2 h-8 rounded-md border border-transparent text-sm select-none touch:h-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
-                selected ? "border-line bg-surface shadow-sm font-medium" : "text-fg2 hover:bg-hover",
-                mark === i && "border-accent! bg-accent-soft!",
-                saved && "cursor-grab active:cursor-grabbing",
-              )}
-              onClick={(e) => {
-                if (e.detail && drag.current?.to !== undefined && drag.current.to !== drag.current.index) {
+            <ContextMenu key={key} items={items(key)}>
+              <button
+                type="button"
+                role="tab"
+                id={body + "-tab-" + i}
+                data-panel-tab={key}
+                aria-selected={selected}
+                aria-controls={selected ? body : undefined}
+                tabIndex={selected ? 0 : -1}
+                title={label}
+                className={cx(
+                  "flex h-8 max-w-40 shrink-0 select-none items-center gap-1.5 rounded-md border border-transparent px-2 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus touch:h-10",
+                  selected ? "border-line bg-surface font-medium shadow-sm" : "text-fg2 hover:bg-hover",
+                  desktop?.mark?.tab === key && "border-accent! bg-accent-soft!",
+                  desktop && tab.title && "cursor-grab active:cursor-grabbing",
+                )}
+                onClick={(e) => {
+                  if (!e.detail || !drag.current?.moved) choose(key);
+                }}
+                onPointerDown={(e) => {
                   drag.current = null;
-                  return;
-                }
-                choose(i);
-              }}
-              onPointerDown={(e) => {
-                drag.current = null;
-                if (!saved || e.pointerType === "touch" || e.button !== 0) return;
-                drag.current = { x: e.clientX, index: i, to: i };
-                e.currentTarget.setPointerCapture(e.pointerId);
-              }}
-              onPointerMove={(e) => {
-                const d = drag.current;
-                if (!d || !e.currentTarget.hasPointerCapture(e.pointerId) || Math.abs(e.clientX - d.x) < 5)
-                  return;
-                const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('[role="tab"]');
-                d.to = kept.findIndex((_, idx) => button(idx) === target);
-                hover(d.to >= 0 ? d.to : undefined);
-              }}
-              onPointerUp={() => {
-                const d = drag.current;
-                hover(undefined);
-                if (d && d.to !== d.index) order(d.index, d.to);
-              }}
-              onPointerCancel={() => {
-                drag.current = null;
-                hover(undefined);
-              }}
-              onKeyDown={(e) => {
-                if (e.altKey || e.ctrlKey || e.metaKey) return;
-                const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-                if (by && e.shiftKey) order(i, i + by);
-                else if (by) choose((i + by + list.length) % list.length);
-                else if (e.key === "Home") choose(0);
-                else if (e.key === "End") choose(list.length - 1);
-                else if (e.key === "Delete") {
-                  drop(key);
-                  focus(Math.max(0, i - 1));
-                } else return;
-                e.preventDefault();
-              }}
-            >
-              {Icon && <Icon size={14} aria-hidden className="shrink-0" />}
-              <bdi className="truncate">{name}</bdi>
-              {saved && <Pin size={11} aria-hidden className="shrink-0 text-accent-text" />}
-            </button>
+                  if (!desktop || !tab.title || e.pointerType === "touch" || e.button !== 0) return;
+                  drag.current = { x: e.clientX, y: e.clientY, moved: false };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  const start = drag.current;
+                  if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  start.moved ||= Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 5;
+                  if (start.moved) desktop?.markDrop(findDrop(e, key));
+                }}
+                onPointerUp={(e) => {
+                  if (!drag.current?.moved) return;
+                  const to = findDrop(e, key);
+                  desktop?.markDrop();
+                  if (to) move(key, to);
+                }}
+                onPointerCancel={() => {
+                  drag.current = null;
+                  desktop?.markDrop();
+                }}
+                onLostPointerCapture={() => desktop?.markDrop()}
+                onKeyDown={(e) => {
+                  if (e.altKey || e.ctrlKey || e.metaKey) return;
+                  const by = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+                  if (by && e.shiftKey) {
+                    const own = layout.groups.find((g) => g.tabs.some((t) => t.key === key))!;
+                    move(key, { group: own.id, tab: tabs[i + by]?.key });
+                  } else if (by) choose(tabs[(i + by + tabs.length) % tabs.length]!.key);
+                  else if (e.key === "Home") choose(tabs[0]!.key);
+                  else if (e.key === "End") choose(tabs.at(-1)!.key);
+                  else if (e.key === "Delete") close(key);
+                  else return;
+                  e.preventDefault();
+                }}
+              >
+                {Icon && <Icon size={14} aria-hidden className="shrink-0" />}
+                <bdi className="truncate">{label}</bdi>
+                {kept && <Pin size={11} aria-hidden className="shrink-0 text-accent-text" />}
+              </button>
+            </ContextMenu>
           );
         })}
       </div>
-      <span role="status" className="sr-only">
-        {announcement}
-      </span>
       <Menu
-        label={t("Side tab options")}
-        trigger={<IconButton plainTip icon={Ellipsis} label={t("Side tab options")} size="sm" />}
-        items={[
-          {
-            label: t("Move tab left"),
-            icon: ArrowLeft,
-            disabled: active <= 0,
-            onSelect: () => order(active, active - 1),
-          },
-          {
-            label: t("Move tab right"),
-            icon: ArrowRight,
-            disabled: active < 0 || active === kept.length - 1,
-            onSelect: () => order(active, active + 1),
-          },
-          "separator",
-          { label: t("Close other tabs"), disabled: list.length < 2, onSelect: only },
-          { label: t("Close all side tabs"), icon: X, onSelect: clear },
-        ]}
+        label={options}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        trigger={<IconButton plainTip icon={Ellipsis} label={options} size="sm" />}
+        items={items(active)}
       />
     </div>
   );
