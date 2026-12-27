@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can manage experimental features.": "सिर्फ़ मालिक ही प्रयोग के लिए उपलब्ध सुविधाएँ बदल सकते हैं।",
+  "See experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ देखें",
+  "Change experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ बदलें",
+  "Agree to possible AI charges before turning on background summaries.":
+    "बैकग्राउंड में सारांश बनाना चालू करने से पहले संभावित AI शुल्क की अनुमति दें।",
+  "Experimental features changed. Check the latest settings and try again.":
+    "प्रयोग के लिए उपलब्ध सुविधाएँ बदल गई हैं। नई सेटिंग्स देखकर फिर कोशिश करें।",
+  "Summarise an idle chat": "इस समय रुकी हुई चैट का सारांश बनाएँ",
   "Choose an open one-to-one chat.": "किसी एक एजेंट के साथ खुली हुई चैट चुनें।",
   "Change automatic follow-up suggestions": "अगले सवाल के अपने आप मिलने वाले सुझाव बदलें",
   "See a suggested follow-up question": "अगले सवाल का सुझाव देखें",

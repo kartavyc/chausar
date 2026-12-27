@@ -37,6 +37,18 @@ export const hi = {
   "Directory member disabled": "डायरेक्टरी का सदस्य निष्क्रिय हुआ",
   "Directory member deleted": "डायरेक्टरी का सदस्य हटाया गया",
   "Directory device signed out": "डायरेक्टरी का डिवाइस साइन आउट हुआ",
+  "Experimental features": "प्रयोग के लिए उपलब्ध सुविधाएँ",
+  "Changes apply to every workspace on the server you are using now.":
+    "बदलाव इस समय इस्तेमाल हो रहे सर्वर के सभी कार्यस्थलों पर लागू होंगे।",
+  "Background chat summaries": "बैकग्राउंड में चैट का सारांश",
+  "After a minute of inactivity, prepare a summary for the next reply. This uses each workspace’s summary timing and only works in one-to-one text chats where the AI does not keep a session.":
+    "चैट में एक मिनट तक कोई गतिविधि न होने पर अगले जवाब के लिए सारांश बनाएँ। हर कार्यस्थल में सारांश बनाने की अपनी सीमा लागू होगी। यह सिर्फ़ एक एजेंट के साथ ऐसी टेक्स्ट चैट में काम करता है जिनका सेशन AI सेव नहीं करता।",
+  "Allow AI charges for background summaries?": "बैकग्राउंड में सारांश बनाने के लिए AI शुल्क की अनुमति दें?",
+  "In every workspace on this server, each eligible reply to you can send older messages and the previous summary to the same AI once. You may be charged even if you never return to the chat. Turning this off stops future requests. Requests already sent may still cost money.":
+    "इस सर्वर के हर कार्यस्थल में शर्तें पूरी होने पर आपको मिले हर जवाब के बाद पुराने संदेश और पिछला सारांश उसी AI को एक बार भेजे जा सकते हैं। चैट में वापस न आने पर भी शुल्क लग सकता है। इसे बंद करने पर आगे के अनुरोध रुक जाएँगे। पहले भेजे गए अनुरोधों का शुल्क लग सकता है।",
+  "Allow charges and turn on": "शुल्क की अनुमति देकर चालू करें",
+  "Summaries can use AI credits. Your original messages stay in the chat.":
+    "सारांश बनाने में AI क्रेडिट लग सकते हैं। आपके मूल संदेश चैट में बने रहेंगे।",
   "These versions of Chausar cannot connect. Update the app and server.":
     "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
   "Access history": "ऐक्सेस का इतिहास",

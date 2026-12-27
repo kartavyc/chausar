@@ -826,9 +826,15 @@ pub(crate) fn register(s: &mut Setup) {
     );
 
     o.add(Op::read("settings.get", "Read a setting").ui_only(), |c: Ctx, i: SettingKey| async move {
+        if i.key.starts_with("experiments.") {
+            return Err(Error::new(crate::Code::Denied, "Use experimental features in server settings."));
+        }
         c.read(|db| Ok(setting(db, &i.key)?.unwrap_or(Value::Null)))
     });
     o.add(Op::write("settings.set", "Change a setting").ui_only(), |c: Ctx, i: Setting| async move {
+        if i.key.starts_with("experiments.") {
+            return Err(Error::new(crate::Code::Denied, "Use experimental features in server settings."));
+        }
         c.write(|tx| set_setting(tx, &i.key, &i.value))?;
         Ok::<Done, Error>(DONE)
     });

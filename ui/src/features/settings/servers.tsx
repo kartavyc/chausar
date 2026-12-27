@@ -4,6 +4,7 @@ import { Ellipsis, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { Server, WakeList, Worker } from "@/contracts";
 import { useAction, useOp } from "@/engine";
+import { Experiments } from "./experiments";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
@@ -85,6 +86,7 @@ export function Servers() {
         </Load>
       </Section>
       <ServerStorage />
+      <Experiments />
       {adding && <AddServer onClose={() => setAdding(false)} />}
     </>
   );

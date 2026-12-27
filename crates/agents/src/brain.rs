@@ -5,7 +5,7 @@ use crate::plan::free::{Free, KILLED};
 use crate::types::Provenance;
 use chausar_kernel::{Code, Ctx, Error, Result, ToolSpec, new_id};
 use chausar_providers::runtime::{Input, ToolHost, TurnEvent, TurnRequest};
-use chausar_providers::{Choice, ProviderHub, RunUsage};
+use chausar_providers::{Choice, ProviderHub, Resolved, RunUsage};
 use rusqlite::OptionalExtension;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -47,21 +47,34 @@ pub struct Thought {
 }
 
 pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
-    run(c, t, true, 2).await
+    run(c, t, true, 2, None).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false, 2).await
+    run(c, t, false, 2, None).await
 }
 /// A review is a single paid structured sample. No inherited terminal or
 /// tools, no second sample if a provider gives an unusable answer.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1).await
+    run(c, t, false, 1, None).await
 }
-async fn run(c: &Ctx, t: Think, inherit: bool, attempts: u32) -> Result<Thought> {
+/// Use exactly the client checked for this background request. Resolving a
+/// default again after the check could send history to a different account.
+pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+    t.tools = None;
+    t.schema = None;
+    run(c, t, false, 1, Some(client)).await
+}
+async fn run(
+    c: &Ctx,
+    t: Think,
+    inherit: bool,
+    attempts: u32,
+    mut client: Option<Resolved>,
+) -> Result<Thought> {
     let hub =
         c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
     // Thinking about work that may not use the runtime's own tools may not either.
@@ -74,7 +87,10 @@ async fn run(c: &Ctx, t: Think, inherit: bool, attempts: u32) -> Result<Thought>
     let mut last = String::new();
     let mut attempt = 0;
     while attempt < attempts {
-        let r = hub.resolve(&c.k, c.workspace()?, &t.choice)?;
+        let r = match client.take() {
+            Some(r) => r,
+            None => hub.resolve(&c.k, c.workspace()?, &t.choice)?,
+        };
         // Work that may not change anything now is thought about without them too (`plan`).
         let agent = t.agent_id.as_deref().unwrap_or_default();
         let mut free = if may { Free::take(&c.k, agent, &t.run_id).await? } else { None };

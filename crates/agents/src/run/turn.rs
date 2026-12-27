@@ -533,7 +533,11 @@ impl Turn<'_> {
                     [&run.id],
                 )?;
             }
-            self.decide(tx, &get(tx, &run.id)?, e, &text)
+            let decided = self.decide(tx, &get(tx, &run.id)?, e, &text)?;
+            if decided.state == RunState::Done && !self.r.runtime.capabilities().sessions {
+                compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
+            }
+            Ok(decided)
         })?;
         live::signal(self.k, &run, None);
         Ok(())

@@ -4,7 +4,7 @@ import type { OpName } from "@/engine";
 export type Destination = {
   id: string;
   title: string;
-  section: "this-device" | "workspace" | "privacy" | "ai" | "usage";
+  section: "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers";
   words: string;
   owner?: boolean;
   needs?: readonly OpName[];
@@ -116,6 +116,14 @@ export const destinations = [
     words: "model default provider switch backups fallback AI मॉडल",
     owner: true,
     needs: ["providers.list", "providers.connect", "providers.choices", "providers.set_default"],
+  },
+  {
+    id: "experiments",
+    title: "Experimental features",
+    section: "servers",
+    words: "experiments flags background chat summaries compaction context प्रयोग चैट सारांश सर्वर",
+    owner: true,
+    needs: ["servers.list", "servers.experiments", "servers.set_experiments"],
   },
   {
     id: "usage-period",
