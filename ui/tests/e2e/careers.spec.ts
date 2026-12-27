@@ -1,3 +1,4 @@
+import type { Application } from "../../src/contracts";
 import { waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 
@@ -5,7 +6,7 @@ type Obj = { id: string };
 
 test("the owner records a yes for exactly the application on screen", async ({ page, app }) => {
   const ws = await app.workspace("Switchkar e2e");
-  const { app: a } = await waiting(app.call, ws);
+  const { app: a, role } = await waiting(app.call, ws);
   // What went to the engine to record the yes, as it was sent over the socket.
   const sent: string[] = [];
   page.on("websocket", (socket) =>
@@ -25,13 +26,39 @@ test("the owner records a yes for exactly the application on screen", async ({ p
   ).toBeVisible();
   const record = panel.getByRole("button", { name: "Record their yes" });
   await expect(record).toHaveAttribute("aria-disabled", "true");
-  await panel.getByLabel("Their words").fill("Yes, send it");
+  const words = panel.getByLabel("Their words");
+  for (const reply of ["No", "Yes, but wait", "I never said yes"]) {
+    await words.fill(reply);
+    await expect(record).toBeDisabled();
+  }
+  await words.fill("Yes");
+  await expect(record).toBeEnabled();
+
+  // A second client changes the checklist while the same application stays open.
+  const { pack } = (await app.call("careers.application", { id: a.id }, ws)) as Application;
+  const changed = (await app.call(
+    "careers.application_prepare",
+    {
+      opportunity_id: role,
+      cv_id: pack.cv!.document_id,
+      letter_id: pack.letter!.document_id,
+      checklist: ["Notice period: 90 days"],
+    },
+    ws,
+  )) as Application;
+  expect(changed.id).toBe(a.id);
+  expect(changed.fingerprint).not.toBe(a.fingerprint);
+  await expect(panel.getByText("Notice period: 90 days", { exact: true })).toBeVisible();
+  await expect(words).toHaveValue("");
+  await expect(record).toBeDisabled();
+  expect(sent).toHaveLength(0);
+  await words.fill("Yes");
   await record.click();
   await expect(panel.getByText("Approved", { exact: false }).first()).toBeVisible();
   expect(sent).toHaveLength(1);
-  expect(sent[0]).toContain(a.fingerprint);
+  expect(sent[0]).toContain(changed.fingerprint);
   const after = (await app.call("careers.application", { id: a.id }, ws)) as { approved?: string };
-  expect(after.approved).toBe(a.fingerprint);
+  expect(after.approved).toBe(changed.fingerprint);
 });
 
 test("a decision is kept in the owner's words and leaves the list", async ({ page, app }) => {

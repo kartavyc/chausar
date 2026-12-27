@@ -5,25 +5,27 @@
 import type { Candidate, Sequence } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Empty, ErrorNote, Load, toast } from "@/kit";
+import { Button, Empty, ErrorNote, Load, full, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
-import { Panel, openPanel } from "@/shell/panel";
+import { Panel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
-import { Checks, Words } from "../outreach/message";
-import { stoppers } from "../outreach/reading";
-import { APPROACH_PURPOSE, isOver, useCandidateRecord } from "./record";
-import { useTheirWords } from "./their-words";
+import { Checks, EmployerAttachments, Words } from "../outreach/message";
+import { APPROACH_PURPOSE, stoppers } from "../outreach/reading";
+import { isOver, useCandidateRecord } from "./record";
+import { useTheirYes } from "./their-words";
 import { TOPICS, first } from "./words";
 
 /** `id` is the candidate's id and the sequence's, with a slash between. */
 export default function ApproachPanel({ id }: PanelProps) {
   const [candidate = "", sequence = ""] = id.split("/");
   const person = useOp("careers.candidate", { id: candidate }, { topics: TOPICS });
-  const seq = useOp("outreach.get", { id: sequence }, { topics: TOPICS });
+  const seq = useOp("outreach.get", { id: sequence }, { topics: [...TOPICS, "connections"] });
   return (
     <Panel title={t("Email to an employer")}>
       <Load query={person}>
-        {(p) => <Load query={seq}>{(s) => <Body key={s.id} c={p.candidate} s={s} />}</Load>}
+        {(p) => (
+          <Load query={seq}>{(s) => <Body key={`${p.candidate.id}:${s.id}`} c={p.candidate} s={s} />}</Load>
+        )}
       </Load>
     </Panel>
   );
@@ -42,6 +44,15 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
   }
   const over = isOver(s.state);
   const drafts = over ? [] : s.steps.filter((x) => x.state === "draft");
+  // The whole fingerprint covers edits and timing. The next draft can also change
+  // without it changing, for example when another client approves the first email.
+  const version = [
+    s.fingerprint,
+    s.updated_at,
+    s.approval,
+    ...drafts.flatMap((x) => [x.id, x.fingerprint]),
+  ].join(":");
+  const attached = s.steps.some((x) => x.files?.length);
   return (
     <div className="flex flex-col gap-5">
       <p className="text-fg2 text-pretty">{s.reason ?? s.explain}</p>
@@ -55,20 +66,19 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
       {s.steps.map((x) => (
         <section key={x.id} aria-label={t("Email {n}", { n: x.n })} className="flex flex-col gap-2">
           <h3 className="font-semibold">{t("Email {n}", { n: x.n })}</h3>
+          {x.state === "draft" && x.due_at != null && !over && (
+            <p className="text-sm text-mute">{t("Would go {when}", { when: full(x.due_at) })}</p>
+          )}
           <Words subject={x.subject} text={x.text} />
+          <EmployerAttachments step={x} />
           {x.state === "draft" && !over && <Checks checks={x.checks} due={x.due_at} />}
         </section>
       ))}
       {drafts.length > 0 ? (
-        <TheirYes c={c} s={s} drafts={drafts} />
+        !attached && <TheirYes key={version} c={c} s={s} drafts={drafts} />
       ) : (
         <p className="text-fg2">{t("Nothing here waits for their yes.")}</p>
       )}
-      <div>
-        <Button kind="ghost" onClick={() => openPanel("sequence", s.id)}>
-          {t("Change, pause or stop these")}
-        </Button>
-      </div>
     </div>
   );
 }
@@ -76,7 +86,7 @@ function Body({ c, s }: { c: Candidate; s: Sequence }) {
 function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequence["steps"] }) {
   const known = useOwner() !== undefined;
   const can = useCan();
-  const words = useTheirWords(c.id);
+  const words = useTheirYes(c.id);
   const yes = useAction("careers.approach_approve", {
     quiet: true,
     onSuccess: () => {
@@ -117,7 +127,7 @@ function TheirYes({ c, s, drafts }: { c: Candidate; s: Sequence; drafts: Sequenc
           why={
             asked.some((x) => stoppers(x.checks).length > 0)
               ? t("One of the messages cannot be sent as it is.")
-              : !words.ready && t("Write what they said first")
+              : words.why
           }
           onClick={() => void run().catch(() => {})}
         >

@@ -3,17 +3,18 @@
  * asks for. What changed since the owner last read it is marked. Recording the candidate's yes sends
  * back the fingerprint of what is on screen, so a yes is never given for words nobody saw.
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { Application, Candidate, Document } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, ErrorNote, Field, Load, Select, StateLabel, Status, Textarea, date, toast } from "@/kit";
+import { Button, ErrorNote, Load, StateLabel, Status, date, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { AfterYes } from "./after-yes";
 import { type Diff, closed, diff, readBefore, remember } from "./seen";
+import { useTheirYes } from "./their-words";
 import { APPLICATION, TOPICS, first } from "./words";
 
 export default function ApplicationPanel({ id }: PanelProps) {
@@ -103,7 +104,9 @@ function Body({ a }: { a: Application }) {
       {a.pack.link && (
         <p className="text-sm text-mute wrap-anywhere">{t("Where it goes: {link}", { link: a.pack.link })}</p>
       )}
-      {a.state === "ready" && c && <RecordYes a={a} c={c} ready={!!shown && matches} />}
+      {a.state === "ready" && c && shown && matches && (
+        <RecordYes key={`${a.id}:${a.fingerprint}`} a={a} c={c} />
+      )}
       {c && <AfterYes a={a} c={c} ready={!!shown && matches} />}
     </div>
   );
@@ -208,18 +211,16 @@ function Doc({ title, d, same }: { title: string; d: Document; same: boolean }) 
 }
 
 /** For when the candidate said yes to the owner directly, by phone or in a message elsewhere. */
-function RecordYes({ a, c, ready }: { a: Application; c: Candidate; ready: boolean }) {
+function RecordYes({ a, c }: { a: Application; c: Candidate }) {
   const owner = useOwner();
   const known = owner !== undefined;
   const can = useCan();
-  const [words, setWords] = useState("");
-  const [how, setHow] = useState<"call" | "chat" | "email">("call");
-  const note = useAction("careers.statement_add", { quiet: true });
+  const words = useTheirYes(c.id, a.route === "bridge");
   const yes = useAction("careers.application_approve", {
     quiet: true,
     onSuccess: () => toast({ title: t("Their yes is recorded"), tone: "done" }),
   });
-  const err = note.error ?? yes.error;
+  const err = words.error ?? yes.error;
   if (
     (a.route === "bridge" && !owner) ||
     !can("careers.application_approve") ||
@@ -227,46 +228,21 @@ function RecordYes({ a, c, ready }: { a: Application; c: Candidate; ready: boole
   )
     return known && <p className="text-sm text-mute">{t("Only the owner can record a yes for someone.")}</p>;
   const run = async () => {
-    const s = await note.mutateAsync({ candidate_id: c.id, kind: how, text: words.trim() });
+    const said = await words.keep();
     // The fingerprint of what is on screen now. If it changed meanwhile, the engine refuses.
-    yes.mutate({ id: a.id, fingerprint: a.fingerprint, statement_id: s.id, quote: words.trim() });
+    yes.mutate({ id: a.id, fingerprint: a.fingerprint, ...said });
   };
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-5">
       <h3 className="font-semibold">{t("{name} said yes to you directly?", { name: first(c.name) })}</h3>
-      <p className="text-sm text-fg2">
-        {t(
-          "Record it only for this version, which you have just read. If anything in it changes, they are asked again.",
-        )}
-      </p>
-      {a.route === "bridge" && (
-        <p className="text-sm text-fg2">
-          {t(
-            "Ask if you may send this exact application. Record their full “Yes” or ask them to approve it on their page.",
-          )}
-        </p>
-      )}
-      <Field label={t("How they said it")}>
-        <Select
-          value={how}
-          onChange={(v) => setHow(v as typeof how)}
-          options={[
-            { value: "call", label: t("On a call") },
-            { value: "chat", label: t("In a chat") },
-            { value: "email", label: t("In an email") },
-          ]}
-        />
-      </Field>
-      <Field label={t("Their words")}>
-        <Textarea value={words} onChange={(e) => setWords(e.target.value)} />
-      </Field>
+      {words.fields}
       {err && <ErrorNote error={err} />}
       <div>
         <Button
           kind="primary"
-          busy={note.isPending || yes.isPending}
-          why={!ready ? t("Wait until all of it is shown") : !words.trim() && t("Write what they said first")}
-          onClick={() => void run()}
+          busy={words.busy || yes.isPending}
+          why={words.why}
+          onClick={() => void run().catch(() => {})}
         >
           {t("Record their yes")}
         </Button>

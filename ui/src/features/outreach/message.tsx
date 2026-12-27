@@ -1,10 +1,10 @@
 /** One message exactly as it will go out, what the rules say about it, and the form to change it. */
 import { Clock } from "lucide-react";
 import { useState } from "react";
-import type { MessageChecks } from "@/contracts";
+import type { MessageChecks, SequenceStep } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Field, Input, Status, Textarea } from "@/kit";
+import { Button, Field, Input, Status, Textarea, bytes } from "@/kit";
 import { delays, stoppers } from "./reading";
 
 export function Words({ subject, text }: { subject?: string | null; text: string }) {
@@ -23,6 +23,30 @@ export function Note({ children, ...rest }: Parameters<typeof Status>[0]) {
       <span className="whitespace-normal wrap-anywhere">{children}</span>
     </Status>
   );
+}
+
+export function EmployerAttachments({ step }: { step: SequenceStep }) {
+  if (!step.files?.length) return null;
+  return (
+    <>
+      <ul className="text-sm wrap-anywhere" aria-label={t("Attachments for email {n}", { n: step.n })}>
+        {step.files.map((f) => (
+          <li key={f.id}>
+            {f.name} · {bytes(f.size)} · {f.path}
+          </li>
+        ))}
+      </ul>
+      <Note tone="trouble">
+        {t(
+          "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.",
+        )}
+      </Note>
+    </>
+  );
+}
+
+export function CandidateApproval() {
+  return <Note tone="needs">{t("Record the candidate’s approval in Job search under Emails.")}</Note>;
 }
 
 export function Checks({ checks, due }: { checks?: MessageChecks | null; due?: number | null }) {

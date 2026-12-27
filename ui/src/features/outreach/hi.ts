@@ -1,4 +1,9 @@
 export const hi = {
+  "Attachments for email {n}": "ईमेल {n} के साथ लगी फ़ाइलें",
+  "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.":
+    "नियोक्ता को भेजे जाने वाले ईमेल के साथ फ़ाइलें लगी हैं, इसलिए मंज़ूरी नहीं दी जा सकती। बिना फ़ाइलों के ईमेल तैयार करें और उम्मीदवार से दोबारा पूछें।",
+  "Record the candidate’s approval in Job search under Emails.":
+    "नौकरी की तलाश में ईमेल के तहत उम्मीदवार की मंज़ूरी दर्ज करें।",
   Outreach: "संपर्क",
   "To approve": "मंज़ूरी के लिए",
   Sequences: "संदेश क्रम",

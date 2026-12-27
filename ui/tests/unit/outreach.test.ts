@@ -38,6 +38,13 @@ describe("approving what was read", () => {
       { id: "seq_1", step: "stp_1", fingerprint: "words-1" },
     ]);
   });
+  it("never puts employer emails in a bulk approval, even after reading or editing them", () => {
+    const employer = message(1, { purpose: "job_application" });
+    const read = opened(opened(none, employer), message(2));
+    expect(approvable([employer, message(2)], read)).toEqual([
+      { id: "seq_2", step: "stp_2", fingerprint: "words-2" },
+    ]);
+  });
   it("counts a message as unread again when its words change", () => {
     const read = opened(none, message(1));
     const now = message(1, { text: "Pay today.", fingerprint: "other words" });

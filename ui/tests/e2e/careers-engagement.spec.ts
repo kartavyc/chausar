@@ -176,7 +176,7 @@ test("one job search from first consent through a reviewed handoff, interview an
   );
   expect((await applications())[0]!.approved).toBeFalsy();
   await expect(call("careers.application_submit", review)).rejects.toThrow(/supported way/);
-  await panel.getByLabel("Their words").fill("Yes, I approve this CV for Cedar Plain.");
+  await panel.getByLabel("Their words").fill("Yes");
   await approve.click();
   await expect(panel).toContainText("Mira has it and sends it to the employer themselves.");
   await expect(panel.getByRole("button", { name: "Send it", exact: true })).toHaveCount(0);

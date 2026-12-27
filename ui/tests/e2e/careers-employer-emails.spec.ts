@@ -3,8 +3,11 @@
  * under their candidate id, never anybody else's, and a new approach from preparing it to the
  * employer's answer. Invented people and stand-in mailboxes on this computer.
  */
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import type { File, Sequence } from "../../src/contracts";
 import { waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 import { type StandInMail, standInMail } from "./mail-stand-in";
@@ -143,7 +146,7 @@ test("each person sees their own employer emails, and one goes only after their 
     const record = panel(page).getByRole("button", { name: "Record their yes" });
     await expect(record).toHaveAttribute("aria-disabled", "true");
     await clean(page);
-    await panel(page).getByLabel("Their words").fill("Yes, please send that to Meera");
+    await panel(page).getByLabel("Their words").fill("Yes");
     await record.click();
     await expect.poll(() => nehaDesk.sent.length, { timeout: 60_000 }).toBe(1);
     expect(nehaDesk.sent[0]!.to).toEqual(["meera.iyer@orbitlabs.example"]);
@@ -180,7 +183,7 @@ test("each person sees their own employer emails, and one goes only after their 
     // The one prepared earlier takes their yes from the same page, and only that one goes.
     await rows(page).last().getByRole("button", { name: "Their yes" }).click();
     await expect(panel(page)).toContainText("Hello Ravi, may we talk about the role?");
-    await panel(page).getByLabel("Their words").fill("Yes, write to Ravi");
+    await panel(page).getByLabel("Their words").fill("Yes");
     await panel(page).getByRole("button", { name: "Record their yes" }).click();
     await expect.poll(() => aaravDesk.sent.length, { timeout: 60_000 }).toBe(1);
     expect(aaravDesk.sent[0]!.to).toEqual(["ravi.menon@orbitlabs.example"]);
@@ -191,5 +194,90 @@ test("each person sees their own employer emails, and one goes only after their 
     expect(untouched.steps[0]!.state).toBe("draft");
   } finally {
     for (const d of desks) await d.stop();
+  }
+});
+
+test("a changed employer email needs a fresh yes and an attachment blocks the whole sequence", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Employer email review");
+  const call = (op: string, input: object) => app.call(op, input, ws);
+  const desk = await standInMail();
+  try {
+    const { connection_id } = (await call("connections.start", {
+      connector: "mail",
+      config: { plain: true, poll_seconds: 5 },
+      values: desk.values("aarav@mail.example"),
+    })) as { connection_id: string };
+    const { person, role } = await waiting(app.call, ws);
+    await call("careers.candidate_approvals", { id: person, level: "sequence" });
+    const seq = (await call("careers.approach_start", {
+      opportunity_id: role,
+      name: "Ravi Menon",
+      email: "ravi.review@orbitlabs.example",
+      connection_id,
+      emails: [
+        { subject: "Product Manager role", text: "Hello Ravi, may we talk about the role?" },
+        { subject: "Following up", text: "Is the position still open?", working_days: 4 },
+      ],
+    })) as Sequence;
+    const path = `/careers/people/${person}?panel=job-approach:${person}/${seq.id}`;
+    await app.open(page, path, ws);
+    const form = panel(page);
+    const words = form.getByLabel("Their words");
+    const record = form.getByRole("button", { name: "Record their yes" });
+    await expect(form).toContainText("Is the position still open?");
+    await expect(form.getByRole("button", { name: "Change, pause or stop these" })).toHaveCount(0);
+    for (const reply of ["No", "Yes, do not send it", "Yes?"]) {
+      await words.fill(reply);
+      await expect(record).toBeDisabled();
+    }
+    await words.fill("Yes");
+    await expect(record).toBeEnabled();
+    const followUp = seq.steps[1]!;
+    await call("outreach.revise", { id: seq.id, step: followUp.id, text: "May I share my CV?" });
+    await expect(form).toContainText("May I share my CV?");
+    await expect(words).toHaveValue("");
+    await expect(record).toBeDisabled();
+
+    await words.fill("Yes");
+    await expect(record).toBeEnabled();
+    await call("outreach.revise", { id: seq.id, step: followUp.id, working_days: 6 });
+    await expect(words).toHaveValue("");
+    await expect(record).toBeDisabled();
+
+    // Even a direct visit to Outreach cannot approve a single step or the sequence.
+    const outreach = `${app.url}/outreach/sequences?panel=sequence:${seq.id}`;
+    await page.goto(outreach);
+    await expect(form).toContainText("May I share my CV?");
+    await expect(form).toContainText("Record the candidate’s approval in Job search");
+    await expect(form.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
+
+    // Legacy data can contain files even when the engine refuses to add new ones.
+    const file = (await call("files.write", { path: "Private/Extra.txt", text: "Fictional CV" })) as File;
+    const { id, name, path: filePath, size, mime, sha256 } = file;
+    const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+    try {
+      db.exec("PRAGMA busy_timeout = 4000");
+      db.prepare("UPDATE outreach_steps SET files=? WHERE id=?").run(
+        JSON.stringify([{ id, name, path: filePath, size, mime, sha256 }]),
+        followUp.id,
+      );
+    } finally {
+      db.close();
+    }
+    for (const url of [app.url + path, outreach]) {
+      await page.goto(url);
+      await expect(form.getByRole("list", { name: "Attachments for email 2" })).toContainText(
+        "Private/Extra.txt",
+      );
+      await expect(form).toContainText("Employer emails with attachments cannot be approved");
+      await expect(words).toHaveCount(0);
+      await expect(form.getByRole("button", { name: /^(Approve|Record their yes)/ })).toHaveCount(0);
+    }
+    expect(desk.sent).toHaveLength(0);
+  } finally {
+    await desk.stop();
   }
 });

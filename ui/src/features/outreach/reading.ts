@@ -4,6 +4,9 @@
  */
 import type { ApproveOne, MessageChecks, Prepared } from "@/contracts";
 
+/** What job search's emails to employers are for, as outreach names it. */
+export const APPROACH_PURPOSE = "job_application";
+
 export type Reading = ReadonlyMap<string, string>;
 type Shown = Pick<Prepared, "id" | "step" | "fingerprint">;
 
@@ -29,6 +32,6 @@ export const delays = (v: MessageChecks | null | undefined, due?: number | null)
 /** The ones "approve what I have read" is about, each with the exact words it is a yes to. */
 export function approvable(messages: Prepared[], r: Reading): ApproveOne[] {
   return messages
-    .filter((m) => isRead(r, m) && stoppers(m.checks).length === 0)
+    .filter((m) => m.purpose !== APPROACH_PURPOSE && isRead(r, m) && stoppers(m.checks).length === 0)
     .map((m) => ({ id: m.id, step: m.step, fingerprint: m.fingerprint }));
 }

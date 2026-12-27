@@ -45,3 +45,26 @@ export function useTheirWords(candidate: string, label = t("Their words")) {
     ),
   };
 }
+
+/** A direct answer to the exact version shown. Never pick a yes out of a longer reply. */
+export function useTheirYes(candidate: string, bridge = false) {
+  const words = useTheirWords(candidate);
+  const answer = words.words.toLowerCase().replace(/[.!]$/, "");
+  const clear =
+    ["yes", "haan", "हाँ"].includes(answer) || (bridge && answer === "yes, submit this application");
+  const prompt = bridge
+    ? t(
+        "Ask if you may send this exact application. Record their full “Yes” or ask them to approve it on their page.",
+      )
+    : t("Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.");
+  return {
+    ...words,
+    why: !clear && prompt,
+    fields: (
+      <>
+        <p className="text-sm text-fg2">{prompt}</p>
+        {words.fields}
+      </>
+    ),
+  };
+}

@@ -10,6 +10,7 @@ import { Button, Empty, ErrorNote, Load, Status, toast, when } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
+import { EmployerAttachments } from "../outreach/message";
 import { TOPICS } from "./words";
 
 type Release = { sequence_id?: string; step?: string | null; fingerprint?: string };
@@ -38,6 +39,8 @@ function Body({ todo }: { todo: Todo }) {
       <p className="text-fg2 text-pretty">{said(todo.detail)}</p>
       <Load query={seq}>
         {(s) => {
+          const attached = s.steps.filter((x) => x.files?.length);
+          if (attached.length) return attached.map((x) => <EmployerAttachments key={x.id} step={x} />);
           const step = s.steps.find((x) => x.id === r.step) ?? s.steps.find((x) => x.state === "draft");
           if (!step) return <Empty title={t("There is no email left to send in this")} />;
           return (

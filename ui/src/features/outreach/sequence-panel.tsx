@@ -7,8 +7,8 @@ import { Button, Facts, List, Load, Row, StateLabel, Time, confirm, duration, fu
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
-import { Checks, EditMessage, Note, Words } from "./message";
-import { stoppers } from "./reading";
+import { CandidateApproval, Checks, EditMessage, EmployerAttachments, Note, Words } from "./message";
+import { APPROACH_PURPOSE, stoppers } from "./reading";
 import { REPLY, SEQUENCE, STEP, TOPICS, nameOf } from "./words";
 
 const over = (s: Sequence) => ["replied", "stopped", "bounced"].includes(s.state);
@@ -28,6 +28,7 @@ function Detail({ s }: { s: Sequence }) {
   const resume = useAction("outreach.resume");
   const stop = useAction("outreach.stop");
   const left = s.steps.filter((x) => x.state === "draft");
+  const employer = s.purpose === APPROACH_PURPOSE;
   const bad = left.some((x) => stoppers(x.checks).length > 0);
   return (
     <div className="flex flex-col gap-6">
@@ -35,9 +36,12 @@ function Detail({ s }: { s: Sequence }) {
         <StateLabel state={s.state} words={SEQUENCE} />
         <p className="mt-1 text-fg2 text-pretty">{s.reason ?? s.explain}</p>
       </div>
+      {employer && !over(s) && left.length > 0 && !s.steps.some((x) => x.files?.length) && (
+        <CandidateApproval />
+      )}
       {!over(s) && (
         <div className="flex flex-wrap gap-2">
-          {s.approval === "sequence" && left.length > 1 && (
+          {!employer && s.approval === "sequence" && left.length > 1 && (
             <Button
               kind="primary"
               busy={approve.isPending}
@@ -170,6 +174,7 @@ function Step({ s, x, first }: { s: Sequence; x: SequenceStep; first: boolean })
       ) : (
         <Words subject={x.subject} text={x.text} />
       )}
+      {s.purpose === APPROACH_PURPOSE && <EmployerAttachments step={x} />}
       {open && <Checks checks={x.checks} due={x.due_at} />}
       {x.problem && !stoppers(x.checks).length && <Note tone="needs">{x.problem}</Note>}
       {x.state === "uncertain" && (
@@ -191,7 +196,7 @@ function Step({ s, x, first }: { s: Sequence; x: SequenceStep; first: boolean })
       )}
       {open && !editing && (
         <div className="flex flex-wrap gap-2">
-          {x.state === "draft" && (
+          {s.purpose !== APPROACH_PURPOSE && x.state === "draft" && (
             <Button
               busy={approve.isPending}
               why={stoppers(x.checks).length > 0 && t("Change it or leave it out.")}

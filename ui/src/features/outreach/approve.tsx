@@ -11,8 +11,8 @@ import { Button, Empty, IconButton, List, Load, Row, Section, Status, Time, nice
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { Frame } from "./frame";
-import { Checks, EditMessage, Note, Words } from "./message";
-import { type Reading, approvable, changed, isRead, opened, stoppers } from "./reading";
+import { CandidateApproval, Checks, EditMessage, Note, Words } from "./message";
+import { APPROACH_PURPOSE, type Reading, approvable, changed, isRead, opened, stoppers } from "./reading";
 import { REPLY, TOPICS, nameOf } from "./words";
 
 export default function ApproveScreen() {
@@ -36,7 +36,7 @@ export default function ApproveScreen() {
   return (
     <Frame
       actions={
-        messages.length > 1 && (
+        messages.filter((m) => m.purpose !== APPROACH_PURPOSE).length > 1 && (
           <Button
             kind="primary"
             busy={many.isPending}
@@ -150,16 +150,22 @@ function Message({ m, read, onRead }: { m: Prepared; read: Reading; onRead: (m: 
               <Words subject={m.subject} text={m.text} />
               <Checks checks={m.checks} due={m.due_at} />
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  kind="primary"
-                  busy={approve.isPending}
-                  why={
-                    stop.length ? t("Change it or leave it out.") : other && t("Read what it says now first.")
-                  }
-                  onClick={() => approve.mutate({ id: m.id, step: m.step, fingerprint: m.fingerprint })}
-                >
-                  {t("Approve")}
-                </Button>
+                {m.purpose === APPROACH_PURPOSE ? (
+                  <CandidateApproval />
+                ) : (
+                  <Button
+                    kind="primary"
+                    busy={approve.isPending}
+                    why={
+                      stop.length
+                        ? t("Change it or leave it out.")
+                        : other && t("Read what it says now first.")
+                    }
+                    onClick={() => approve.mutate({ id: m.id, step: m.step, fingerprint: m.fingerprint })}
+                  >
+                    {t("Approve")}
+                  </Button>
+                )}
                 <Button onClick={() => setEditing(true)}>{t("Edit")}</Button>
                 <Button
                   kind="ghost"

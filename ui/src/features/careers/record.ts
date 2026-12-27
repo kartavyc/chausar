@@ -5,8 +5,6 @@
 import type { SequenceState } from "@/contracts";
 import { useOp } from "@/engine";
 
-/** What job search's emails to employers are for, as outreach names it. */
-export const APPROACH_PURPOSE = "job_application";
 export const isOver = (state: SequenceState) =>
   state === "finished" || state === "replied" || state === "stopped" || state === "bounced";
 

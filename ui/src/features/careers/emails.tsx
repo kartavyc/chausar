@@ -9,8 +9,9 @@ import { t, tn } from "@/i18n";
 import { Button, ErrorNote, List, Row, Section, StateLabel, Waiting, date, nice } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
+import { APPROACH_PURPOSE } from "../outreach/reading";
 import { ApproachDialog } from "./approach-dialog";
-import { APPROACH_PURPOSE, isOver, useCandidateRecord } from "./record";
+import { isOver, useCandidateRecord } from "./record";
 import { TOPICS } from "./words";
 
 export function Emails({ c }: { c: Candidate }) {

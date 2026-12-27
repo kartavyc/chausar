@@ -326,8 +326,8 @@ export const hi = {
   "Their yes is recorded": "उनकी हाँ दर्ज हो गई",
   "Only the owner can record a yes for someone.": "किसी की हाँ सिर्फ़ मालिक दर्ज कर सकते हैं।",
   "{name} said yes to you directly?": "{name} ने आपसे सीधे हाँ कहा?",
-  "Record it only for this version, which you have just read. If anything in it changes, they are asked again.":
-    "इसे सिर्फ़ इसी संस्करण के लिए दर्ज करें, जो आपने अभी पढ़ा। इसमें कुछ भी बदले तो उनसे दोबारा पूछा जाएगा।",
+  "Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.":
+    "उनसे इसी संस्करण के लिए “हाँ” में जवाब माँगें। उनका पूरा जवाब दर्ज करें। कुछ भी बदले तो दोबारा पूछें।",
   "How they said it": "उन्होंने कैसे कहा",
   "On a call": "कॉल पर",
   "In a chat": "चैट में",
@@ -1001,7 +1001,6 @@ export const hi = {
   "Profile confirmed": "प्रोफ़ाइल पक्की",
   "Chose jobs": "नौकरियाँ चुनीं",
   "Add a follow-up": "एक और फ़ॉलो-अप जोड़ें",
-  "Change, pause or stop these": "इन्हें बदलें, रोकें या बंद करें",
   "Choose the job first.": "पहले नौकरी चुनें।",
   "Choose which mailbox is theirs.": "चुनें कि उनका मेलबॉक्स कौन-सा है।",
   "Email {n}": "ईमेल {n}",
