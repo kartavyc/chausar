@@ -202,12 +202,23 @@ export function freeSpot(def: Def, want: Spot): Spot {
 
 export type Place =
   | { after: string; port: string }
-  | { on: WorkflowEdge }
+  | { on: WorkflowEdge; via?: string }
   | { at: Spot }
   /** Somewhere sensible: after the last step that leads nowhere. */
   | null;
 
-export type NewStep = { kind: NodeKind; title: string; config: Config };
+export type NewStep = { kind: NodeKind; title: string; config: Config; existing?: Step };
+
+/** A loose card belongs to this exact draft. Moving one never clones its settings or ID. */
+export function looseSteps(def: Def): Step[] {
+  const joined = new Set(def.edges.flatMap((e) => [e.from, e.to]));
+  return def.nodes.filter((n) => !joined.has(n.id) && n.kind !== "trigger" && n.kind !== "end");
+}
+
+export function outlets(step: NewStep) {
+  return waysOut(step.existing ?? { id: "", ...step });
+}
+
 /** Aligned single paths read down the page. Leave branches and merges on
  * the normal left/right handles, where every outlet has a visible label. */
 export function verticalLinks(def: Def) {
@@ -234,11 +245,16 @@ export function verticalLinks(def: Def) {
 
 /** Put a step in and join it up. Gives the new definition and the step's id. */
 export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: string } {
-  const id = freshId(
-    def.nodes.map((n) => n.id),
-    step.title,
-    step.kind,
-  );
+  const unchanged = { def, id: "" };
+  const old = step.existing;
+  if (old && (!place || !("on" in place) || !looseSteps(def).includes(old))) return unchanged;
+  const id =
+    old?.id ??
+    freshId(
+      def.nodes.map((n) => n.id),
+      step.title,
+      step.kind,
+    );
   let where = place;
   if (!where && step.kind !== "trigger") {
     const open = def.nodes
@@ -258,12 +274,30 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
     const cut = where.on;
     const target = find(def, cut.to);
     const from = find(def, cut.from);
+    // A removed edge or a step that cannot continue must leave the draft intact.
+    // In particular never guess which answer should continue to the original target.
+    const ports = outlets(step);
+    const out = where.via ?? (ports.length === 1 ? ports[0]?.id : undefined);
+    if (
+      !from ||
+      !target ||
+      (old ?? step).kind === "trigger" ||
+      (old ?? step).kind === "end" ||
+      !out ||
+      !ports.some((p) => p.id === out) ||
+      !waysOut(from).some((p) => p.id === portOf(cut)) ||
+      !canConnect(def, from.id, target.id) ||
+      def.edges.filter((e) => same(e, cut)).length !== 1
+    )
+      return unchanged;
     const vertical = verticalLinks(def).down.has(cut.from);
     const origin = from?.position ?? { x: 0, y: 0 };
     const end = target?.position ?? { x: 0, y: 0 };
     const spot = vertical ? { x: origin.x, y: origin.y + DOWN } : { x: origin.x + ACROSS, y: end.y };
     // Only move descendants and only as far along this path as needed.
-    const shift = vertical ? Math.max(0, spot.y + DOWN - end.y) : end.x < spot.x + ACROSS ? ACROSS : 0;
+    const shift = vertical
+      ? Math.max(0, spot.y + Math.max(DOWN, 100 + ports.length * 24) - end.y)
+      : Math.max(0, spot.x + ACROSS - end.x);
     const nodes = def.nodes.map((n) =>
       shift && leadsTo(def, cut.to, n.id)
         ? {
@@ -275,12 +309,12 @@ export function addStep(def: Def, step: NewStep, place: Place): { def: Def; id: 
           }
         : n,
     );
-    const node = make(spot);
-    const out = waysOut(node)[0]?.id;
+    const node = old ? { ...old, position: spot } : make(spot);
     const edges = def.edges.flatMap((e) =>
-      same(e, cut) ? [edge(cut.from, portOf(cut), id), ...(out ? [edge(id, out, cut.to)] : [])] : [e],
+      same(e, cut) ? [edge(cut.from, portOf(cut), id), edge(id, out, cut.to)] : [e],
     );
-    return { def: { ...def, nodes: [...nodes, node], edges }, id };
+    const placed = old ? nodes.map((n) => (n.id === id ? node : n)) : [...nodes, node];
+    return { def: separateStacked({ ...def, nodes: placed, edges }), id };
   }
   if (where && "after" in where) {
     const from = find(def, where.after);

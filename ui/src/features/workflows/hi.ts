@@ -1,6 +1,23 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  Continue: "आगे बढ़ें",
+  "Move an unconnected step here": "बिना जुड़ा कदम यहाँ लाएँ",
+  "Insert here": "यहाँ जोड़ें",
+  "Which path continues to “{next}”?": "कौन सा रास्ता “{next}” तक जाएगा?",
+  "The other paths will stay open for you to connect.": "बाकी रास्ते खुले रहेंगे। उन्हें आप बाद में जोड़ सकते हैं।",
+  "This line changed. Choose it again.": "यह लाइन बदल गई है। इसे फिर से चुनें।",
+  "Editing shortcuts": "बदलाव के शॉर्टकट",
+  "Drop a step onto a highlighted line, or use the + on the line to insert a new or unconnected step.":
+    "किसी उभरी हुई लाइन पर कदम छोड़ें। लाइन पर + से भी नया या बिना जुड़ा कदम बीच में जोड़ सकते हैं।",
+  "On the canvas, hold Shift and drag to select several steps. Remove a line to disconnect steps without deleting them.":
+    "कैनवस पर कई कदम चुनने के लिए Shift दबाकर खींचें। कदमों को मिटाए बिना अलग करने के लिए बीच की लाइन हटाएँ।",
+  "Copy and cut include the selected steps’ settings on your clipboard. Cut also removes the steps.":
+    "कॉपी और कट करने पर चुने हुए कदमों की सेटिंग भी क्लिपबोर्ड में आती हैं। कट करने पर कदम हट भी जाते हैं।",
+  "Select all steps": "सभी कदम चुनें",
+  "Clear selection": "चयन हटाएँ",
+  Cut: "कट करें",
+  Paste: "पेस्ट करें",
   "Try different inputs": "अलग जानकारी डालकर आज़माएँ",
   "Start a separate trial from the beginning. Lookups are real. Messages, payments and other changes stay in preview.":
     "शुरू से अलग परीक्षण करें। जानकारी सचमुच खोजी जाती है। मैसेज, भुगतान और अन्य बदलाव सिर्फ़ प्रीव्यू में दिखेंगे।",

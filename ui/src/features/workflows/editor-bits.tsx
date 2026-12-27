@@ -67,7 +67,12 @@ export function useSteps({
       document.removeEventListener("paste", put);
     };
   });
-  useShortcut("mod+d", () => again(), selected.length > 0);
+  useShortcut(
+    "mod+d",
+    () => again(),
+    only && selected.length > 0,
+    (e) => !typing(e.target),
+  );
   useShortcut(
     "mod+a",
     (e) => {

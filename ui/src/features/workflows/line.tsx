@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { cx } from "@/kit";
 import { BoardContext } from "./card";
 
-export type LineData = { went: boolean; live: boolean; waits: boolean; faint: boolean };
+export type LineData = { went: boolean; live: boolean; waits: boolean; faint: boolean; inserting?: boolean };
 
 /** A thin grey line. Green while the step it leads to is being worked on. */
 export function Line({
@@ -30,26 +30,33 @@ export function Line({
     targetPosition,
     curvature: 0.3,
   });
-  const stroke = selected
-    ? "var(--focus)"
-    : data?.live
-      ? data.waits
-        ? "var(--wait-ring)"
-        : "var(--accent)"
-      : data?.went
-        ? "var(--field)"
-        : "var(--line-strong)";
+  const stroke = data?.inserting
+    ? "var(--accent)"
+    : selected
+      ? "var(--focus)"
+      : data?.live
+        ? data.waits
+          ? "var(--wait-ring)"
+          : "var(--accent)"
+        : data?.went
+          ? "var(--field)"
+          : "var(--line-strong)";
   return (
     <>
       <BaseEdge
         id={id}
         path={path}
         interactionWidth={0}
-        style={{ stroke, strokeWidth: data?.live || selected ? 1.75 : 1.25, opacity: data?.faint ? 0.6 : 1 }}
+        style={{
+          stroke,
+          strokeWidth: data?.inserting ? 4 : data?.live || selected ? 1.75 : 1.25,
+          opacity: data?.faint ? 0.6 : 1,
+        }}
       />
       {!readOnly && (
         <>
           <path
+            data-insert-edge={id}
             d={path}
             fill="none"
             strokeWidth={22}
@@ -59,12 +66,13 @@ export function Line({
           />
           <EdgeLabelRenderer>
             <span
+              data-insert-edge={id}
               onPointerEnter={() => setNear(true)}
               onPointerLeave={() => setNear(false)}
               style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
               className={cx(
                 "nodrag nopan pointer-events-auto absolute flex gap-0.5 rounded-sm transition-opacity focus-within:opacity-100",
-                near || selected ? "opacity-100" : "opacity-0",
+                near || selected || data?.inserting ? "opacity-100" : "opacity-0",
               )}
             >
               <button
@@ -85,6 +93,12 @@ export function Line({
               >
                 <X size={13} aria-hidden />
               </button>
+              {/* Keep the drag target mounted through drop, including when it is a button. */}
+              {data?.inserting && (
+                <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-accent-soft px-2 py-1 text-sm font-medium text-accent-text">
+                  {t("Insert here")}
+                </span>
+              )}
             </span>
           </EdgeLabelRenderer>
         </>

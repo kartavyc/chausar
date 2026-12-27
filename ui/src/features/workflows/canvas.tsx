@@ -4,7 +4,7 @@ import {
   type Connection,
   type Edge,
   MiniMap,
-  type Node,
+  type Node as FlowNode,
   type OnConnectEnd,
   ReactFlow,
   ReactFlowProvider,
@@ -18,7 +18,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
 import { IconButton } from "@/kit";
-import { DRAG, StepPopover } from "./add-step";
+import { DRAG, StepPopover, type PaletteDrag } from "./add-step";
 import { BoardContext, Card, type CardData } from "./card";
 import { ActualSize, FindStep } from "./find-step";
 import { Line, type LineData } from "./line";
@@ -41,7 +41,7 @@ import type { Names } from "./names";
 import { type RunLook, asks } from "./overlay";
 import { detail, nameOf } from "./words";
 
-type CardNode = Node<CardData, "card">;
+type CardNode = FlowNode<CardData, "card">;
 type LineEdge = Edge<LineData, "line">;
 const nodeTypes = { card: Card };
 /** Smaller than this the words on a card cannot be read. */
@@ -57,6 +57,7 @@ export type CanvasProps = {
   onSelect: (ids: string[]) => void;
   /** Leave out to look only. */
   onChange?: (f: (d: Def) => Def, merge?: string) => void;
+  drag?: PaletteDrag | null;
   onAdd?: (step: NewStep, place: Place) => void;
   onTidy?: () => void;
   /** A preview inside a page, with no room for a map. */
@@ -81,13 +82,14 @@ function Board({
   onSelect,
   onChange,
   onAdd,
+  drag,
   onTidy,
   small,
   children,
 }: CanvasProps) {
   const flow = useReactFlow<CardNode, LineEdge>();
   const readOnly = !onChange;
-  const [adding, setAdding] = useState<{ place: Place; anchor: HTMLElement } | null>(null);
+  const [adding, setAdding] = useState<{ place: Place; anchor: HTMLElement; def: Def } | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
   const built = useMemo(() => {
@@ -156,9 +158,20 @@ function Board({
       });
   }, [def, look]);
   const [line, setLine] = useState<string | null>(null);
+  const [over, setOver] = useState<{ token: string; edge: string }>();
+  const insert = drag && over?.token === drag.token && drag.def === def ? over.edge : undefined;
+  const targetEdge = (el: EventTarget) =>
+    el instanceof Element ? el.closest<HTMLElement>("[data-insert-edge]")?.dataset.insertEdge : undefined;
   const drawn = useMemo(
-    () => edges.map((e) => (e.id === line ? { ...e, selected: true } : e)),
-    [edges, line],
+    () =>
+      edges.map((e) =>
+        e.id === insert && e.data
+          ? { ...e, data: { ...e.data, inserting: true } }
+          : e.id === line
+            ? { ...e, selected: true }
+            : e,
+      ),
+    [edges, line, insert],
   );
 
   const byId = useCallback((id: string) => def.edges.find((e) => edgeId(e) === id), [def.edges]);
@@ -166,17 +179,17 @@ function Board({
     () => ({
       readOnly,
       add: (from: string, port: string, anchor: HTMLElement) =>
-        setAdding({ place: { after: from, port }, anchor }),
+        setAdding({ def, place: { after: from, port }, anchor }),
       insert: (id: string, anchor: HTMLElement) => {
         const on = byId(id);
-        if (on) setAdding({ place: { on }, anchor });
+        if (on) setAdding({ def, place: { on }, anchor });
       },
       cut: (id: string) => {
         const gone = byId(id);
         if (gone) onChange?.((d) => disconnect(d, gone));
       },
     }),
-    [readOnly, byId, onChange],
+    [readOnly, byId, onChange, def],
   );
 
   // Show a step that was just added or picked in the list, if it is out of sight. Look again when
@@ -284,11 +297,12 @@ function Board({
       spot.style.cssText = `position:fixed;left:${at.clientX}px;top:${at.clientY}px;width:1px;height:1px`;
       box.current?.append(spot);
       setAdding({
+        def,
         place: { after: state.fromHandle.nodeId, port: state.fromHandle.id ?? "out" },
         anchor: spot,
       });
     },
-    [readOnly],
+    [readOnly, def],
   );
   const close = () => {
     if (adding?.anchor.parentElement === box.current) adding.anchor.remove();
@@ -301,17 +315,31 @@ function Board({
         ref={box}
         className="relative h-full"
         onDragOver={(e) => {
-          if (!readOnly && e.dataTransfer.types.includes(DRAG)) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "copy";
-          }
+          if (!drag || drag.def !== def || !onAdd || !e.dataTransfer.types.includes(DRAG)) return;
+          e.preventDefault();
+          const edge = targetEdge(e.target);
+          const allowed = !edge || (drag.step.kind !== "trigger" && drag.step.kind !== "end" && byId(edge));
+          e.dataTransfer.dropEffect = allowed ? "copy" : "none";
+          if (edge && allowed) {
+            if (insert !== edge) setOver({ token: drag.token, edge });
+          } else if (insert) setOver(undefined);
+        }}
+        onDragLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+            setOver(undefined);
         }}
         onDrop={(e) => {
-          const raw = e.dataTransfer.getData(DRAG);
-          if (!raw || !onAdd) return;
+          setOver(undefined);
+          if (!drag || drag.def !== def || !onAdd || e.dataTransfer.getData(DRAG) !== drag.token) return;
           e.preventDefault();
+          const edge = targetEdge(e.target);
+          if (edge) {
+            const on = byId(edge);
+            if (on) onAdd(drag.step, { on });
+            return;
+          }
           const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-          onAdd(JSON.parse(raw) as NewStep, { at: { x: Math.round(at.x - 120), y: Math.round(at.y - 28) } });
+          onAdd(drag.step, { at: { x: Math.round(at.x - 120), y: Math.round(at.y - 28) } });
         }}
       >
         <ReactFlow<CardNode, LineEdge>
@@ -402,13 +430,14 @@ function Board({
         {onAdd && (
           <StepPopover
             key={adding ? "open" : "closed"}
-            anchor={adding?.anchor ?? null}
+            anchor={adding?.def === def ? adding.anchor : null}
+            between={adding?.place && "on" in adding.place ? def : undefined}
             names={names}
             onClose={close}
             onPick={(s) => {
               const place = adding?.place ?? null;
               close();
-              onAdd(s, place);
+              if (adding?.def === def) onAdd(s, place);
             }}
           />
         )}

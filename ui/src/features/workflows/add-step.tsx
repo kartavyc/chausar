@@ -5,11 +5,12 @@ import { useMemo, useState } from "react";
 import type { NodeKind, PaletteTool } from "@/contracts";
 import { t } from "@/i18n";
 import { cx } from "@/kit";
+import { useNarrow } from "@/shell/layout";
 import { panelLook } from "@/kit/overlay";
-import type { Config, NewStep } from "./model";
+import { looseSteps, type Def, type Config, type NewStep } from "./model";
 import type { Names } from "./names";
 import { brief } from "./brief";
-import { icons, kindNames } from "./words";
+import { icons, kindNames, nameOf } from "./words";
 
 const groups: { title: string; kinds: NodeKind[] }[] = [
   { title: "Do something", kinds: ["agent", "tool", "human", "model"] },
@@ -79,6 +80,9 @@ export function findTools(tools: PaletteTool[], text: string, most = 30): Palett
 }
 
 export const DRAG = "application/x-chausar-step";
+// Only an opaque token crosses the native drag boundary. Read the step
+// from this editor's own palette, never from a different page or window.
+export type PaletteDrag = { token: string; step: NewStep; def: Def };
 
 export function StepList({
   names,
@@ -86,12 +90,15 @@ export function StepList({
   className,
   drag,
   noStart,
+  between,
 }: {
   names: Names;
   onPick: (s: NewStep) => void;
   className?: string;
   /** Rows can be dragged onto the canvas. */
-  drag?: boolean;
+  drag?: (step: { token: string; step: NewStep } | null) => void;
+  /** An existing line. The step must be able to carry on to the destination. */
+  between?: Def;
   /** Where a start makes no sense: in the middle of a path. */
   noStart?: boolean;
 }) {
@@ -102,6 +109,15 @@ export function StepList({
   );
   const typed = text.trim().toLowerCase();
   const tools = useMemo(() => findTools(names.palette?.tools ?? [], typed), [names.palette, typed]);
+  const loose = useMemo(
+    () =>
+      between
+        ? looseSteps(between).filter((s) =>
+            [nameOf(s), s.id, t(kindNames[s.kind])].join(" ").toLowerCase().includes(typed),
+          )
+        : [],
+    [between, typed],
+  );
   const ofKind = (kind: NodeKind): NewStep => ({
     kind,
     title: t(kindNames[kind]),
@@ -119,11 +135,14 @@ export function StepList({
         key={key}
         value={key}
         onSelect={() => onPick(step)}
-        draggable={drag}
+        draggable={!!drag}
+        onDragEnd={drag ? () => drag(null) : undefined}
         onDragStart={
           drag
             ? (e) => {
-                e.dataTransfer.setData(DRAG, JSON.stringify(step));
+                const token = crypto.randomUUID();
+                e.dataTransfer.setData(DRAG, token);
+                drag({ token, step });
                 e.dataTransfer.effectAllowed = "copy";
               }
             : undefined
@@ -153,10 +172,25 @@ export function StepList({
         className="h-10 shrink-0 border-b border-line bg-transparent px-3 outline-none touch:text-[16px]"
       />
       <Command.List className="min-h-0 flex-1 overflow-y-auto p-1">
+        {loose.length > 0 && (
+          <Command.Group
+            heading={t("Move an unconnected step here")}
+            className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-0.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-sm [&_[cmdk-group-heading]]:text-mute"
+          >
+            {loose.map((s) =>
+              row(
+                "existing/" + s.id,
+                { kind: s.kind, title: nameOf(s), config: s.config ?? {}, existing: s },
+                t(kindNames[s.kind]) + " · " + s.id,
+              ),
+            )}
+          </Command.Group>
+        )}
         {groups.map((g) => {
           const kinds = g.kinds.filter(
             (k) =>
               !(noStart && k === "trigger") &&
+              !(between && k === "end") &&
               `${t(kindNames[k])} ${t(about[k])}`.toLowerCase().includes(typed),
           );
           return kinds.length ? (
@@ -194,33 +228,36 @@ export function StepList({
 /** The same list, opened next to the plus that was pressed. */
 export function StepPopover({
   anchor,
+  between,
   names,
   onPick,
   onClose,
 }: {
   anchor: HTMLElement | null;
+  between?: Def;
   names: Names;
   onPick: (s: NewStep) => void;
   onClose: () => void;
 }) {
   const at = useMemo(() => ({ current: anchor }), [anchor]);
+  const narrow = useNarrow();
   if (!anchor) return null;
   return (
     <P.Root open onOpenChange={(o) => !o && onClose()}>
       <P.Anchor virtualRef={at as React.RefObject<HTMLElement>} />
       <P.Portal>
         <P.Content
-          side="right"
+          side={narrow ? "bottom" : "right"}
           align="start"
           sideOffset={8}
           collisionPadding={8}
           aria-label={t("Add a step")}
           className={cx(
-            "anim-pop flex h-[min(26rem,var(--radix-popover-content-available-height))] w-80",
+            "anim-pop flex h-[min(26rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1rem)]",
             panelLook,
           )}
         >
-          <StepList names={names} onPick={onPick} className="flex-1" noStart />
+          <StepList names={names} onPick={onPick} className="flex-1" noStart between={between} />
         </P.Content>
       </P.Portal>
     </P.Root>

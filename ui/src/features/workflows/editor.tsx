@@ -1,5 +1,5 @@
 /** The workflow editor. The canvas and the list are two views of one definition; the panel beside them is shared. */
-import { Ellipsis, History, Play, Redo2, Undo2 } from "lucide-react";
+import { Ellipsis, History, Play, Redo2, Undo2, Keyboard } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { WorkflowView } from "@/contracts";
 import { useAction, useCall, useOp } from "@/engine";
@@ -21,11 +21,25 @@ import {
 import { useNarrow, useRoomy } from "@/shell/layout";
 import { go, useQueryValue } from "@/shell/router";
 import type { ScreenProps } from "@/shell/feature";
-import { StepList, StepPopover } from "./add-step";
+import { type PaletteDrag, StepList, StepPopover } from "./add-step";
+import { ChooseWay, EditingHelp, type Insertion } from "./insert";
+import { useMay } from "@/shell/role";
 import { AskSide } from "./ask-side";
 import { Canvas } from "./canvas";
 import { useFile } from "./file";
-import { type NewStep, type Place, addStep, copy, defOf, find, move, paste, remove } from "./model";
+import {
+  type Def,
+  type NewStep,
+  type Place,
+  outlets,
+  addStep,
+  copy,
+  defOf,
+  find,
+  move,
+  paste,
+  remove,
+} from "./model";
 import { notOwners } from "./hands";
 import { useNames } from "./names";
 import { Preflight } from "./preflight-side";
@@ -69,7 +83,11 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [side, setSide] = useState<SideName | null>(null);
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [adding, setAdding] = useState<{ place: Place; anchor: HTMLElement } | null>(null);
+  const mayEdit = useMay("workflows.save");
+  const [drag, setDrag] = useState<PaletteDrag | null>(null);
+  const [route, askRoute] = useState<Insertion>();
+  const [help, showHelp] = useState(false);
+  const [adding, setAdding] = useState<{ def: Def; place: Place; anchor: HTMLElement } | null>(null);
   const [run, setRun] = useQueryValue("run");
   const [fix, setFix] = useState<string | undefined>();
   const [tab, setTab] = useState<Tab>("result");
@@ -88,10 +106,19 @@ function Editor({ view: w }: { view: WorkflowView }) {
     if (ids.length) setSide(null);
   }, []);
   const add = (step: NewStep, place: Place) => {
+    if (!mayEdit) return;
+    if (place && "on" in place && !place.via && outlets(step).length > 1) {
+      askRoute({ def, step, on: place.on });
+      return;
+    }
     const x = addStep(def, step, place);
-    change(() => x.def);
+    if (!x.id) {
+      toast(t("This line changed. Choose it again."));
+      return;
+    }
+    change((current) => (current === def ? x.def : current));
     select([x.id]);
-    setFresh(x.id);
+    setFresh(step.existing ? null : x.id);
   };
   const drop = (ids = selected) => {
     if (!ids.length) return;
@@ -138,15 +165,16 @@ function Editor({ view: w }: { view: WorkflowView }) {
   };
 
   // --- keyboard ---
-  const only = as === "canvas" || selected.length > 0;
-  useShortcut("mod+z", (ev) => (typing(ev.target) ? document.execCommand("undo") : e.undo()));
-  useShortcut("mod+shift+z", (ev) => (typing(ev.target) ? document.execCommand("redo") : e.redo()));
-  useShortcut("backspace", () => drop(), selected.length > 0);
-  useShortcut("delete", () => drop(), selected.length > 0);
+  const editable = mayEdit && !route && !help;
+  const only = editable && (as === "canvas" || selected.length > 0);
+  useShortcut("mod+z", (ev) => (typing(ev.target) ? document.execCommand("undo") : e.undo()), editable);
+  useShortcut("mod+shift+z", (ev) => (typing(ev.target) ? document.execCommand("redo") : e.redo()), editable);
+  useShortcut("backspace", () => drop(), editable && selected.length > 0);
+  useShortcut("delete", () => drop(), editable && selected.length > 0);
   useShortcut(
     "escape",
     () => (selected.length ? setPicked([]) : setSide(null)),
-    selected.length > 0 || side !== null,
+    !help && !route && (selected.length > 0 || side !== null),
   );
   useSteps({ def, selected, only, again, drop, change, select });
 
@@ -264,6 +292,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               { label: t("Versions"), onSelect: () => open("versions") },
               { label: t("Tests"), onSelect: () => open("tests") },
               { label: t("Settings"), onSelect: () => open("settings") },
+              mayEdit && { label: t("Editing shortcuts"), icon: Keyboard, onSelect: () => showHelp(true) },
               "separator",
               {
                 label: t("Make a copy"),
@@ -303,7 +332,12 @@ function Editor({ view: w }: { view: WorkflowView }) {
       <div className="flex h-full min-h-0">
         {as === "canvas" && palette && roomy && (
           <aside aria-label={t("Steps to add")} className="flex w-72 shrink-0 flex-col border-r border-line">
-            <StepList names={names} onPick={(s) => add(s, null)} drag className="min-h-0 flex-1" />
+            <StepList
+              names={names}
+              onPick={(s) => add(s, null)}
+              drag={(d) => setDrag(d ? { ...d, def } : null)}
+              className="min-h-0 flex-1"
+            />
           </aside>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
@@ -331,7 +365,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
                 selected={selected}
                 onSelect={select}
                 onChange={change}
-                onAdd={add}
+                drag={drag}
+                onAdd={mayEdit ? add : undefined}
                 onTidy={() => void tidy().catch(toastError)}
               />
             ) : (
@@ -343,7 +378,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
                   problems={shownProblems}
                   selected={selected}
                   onSelect={select}
-                  onAdd={(place, anchor) => setAdding({ place, anchor })}
+                  onAdd={(place, anchor) => setAdding({ def, place, anchor })}
                 />
               </div>
             )}
@@ -351,7 +386,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               as={as}
               palette={palette}
               onPalette={() => setPalette(!palette)}
-              onAdd={(anchor) => setAdding({ place: null, anchor })}
+              onAdd={(anchor) => setAdding({ def, place: null, anchor })}
               onAsk={() => {
                 setFix(undefined);
                 open("ask");
@@ -369,15 +404,28 @@ function Editor({ view: w }: { view: WorkflowView }) {
       </div>
       <StepPopover
         key={adding ? "open" : "closed"}
-        anchor={adding?.anchor ?? null}
+        anchor={adding?.def === def ? adding.anchor : null}
+        between={adding?.place && "on" in adding.place ? def : undefined}
         names={names}
         onClose={() => setAdding(null)}
         onPick={(s) => {
           const place = adding?.place ?? null;
           setAdding(null);
-          add(s, place);
+          if (adding?.def === def) add(s, place);
         }}
       />
+      {help && <EditingHelp close={() => showHelp(false)} />}
+      {route && (
+        <ChooseWay
+          insertion={route}
+          current={def}
+          close={() => askRoute(undefined)}
+          pick={(via) => {
+            askRoute(undefined);
+            if (route.def === def) add(route.step, { on: route.on, via });
+          }}
+        />
+      )}
       {ask && (
         <StartDialog
           id={w.id}
