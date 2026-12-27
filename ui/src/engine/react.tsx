@@ -74,14 +74,23 @@ export function EngineProvider({ server, children }: { server: Server; children:
     });
     // A phone's permissions can change during a disconnect. A narrowed workspace list
     // may leave no visible event, so verify active views even when there was no replay.
-    let connected = engine.status.state === "online";
+    let online = engine.status.state === "online";
+    let hadConnection = online;
     const offStatus = engine.onStatus(() => {
-      if (engine.status.state !== "online") return;
-      if (connected) {
+      const next = engine.status.state === "online";
+      if (next === online) return;
+      online = next;
+      if (!online) {
+        // The engine also closes the socket when it changes a device's access. Clear the old
+        // permissions now so they cannot reappear after the next hello, before people.me answers.
+        void client.resetQueries({ queryKey: ["people.me"] });
+        return;
+      }
+      if (hadConnection) {
         client.removeQueries({ type: "inactive" });
         void client.invalidateQueries({ refetchType: "active" }, { cancelRefetch: false });
       }
-      connected = true;
+      hadConnection = true;
     });
     const offReset = engine.onReset(() => void client.resetQueries());
     return () => {

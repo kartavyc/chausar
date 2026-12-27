@@ -1,9 +1,10 @@
 import type { AgentLevel, Conversation, Me, Role } from "@/contracts";
-import { type OpName, useOp } from "@/engine";
+import { type OpName, useOp, useStatus } from "@/engine";
 
 function useMe(): Me | undefined {
+  const online = useStatus().state === "online";
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  return me.error ? undefined : me.data;
+  return online && !me.error ? me.data : undefined;
 }
 
 /** What the person at this device may do (`people.me`). Undefined until the engine answers. */
