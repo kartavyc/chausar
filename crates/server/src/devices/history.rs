@@ -1,8 +1,7 @@
 //! Only the owner can read the server's access history. Snapshot names here, never
 //! in shared event payloads, so renames and removals don't rewrite past changes.
-use super::owner_only;
 use chausar_kernel::rusqlite::{OptionalExtension, params};
-use chausar_kernel::{Ctx, Empty, Op, Result, Role, Setup, Tx};
+use chausar_kernel::{Actor, Code, Ctx, Empty, Error, Op, Result, Role, Setup, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -128,7 +127,9 @@ pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("devices.history", "Review changes to device access").ui_only(),
         |c: Ctx, _: Empty| async move {
-            owner_only(&c)?;
+            if !matches!(c.actor, Actor::Owner) {
+                return Err(Error::new(Code::Denied, "Only the owner can manage devices."));
+            }
             c.read(|db| {
                 let mut q = db.prepare(
                     "SELECT seq,at,kind,device,changed_by,prior,granted

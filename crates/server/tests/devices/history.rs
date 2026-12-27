@@ -94,7 +94,12 @@ async fn history_is_never_available_to_automation() {
             step: None,
             reach: Some(Reach { autonomy, agents: vec![], tools: None, author: None }),
         };
-        for actor in [testkit::agent(&k, "fiction"), k.ctx(workflow, Some(&testkit::first_workspace(&k)))] {
+        let ws = testkit::first_workspace(&k);
+        for actor in [
+            testkit::agent(&k, "fiction"),
+            k.ctx(workflow, Some(&ws)),
+            k.ctx(Actor::system("fiction"), Some(&ws)),
+        ] {
             assert!(actor.call(READ, json!({})).await.is_err());
         }
         k.shutdown().await;
