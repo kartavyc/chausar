@@ -3617,6 +3617,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Choose a main team chat to clear.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a matching data type and path, or remove the line.",
       "crate": "workflows"
     },
@@ -8985,6 +8989,10 @@
       "crate": "market"
     },
     {
+      "text": "Move reviewed schedules to another time zone",
+      "crate": "workflows"
+    },
+    {
       "text": "Move them to another state before removing it.",
       "crate": "business"
     },
@@ -10386,6 +10394,10 @@
     },
     {
       "text": "Only the owner on this computer can manage audit forwarding.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can manage client keys.",
       "crate": "server"
     },
     {
@@ -12633,6 +12645,14 @@
       "crate": "server"
     },
     {
+      "text": "Review clearing a team channel",
+      "crate": "agents"
+    },
+    {
+      "text": "Review client keys in this workspace",
+      "crate": "server"
+    },
+    {
       "text": "Review company directories",
       "crate": "server"
     },
@@ -12723,6 +12743,10 @@
     {
       "text": "Review the current posting and prepare the application again.",
       "crate": "careers"
+    },
+    {
+      "text": "Review the latest times before moving the schedules.",
+      "crate": "workflows"
     },
     {
       "text": "Review this MCP event routine before switching it on.",
@@ -16957,6 +16981,10 @@
       "crate": "agents"
     },
     {
+      "text": "The channel, its history or its audience changed. Review it before clearing.",
+      "crate": "agents"
+    },
+    {
       "text": "The charge changed. Check the current amount first.",
       "crate": "content"
     },
@@ -18299,6 +18327,10 @@
     {
       "text": "The saved wording for \"{kind}\" cannot be used. {value}",
       "crate": "careers"
+    },
+    {
+      "text": "The schedules changed while you were reviewing them.",
+      "crate": "workflows"
     },
     {
       "text": "The screen picture was not made.",

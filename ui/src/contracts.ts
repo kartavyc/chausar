@@ -2107,6 +2107,24 @@ export type Changes = {
 
 export type Channel = "email" | "whatsapp" | "sms" | "letter" | "in_app" | "document";
 
+export type ChannelAgent = {
+  id: string;
+  name: string;
+};
+
+export type ChannelClearPreview = {
+  revision: string;
+  title: string;
+  agents: ChannelAgent[];
+  readers: WorkspacePerson[];
+  pending_invite: boolean;
+  messages: number;
+  queued: number;
+  active: number;
+  provider_copies: number;
+  cleanup: Cleanup[];
+};
+
 export type ChannelSettings = {
   id: string;
   revision: string;
@@ -2471,6 +2489,14 @@ export type ClassifyReply = {
   about?: OutreachAbout | null;
 };
 
+export type Cleanup = {
+  provider_id: string;
+  provider: string;
+  outcome: CleanupOutcome;
+};
+
+export type CleanupOutcome = "pending" | "deleted" | "archived" | "retained" | "shared" | "failed";
+
 export type Cleared = {
   /** Records emptied. */
   records: number;
@@ -2494,6 +2520,24 @@ export type ClickIn = {
   /** A point on the page instead of a ref, in CSS pixels of what the tab shows. The control under it is judged; where none can be found, it is treated as sending. */
   x?: number | null;
   y?: number | null;
+};
+
+export type ClientKeyGroup = {
+  endpoint?: string | null;
+  keys: Listed[];
+};
+
+export type ClientKeyReader = {
+  id: string;
+  name: string;
+  /** None means the device has chat access without a per-agent restriction. */
+  chat_agents?: string[] | null;
+};
+
+export type ClientKeySettings = {
+  mcp: ClientKeyGroup;
+  model: ClientKeyGroup;
+  readers: ClientKeyReader[];
 };
 
 export type Clip = {
@@ -2526,6 +2570,13 @@ export type Clip = {
   opacity?: number | null;
   /** Leave this clip's own sound out. */
   mute?: boolean;
+};
+
+export type ClockSchedule = {
+  id: string;
+  title: string;
+  before: number;
+  after: number;
 };
 
 export type ClockState = "running" | "paused";
@@ -2690,6 +2741,14 @@ export type ComputerEntry = {
   action: string;
   outcome: string;
   at: number;
+};
+
+export type ComputerRecoveryPreview = {
+  review_id: string;
+  can_repair: boolean;
+  disk_present: boolean;
+  restore_supported: boolean;
+  snapshot_saved_at?: number | null;
 };
 
 export type ComputerReport = {
@@ -3240,6 +3299,12 @@ export type ConversationBranch = {
   title?: string | null;
 };
 
+export type ConversationClear = {
+  id: string;
+  /** Required for a channel. Use the revision from conversations.clear_preview. */
+  revision?: string | null;
+};
+
 export type ConversationContext = {
   agents: ContextUse[];
   policy: ContextPolicy;
@@ -3722,6 +3787,11 @@ export type DeviceTeamCreate = {
   second_name: string;
   second: TeamRoom;
   confirm_existing?: boolean;
+};
+
+export type DeviceTimezoneChange = {
+  from: string;
+  to: string;
 };
 
 export type Dialog = {
@@ -6927,6 +6997,7 @@ export type Listed = {
   id: string;
   name: string;
   device_id: string;
+  device_name: string;
   workspace_id: string;
   bot_ids: string[];
   created_at: number;
@@ -8852,6 +8923,11 @@ export type MoveInput = {
   answers?: Record<string, unknown> | null;
   record: string;
   event: string;
+};
+
+export type MoveTimezone = {
+  change: DeviceTimezoneChange;
+  revision: string;
 };
 
 export type MoveWorkspace = {
@@ -11556,21 +11632,13 @@ export type Preview = {
 };
 
 export type Preview2 = {
-  review_id: string;
-  can_repair: boolean;
-  disk_present: boolean;
-  restore_supported: boolean;
-  snapshot_saved_at?: number | null;
-};
-
-export type Preview3 = {
   /** Open on this Chausar, such as `/sites/preview/<token>/`. Works for two hours. */
   path: string;
   expires_at: number;
   n: number;
 };
 
-export type Preview4 = {
+export type Preview3 = {
   title: string;
   summary: string;
   plan: Plan2;
@@ -13256,6 +13324,8 @@ export type ReviewedTask = {
 
 export type Revoke = {
   id: string;
+  /** Desktop Settings revokes only within its open workspace. */
+  workspace_id?: string | null;
 };
 
 export type Revoke2 = {
@@ -16654,6 +16724,11 @@ export type TimelinePreview = {
   review: string;
 };
 
+export type TimezoneReview = {
+  revision: string;
+  schedules: ClockSchedule[];
+};
+
 export type Timing = "earlier" | "standard" | "later";
 
 export type ToRead = {
@@ -17639,6 +17714,7 @@ export type WeekQuery = {
   days?: number | null;
   /** When set, start on the Monday containing `from` and count whole calendar days in this zone. Scheduling still uses the original zone. */
   calendar_timezone?: string | null;
+  device_timezone_change?: DeviceTimezoneChange | null;
 };
 
 export type WeekView = {
@@ -17646,6 +17722,7 @@ export type WeekView = {
   entries: WeekEntry[];
   /** Runs too often to draw each time: shown as a line of its own. */
   frequent: WeekFrequent[];
+  timezone_review?: TimezoneReview | null;
 };
 
 export type WhatsAppAttachment = {
@@ -19546,7 +19623,7 @@ export interface Ops {
   /** Recover one remote computer (spend) */
   "computer.machine_recover": { input: Recover; output: Record2 };
   /** Check recovery for a remote computer (fetch) */
-  "computer.machine_recovery_preview": { input: ById3; output: Preview2 };
+  "computer.machine_recovery_preview": { input: ById3; output: ComputerRecoveryPreview };
   /** Start a remote computer (spend) */
   "computer.machine_start": { input: ById3; output: Record2 };
   /** Stop a remote computer (send) */
@@ -19828,7 +19905,9 @@ export interface Ops {
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Clear a conversation (delete) */
-  "conversations.clear": { input: ById; output: Done };
+  "conversations.clear": { input: ConversationClear; output: Done };
+  /** Review clearing a team channel (read) */
+  "conversations.clear_preview": { input: ById; output: ChannelClearPreview };
   /** Make room in a long conversation (write) */
   "conversations.compact": { input: ById; output: Compacted };
   /** Shorten a conversation now (write) */
@@ -19965,6 +20044,8 @@ export interface Ops {
   "devices.apply_custom_role": { input: ApplyCustomRole; output: Done };
   /** Check access to signed-in Chrome (read) */
   "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
+  /** Review client keys in this workspace (read) */
+  "devices.client_key_settings": { input: Empty; output: ClientKeySettings };
   /** Confirm the member using this device (admin) */
   "devices.confirm_team_device": { input: ConfirmTeamDevice; output: Done };
   /** List custom roles for linked devices (read) */
@@ -20800,7 +20881,7 @@ export interface Ops {
   /** Pause a playbook (admin) */
   "playbooks.pause": { input: ById4; output: View3 };
   /** Preview a playbook (read) */
-  "playbooks.preview": { input: PreviewInput; output: Preview4 };
+  "playbooks.preview": { input: PreviewInput; output: Preview3 };
   /** Score a prospect (read) */
   "playbooks.qualify": { input: QualifyInput; output: Qualified };
   /** Remove a playbook (admin) */
@@ -20883,6 +20964,8 @@ export interface Ops {
   "routines.history": { input: RoutineHistoryQuery; output: RoutineLog[] };
   /** List routines (read) */
   "routines.list": { input: Empty; output: RoutineRow[] };
+  /** Move reviewed schedules to another time zone (admin) */
+  "routines.move_timezone": { input: MoveTimezone; output: number };
   /** Pause a routine (write) */
   "routines.pause": { input: RoutineChange; output: Routine };
   /** Remove a routine (write) */
@@ -21002,7 +21085,7 @@ export interface Ops {
   /** Measure the client's old website (write) */
   "sites.measure_old": { input: OldIn; output: unknown };
   /** Look at a website version (write) */
-  "sites.preview": { input: VersionIn; output: Preview3 };
+  "sites.preview": { input: VersionIn; output: Preview2 };
   /** Website link status (read) */
   "sites.publication": { input: SiteId; output: SitePublication };
   /** Copy a website link (read) */
