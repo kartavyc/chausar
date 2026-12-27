@@ -27,6 +27,9 @@ struct ComputerSessions {
     view_role: crate::view::ViewRole,
     view: Option<crate::view::WindowView>,
     view_starts: u64,
+    last_view_end: Option<String>,
+    window_problem: Option<String>,
+    team_view_available: bool,
     live_view_available: bool,
     /// Changes even when a session ended between two menu bar updates.
     starts: u64,
@@ -305,7 +308,26 @@ pub(crate) fn register(s: &mut Setup) {
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
             let (view_role, view, view_starts) = crate::view::status(&c)?;
             let live_view_available = crate::view::live_available(&c);
-            Ok(ComputerSessions { active, starts, view_role, view, view_starts, live_view_available })
+            let last_view_end = crate::view::last(&c)?;
+            let window_problem =
+                if c.workspace_opt().is_some() && !matches!(view_role, crate::view::ViewRole::Unavailable) {
+                    let n = c.k.ext::<Native>().ok_or_else(|| Error::internal("missing computer"))?;
+                    let p = crate::ops::blocking(move || Ok(n.0.permissions())).await?;
+                    crate::capability::issue(&c, &p)?
+                } else {
+                    None
+                };
+            Ok(ComputerSessions {
+                active,
+                starts,
+                view_role,
+                view,
+                view_starts,
+                live_view_available,
+                window_problem,
+                last_view_end,
+                team_view_available: c.k.ops().get("agents.get").is_some(),
+            })
         },
     );
     s.ops.add(

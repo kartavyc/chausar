@@ -2,6 +2,21 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Chausar cannot control apps in this Wayland session.": "इस Wayland सत्र में Chausar ऐप नियंत्रित नहीं कर सकता।",
+  "Check screen and app permissions on the computer running Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ स्क्रीन और ऐप की अनुमतियाँ जाँचें।",
+  "Describe the task in one short line and choose 30 or 60 seconds.":
+    "एक छोटी पंक्ति में काम बताएँ और 30 या 60 सेकंड चुनें।",
+  "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.":
+    "इस होस्ट पर किसी ऐप की अनुमति नहीं है। जहाँ Chausar चल रहा है, उस कंप्यूटर की सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
+  "On the Mac running Chausar, allow Screen & System Audio Recording in Privacy & Security, then reopen Chausar.":
+    "जिस Mac पर Chausar चल रहा है, उसकी गोपनीयता और सुरक्षा में स्क्रीन और सिस्टम ऑडियो रिकॉर्डिंग की अनुमति दें और Chausar दोबारा खोलें।",
+  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility.":
+    "जिस Mac पर Chausar चल रहा है, उसकी सिस्टम सेटिंग खोलें। फिर गोपनीयता और सुरक्षा में एक्सेसिबिलिटी खोलें।",
+  "This engine has no X11 display. Check the desktop session on the host running Chausar.":
+    "इस इंजन के पास X11 डिस्प्ले नहीं है। जिस होस्ट पर Chausar चल रहा है, उसका डेस्कटॉप सत्र जाँचें।",
+  "This host cannot share window pictures on Windows or Linux.":
+    "यह होस्ट Windows या Linux पर विंडो की तस्वीरें साझा नहीं कर सकता।",
   "The picture is too large. Make the window smaller and try again.":
     "तस्वीर बहुत बड़ी है। विंडो छोटी करके फिर से कोशिश करें।",
   "Allow the reviewed window request": "जाँचे गए विंडो अनुरोध की अनुमति दें",
@@ -114,8 +129,6 @@ export const hi: Words = {
   "Use a control ref, or a point inside the app's window.":
     "कंट्रोल का ref इस्तेमाल करें, या ऐप की विंडो के अंदर कोई बिंदु।",
   "Use an app on this computer ({v})": "इस कंप्यूटर का कोई ऐप इस्तेमाल करें ({v})",
-  "Wayland lets apps send input only through the desktop's remote-desktop portal; your desktop will ask you to share the screen each session.":
-    "Wayland ऐप को इनपुट सिर्फ़ डेस्कटॉप के रिमोट-डेस्कटॉप पोर्टल से भेजने देता है; आपका डेस्कटॉप हर सत्र में स्क्रीन साझा करने को कहेगा।",
   "What was done on this computer": "इस कंप्यूटर पर क्या किया गया",
   "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.":
     "Windows ये अनुमतियाँ नहीं माँगता। एडमिनिस्ट्रेटर के रूप में चल रहे ऐप को नियंत्रित नहीं किया जा सकता।",

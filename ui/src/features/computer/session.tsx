@@ -13,7 +13,7 @@ export function useComputerSessions() {
     "computer.sessions",
     {},
     {
-      topics: ["computer_control", "computer_views", "workspaces", "devices", "holds"],
+      topics: ["computer_control", "computer_apps", "computer_views", "workspaces", "devices", "holds"],
       enabled: !!owner,
     },
   );

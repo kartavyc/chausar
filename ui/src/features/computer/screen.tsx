@@ -240,7 +240,9 @@ function Guidance({ guides }: { guides: Guide[] }) {
             <p className="font-medium">
               {g.permission === "accessibility"
                 ? t("Allow Chausar to control apps")
-                : t("Allow Chausar to see the screen")}
+                : g.permission === "screen_recording"
+                  ? t("Allow Chausar to see the screen")
+                  : t("Host permissions")}
             </p>
             <p className="mt-1 text-sm text-fg2">{said(g.steps)}</p>
             {g.settings_url && (

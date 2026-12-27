@@ -4,6 +4,7 @@
 
 mod activity;
 pub mod asks;
+mod capability;
 pub mod checked;
 mod desktop;
 pub mod forget;

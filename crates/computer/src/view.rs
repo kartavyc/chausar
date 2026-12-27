@@ -1,6 +1,8 @@
 //! Only the reviewing host captures pixels. A paired owner can collect a
 //! reviewed picture once, or explicitly request a separate short live view.
 mod live;
+mod preview;
+mod team;
 use crate::desktop::Access;
 use crate::model::{ViewEvent, ViewMachine, ViewState};
 use crate::{ops, safety, sessions};
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+pub(crate) use team::last;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +37,10 @@ pub(crate) struct WindowView {
     device_name: String,
     state: ViewState,
     remaining_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    team: Option<team::ReviewedTask>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reviewed_window: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
@@ -47,6 +54,7 @@ struct ViewTurn {
 #[serde(deny_unknown_fields)]
 struct ViewRequest {
     previous: Option<ViewTurn>,
+    task: Option<team::WindowTask>,
     #[serde(default)]
     live: bool,
 }
@@ -64,6 +72,7 @@ struct ViewPreview {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ViewApproval {
+    task: Option<team::WindowTask>,
     request: ViewTurn,
     #[serde(default)]
     live: bool,
@@ -86,6 +95,7 @@ struct ViewFrame {
 struct Picture {
     request: ViewTurn,
     app_key: String,
+    label: String,
     png: WindowPicture,
     target: Option<live::Target>,
 }
@@ -94,6 +104,8 @@ struct Picture {
 /// Only the writer can release pixels, in the transaction checking consent.
 #[derive(Default)]
 struct Display {
+    task: Mutex<Option<team::Bound>>,
+    last: Mutex<Option<team::Ended>>,
     picture: Mutex<Option<Picture>>,
     stream: Mutex<Option<live::Stream>>,
     capture: tokio::sync::Mutex<()>,
@@ -106,6 +118,7 @@ fn display(k: &Kernel) -> Result<Arc<Display>> {
 
 pub(crate) fn discard(k: &Kernel) {
     if let Some(screen) = k.ext::<Display>() {
+        screen.task.lock().unwrap_or_else(|p| p.into_inner()).take();
         screen.picture.lock().unwrap_or_else(|p| p.into_inner()).take();
         screen.stream.lock().unwrap_or_else(|p| p.into_inner()).take();
     }
@@ -169,7 +182,7 @@ fn current(db: &Connection) -> Result<Option<Session>> {
         .optional()?)
 }
 
-fn available(k: &Kernel, db: &Connection, ws: &str) -> Result<bool> {
+pub(crate) fn available(k: &Kernel, db: &Connection, ws: &str) -> Result<bool> {
     let shared =
         k.ext::<chausar_kernel::kernel::SharedWorkspace>().map_or(Ok(false), |f| (f.0)(db, ws, k.now()))?;
     Ok(!shared
@@ -194,7 +207,7 @@ impl Session {
     }
 
     fn live(&self, k: &Kernel, db: &Connection) -> Result<Option<OwnerDevice>> {
-        if k.now() < self.updated || k.now() >= self.deadline() || !available(k, db, &self.ws)? {
+        if k.now() < self.updated || self.remaining(k)? <= 0 || !available(k, db, &self.ws)? {
             return Ok(None);
         }
         if self.state == ViewState::Live && !live::valid(k, db, self)? {
@@ -236,9 +249,11 @@ pub(crate) fn status(c: &Ctx) -> Result<(ViewRole, Option<WindowView>, u64)> {
             return Ok(None);
         }
         let Some(d) = s.live(&c.k, db)? else { return Ok(None) };
-        let remaining_ms = s.deadline() - c.k.now();
+        let remaining_ms = s.remaining(&c.k)?;
         let workspace = db.query_row("SELECT name FROM workspaces WHERE id=?", [&s.ws], |r| r.get(0))?;
         Ok(Some(WindowView {
+            team: s.task(&c.k)?,
+            reviewed_window: preview::host_label(c, &s)?,
             id: s.id,
             turn: s.turn,
             workspace_id: s.ws,
@@ -264,6 +279,7 @@ pub(crate) fn stop(k: &Kernel, tx: &Tx, ws: Option<&str>, reason: &str) -> Resul
     tx.advance::<ViewMachine>(&s.id, ViewEvent::End, Some(reason))?;
     tx.execute("DELETE FROM computer_views WHERE id=?", [&s.id])?;
     discard(k);
+    team::remember(k, &s, reason)?;
     let action = match reason {
         "denied" => "view_denied",
         "expired" => "view_expired",
@@ -289,7 +305,7 @@ pub(crate) fn expire(k: &Kernel) -> Result<()> {
     Ok(())
 }
 
-fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
+async fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
     let id = viewer(c)?;
     if i.live && (i.previous.is_some() || !live_available(c)) {
         return Err(Error::new(
@@ -297,11 +313,18 @@ fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
             "Live view is unavailable here. Request one picture instead.",
         ));
     }
+    crate::capability::require_picture(c).await?;
+    let review = match i.task {
+        Some(_) if i.live || i.previous.is_some() => return Err(changed()),
+        Some(task) => Some(task.resolve(c).await?),
+        None => None,
+    };
     let ws = c.workspace()?;
     c.write(|tx| {
         let d = device(&c.k, tx, id)?.ok_or_else(changed)?;
         let next = if let Some(last) = i.previous {
             let s = check(c, tx, &last, ViewState::Viewed)?;
+            s.confirm(&c.k, None)?;
             tx.advance::<ViewMachine>(&s.id, ViewEvent::Request, None)?;
             tx.execute("UPDATE computer_views SET turn=turn+1 WHERE id=?", [&s.id])?;
             ViewTurn { id: s.id, turn: s.turn + 1 }
@@ -312,7 +335,8 @@ fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
             if current(tx)?.is_some() || !available(&c.k, tx, ws)? {
                 return Err(Error::new(Code::NotAllowedNow, "Window sharing needs an idle computer and an unshared workspace."));
             }
-            let session = new_id("view");
+            let session = new_id(if review.is_some() { "review" } else { "view" });
+            team::bind(&c.k, &session, review)?;
             tx.execute("INSERT INTO computer_views(id,workspace_id,device_id,device_grant,turn,state,created_at,updated_at)
                 VALUES(?,?,?,?,1,'waiting',?,?)", params![session,ws,id,d.grant,tx.now,tx.now])?;
             tx.emit(NewEvent::new(ws, "computer_views", "requested", &session, json!({})))?;
@@ -326,66 +350,6 @@ fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
         }
         Ok(next)
     })
-}
-
-async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
-    host(c)?;
-    let n = ops::native(c)?;
-    let access = Access::start(c)?;
-    let guard = c.clone();
-    let ViewPreview { request, pid, window, live } = i;
-    let waiting = pending(live);
-    let pending = request.clone();
-    c.read(|db| check(c, db, &pending, waiting))?;
-    let (app_key, bytes, target) = crate::desktop::read(c, move || {
-        let computer = &*n.0;
-        let app = computer.apps()?.into_iter().find(|a| a.pid == pid).ok_or_else(changed)?;
-        let app_key = safety::key(&app);
-        if let Some(why) = safety::blocked(&app) {
-            return Err(Error::new(Code::Denied, why));
-        }
-        guard.read(|db| {
-            let s = check(&guard, db, &pending, waiting)?;
-            if !sessions::allowed(db, &s.ws, &app_key)? {
-                return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
-            }
-            Ok(())
-        })?;
-        let target = live.then(|| live::Target::pin(computer, &app, window)).transpose()?;
-        let picture = match &target {
-            Some(t) => t.picture(computer, false),
-            None => ops::window_picture(computer, &app, Some(window), None),
-        };
-        computer.put_back();
-        let bytes = picture?;
-        if bytes.len() > 12 * 1024 * 1024 {
-            return Err(Error::invalid("The picture is too large. Make the window smaller and try again."));
-        }
-        if !computer.apps()?.contains(&app) || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err(changed());
-        }
-        Ok((app_key, bytes, target))
-    })
-    .await?;
-    let png = WindowPicture {
-        live_window: target.as_ref().map(live::Target::label),
-        preview: new_id("preview"),
-        base64: base64::engine::general_purpose::STANDARD.encode(bytes),
-    };
-    let result = c.write(|tx| {
-        let s = check(c, tx, &request, waiting)?;
-        if !sessions::allowed(tx, &s.ws, &app_key)? {
-            return Err(changed());
-        }
-        *display(&c.k)?.picture.lock().unwrap_or_else(|p| p.into_inner()) =
-            Some(Picture { request, app_key, target, png: png.clone() });
-        Ok(png)
-    });
-    if let Err(e) = access.check(c) {
-        discard(&c.k);
-        return Err(e);
-    }
-    result
 }
 
 fn reviewed<'a>(slot: &'a Option<Picture>, tx: &Tx, s: &Session) -> Result<&'a Picture> {
@@ -405,19 +369,21 @@ pub(crate) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("computer.view_request", "Ask to see a window").ui_only(),
-        |c: Ctx, i: ViewRequest| async move { request(&c, i) },
+        |c: Ctx, i: ViewRequest| async move { request(&c, i).await },
     );
     o.add(
         Op::write("computer.view_preview", "Preview a window on this computer").ui_only(),
-        |c: Ctx, i: ViewPreview| async move { preview(&c, i).await },
+        |c: Ctx, i: ViewPreview| async move { preview::take(&c, i).await },
     );
     o.add(
         Op::new(Effect::Admin, "computer.view_allow", "Allow the reviewed window request").ui_only(),
         |c: Ctx, i: ViewApproval| async move {
             host(&c)?;
-            Access::start(&c)?;
+            team::verify(&c, &i.request, pending(i.live)).await?;
+            crate::capability::require_picture(&c).await?;
             c.write(|tx| {
                 let session = check(&c, tx, &i.request, pending(i.live))?;
+                session.confirm(&c.k, i.task.as_ref())?;
                 let screen = display(&c.k)?;
                 let mut slot = screen.picture.lock().unwrap_or_else(|p| p.into_inner());
                 if reviewed(&slot, tx, &session)?.png.preview != i.preview {
@@ -446,10 +412,12 @@ pub(crate) fn register(s: &mut Setup) {
         Op::write("computer.view_frame", "Collect a shared window picture").ui_only(),
         |c: Ctx, i: ViewTurn| async move {
             viewer(&c)?;
+            crate::capability::require_picture(&c).await?;
             let access = Access::start(&c)?;
             // Retire a request whose audience changed, even if that change
             // is undone before the next background expiry check.
             expire(&c.k)?;
+            team::verify(&c, &i, ViewState::Ready).await?;
             let screen = display(&c.k)?;
             let frame = c.write(|tx| {
                 if current(tx)?.is_some_and(|s| s.state == ViewState::Live) {

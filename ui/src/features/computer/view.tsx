@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, RefreshCw } from "lucide-react";
 import {
   asError,
@@ -19,17 +19,29 @@ import { Button, ErrorNote, Field, IconButton, Section, Select, Status } from "@
 import { useLiveView, viewLabel } from "./live";
 import { useOpenApps } from "./access";
 import { useComputerSessions } from "./session";
+import { said } from "@/i18n/said";
+import { TeamDetails, TeamNote, TeamRequest, type Sharing, type View } from "./team-view";
 
-type View = NonNullable<Output<"computer.sessions">["view"]>;
 const requestOf = ({ id, turn }: View) => ({ id, turn });
 
 export function WindowSharing() {
   const sessions = useComputerSessions();
-  const role = sessions.data?.view_role;
+  const sharing: Sharing | undefined = sessions.data;
+  const role = sharing?.view_role;
   const view = sessions.data?.view;
   const ws = useWorkspace();
   const server = useCurrentServer();
   const [, choose] = useChosenWorkspace();
+  // The end event can remove the picture before view_end returns. The note
+  // may still open here, never after navigating away or changing workspace.
+  const page = JSON.stringify([server.id, ws.id]);
+  const mounted = useRef("");
+  useEffect(() => {
+    mounted.current = page;
+    return () => {
+      mounted.current = "";
+    };
+  }, [page]);
   const online = useStatus().state === "online";
   const engine = useEngine();
   const [ended, setEnded] = useState<{ id: string; ws: string; reason: string }>();
@@ -45,6 +57,14 @@ export function WindowSharing() {
   const request = useAction("computer.view_request");
   const all = useAction("computer.stop_all");
   if (!role) return null;
+  const reason =
+    !view && sharing?.last_view_end
+      ? sharing.last_view_end
+      : ended?.ws === ws.id && (!view || ended.id === view.id)
+        ? ended.reason
+        : undefined;
+  const problem = sharing?.window_problem;
+  const disabled = !online || sessions.isError || !!problem;
   const host = role === "host";
   const available = sessions.data?.live_view_available;
   const live = view?.state === "live_waiting" || view?.state === "live";
@@ -71,7 +91,20 @@ export function WindowSharing() {
                       "The person at this computer chooses a window and approves each picture. You can only view it.",
                     )}
             </p>
-            {!available && !view && (
+            {problem && (!view || view.workspace_id === ws.id) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="status">{said(problem)}</p>
+                <Button
+                  kind="plain"
+                  size="sm"
+                  disabled={!online || sessions.isFetching}
+                  onClick={() => void sessions.refetch()}
+                >
+                  {t("Check permissions again")}
+                </Button>
+              </div>
+            )}
+            {!problem && !available && !view && (
               <p className="text-fg2">{t("Live view is unavailable here. Each picture needs approval.")}</p>
             )}
             {host && !view && (
@@ -81,11 +114,11 @@ export function WindowSharing() {
                 )}
               </p>
             )}
-            {ended?.ws === ws.id && (!view || ended.id === view.id) && (
+            {reason && (
               <p role="status">
-                {ended.reason === "denied"
+                {reason === "denied"
                   ? t("Window request declined")
-                  : ended.reason === "expired"
+                  : reason === "expired"
                     ? t("Window sharing expired")
                     : t("Window sharing stopped")}
               </p>
@@ -105,13 +138,15 @@ export function WindowSharing() {
                 key={JSON.stringify([server.id, ws.id, view.id, view.turn])}
                 view={view}
                 host={host}
+                blocked={!!problem}
+                onSamePage={() => mounted.current === page}
                 until={sessions.dataUpdatedAt + view.remaining_ms}
               />
             ) : !host && !view ? (
               <div className="flex flex-wrap gap-2">
                 <Button
                   icon={Eye}
-                  disabled={!online}
+                  disabled={disabled}
                   busy={request.isPending}
                   onClick={() => {
                     setEnded(undefined);
@@ -123,7 +158,7 @@ export function WindowSharing() {
                 {available && (
                   <Button
                     kind="plain"
-                    disabled={!online || request.isPending}
+                    disabled={disabled || request.isPending}
                     onClick={() => {
                       setEnded(undefined);
                       request.mutate({ live: true });
@@ -134,6 +169,9 @@ export function WindowSharing() {
                 )}
               </div>
             ) : null}
+            {role === "viewer" && !view && sharing?.team_view_available && (
+              <TeamRequest key={ws.id} disabled={disabled || request.isPending} />
+            )}
           </>
         )}
       </div>
@@ -141,7 +179,19 @@ export function WindowSharing() {
   );
 }
 
-function Session({ view, host, until }: { view: View; host: boolean; until: number }) {
+function Session({
+  view,
+  host,
+  until,
+  blocked,
+  onSamePage,
+}: {
+  view: View;
+  host: boolean;
+  until: number;
+  blocked: boolean;
+  onSamePage: () => boolean;
+}) {
   const end = useAction("computer.view_end");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -178,14 +228,24 @@ function Session({ view, host, until }: { view: View; host: boolean; until: numb
           <p className="text-fg2">{t("Check that this ID matches the requesting device.")}</p>
         )}
       </div>
+      {view.team && <TeamDetails review={view.team} />}
+      {host && view.reviewed_window && (
+        <p className="break-words font-medium">
+          <bdi>{cleanText(view.reviewed_window)}</bdi>
+        </p>
+      )}
       <p className="text-fg2">
-        {t("Expires in {seconds} seconds", { seconds: String(remaining) })} ·{" "}
-        {streaming
-          ? t("Leaving this screen stops live view.")
-          : t("Five minutes maximum. One minute without activity ends sharing.")}
+        {t("Expires in {seconds} seconds", { seconds: String(remaining) })}{" "}
+        {view.team
+          ? waiting
+            ? t("The host has 30 seconds to decide.")
+            : null
+          : streaming
+            ? t("Leaving this screen stops live view.")
+            : t("Five minutes maximum. One minute without activity ends sharing.")}
       </p>
       {live.content}
-      {live.active ? null : view.state === "live" ? (
+      {live.active || blocked ? null : view.state === "live" ? (
         host ? (
           <p>{t("Live view cannot resume. Stop sharing and request it again.")}</p>
         ) : (
@@ -198,11 +258,13 @@ function Session({ view, host, until }: { view: View; host: boolean; until: numb
           <p role="status">
             {view.state === "ready"
               ? t("One approved picture is ready to view.")
-              : t("Picture viewed. Another picture needs your approval.")}
+              : view.team
+                ? t("The paired device received the picture.")
+                : t("Picture viewed. Another picture needs your approval.")}
           </p>
         )
       ) : (
-        <Viewer view={view} />
+        <Viewer view={view} onSamePage={onSamePage} />
       )}
     </div>
   );
@@ -330,7 +392,13 @@ function Review({ view, start }: { view: View; start: ReturnType<typeof useLiveV
                 kind="primary"
                 disabled={loaded !== picture.preview}
                 busy={allow.isPending}
-                onClick={() => allow.mutate({ request: requestOf(view), preview: picture.preview })}
+                onClick={() =>
+                  allow.mutate({
+                    request: requestOf(view),
+                    preview: picture.preview,
+                    ...(view.team ? { task: view.team.task } : {}),
+                  })
+                }
               >
                 {t("Share this picture once")}
               </Button>
@@ -342,7 +410,7 @@ function Review({ view, start }: { view: View; start: ReturnType<typeof useLiveV
   );
 }
 
-function Viewer({ view }: { view: View }) {
+function Viewer({ view, onSamePage }: { view: View; onSamePage: () => boolean }) {
   const call = useCall();
   const request = useAction("computer.view_request");
   const [picture, show] = useState<string>();
@@ -379,7 +447,10 @@ function Viewer({ view }: { view: View }) {
           className="w-full rounded border border-line"
         />
       )}
-      {view.state === "viewed" && (
+      {view.state === "viewed" && view.team && picture && (
+        <TeamNote id={view.id} review={view.team} onSamePage={onSamePage} />
+      )}
+      {view.state === "viewed" && !view.team && (
         <Button
           icon={RefreshCw}
           busy={request.isPending}

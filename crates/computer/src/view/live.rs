@@ -59,7 +59,7 @@ impl Target {
 
     pub(super) fn picture(&self, computer: &dyn Computer, sharing: bool) -> Result<Vec<u8>> {
         self.inspect(computer, sharing)?;
-        let bytes = crate::pictures::live_picture(computer, &self.app, &self.window)?;
+        let bytes = crate::pictures::screened_window(computer, &self.app, &self.window)?;
         self.inspect(computer, sharing)?;
         if bytes.len() > 12 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(changed());

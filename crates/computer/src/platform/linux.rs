@@ -1,6 +1,5 @@
-//! Linux, through standard desktop tools: `xdotool` and `wmctrl` on X11, the AT-SPI bus through
-//! `gdbus`, and the desktop portal for screenshots on Wayland. Unverified: never run on Linux. It
-//! compiles everywhere because it only builds command lines.
+//! Linux through xdotool and wmctrl on X11. Window pictures, AT-SPI and
+//! the Wayland portal are unavailable. This adapter is unverified.
 
 use super::{App, Capture, Computer, Guide, Node, Permissions, Window};
 use chausar_kernel::{Error, Result};
@@ -31,10 +30,34 @@ fn unverified(what: &str) -> Error {
 impl Computer for Linux {
     fn permissions(&self) -> Permissions {
         let mut guidance = vec![];
+        let display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
         if wayland() {
-            guidance.push(Guide { permission: "wayland".into(), steps: "Wayland lets apps send input only through the desktop's remote-desktop portal; your desktop will ask you to share the screen each session.".into(), settings_url: None });
+            guidance.push(Guide {
+                permission: "wayland".into(),
+                steps: "Chausar cannot control apps in this Wayland session.".into(),
+                settings_url: None,
+            });
+        } else if !display {
+            guidance.push(Guide {
+                permission: "session".into(),
+                steps:
+                    "This engine has no X11 display. Check the desktop session on the host running Chausar."
+                        .into(),
+                settings_url: None,
+            });
         }
-        Permissions { platform: "linux".into(), verified: false, control: !wayland(), screen: true, guidance }
+        guidance.push(Guide {
+            permission: "window".into(),
+            steps: "This host cannot share window pictures on Windows or Linux.".into(),
+            settings_url: None,
+        });
+        Permissions {
+            platform: "linux".into(),
+            verified: false,
+            control: display && !wayland(),
+            screen: false,
+            guidance,
+        }
     }
     fn apps(&self) -> Result<Vec<App>> {
         let mut out = vec![];

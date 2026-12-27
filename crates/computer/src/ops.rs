@@ -41,6 +41,8 @@ pub struct Empty {}
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Status {
     pub permissions: Permissions,
+    /// The engine host, which may differ from the device displaying the chat.
+    pub window_problem: Option<String>,
     /// Only owner devices may read computer output.
     pub shared: bool,
     /// Changes each time control moves, even within the same millisecond.
@@ -709,7 +711,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::read("computer.status", "Computer control status")
-            .describe("Permissions, who is in control, and how to stop it."),
+            .describe("Permissions and window sharing problems on the computer running this engine. On a server these do not describe the chat device."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             let n = native(&c)?;
@@ -741,6 +743,7 @@ pub fn register(s: &mut Setup) {
             };
             let shared = c.read(|db| crate::sessions::shared(&c, db, &ws))?;
             Ok(Status {
+                window_problem: crate::capability::issue(&c, &permissions)?,
                 shared,
                 permissions,
                 state,
@@ -1064,7 +1067,7 @@ pub fn register(s: &mut Setup) {
             let allowed = app.clone();
             let access = Access::start(&c)?;
             let bytes =
-                desktop::read(&c, move || window_picture(&*n.0, &allowed, i.window, i.region)).await?;
+                desktop::read(&c, move || window_picture(&*n.0, &allowed, i.window, i.region, false)).await?;
             crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
             history(&c, &ws, Some(&app.name), &json!({"do":"screenshot"}), "done");
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -1191,6 +1194,7 @@ pub(crate) fn window_picture(
     app: &App,
     window: Option<u32>,
     region: Option<[f64; 4]>,
+    strict: bool,
 ) -> Result<Vec<u8>> {
     let pid = app.pid;
     let wins = computer.windows()?;
@@ -1204,9 +1208,13 @@ pub(crate) fn window_picture(
     if region.is_some_and(|r| !inside(r, win.bounds)) {
         return Err(Error::invalid("The region must lie inside the app's window."));
     }
-    let bytes = crate::pictures::safe_picture(computer, pid, win.bounds, || {
-        computer.screenshot(Capture::Window(app, win))
-    })?;
+    let bytes = if strict {
+        crate::pictures::screened_window(computer, app, win)?
+    } else {
+        crate::pictures::safe_picture(computer, pid, win.bounds, || {
+            computer.screenshot(Capture::Window(app, win))
+        })?
+    };
     if !win.unique_in(&computer.windows()?) {
         return Err(Error::not_found("window", &pid.to_string()));
     }

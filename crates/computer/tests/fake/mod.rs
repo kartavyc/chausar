@@ -34,6 +34,7 @@ pub struct World {
     pub generation: Option<u64>,
     pub indicator: bool,
     pub session: Option<Session>,
+    pub permissions: Option<Permissions>,
     pub during_windows: Option<Box<dyn FnOnce() + Send>>,
     pub during_press: Option<Box<dyn FnOnce() + Send>>,
     pub during_capture: Option<Box<dyn FnOnce() + Send>>,
@@ -69,6 +70,7 @@ impl Default for World {
             generation: None,
             indicator: false,
             session: None,
+            permissions: None,
             during_windows: None,
             during_press: None,
             during_capture: None,
@@ -136,6 +138,9 @@ impl Computer for Fake {
         self.0.lock().unwrap().generation.map(|_| self as &dyn LiveView)
     }
     fn permissions(&self) -> Permissions {
+        if let Some(p) = self.0.lock().unwrap().permissions.clone() {
+            return p;
+        }
         Permissions {
             platform: if self.windows_session().is_some() { "windows" } else { "test" }.into(),
             verified: false,

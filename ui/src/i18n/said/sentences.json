@@ -2385,6 +2385,10 @@
       "crate": "connect"
     },
     {
+      "text": "Chausar cannot control apps in this Wayland session.",
+      "crate": "computer"
+    },
+    {
       "text": "Chausar cannot post to {value} by itself yet, so this post goes on the list to post by hand.",
       "crate": "social"
     },
@@ -2663,6 +2667,10 @@
     {
       "text": "Check rights for a use",
       "crate": "content"
+    },
+    {
+      "text": "Check screen and app permissions on the computer running Chausar.",
+      "crate": "computer"
     },
     {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
@@ -4219,6 +4227,10 @@
     {
       "text": "Describe the permission.",
       "crate": "kernel"
+    },
+    {
+      "text": "Describe the task in one short line and choose 30 or 60 seconds.",
+      "crate": "computer"
     },
     {
       "text": "Describe this version in 1 to 280 characters.",
@@ -7865,6 +7877,10 @@
       "crate": "careers"
     },
     {
+      "text": "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "No captions were found in that file.",
       "crate": "content"
     },
@@ -8271,6 +8287,14 @@
     {
       "text": "On Linux, install the packages bubblewrap and socat, then try again.",
       "crate": "providers"
+    },
+    {
+      "text": "On the Mac running Chausar, allow Screen & System Audio Recording in Privacy & Security, then reopen Chausar.",
+      "crate": "computer"
+    },
+    {
+      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility.",
+      "crate": "computer"
     },
     {
       "text": "On the page",
@@ -16713,6 +16737,10 @@
       "crate": "workflows"
     },
     {
+      "text": "This engine has no X11 display. Check the desktop session on the host running Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "This engine is older than the one the workspace comes from.",
       "crate": "server"
     },
@@ -16819,6 +16847,10 @@
     {
       "text": "This has waited {value} for your answer. When it runs out, it does not happen.",
       "crate": "business"
+    },
+    {
+      "text": "This host cannot share window pictures on Windows or Linux.",
+      "crate": "computer"
     },
     {
       "text": "This insight has no suggested step.",
@@ -18371,10 +18403,6 @@
     {
       "text": "Way of signing in",
       "crate": "connect"
-    },
-    {
-      "text": "Wayland lets apps send input only through the desktop's remote-desktop portal; your desktop will ask you to share the screen each session.",
-      "crate": "computer"
     },
     {
       "text": "Ways to earn",

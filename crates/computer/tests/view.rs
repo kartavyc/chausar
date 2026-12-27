@@ -3,6 +3,8 @@
 mod fake;
 #[path = "view/live.rs"]
 mod live;
+#[path = "view/team.rs"]
+mod team;
 
 use base64::Engine;
 use chausar_computer::{ComputerModule, model::ViewMachine, ops::Native};
@@ -20,6 +22,15 @@ impl Module for Fixture {
     }
     fn register(&self, s: &mut Setup) {
         s.provide(Arc::new(Native(Box::new(self.0.clone()))));
+        s.provide(Arc::new(team::Revision::default()));
+        s.ops.add(
+            chausar_kernel::Op::read("agents.get", "Fixture agent"),
+            |c: Ctx, i: chausar_kernel::ById| async move {
+                Ok(json!({"id": "agent_mira", "workspace_id": c.workspace()?, "name":"Mira",
+                    "state": if i.id == "agent_mira" { "active" } else { "archived" },
+                    "hidden":false, "copy_revision": c.k.ext::<team::Revision>().unwrap().value()}))
+            },
+        );
         let level = self.1;
         s.autonomy(move |_, _, _| Ok(level));
     }

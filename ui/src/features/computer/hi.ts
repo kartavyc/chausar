@@ -1,4 +1,26 @@
 export const hi = {
+  "Ask about a window for a team task": "टीम के काम के लिए विंडो की तस्वीर माँगें",
+  "Only this paired device gets the picture. You can draft a note for the agent afterwards.":
+    "तस्वीर सिर्फ़ इस जुड़े डिवाइस को मिलेगी। इसके बाद आप एजेंट के लिए संदेश का मसौदा बना सकते हैं।",
+  "Team agent": "टीम का एजेंट",
+  "Time from request": "अनुरोध के बाद का समय",
+  "30 seconds": "30 सेकंड",
+  "60 seconds": "60 सेकंड",
+  "Reason shown to the host": "होस्ट को दिखाने के लिए वजह",
+  "Request one window picture": "एक विंडो की तस्वीर माँगें",
+  "Reason from the paired device": "जुड़े डिवाइस ने यह वजह बताई",
+  "Only the paired owner gets this picture. The agent gets no picture or control.":
+    "तस्वीर सिर्फ़ मालिक के जुड़े डिवाइस को मिलेगी। एजेंट को तस्वीर या नियंत्रण नहीं मिलेगा।",
+  "One window, one picture. Sharing ends {seconds} seconds after the request.":
+    "एक विंडो की एक तस्वीर। अनुरोध के {seconds} सेकंड बाद साझा करना बंद हो जाएगा।",
+  "The host has 30 seconds to decide.": "होस्ट के पास फ़ैसला लेने के लिए 30 सेकंड हैं।",
+  "The paired device received the picture.": "जुड़े डिवाइस को तस्वीर मिल गई है।",
+  "The agent changed. Request a new picture.": "एजेंट बदल गया है। नई तस्वीर माँगें।",
+  "Note for {name}": "{name} के लिए संदेश",
+  "Leave out private details. Only your note goes to the draft. Review it before sending.":
+    "निजी जानकारी न लिखें। मसौदे में सिर्फ़ आपका संदेश जाएगा। भेजने से पहले उसे जाँच लें।",
+  "Stop sharing and review note": "साझा करना रोकें और संदेश जाँचें",
+  "Host permissions": "होस्ट की अनुमतियाँ",
   "Live view on": "लाइव दृश्य चालू है",
   "Live view request": "लाइव देखने का अनुरोध",
   "Request a 15-second live view": "15 सेकंड लाइव देखने का अनुरोध करें",

@@ -94,7 +94,7 @@ pub fn safe_picture(
     screened(c, pid, area, false, take)
 }
 
-pub(crate) fn live_picture(c: &dyn Computer, app: &App, window: &Window) -> Result<Vec<u8>> {
+pub(crate) fn screened_window(c: &dyn Computer, app: &App, window: &Window) -> Result<Vec<u8>> {
     screened(c, app.pid, window.bounds, true, || c.screenshot(Capture::Window(app, window)))
 }
 

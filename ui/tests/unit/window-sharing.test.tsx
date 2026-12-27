@@ -1,10 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { Tooltip } from "radix-ui";
 import { expect, it, vi } from "vitest";
+import { prefs } from "@/kit/prefs";
 import { WindowSharing } from "@/features/computer/view";
 
 const state = vi.hoisted(() => ({
   available: false,
+  task: false,
+  problem: "",
+  reason: "",
   role: "host",
   stage: "waiting",
   connection: "online",
@@ -19,10 +23,20 @@ vi.mock("@/features/computer/session", () => ({
     dataUpdatedAt: Date.now(),
     data: {
       view_role: state.role,
+      last_view_end: state.reason,
+      window_problem: state.problem,
+      team_view_available: state.task,
       live_view_available: state.available,
       view: state.stage
         ? {
             id: "view_one",
+            team: state.task
+              ? {
+                  task: { agent_id: "agent_mira", purpose: "Example\u202e total", seconds: 60 },
+                  name: "Mira",
+                  revision: "first",
+                }
+              : null,
             turn: 1,
             state: state.stage,
             workspace_id: "studio",
@@ -34,6 +48,10 @@ vi.mock("@/features/computer/session", () => ({
         : null,
     },
   }),
+}));
+vi.mock("@/features/agents/use-agents", async (original) => ({
+  ...(await original<typeof import("@/features/agents/use-agents")>()),
+  useAgents: () => ({ team: [{ id: "agent_mira", name: "Mira", state: "active" }], query: {} }),
 }));
 vi.mock("@/features/computer/access", () => ({ useOpenApps: () => ({ data: [] }) }));
 vi.mock("@/engine", async (original) => ({
@@ -116,5 +134,51 @@ it("keeps live requests separate and never approves, resumes or captures on moun
     expect(render("viewer", "live", 0)).not.toContain("Watch live");
   } finally {
     state.available = false;
+  }
+});
+
+it("names the team task and deadline on the host without silently capturing or granting a second look", () => {
+  state.task = true;
+  try {
+    const request = render("viewer", "");
+    expect(request).toContain("Time from request");
+    expect(request).toContain("Reason shown to the host");
+    expect(request).toContain("Request one window picture");
+    const host = render("host", "waiting");
+    expect(host).toContain("Mira");
+    expect(host).toContain("agent_mira");
+    expect(host).toContain("Example total");
+    expect(host).not.toContain("\u202e");
+    expect(host).toContain("60 seconds after the request");
+    expect(host).toContain("Decline");
+    expect(host).toContain("agent gets no picture or control");
+    expect(render("host", "ready")).toContain("Stop sharing");
+    expect(render("viewer", "viewed")).not.toContain("Request another picture");
+    expect(render("viewer", "ready", 0)).not.toContain("View picture");
+    prefs.set({ ...prefs.get(), language: "hi" });
+    const hi = render("host", "waiting");
+    expect(hi).toContain("टीम का एजेंट");
+    expect(hi).toContain("60 सेकंड");
+    expect(hi).toContain("एजेंट को तस्वीर या नियंत्रण नहीं मिलेगा");
+  } finally {
+    state.task = false;
+    prefs.set({ ...prefs.get(), language: "en" });
+  }
+});
+
+it("explains host permission problems and a missed decline in Hindi", () => {
+  state.reason = "denied";
+  state.problem = "This host cannot share window pictures on Windows or Linux.";
+  try {
+    prefs.set({ ...prefs.get(), language: "hi" });
+    const html = render("viewer", "");
+    expect(html).toContain("विंडो देखने का अनुरोध अस्वीकार हुआ");
+    expect(html).toContain("तस्वीरें साझा नहीं कर सकता");
+    expect(html).toContain("disabled");
+    expect(state.windows).not.toHaveBeenCalled();
+  } finally {
+    state.problem = "";
+    state.reason = "";
+    prefs.set({ ...prefs.get(), language: "en" });
   }
 });
