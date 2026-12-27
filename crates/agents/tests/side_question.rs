@@ -221,7 +221,11 @@ async fn writing_members_see_shared_notes_only_and_never_each_others_questions()
             })
             .unwrap();
     });
-    assert_eq!(result.unwrap_err().code, Code::Denied);
+    // The device lost the entire workspace. The kernel hides its existence
+    // before the operation can check whether this person may still write.
+    let error = result.unwrap_err();
+    let hidden = chausar_kernel::people::nothing_here();
+    assert_eq!((error.code, error.message), (hidden.code, hidden.message));
 }
 
 #[tokio::test(flavor = "multi_thread")]
