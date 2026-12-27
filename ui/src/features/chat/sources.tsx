@@ -5,11 +5,14 @@
 import { ChevronRight, Database, FileText, Globe, Mail, Search } from "lucide-react";
 import { useId, useState } from "react";
 import type { Message, Output } from "@/engine";
-import { useOp } from "@/engine";
+import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
-import { cx } from "@/kit";
+import { Button, Dialog, ErrorNote, Waiting, cx } from "@/kit";
+import { useCan } from "@/shell/role";
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
+import { AttachmentPreview } from "./apps";
+import { citedFile } from "./source-file";
 
 type Sources = Output<"messages.sources">;
 type Source = Sources["sources"][number];
@@ -27,7 +30,7 @@ const host = (url: string) => {
 export function MessageSources({ message: m }: { message: Message }) {
   const on = m.sender.kind === "agent" && m.state !== "writing";
   const q = useOp("messages.sources", { id: m.id }, { enabled: on, topics: ["runs"] });
-  return on && q.data ? <SourcesLine data={q.data} /> : null;
+  return on && q.data ? <SourcesLine data={q.data} run={m.run_id ?? undefined} /> : null;
 }
 
 /** For what a run wrote, such as a workflow's agent step: its output carries the run's id. */
@@ -38,10 +41,10 @@ export function RunSources({ output }: { output: unknown }) {
     { id: typeof id === "string" ? id : "" },
     { enabled: typeof id === "string" },
   );
-  return q.data ? <SourcesLine data={q.data} /> : null;
+  return q.data ? <SourcesLine data={q.data} run={typeof id === "string" ? id : undefined} /> : null;
 }
 
-export function SourcesLine({ data, className }: { data: Sources; className?: string }) {
+export function SourcesLine({ data, className, run }: { data: Sources; className?: string; run?: string }) {
   const [open, setOpen] = useState(false);
   const list = useId();
   const n = data.sources.length;
@@ -72,7 +75,7 @@ export function SourcesLine({ data, className }: { data: Sources; className?: st
           {n > 0 && (
             <ol className="flex flex-col gap-1">
               {data.sources.map((s) => (
-                <SourceRow key={s.n} s={s} />
+                <SourceRow key={s.call_id + ":" + s.n} s={s} run={run} />
               ))}
             </ol>
           )}
@@ -102,7 +105,8 @@ export function SourcesLine({ data, className }: { data: Sources; className?: st
   );
 }
 
-function SourceRow({ s }: { s: Source }) {
+function SourceRow({ s, run }: { s: Source; run?: string }) {
+  const [show, setShow] = useState(false);
   const Icon = icons[s.kind];
   const where =
     s.kind === "page" && s.url
@@ -121,7 +125,7 @@ function SourceRow({ s }: { s: Source }) {
   const by = s.by !== "chausar" ? t("reported by {program}", { program: s.by }) : null;
   const open =
     s.kind === "file" && s.id && canOpen("file")
-      ? () => openPanel("file", s.id ?? "")
+      ? () => setShow(true)
       : s.kind === "message" && s.id
         ? () => go(`/inbox?thread=${encodeURIComponent(s.id ?? "")}`)
         : s.kind === "record" && s.id && s.record_type && canOpen(s.record_type)
@@ -153,6 +157,45 @@ function SourceRow({ s }: { s: Source }) {
       ) : (
         <div className={row}>{body}</div>
       )}
+      {show && <FileSource run={run} source={s} close={() => setShow(false)} />}
     </li>
+  );
+}
+
+// Read the run only on demand. A program step or a child run need not have
+// a matching call here. Keep opening today's copy an explicit choice.
+function FileSource({ run, source, close }: { run?: string; source: Source; close: () => void }) {
+  const ws = useWorkspace();
+  const can = useCan();
+  const supports = useHasAll(["runs.calls", "files.preview"]);
+  const enabled = !!run && source.by === "chausar" && supports && can("runs.calls") && can("files.preview");
+  const calls = useOp("runs.calls", { id: run ?? "" }, { enabled });
+  const file = enabled && calls.data && citedFile(ws.id, run, source, calls.data);
+  if (file && !calls.error)
+    return (
+      <AttachmentPreview file={file} about={t("Saved version {n}", { n: file.version })} close={close} />
+    );
+  return (
+    <Dialog open title={source.title} onOpenChange={(open) => !open && close()}>
+      {enabled && calls.isPending ? (
+        <Waiting />
+      ) : enabled && calls.error ? (
+        <ErrorNote error={calls.error} />
+      ) : (
+        <>
+          <p>{t("This version is unavailable.")}</p>
+          {source.id && canOpen("file") && (
+            <Button
+              onClick={() => {
+                close();
+                openPanel("file", source.id!);
+              }}
+            >
+              {t("Open latest in Files")}
+            </Button>
+          )}
+        </>
+      )}
+    </Dialog>
   );
 }
