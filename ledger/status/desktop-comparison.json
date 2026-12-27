@@ -72,8 +72,8 @@
       {
         "id": "OB-agents-012",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-model-side.spec.ts",
-        "note": "The chat header switches between saved side conversations with their own drafts, queues and results. Automatic result posting, arbitrary tab ordering and moving a waiting message into a side chat are incomplete."
+        "file": "ui/tests/e2e/chat-side-result.spec.ts",
+        "note": "The owner can return a completed side reply to a chat with the same readers, move a queued item, reorder tabs and keep the result after restart. The transcript stores a reference. Agent-initiated work still needs verification."
       },
       {
         "id": "OB-agents-013",
@@ -887,9 +887,9 @@
       },
       {
         "id": "OB-computer_use-008",
-        "status": "missing",
-        "file": "crates/computer/tests/view.rs",
-        "note": "Paired window pictures require an owner and a host decision. A joined agent has no general permission to operate a member’s local files, programs, links or screen."
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-local-file-request.spec.ts",
+        "note": "After a paired member's own message they may decline or approve one selected UTF-8 file up to 200 KB. Tests cover expiry, switching chats and one-time use. A remote agent cannot generally write files, start local programs, open links or capture the member's screen."
       },
       {
         "id": "OB-computer_use-009",
@@ -2947,9 +2947,9 @@
         "id": "RZ-078",
         "area": "Connections",
         "name": "Connect to a legacy HTTP plus SSE endpoint",
-        "status": "missing",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "The available transports are stdio and Streamable HTTP. No legacy SSE transport selection or fallback after a failed Streamable HTTP connection was found.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_legacy_sse.rs",
+        "note": "English and Hindi desktop setup stores an explicit legacy HTTP and SSE choice. Local servers exercise import, origin restrictions, credential handover, error privacy and loss of confirmation. No silent fallback or external provider sign-in was tested.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-transport.ts"
         ]
@@ -2984,9 +2984,9 @@
         "id": "RZ-081",
         "area": "Connections",
         "name": "Send schema-declared tool arguments as routing headers",
-        "status": "missing",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "Configured HTTP headers come from saved values. No per-call mapping from x-mcp-header annotations to typed mcp-param headers was found.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_routing.rs",
+        "note": "The local Streamable HTTP fixture checks typed tool arguments, concurrent routing headers, secret isolation, changed definitions and a session lost after dispatch. The lost action reached the fixture once. Legacy sessions require switching transports for these tools.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-param-headers.ts"
         ]
@@ -3994,9 +3994,9 @@
         "id": "RZ-166",
         "area": "Voice",
         "name": "Select meetings for automatic attendance with series exceptions",
-        "status": "missing",
-        "file": "crates/connect/src/calendar/check.rs",
-        "note": "Booking checks observe events. No bot attendance selector with event, series and calendar priority or explicit skips was found.",
+        "status": "tested",
+        "file": "ui/tests/e2e/calendar-attendance.spec.ts",
+        "note": "Local calendar and meeting fixtures exercise calendar, series and exact choices, including skip, consent, stale edits and a cancellation after restart. Each visit needs owner approval for the specific invitation, recording and charges. Live attendance remains unverified.",
         "upstream": [
           "packages/adapters/src/meetings/calendar/calendar-rules.ts",
           "apps/web/src/pages/shell/meetings/meeting-calendar.tsx"
@@ -4101,9 +4101,9 @@
         "id": "RZ-175",
         "area": "Models",
         "name": "Warn active users before a model sign-in expires",
-        "status": "missing",
-        "file": "ui/src/features/ai/provider-row.tsx",
-        "note": "An account can report limits and connection status. No scheduled warning once per expiring subscription sign-in for people relying on active routines was found.",
+        "status": "partial",
+        "file": "crates/engine/tests/model_sign_in_notices.rs",
+        "note": "A local program that reports a precise subscription expiry generates one notice for active routines across workspaces and restarts. Hindi navigation rechecks stale clicks. Programs that report no sign-in deadline cannot trigger this warning.",
         "upstream": [
           "packages/adapters/src/models/model-sign-in-expiry-notice.ts"
         ]
