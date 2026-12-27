@@ -1,5 +1,5 @@
 import { Paperclip, Plug } from "lucide-react";
-import { type Ref, useEffect, useId, useImperativeHandle, useRef } from "react";
+import { type Ref, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { works } from "@/features/ai/ask";
@@ -26,6 +26,7 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
   const { active, target, choice } = home;
   const box = useRef<HomeBox>(null);
   const start = useStartChat();
+  const [busy, setBusy] = useState(false);
   const canList = useMay("providers.list");
   const mayConnect = useMayConnectAI();
   const providers = useOp("providers.list", {}, { enabled: canList });
@@ -70,7 +71,8 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
           }
           team={active}
           recipients={target ? [target] : []}
-          recent={<PrimaryButton home={home} />}
+          onModeBusy={setBusy}
+          recent={<PrimaryButton home={home} busy={busy} />}
           homeSource={<AttachedUpdate home={home} />}
           onSend={async (d) => start(...(await home.prepare(d)))}
         />
@@ -78,7 +80,7 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
       {choice && !target && (
         <p role="status" className="mt-1 text-sm text-fg2">
           {home.filled
-            ? t("This draft’s agent is unavailable. Set it aside to start a new chat.")
+            ? t("This draft’s agent is unavailable. Choose another recipient or set this draft aside.")
             : t("Choose an active primary agent to start a chat.")}
         </p>
       )}
@@ -170,7 +172,7 @@ function DraftOnly({ home, choose, ref }: { home: Primary; choose?: () => void; 
           >
             <IconButton icon={Paperclip} label={t("Attach files")} plainTip onClick={pick} />
           </Tip>
-          <PrimaryButton home={home} />
+          <PrimaryButton home={home} busy={tray.uploading} />
         </div>
       </div>
     </>

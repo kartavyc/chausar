@@ -1,5 +1,5 @@
 import { ChevronDown, Moon } from "lucide-react";
-import { useLayoutEffect, useState, useRef } from "react";
+import { useId, useLayoutEffect, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DailyUpdate, PrimaryAgent } from "@/contracts";
 import {
@@ -18,7 +18,7 @@ import {
 import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { draftStore, hasContents, useDraftKey } from "@/features/chat/drafts";
-import type { Draft } from "@/features/chat/composer";
+import { mentions, type Draft } from "@/features/chat/composer";
 import { Button, Dialog, Field, Segmented, Select, useStore } from "@/kit";
 import { t } from "@/i18n";
 import { useAsleep } from "@/shell/asleep";
@@ -129,6 +129,18 @@ export function usePrimary() {
       throw conflict();
     return shown;
   };
+  async function checkAgent(agent: Agent, signal: AbortSignal) {
+    const current = await call("agents.get", { id: agent.id }, signal);
+    if (
+      signal.aborted ||
+      current.workspace_id !== ws.id ||
+      current.id !== agent.id ||
+      current.name !== agent.name ||
+      current.hidden ||
+      current.state !== "active"
+    )
+      throw conflict();
+  }
   async function prepare(d: Draft): Promise<[Draft, string[]]> {
     if (!owner && !draft) return [d, []];
     const signal = session.current;
@@ -142,20 +154,10 @@ export function usePrimary() {
           : t("Record ID {id}", { id: item.source_id });
       d = { ...d, text: d.text + "\n\n" + reference };
     }
-    if (d.to.length && !draft?.update) return [d, []];
     if (!target || query.isError || (id === target.id && choice && !choice.available && !asleep))
       throw conflict();
-    if (asleep || !target.lead || draft) {
-      const current = await call("agents.get", { id: target.id }, signal);
-      if (
-        signal.aborted ||
-        current.workspace_id !== ws.id ||
-        current.id !== target.id ||
-        current.hidden ||
-        current.state !== "active"
-      )
-        throw conflict();
-    }
+    if (d.to.length && !draft?.update) return [d, []];
+    if (asleep || !target.lead || draft) await checkAgent(target, signal);
     return [d, [target.id]];
   }
   return {
@@ -171,6 +173,7 @@ export function usePrimary() {
     updates,
     items,
     check,
+    checkAgent,
     prepare,
     attached,
   };
@@ -178,36 +181,165 @@ export function usePrimary() {
 
 export type Primary = ReturnType<typeof usePrimary>;
 
-export function PrimaryButton({ home }: { home: Primary }) {
+const trigger =
+  "inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 align-middle text-sm text-fg2 hover:bg-hover touch:min-h-10";
+
+function agentOptions(active: Agent[]) {
+  return active.map((a) => ({
+    value: a.id,
+    label: agentName(a),
+    icon: <Face agent={a} size={20} />,
+  }));
+}
+
+export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) {
   const [show, set] = useState(false);
   const { choice, chosen, target, active, filled } = home;
+  const label = useId();
+  const description = useId();
   if (!choice) return null;
-  const name = target && agentName(target);
-  const label = !name
-    ? t("Choose an agent")
-    : filled && target !== chosen
-      ? t("Draft for {name}", { name })
-      : t("Primary agent · {name}", { name });
+  const different = filled && target && target !== chosen;
   return (
-    <>
+    <span className="inline-flex max-w-full flex-wrap items-center align-middle">
+      {filled && <DraftRecipient home={home} busy={busy} />}
       <button
         type="button"
-        className="inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 align-middle text-sm text-fg2 hover:bg-hover touch:min-h-10"
+        className={trigger}
         data-home-primary=""
         disabled={home.asleep}
         aria-haspopup="dialog"
+        aria-labelledby={label}
+        aria-describedby={different ? description : undefined}
         onClick={() => set(true)}
       >
-        {target && <Face agent={target} size={19} />}
-        <span className="truncate">{label}</span>
-        <span className="sr-only">{t("Primary agent and daily updates")}</span>
+        {chosen && <Face agent={chosen} size={19} />}
+        <span id={label} className="truncate">
+          {chosen ? t("Primary agent · {name}", { name: agentName(chosen) }) : t("Choose an agent")}
+          <span className="sr-only">{t("Primary agent and daily updates")}</span>
+        </span>
+        {different && (
+          <span id={description} className="sr-only">
+            {t("Draft for {name}", { name: agentName(target) })}
+          </span>
+        )}
         {choice.daily > 0 && (choice.snooze_until || choice.quiet) && <Moon size={13} aria-hidden />}
         <ChevronDown size={13} aria-hidden />
       </button>
       {show && !home.asleep && (
         <Edit choice={choice} chosen={chosen} active={active} close={() => set(false)} />
       )}
+    </span>
+  );
+}
+
+function DraftRecipient({ home, busy }: { home: Primary; busy: boolean }) {
+  const { target, source, asleep } = home;
+  const [opened, open] = useState<Primary["source"]>();
+  return (
+    <>
+      <button
+        type="button"
+        className={trigger}
+        data-home-recipient=""
+        disabled={busy || asleep}
+        aria-haspopup="dialog"
+        onClick={() => open(source)}
+      >
+        {target && <Face agent={target} size={19} />}
+        <span className="truncate">
+          {target ? t("Draft for {name}", { name: agentName(target) }) : t("Choose a draft recipient")}
+        </span>
+        <span className="sr-only">{t("Change draft recipient")}</span>
+        <ChevronDown size={13} aria-hidden />
+      </button>
+      {opened === source && !busy && !asleep && <ChangeRecipient home={home} close={() => open(undefined)} />}
     </>
+  );
+}
+
+function ChangeRecipient({ home, close }: { home: Primary; close: () => void }) {
+  const { active, source, target } = home;
+  const draft = useStore(source);
+  const [initial] = useState(draft);
+  const [id, pick] = useState(target?.id);
+  const selected = active.find((a) => a.id === id);
+  const [checking, check] = useState(false);
+  const [failed, fail] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), [selected?.id, selected?.name]);
+
+  function reason() {
+    if (initial !== draft) return t("Your draft changed. Try again when you’re ready.");
+    if (draft.home?.update !== undefined)
+      return t("Remove the attached source before changing the recipient.");
+    if (draft.tool || draft.skill || draft.tab || draft.replyTo !== undefined)
+      return t("Remove the selected tool, skill, browser tab or reply before changing the recipient.");
+    if (active.some((a) => mentions(draft.text, a.name)))
+      return t("Agent mentions choose who receives this request. Remove them to change the recipient.");
+  }
+
+  const blocked = reason();
+  const canChange = !blocked && selected && selected.id !== target?.id;
+  async function change() {
+    if (!canChange || checking) return;
+    const ctl = new AbortController();
+    pending.current = ctl;
+    check(true);
+    try {
+      await home.checkAgent(selected, ctl.signal);
+      // Another window may have replaced the draft during the agent check.
+      if (ctl.signal.aborted || source.get() !== initial) return;
+      source.set({ ...initial, home: { agent: selected.id }, choice: null });
+      close();
+    } catch {
+      if (!ctl.signal.aborted) fail(true);
+    } finally {
+      check(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={close}
+      title={t("Change draft recipient")}
+      width="sm"
+      about={t("Only this draft changes. Your primary agent stays the same. Nothing is sent.")}
+      actions={
+        <>
+          <Button kind="ghost" onClick={close}>
+            {t("Cancel")}
+          </Button>
+          <Button kind="primary" disabled={!canChange} busy={checking} onClick={change}>
+            {t("Change recipient")}
+          </Button>
+        </>
+      }
+    >
+      {blocked ? (
+        <p role="status">{blocked}</p>
+      ) : (
+        <Field
+          label={t("Draft recipient")}
+          hint={draft.choice ? t("The new agent will use its own AI settings.") : undefined}
+        >
+          <Select
+            value={selected?.id}
+            options={agentOptions(active)}
+            disabled={checking}
+            onChange={(next) => {
+              pick(next);
+              fail(false);
+            }}
+          />
+        </Field>
+      )}
+      {!blocked && (failed || (id && !selected)) && (
+        <p role="alert" className="mt-2 text-sm text-fail">
+          {t("Could not confirm this agent. Try again or choose another agent.")}
+        </p>
+      )}
+    </Dialog>
   );
 }
 
@@ -271,15 +403,7 @@ function Edit({
           label={t("Primary agent")}
           hint={t("Chausar stays the team lead. Each agent keeps its own permissions.")}
         >
-          <Select
-            value={selected?.id}
-            onChange={pick}
-            options={active.map((a) => ({
-              value: a.id,
-              label: agentName(a),
-              icon: <Face agent={a} size={20} />,
-            }))}
-          />
+          <Select value={selected?.id} onChange={pick} options={agentOptions(active)} />
         </Field>
         <div className="space-y-2">
           <p className="font-medium">{t("Daily updates on Home")}</p>

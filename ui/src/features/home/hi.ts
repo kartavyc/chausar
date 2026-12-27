@@ -26,8 +26,22 @@ export const hi = {
     "दूसरी विंडो से सेटिंग बदली गई है। बदलाव देखने के लिए इसे बंद करके फिर खोलें।",
   "The agent or the evidence changed. Review your draft before asking again.":
     "एजेंट या जानकारी बदल गई है। दोबारा पूछने से पहले मसौदा जाँचें।",
-  "This draft’s agent is unavailable. Set it aside to start a new chat.":
-    "इस मसौदे का एजेंट उपलब्ध नहीं है। नई चैट के लिए मसौदा अलग रख दें।",
+  "This draft’s agent is unavailable. Choose another recipient or set this draft aside.":
+    "इस मसौदे का एजेंट उपलब्ध नहीं है। कोई दूसरा एजेंट चुनें या मसौदा अलग रख दें।",
+  "Choose a draft recipient": "मसौदे के लिए एजेंट चुनें",
+  "Change draft recipient": "मसौदे का एजेंट बदलें",
+  "Draft recipient": "मसौदे का एजेंट",
+  "Change recipient": "एजेंट बदलें",
+  "Only this draft changes. Your primary agent stays the same. Nothing is sent.":
+    "सिर्फ़ इस मसौदे का एजेंट बदलेगा। मुख्य एजेंट वही रहेगा। कुछ भी नहीं भेजा जाएगा।",
+  "The new agent will use its own AI settings.": "नया एजेंट अपनी AI सेटिंग इस्तेमाल करेगा।",
+  "Remove the attached source before changing the recipient.": "एजेंट बदलने से पहले जुड़ा स्रोत हटाएँ।",
+  "Remove the selected tool, skill, browser tab or reply before changing the recipient.":
+    "एजेंट बदलने से पहले चुना हुआ टूल, हुनर, ब्राउज़र टैब या जवाब हटाएँ।",
+  "Agent mentions choose who receives this request. Remove them to change the recipient.":
+    "अनुरोध उन एजेंटों को जाएगा जिनका आपने ज़िक्र किया है। एजेंट बदलने के लिए उनके नाम हटाएँ।",
+  "Could not confirm this agent. Try again or choose another agent.":
+    "इस एजेंट की पुष्टि नहीं हो सकी। फिर कोशिश करें या कोई दूसरा एजेंट चुनें।",
   "Choose an active primary agent to start a chat.": "चैट शुरू करने के लिए कोई सक्रिय मुख्य एजेंट चुनें।",
   "Attached source": "जुड़ा स्रोत",
   "Remove source": "स्रोत हटाएँ",
