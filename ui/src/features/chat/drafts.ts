@@ -9,6 +9,7 @@ import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine
 import { t } from "@/i18n";
 import { store, useStore, type Store } from "@/kit";
 import { readMentions, type AgentMention } from "./composer-tokens";
+import { readChannelReceipt, type ChannelReceipt } from "./channel-send-receipt";
 
 /** Non-serializable. Only the original window may retry with these bytes. */
 export type FileTransfer = {
@@ -32,6 +33,7 @@ export type Attached = {
 };
 
 type Contents = {
+  channelReceipt?: ChannelReceipt;
   /** Bind a conversation draft to the ordered team the writer saw. */
   team?: string[];
   /** A Home draft keeps its addressee across setting changes and restores.
@@ -119,10 +121,12 @@ function read(key: string): State {
       replyTo,
       home,
       team,
+      channelReceipt,
     }: Contents): Contents => {
       if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
       return {
         text,
+        channelReceipt: readChannelReceipt(channelReceipt),
         mentions: readMentions(mentions),
         team:
           team === undefined
@@ -271,6 +275,12 @@ export function draftStore(key: string | null): DraftStore {
       if (next === current) return;
       if (next.team && !hasContents(next)) next = { ...next, team: undefined };
       if (next.home && !hasContents(next)) next = { ...next, home: undefined };
+      if (
+        next.channelReceipt &&
+        next.channelReceipt === current.channelReceipt &&
+        JSON.stringify(encode(next)) !== JSON.stringify(encode(current))
+      )
+        next = { ...next, channelReceipt: undefined };
       // Set the destination on the first edit only, never on restoring an old
       // draft or receiving another window's storage event.
       if (
@@ -295,8 +305,10 @@ export function draftStore(key: string | null): DraftStore {
             prefix + key,
             JSON.stringify({
               ...encode(next),
+              channelReceipt: next.channelReceipt,
               saved: next.saved.map((draft) => ({
                 ...encode(draft),
+                channelReceipt: draft.channelReceipt,
                 id: draft.id,
                 uncertain: draft.uncertain,
               })),
@@ -381,7 +393,7 @@ export function removeSaved(source: DraftStore, id: string) {
   source.set((d) => ({ ...d, saved: d.saved.filter((s) => s.id !== id) }));
 }
 
-export function restore(source: DraftStore, id: string) {
+export function restore(source: DraftStore, id: string, reviewDelivery = false) {
   source.set((d) => {
     const { saved: entries, unsaved: _unsaved, ...contents } = d;
     const entry = entries.find((s) => s.id === id);
@@ -389,6 +401,14 @@ export function restore(source: DraftStore, id: string) {
     const saved = entries.filter((s) => s.id !== id);
     if (hasContents(contents)) saved.unshift({ ...contents, id: crypto.randomUUID() });
     const { id: _id, uncertain: _uncertain, ...restored } = entry;
-    return { ...restored, saved };
+    const channelReceipt = restored.channelReceipt;
+    return {
+      ...restored,
+      channelReceipt:
+        reviewDelivery && entry.uncertain && channelReceipt
+          ? { ...channelReceipt, review: true }
+          : channelReceipt,
+      saved,
+    };
   });
 }

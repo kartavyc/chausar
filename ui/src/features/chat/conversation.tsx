@@ -7,7 +7,7 @@ import { Activity, CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopDrop } from "./desktop-drop";
 import { acceptsFileDrop } from "@/features/files/dropped";
-import { type Conversation, type Message, useAction, useCall, useOp } from "@/engine";
+import { type Conversation, type Message, useAction, useCall, useCurrentServer, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Tip, cost, count, cx, toast, useShortcut } from "@/kit";
 import { useAgents } from "@/features/agents/use-agents";
@@ -56,6 +56,8 @@ export function ConversationView({
   const { byId } = useAgents();
   const steps = useRunStep(c.id);
   const call = useCall();
+  const server = useCurrentServer();
+  const person = useOp("people.me", {});
   const stop = useAction("runs.stop", { quiet: true });
   const access = useConversationAccess(c);
   const mayWrite = useMay("messages.send");
@@ -273,8 +275,12 @@ export function ConversationView({
             stopping={stopping}
             autoFocus
             onRoute={asleep || stopping ? undefined : routing.start}
-            onSend={async (d) => {
-              const sent = await sendDraft(call, c, d);
+            onSend={async (d, attempt) => {
+              const sent = await sendDraft(call, c, d, {
+                ...attempt,
+                server,
+                person: person.error ? undefined : person.data,
+              });
               if (sent?.delivery === "steered" && sent.reason)
                 toast(t("This reply could not take the message. It was saved for the next turn."));
               view.current?.toEnd();

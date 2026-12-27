@@ -18,6 +18,7 @@ export function uniqueFiles(files: Attached[]) {
 
 function plain(d: State | Entry) {
   return (
+    !d.channelReceipt &&
     !d.home &&
     d.replyTo === undefined &&
     !d.choice &&

@@ -52,6 +52,7 @@ import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
 import { reviewAgentMentions } from "./mention-review";
+import type { DraftAttempt } from "./channel-send-receipt";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   computer?: Selection;
@@ -121,7 +122,7 @@ export function Composer({
   /** The agent takes new words into the work in progress when nothing else is chosen. */
   steers?: boolean;
   /** Resolves once the engine has it. If it fails the words stay. */
-  onSend: (d: Draft) => Promise<unknown>;
+  onSend: (d: Draft, attempt: DraftAttempt) => Promise<unknown>;
   onRoute?: (d: Draft) => Promise<boolean>;
   onStop?: () => void;
   stopping?: boolean;
@@ -444,7 +445,12 @@ export function Composer({
             throw error;
           });
         }
-        await onSend(draft);
+        await onSend(draft, {
+          source: draftSource,
+          key: draftKey,
+          id: outgoing,
+          defaultTiming: !other && !chosen && !otherRequest,
+        });
       }
       removeSaved(draftSource, outgoing);
       if (element) dropSentElement();

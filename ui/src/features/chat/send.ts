@@ -5,6 +5,7 @@ import { usePeople } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { go } from "@/shell/router";
 import type { Draft } from "./composer";
+import { channelSendRequest, type ChannelAttempt } from "./channel-send-receipt";
 import { reviewTabMention } from "./tab-reference";
 
 // The list is newest first. A reply may already follow our first message,
@@ -56,7 +57,12 @@ function confirmsFirst(
 }
 
 // A computer task must never fall back to an ordinary send, even on older hosts.
-export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversation, d: Draft) {
+export async function sendDraft(
+  call: ReturnType<typeof useCall>,
+  c: Conversation,
+  d: Draft,
+  attempt?: ChannelAttempt,
+) {
   if (d.returnTo)
     return call("messages.start_side_work", {
       conversation_id: c.id,
@@ -97,10 +103,8 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     mode: d.mode,
     reply_to: d.reply_to,
     to: c.kind === "group" && !d.explicitTo ? [] : d.to,
-    // Only unaddressed channel messages can enter automatic routing.
-    ...(c.kind === "group" && !d.explicitTo && !d.reply_to && { request_id: crypto.randomUUID() }),
   };
-  return call("messages.send", request);
+  return call("messages.send", await channelSendRequest(c, d, request, attempt));
 }
 
 /** Start a conversation with these agents (the lead when none) and say the first thing in it. */

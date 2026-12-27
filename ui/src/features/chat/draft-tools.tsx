@@ -20,7 +20,7 @@ export function DraftTools({
   const [deleting, ask] = useState("");
   const draft = useStore(source);
   const { saved, unsaved } = draft;
-  const doubtful = saved.some((s) => s.uncertain);
+  const doubtful = draft.channelReceipt?.review || saved.some((s) => s.uncertain);
   const full = hasContents(draft);
   if (busy || (!save && !saved.length && !unsaved)) return null;
   return (
@@ -111,7 +111,7 @@ export function DraftTools({
                         size="sm"
                         disabled={full && !save}
                         onClick={() => {
-                          restore(source, entry.id);
+                          restore(source, entry.id, true);
                           show(false);
                           requestAnimationFrame(focus);
                         }}

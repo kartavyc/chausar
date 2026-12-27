@@ -123,6 +123,73 @@ test("a named specialist bypasses the lead review and answers alone", async ({ f
   expect(JSON.stringify(app.ai.asked)).not.toContain(selectionGuide);
 });
 
+test("a reopened routing draft recovers a lost reply and identical new writing sends again", async ({
+  fresh: app,
+  page,
+}) => {
+  const room = await channel(app);
+  const settings = (await app.call("conversations.channel", { id: room.id }, room.ws)) as object;
+  await app.call("conversations.set_channel", { ...settings, automatic_routing: true }, room.ws);
+  const picks = [{ agent_id: room.layout.id, reason: english.layoutReason }];
+  app.ai.turns.push({
+    when: english.request,
+    steps: [
+      () => {
+        const input = JSON.stringify(app.ai.asked?.at(-1)?.input);
+        return { text: input.includes(selectionGuide) ? JSON.stringify({ picks }) : english.layoutReply };
+      },
+    ],
+  });
+
+  const receipts: string[] = [];
+  await page.routeWebSocket(/\/rpc/, (socket) => {
+    const server = socket.connectToServer();
+    let drop: number | undefined;
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.op === "messages.send") {
+        if (!receipts.length) drop = frame.id;
+        receipts.push(frame.input.request_id);
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (drop === undefined || frame.id !== drop) socket.send(message);
+    });
+  });
+  const posts = async () => (await room.messages()).filter((message) => message.sender.kind === "owner");
+  const samples = () =>
+    app.ai.asked?.filter((request) => JSON.stringify(request.input).includes(selectionGuide));
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await openChannel(app, page, room);
+  await editor(page).fill(english.request);
+  await send.click();
+  await expect.poll(posts).toHaveLength(1);
+  await expect.poll(room.runs).toMatchObject([{ agent_id: room.layout.id, state: "done" }]);
+  expect(receipts).toEqual([expect.any(String)]);
+
+  await page.reload();
+  await expect(page.getByText(/Delivery was not confirmed/)).toBeVisible();
+  await page.getByRole("button", { name: "Saved drafts (1)" }).click();
+  await page.getByRole("button", { name: "Open draft" }).click();
+  await expect(editor(page)).toHaveValue(english.request);
+  expect(receipts).toHaveLength(1);
+  await send.click();
+  await expect.poll(() => receipts).toEqual([receipts[0], receipts[0]]);
+  await expect(editor(page)).not.toHaveAttribute("data-draft-busy", "");
+  await expect(page.getByText(/Delivery was not confirmed/)).toHaveCount(0);
+  await expect.poll(posts).toHaveLength(1);
+  expect(samples()).toHaveLength(1);
+
+  await editor(page).fill(english.request);
+  await send.click();
+  await expect.poll(posts).toHaveLength(2);
+  await expect.poll(samples).toHaveLength(2);
+  expect(receipts[2]).toEqual(expect.any(String));
+  expect(receipts[2]).not.toBe(receipts[0]);
+});
+
 for (const [locale, copy] of Object.entries({ en: english, hi: hindi })) {
   test(`reviewed recipients and reasons appear before separate specialist replies (${locale})`, async ({
     fresh: app,
