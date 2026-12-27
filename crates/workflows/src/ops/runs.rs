@@ -630,7 +630,7 @@ fn view(ctx: &Ctx, i: WorkflowRunGet) -> Result<WorkflowRunView> {
         let cost = c.query_row("SELECT coalesce(sum(cost_micros),0) FROM workflow_steps WHERE run_id=?", [&run.id], |r| r.get(0))?;
         Ok(WorkflowRunView {
             waits: if run.finished_at.is_none() { waits(c, &run.id)? } else { vec![] },
-            receipts: external::of_run(c, &run.id)?,
+            receipts: external::of_run(c, &run.id)?.into_iter().map(|r| r.for_reader(ctx)).collect(),
             routine_log: crate::routines::for_run(c, &run)?,
             run,
             definition,

@@ -243,6 +243,27 @@ fn rows(c: &Connection, ws: &str, key: Option<&str>, about: Option<&About>) -> R
 
 pub fn check(c: &Connection, ws: &str, who: Option<&Address>, q: &Question) -> Result<ConsentAnswer> {
     let key = who.map(Address::key);
+    // Phone review starts with a number. Read all of its direct links and
+    // refusals in the same snapshot, even when the latest grant omitted the customer.
+    // Only a refusal may follow a link. A yes still has to name the exact number.
+    if q.channel == Some("call")
+        && q.purpose == "service"
+        && q.about.is_none()
+        && let Some(key) = &key
+    {
+        let mut stmt = c.prepare_cached(
+            "SELECT * FROM consent_records WHERE workspace_id=?1 AND match_key=?2
+             UNION ALL SELECT * FROM consent_records WHERE workspace_id=?1 AND granted=0
+               AND match_key IS NOT ?2 AND about_id IS NOT NULL
+               AND (about_type, about_id) IN (
+                 SELECT about_type, about_id FROM consent_records
+                 WHERE workspace_id=?1 AND match_key=?2 AND about_id IS NOT NULL
+               )",
+        )?;
+        let records =
+            stmt.query_map([ws, key], load)?.collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+        return Ok(decide(&records, q));
+    }
     Ok(decide(&rows(c, ws, key.as_deref(), q.about)?, q))
 }
 

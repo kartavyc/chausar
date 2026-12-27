@@ -1,4 +1,7 @@
 //! Real kernel, real consent and receipts, fictional numbers and a loopback-only Twilio.
+#[path = "phone/privacy.rs"]
+mod privacy;
+
 use chausar_connect::Connect;
 use chausar_kernel::{Actor, Code, Ctx, DAY, MINUTE, Role, testkit};
 use serde_json::{Value, json};
@@ -18,6 +21,7 @@ struct Simulator {
     posts: Vec<(String, BTreeMap<String, String>)>,
     requests: usize,
     expensive: bool,
+    withdraw_on_price: Option<(Ctx, Value)>,
     missing_rate: bool,
     lagging: bool,
     wrong_account: bool,
@@ -113,6 +117,9 @@ fn setup() -> Value {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::at_level(Default::default()).await
+    }
+    async fn at_level(level: chausar_kernel::Autonomy) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let sim = Arc::new(Mutex::new(Simulator::default()));
@@ -141,9 +148,17 @@ impl Fixture {
                         continue;
                     }
                     let mut first = headers.split_whitespace();
+                    let method = first.next().unwrap();
+                    let path = first.next().unwrap();
+                    if path.starts_with("/v2/Voice/Numbers/") {
+                        let change = state.lock().unwrap().withdraw_on_price.take();
+                        if let Some((owner, input)) = change {
+                            owner.call("consent.record", input).await.unwrap();
+                        }
+                    }
                     let v = state.lock().unwrap().answer(
-                        first.next().unwrap(),
-                        first.next().unwrap(),
+                        method,
+                        path,
                         std::str::from_utf8(&raw[at + 4..]).unwrap(),
                     );
                     let body = v.to_string();
@@ -158,7 +173,12 @@ impl Fixture {
         });
         let connect = Connect::default();
         connect.hub().set_base("twilio", &url);
-        let k = testkit::kernel(vec![Box::new(connect), Box::new(chausar_outreach::Outreach)]).await;
+        let k = testkit::kernel(vec![
+            Box::new(connect),
+            Box::new(chausar_outreach::Outreach),
+            Box::new(privacy::Level(level)),
+        ])
+        .await;
         let owner = testkit::owner(&k);
         let line = owner.call("phone.connect", setup()).await.unwrap();
         assert!(!line.to_string().contains("fictional-local-only"));

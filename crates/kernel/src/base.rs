@@ -10,7 +10,7 @@ use crate::job::{self, Job, JobMachine, JobState};
 use crate::kernel::{Actor, Ctx, Kernel, Role, Setup};
 use crate::machine::MachineInfo;
 use crate::op::{ById, DONE, Done, Effect, Empty, Facts, Op, ToolSpec};
-use crate::people::browser;
+use crate::people::actions;
 use crate::policy::{self, PolicyInput};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
@@ -610,7 +610,7 @@ pub(crate) fn register(s: &mut Setup) {
                     db.prepare("SELECT * FROM decisions WHERE workspace_id=? ORDER BY id DESC LIMIT 200")?;
                 let rows = q.query_map([ws], |r| {
                     let tool: String = r.get("tool")?;
-                    let hide = browser::private(&c, &tool);
+                    let hide = actions::private(&c, &tool);
                     Ok(DecisionRow {
                         actor: r.get("actor")?,
                         tool,
@@ -632,13 +632,13 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: ApprovalsList| async move {
             let ws = if i.all_workspaces && !bound(&c) { None } else { Some(c.workspace()?.to_string()) };
             let rows = c.read(|db| approval::list(db, ws.as_deref(), i.state))?;
-            Ok(rows.into_iter().map(|a| browser::request(&c, a)).collect::<Vec<_>>())
+            Ok(rows.into_iter().map(|a| actions::request(&c, a)).collect::<Vec<_>>())
         },
     );
     o.add(Op::read("approvals.get", "Look at one request"), |c: Ctx, i: ById| async move {
         let a = c.read(|db| approval::get(db, &i.id))?;
         here(&c, Some(&a.workspace_id), "request", &i.id)?;
-        Ok(browser::request(&c, a))
+        Ok(actions::request(&c, a))
     });
     // The same look `approvals.answer` takes, early enough for the owner to see the new price.
     o.add(
@@ -647,7 +647,7 @@ pub(crate) fn register(s: &mut Setup) {
             // Bound, so a yes to the edited call names what was on the screen (`Answer::seen`).
             let req = c.read(|db| approval::get(db, &i.id))?;
             here(&c, Some(&req.workspace_id), "request", &i.id)?;
-            if browser::private(&c, &req.tool) {
+            if actions::private(&c, &req.tool) {
                 return Err(crate::people::nothing_here());
             }
             let f: crate::op::Facts = approval::now(&c, &req, &i.input).await?;
@@ -668,13 +668,13 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: ReceiptsList| async move {
             let ws = c.workspace()?.to_string();
             let rows = c.read(|db| external::list(db, &ws, i.state, 200))?;
-            Ok(rows.into_iter().map(|r| browser::receipt(&c, r)).collect::<Vec<_>>())
+            Ok(rows.into_iter().map(|r| r.for_reader(&c)).collect::<Vec<_>>())
         },
     );
     o.add(Op::read("receipts.get", "Look at one receipt"), |c: Ctx, i: ById| async move {
         let r = c.read(|db| external::get(db, &i.id))?;
         here(&c, r.workspace_id.as_deref(), "receipt", &i.id)?;
-        Ok(browser::receipt(&c, r))
+        Ok(r.for_reader(&c))
     });
     o.add(
         Op::write("receipts.settle", "Settle an uncertain action").ui_only(),
@@ -741,8 +741,8 @@ pub(crate) fn register(s: &mut Setup) {
             let mut events = rows.collect::<rusqlite::Result<Vec<Event>>>()?;
             if !owner {
                 for e in &mut events {
-                    if browser::has_note(e) {
-                        browser::redact(db, e)?;
+                    if actions::has_note(e) {
+                        actions::redact(db, e)?;
                     }
                 }
             }
@@ -773,7 +773,7 @@ pub(crate) fn register(s: &mut Setup) {
             if !owner {
                 for change in &mut history {
                     if change.reason.is_some()
-                        && browser::private_note(db, &change.machine, &change.entity_id)?
+                        && actions::private_note(db, &change.machine, &change.entity_id)?
                     {
                         change.reason = None;
                     }

@@ -255,8 +255,9 @@ impl Subscriber for Listener {
             }
             _ => {}
         }
-        awaited(k, e)?;
-        crate::trigger::on_event(k, e)
+        let shared = k.shared_event(e)?;
+        awaited(k, &shared)?;
+        crate::trigger::on_event(k, &shared)
     }
 }
 /// Steps waiting for something to happen.

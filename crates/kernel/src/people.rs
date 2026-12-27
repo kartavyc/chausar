@@ -23,7 +23,7 @@ use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
-pub(crate) mod browser;
+pub(crate) mod actions;
 
 /// The workspaces someone may see.
 #[derive(Debug, Clone, PartialEq, Eq)]
