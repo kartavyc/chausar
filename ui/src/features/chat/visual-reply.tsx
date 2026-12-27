@@ -12,12 +12,15 @@ import { SpecialPlot } from "./special-plot";
 import { requestedSettings } from "../settings/targets";
 import { teammate } from "./teammate";
 import { SettingsCard } from "./settings-card";
+import { parseReplyForm, parseReplyTable } from "./reply-blocks";
 
 import type { Source } from "../dashboards/pin";
 
 const Teammate = lazy(() => import("./teammate-card"));
 const Offer = lazy(() => import("./offer"));
 const PosterBoard = lazy(() => import("./poster-board"));
+const ReplyForm = lazy(() => import("./reply-form"));
+const ReplyTable = lazy(() => import("./reply-table"));
 export const PosterOrigin = createContext<
   { message: Message; review?: (link: PosterLink) => void } | undefined
 >(undefined);
@@ -29,6 +32,15 @@ export function VisualReply({ language, source, line }: { language: string; sour
   const origin = use(ChartOrigin);
   const chart = useMemo(() => readChart(language, source), [language, source]);
   const owner = use(PosterOrigin);
+  const trustedBlock = Boolean(line && origin && owner && origin.message_id === owner.message.id);
+  const formBlock = useMemo(
+    () => (language === "form" && trustedBlock ? parseReplyForm(source) : undefined),
+    [language, trustedBlock, source],
+  );
+  const tableBlock = useMemo(
+    () => (language === "table" && trustedBlock ? parseReplyTable(source) : undefined),
+    [language, trustedBlock, source],
+  );
   if (language === "teammate" && line && owner && origin?.message_id === owner.message.id) {
     const draft = teammate(owner.message, origin.part, line, source);
     if (draft)
@@ -46,16 +58,21 @@ export function VisualReply({ language, source, line }: { language: string; sour
       : undefined;
   const link = ideas && line && origin ? { part: origin.part, line, source } : undefined;
   const example = language === "offer" && line && owner ? offer(source) : undefined;
+  const blockKey = origin && line ? `${origin.message_id}:${origin.part}:${line}` : undefined;
   const board =
     ideas && link && owner && selectedPoster(owner.message, { ...link, index: 0 }) ? (
       <Designs link={link} ideas={ideas} review={owner.review} />
     ) : undefined;
   const diagram = language === "mermaid" || language === "mmd";
   const page = language === "html" && source.length <= 48000;
-  if (!chart && !diagram && !page && !example && !board)
+  if (!chart && !diagram && !page && !example && !board && !formBlock && !tableBlock)
     return (
       <>
-        {(language === "offer" || language === "poster" || language === "teammate") && (
+        {(language === "offer" ||
+          language === "poster" ||
+          language === "teammate" ||
+          language === "form" ||
+          language === "table") && (
           <p className="text-sm text-mute">
             {t("This preview is incomplete. Ask the agent to check the values.")}
           </p>
@@ -72,7 +89,19 @@ export function VisualReply({ language, source, line }: { language: string; sour
   const title = chart?.title || chart?.header.slice(1).join(", ");
   return (
     <div className="my-3 min-w-0 text-base">
-      {example ? (
+      {formBlock ? (
+        <ChatApp title={formBlock.title}>
+          <Suspense fallback={<Waiting />}>
+            <ReplyForm key={blockKey} spec={formBlock} source={source} />
+          </Suspense>
+        </ChatApp>
+      ) : tableBlock ? (
+        <ChatApp title={tableBlock.title}>
+          <Suspense fallback={<Waiting />}>
+            <ReplyTable key={blockKey} spec={tableBlock} source={source} />
+          </Suspense>
+        </ChatApp>
+      ) : example ? (
         <ChatApp title={example.title}>
           <Suspense fallback={<Waiting />}>
             <Offer key={source} {...example} />

@@ -4,6 +4,7 @@ import type { FilePart, Message, Sender, ToolPart } from "@/engine";
 import { readView, type View as ViewSpec } from "@/kit/view/spec";
 import { type ChartData, isChartLanguage, readChart } from "./chart-data";
 import { readOutput } from "./outside";
+import { parseReplyTable, toDataViewTable } from "./reply-blocks";
 
 type Visual = Extract<ViewSpec, { type: "chart" | "table" }>;
 type Action = "save" | "move" | "copy" | "restore";
@@ -60,6 +61,16 @@ function charts(text: string, out: Item[]) {
           columns: view.header,
           count: view.rows.length,
           view,
+        });
+    } else if (fence.language === "table") {
+      const table = parseReplyTable(lines.slice(fence.from, index).join("\n"));
+      if (table)
+        out.push({
+          kind: "table",
+          name: table.title,
+          columns: table.columns.map((c) => c.label),
+          count: table.rows.length,
+          view: toDataViewTable(table),
         });
     }
     fence = null;

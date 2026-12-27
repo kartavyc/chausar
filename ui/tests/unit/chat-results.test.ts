@@ -32,6 +32,31 @@ test("top-level charts in finished agent answers are searchable, unlike examples
   }
 });
 
+test("top-level fenced tables appear as read-only snapshots, never forms or malformed tables", () => {
+  const table =
+    "```table\n" +
+    JSON.stringify({
+      title: "Vendors",
+      columns: [
+        { key: "name", label: "Vendor" },
+        { key: "days", label: "Days", numeric: true },
+      ],
+      rows: [{ name: "Pine Press", days: 2 }],
+    }) +
+    "\n```";
+  const form =
+    "```form\n" +
+    JSON.stringify({
+      title: "Intake",
+      fields: [{ id: "topic", label: "Topic", kind: "text", required: true }],
+    }) +
+    "\n```";
+  expect(collect([{ type: "text", text: table + "\n\n" + form }])).toMatchObject([
+    { kind: "table", name: "Vendors", count: 1, columns: ["Vendor", "Days"], view: { type: "table" } },
+  ]);
+  expect(collect([{ type: "text", text: table.replace("Pine Press", "Bearer secret") }])).toEqual([]);
+});
+
 test("snapshots expose individual tables, never the parent page's buttons or a sibling form", () => {
   const spec = {
     type: "stack",
