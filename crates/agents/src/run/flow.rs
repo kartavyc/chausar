@@ -263,9 +263,11 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
         waits::withdraw(tx, id, reason.unwrap_or("The work has ended"))?;
     }
     crate::task::run_ended(tx, &run)?;
-    tell_parent(tx, &run)?;
+    if run.side_approval.is_none() {
+        tell_parent(tx, &run)?;
+    }
     crate::skill::run_ended(tx, &run)?;
-    if run.state == RunState::Done && run.kind != RunKind::Ask {
+    if run.state == RunState::Done && run.kind != RunKind::Ask && run.side_approval.is_none() {
         crate::learn::consider(tx, &run)?;
     }
     if run.state == RunState::Done {
@@ -379,6 +381,9 @@ pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
 /// Continue a run the owner wants to go on.
 pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
     let run = in_workspace(tx, ws, &i.id)?;
+    if run.side_approval.is_some() {
+        return Err(Error::conflict("A background side run needs a new request before it can run again."));
+    }
     conversation::channel::check_destination(tx, ws, &run.conversation_id, &run.agent_id)?;
     crate::queue::request::recheck(tx, &run)?;
     let event = match run.state {

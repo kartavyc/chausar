@@ -184,6 +184,7 @@ pub struct Operation {
     team: bool,
     /// Agents and workflows only with the owner's yes each time; why, in the owner's words.
     pub(crate) owners_yes: Option<String>,
+    pub(crate) fixed_approval: bool,
     pub(crate) shows: Showing,
     ts_in: Value,
     ts_out: Value,
@@ -279,6 +280,7 @@ pub struct Op {
     ready: Option<ReadyFn>,
     team: bool,
     owners_yes: Option<String>,
+    fixed_approval: bool,
     shows: Showing,
 }
 impl Op {
@@ -300,6 +302,7 @@ impl Op {
             ready: None,
             team: false,
             owners_yes: None,
+            fixed_approval: false,
             shows: Showing::Nothing,
         }
     }
@@ -330,6 +333,11 @@ impl Op {
     /// standing rule allows. `why` is shown to the owner: what makes it more than it looks.
     pub fn owners_yes(mut self, why: &str) -> Self {
         self.owners_yes = Some(why.into());
+        self
+    }
+    /// Approve the originally shown revision once, or decline. A changed request needs a new call.
+    pub fn fixed_approval(mut self) -> Self {
+        self.fixed_approval = true;
         self
     }
     /// What a person reads before saying yes, from the input alone: the exact text that leaves,
@@ -427,7 +435,7 @@ impl Registry {
         F: Fn(Ctx, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O>> + Send + 'static,
     {
-        let Op { mut spec, facts, facts_in, ready, team, owners_yes, shows } = op;
+        let Op { mut spec, facts, facts_in, ready, team, owners_yes, fixed_approval, shows } = op;
         assert!(!self.ops.contains_key(&spec.name), "operation {} registered twice", spec.name);
         spec.input_schema = standalone::<I>();
         spec.output_schema.get_or_insert_with(standalone::<O>);
@@ -445,7 +453,19 @@ impl Registry {
         };
         self.ops.insert(
             spec.name.clone(),
-            Operation { spec, handler, facts, facts_in, ready, team, owners_yes, shows, ts_in, ts_out },
+            Operation {
+                spec,
+                handler,
+                facts,
+                facts_in,
+                ready,
+                team,
+                owners_yes,
+                fixed_approval,
+                shows,
+                ts_in,
+                ts_out,
+            },
         );
     }
     /// Include a type in the generated contracts that no operation mentions (signals, for example).

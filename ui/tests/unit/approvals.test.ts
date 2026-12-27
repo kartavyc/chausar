@@ -102,6 +102,10 @@ describe("what may be allowed from now on", () => {
       tool: true,
     });
   });
+  it("offers only a single decision for background side work with a known cost", () => {
+    const request = { tool: "messages.request_side_work", effect: "spend" } as const;
+    expect(alwaysFor(request, { amount: { minor: 1, currency: "USD" } }, null)).toEqual({ tool: false });
+  });
 });
 
 describe("a new version is read before it is answered", () => {

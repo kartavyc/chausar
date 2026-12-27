@@ -50,6 +50,7 @@ const UNSEEN: &[&str] = &[
     // Keep private list results and selections out of shared message parts.
     crate::toolbox::FOLLOW_UPS,
     crate::toolbox::CHANGE_FOLLOW_UP,
+    crate::side_work::OP,
 ];
 
 struct Turn<'a> {

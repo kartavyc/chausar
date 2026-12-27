@@ -178,12 +178,14 @@ pub fn drop_all(tx: &Tx, run: &str, kinds: &[WaitKind]) -> Result<()> {
     Ok(())
 }
 
-/// A run that has ended must not leave a request behind that would still act when answered.
+/// Close pending requests when their work ends. A finished reply can still have a side proposal.
 pub fn withdraw(tx: &Tx, run: &str, reason: &str) -> Result<()> {
     let mut q = tx.prepare_cached(
-        "SELECT id FROM approvals WHERE state='pending' AND json_extract(actor,'$.kind')='agent' AND json_extract(actor,'$.run_id')=?",
+        "SELECT id FROM approvals WHERE state='pending' AND json_extract(actor,'$.kind')='agent' AND json_extract(actor,'$.run_id')=?1
+         AND (tool<>?2 OR NOT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND state='done'))",
     )?;
-    let ids: Vec<String> = q.query_map([run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let ids: Vec<String> =
+        q.query_map([run, crate::side_work::OP], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for id in ids {
         tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Withdraw, Some(reason))?;
     }
@@ -192,6 +194,9 @@ pub fn withdraw(tx: &Tx, run: &str, reason: &str) -> Result<()> {
 /// Wait for an answer to a request this run made. Called when the request is made and again from
 /// its event, so a crash or a quick answer in between loses nothing.
 pub fn on_approval(tx: &Tx, a: &Approval) -> Result<()> {
+    if a.tool == crate::side_work::OP {
+        return Ok(()); // The owner can answer in chat after the current reply finishes.
+    }
     let Some(run_id) = a.actor.agent_id().and(a.actor.run_id()) else { return Ok(()) };
     let Ok(run) = super::get(tx, run_id) else { return Ok(()) };
     if !run.state.is_open() {
@@ -487,6 +492,12 @@ impl Subscriber for Approvals {
         }
         if e.kind != "state" {
             return k.db().write(|tx| on_approval(tx, &a));
+        }
+        if a.tool == crate::side_work::OP {
+            return match a.state {
+                ApprovalState::Approved | ApprovalState::Pending => Ok(()),
+                _ => k.db().write(|tx| crate::toolbox::settle_asked(tx, &a)),
+            };
         }
         k.db().write(|tx| {
             let note = a.answer_note.as_deref().filter(|n| !n.trim().is_empty()).map(|n| format!(" They added: \"{n}\"")).unwrap_or_default();

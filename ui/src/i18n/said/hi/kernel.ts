@@ -3,6 +3,9 @@ import type { Words } from "../../said-match";
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
   "That setting no longer exists.": "वह सेटिंग अब मौजूद नहीं है।",
+  "Approve this request just once, as written.": "यह अनुरोध जैसा लिखा है, उसे सिर्फ़ एक बार मंज़ूर करें।",
+  "This request changed. Ask the agent to make a new request.":
+    "यह अनुरोध बदल गया। एजेंट से नया अनुरोध करने को कहें।",
   "Agent assignments do not include this action.": "एजेंट के लिए दी गई अनुमति में यह काम शामिल नहीं है।",
   "You need permission to manage this agent.": "इस एजेंट को संभालने के लिए आपको अनुमति चाहिए।",
   "You need permission to chat with this agent.": "इस एजेंट से चैट करने के लिए आपको अनुमति चाहिए।",

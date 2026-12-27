@@ -1065,10 +1065,13 @@ impl Ctx {
             }
             let facts = self.facts_of(&spec, &source, &input).await;
             let effect = facts.effect.unwrap_or(spec.effect);
-            let yes_only = self.k.ops().get(name).and_then(|o| o.owners_yes.clone());
-            if let Some(why) = yes_only.filter(|_| source.is_none()) {
+            if let Some(op) = self.k.ops().get(name)
+                && let Some(why) = &op.owners_yes
+            {
+                op.ready(self, &input).await?;
                 let ws = self.workspace()?.to_string();
-                self.ask_owner(&ws, &spec, effect, &facts, &input, yes, &why)?;
+                let yes = yes.filter(|_| !op.fixed_approval);
+                self.ask_owner(&ws, &spec, effect, &facts, &input, yes, why)?;
             } else if effect > Effect::Fetch {
                 // Nobody is asked to approve something that could not run now.
                 match &source {

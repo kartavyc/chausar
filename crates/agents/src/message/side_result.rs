@@ -74,7 +74,10 @@ fn result_text<'a>(message: &'a Message, result: Option<&str>) -> Option<&'a str
 }
 
 pub(crate) fn post(tx: &Tx, run: &Run) -> Result<()> {
-    if run.kind != RunKind::Chat || run.state != RunState::Done || run.actor != Actor::Owner {
+    if run.kind != RunKind::Chat
+        || run.state != RunState::Done
+        || (run.actor != Actor::Owner && run.side_approval.is_none())
+    {
         return Ok(());
     }
     let Some((marker, parent)) = tx.query_row(
@@ -85,6 +88,8 @@ pub(crate) fn post(tx: &Tx, run: &Run) -> Result<()> {
     let side = conversation::in_workspace(tx, &run.workspace_id, &run.conversation_id)?;
     if side.state == ConversationState::Archived
         || !destination(tx, &side, &parent)?.is_some_and(|p| p.state != ConversationState::Archived)
+        || (run.side_approval.is_some()
+            && !crate::side_work::same_readers(tx, &run.id, &run.workspace_id, &parent, &side.id)?)
     {
         return Ok(());
     }
@@ -155,16 +160,22 @@ fn read(db: &Connection, ws: &str, id: &str) -> Result<Option<SideResult>> {
     if destination(db, &side, &card.conversation_id)?.is_none() {
         return Ok(None);
     }
-    let result: Option<String> = db
+    let result: Option<(String, Option<String>)> = db
         .query_row(
-            "SELECT r.result FROM run_inputs i JOIN runs r ON r.id=i.run_id
+            "SELECT r.result,r.key FROM run_inputs i JOIN runs r ON r.id=i.run_id
          WHERE i.run_id=? AND i.kind=? AND i.turn=0 AND i.ref=? AND i.text=?
-         AND r.workspace_id=? AND r.conversation_id=? AND r.state='done' AND r.result IS NOT NULL",
+         AND r.workspace_id=? AND r.conversation_id=? AND r.state='done' AND r.kind='chat' AND r.result IS NOT NULL",
             params![run_id, RETURN, card.conversation_id, source, ws, side.id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    Ok(result_text(&message, result.as_deref()).map(str::to_owned).map(|text| SideResult {
+    let Some((result, key)) = result else { return Ok(None) };
+    if crate::side_work::approval_key(RunKind::Chat, key).is_some()
+        && !crate::side_work::same_readers(db, run_id, ws, &card.conversation_id, &side.id)?
+    {
+        return Ok(None);
+    }
+    Ok(result_text(&message, Some(&result)).map(str::to_owned).map(|text| SideResult {
         conversation_id: side.id,
         message_id: message.id,
         text,

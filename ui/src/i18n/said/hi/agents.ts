@@ -43,6 +43,30 @@ export const hi: Words = {
   "Write a shorter request before asking the lead to choose.": "मुख्य एजेंट से चुनने को कहने से पहले अनुरोध छोटा करें।",
   "{name} chose these recipients.": "{name} ने जवाब देने के लिए इन्हें चुना।",
   "Stop the replies before changing this request.": "यह अनुरोध बदलने से पहले जवाब रोकें।",
+  "Start background side work": "अलग चैट में बैकग्राउंड का काम शुरू करें",
+  "Return result to": "नतीजा यहाँ भेजें",
+  "Side task": "अलग चैट का काम",
+  AI: "AI",
+  "This allows one text request to the AI. The amount shown is the maximum charge.":
+    "इससे AI को एक टेक्स्ट अनुरोध भेजने की अनुमति मिलेगी। दिखाई गई रकम अधिकतम शुल्क है।",
+  "This starts a separate AI request that may cost money.":
+    "इससे AI को एक अलग अनुरोध जाएगा, जिसका शुल्क लग सकता है।",
+  "The chat, task or AI changed. Ask the agent to make a new side work request.":
+    "चैट, काम या AI बदल गया। एजेंट से अलग चैट में काम का नया अनुरोध करने को कहें।",
+  "This AI cannot limit the cost of one background side request.":
+    "यह AI बैकग्राउंड में एक अलग अनुरोध के खर्च की सीमा तय नहीं कर सकता।",
+  "An agent can request side work from its active main chat.":
+    "एजेंट अपनी सक्रिय मुख्य चैट से अलग काम का अनुरोध कर सकता है।",
+  "Give the side task in up to 4,000 characters without secrets.":
+    "अलग चैट का काम 4,000 अक्षरों में बताएँ और कोई गुप्त जानकारी न लिखें।",
+  "The current run has too little budget for this side work.": "मौजूदा काम का बजट इस अलग काम के लिए कम है।",
+  "This reply already started background side work.": "इस जवाब से अलग चैट में काम पहले ही शुरू हो चुका है।",
+  "The AI request was interrupted and cannot be repeated.":
+    "AI का अनुरोध बीच में रुक गया और उसे दोहराया नहीं जा सकता।",
+  "The AI did not return a side result.": "AI ने अलग चैट का नतीजा नहीं दिया।",
+  "The owner must approve the side work first.": "अलग चैट का काम शुरू करने से पहले मालिक की मंज़ूरी चाहिए।",
+  "A background side run needs a new request before it can run again.":
+    "अलग चैट में काम फिर शुरू करने के लिए नया अनुरोध चाहिए।",
   "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
   "Start side work and return the result": "अलग चैट में काम शुरू करें और नतीजा वापस भेजें",
   "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",

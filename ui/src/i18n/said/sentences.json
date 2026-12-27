@@ -413,6 +413,10 @@
       "crate": "market"
     },
     {
+      "text": "A background side run needs a new request before it can run again.",
+      "crate": "agents"
+    },
+    {
       "text": "A backup is already being brought back.",
       "crate": "cli"
     },
@@ -897,6 +901,10 @@
       "crate": "market"
     },
     {
+      "text": "AI",
+      "crate": "agents"
+    },
+    {
       "text": "AI account",
       "crate": "agents"
     },
@@ -1293,6 +1301,10 @@
       "crate": "business"
     },
     {
+      "text": "An agent can request side work from its active main chat.",
+      "crate": "agents"
+    },
+    {
       "text": "An agent noticed or worked it out",
       "crate": "agents"
     },
@@ -1559,6 +1571,10 @@
     {
       "text": "Approve this exact reply to everyone in the meeting.",
       "crate": "connect"
+    },
+    {
+      "text": "Approve this request just once, as written.",
+      "crate": "kernel"
     },
     {
       "text": "Approved by the candidate",
@@ -6027,6 +6043,10 @@
     {
       "text": "Give the share as basis points between 1 and 9,999 (3000 is 30%).",
       "crate": "business"
+    },
+    {
+      "text": "Give the side task in up to 4,000 characters without secrets.",
+      "crate": "agents"
     },
     {
       "text": "Give the site a name.",
@@ -11457,6 +11477,10 @@
       "crate": "careers"
     },
     {
+      "text": "Return result to",
+      "crate": "agents"
+    },
+    {
       "text": "Return the result directly. There is nothing to wait for in here.",
       "crate": "workflows"
     },
@@ -13017,6 +13041,10 @@
       "crate": "plans"
     },
     {
+      "text": "Side task",
+      "crate": "agents"
+    },
+    {
       "text": "Sign in",
       "crate": "market"
     },
@@ -13367,6 +13395,10 @@
     {
       "text": "Start again with a closed candidate",
       "crate": "careers"
+    },
+    {
+      "text": "Start background side work",
+      "crate": "agents"
     },
     {
       "text": "Start from a template",
@@ -15117,6 +15149,10 @@
       "crate": "agents"
     },
     {
+      "text": "The AI did not return a side result.",
+      "crate": "agents"
+    },
+    {
       "text": "The AI did not return a usable draft.",
       "crate": "connect"
     },
@@ -15142,6 +15178,10 @@
     },
     {
       "text": "The AI is unavailable. Chausar will check again automatically.",
+      "crate": "agents"
+    },
+    {
+      "text": "The AI request was interrupted and cannot be repeated.",
       "crate": "agents"
     },
     {
@@ -15517,6 +15557,10 @@
       "crate": "content"
     },
     {
+      "text": "The chat, task or AI changed. Ask the agent to make a new side work request.",
+      "crate": "agents"
+    },
+    {
       "text": "The check has nothing to compare.",
       "crate": "workflows"
     },
@@ -15599,6 +15643,10 @@
     {
       "text": "The copies have changed since they were checked.",
       "crate": "careers"
+    },
+    {
+      "text": "The current run has too little budget for this side work.",
+      "crate": "agents"
     },
     {
       "text": "The dashboard",
@@ -16211,6 +16259,10 @@
     {
       "text": "The owner is using this site in another tab.",
       "crate": "browser"
+    },
+    {
+      "text": "The owner must approve the side work first.",
+      "crate": "agents"
     },
     {
       "text": "The owner switches it on in Settings, Data, after looking at what would start.",
@@ -17541,6 +17593,10 @@
       "crate": "providers"
     },
     {
+      "text": "This AI cannot limit the cost of one background side request.",
+      "crate": "agents"
+    },
+    {
       "text": "This AI connection is not allowed in this workspace.",
       "crate": "providers"
     },
@@ -17630,6 +17686,10 @@
     },
     {
       "text": "This agent’s skills changed. Check them and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "This allows one text request to the AI. The amount shown is the maximum charge.",
       "crate": "agents"
     },
     {
@@ -18341,6 +18401,10 @@
       "crate": "browser"
     },
     {
+      "text": "This reply already started background side work.",
+      "crate": "agents"
+    },
+    {
       "text": "This reply cannot take that message. It is still in line.",
       "crate": "agents"
     },
@@ -18355,6 +18419,10 @@
     {
       "text": "This repository's settings start other programs ({why}), and Chausar cannot keep them inside on this computer.",
       "crate": "files"
+    },
+    {
+      "text": "This request changed. Ask the agent to make a new request.",
+      "crate": "kernel"
     },
     {
       "text": "This request is limited to a chosen tool. Start the workflow separately.",
@@ -18475,6 +18543,10 @@
     {
       "text": "This start is not a web address.",
       "crate": "workflows"
+    },
+    {
+      "text": "This starts a separate AI request that may cost money.",
+      "crate": "agents"
     },
     {
       "text": "This step is not ready: {what}.{more}",
@@ -22610,6 +22682,11 @@
     },
     {
       "text": "{path}\n\n{new}",
+      "crate": "agents",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{provider_name} · {model}",
       "crate": "agents",
       "why": "too little fixed text"
     },

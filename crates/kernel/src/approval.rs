@@ -201,6 +201,10 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
     // A yes is to what would run now, as the person read it. An edited call is a different call:
     // look again at who it reaches, what it costs and what it says.
     let asked = ctx.read(|c| get(c, &a.id))?;
+    let fixed = ctx.k.ops().get(&asked.tool).is_some_and(|op| op.fixed_approval);
+    if fixed && a.approve && (a.input.is_some() || a.remember.is_some_and(|r| r != Remember::No)) {
+        return Err(Error::invalid("Approve this request just once, as written."));
+    }
     let current = match (a.approve, asked.state) {
         (true, ApprovalState::Pending) => {
             Some(now(ctx, &asked, a.input.as_ref().unwrap_or(&asked.input)).await?)
@@ -221,12 +225,12 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
                 .recovery("If it is still wanted, it will be asked again.")));
         }
         if let Some(now) = current.as_ref().filter(|_| req.state == ApprovalState::Pending)
-            && (a.seen.is_none() || a.seen != now.bound)
+            && (a.seen.is_none() || a.seen != now.bound || fixed && req.facts.bound != now.bound)
         {
             let changes = crate::shown::diff(&req.facts, now, None);
             // Brought up to date, so the next look shows what would run; an edit is not kept, as
             // nobody has said yes to it.
-            if edited.is_none() && req.facts.bound != now.bound {
+            if !fixed && edited.is_none() && req.facts.bound != now.bound {
                 let summary = now.summary.clone().unwrap_or_else(|| req.title.clone());
                 tx.execute(
                     "UPDATE approvals SET facts=?, summary=?, effect=?, updated_at=? WHERE id=?",
@@ -245,6 +249,9 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
                     &a.id,
                     json!({"summary": summary}),
                 ))?;
+            }
+            if fixed && req.facts.bound != now.bound {
+                return Ok(Err(Error::conflict("This request changed. Ask the agent to make a new request.")));
             }
             let fresh = serde_json::to_value(get(tx, &a.id)?)?;
             return Ok(Err(crate::shown::changed_since(&changes, Some(&fresh))));

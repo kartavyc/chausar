@@ -4,6 +4,8 @@ export const hi = {
   "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
   "Move emails": "ईमेल ले जाएँ",
   "Approve order": "ऑर्डर मंज़ूर करें",
+  "Start side work": "अलग चैट में काम शुरू करें",
+  "Side work accepted": "अलग चैट का काम मंज़ूर हुआ",
   "Order approved": "ऑर्डर मंज़ूर हुआ",
   Cc: "प्रतिलिपि (Cc)",
   Bcc: "गुप्त प्रतिलिपि (Bcc)",

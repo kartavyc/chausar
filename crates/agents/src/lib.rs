@@ -38,6 +38,7 @@ pub mod redact;
 pub mod run;
 pub mod session;
 mod side_question;
+mod side_work;
 pub mod skill;
 pub mod skill_md;
 pub mod sources;
@@ -157,6 +158,7 @@ impl Module for Agents {
         background_review::register(s);
         conversation::register(s);
         chat_ai::register(s);
+        side_work::register(s);
         next_message::register(s);
         year::register(s);
         heard::register(s);

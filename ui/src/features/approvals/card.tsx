@@ -40,7 +40,7 @@ import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
-import { alwaysFor, changedAddress, covers, heading, isOrdinaryFileWrite } from "./who";
+import { aboutSideWork, alwaysFor, changedAddress, covers, heading, isOrdinaryFileWrite } from "./who";
 
 const ended: Record<Exclude<Approval["state"], "pending">, Standing> = {
   approved: ["working", "Doing it now"],
@@ -59,6 +59,7 @@ const past: Partial<Record<Effect, string>> = {
 type Standing = StateWords[string];
 /** How it went, once answered. A yes is only "done" when the result is in. */
 function standing(a: Approval, receipt: Receipt | undefined): Standing {
+  if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
   const completed =
     a.tool === "mail.move"
@@ -91,6 +92,7 @@ const toPerson: Partial<Record<Effect, string>> = {
 
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+  if (aboutSideWork(a.tool)) return t("Start side work");
   if (a.tool === "mail.move") return t("Move emails");
   if (isPaidGeneration(a)) return t("Approve order");
   const verbs: Partial<Record<Effect, string>> = {
@@ -108,7 +110,7 @@ export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string
 
 // A routine may need a decision before anyone has opened its chat. Looking
 // up the requesting run does not visit the conversation.
-function RoutineChat({ runId, agent }: { runId: string; agent: string }) {
+function RequestChat({ runId, agent, sideWork }: { runId: string; agent: string; sideWork: boolean }) {
   const can = useCan();
   const workspace = useWorkspace().id;
   const enabled = can("runs.get") && can("conversations.get") && can("messages.list");
@@ -120,10 +122,12 @@ function RoutineChat({ runId, agent }: { runId: string; agent: string }) {
     run.id !== runId ||
     run.workspace_id !== workspace ||
     run.agent_id !== agent ||
-    run.kind !== "ask" ||
-    run.actor.kind !== "workflow" ||
-    run.actor.step !== "work" ||
-    !run.actor.workflow_id.startsWith("rtn_")
+    (sideWork
+      ? run.kind !== "chat"
+      : run.kind !== "ask" ||
+        run.actor.kind !== "workflow" ||
+        run.actor.step !== "work" ||
+        !run.actor.workflow_id.startsWith("rtn_"))
   )
     return null;
   return (
@@ -166,6 +170,7 @@ export function ApprovalCard({
   const late =
     newest.state === "pending" && (newest.expires_at <= clock || answer.error?.code === "not_allowed_now");
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
+  const sideWork = aboutSideWork(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
@@ -243,7 +248,7 @@ export function ApprovalCard({
             setMode("ask");
           },
         }
-      : !email && canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
+      : !email && !sideWork && canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
     (may.same || may.tool) && "separator",
     filesThisHour && {
       label: t("Allow for one hour"),
@@ -299,7 +304,7 @@ export function ApprovalCard({
         <div className="min-w-0 flex-1">
           <h3 className="wrap-anywhere">{heading(a, fresh ? facts.summary : null)}</h3>
           {!said && a.state === "pending" && a.workspace_id === workspace && a.actor.kind === "agent" && (
-            <RoutineChat runId={a.actor.run_id} agent={a.actor.agent_id} />
+            <RequestChat runId={a.actor.run_id} agent={a.actor.agent_id} sideWork={sideWork} />
           )}
           <Destination approval={now} changed={changedAddress(a.facts, was, input)} fresh={fresh} />
           <p

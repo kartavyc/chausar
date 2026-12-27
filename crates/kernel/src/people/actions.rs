@@ -8,7 +8,10 @@ use serde_json::json;
 fn private_tool(tool: &str) -> bool {
     tool.starts_with("browser.")
         || tool.starts_with("phone.")
-        || matches!(tool, "briefings.private_follow_ups" | "briefings.change_follow_up")
+        || matches!(
+            tool,
+            "briefings.private_follow_ups" | "briefings.change_follow_up" | "messages.request_side_work"
+        )
 }
 
 pub(crate) fn private(c: &Ctx, tool: &str) -> bool {

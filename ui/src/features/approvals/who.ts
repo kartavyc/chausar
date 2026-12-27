@@ -4,6 +4,7 @@ import { said } from "@/i18n/said";
 
 /** A request to save or take away a permission. The card spells the whole rule out. */
 export const aboutPermission = (tool: string) => tool === "permissions.save" || tool === "permissions.remove";
+export const aboutSideWork = (tool: string) => tool === "messages.request_side_work";
 
 /**
  * The line a request is known by. For a permission the engine makes it from the rule itself, in
@@ -76,7 +77,7 @@ export type Always = {
  */
 export function alwaysFor(a: Pick<Approval, "tool" | "effect">, f: Facts, person: string | null): Always {
   // Each of these is looked at on its own, every time. "Always" would hand over the whole list.
-  if (a.effect === "admin" || a.effect === "delete") return { tool: false };
+  if (a.effect === "admin" || a.effect === "delete" || aboutSideWork(a.tool)) return { tool: false };
   // These operations require the owner's answer on every call, even with a standing rule.
   if (
     [

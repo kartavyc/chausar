@@ -136,6 +136,11 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                 }
             }
             RunState::Working => {
+                if let Some(approval) = &run.side_approval {
+                    let Some(_permit) = permit(live, cancel).await else { return Ok(()) };
+                    crate::side_work::take(k, &run, approval, cancel).await?;
+                    continue;
+                }
                 if run.turn_open {
                     // A crash left no proof that a routine prompt was never accepted.
                     if super::reopen::routine(&run) {

@@ -164,20 +164,22 @@ pub(crate) fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
 
 /// Both records must require the same agent grants, including their past participants.
 pub(crate) fn same_chat_readers(c: &Connection, ws: &str, a: &str, b: &str) -> Result<bool> {
-    let (Some(Tie::Agents(a)), Some(Tie::Agents(b))) = (conversation(c, a)?, conversation(c, b)?) else {
-        return Ok(false);
+    let a = chat_readers(c, ws, a)?;
+    Ok(a.is_some() && a == chat_readers(c, ws, b)?)
+}
+
+pub(crate) fn chat_readers(c: &Connection, ws: &str, id: &str) -> Result<Option<BTreeSet<String>>> {
+    let Some(Tie::Agents(agents)) = conversation(c, id)? else {
+        return Ok(None);
     };
-    if a != b {
-        return Ok(false);
-    }
     let mut visible =
         c.prepare_cached("SELECT 1 FROM agents WHERE workspace_id=? AND id=? AND NOT hidden")?;
-    for id in a {
+    for id in &agents {
         if !visible.exists(params![ws, id])? {
-            return Ok(false);
+            return Ok(None);
         }
     }
-    Ok(true)
+    Ok(Some(agents))
 }
 fn both(a: Option<Tie>, b: Option<Tie>) -> Option<Tie> {
     match (a, b) {

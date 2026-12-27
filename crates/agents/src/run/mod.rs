@@ -152,6 +152,8 @@ pub struct Run {
     pub stuck: Option<String>,
     pub error: Option<Error>,
     pub actor: Actor,
+    #[serde(skip)]
+    pub(crate) side_approval: Option<String>,
     pub created_at: Ms,
     pub started_at: Option<Ms>,
     pub ended_at: Option<Ms>,
@@ -187,6 +189,7 @@ fn limit(r: &Row) -> rusqlite::Result<Option<Vec<String>>> {
 }
 fn load(r: &Row) -> rusqlite::Result<Run> {
     let saved: check_in::Saved = json_col(r, "choice")?;
+    let kind = enum_col(r, "kind")?;
     Ok(Run {
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
@@ -196,7 +199,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         root_run_id: r.get("root_run_id")?,
         task_id: r.get("task_id")?,
         depth: r.get("depth")?,
-        kind: enum_col(r, "kind")?,
+        kind,
         title: r.get("title")?,
         state: enum_col(r, "state")?,
         goal: opt(r, "goal")?,
@@ -222,6 +225,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         stuck: r.get("stuck")?,
         error: opt(r, "error")?,
         actor: json_col(r, "actor")?,
+        side_approval: crate::side_work::approval_key(kind, r.get("key")?),
         created_at: r.get("created_at")?,
         started_at: r.get("started_at")?,
         ended_at: r.get("ended_at")?,

@@ -89,6 +89,7 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
 }
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
+    crate::side_work::OP,
     crate::own::question::ANSWER,
     FOLLOW_UPS,
     CHANGE_FOLLOW_UP,
@@ -156,6 +157,7 @@ pub struct Toolbox {
     requested: Option<String>,
     mcp_blocked: bool,
     private_chat: bool,
+    side_work: bool,
     /// Only looks. Used by the reviewer, who must not change what it judges.
     read_only: bool,
     writer: Option<Arc<Writer>>,
@@ -172,6 +174,7 @@ impl Toolbox {
         let (run_id, only) = (run.id.clone(), run.tools.clone());
         let mcp_blocked = ctx.read(|db| crate::queue::request::blocked(db, &run_id))?;
         let requested = ctx.read(|db| crate::queue::request::saved(db, &run_id))?.map(|pin| pin.tool);
+        let side_work = crate::side_work::source_kind(run) && requested.is_none() && !mcp_blocked;
         // Discovery only. The operations recheck the live request and its
         // permissions before revealing an item and again on approval.
         let private_chat = writer.is_some()
@@ -199,12 +202,16 @@ impl Toolbox {
             requested,
             mcp_blocked,
             private_chat,
+            side_work,
             read_only: writer.is_none(),
             writer,
         })
     }
     fn within(&self, name: &str) -> bool {
         if matches!(name, FOLLOW_UPS | CHANGE_FOLLOW_UP) && !self.private_chat {
+            return false;
+        }
+        if name == crate::side_work::OP && !self.side_work {
             return false;
         }
         // These tools dispatch other browser operations through the kernel. The kernel
@@ -440,7 +447,9 @@ impl Toolbox {
                     let what = e.message.trim_start_matches("Waiting for the owner: ").to_string();
                     self.ctx.write(|tx| waits::on_approval(tx, &approval::get(tx, &a)?))?;
                     self.show(CardKind::Approval, &a)?;
-                    let next = if sequence {
+                    let next = if spec.name == crate::side_work::OP {
+                        "The owner can decide in this chat. Continue your reply without waiting or repeating the request. If approved, the side result will appear here when ready."
+                    } else if sequence {
                         "The browser stopped for the owner's decision. Earlier steps may already have run. Chausar handles the pending request. Do not repeat the sequence or try another route. Wait for the result, then inspect the tab before considering any remaining steps."
                     } else {
                         "The owner has been asked. Nothing has been done yet. If they agree, Chausar does it exactly as you requested and tells you the result. Do not call it again and do not look for another way. Carry on with anything that does not depend on it, then say what you are waiting for and end your turn."
