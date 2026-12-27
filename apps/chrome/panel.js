@@ -16,7 +16,30 @@ let session,
   pending = false,
   last = "",
   poll = 0,
-  epoch = 0;
+  epoch = 0,
+  connectionEpoch = 0,
+  pendingDisconnect,
+  siteReview,
+  approvals = [],
+  capture = 0,
+  tabEpoch = 0;
+const activeTab = async () =>
+  (await chrome.tabs.query({ active: true, windowId }))[0];
+const currentTab = (first, second) =>
+  first?.id === second?.id && first?.url === second?.url && !second?.incognito;
+function originFor(tab) {
+  if (!Number.isInteger(tab?.id) || tab.incognito) return null;
+  try {
+    const url = new URL(tab.url);
+    return ["https:", "http:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+      ? url.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
 const notice = (message = "") => {
   $("notice").textContent = message;
   $("notice").hidden = !message;
@@ -33,6 +56,7 @@ const busy = (value) => {
     "send",
     "question",
     "attach",
+    "attach-approved",
     "chats",
     "agents",
     "excerpt",
@@ -42,36 +66,83 @@ const busy = (value) => {
     $(id).disabled = value;
 };
 const clearPage = () => {
+  capture++;
   page = null;
   $("source").textContent = "";
   $("excerpt").value = "";
   $("clip").hidden = true;
   $("attach").hidden = false;
+  $("attach-approved").hidden = !approvals.length;
 };
+function clearSiteReview() {
+  siteReview = null;
+  $("site-review").hidden = true;
+  $("review-origin").textContent = "";
+}
+function renderSites(entries) {
+  approvals = entries;
+  $("empty-sites").hidden = entries.length > 0;
+  $("attach-approved").hidden = !!page || !entries.length;
+  const rows = entries.map(({ origin }) => {
+    const row = document.createElement("li");
+    const name = document.createElement("bdi");
+    name.textContent = origin;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = t("remove");
+    remove.setAttribute("aria-label", t("removeSite") + " " + origin);
+    remove.onclick = async () => {
+      const current = session;
+      if (!current || remove.disabled) return;
+      remove.disabled = true;
+      clearSiteReview();
+      if (page?.origin === origin && page.review) invalidatePage("siteRemoved");
+      try {
+        const result = await control("site", { expected: current, origin });
+        if (current === session) renderSites(result.sites);
+      } catch (e) {
+        if (current === session) error(e);
+      } finally {
+        if (current === session) $("review-site").focus();
+        remove.disabled = false;
+      }
+    };
+    row.append(name, remove);
+    return row;
+  });
+  $("approved-sites").replaceChildren(...rows);
+}
+function invalidatePage(reason) {
+  const hadPage = !!page;
+  clearPage();
+  if (!hadPage) return;
+  remember(false, true);
+  notice(t(reason));
+}
 // Questions belong to one browser window, one device and one conversation.
 // Excerpts are never cached. A lost response is not permission to send again.
 const draftPrefix = (device) => "draft/" + device + "/";
 const draftKey = (account) =>
   draftPrefix(account.device) + account.ws + "/" + windowId;
-function remember(uncertain = false) {
+function remember(uncertain = false, reattach = !!page) {
   const current = session;
   if (!current?.ws) return;
   const question = $("question").value;
-  if (question || page)
+  if (question || reattach)
     drafts.set(active, {
       question,
       agent: $("agents").value,
-      reattach: !!page,
+      reattach,
       uncertain,
     });
   else drafts.delete(active);
-  chrome.storage.session
-    .set({
-      [draftKey(current)]: { active, entries: [...drafts] },
-    })
-    .catch(() => {
-      if (current === session) notice(t("unsaved"));
-    });
+  control("saveDraft", {
+    expected: current,
+    windowId,
+    draft: { active, entries: [...drafts] },
+  }).catch(() => {
+    if (current === session) notice(t("unsaved"));
+  });
 }
 function recall() {
   const draft = drafts.get(active);
@@ -93,101 +164,153 @@ function reset() {
   chats = [];
   last = "";
   clearPage();
+  clearSiteReview();
+  renderSites([]);
   busy(false);
   notice();
   status();
   $("question").value = "";
   $("code").value = "";
+  $("revoked").checked = false;
   $("workspace").textContent = "";
   for (const id of ["history", "agents", "chats"]) $(id).replaceChildren();
   $("leave").hidden = main.hidden = true;
-  $("join").hidden = false;
+  $("join").hidden = true;
+  $("site-controls").open = false;
 }
-async function request(current, path, input) {
-  const headers = { "Content-Type": "application/json" };
-  if (current.token) headers.Authorization = "Bearer " + current.token;
-  if (current.ws) headers["X-Chausar-Workspace"] = current.ws;
-  let res, data;
-  try {
-    res = await fetch("http://127.0.0.1:" + current.port + "/api/" + path, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(input),
-      credentials: "omit",
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(12000),
-    });
-    data = await res.json();
-  } catch {
-    throw new Error(t("offline"));
+async function control(type, input = {}) {
+  const result = await chrome.runtime.sendMessage({ type, ...input });
+  if (!result || result.key) {
+    const key = result?.key || "storageFailed";
+    const failure = new Error(result?.message || t(key));
+    failure.key = key;
+    throw failure;
   }
-  if (path === "pair" && (!res.ok || !data.ok)) throw new Error(t("denied"));
-  if (
-    res.status === 401 ||
-    data.error?.code === "auth_required" ||
-    data.error?.code === "denied"
-  ) {
-    if (current === session) await forget();
-    throw new Error(t("lost"));
-  }
-  if (!res.ok || data.error)
-    throw new Error(data.error?.message || t("offline"));
-  return data.ok;
+  return result.value;
 }
-async function call(op, input = {}) {
+async function call(op, input = {}, ticket) {
   const current = session;
   if (!current) throw new DOMException("", "AbortError");
-  const result = await request(current, "op/" + op, input);
+  const result = await control("call", {
+    expected: current,
+    op,
+    input,
+    ticket,
+  });
   if (session !== current) throw new DOMException("", "AbortError");
   return result;
 }
 async function forget() {
   const previous = session;
   reset();
-  if (!previous) return;
-  const stored = await chrome.storage.session.get(null);
-  const remove = Object.keys(stored).filter((key) =>
-    key.startsWith(draftPrefix(previous.device)),
-  );
-  if (previous.device === stored.paired?.device) remove.push("paired");
-  await chrome.storage.session.remove(remove);
+  if (previous) await control("forget", { expected: previous });
+  await updateConnection();
+}
+function showPending(pending, canRetry) {
+  pendingDisconnect = pending;
+  $("disconnect").hidden = false;
+  $("retry").hidden = !canRetry;
+  $("recovery").hidden = canRetry;
+  $("revocation").hidden = canRetry;
+  $("revoked").required = !canRetry;
+  $("port").value = pending.port;
+  $("port").readOnly = true;
+  $("join").hidden = canRetry;
+}
+async function updateConnection() {
+  const sequence = ++connectionEpoch;
+  const result = await control("state");
+  if (sequence !== connectionEpoch) return;
+  if (result.pending) {
+    if (session) reset();
+    showPending(result.pending, result.canRetry);
+    return;
+  }
+  pendingDisconnect = null;
+  $("disconnect").hidden = true;
+  $("revocation").hidden = true;
+  $("revoked").required = false;
+  $("revoked").checked = false;
+  $("port").readOnly = false;
+  if (!result.paired) {
+    if (session) {
+      reset();
+      notice(t("lost"));
+    }
+    $("join").hidden = false;
+    return;
+  }
+  const current = session;
+  renderSites(result.sites);
+  if (page?.review && !hasApproval(page.review)) invalidatePage("siteRemoved");
+  if (
+    current?.device !== result.paired.device ||
+    current?.ws !== result.paired.ws
+  )
+    await connect(result.paired);
+}
+async function disconnect(type, expected) {
+  notice();
+  try {
+    await control(type, { expected });
+    await updateConnection();
+  } catch (e) {
+    try {
+      await updateConnection();
+    } catch {
+      // Keep the paused view when Chrome cannot read extension state.
+    }
+    error(e);
+  }
 }
 $("leave").onclick = async () => {
+  if (!session) return;
   const previous = session;
-  await forget();
-  try {
-    await request(previous, "op/devices.sign_out", {});
-  } catch {
-    notice(t("localOut"));
-  }
+  reset();
+  showPending(previous, true);
+  $("retry").disabled = true;
+  await disconnect("disconnect", previous);
+  $("retry").disabled = false;
+  if (!$("retry").hidden && !$("disconnect").hidden) $("retry").focus();
+  else if (!$("join").hidden) $("code").focus();
+};
+$("retry").onclick = async () => {
+  if (!pendingDisconnect || $("retry").disabled) return;
+  $("retry").disabled = true;
+  await disconnect("retry", pendingDisconnect);
+  $("retry").disabled = false;
+  if (!$("retry").hidden && !$("disconnect").hidden) $("retry").focus();
+  else if (!$("join").hidden) $("code").focus();
 };
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (
-    area === "session" &&
-    changes.paired &&
-    session &&
-    session.device !== changes.paired.newValue?.device
-  ) {
+  if (area === "local" && changes.pendingDisconnect?.newValue && session) {
     reset();
-    notice(t("lost"));
+    showPending(changes.pendingDisconnect.newValue, true);
   }
+  if (
+    (area === "local" && changes.pendingDisconnect) ||
+    (area === "session" && (changes.paired || changes.pageTextSites))
+  )
+    updateConnection().catch(error);
 });
 $("join").onsubmit = async (e) => {
   e.preventDefault();
-  const button = $("join").querySelector("button");
-  if (button.disabled) return;
+  const button = $("join-button");
+  if (
+    button.disabled ||
+    session ||
+    (pendingDisconnect && !$("revoked").checked)
+  )
+    return;
   button.disabled = true;
   notice();
-  const port = $("port").valueAsNumber;
   try {
-    const { token, role, device_id } = await request({ port }, "pair", {
+    await control("pair", {
+      port: $("port").valueAsNumber,
       code: $("code").value.trim(),
-      platform: "Chrome panel",
-      panel_protocol: 1,
+      recovered: !!pendingDisconnect && $("revoked").checked,
     });
-    if (role !== "member" || !device_id || !token) throw new Error(t("denied"));
-    await connect({ port, token, device: device_id });
+    await updateConnection();
   } catch (e) {
     error(e);
   } finally {
@@ -209,15 +332,12 @@ async function connect(current) {
       await forget();
       throw new Error(t("lost"));
     }
-    current.ws = work[0].id;
     if (initial) {
       const key = draftKey(current);
       const saved = (await chrome.storage.session.get(key))[key];
       if (current !== session) return;
       active = saved?.active || "";
       drafts = new Map(saved?.entries);
-      await chrome.storage.session.set({ paired: current });
-      if (current !== session) return;
     }
     $("workspace").textContent = work[0].name;
     await list(initial);
@@ -378,68 +498,7 @@ async function read() {
       poll = setTimeout(() => read().catch(error), 2500);
   }
 }
-// Executes in Chrome's isolated world, on a single explicit click. Do not read
-// cookies, session state, form fields, hidden text, query strings or fragment IDs.
-function selection() {
-  if (!["https:", "http:"].includes(location.protocol)) return;
-  const sensitive =
-    "input,textarea,select,form,[contenteditable],[role=textbox]";
-  const selected = window.getSelection();
-  if (
-    document.activeElement?.closest(sensitive) ||
-    selected?.anchorNode?.parentElement?.closest(sensitive)
-  )
-    return;
-  const root =
-    document.querySelector("article,main,[role=main]") || document.body;
-  const range =
-    selected?.rangeCount && !selected.isCollapsed
-      ? selected.getRangeAt(0)
-      : null;
-  if (
-    range &&
-    Array.from(document.querySelectorAll(sensitive)).some((n) =>
-      range.intersectsNode(n),
-    )
-  )
-    return;
-  if (!range && root.querySelector("input[type=password]")) return;
-  let text = range ? selected.toString() : "";
-  if (!range) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (
-      let node = walker.nextNode();
-      node && text.length <= 12000;
-      node = walker.nextNode()
-    ) {
-      const p = node.parentElement;
-      if (
-        !p ||
-        p.closest(
-          sensitive +
-            ",script,style,noscript,template,[hidden],[aria-hidden=true],nav,footer,header",
-        )
-      )
-        continue;
-      if (
-        !p.getClientRects().length ||
-        getComputedStyle(p).visibility !== "visible"
-      )
-        continue;
-      const line = node.textContent.trim();
-      if (line) text += line + "\n";
-    }
-  }
-  text = text.trim();
-  if (!text) return;
-  return {
-    site: location.hostname,
-    text: text.slice(0, 12000),
-    cut: text.length > 12000,
-  };
-}
-// A cached pairing or Chrome's activeTab permission alone is insufficient.
-// Check with the host before reading and again before displaying an excerpt.
+// Check live workspace access before offering or changing an approval.
 async function stillPaired(current) {
   if (!current || current !== session) return false;
   try {
@@ -452,40 +511,119 @@ async function stillPaired(current) {
   }
   return false;
 }
-$("attach").onclick = async () => {
-  if (pending || !session) return;
+const hasApproval = (review) =>
+  approvals.some(
+    ({ origin, grant }) => origin === review.origin && grant === review.grant,
+  );
+function tabChanged() {
+  tabEpoch++;
+  clearSiteReview();
+  if (page) invalidatePage("tabChanged");
+}
+chrome.tabs.onActivated.addListener((info) => {
+  if (info.windowId === windowId) tabChanged();
+});
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (
+    tab.windowId === windowId &&
+    (tab.active || tabId === page?.tab.id) &&
+    (change.url !== undefined || change.status === "loading")
+  )
+    tabChanged();
+});
+$("review-site").onclick = async () => {
+  clearSiteReview();
+  notice();
+  const current = session,
+    revision = tabEpoch;
+  try {
+    if (!current || !(await stillPaired(current))) return;
+    const tab = await activeTab();
+    if (current !== session || revision !== tabEpoch) return;
+    const origin = originFor(tab);
+    if (!origin?.startsWith("https://")) throw new Error(t("httpsOnly"));
+    if (approvals.some((site) => site.origin === origin))
+      throw new Error(t("alreadyApproved"));
+    siteReview = { tab, origin, current, revision };
+    $("review-origin").textContent = origin;
+    $("site-review").hidden = false;
+    $("approve-site").focus();
+  } catch (e) {
+    if (current === session) error(e);
+  }
+};
+$("cancel-site").onclick = () => {
+  clearSiteReview();
+  $("review-site").focus();
+};
+$("approve-site").onclick = async () => {
+  const reviewed = siteReview;
+  if (!reviewed) return;
+  clearSiteReview();
+  try {
+    if (!(await stillPaired(reviewed.current))) return;
+    const tab = await activeTab();
+    if (
+      reviewed.current !== session ||
+      reviewed.revision !== tabEpoch ||
+      !currentTab(reviewed.tab, tab)
+    )
+      throw new Error(t("tabChanged"));
+    const result = await control("site", {
+      expected: reviewed.current,
+      origin: reviewed.origin,
+      target: { id: tab.id, url: tab.url, windowId },
+    });
+    if (reviewed.current === session) renderSites(result.sites);
+  } catch (e) {
+    if (reviewed.current === session) error(e);
+  } finally {
+    if (reviewed.current === session) $("review-site").focus();
+  }
+};
+async function attach(approvedOnly) {
+  if (pending || !session || page) return;
   notice();
   const chat = active,
-    current = session;
+    current = session,
+    revision = tabEpoch;
+  const attempt = ++capture;
+  const matches = () =>
+    chat === active &&
+    current === session &&
+    !pending &&
+    attempt === capture &&
+    revision === tabEpoch;
   try {
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
+    const tab = await activeTab();
+    const origin = originFor(tab);
+    if (!origin) throw new Error(t("grant"));
+    const review = approvedOnly
+      ? approvals.find((site) => site.origin === origin)
+      : null;
+    if (approvedOnly && !review) throw new Error(t("siteRequired"));
+    if (!matches()) return;
+    const result = await control("capture", {
+      expected: current,
+      source: { target: { id: tab.id, url: tab.url, windowId }, review },
     });
-    if (!tab?.id || tab.incognito) throw new Error();
-    if (!(await stillPaired(current)) || chat !== active || pending) return;
-    const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: selection,
-    });
-    if (!(await stillPaired(current))) return;
-    const [now] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    if (chat !== active || current !== session || pending) return;
-    if (!result || tab.id !== now?.id) throw new Error();
-    page = result;
-    $("source").textContent = result.site;
+    if (!currentTab(tab, await activeTab()) || !matches()) return;
+    if (review && !hasApproval(review)) throw new Error(t("siteRemoved"));
+    if (!result) throw new Error(t("grant"));
+    page = { site: result.site, origin, tab, review, ticket: result.ticket };
+    $("source").textContent = origin;
     $("excerpt").value = result.text;
     $("limit").textContent = t(result.cut ? "cut" : "limit");
     $("clip").hidden = false;
-    $("attach").hidden = true;
+    $("attach").hidden = $("attach-approved").hidden = true;
+    $("excerpt").focus();
     remember();
-  } catch {
-    notice(t("grant"));
+  } catch (e) {
+    if (matches()) notice(e.message || t("grant"));
   }
-};
+}
+$("attach").onclick = () => attach(false);
+$("attach-approved").onclick = () => attach(true);
 $("remove").onclick = () => {
   clearPage();
   notice();
@@ -504,12 +642,30 @@ $("compose").onsubmit = async (event) => {
     notice(t("noAgent"));
     return;
   }
-  const current = session;
+  const current = session,
+    reviewed = page,
+    revision = tabEpoch;
+  const excerpt = $("excerpt").value.trim().slice(0, 12000);
+  async function verifyReview() {
+    if (!reviewed) return;
+    const tab = await activeTab();
+    if (
+      reviewed !== page ||
+      revision !== tabEpoch ||
+      !currentTab(reviewed.tab, tab)
+    )
+      throw new Error(t("tabChanged"));
+    if (reviewed.review && !hasApproval(reviewed.review))
+      throw new Error(t("siteRemoved"));
+  }
   busy(true);
   notice();
   status(t("sending"));
-  let sent = false;
+  let attempted = false,
+    sent = false;
   try {
+    await verifyReview();
+    if (current !== session) return;
     if (!active) {
       const room = await call("conversations.create", {
         title: text.slice(0, 64),
@@ -522,14 +678,23 @@ $("compose").onsubmit = async (event) => {
       $("chats").add(new Option(room.title, room.id), 1);
       $("chats").value = active;
     }
-    const excerpt = $("excerpt").value.trim();
+    await verifyReview();
+    if (current !== session) return;
     remember(true);
-    const receipt = await call("messages.send", {
-      conversation_id: active,
-      text,
-      to: [agent],
-      ...(page && excerpt ? { page_excerpt: page.site + "\n" + excerpt } : {}),
-    });
+    attempted = true;
+    clearPage();
+    const receipt = await call(
+      "messages.send",
+      {
+        conversation_id: active,
+        text,
+        to: [agent],
+        ...(reviewed && excerpt
+          ? { page_excerpt: reviewed.site + "\n" + excerpt }
+          : {}),
+      },
+      reviewed && excerpt ? reviewed.ticket : undefined,
+    );
     sent = true;
     $("question").value = "";
     clearPage();
@@ -539,12 +704,22 @@ $("compose").onsubmit = async (event) => {
   } catch (e) {
     if (current === session) {
       status();
-      notice(sent ? e.message : t("unknown") + " " + e.message);
+      const rejected = [
+        "reattach",
+        "siteRemoved",
+        "tabChanged",
+        "grant",
+      ].includes(e.key);
+      if (attempted && rejected) remember(false, !!reviewed);
+      notice(
+        attempted && !sent && !rejected
+          ? t("unknown") + " " + e.message
+          : e.message,
+      );
     }
   } finally {
     if (current === session) busy(false);
   }
 };
 reset();
-const { paired } = await chrome.storage.session.get("paired");
-if (paired) connect(paired).catch(error);
+await updateConnection().catch(error);

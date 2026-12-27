@@ -209,3 +209,52 @@ textarea,
 input {
   font-size: 14px;
 }
+#disconnect,
+#site-controls,
+#site-review {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px;
+}
+#disconnect h1 {
+  margin: 0;
+}
+#disconnect p,
+#site-controls p,
+#site-review,
+#approved-sites {
+  margin-block: 7px;
+}
+#approved-sites {
+  padding: 0;
+  list-style: none;
+}
+#approved-sites li,
+.site-actions,
+#revocation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#approved-sites li {
+  justify-content: space-between;
+  margin-block: 6px;
+}
+#approved-sites bdi,
+#review-origin {
+  overflow-wrap: anywhere;
+}
+#review-origin {
+  direction: ltr;
+}
+.site-actions {
+  flex-wrap: wrap;
+}
+.site-actions button,
+#review-site,
+#retry {
+  white-space: normal;
+}
+#revocation input {
+  width: auto;
+}

@@ -10,9 +10,20 @@
   <body>
     <header>
       <strong><i></i>Chausar</strong
-      ><button id="leave" hidden data-t="leave"></button>
+      ><button type="button" id="leave" hidden data-t="leave"></button>
     </header>
     <p id="notice" role="alert" hidden></p>
+    <section id="disconnect" aria-labelledby="disconnect-title" hidden>
+      <h1 id="disconnect-title" data-t="disconnectPending"></h1>
+      <p role="status" data-t="sharingPaused"></p>
+      <button
+        type="button"
+        id="retry"
+        class="primary"
+        data-t="retryDisconnect"
+      ></button>
+      <p id="recovery" data-t="disconnectRecovery" hidden></p>
+    </section>
     <form id="join" hidden>
       <h1 data-t="connect"></h1>
       <p data-t="instructions"></p>
@@ -38,7 +49,11 @@
             required
         /></label>
       </details>
-      <button class="primary" data-t="connect"></button>
+      <label id="revocation" hidden>
+        <input id="revoked" type="checkbox" />
+        <span data-t="confirmRevoked"></span>
+      </label>
+      <button id="join-button" class="primary" data-t="connect"></button>
       <small data-t="privacy"></small>
     </form>
     <main hidden>
@@ -53,6 +68,26 @@
         ><span data-t="agent"></span
         ><select id="agents"></select
       ></label>
+      <details id="site-controls">
+        <summary data-t="approvedSites"></summary>
+        <p data-t="siteScope"></p>
+        <p id="empty-sites" data-t="emptySites"></p>
+        <ul id="approved-sites"></ul>
+        <button type="button" id="review-site" data-t="reviewSite"></button>
+        <section id="site-review" aria-labelledby="review-origin" hidden>
+          <bdi id="review-origin"></bdi>
+          <p data-t="approveHelp"></p>
+          <div class="site-actions">
+            <button
+              type="button"
+              id="approve-site"
+              class="primary"
+              data-t="approveSite"
+            ></button>
+            <button type="button" id="cancel-site" data-t="cancel"></button>
+          </div>
+        </section>
+      </details>
       <section id="history" role="log" aria-live="polite"></section>
       <form id="compose">
         <section id="clip" hidden>
@@ -68,7 +103,15 @@
           ></textarea>
           <small id="limit" data-t="limit"></small>
         </section>
-        <button type="button" id="attach" data-t="attach"></button>
+        <div class="site-actions">
+          <button type="button" id="attach" data-t="attach"></button>
+          <button
+            type="button"
+            id="attach-approved"
+            data-t="attachApproved"
+            hidden
+          ></button>
+        </div>
         <textarea
           id="question"
           rows="3"
