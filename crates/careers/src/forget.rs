@@ -149,6 +149,7 @@ fn them(c: &Connection, f: &Forget) -> Result<(Vec<String>, Vec<String>)> {
 /// from, and the copies of their records that others can see.
 pub fn also_known(c: &Connection, f: &Forget) -> Result<Known> {
     let (candidates, leads) = them(c, f)?;
+    let ws = f.workspace_id.as_str();
     let mut k = Known::default();
     let has_desk =
         opt(c, "SELECT 1 FROM sqlite_schema WHERE name='objects' AND type='table'", [], |_| Ok(()))?
