@@ -311,7 +311,15 @@ pub fn register(s: &mut Setup) {
             let from = c.k.now() - Ms::from(i.days.unwrap_or(90)) * DAY;
             c.read(|db| {
                 let r = routines::get(db, &ws, &i.id)?;
-                routines::history(db, &r.id, from, i.limit.unwrap_or(200).clamp(1, 2000))
+                let mut logs = routines::history(db, &r.id, from, i.limit.unwrap_or(200).clamp(1, 2000))?;
+                if let Some(threads) = c.k.ext::<chausar_kernel::check_in::RoutineThreads>() {
+                    for log in &mut logs {
+                        if let Some(id) = &log.run_id {
+                            log.thread_id = (threads.find)(db, &ws, id)?;
+                        }
+                    }
+                }
+                Ok(logs)
             }) as Result<Vec<Log>>
         },
     );

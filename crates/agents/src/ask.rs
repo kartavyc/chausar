@@ -170,6 +170,13 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
                 },
             )?,
         };
+        // Only the dedicated thread created here belongs to the occurrence.
+        // Never infer this from a title, origin or a caller-supplied destination.
+        if i.conversation_id.is_none()
+            && let Some(occurrence) = routine_run(&c.actor)
+        {
+            tx.execute("UPDATE conversations SET routine_run_id=? WHERE id=?", [occurrence, &conv])?;
+        }
         // An agent's question, or one from something it wrote, is heard as that agent's words.
         let mut text = mark::asked(tx, &Sender::of(&c.actor), &prompt).unwrap_or_else(|| prompt.clone());
         if let Some(x) = i.context.as_ref().filter(|x| !x.is_null()) {

@@ -347,7 +347,10 @@ fn trouble(tx: &Tx, r: &Routine, failures: u32, e: &Error) -> Result<()> {
 }
 /// A run of a routine came to an end.
 pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
-    let run = store::run(tx, run_id)?;
+    record_end(tx, &store::run(tx, run_id)?)
+}
+
+fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     let Some(id) = &run.routine_id else { return Ok(()) };
     let r = get_row(tx, id)?;
     let said = run.output.as_ref().and_then(|o| o.get("text")).and_then(Value::as_str);
@@ -401,7 +404,7 @@ pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
             ))?;
         }
         RunState::Failed if alive => {
-            let e = run.error.map_or_else(|| Error::internal("no reason kept"), |e| e.error);
+            let e = run.error.as_ref().map_or_else(|| Error::internal("no reason kept"), |e| e.error.clone());
             let failures = r.failures + 1;
             trouble(tx, &r, failures, &e)?;
             let tz = base::workspace(tx, &r.workspace_id)?.timezone;
@@ -421,8 +424,22 @@ struct EndedJob;
 impl JobHandler for EndedJob {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let id = job.payload::<ById>()?.id;
-        job.k.db().write_as("system:routines", |tx| ended(tx, &id))?;
-        Outcome::done()
+        let threads = job.k.ext::<chausar_kernel::check_in::RoutineThreads>();
+        job.k.db().write_as("system:routines", |tx| {
+            let run = store::run(tx, &id)?;
+            record_end(tx, &run)?;
+            // A failed occurrence can be continued. Only final runs can put
+            // away a chat, and a later delivery checks the work again.
+            if let Some(threads) = threads
+                && run.routine_id.is_some()
+                && run.workspace_id == job.workspace()?
+                && matches!(run.state, RunState::Done | RunState::Cancelled)
+                && (threads.settle)(tx, &run.workspace_id, &id)?
+            {
+                return Ok(Outcome::Again { at: tx.now + chausar_kernel::MINUTE });
+            }
+            Outcome::done()
+        })
     }
 }
 pub fn register(s: &mut Setup) {

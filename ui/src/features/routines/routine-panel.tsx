@@ -24,6 +24,7 @@ import {
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
+import { useMay } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
@@ -85,7 +86,12 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const resume = useAction("routines.resume", { onSuccess: () => setReading(null) });
   // As it was when it was opened to be read: the yes is for that, and the engine checks it.
   const [reading, setReading] = useState<RoutineRow | null>(null);
-  const history = useOp("routines.history", { id: r.id, limit: 100 }, { topics: TOPICS });
+  const canOpen = useMay("conversations.get");
+  const history = useOp(
+    "routines.history",
+    { id: r.id, limit: 100 },
+    { topics: [...TOPICS, "conversations"] },
+  );
   const questions = useOp(
     "workflows.questions",
     { run_id: attention ?? "" },
@@ -241,6 +247,17 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
                     </span>
                   }
                   meta={<Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>}
+                  actions={
+                    canOpen && x.thread_id && (
+                      <Link
+                        className="text-sm text-link hover:underline"
+                        to={`/chat/${encodeURIComponent(x.thread_id)}`}
+                      >
+                        {t("See the conversation")}
+                      </Link>
+                    )
+                  }
+                  showActions
                   to={x.run_id ? `/workflows/runs/${x.run_id}` : undefined}
                   stack
                 />

@@ -14,6 +14,7 @@ import { Chats, ConversationList, useListNavigation } from "./conversation-list"
 import { ConversationView } from "./conversation";
 import { FindHere, PinnedHere } from "./find";
 import { DirectScreen } from "./direct";
+import { useRoutineVisit } from "./reading";
 import { ChatUsage } from "./usage";
 import { ConversationMenu } from "./menu";
 import { NewChat } from "./new-chat";
@@ -76,6 +77,7 @@ function Opened({ id }: { id: string }) {
   const q = useOp("conversations.get", { id }, { topics: ["messages", "runs", "agents"] });
   const up = narrow ? { to: "/chat", label: t("Chat") } : undefined;
   const c = q.data;
+  useRoutineVisit(!q.error && c?.routine_run_id && c.id === id ? id : undefined);
   // Keep the same Page and list throughout loading. Remounting the
   // header drops keyboard focus just before the composer appears.
   const { query } = usePlace();

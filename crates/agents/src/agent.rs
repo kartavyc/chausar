@@ -160,7 +160,9 @@ const SELECT: &str = "SELECT a.*, (SELECT revision FROM agent_portraits WHERE ag
   (SELECT state FROM runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
   (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id
     LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1
-    WHERE m.agent_id=a.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END AND c.kind<>'work' AND c.state<>'archived') AS unread FROM agents a";
+    WHERE m.agent_id=a.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END AND c.state<>'archived'
+      AND (c.kind<>'work' OR (c.routine_run_id IS NOT NULL AND
+        CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))) AS unread FROM agents a";
 
 fn load(r: &Row) -> rusqlite::Result<Agent> {
     let run_state: Option<String> = r.get("run_state")?;

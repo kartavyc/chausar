@@ -31,7 +31,10 @@ export function AgentHistory({ agent, returnTo, close }: Props) {
   const list = q.error
     ? []
     : (q.data ?? []).filter(
-        (c) => c.workspace_id === workspace && c.kind !== "work" && c.agent_ids.includes(agent.id),
+        (c) =>
+          c.workspace_id === workspace &&
+          (c.kind !== "work" || c.routine_run_id) &&
+          c.agent_ids.includes(agent.id),
       );
   const visible = list.filter((c) => cleanText(c.title).toLowerCase().includes(search.trim().toLowerCase()));
   const detail = selected && list.find((c) => c.id === selected);

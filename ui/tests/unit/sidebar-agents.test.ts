@@ -102,6 +102,16 @@ describe("agent folder grouping", () => {
     expect(agentConversations(chats, "ws_1", "agt_missing")).toEqual([]);
   });
 
+  it("includes a routine thread returned by the reader’s chat list", () => {
+    const thread = makeChat({
+      id: "thread",
+      title: "Daily count",
+      kind: "work",
+      routine_run_id: "occurrence",
+    });
+    expect(agentConversations([thread], "ws_1", "agt_1")).toEqual([thread]);
+  });
+
   it("keeps compact slices bounded while preserving active, pinned, unread and working agents", () => {
     const agents = Array.from({ length: 10 }, (_, i) =>
       makeAgent({

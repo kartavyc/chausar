@@ -48,7 +48,7 @@ export function groupAgentsByFolder(
 }
 
 /**
- * List non-archived, non-work conversations involving an agent, most recent first,
+ * List visible conversations involving an agent, most recent first,
  * in the current workspace. Ignores pin ordering so a newer unpinned chat wins.
  */
 export function agentConversations(
@@ -61,7 +61,7 @@ export function agentConversations(
       (c) =>
         c.workspace_id === workspaceId &&
         c.state !== "archived" &&
-        c.kind !== "work" &&
+        (c.kind !== "work" || c.routine_run_id) &&
         c.agent_ids.includes(agentId),
     )
     .sort((a, b) => b.last_at - a.last_at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));

@@ -27,7 +27,8 @@ import {
 import { openPanel } from "@/shell/panel";
 import { Settle } from "@/features/activity/settle";
 import { agentName } from "@/features/agents/names";
-import { useOwner } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
+import { Link } from "@/shell/router";
 import { Face, useWho } from "@/features/agents/use-agents";
 import { useWideAsk } from "@/features/permissions/grant";
 import { Destination, useNotConnected } from "./destination";
@@ -98,6 +99,36 @@ export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string
   return t(verbs[a.effect] ?? "Yes, do it");
 }
 
+// A routine may need a decision before anyone has opened its chat. Looking
+// up the requesting run does not visit the conversation.
+function RoutineChat({ runId, agent }: { runId: string; agent: string }) {
+  const can = useCan();
+  const workspace = useWorkspace().id;
+  const enabled = can("runs.get") && can("conversations.get") && can("messages.list");
+  const { data: run, error } = useOp("runs.get", { id: runId }, { enabled });
+  if (
+    !enabled ||
+    error ||
+    !run ||
+    run.id !== runId ||
+    run.workspace_id !== workspace ||
+    run.agent_id !== agent ||
+    run.kind !== "ask" ||
+    run.actor.kind !== "workflow" ||
+    run.actor.step !== "work" ||
+    !run.actor.workflow_id.startsWith("rtn_")
+  )
+    return null;
+  return (
+    <Link
+      className="text-sm text-link hover:underline"
+      to={`/chat/${encodeURIComponent(run.conversation_id)}`}
+    >
+      {t("See the conversation")}
+    </Link>
+  );
+}
+
 type Mode = "ask" | "no" | "edit" | "always";
 
 export function ApprovalCard({
@@ -111,7 +142,7 @@ export function ApprovalCard({
   said?: boolean;
 }) {
   const who = useWho();
-  const { currency } = useWorkspace();
+  const { currency, id: workspace } = useWorkspace();
   // Its failures are said on the card itself, where the answer was given.
   const answer = useAction("approvals.answer", { quiet: true, onSuccess: keepAnswered });
   // Once answered here, follow it to the end.
@@ -260,6 +291,9 @@ export function ApprovalCard({
         {!said && <Face agent={who.agentOf(a.actor)} size={32} />}
         <div className="min-w-0 flex-1">
           <h3 className="wrap-anywhere">{heading(a, fresh ? facts.summary : null)}</h3>
+          {!said && a.state === "pending" && a.workspace_id === workspace && a.actor.kind === "agent" && (
+            <RoutineChat runId={a.actor.run_id} agent={a.actor.agent_id} />
+          )}
           <Destination approval={now} changed={changedAddress(a.facts, was, input)} fresh={fresh} />
           <p
             className={cx(

@@ -44,7 +44,11 @@ export function Daily({
     chats.isEnabled && !chats.error
       ? (chats.data ?? [])
           .filter(
-            (c) => c.workspace_id === ws.id && c.state !== "archived" && c.kind !== "work" && c.unread > 0,
+            (c) =>
+              c.workspace_id === ws.id &&
+              c.state !== "archived" &&
+              (c.kind !== "work" || c.routine_run_id) &&
+              c.unread > 0,
           )
           .sort((a, b) => b.last_at - a.last_at)
       : [];

@@ -110,6 +110,9 @@ pub struct Log {
     /// `schedule`, `manual`, `agent` or `workflow`.
     pub source: String,
     pub run_id: Option<String>,
+    /// Dedicated conversation for this occurrence, when available in routine history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<String>,
@@ -166,6 +169,7 @@ fn load(r: &Row) -> rusqlite::Result<Log> {
         outcome: db::enum_col(r, "outcome")?,
         source,
         run_id: r.get("run_id")?,
+        thread_id: None,
         note: r.get("note")?,
         recovery: r.get("recovery")?,
         provenance,

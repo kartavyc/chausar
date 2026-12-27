@@ -377,6 +377,7 @@ export const hi: Words = {
     "सिर्फ़ अटका, नाकाम या सीमा पार कर चुका काम ही जारी रखा जा सकता है।",
   "Only the owner can settle what is true.": "क्या सच है, यह सिर्फ़ मालिक तय कर सकते हैं।",
   "Only the owner can {what}.": "यह सिर्फ़ मालिक कर सकते हैं: {what}",
+  "Open a routine conversation": "रूटीन की बातचीत खोलें",
   "Passwords, codes and keys are not kept in memory.": "पासवर्ड, कोड और कुंजियाँ याद में नहीं रखे जाते।",
   "Pin a message": "संदेश पिन करें",
   'Point {number} has no "{x}".': 'बिंदु {number} में "{x}" नहीं है।',

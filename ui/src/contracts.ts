@@ -2825,6 +2825,8 @@ export type Conversation = {
   workspace_id: string;
   title: string;
   kind: ConversationKind;
+  /** The occurrence that created this dedicated routine thread. */
+  routine_run_id?: string | null;
   state: ConversationState;
   agent_ids: string[];
   /** The conversation this one branched from or sits beside. */
@@ -11811,6 +11813,8 @@ export type RoutineLog = {
   /** `schedule`, `manual`, `agent` or `workflow`. */
   source: string;
   run_id?: string | null;
+  /** Dedicated conversation for this occurrence, when available in routine history. */
+  thread_id?: string | null;
   note?: string | null;
   recovery?: string | null;
   provenance?: RoutineProvenance | null;
@@ -17554,6 +17558,8 @@ export interface Ops {
   "conversations.team_chat": { input: TeamChatLookup; output: TeamChat };
   /** Change a conversation (write) */
   "conversations.update": { input: ConversationUpdate; output: Conversation };
+  /** Open a routine conversation (write) */
+  "conversations.visit": { input: ById; output: Done };
   /** Review a year of workspace activity (read) */
   "conversations.year": { input: ReviewYear; output: WorkspaceYear };
   /** What agents did (read) */

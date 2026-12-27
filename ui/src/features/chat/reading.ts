@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { useAction, useWorkspace } from "@/engine";
+import { useAction, useHas, useWorkspace } from "@/engine";
 import { readCountsChanged } from "@/engine/read-counts";
 import { useMay } from "@/shell/role";
 import type { Transcript } from "./live";
@@ -111,4 +111,39 @@ export function useReadThrough(id: string, newest: string | undefined, end: Box,
       document.removeEventListener("visibilitychange", check);
     };
   }, [can, id, newest, end, box, mutate]);
+}
+
+// Only the foreground chat route counts. History, decisions and previews may
+// fetch the same conversation without the person ever opening the transcript.
+export function useRoutineVisit(id: string | undefined) {
+  const allowed = useMay("conversations.visit");
+  const available = useHas("conversations.visit");
+  const { id: workspace } = useWorkspace();
+  const client = useQueryClient();
+  const { mutate } = useAction("conversations.visit", {
+    onSuccess: () => readCountsChanged(client, workspace),
+  });
+  useEffect(() => {
+    if (!id || !available || !allowed) return;
+    let sent = false;
+    const visit = () => {
+      if (sent || document.visibilityState !== "visible" || !document.hasFocus()) return;
+      sent = true;
+      mutate(
+        { id },
+        {
+          onError: () => {
+            sent = false;
+          },
+        },
+      );
+    };
+    visit();
+    document.addEventListener("visibilitychange", visit);
+    window.addEventListener("focus", visit);
+    return () => {
+      document.removeEventListener("visibilitychange", visit);
+      window.removeEventListener("focus", visit);
+    };
+  }, [allowed, available, id, mutate, workspace]);
 }

@@ -15,6 +15,7 @@ use serde_json::json;
 
 mod import;
 mod reads;
+mod routine;
 
 /// Resolve the current workspace grant in the same transaction as the
 /// read. Editing, reactions, queue ownership and steering stay per device.
@@ -92,6 +93,9 @@ pub struct Conversation {
     pub workspace_id: String,
     pub title: String,
     pub kind: ConversationKind,
+    /// The occurrence that created this dedicated routine thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine_run_id: Option<String>,
     pub state: ConversationState,
     pub agent_ids: Vec<String>,
     /// The conversation this one branched from or sits beside.
@@ -171,6 +175,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         workspace_id: r.get("workspace_id")?,
         title: r.get("title")?,
         kind: enum_col(r, "kind")?,
+        routine_run_id: r.get("routine_run_id")?,
         state: enum_col(r, "state")?,
         parent_id: r.get("parent_id")?,
         about: r.get::<_, Option<String>>("about")?.and_then(|s| serde_json::from_str(&s).ok()),
@@ -429,6 +434,7 @@ pub fn title_from(tx: &Tx, id: &str, text: &str) -> Result<()> {
 pub fn reopen(tx: &Tx, c: &Conversation) -> Result<()> {
     if c.state == ConversationState::Archived {
         tx.advance::<ConversationMachine>(&c.id, ConversationEvent::Restore, Some("New message"))?;
+        routine::restored(tx, &c.id)?;
     }
     Ok(())
 }
@@ -445,7 +451,11 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
                     crate::learn::archived(tx, &ws, id)?;
                 }
             }
-            ConversationEvent::Resume | ConversationEvent::Restore => crate::run::next(tx, id)?,
+            ConversationEvent::Restore => {
+                routine::restored(tx, id)?;
+                crate::run::next(tx, id)?;
+            }
+            ConversationEvent::Resume => crate::run::next(tx, id)?,
             ConversationEvent::Pause => {}
         }
         get_for(tx, id, reader(c, tx)?.as_ref())
@@ -493,6 +503,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<ConversationMachine>();
     import::register(s);
     reads::register(s);
+    routine::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("conversations.team_chat", "Find this workspace’s team chat").ui_only(),
@@ -519,7 +530,9 @@ pub(crate) fn register(s: &mut Setup) {
                         SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id=?6
                         AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
                      ) THEN ?6 END AS unread_from_agent
-                     {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work')
+                     {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
+                     OR (?8 AND c.routine_run_id IS NOT NULL AND
+                         CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
                      AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=c.id AND x.agent_id=?6))
                      ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
                 ))?;

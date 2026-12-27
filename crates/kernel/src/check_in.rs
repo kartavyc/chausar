@@ -1,5 +1,5 @@
 //! The routine owns the schedule and the agent owns the provider turn. These hooks
-//! only read local records, including inside the transaction that saves a routine.
+//! connect the two modules without either owning the other's tables.
 use crate::{Actor, Kernel, Result, rusqlite::Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,3 +25,10 @@ pub struct ValidateCheckIn(pub fn(&Kernel, &Connection, &str, &CheckInChoice) ->
 
 /// Workflows identifies the actual routine run and verifies the work still matches.
 pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor) -> Result<Option<CheckInModel>>);
+
+/// Agents owns the dedicated chat for a routine occurrence. The workflow
+/// supplies its workspace and run ID. Settle returns true while work remains.
+pub struct RoutineThreads {
+    pub find: fn(&Connection, &str, &str) -> Result<Option<String>>,
+    pub settle: fn(&crate::Tx, &str, &str) -> Result<bool>,
+}

@@ -57,7 +57,7 @@ function Switch({ workspace }: { workspace: string }) {
     { enabled: path === "/chat" || path.startsWith("/chat/") || !!menu, topics: ["messages", "runs"] },
   );
   const rows = (query.data ?? []).filter(
-    (c) => c.workspace_id === workspace && c.state !== "archived" && c.kind !== "work",
+    (c) => c.workspace_id === workspace && c.state !== "archived" && (c.kind !== "work" || c.routine_run_id),
   );
   const byId = new Map(rows.map((c) => [c.id, c]));
   const seen = current && byId.has(current) ? current : undefined;

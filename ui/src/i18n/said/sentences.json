@@ -8997,6 +8997,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Open a routine conversation",
+      "crate": "agents"
+    },
+    {
       "text": "Open a run",
       "crate": "workflows"
     },
