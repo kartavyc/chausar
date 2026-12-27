@@ -220,8 +220,33 @@ pub fn files_root(home: &chausar_kernel::Home, ws: &str) -> Result<PathBuf> {
     Ok(home.dir("files")?.join(ws))
 }
 pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
-    let p = files_root(home, &a.workspace_id)?.join(&a.profile.dir);
-    std::fs::create_dir_all(&p)?;
+    // Providers use this path as their working directory. Refuse redirection at
+    // every level, including a folder replaced since the agent was created.
+    let problem = || {
+        Error::new(chausar_kernel::Code::Denied, "The agent needs its own folder inside this workspace.")
+            .recovery("Restore the original folder and remove any shortcuts in its place.")
+    };
+    let name = a.profile.dir.strip_prefix("Agents/").ok_or_else(problem)?;
+    let parts = ["files", a.workspace_id.as_str(), "Agents", name];
+    if parts.iter().any(|v| {
+        v.contains(['/', '\\']) || !matches!(Path::new(v).components().next(), Some(Component::Normal(_)))
+    }) {
+        return Err(problem());
+    }
+    let root = home.root().canonicalize()?;
+    let mut p = root.clone();
+    for part in parts {
+        p.push(part);
+        match std::fs::create_dir(&p) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+        let meta = std::fs::symlink_metadata(&p)?;
+        if !meta.is_dir() || meta.is_symlink() || !p.canonicalize()?.starts_with(&root) {
+            return Err(problem());
+        }
+    }
     Ok(p)
 }
 fn folder_name(tx: &Tx, ws: &str, name: &str) -> Result<String> {

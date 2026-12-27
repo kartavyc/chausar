@@ -9929,6 +9929,10 @@
       "crate": "cli"
     },
     {
+      "text": "Restore the original folder and remove any shortcuts in its place.",
+      "crate": "agents"
+    },
+    {
       "text": "Resume a sequence",
       "crate": "outreach"
     },
@@ -13306,6 +13310,10 @@
     },
     {
       "text": "The agent is stuck: {value}",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent needs its own folder inside this workspace.",
       "crate": "agents"
     },
     {

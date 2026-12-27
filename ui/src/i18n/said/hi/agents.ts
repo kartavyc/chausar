@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The agent needs its own folder inside this workspace.": "एजेंट को इस वर्कस्पेस में अपना फ़ोल्डर चाहिए।",
+  "Restore the original folder and remove any shortcuts in its place.":
+    "मूल फ़ोल्डर वापस रखें और उसकी जगह बने शॉर्टकट हटाएँ।",
   "Add a private note for an agent": "एजेंट के लिए निजी नोट जोड़ें",
   "Ask the owner to review saved notes or raise the limit. Do not try to save this note again.":
     "मालिक से सहेजे गए नोट देखने या सीमा बढ़ाने के लिए कहें। इस नोट को फिर से सहेजने की कोशिश न करें।",
