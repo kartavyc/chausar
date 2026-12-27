@@ -112,6 +112,7 @@ export const hi: Words = {
   "Links to folders on this computer never go to another one.":
     "इस कंप्यूटर के फ़ोल्डर के लिंक कभी किसी दूसरे कंप्यूटर पर नहीं जाते।",
   "List other engines": "दूसरे इंजन की सूची",
+  "Review changes to device access": "डिवाइस के ऐक्सेस में हुए बदलाव देखें",
   "List paired devices": "जोड़े गए डिवाइस की सूची",
   "Listen on 127.0.0.1, or turn remote access on deliberately with --allow-remote (and use TLS or a tunnel).":
     "127.0.0.1 पर सुनें, या --allow-remote से सोच-समझकर दूर से पहुँच चालू करें (और TLS या टनल इस्तेमाल करें)।",

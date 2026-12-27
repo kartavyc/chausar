@@ -48,10 +48,26 @@ export type AcceptIn = {
   seen: string;
 };
 
+export type AccessChange = {
+  seq: number;
+  at: number;
+  kind: string;
+  device: string;
+  changed_by?: string | null;
+  prior?: AccessScope | null;
+  granted?: AccessScope | null;
+};
+
 export type AccessSave = {
   agent_id: string;
   /** Let this agent see every candidate. Off means one candidate per run. */
   everyone: boolean;
+};
+
+export type AccessScope = {
+  role: Role;
+  /** None means every workspace, including future ones. */
+  rooms?: string[] | null;
 };
 
 export type AccountReplyFacts = {
@@ -2368,6 +2384,9 @@ export type ComputerSessions = {
   view_role: ViewRole;
   view?: WindowView | null;
   view_starts: number;
+  last_view_end?: string | null;
+  window_problem?: string | null;
+  team_view_available: boolean;
   live_view_available: boolean;
   /** Changes even when a session ended between two menu bar updates. */
   starts: number;
@@ -11634,6 +11653,12 @@ export type ReviewYear = {
   year?: number | null;
 };
 
+export type ReviewedTask = {
+  task: WindowTask;
+  name: string;
+  revision: string;
+};
+
 export type Revoke = {
   id: string;
 };
@@ -13572,6 +13597,8 @@ export type Status = {
 
 export type Status2 = {
   permissions: Permissions;
+  /** The engine host, which may differ from the device displaying the chat. */
+  window_problem?: string | null;
   /** Only owner devices may read computer output. */
   shared: boolean;
   /** Changes each time control moves, even within the same millisecond. */
@@ -15212,6 +15239,7 @@ export type View2 = {
 };
 
 export type ViewApproval = {
+  task?: WindowTask | null;
   request: ViewTurn;
   live?: boolean;
   preview: string;
@@ -15230,6 +15258,7 @@ export type ViewPreview = {
 
 export type ViewRequest = {
   previous?: ViewTurn | null;
+  task?: WindowTask | null;
   live?: boolean;
 };
 
@@ -15644,6 +15673,12 @@ export type WindowPicture = {
   base64: string;
 };
 
+export type WindowTask = {
+  agent_id: string;
+  seconds: number;
+  purpose: string;
+};
+
 export type WindowView = {
   id: string;
   turn: number;
@@ -15653,6 +15688,8 @@ export type WindowView = {
   device_name: string;
   state: ViewState;
   remaining_ms: number;
+  team?: ReviewedTask | null;
+  reviewed_window?: string | null;
 };
 
 export type WithReason = {
@@ -17629,6 +17666,8 @@ export interface Ops {
   "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
   /** Confirm the member using this device (admin) */
   "devices.confirm_team_device": { input: ConfirmTeamDevice; output: Done };
+  /** Review changes to device access (read) */
+  "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
   "devices.list": { input: Empty; output: Device[] };
   /** Cancel a pairing code (admin) */
