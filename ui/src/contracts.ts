@@ -6018,6 +6018,22 @@ export type InstallInput = {
   fingerprint: string;
 };
 
+export type IntegrationInventory = {
+  workspaces: number;
+  connected_members: number;
+  shared: number;
+  rows: IntegrationInventoryRow[];
+};
+
+export type IntegrationInventoryRow = {
+  kind: IntegrationKind;
+  provider?: string | null;
+  connected_members: number;
+  shared: number;
+};
+
+export type IntegrationKind = "app" | "tool_server";
+
 export type Intent = "interested" | "not_now" | "no" | "wrong_person";
 
 export type Interest = {
@@ -18524,6 +18540,8 @@ export interface Ops {
   "connections.gmail_check": { input: ById; output: GmailCheck };
   /** Check Gmail inbox sync (read) */
   "connections.gmail_status": { input: Empty; output: GmailSyncStatus[] };
+  /** View integration inventory (read) */
+  "connections.inventory": { input: Empty; output: IntegrationInventory | null };
   /** List connected accounts (read) */
   "connections.list": { input: ConnectionsList; output: Connection[] };
   /** Records moved to another client that wait for a person (read) */
