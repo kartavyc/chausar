@@ -154,7 +154,7 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
 /// cap on consecutive agent turns. Branches give messages fresh ids.
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND (p.body->>'$.type'='team_post' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
+    AND (p.item='channel-routing' OR p.body->>'$.type'='team_post' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 /// Model history between two positions, oldest first.
 pub fn range(

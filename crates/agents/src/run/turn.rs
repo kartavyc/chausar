@@ -111,7 +111,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 
     // A provider may still know private notes from an earlier request, even when
     // this one gets no such notes. Start from the visible conversation instead.
-    if run.turn == 0 && (run.computer_blocked || !crate::only::within(run.tools.as_deref(), "memory.search"))
+    let independent = k.db().read(|db| crate::queue::channel_routing::independent(db, &run))?;
+    if run.turn == 0
+        && (independent.is_some()
+            || run.computer_blocked
+            || !crate::only::within(run.tools.as_deref(), "memory.search"))
     {
         k.db().write(|tx| {
             let active = get(tx, &run.id)?;
@@ -125,7 +129,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
-    s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
+    if independent.is_none() {
+        s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
+    }
 
     // A program's own tools change things the engine cannot see, so it has them only while the run
     // may change anything, and loses them the moment it may not.

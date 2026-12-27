@@ -17,6 +17,7 @@ import { useConversationAccess, useMay } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { ChatModel } from "./chat-model";
 import { sendDraft } from "./send";
+import { useChannelRouting } from "./channel-routing";
 import { Composer, type ComposerHandle } from "./composer";
 import { useRunStep, useTranscript } from "./live";
 import { Queue } from "./queue";
@@ -70,6 +71,7 @@ export function ConversationView({
   const pendingReply = useRef<string | null>(null);
   const view = useRef<TranscriptHandle>(null);
   const composer = useRef<ComposerHandle>(null);
+  const routing = useChannelRouting(c, () => view.current?.toEnd());
   const here = c.agent_ids.flatMap((id) => byId.get(id) ?? []);
   const only = here.length === 1 ? here[0] : undefined;
   const canStop = mayStop && chats && c.active.length > 0;
@@ -264,6 +266,7 @@ export function ConversationView({
             onStop={canStop ? stopAll : undefined}
             stopping={stopping}
             autoFocus
+            onRoute={asleep || stopping ? undefined : routing.start}
             onSend={async (d) => {
               // For groups the engine handles @everyone, names that overlap and replies in order.
               const sent = await sendDraft(call, c, d);
@@ -274,6 +277,7 @@ export function ConversationView({
           />
         )}
       </div>
+      {routing.dialog}
       {follow?.conversation_id === c.id && (
         <EditRoutine
           followUp={follow}

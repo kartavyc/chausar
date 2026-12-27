@@ -16,6 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod channel_routing;
 pub(crate) mod computer;
 mod handoff;
 mod ops;
@@ -242,8 +243,8 @@ fn available(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> 
             || !c.agent_ids.contains(id)
             || to[..n].contains(id)
             || !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND workspace_id=? AND state='active')",
-                params![id, c.workspace_id],
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1 AND workspace_id=?2 AND state='active' AND (?3 OR hidden=0))",
+                params![id, c.workspace_id, c.kind != ConversationKind::Group || sender.is_some()],
                 |r| r.get::<_, bool>(0),
             )?
         {
@@ -273,7 +274,7 @@ fn reply_available(tx: &Tx, c: &Conversation, reply: Option<&str>) -> Result<boo
         .exists(params![id, c.id, c.workspace_id, c.channel_id.as_ref().unwrap_or(&c.id)])?)
 }
 
-/// Who answers: those named, else whoever is being replied to, else the first agent.
+/// Who answers: those named, else whoever is being replied to, else the first eligible agent.
 fn speakers(
     tx: &Tx,
     c: &Conversation,
@@ -306,7 +307,27 @@ fn speakers(
         out.push(a.to_string());
     }
     out.retain(|a| Some(a.as_str()) != but);
-    if out.is_empty() {
+    if c.kind == ConversationKind::Group && but.is_none() {
+        if out.is_empty() {
+            for id in &c.agent_ids {
+                if available(tx, c, std::slice::from_ref(id), None)? {
+                    out.push(id.clone());
+                    break;
+                }
+            }
+        } else {
+            let mut eligible = Vec::new();
+            for id in out {
+                if available(tx, c, std::slice::from_ref(&id), None)? {
+                    eligible.push(id);
+                }
+            }
+            if eligible.is_empty() {
+                return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+            }
+            out = eligible;
+        }
+    } else if out.is_empty() {
         out.extend(c.agent_ids.iter().find(|a| Some(a.as_str()) != but).cloned());
     }
     Ok(out)
@@ -328,11 +349,7 @@ fn follows_request(actor: &Actor, run: &Run) -> bool {
     }
 }
 
-/// Put a message in the transcript and give it to whoever should answer.
-fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String>> {
-    request::check(tx, c, m)?;
-    let actor = m.actor.clone().unwrap_or(Actor::Owner);
-    let sender = Sender::of(&actor);
+fn put_request(tx: &Tx, c: &Conversation, m: &QueuedMessage, sender: &Sender) -> Result<()> {
     let mut parts = vec![];
     if !m.text.is_empty() {
         parts.push(Part::text(m.text.clone()));
@@ -343,13 +360,21 @@ fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String
         NewMessage {
             id: Some(m.id.clone()),
             reply_to: m.reply_to.clone(),
-            ..NewMessage::new(&c.workspace_id, &c.id, &sender, parts)
+            ..NewMessage::new(&c.workspace_id, &c.id, sender, parts)
         },
     )?;
     if let Some(pin) = &m.requested_tool {
         request::remember(tx, &m.id, pin)?;
     }
-    conversation::title_from(tx, &c.id, &m.text)?;
+    conversation::title_from(tx, &c.id, &m.text)
+}
+
+/// Put a message in the transcript and give it to whoever should answer.
+fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String>> {
+    request::check(tx, c, m)?;
+    let actor = m.actor.clone().unwrap_or(Actor::Owner);
+    let sender = Sender::of(&actor);
+    put_request(tx, c, m, &sender)?;
     let mut first = None;
     let hand = Hand::of(tx, &actor)?.here(tx, &c.workspace_id)?;
     crate::access::check_chat(tx, &c.workspace_id, &hand.people(), &c.id)?;

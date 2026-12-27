@@ -31,6 +31,18 @@ export const hi: Words = {
   "Choose the teammate message to react to.": "प्रतिक्रिया देने के लिए साथी एजेंट का संदेश चुनें।",
   "This work cannot message another agent.": "इस काम से किसी दूसरे एजेंट को संदेश नहीं भेजा जा सकता।",
   "Those agents cannot share files in this conversation.": "वे एजेंट इस बातचीत में फ़ाइलें साझा नहीं कर सकते।",
+  "Ask the lead's AI to choose recipients": "मुख्य एजेंट के AI से जवाब देने वाले एजेंट चुनने को कहें",
+  "Choose an available lead for this team chat.": "टीम की इस चैट के लिए कोई उपलब्ध मुख्य एजेंट चुनें।",
+  "Only the owner can ask the lead to choose recipients.":
+    "सिर्फ़ मालिक मुख्य एजेंट से जवाब देने वाले एजेंट चुनने को कह सकते हैं।",
+  "Send to the reviewed recipients": "समीक्षा किए गए एजेंटों को भेजें",
+  "The draft, team or lead changed. Review the recipients again.":
+    "मसौदा, टीम या मुख्य एजेंट बदल गया है। जवाब देने वाले एजेंटों की फिर से समीक्षा करें।",
+  "The lead did not return usable recipients. Choose someone directly.":
+    "मुख्य एजेंट से सही नाम नहीं मिले। सीधे किसी एजेंट को चुनें।",
+  "Write a shorter request before asking the lead to choose.": "मुख्य एजेंट से चुनने को कहने से पहले अनुरोध छोटा करें।",
+  "{name} chose these recipients.": "{name} ने जवाब देने के लिए इन्हें चुना।",
+  "Stop the replies before changing this request.": "यह अनुरोध बदलने से पहले जवाब रोकें।",
   "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
   "Start side work and return the result": "अलग चैट में काम शुरू करें और नतीजा वापस भेजें",
   "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",

@@ -80,10 +80,18 @@ impl Writer {
             return Ok(id.clone());
         }
         let id = self.write(|tx| {
+            let reply_to = tx.query_row(
+                "SELECT m.id FROM runs r LEFT JOIN messages m ON m.id=r.channel_request_id
+                 AND m.conversation_id=r.conversation_id AND m.workspace_id=r.workspace_id
+                 AND m.sender IN ('owner','person') AND r.automatic_handoff=0 WHERE r.id=?",
+                [&self.run],
+                |r| r.get(0),
+            )?;
             message::insert(
                 tx,
                 NewMessage {
                     state: MessageState::Writing,
+                    reply_to,
                     run: Some((&self.run, self.turn)),
                     provenance: i.provenance.clone(),
                     ..NewMessage::new(&self.workspace, &self.conversation, &self.sender, vec![])

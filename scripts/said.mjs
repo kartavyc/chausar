@@ -81,6 +81,7 @@ export const SCOPED = [
   { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
   { file: "agents/src/own/local_file.rs", calls: {}, lets: [], constants: ["EXPIRED", "SUBMITTED", "DECLINED"] },
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },
+  { file: "agents/src/queue/channel_routing.rs", calls: {}, lets: ["headline"] },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },
   // "3 items, 4 MB": how much an "all of it" call takes away.
   { file: "kernel/src/shown.rs", calls: {}, lets: ["count"] },

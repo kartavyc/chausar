@@ -1,6 +1,6 @@
 /** Where the person writes. Used in every conversation and on Home. */
 import { focusList } from "./shortcuts";
-import { ArrowUp, Paperclip, Square as StopIcon, X } from "lucide-react";
+import { ArrowUp, Paperclip, UsersRound, Square as StopIcon, X } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -85,6 +85,7 @@ export function Composer({
   working,
   steers = true,
   onSend,
+  onRoute,
   onStop,
   stopping,
   recent,
@@ -115,6 +116,7 @@ export function Composer({
   steers?: boolean;
   /** Resolves once the engine has it. If it fails the words stay. */
   onSend: (d: Draft) => Promise<unknown>;
+  onRoute?: (d: Draft) => Promise<boolean>;
   onStop?: () => void;
   stopping?: boolean;
   /** Latest receipt, or what to do after an interruption. */
@@ -336,7 +338,12 @@ export function Composer({
     !talking
       ? { parent: returnParent, agent: returnAgent }
       : undefined;
-  const send = async (other = false, computer?: { selection: Selection; id: string }, withResult = false) => {
+  const send = async (
+    other = false,
+    computer?: { selection: Selection; id: string },
+    withResult = false,
+    route = false,
+  ) => {
     if (
       waiting ||
       draftSource.get().home !== home ||
@@ -370,7 +377,7 @@ export function Composer({
       const scope = tab
         ? await mentionText(call, tab, workspace.id, target?.id, signal, conversationId)
         : undefined;
-      await onSend({
+      const draft: Draft = {
         text: scope ? text.trim() + "\n\n" + scope : text.trim(),
         ...attached,
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
@@ -386,7 +393,17 @@ export function Composer({
         reply_to: replyTo,
         returnTo: withResult ? returnTo : undefined,
         ...(!conversationId && owner && choice ? { choice } : {}),
-      });
+      };
+      if (route && onRoute) {
+        if (!(await onRoute(draft))) {
+          const next = draftSource.get();
+          if (!hasContents(next) && !next.choice) restore(draftSource, outgoing);
+          else draftSource.set((d) => recoverRejected(d, outgoing));
+          return;
+        }
+      } else {
+        await onSend(draft);
+      }
       removeSaved(draftSource, outgoing);
     } catch (e) {
       const next = draftSource.get();
@@ -701,6 +718,24 @@ export function Composer({
               disabled={stopping}
             />
           )}
+          {onRoute &&
+            !side &&
+            !replying &&
+            text.trim() &&
+            !tab &&
+            !suggest.pin &&
+            !suggest.tool &&
+            !voice.mode &&
+            !talking && (
+              <IconButton
+                icon={UsersRound}
+                label={t("Review who will answer")}
+                disabled={
+                  sending || waiting || replyBlocked || suggest.blocked || failed || uploading || sideBlocked
+                }
+                onClick={() => void send(false, undefined, false, true)}
+              />
+            )}
           {(!onStop || !empty) && (
             <button
               type="button"

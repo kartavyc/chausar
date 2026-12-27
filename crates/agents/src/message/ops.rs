@@ -135,6 +135,11 @@ pub(crate) fn register(s: &mut Setup) {
                 let before = plain(
                     &m.parts.iter().filter(|p| matches!(p, Part::Text { .. })).cloned().collect::<Vec<_>>(),
                 );
+                if (before != text || i.rerun)
+                    && !crate::queue::channel_routing::active_roots(tx, &m)?.is_empty()
+                {
+                    return Err(Error::conflict("Stop the replies before changing this request."));
+                }
                 if before != text {
                     tx.execute(
                         "INSERT INTO message_edits(message_id,text,actor,at) VALUES(?,?,?,?)",
@@ -254,8 +259,15 @@ pub(crate) fn register(s: &mut Setup) {
                 if m.state == MessageState::Writing {
                     return Err(Error::conflict("That message is still being written. Stop it first."));
                 }
+                let roots = crate::queue::channel_routing::active_roots(tx, &m)?;
+                for root in &roots {
+                    crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;
+                }
                 tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
                 tx.execute("DELETE FROM messages WHERE id=?", [&i.id])?;
+                if !roots.is_empty() {
+                    crate::run::flow::next(tx, &m.conversation_id)?;
+                }
                 forget_sessions(tx, &m.conversation_id, m.seq)?;
                 tx.emit(NewEvent::new(
                     &ws,

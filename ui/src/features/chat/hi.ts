@@ -59,6 +59,17 @@ export const hi = {
   "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
   "Image from the tool": "टूल से मिली तस्वीर",
   ...discussionsHi,
+  "Review who will answer": "देखें कि कौन जवाब देगा",
+  "Ask the lead to choose": "मुख्य एजेंट से चुनने को कहें",
+  "Send request": "अनुरोध भेजें",
+  "The lead": "मुख्य एजेंट",
+  "{name} chose these recipients.": "{name} ने जवाब देने के लिए इन्हें चुना।",
+  "The lead’s AI receives your request text, agent names, and their areas of work. This uses one AI request and may cost money. You can review the names and reasons before sending.":
+    "मुख्य एजेंट के AI को आपके अनुरोध का पाठ, एजेंटों के नाम और उनके काम के क्षेत्र भेजे जाते हैं। इसमें एक AI अनुरोध होता है, जिसका शुल्क लग सकता है। भेजने से पहले आप नाम और कारण देख सकते हैं।",
+  "The lead found no clear match. You can @mention an agent.":
+    "मुख्य एजेंट को कोई उपयुक्त एजेंट नहीं मिला। आप किसी एजेंट का @ज़िक्र कर सकते हैं।",
+  "This request already has a recipient. The lead’s AI was not used.":
+    "इस अनुरोध के लिए एजेंट पहले से तय है। मुख्य एजेंट का AI इस्तेमाल नहीं हुआ।",
   ...meetingHi,
   ...catchUpHi,
   ...teamPostHi,

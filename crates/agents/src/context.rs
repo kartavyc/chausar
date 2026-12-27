@@ -346,7 +346,11 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let w = base::workspace(c, &run.workspace_id)?;
     let conv = conversation::get(c, &run.conversation_id)?;
     let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
-    let last = conversation::last_seq(c, &conv.id)?;
+    let independent = crate::queue::channel_routing::independent(c, run)?;
+    let last = match independent {
+        Some(request) => request,
+        None => conversation::last_seq(c, &conv.id)?,
+    };
     let asked: Vec<Message> = inputs
         .iter()
         .filter(|i| i.kind == kind::MESSAGE)
@@ -357,12 +361,13 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let first_new = asked.iter().map(|m| m.seq).min().unwrap_or(last + 1);
     // A remembered session starts after what it saw. Otherwise the past is everything before the
     // first new message.
-    let cut = if s.id.is_some() { s.seen_upto } else { first_new - 1 };
+    let cut = if s.id.is_some() { s.seen_upto.min(last) } else { first_new - 1 };
 
     let (summary, upto): (Option<String>, i64) =
         c.query_row("SELECT summary, summary_upto FROM conversations WHERE id=?", [&conv.id], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;
+    let (summary, upto) = if upto > last { (None, 0) } else { (summary, upto) };
     let mut history = vec![];
     let mut room = HISTORY_TOKENS;
     // Look one further back. Otherwise a chat with hundreds of small messages silently

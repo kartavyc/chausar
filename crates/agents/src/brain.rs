@@ -48,25 +48,31 @@ pub struct Thought {
 }
 
 pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
-    run(c, t, true, 2, None).await
+    run(c, t, true, 2, None, false).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false, 2, None).await
+    run(c, t, false, 2, None, false).await
 }
 /// A review is a single paid structured sample. No inherited terminal or
 /// tools, no second sample if a provider gives an unusable answer.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1, None).await
+    run(c, t, false, 1, None, false).await
 }
+/// One explicit request on the account checked at dispatch.
+pub(crate) async fn review_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+    t.tools = None;
+    run(c, t, false, 1, Some(client), false).await
+}
+
 /// Use exactly the client checked for this background request. Resolving a
 /// default again after the check could send history to a different account.
 pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
     t.tools = None;
-    let answer = run(c, t, false, 1, Some(client)).await?;
+    let answer = run(c, t, false, 1, Some(client), true).await?;
     let cost = answer.cost_micros;
     Ok((answer, cost))
 }
@@ -76,6 +82,7 @@ async fn run(
     inherit: bool,
     attempts: u32,
     mut client: Option<Resolved>,
+    bounded: bool,
 ) -> Result<Thought> {
     let hub =
         c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
@@ -85,7 +92,6 @@ async fn run(
             let free = db.query_row("SELECT tools IS NULL FROM runs WHERE id=?", [&t.run_id], |r| r.get(0));
             Ok(free.optional()?.unwrap_or(true))
         })?;
-    let bounded = client.is_some();
     let mut prompt = t.prompt.clone();
     let mut last = String::new();
     let mut attempt = 0;
