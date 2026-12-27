@@ -131,6 +131,92 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     call(&c, "approvals.answer", answer(&second, false)).await;
     receipt_state("confirmed");
 
+    // Hold a valid approval open while Job search reopens and closes this same person.
+    let old_closure = pending_erase(&c, &flow["id"]).await;
+    let when = k.now();
+    call(&c, "careers.candidate_reopen", json!({"id": candidate, "why": "They returned."})).await;
+    testkit::eventually("the desk file is reopened", || {
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT state IN ('active','invited') AND fields ->> '$.final_notice_step' IS NULL
+                   FROM objects WHERE id=?",
+                [id.as_str()],
+                |row| row.get::<_, bool>(0),
+            )?)
+        })
+        .unwrap()
+    })
+    .await;
+    call(&c, "careers.candidate_close", json!({"id": candidate, "why": "They left again."})).await;
+    assert_eq!(k.now(), when, "the two lifecycle changes share the same clock tick");
+    testkit::eventually("a new closure gets its own draft", || {
+        c.read(|db| {
+            Ok(db
+                .query_row(
+                    "SELECT state='leaving' AND fields ->> '$.final_notice_sequence'<>?2
+                   FROM objects WHERE id=?1 AND fields ->> '$.final_notice_step' IS NOT NULL",
+                    [id.as_str(), sequence.as_str()],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap_or(false))
+        })
+        .unwrap()
+    })
+    .await;
+    let departing = call(&c, "objects.get", json!({"id": id})).await;
+    let check = || {
+        call(
+            &c,
+            "playbooks.run_check",
+            json!({
+                "installation": old_closure["input"]["installation"], "record": id, "check": "was_told"
+            }),
+        )
+    };
+    let point_to = |seq: &Value, message: &Value| {
+        call(
+            &c,
+            "objects.update",
+            json!({
+                "id": id, "fields": {"final_notice_sequence": seq, "final_notice_step": message}
+            }),
+        )
+    };
+    point_to(sequence, step).await;
+    assert_eq!(check().await["pass"], false, "the confirmed letter from the previous closure is stale");
+    assert_eq!(
+        c.call("playbooks.erase_departing_client", old_closure["input"].clone()).await.unwrap_err().code,
+        Code::NotAllowedNow
+    );
+    let new_sequence = &departing["fields"]["final_notice_sequence"];
+    point_to(new_sequence, &departing["fields"]["final_notice_step"]).await;
+    let draft = call(&c, "outreach.get", json!({"id": new_sequence})).await;
+    let new_step = &draft["steps"][0];
+    assert_eq!(new_step["text"], sent["steps"][0]["text"]);
+    call(
+        &c,
+        "outreach.approve",
+        json!({
+            "id": new_sequence, "step": new_step["id"], "fingerprint": new_step["fingerprint"]
+        }),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while check().await["pass"] != true {
+            let current = call(&c, "outreach.get", json!({"id": new_sequence})).await;
+            if let Some(at) = current["next_at"].as_i64().filter(|at| *at > k.now()) {
+                k.clock().advance(at - k.now() + 1);
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the second closure's letter was sent");
+    let error = c.call("approvals.answer", answer(&old_closure, true)).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict, "{error:?}");
+    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["name"], "Nisha Rao");
+    call(&c, "approvals.answer", answer(&old_closure, false)).await;
+
     let fresh = pending_erase(&c, &flow["id"]).await;
     call(&c, "approvals.answer", answer(&fresh, true)).await;
     tokio::time::timeout(Duration::from_secs(10), async {

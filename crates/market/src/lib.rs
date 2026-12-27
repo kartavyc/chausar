@@ -25,6 +25,7 @@ pub mod template;
 pub mod whose;
 
 mod candidate_review;
+mod departure;
 mod desk_mail;
 mod employer_email;
 mod final_notice;
@@ -74,6 +75,7 @@ impl Module for Market {
     fn register(&self, s: &mut Setup) {
         s.record_stage(employer_email::check_stage);
         candidate_review::register(s);
+        departure::register(s);
         ops::register(s, self.modules.clone());
         live::register(s);
         forget_client::register(s);

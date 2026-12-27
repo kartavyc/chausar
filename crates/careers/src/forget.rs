@@ -36,6 +36,40 @@ pub fn everywhere(c: &Ctx, id: &str, why: &str) -> Result<Forgotten> {
     Ok(out)
 }
 
+/// Enforce the documented retention deadline even if no departure notice can be delivered.
+pub(super) fn expire(c: &Ctx, id: &str) -> Result<()> {
+    let ws = c.workspace()?;
+    let who = Forget { workspace_id: ws.into(), record_id: id.into(), ..Default::default() };
+    let mut still_due = true;
+    let result = c.k.forget_held(&c.actor.to_string(), &who, |tx, person| {
+        // Check activity again with the records locked, including any other candidate file
+        // the privacy lookup would clear along with this one.
+        let ids = serde_json::to_string(&person.ids())?;
+        let cutoff = tx.now - stages::RETENTION;
+        still_due = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM careers_candidates WHERE workspace_id=?1 AND id=?2
+                        AND name<>'Erased' AND last_activity_at<=?3)
+               AND NOT EXISTS(SELECT 1 FROM careers_candidates WHERE workspace_id=?1 AND name<>'Erased'
+                        AND id IN (SELECT value FROM json_each(?4)) AND last_activity_at>?3)",
+            params![ws, id, cutoff, ids],
+            |r| r.get(0),
+        )?;
+        if !still_due {
+            return Err(Error::conflict("This record changed since you opened it."));
+        }
+        for candidate in strings(
+            tx,
+            "SELECT id FROM careers_candidates WHERE workspace_id=?1 AND name<>'Erased'
+             AND id IN (SELECT value FROM json_each(?2))",
+            params![ws, ids],
+        )? {
+            drop(tombstone(tx, ws, &candidate, "no activity for six months")?);
+        }
+        Ok(())
+    });
+    if still_due { result.map(drop) } else { Ok(()) }
+}
+
 /// Published desk versions and approvals already waiting may still name the general operation.
 pub fn require_desk_notice(c: &Ctx) -> Result<()> {
     let Some(id) = c.actor.workflow_id() else { return Ok(()) };
@@ -116,7 +150,20 @@ fn them(c: &Connection, f: &Forget) -> Result<(Vec<String>, Vec<String>)> {
 pub fn also_known(c: &Connection, f: &Forget) -> Result<Known> {
     let (candidates, leads) = them(c, f)?;
     let mut k = Known::default();
+    let has_desk =
+        opt(c, "SELECT 1 FROM sqlite_schema WHERE name='objects' AND type='table'", [], |_| Ok(()))?
+            .is_some();
     for id in candidates {
+        if has_desk {
+            k.record_ids.extend(strings(
+                c,
+                "SELECT o.id FROM objects o JOIN careers_candidates c
+                   ON c.workspace_id=o.workspace_id AND c.id=o.fields ->> '$.candidate'
+                  AND c.ref=o.fields ->> '$.ref'
+                 WHERE o.workspace_id=? AND c.id=? AND o.type='js_client'",
+                [ws, &id],
+            )?);
+        }
         let (name, phone, email, signup): (String, Option<String>, Option<String>, Option<String>) = c
             .query_row(
                 "SELECT name, phone, email, lead_id FROM careers_candidates WHERE id=?",
@@ -177,6 +224,18 @@ fn lead(tx: &Tx, id: &str) -> Result<()> {
     Ok(())
 }
 
+fn tombstone(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Option<String>> {
+    let (reference, phone, signup): (String, Option<String>, Option<String>) =
+        tx.query_row("SELECT ref, phone, lead_id FROM careers_candidates WHERE id=?", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+    tx.execute(
+        "INSERT INTO careers_tombstones VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
+        params![ws, reference, phone.as_deref().map(text::sha), why, tx.now],
+    )?;
+    Ok(signup)
+}
+
 /// Clear one candidate. The fingerprint left behind stops them being taken on again by mistake.
 fn candidate(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Vec<Kept>> {
     for i in strings(
@@ -189,14 +248,7 @@ fn candidate(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Vec<Kept>> {
     if stages::stage(tx, id)? != Stage::Closed {
         stages::close(tx, ws, id, why)?;
     }
-    let (reference, phone, signup): (String, Option<String>, Option<String>) =
-        tx.query_row("SELECT ref, phone, lead_id FROM careers_candidates WHERE id=?", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?;
-    tx.execute(
-        "INSERT INTO careers_tombstones VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING",
-        params![ws, reference, phone.as_deref().map(text::sha), why, tx.now],
-    )?;
+    let signup = tombstone(tx, ws, id, why)?;
     // The files themselves belong to the files module, so they are deleted through it.
     let files = strings(
         tx,

@@ -1,6 +1,6 @@
 //! Desk mail can leave only while the candidate is still being served, except for their last letter.
 
-use crate::{live, load, report::Report, runtime, store};
+use crate::{final_notice, live, load, report::Report, runtime, store};
 use chausar_kernel::address::Address;
 use chausar_kernel::{Releasing, Result, Withheld};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -40,10 +40,20 @@ pub(super) fn withheld(c: &Connection, ws: &str, message: &Releasing<'_>) -> Res
         ("enquired" | "invited" | "joining" | "active", Some((id, stage, false, paused)))
             if linked == Some(id.as_str()) && stage != "closed" =>
         {
+            if let (Some(draft), Some((boundary, _))) =
+                (&message.prepared, final_notice::lifecycle(c, ws, id)?)
+                && !final_notice::prepared_after(c, ws, draft.sequence, boundary)?
+            {
+                return Ok(closed());
+            }
             Ok(paused.then(|| Withheld::Never(PAUSED.into())))
         }
-        ("leaving", Some((id, stage, _, _))) if linked == Some(id.as_str()) && stage == "closed" => {
-            final_letter(c, ws, message, &fields)
+        ("leaving", Some((id, stage, false, _))) if linked == Some(id.as_str()) && stage == "closed" => {
+            let Some((boundary, event)) = final_notice::lifecycle(c, ws, id)? else { return Ok(closed()) };
+            if event != "close" {
+                return Ok(closed());
+            }
+            final_letter(c, ws, message, &fields, boundary)
         }
         _ => Ok(closed()),
     }
@@ -54,18 +64,29 @@ fn final_letter(
     ws: &str,
     message: &Releasing<'_>,
     fields: &Value,
+    closure: i64,
 ) -> Result<Option<Withheld>> {
     let closed = || Some(Withheld::Never(ENDED.into()));
     let Some(draft) = &message.prepared else { return Ok(closed()) };
     let recipient = fields["email"].as_str().and_then(|email| Address::parse(email, Some("email")).ok());
-    if message.purpose != "reply" || message.files || recipient.as_ref() != Some(message.to) {
+    if message.files
+        || recipient.as_ref() != Some(message.to)
+        || !final_notice::prepared_after(c, ws, draft.sequence, closure)?
+    {
         return Ok(closed());
     }
-    let (subject, body): (Option<String>, String) = c.query_row(
-        "SELECT subject, text FROM outreach_steps WHERE workspace_id=? AND sequence_id=? AND id=?",
+    let (subject, body, created_by): (Option<String>, String, String) = c.query_row(
+        "SELECT step.subject, step.text, seq.created_by FROM outreach_steps step
+         JOIN outreach_sequences seq ON seq.id=step.sequence_id AND seq.workspace_id=step.workspace_id
+         WHERE step.workspace_id=? AND step.sequence_id=? AND step.id=?",
         params![ws, draft.sequence, draft.step],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
+    if message.purpose != "reply"
+        && !(message.purpose == "service" && created_by == "system:market.departure")
+    {
+        return Ok(closed());
+    }
     let exact = store::list(c, ws, Some("playbook"))?.into_iter().any(|inst| {
         if inst.ref_id != "job-search-service"
             || !matches!(inst.state.as_str(), "installed" | "active" | "paused")
@@ -80,9 +101,7 @@ fn final_letter(
         let params = runtime::live_answers(&pb, &answers);
         let mut ctx = runtime::record_ctx("js_client", &live::plain(fields), Some("leaving"), &params, None);
         runtime::decorate(&pb, "js_client", &mut ctx, None);
-        runtime::render(&pb, "last-letter", &ctx).is_ok_and(|letter| {
-            subject.as_deref() == letter.subject.as_deref().map(str::trim) && body == letter.body
-        })
+        final_notice::matches_letter(&pb, &ctx, subject.as_deref(), &body)
     });
     if !exact {
         return Ok(closed());

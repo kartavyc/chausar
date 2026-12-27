@@ -1657,7 +1657,9 @@ fn messages(c: &mut Ctx) {
         if !seen.insert(m.meta.id.clone()) {
             c.err("duplicate_id", &m.path, "id", format!("Message {} is defined twice.", m.meta.id));
         }
-        if all.contains(&format!("\"{}\"", m.meta.id)) {
+        if all.contains(&format!("\"{}\"", m.meta.id))
+            || (c.pb.manifest.id == "job-search-service" && m.meta.id == crate::final_notice::MESSAGE)
+        {
             used.insert(m.meta.id.clone());
         }
         let t = match Template::parse(&m.body) {

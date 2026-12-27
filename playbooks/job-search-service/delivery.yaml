@@ -120,11 +120,11 @@ steps:
   - id: leave
     title: End the service
     owner: owner
-    consumes: [the candidate's wish to stop]
+    consumes: [a decision to end the service]
     produces: [the last letter, js_client.final_notice_sequence, js_client.final_notice_step]
-    workflow: client-replies#last_send
+    workflow: client-replies#close
     approval: true
-    how: Work stops when you confirm it. The last letter says what is erased, what is kept and for how long.
+    how: Work stops when you confirm it here or choose End the service in Job search. Review the last letter in Outreach.
     if_fails: If you want to talk to them first, nothing is closed and nothing new is sent.
   - id: forget
     title: Erase their details
@@ -135,7 +135,7 @@ steps:
     checks: [was_told]
     approval: true
     how: After Outreach confirms the send receipt for their last letter, you say yes once more and everything the desk holds about them is erased. An issued invoice is kept.
-    if_fails: Nothing is erased before they were told, and you are reminded until it is done.
+    if_fails: The departure workflow waits for the last letter and your approval. The independent 183-day inactivity deadline still applies.
 
 checks:
   - id: may_write

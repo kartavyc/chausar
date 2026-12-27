@@ -85,7 +85,7 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
     })
     .unwrap();
 
-    let mut report = json!({
+    let report = json!({
         "recipient": {"address": TO, "channel": "email"}, "from": {"connection_id": "con_desk"},
         "about": about, "purpose": "service", "basis": about, "approval": "each",
         "steps": [{"subject": "Your week at the desk", "text": "Here is this week's report."},
@@ -131,48 +131,35 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
     assert_eq!(untouched["steps"][0]["state"], "draft");
     assert_eq!(c.call("outreach.start", report.clone()).await.unwrap_err().message, ENDED);
 
-    call(&c, "playbooks.move", json!({"installation": installation, "record": client, "event": "leave"}))
-        .await;
-    let inbound = call(
-        &c,
-        "sandbox.receive",
-        json!({"from": TO, "to": "con_desk", "text": "Please confirm the details.", "unrelated": true}),
-    )
-    .await;
-    testkit::eventually("the sandbox reply to be filed", || {
+    testkit::eventually("the last letter is prepared for approval", || {
         c.read(|db| {
             Ok(db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM outreach_replies WHERE id=?)",
-                [inbound["message_id"].as_str()],
+                "SELECT state='leaving' AND fields ->> '$.final_notice_step' IS NOT NULL FROM objects WHERE id=?",
+                [client],
                 |r| r.get::<_, bool>(0),
             )?)
         })
         .unwrap()
     })
     .await;
-    report["purpose"] = json!("reply");
-    report["basis"] = json!({"type": "message", "id": inbound["message_id"]});
-    report["steps"] = json!([report["steps"][0]]);
-    assert_eq!(c.call("outreach.start", report.clone()).await.unwrap_err().message, ENDED);
+    let departing = call(&c, "objects.get", json!({"id": client})).await;
+    let notice = call(&c, "outreach.get", json!({"id": departing["fields"]["final_notice_sequence"]})).await;
+    let notice_step = notice["steps"][0]["id"].as_str().unwrap();
+    assert_eq!(notice["steps"][0]["state"], "draft");
     let letter = call(
         &c,
         "playbooks.render",
         json!({"installation": installation, "record": client, "message": "last-letter"}),
     )
     .await;
-    report["steps"] = json!([{"subject": letter["subject"], "text": letter["body"]}]);
-    let notice = call(&c, "outreach.start", report).await;
+    assert_eq!(notice["steps"][0]["text"], letter["body"]);
+    let save = |step: Value| {
+        call(&c, "objects.update", json!({"id": client, "fields": {"final_notice_step": step}}))
+    };
+    save(Value::Null).await;
     let err = c.call("outreach.approve", approval(&notice)).await.unwrap_err();
     assert_eq!(err.data.unwrap()["block"], "yes_missing");
-    let notice_step = notice["steps"][0]["id"].as_str().unwrap();
-    call(
-        &c,
-        "objects.update",
-        json!({"id": client, "fields": {
-            "final_notice_sequence": notice["id"], "final_notice_step": notice_step
-        }}),
-    )
-    .await;
+    save(json!(notice_step)).await;
     let notice = call(&c, "outreach.approve", approval(&notice)).await;
     let text = notice["steps"][0]["text"].as_str().unwrap();
     c.write(|tx| {
@@ -196,6 +183,25 @@ async fn closing_stops_desk_mail_and_only_the_bound_last_letter_can_leave() {
         Ok(())
     })
     .unwrap();
+    let cutoff = k.now() - 183 * chausar_kernel::DAY;
+    let activity = |at| {
+        c.write(|tx| {
+            tx.execute(
+                "UPDATE careers_candidates SET last_activity_at=? WHERE id=?",
+                params![at, candidate["id"].as_str()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    activity(cutoff + 1);
+    call(&c, "careers.tick", json!({})).await;
+    assert_eq!(call(&c, "objects.get", json!({"id": client})).await["state"], "leaving");
+    activity(cutoff);
+    call(&c, "careers.tick", json!({})).await;
+    assert_eq!(c.call("objects.get", json!({"id": client})).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(call(&c, "careers.candidate", json!({"id": candidate["id"]})).await["name"], "Erased");
+
     k.shutdown().await;
     std::fs::remove_dir_all(home).unwrap();
 }

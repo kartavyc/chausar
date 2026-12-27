@@ -78,7 +78,7 @@ types:
         - {name: invited, explain: You chose them. The invitation is prepared or sent.}
         - {name: joining, explain: They agreed. Their answers are being collected and their profile confirmed.}
         - {name: active, explain: Their profile is confirmed. Jobs are looked for and reports go out.}
-        - {name: leaving, explain: They asked to stop. Nothing more is done for them but the last letter.}
+        - {name: leaving, explain: The service ended. Work has stopped and the last letter can be reviewed.}
         - {name: left, explain: "Closed by you by hand. After the last letter the whole file is erased, so normally nothing stays here. An issued invoice is kept in Money, as the last letter said.", final: true}
         - {name: declined, explain: "Not a fit, or they said no. Nothing more is sent.", final: true}
       transitions:
@@ -87,8 +87,12 @@ types:
         - {from: invited, event: agree, to: joining, by: [system]}
         - {from: invited, event: decline, to: declined, by: [system, owner]}
         - {from: joining, event: start, to: active, guard: "not empty(fields.target_roles) and not empty(fields.can_show)", by: [system, owner]}
+        - {from: enquired, event: leave, to: leaving, by: [owner, system]}
+        - {from: invited, event: leave, to: leaving, by: [owner, system]}
         - {from: joining, event: leave, to: leaving, by: [owner, system]}
         - {from: active, event: leave, to: leaving, by: [owner, system]}
+        - {from: leaving, event: reopen, to: active, by: [system]}
+        - {from: leaving, event: restart, to: invited, by: [system]}
         - {from: leaving, event: forget, to: left, by: [owner]}
 
   - name: js_email

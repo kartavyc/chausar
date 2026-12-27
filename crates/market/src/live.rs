@@ -492,7 +492,7 @@ pub fn register(s: &mut Setup) {
                 None => loose(&c, &pb, &params, with),
             };
             if final_notice {
-                let confirmed = crate::final_notice::confirmed(&c, &pb, &ctx).await;
+                let confirmed = crate::final_notice::confirmed(&c, &pb, &ctx)?;
                 ctx["outreach"]["final_notice_confirmed"] = json!(confirmed);
             }
             if let (Some(t), Value::Object(m)) = (&i.text, &mut ctx) {

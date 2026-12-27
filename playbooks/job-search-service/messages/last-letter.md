@@ -10,7 +10,7 @@ variables: [fields, params]
 ---
 Hello {{ fields.name }},
 
-As you asked, we have stopped. No more jobs are looked for, and nothing more is sent to any employer.
+We have ended your job search service. No more jobs are looked for, and nothing more is sent to any employer.
 
 Once this letter has left we erase your profile, your answers, the papers we made, the list of jobs and our letters to each other from our system. If you want to keep your CV and letters, save them from your mail now.
 

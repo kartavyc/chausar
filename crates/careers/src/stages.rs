@@ -326,7 +326,7 @@ pub fn tick(tx: &Tx, ws: &str) -> Result<()> {
 pub fn expired(c: &Connection, ws: &str, now: Ms) -> Result<Vec<String>> {
     strings(
         c,
-        "SELECT id FROM careers_candidates WHERE workspace_id=? AND last_activity_at<? AND name!='Erased'",
+        "SELECT id FROM careers_candidates WHERE workspace_id=? AND last_activity_at<=? AND name!='Erased'",
         params![ws, now - RETENTION],
     )
 }

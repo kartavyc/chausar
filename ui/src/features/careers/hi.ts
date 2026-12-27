@@ -281,8 +281,8 @@ export const hi = {
   "What {name} said": "{name} ने क्या कहा",
   "Write what they said first": "पहले लिखें कि उन्होंने क्या कहा",
   "End the service for {name}?": "{name} के लिए सेवा बंद करें?",
-  "Work for them stops and nothing more is sent. Emails not sent yet are stopped. You can start again later.":
-    "उनके लिए काम रुक जाता है और आगे कुछ नहीं भेजा जाता। जो ईमेल अभी नहीं गए, वे रोक दिए जाते हैं। आप बाद में फिर शुरू कर सकते हैं।",
+  "Work and unsent emails stop. If they have a desk file, a final letter can come to you for review. You can start again later.":
+    "उनका काम और अभी तक न भेजे गए ईमेल रुक जाते हैं। अगर उनकी डेस्क फ़ाइल है, तो आख़िरी पत्र आपकी समीक्षा के लिए आ सकता है। आप बाद में फिर शुरू कर सकते हैं।",
   "Why, in their words if it was their choice": "क्यों, अगर उनकी मर्ज़ी थी तो उनके शब्दों में",
   "End the service": "सेवा बंद करें",
   "Start again with {name}?": "{name} के साथ फिर से शुरू करें?",

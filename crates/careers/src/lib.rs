@@ -114,14 +114,18 @@ async fn tick(c: &Ctx) -> Result<()> {
         cutover::copy::remind(tx, &ws)?;
         sources::queue_due(tx, &ws)
     })?;
+    let mut retention_error = None;
     for id in c.read(|db| stages::expired(db, &ws, c.k.now()))? {
-        forget::everywhere(c, &id, "no activity for six months")?;
+        if let Err(error) = forget::expire(c, &id) {
+            tracing::error!(%id, error = %error.message, "candidate retention erasure failed");
+            retention_error.get_or_insert(error);
+        }
     }
     // A missing consent record is a gap in the books, not a reason to stop the clock.
     if let Err(e) = messages::reconcile(c).await {
         tracing::warn!(error = %e.message, "consent records could not be checked");
     }
-    Ok(())
+    retention_error.map_or(Ok(()), Err)
 }
 /// The clock of one workspace. Reading a late clock once is enough to catch up after a restart.
 struct Clock;

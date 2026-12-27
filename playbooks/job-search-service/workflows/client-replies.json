@@ -2131,97 +2131,6 @@
     }
    },
    {
-    "id": "leaving",
-    "kind": "tool",
-    "title": "Mark them as leaving",
-    "config": {
-     "tool": "playbooks.move",
-     "input": {
-      "installation": "{{ settings.playbook }}",
-      "record": "{{ nodes.client.output.id }}",
-      "event": "leave"
-     }
-    },
-    "position": {
-     "x": 0,
-     "y": 1600
-    }
-   },
-   {
-    "id": "last_text",
-    "kind": "tool",
-    "title": "Write the letter: the last letter",
-    "config": {
-     "tool": "playbooks.render",
-     "input": {
-      "installation": "{{ settings.playbook }}",
-      "record": "{{ nodes.client.output.id }}",
-      "message": "last-letter"
-     }
-    },
-    "position": {
-     "x": 240,
-     "y": 1600
-    }
-   },
-   {
-    "id": "last_send",
-    "kind": "tool",
-    "title": "Prepare it for your approval",
-    "config": {
-     "tool": "outreach.start",
-     "input": {
-      "recipient": {
-       "address": "{{ nodes.client.output.fields.email }}",
-       "name": "{{ nodes.client.output.fields.name }}",
-       "channel": "email"
-      },
-      "from": {
-       "connection_id": "{{ settings.params.desk_mailbox }}"
-      },
-      "about": {
-       "type": "js_client",
-       "id": "{{ nodes.client.output.id }}"
-      },
-      "purpose": "reply",
-      "steps": [
-       {
-        "subject": "{{ nodes.last_text.output.subject }}",
-        "text": "{{ nodes.last_text.output.body }}"
-       }
-      ],
-      "approval": "each",
-      "basis": {
-       "type": "message",
-       "id": "{{ trigger.data.message_id }}"
-      }
-     }
-    },
-    "position": {
-     "x": 480,
-     "y": 1600
-    }
-   },
-   {
-    "id": "last_notice",
-    "kind": "tool",
-    "title": "Keep the exact last letter",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.client.output.id }}",
-      "fields": {
-       "final_notice_sequence": "{{ nodes.last_send.output.id }}",
-       "final_notice_step": "{{ nodes.last_send.output.steps.0.id }}"
-      }
-     }
-    },
-    "position": {
-     "x": 600,
-     "y": 1680
-    }
-   },
-   {
     "id": "mark",
     "kind": "tool",
     "title": "Note what they asked for",
@@ -2768,10 +2677,6 @@
     "to": "done"
    },
    {
-    "from": "last_text",
-    "to": "last_send"
-   },
-   {
     "from": "means",
     "to": "stop",
     "port": "leaves"
@@ -2783,18 +2688,6 @@
    },
    {
     "from": "close",
-    "to": "leaving"
-   },
-   {
-    "from": "leaving",
-    "to": "last_text"
-   },
-   {
-    "from": "last_send",
-    "to": "last_notice"
-   },
-   {
-    "from": "last_notice",
     "to": "done"
    },
    {

@@ -132,7 +132,7 @@ export function Close({ c, onClose }: Props) {
     <WithReason
       title={t("End the service for {name}?", { name: c.name })}
       about={t(
-        "Work for them stops and nothing more is sent. Emails not sent yet are stopped. You can start again later.",
+        "Work and unsent emails stop. If they have a desk file, a final letter can come to you for review. You can start again later.",
       )}
       label={t("Why, in their words if it was their choice")}
       button={t("End the service")}

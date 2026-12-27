@@ -14,6 +14,10 @@ Open the candidate’s **Emails** in **Job search** and find the existing draft 
 
 The local playbook check supplies a stand-in sender verifier and exercises the inbox path. That path sends a separate question for owner approval, binds a verified reply to that exact question, then waits for the owner to approve the employer email in Outreach. The candidate must control a separate reply address, agree to use it, and have it on both their candidate record and the playbook client file. Outreach blocks question emails to connected sending addresses and aliases of those mailboxes.
 
+To end the service, use **End the service** in Job search or confirm the candidate's request in **Read what a candidate writes**. Both stop desk work and prepare the last letter for your approval in Outreach. After it is sent, **Erase people who have left** asks you to approve erasure for that closure. Update an installed copy of the playbook to get the desk transitions for reopening and restarting service.
+
+If the candidate asks for their data to be erased, use the privacy erasure controls. Candidate data also expires after 183 days without activity, including when a final letter could not be sent or an erasure approval is still pending.
+
 What it leaves open, on purpose: the price, the interview promise, the deadline, the guarantee, the refund and the renewal. No letter states one of them until you decide it on the Job search screen, under Terms. Until a price is decided, the fee step stops and says so and nothing is billed.
 
 - Every message its scenarios send, in order: `docs/verification/playbooks/job-search-service/`.

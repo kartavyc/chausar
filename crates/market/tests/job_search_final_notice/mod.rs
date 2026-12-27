@@ -69,7 +69,7 @@ async fn earlier_mail_never_substitutes_for_an_unsent_final_notice() {
             json!({
                 "recipient": {"address": notice["recipient"]["address"], "name": notice["recipient"]["name"], "channel": "email"},
                 "from": notice["from"], "about": about,
-                "purpose": notice["purpose"], "basis": notice["basis"], "approval": "each",
+                "purpose": "reply", "basis": about, "approval": "each",
                 "steps": [{"subject": step["subject"], "text": step["text"]}]
             }),
         )
