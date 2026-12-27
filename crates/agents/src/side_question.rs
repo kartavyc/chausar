@@ -97,7 +97,7 @@ fn memories(tx: &Tx, a: &Agent, owner: bool) -> Result<String> {
         .query_map(params![a.workspace_id, owner.then_some(&a.id), tx.now], |r| r.get::<_, String>(0))?;
     for row in rows {
         let note = redact::text(&row?);
-        if notes.len() + note.len() + 1 <= 48 * 1024 {
+        if notes.len() + note.len() < 48 * 1024 {
             notes.push_str(&note);
             notes.push('\n');
         }
