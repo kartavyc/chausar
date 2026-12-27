@@ -76,8 +76,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
 | Settings → AI sign-in | Explain which programs need a local check. Open the matching sign-in warning in Hindi, then reject a stale notice. | ai-programs | 9 | |
+| Calendar → Attendance | Review calendar, series and individual choices. Recheck invitations on restart and refuse changed or cancelled visits, including Hindi consent and Week view. | calendar-attendance | 3 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
-| Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 4 | folder.png hi.png |
+| Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 6 | folder.png hi.png |
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |

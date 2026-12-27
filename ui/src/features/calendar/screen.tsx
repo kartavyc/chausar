@@ -180,13 +180,13 @@ function EventChip({ e, attendance }: { e: CalendarEvent; attendance?: PickAtten
   const mayCancel = useMay("calendar.cancel");
   const [moving, setMoving] = useState(false);
   return (
-    <li className="group/ev relative rounded-md bg-inner px-2 py-1.5 text-sm">
+    <li className="rounded-md bg-inner px-2 py-1.5 text-sm">
       <p className="truncate font-medium">{e.title}</p>
       <p className="nums text-xs text-mute">
         {e.all_day ? t("All day") : t("{start} to {end}", { start: hm(e.start_at), end: hm(e.end_at) })}
       </p>
-      {!e.origin.startsWith("key:managed:") && (
-        <div className="absolute right-1 bottom-1 flex gap-2 rounded bg-inner px-1 text-xs opacity-0 group-hover/ev:opacity-100 group-focus-within/ev:opacity-100 touch:static touch:mt-1 touch:px-0 touch:opacity-100">
+      {!e.origin.startsWith("key:managed:") && (mayMove || mayCancel) && (
+        <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
           {mayMove && (
             <button type="button" className="text-link" onClick={() => setMoving(true)}>
               {t("Move")}

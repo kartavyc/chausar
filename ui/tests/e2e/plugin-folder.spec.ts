@@ -114,31 +114,50 @@ for (const width of [1280, 390])
     expect(await list(other)).toEqual([]);
   });
 
-test("a malformed workspace offers reply leaves plugin import available", async ({ app, page }) => {
-  const ws = await app.workspace("Pear Studio");
-  let malformed = true;
-  await page.routeWebSocket(/.*/, (socket) => {
-    const host = socket.connectToServer();
-    socket.onMessage((raw) => {
-      const request = JSON.parse(String(raw));
-      if (malformed && request.op === "mcp.offered") {
-        malformed = false;
-        return socket.send(JSON.stringify({ id: request.id, ok: {} }));
-      }
-      host.send(raw);
+for (const [reason, response] of [
+  ["invalid list", {}],
+  ["missing offer", [null]],
+  [
+    "missing tool",
+    [
+      {
+        id: "bad",
+        grant: "test",
+        title: "Desk",
+        transport: { kind: "http", url: "https://desk.example" },
+        tools: [null],
+      },
+    ],
+  ],
+] as const)
+  test(`a malformed workspace offers reply leaves plugin import available (${reason})`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Pear Studio");
+    let malformed = true;
+    await page.routeWebSocket(/.*/, (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const request = JSON.parse(String(raw));
+        if (malformed && request.op === "mcp.offered") {
+          malformed = false;
+          return socket.send(JSON.stringify({ id: request.id, ok: response }));
+        }
+        host.send(raw);
+      });
+      host.onMessage((msg) => socket.send(msg));
     });
-    host.onMessage((msg) => socket.send(msg));
+    await page.setViewportSize({ width: 390, height: 808 });
+    await app.open(page, "/connections?tools=mcp", ws);
+    const offersError = page.getByRole("alert").filter({ hasText: "Something went wrong." });
+    await expect(offersError).toBeVisible();
+    await page.getByRole("button", { name: "Import plugin", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Import plugin" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await offersError.getByRole("button", { name: "Try again" }).click();
+    await expect(offersError).toBeHidden();
   });
-  await page.setViewportSize({ width: 390, height: 808 });
-  await app.open(page, "/connections?tools=mcp", ws);
-  const offersError = page.getByRole("alert").filter({ hasText: "Something went wrong." });
-  await expect(offersError).toBeVisible();
-  await page.getByRole("button", { name: "Import plugin", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Import plugin" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await offersError.getByRole("button", { name: "Try again" }).click();
-  await expect(offersError).toBeHidden();
-});
 
 test("the Hindi picker explains excluded tools, changes folders and forgets the list on close", async ({
   page,

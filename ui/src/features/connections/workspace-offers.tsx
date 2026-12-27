@@ -111,6 +111,39 @@ function CreateOffer({ server, onClose }: { server: McpServer; onClose: () => vo
 
 type Offered = Output<"mcp.offered">[number];
 
+// A workspace may be connected to another engine version. Reject the whole
+// response before making any of its grants selectable.
+function validOffer(offer: Offered): boolean {
+  if (
+    !offer ||
+    typeof offer.title !== "string" ||
+    typeof offer.id !== "string" ||
+    typeof offer.grant !== "string"
+  )
+    return false;
+  const { transport, tools } = offer;
+  if (
+    !Array.isArray(tools) ||
+    !tools.every(
+      (tool) =>
+        tool &&
+        typeof tool.name === "string" &&
+        typeof tool.definition === "string" &&
+        (tool.description == null || typeof tool.description === "string") &&
+        (tool.effect == null || typeof tool.effect === "string"),
+    )
+  )
+    return false;
+  if (transport?.kind === "http") return typeof transport.url === "string";
+  return (
+    transport?.kind === "stdio" &&
+    typeof transport.command === "string" &&
+    (transport.cwd == null || typeof transport.cwd === "string") &&
+    (transport.args == null ||
+      (Array.isArray(transport.args) && transport.args.every((arg) => typeof arg === "string")))
+  );
+}
+
 export function OfferedHere({ filter }: { filter: string }) {
   const owner = useOwner();
   const supported = useHasAll(["mcp.offered", "mcp.offer_set_up"]);
@@ -121,7 +154,7 @@ export function OfferedHere({ filter }: { filter: string }) {
       enabled: owner === true && supported,
       topics: ["mcp_offers", "mcp_servers"],
       select: (offers) => {
-        if (!Array.isArray(offers)) {
+        if (!Array.isArray(offers) || !offers.every(validOffer)) {
           throw new EngineError({ code: "internal", message: t("Something went wrong.") });
         }
         return offers;
