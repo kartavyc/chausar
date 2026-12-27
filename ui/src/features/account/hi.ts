@@ -56,4 +56,26 @@ export const hi = {
   "This also cancels unused codes. Your workspaces and connected devices stay as they are.":
     "बिना इस्तेमाल किए कोड भी रद्द हो जाएँगे। आपके कार्यस्थान और जुड़े हुए डिवाइस वैसे ही रहेंगे।",
   "Save changes": "बदलाव सहेजें",
+  "Organization sign-in": "संगठन के खाते से साइन इन",
+  "Organization sign-in needs setup on this computer.": "इस कंप्यूटर पर संगठन के खाते से साइन इन की सेटिंग करें।",
+  "Use your {domain} Google Workspace account in your browser.":
+    "अपने ब्राउज़र में {domain} का Google Workspace खाता इस्तेमाल करें।",
+  "Sign in with Google Workspace": "Google Workspace से साइन इन करें",
+  "Opening your browser…": "आपका ब्राउज़र खुल रहा है…",
+  "Finish signing in in your browser.": "अपने ब्राउज़र में साइन इन पूरा करें।",
+  "Checking your organization account…": "आपके संगठन के खाते की जाँच हो रही है…",
+  "Cancelling organization sign-in…": "संगठन के खाते से साइन इन रद्द हो रहा है…",
+  "Organization sign-in settings changed. Check the organization and try again.":
+    "संगठन की साइन इन सेटिंग बदल गई है। संगठन का नाम जाँचें और फिर कोशिश करें।",
+  "Organization sign-in was cancelled.": "संगठन के खाते से साइन इन रद्द हो गया।",
+  "Could not open your browser. Check your default browser and try again.":
+    "ब्राउज़र नहीं खुला। अपना डिफ़ॉल्ट ब्राउज़र जाँचें और फिर कोशिश करें।",
+  "Finish or cancel any organization sign-in in another window before trying again.":
+    "फिर कोशिश करने से पहले दूसरी विंडो में चल रहा साइन इन पूरा करें या रद्द करें।",
+  "This sign-in attempt ended. Start again for a new browser link.":
+    "साइन इन का यह प्रयास समाप्त हो गया। नए ब्राउज़र लिंक के लिए फिर शुरू करें।",
+  "Google could not confirm a verified account from this organization. Try your work account.":
+    "Google इस संगठन के सत्यापित खाते की पुष्टि नहीं कर सका। अपने काम वाले खाते से कोशिश करें।",
+  "Could not finish organization sign-in. Check the connection and try again.":
+    "संगठन के खाते से साइन इन पूरा नहीं हुआ। कनेक्शन जाँचें और फिर कोशिश करें।",
 };

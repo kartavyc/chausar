@@ -38,6 +38,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "browser_picture",
     "choose_voice_model",
     "desktop_menu",
+    "desktop_organization_sign_in",
     "desktop_page_manage",
     "desktop_page_window",
     "desktop_update",

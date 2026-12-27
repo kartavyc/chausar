@@ -489,4 +489,23 @@ export const hi: Words = {
     "अस्थायी डेवलपमेंट सैंडबॉक्स उसी Linux इंजन पर संभाले जाते हैं जिसने उन्हें बनाया है।",
   "Memory service approvals and cleanup records belong to the engine that sent the chat text.":
     "स्मृति सेवा की मंज़ूरियाँ और प्रतियाँ हटाने के रिकॉर्ड उसी इंजन पर रहते हैं जिसने चैट टेक्स्ट भेजा था।",
+  "Organization sign-in is available on the host computer.": "संगठन के खाते से साइन इन होस्ट कंप्यूटर पर उपलब्ध है।",
+  "Set up organization sign-in again on this computer.": "इस कंप्यूटर पर संगठन के खाते से साइन इन फिर से सेट करें।",
+  "Enter a Google Workspace domain and desktop OAuth client settings.":
+    "Google Workspace का डोमेन और डेस्कटॉप OAuth क्लाइंट की सेटिंग दर्ज करें।",
+  "Supply the organization settings or turn off organization sign-in.":
+    "संगठन की सेटिंग दें या संगठन के खाते से साइन इन बंद करें।",
+  "Could not open a local return address for organization sign-in.":
+    "संगठन के खाते से साइन इन के लिए इस कंप्यूटर पर वापसी का पता नहीं खुल सका।",
+  "Organization sign-in is already in progress. Finish it or cancel it first.":
+    "संगठन के खाते से साइन इन पहले से चल रहा है। पहले उसे पूरा करें या रद्द करें।",
+  "Sign out of the current account first.": "पहले मौजूदा खाते से साइन आउट करें।",
+  "Set up organization sign-in on this computer first.": "पहले इस कंप्यूटर पर संगठन के खाते से साइन इन सेट करें।",
+  "Organization sign-in settings changed. Check the organization and try again.":
+    "संगठन की साइन इन सेटिंग बदल गई है। संगठन का नाम जाँचें और फिर कोशिश करें।",
+  "Set up organization sign-in": "संगठन के खाते से साइन इन सेट करें",
+  "Check organization sign-in setup": "संगठन के खाते से साइन इन की सेटिंग जाँचें",
+  "Start organization sign-in": "संगठन के खाते से साइन इन शुरू करें",
+  "Finish organization sign-in": "संगठन के खाते से साइन इन पूरा करें",
+  "Cancel organization sign-in": "संगठन के खाते से साइन इन रद्द करें",
 };

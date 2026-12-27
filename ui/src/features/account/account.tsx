@@ -5,6 +5,7 @@ import { Button, ErrorNote, Field, Input, Section, Waiting, confirm, full, useNo
 import { CodeField, PersonCheck } from "./code-fields";
 import { DeleteAccount } from "./delete-account";
 import { checkPage } from "./check-page";
+import { OrganizationSignIn } from "./organization-sign-in";
 
 type Pending = Output<"account.request_code"> & { email: string };
 
@@ -155,6 +156,9 @@ export function Account() {
           <p>{t("Email sign-in needs setup on the computer running Chausar.")}</p>
         )}
         {error && <ErrorNote error={error} />}
+        {account && !status.error && !pending && (!session || now >= session.expires_at) && (
+          <OrganizationSignIn refresh={() => void status.refetch()} />
+        )}
         {revision && !status.error && (
           <details key={revision} open={!configured} className="border-t border-line pt-4">
             <summary className="cursor-pointer font-medium">{t("Email sign-in settings")}</summary>

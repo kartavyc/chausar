@@ -11,6 +11,7 @@ mod dock;
 mod element_picker;
 mod engine;
 mod notify;
+mod organization_sign_in;
 mod page_apps;
 mod palettes;
 mod permissions;
@@ -146,13 +147,17 @@ fn leave(app: &AppHandle, url: &tauri::Url) {
 }
 /// The address is handed over as one argument, never through a shell.
 fn outside(url: &str) {
+    hand_over(&mut outside_command(url));
+}
+fn outside_command(url: &str) -> std::process::Command {
     #[cfg(target_os = "macos")]
     let mut c = std::process::Command::new("/usr/bin/open");
     #[cfg(target_os = "windows")]
     let mut c = std::process::Command::new("explorer.exe");
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let mut c = std::process::Command::new("xdg-open");
-    hand_over(c.arg(url));
+    c.arg(url);
+    c
 }
 fn hand_over(c: &mut std::process::Command) {
     match c.spawn() {
@@ -494,6 +499,7 @@ pub fn run() {
         .manage(notify::Pending::default())
         .manage(chat_drop::Drops::default())
         .manage(updates::Updates::default())
+        .manage(Arc::new(organization_sign_in::SignIn::default()))
         .invoke_handler(permissions::trusted(tauri::generate_handler![
             activity::activity_strip,
             app_menu::desktop_menu,
@@ -516,6 +522,7 @@ pub fn run() {
             voice_model::finish_voice_model,
             notify::take_notice,
             notify::notice_preferences,
+            organization_sign_in::desktop_organization_sign_in,
             page_apps::desktop_page_manage,
             page_apps::desktop_page_window
         ]))
@@ -635,6 +642,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                organization_sign_in::close_window(window.app_handle(), window.label());
                 page_apps::closed(window);
                 #[cfg(target_os = "macos")]
                 {
@@ -644,6 +652,7 @@ pub fn run() {
             }
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                organization_sign_in::close_window(window.app_handle(), window.label());
                 #[cfg(target_os = "macos")]
                 picture::mac::end_source(window.label());
                 api.prevent_close();

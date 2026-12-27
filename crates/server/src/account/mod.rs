@@ -4,6 +4,7 @@ mod codes;
 mod deletion;
 mod delivery;
 mod handoff;
+mod organization;
 #[cfg(test)]
 mod tests;
 
@@ -221,6 +222,19 @@ pub(super) fn disconnect(tx: &Tx, device: &str) -> Result<()> {
     Ok(())
 }
 
+fn install_session(tx: &Tx, device: &str, email: &str, lifetime: i64, generation: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO email_accounts(id,email,created_at) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING",
+        params![new_id("acct"), email, tx.now],
+    )?;
+    tx.execute(
+        "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at,generation)
+         SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",
+        params![device, tx.now, tx.now + lifetime, new_id(generation), email],
+    )?;
+    changed(tx, device == "host")
+}
+
 fn sign_out(c: &Ctx, tx: &Tx) -> Result<Done> {
     disconnect(tx, device(c, tx)?)?;
     Ok(DONE)
@@ -242,6 +256,7 @@ pub(super) fn register(s: &mut Setup) {
     s.machine::<codes::EmailCode>();
     deletion::register(s);
     handoff::register(s);
+    organization::register(s);
     s.ops.add(
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
         |c: Ctx, _: Empty| async move {
@@ -279,6 +294,8 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::new(Effect::Admin, "account.sign_out", "Sign out of the email account on this device").ui_only(),
-        |c: Ctx, _: Empty| async move { c.write(|tx| sign_out(&c, tx)) },
+        |c: Ctx, _: Empty| async move {
+            if c.is_host_owner() { organization::sign_out_host(&c) } else { c.write(|tx| sign_out(&c, tx)) }
+        },
     );
 }

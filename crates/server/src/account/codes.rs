@@ -332,16 +332,7 @@ pub(super) fn verify(c: &Ctx, input: VerifyEmail) -> Result<EmailSession> {
             return Ok(None);
         }
         tx.advance::<EmailCode>(&input.request_id, CodeEvent::Use, None)?;
-        tx.execute(
-            "INSERT INTO email_accounts(id,email,created_at) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING",
-            params![new_id("acct"), email, tx.now],
-        )?;
-        tx.execute(
-            "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at,generation)
-             SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",
-            params![device, tx.now, tx.now + 30 * DAY, new_id("login"), email],
-        )?;
-        super::changed(tx, device == "host")?;
+        super::install_session(tx, device, &email, 30 * DAY, "login")?;
         super::session(tx, device, tx.now)
     })?;
     result.ok_or_else(invalid)

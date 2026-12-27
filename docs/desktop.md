@@ -33,6 +33,38 @@ From the source used for the build, run `node scripts/check-desktop-package.mjs 
 
 The check reads the build marker, engine version, app metadata, bundled interface, playbooks, media tools, licences and signatures without running the app. Omit `--require-media` for an intentionally minimal build. A local signature is sufficient for this check. Add `--distribution TEAMID` to require Developer ID signatures for your team and the hardened runtime. Verify notarisation and test an actual update separately.
 
+### Organization browser sign-in
+
+The administrator of the computer running Chausar can enable organization sign-in for a Google
+Workspace domain. Create a **Desktop app** OAuth client in the organization's Google Cloud
+project with the consent audience set to **Internal**. Supply the Workspace domain, client ID
+and client secret as JSON on standard input to `chausar call account.configure_organization -`
+from the host computer. Keep the client secret out of command arguments and shell history.
+Chausar stores the registration in its vault.
+
+```json
+{
+  "disable": false,
+  "google_workspace": {
+    "domain": "office.example.test",
+    "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "client_secret": "YOUR_CLIENT_SECRET"
+  }
+}
+```
+
+With **This computer** selected, reopen **Settings → Email account** and choose
+**Sign in with Google Workspace**. Finish in the default browser within five minutes, then
+return to Chausar. The browser opens Google's sign-in page. Chausar confirms the Workspace
+domain and verified email through Google before creating the local account session. The email
+address must use the configured domain. The local session lasts one hour and grants no device,
+workspace or owner permissions. Google remains responsible for organization login and MFA.
+
+Cancel in Chausar to stop the current attempt. To disable the feature, send `{"disable":true}`
+on standard input to the same host command. Disabling or replacing the registration cancels
+pending attempts and ends the active organization session. Organization sign-in supports the
+installed desktop with its bundled loopback engine and Google Workspace.
+
 ### Desktop updates
 
 Settings → This device → App updates shows the installed version. A local build has no
