@@ -34,7 +34,7 @@ test("the numbers open the people behind them, and say what is not known", async
   // Money: nothing invented.
   await expect(main.getByText("No price decided yet")).toBeVisible();
   await expect(
-    main.getByText("Not known yet: payments are not tied to the people in the service."),
+    main.getByText("Fees are unknown. Linked payment records still need provider verification."),
   ).toBeVisible();
   await expect(main.getByText("Not known until the fees are known.")).toBeVisible();
 

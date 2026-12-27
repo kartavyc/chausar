@@ -3,9 +3,10 @@
  * Only reports already made are shown: looking never writes one.
  */
 import { useState } from "react";
-import { useOp } from "@/engine";
+import { useCan } from "@/shell/role";
+import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Load, Select, Status } from "@/kit";
+import { Button, ErrorNote, Load, Select, Status } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { TOPICS } from "./words";
@@ -13,28 +14,55 @@ import { TOPICS } from "./words";
 export default function ReportPanel({ id }: PanelProps) {
   const reports = useOp("careers.reports", { candidate_id: id }, { topics: TOPICS });
   const person = useOp("careers.candidate", { id }, { topics: TOPICS });
-  const [week, setWeek] = useState<string>();
+  const [selected, setSelected] = useState<string>();
+  const can = useCan();
+  const make = useAction("careers.report", {
+    quiet: true,
+    onSuccess: (r) => {
+      setSelected(r.id);
+      void reports.refetch();
+    },
+  });
   return (
     <Panel
       title={
         person.data ? t("{name}'s weekly report", { name: person.data.candidate.name }) : t("Weekly report")
       }
     >
+      {can("careers.report") && (
+        <div className="mb-3">
+          <Button
+            busy={make.isPending}
+            onClick={() => make.mutate({ candidate_id: id, in_week_of: Date.now() })}
+          >
+            {t("Save this week’s report")}
+          </Button>
+          {make.error && <ErrorNote error={make.error} />}
+        </div>
+      )}
       <Load
         query={reports}
         isEmpty={(all) => all.length === 0}
         empty={<p className="text-fg2">{t("No report has been made for this person yet.")}</p>}
       >
         {(all) => {
-          const r = all.find((x) => x.week === week) ?? all[0]!;
+          const r = all.find((x) => x.id === selected) ?? all[0]!;
           return (
             <div>
               {all.length > 1 && (
                 <Select
                   label={t("Week")}
-                  value={r.week}
-                  onChange={setWeek}
-                  options={all.map((x) => ({ value: x.week, label: x.week }))}
+                  value={r.id}
+                  onChange={setSelected}
+                  options={all.map((x, i) => ({
+                    value: x.id,
+                    label: all.some((y) => y.week === x.week && y.id !== x.id)
+                      ? t("{week} · Version {n}", {
+                          week: x.week,
+                          n: all.slice(i).filter((y) => y.week === x.week).length,
+                        })
+                      : x.week,
+                  }))}
                 />
               )}
               {r.changed_interviews?.length ? (

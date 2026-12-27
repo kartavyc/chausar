@@ -29,6 +29,8 @@ import { Frame } from "./frame";
 import { Applications, Consent, Documents, Emails, Jobs, PrivatePage, Told, Wants } from "./person-parts";
 import { Interviews } from "./interviews";
 import { Close, Erase, Pause, Reopen, Resume } from "./person-actions";
+import { Intake } from "./intake";
+import { Payments } from "./payments";
 import { Profile } from "./profile";
 import { STAGE, TOPICS, WAITING, isLate } from "./words";
 
@@ -37,6 +39,7 @@ type Doing = "pause" | "resume" | "close" | "reopen" | "erase" | null;
 export default function PersonScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
   const detail = useOp("careers.candidate", { id }, { topics: TOPICS });
+  const [revision, setRevision] = useState(0);
   const [doing, setDoing] = useState<Doing>(null);
   const c = detail.data?.candidate;
   const done = () => setDoing(null);
@@ -48,7 +51,7 @@ export default function PersonScreen({ params }: ScreenProps) {
     >
       <Load query={detail}>
         {(d) => (
-          <div>
+          <div key={id}>
             {doing === "pause" && <Pause c={d.candidate} onClose={done} />}
             {doing === "resume" && <Resume c={d.candidate} onClose={done} />}
             {doing === "close" && <Close c={d.candidate} onClose={done} />}
@@ -70,14 +73,16 @@ export default function PersonScreen({ params }: ScreenProps) {
                 </List>
               </Section>
             )}
+            <Intake c={d.candidate} changed={() => setRevision((n) => n + 1)} />
             <Wants id={id} />
             <Told id={id} />
-            <Profile id={id} />
-            <Jobs id={id} />
+            <Profile key={revision} id={id} />
+            <Jobs c={d.candidate} />
             <Applications id={id} />
             <Documents id={id} />
             <Emails id={id} />
             <Interviews id={id} />
+            <Payments c={d.candidate} />
             <Consent c={d.candidate} />
             <PrivatePage c={d.candidate} />
             <Section title={t("What happened")}>

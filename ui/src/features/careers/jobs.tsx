@@ -27,13 +27,21 @@ import {
 } from "@/kit";
 import { useQueryValue } from "@/shell/router";
 import { useCan, useOwner } from "@/shell/role";
+import { AddPosting } from "./matching";
 import { Frame } from "./frame";
 import { ROLE, SOURCE, TOPICS } from "./words";
 
 export default function JobsScreen() {
   const can = useCan();
   return (
-    <Frame actions={can("careers.sources_add") && <AddSource />}>
+    <Frame
+      actions={
+        <>
+          {can("careers.role_add") && <AddPosting />}
+          {can("careers.sources_add") && <AddSource />}
+        </>
+      }
+    >
       <Sources />
       <Roles />
     </Frame>

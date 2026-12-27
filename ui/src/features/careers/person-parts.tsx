@@ -6,7 +6,8 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, List, Load, Row, Section, StateLabel, Status, date, money, nice } from "@/kit";
 import { openPanel } from "@/shell/panel";
-import { useMay, useOwner } from "@/shell/role";
+import { MatchJobs } from "./matching";
+import { useCan, useMay, useOwner } from "@/shell/role";
 import { ShortlistTools } from "./shortlist";
 import {
   APPLICATION,
@@ -116,7 +117,9 @@ export function Told({ id }: { id: string }) {
 }
 
 /** Jobs found and chosen. Opening one says why it fits or not. */
-export function Jobs({ id }: { id: string }) {
+export function Jobs({ c }: { c: Candidate }) {
+  const { id } = c;
+  const can = useCan();
   const [all, setAll] = useState(false);
   const q = useOp("careers.shortlist", { candidate_id: id, all }, { topics: TOPICS });
   return (
@@ -128,6 +131,12 @@ export function Jobs({ id }: { id: string }) {
         </Button>
       }
     >
+      {can("careers.match") &&
+        c.consent_at &&
+        !c.opted_out_at &&
+        c.profile_confirmed_at &&
+        c.stage !== "closed" &&
+        c.clock === "running" && <MatchJobs id={id} />}
       <ShortlistTools candidate={id} />
       <Load query={q} empty={none}>
         {(list) => (

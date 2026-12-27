@@ -270,7 +270,7 @@ function Money({
         <Row title={t("Price")} sub={price ? t("Decided") : t("No price decided yet")} to="/careers/terms" />
         <Row
           title={t("Fees received and still open")}
-          sub={t("Not known yet: payments are not tied to the people in the service.")}
+          sub={t("Fees are unknown. Linked payment records still need provider verification.")}
         />
         <Row
           title={t("What the AI cost")}

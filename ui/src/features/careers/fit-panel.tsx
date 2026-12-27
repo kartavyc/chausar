@@ -6,6 +6,7 @@ import { said } from "@/i18n/said";
 import { Load, StateLabel, Status, date } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
+import { Prepare } from "./matching";
 import { Answer } from "./shortlist";
 import { GRADE, OPPORTUNITY, TOPICS } from "./words";
 
@@ -70,6 +71,7 @@ function Body({ o }: { o: Opportunity }) {
       {o.decline_reason && <p className="text-fg2">{t("They said no: {why}", { why: o.decline_reason })}</p>}
       {o.url && <p className="text-sm text-mute wrap-anywhere">{o.url}</p>}
       <Answer o={o} />
+      {o.state === "accepted" && claims.data && <Prepare key={o.id} o={o} claims={claims.data} />}
     </div>
   );
 }

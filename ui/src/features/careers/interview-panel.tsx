@@ -191,7 +191,8 @@ function useReference() {
   const [source, setSource] = useState("email");
   const [id, setId] = useState("");
   const [day, setDay] = useState("");
-  const dated = Date.parse(day);
+  // A date from this device starts at local midnight. UTC midnight may still be in the future.
+  const dated = Date.parse(day + "T00:00");
   const value: Reference | null = id.trim() && !Number.isNaN(dated) ? { source, id: id.trim(), dated } : null;
   return {
     value,

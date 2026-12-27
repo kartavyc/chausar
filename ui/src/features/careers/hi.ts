@@ -1,5 +1,68 @@
 /** Hindi for the job-search screens. Sentences the engine writes are in `i18n/said/hi/careers.ts`. */
 export const hi = {
+  "Review application": "आवेदन जाँचें",
+  Achievement: "उपलब्धि",
+  "Add a detail": "जानकारी जोड़ें",
+  "Add to their profile": "उनकी प्रोफ़ाइल में जोड़ें",
+  "Agreement to take part": "हिस्सा लेने की सहमति",
+  "Current employer": "मौजूदा नियोक्ता",
+  "Employer domain": "नियोक्ता का डोमेन",
+  "Employer domains to avoid · {domains}": "इन नियोक्ताओं से संपर्क न करें · {domains}",
+  "Exact notice they saw": "जो सूचना उन्होंने देखी, ठीक उन्हीं शब्दों में",
+  "Fill in all four first": "पहले चारों भरें",
+  "Fill in the detail and their words first": "पहले जानकारी और उनके शब्द लिखें",
+  "Job titles": "पदों के नाम",
+  "Keep their job titles, cities, achievements and current employer before showing the card.":
+    "कार्ड दिखाने से पहले उनके पसंदीदा पद, शहर, उपलब्धियाँ और मौजूदा नियोक्ता दर्ज करें।",
+  "Keep this detail": "यह जानकारी रखें",
+  "No current employer": "अभी कहीं काम नहीं करते",
+  "Notice version": "सूचना का संस्करण",
+  "On a form": "फ़ॉर्म में",
+  "One achievement in their own words. They confirm it on the profile card.":
+    "एक उपलब्धि उनके अपने शब्दों में। वे प्रोफ़ाइल कार्ड पर इसकी पुष्टि करेंगे।",
+  "Profile detail": "प्रोफ़ाइल की जानकारी",
+  "Record a clear yes only if the notice covers service messages to all these addresses.":
+    "साफ़ हाँ तभी दर्ज करें जब सूचना में इन सभी पतों पर सेवा के संदेश भेजने का ज़िक्र हो।",
+  "Record their agreement": "उनकी सहमति दर्ज करें",
+  "Separate with commas. This replaces their earlier list.":
+    "अल्पविराम से अलग करें। यह उनकी पुरानी सूची की जगह लेगी।",
+  "What they wrote or tapped": "उन्होंने क्या लिखा या चुना",
+  "WhatsApp · {phone}": "WhatsApp · {phone}",
+  "Where they agreed": "उन्होंने कहाँ सहमति दी",
+  "Ask the team to check": "टीम से जाँच करने को कहें",
+  "Check this entry in Money. It cannot be linked here.": "पैसों में यह प्रविष्टि जाँचें। इसे यहाँ नहीं जोड़ सकते।",
+  "Enter the exact reference first": "पहले पूरा संदर्भ लिखें",
+  "Find payment": "भुगतान ढूँढें",
+  "Link this entry": "इस प्रविष्टि को जोड़ें",
+  "Linking an entry in the books does not verify a payment with the provider.":
+    "खाते की प्रविष्टि जोड़ने से भुगतान सेवा की पुष्टि नहीं मिलती।",
+  "No unique match. Check the reference in Money.": "कोई एक मिलती हुई प्रविष्टि नहीं मिली। पैसों में संदर्भ जाँचें।",
+  "Payment reference": "भुगतान का संदर्भ",
+  "Unverified by provider": "भुगतान सेवा से पुष्टि नहीं हुई",
+  "Add a job": "नौकरी जोड़ें",
+  "Change the selection first": "पहले चयन बदलें",
+  "Checked {total} · New {found} · Graded {graded} · Waiting {waiting}":
+    "जाँचीं {total} · नई {found} · परखीं {graded} · बाकी {waiting}",
+  "Choose a confirmed line first": "पहले एक पक्की पंक्ति चुनें",
+  "Choose confirmed lines for this CV. It includes their name and contact details. The candidate may get a review notice. Nothing goes to the employer.":
+    "इस सीवी के लिए पक्की पंक्तियाँ चुनें। इसमें उनका नाम और संपर्क की जानकारी होगी। उम्मीदवार को जाँच के लिए सूचना मिल सकती है। नियोक्ता को कुछ नहीं भेजा जाता।",
+  "Complete the posting first": "पहले नौकरी की पूरी जानकारी भरें",
+  "Copy the details from a dated posting. Jobs are shared across candidates.":
+    "तारीख़ वाले विज्ञापन से जानकारी लें। नौकरी सभी उम्मीदवारों के लिए उपलब्ध होगी।",
+  "Job added": "नौकरी जोड़ दी",
+  "Job description": "काम का विवरण",
+  "Job title": "पद का नाम",
+  "Match open jobs": "खुली नौकरियाँ मिलाएँ",
+  "Posting date": "विज्ञापन की तारीख़",
+  "Posting link": "विज्ञापन का लिंक",
+  "Prepare CV for review": "जाँच के लिए सीवी तैयार करें",
+  "Prepare an application": "आवेदन तैयार करें",
+  "Save job": "नौकरी सहेजें",
+  "The AI service compares open jobs with their confirmed experience. Review the shortlist before recording their decisions.":
+    "एआई सेवा खुली नौकरियों को उनके पक्के अनुभव से मिलाती है। उनके फ़ैसले दर्ज करने से पहले सूची जाँचें।",
+  "This job was already on the list": "यह नौकरी सूची में पहले से थी",
+  "Save this week’s report": "इस हफ़्ते की रिपोर्ट सहेजें",
+  "{week} · Version {n}": "{week} · संस्करण {n}",
   "Job search": "नौकरी की तलाश",
   "Job seekers": "नौकरी ढूँढने वाले",
   Jobs: "नौकरियाँ",
@@ -875,8 +938,8 @@ export const hi = {
   "Nobody reached this stage yet": "अभी कोई इस चरण तक नहीं पहुँचा",
   "Nobody.": "कोई नहीं।",
   "Not known until the fees are known.": "फ़ीस पता होने तक पता नहीं।",
-  "Not known yet: payments are not tied to the people in the service.":
-    "अभी पता नहीं: भुगतान सेवा के लोगों से जुड़े नहीं हैं।",
+  "Fees are unknown. Linked payment records still need provider verification.":
+    "फ़ीस अभी पता नहीं है। जुड़े हुए भुगतान के रिकॉर्ड की पुष्टि भुगतान सेवा से करनी बाकी है।",
   "Not known: the AI service did not say what the work cost.":
     "पता नहीं: AI सेवा ने नहीं बताया कि काम में कितना खर्च हुआ।",
   "Not yet further": "अभी आगे नहीं बढ़े",
