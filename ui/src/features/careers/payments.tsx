@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Candidate, Object as ObjectRecord } from "@/contracts";
+import type { Candidate, RecordLink } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -22,7 +22,8 @@ export function Payments({ c }: { c: Candidate }) {
   return (
     <Section title={t("Payment records")}>
       <p className="mb-2 text-sm text-fg2">
-        {t("Linking an entry in the books does not verify a payment with the provider.")}
+        {t("Linking an entry in the books does not verify a payment with the provider.")}{" "}
+        {t("Checking never charges the customer.")}
       </p>
       <Receipts id={record.id} candidate={c.id} />
     </Section>
@@ -32,42 +33,57 @@ export function Payments({ c }: { c: Candidate }) {
 function Receipts({ id, candidate }: { id: string; candidate: string }) {
   const can = useCan();
   const record = useOp("objects.get", { id, links: true }, { topics: ["objects"] });
-  const check = useAction("careers.payment_check", { quiet: true });
-  // The engine keeps this list from the provider's own answers. Nobody can link an entry into it.
-  const confirmed = (r: ObjectRecord, payment: string) =>
-    !!r.links?.some((l) => l.direction === "out" && l.rel === "confirmed_payments" && l.id === payment);
   return (
     <Load query={record}>
       {(r) => (
         <div className="flex flex-col items-start gap-2">
-          {r.links
-            ?.filter((l) => l.direction === "out" && l.rel === "payment" && l.type === "payment")
-            .map((l) => (
-              <div key={l.id} className="flex flex-wrap items-center gap-2">
-                <Button size="sm" onClick={() => openPanel("doc", l.id)}>
-                  {l.title}
-                </Button>
-                <span className="text-sm text-fg2">
-                  {confirmed(r, l.id) ? t("Confirmed by provider") : t("Unverified by provider")}
-                </span>
-                {can("careers.payment_check") && !confirmed(r, l.id) && (
-                  <Button
-                    size="sm"
-                    kind="ghost"
-                    busy={check.isPending}
-                    onClick={() => check.mutate({ candidate_id: candidate, payment_id: l.id })}
-                  >
-                    {t("Ask the team to check")}
-                  </Button>
-                )}
-              </div>
-            ))}
-          {check.error && <ErrorNote error={check.error} />}
-          {check.data && <p role="status">{said(check.data.text)}</p>}
+          {entries(r.links ?? []).map((payment) => (
+            <Payment key={payment.id} candidate={candidate} payment={payment} />
+          ))}
           {can("objects.link") && <LinkReceipt id={id} reload={() => void record.refetch()} />}
         </div>
       )}
     </Load>
+  );
+}
+
+// A workflow can confirm a payment before anyone links it by hand. If both links exist,
+// keep the provider confirmation regardless of which one came first.
+function entries(links: RecordLink[]) {
+  const byId = new Map<string, RecordLink>();
+  for (const link of links) {
+    if (link.direction !== "out" || link.type !== "payment") continue;
+    if (link.rel === "confirmed_payments" || (link.rel === "payment" && !byId.has(link.id)))
+      byId.set(link.id, link);
+  }
+  return [...byId.values()];
+}
+
+function Payment({ candidate, payment }: { candidate: string; payment: RecordLink }) {
+  const can = useCan();
+  const check = useAction("careers.payment_check", { quiet: true });
+  const confirmed = payment.rel === "confirmed_payments";
+  return (
+    <div role="group" aria-label={payment.title} className="flex flex-wrap items-center gap-2">
+      <Button size="sm" onClick={() => openPanel("doc", payment.id)}>
+        {payment.title}
+      </Button>
+      <span className="text-sm text-fg2" aria-live="polite">
+        {confirmed ? t("Confirmed by provider") : t("Unverified by provider")}
+      </span>
+      {!confirmed && can("careers.payment_check") && (
+        <Button
+          size="sm"
+          kind="ghost"
+          busy={check.isPending}
+          onClick={() => check.mutate({ candidate_id: candidate, payment_id: payment.id })}
+        >
+          {t("Check with provider")}
+        </Button>
+      )}
+      {!confirmed && check.error && <ErrorNote error={check.error} />}
+      {!confirmed && check.data && !check.data.confirmed && <p role="status">{said(check.data.text)}</p>}
+    </div>
   );
 }
 

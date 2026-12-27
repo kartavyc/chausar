@@ -248,7 +248,7 @@ test("one job search from first consent through a reviewed handoff, interview an
   await expect(payments).toContainText("₹123.45");
   await click("Link this entry");
   await expect(payments).toContainText("Unverified by provider");
-  await click("Ask the team to check");
+  await click("Check with provider");
   await expect(payments).toContainText("haven't verified");
   expect(await call("careers.payment_check", { ...who, payment_id: payment.id })).toMatchObject({
     confirmed: false,
