@@ -1,6 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import type { Conversation, WorkflowRunView } from "../../src/contracts";
-import type { DigestSender } from "../../src/features/chat/room-digest-types";
+import type { Conversation, DigestSender, WorkflowRunView } from "../../src/contracts";
 import { expect, type Stage, test } from "./fixtures";
 import { caller } from "./seed";
 
