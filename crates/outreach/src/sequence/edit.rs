@@ -285,7 +285,7 @@ pub fn judge(
     let mine = store::InFlight {
         sequence: s.id.clone(),
         step: st.id.clone(),
-        versioned: store::versioned(s),
+        must_match: store::checks_draft(s),
         send_key: st.send_key(),
         exact: s.address.clone(),
         connection_id: s.connection_id.clone(),
