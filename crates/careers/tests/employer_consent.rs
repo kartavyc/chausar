@@ -176,3 +176,29 @@ async fn a_claim_in_another_workspace_does_not_block_an_approach() {
     }).unwrap();
     assert_eq!(approach(&w, &opportunity).await["state"], "needs_approval");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undated_email_cannot_use_an_earlier_unrelated_reply() {
+    let (w, p, opportunity) = desk().await;
+    let stale = w.says(&p.id, "Yes").await;
+    w.k.clock().advance(5);
+    let s = approach(&w, &opportunity).await;
+    w.k.db()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE outreach_steps SET revised_at=0 WHERE sequence_id=?",
+                [s["id"].as_str().unwrap()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let s = w.ok("outreach.get", json!({"id":s["id"]})).await;
+    assert_eq!(w.no("careers.approach_approve", answer(&s, 1, &stale, "Yes")).await.code, Code::Conflict);
+    w.k.clock().advance(1);
+    let edited = w
+        .ok("outreach.revise", json!({"id":s["id"], "step":"1", "text":"Hello, may I send more details?"}))
+        .await;
+    w.k.clock().advance(1);
+    let yes = w.says(&p.id, "Yes").await;
+    w.ok("careers.approach_approve", answer(&edited, 1, &yes, "Yes")).await;
+}

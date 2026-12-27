@@ -69,7 +69,7 @@ pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, emails: 
     if !said.sure
         || !matches!(said.kind, StatementKind::Call | StatementKind::Chat | StatementKind::Email)
         || said.at > tx.now
-        || emails.iter().any(|email| said.at <= email.revised_at)
+        || emails.iter().any(|email| email.revised_at <= 0 || said.at <= email.revised_at)
         || said.text.trim() != quote.trim()
         || !affirmative(quote)
     {
@@ -123,6 +123,9 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
     }
     let missing = || Ok(Some(Withheld::NotYet(MISSING.into())));
     let (Some(candidate), Some(draft)) = (candidate, &m.prepared) else { return missing() };
+    if draft.revised_at <= 0 {
+        return missing();
+    }
     let role = opt(c,
         "SELECT o.id, o.company, a.recipient FROM careers_outreach a JOIN careers_opportunities o ON o.id=a.opportunity_id AND o.workspace_id=a.workspace_id AND o.candidate_id=a.candidate_id
          WHERE a.workspace_id=? AND a.candidate_id=? AND a.sequence_id=? AND a.ended_at IS NULL",

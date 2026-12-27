@@ -1138,3 +1138,58 @@ async fn upload_receipts_do_not_travel_with_a_file() {
     k.shutdown().await;
     other.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_email_drafts_need_a_reply_after_import() {
+    let prior = engine().await;
+    let ws = testkit::first_workspace(&prior);
+    put(
+        &prior,
+        "outreach_sequences",
+        &[
+            ("id", json!("seq_pending")),
+            ("workspace_id", json!(ws)),
+            ("state", json!("needs_approval")),
+            ("channel", json!("email")),
+            ("address", json!("someone@example.test")),
+        ],
+    );
+    put(
+        &prior,
+        "outreach_steps",
+        &[
+            ("id", json!("stp_pending")),
+            ("workspace_id", json!(ws)),
+            ("sequence_id", json!("seq_pending")),
+            ("state", json!("draft")),
+            ("updated_at", json!(100)),
+            ("revised_at", json!(90)),
+        ],
+    );
+    let file = exported(&prior, &ws).await;
+    let old = file.with_file_name("outreach-v9.chausar");
+    pack::rewrite(&file, &old, |_, tables| {
+        let (columns, rows) = tables.get_mut("outreach_steps").unwrap();
+        for name in ["revision", "revised_at"] {
+            let i = columns.iter().position(|col| col == name).unwrap();
+            columns.remove(i);
+            for row in rows.iter_mut() {
+                row.remove(i);
+            }
+        }
+    })
+    .unwrap();
+    for (source, legacy) in [(&file, false), (&old, true)] {
+        let target = engine().await;
+        let before = target.now();
+        bring(&target, source).await.unwrap();
+        let revised = count(&target, "SELECT revised_at FROM outreach_steps WHERE id='stp_pending'");
+        if legacy {
+            assert!(revised >= before && revised > 100, "missing revision was dated {revised}");
+        } else {
+            assert_eq!(revised, 90);
+        }
+        target.shutdown().await;
+    }
+    prior.shutdown().await;
+}

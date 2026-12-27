@@ -578,6 +578,14 @@ pub fn bring_in(
             n += 1;
         }
         drop(ins);
+        // Before Outreach 10, drafts had no revision timestamp. An older reply must
+        // never become consent for a draft merely because it arrived in a new workspace.
+        if table == "outreach_steps" && n > 0 && t.columns.iter().any(|c| c == "revised_at") {
+            tx.execute(
+                "UPDATE outreach_steps SET revised_at=? WHERE workspace_id=? AND revised_at<=0",
+                params![tx.now, ws],
+            )?;
+        }
         out.added.insert(table, n);
     }
     // No arriving record may point at another workspace's.
