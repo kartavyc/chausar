@@ -1,0 +1,90 @@
+types:
+  - name: pa_referral
+    title: Podcast introduction
+    plural: Podcast introductions
+    description: A lead card the owner observed or received, with a source and permission to send one introduction.
+    title_field: show_name
+    fields:
+      - {name: show_name, title: Show name, kind: text, required: true}
+      - {name: buyer_name, title: Producer name, kind: text, required: true}
+      - {name: buyer_email, title: Producer email, kind: email, required: true, sensitive: true}
+      - {name: lead_source, title: Where we found the show or who introduced us, kind: text, required: true}
+      - {name: recent_gap, title: Episode and the observed copy gap, kind: text, required: true}
+      - {name: invited, title: The producer expects one introduction, kind: boolean}
+      - {name: releases_monthly, title: Episodes released in a typical month, kind: integer}
+    states:
+      states:
+        - {name: listed, explain: The card awaits the next introduction run.}
+        - {name: processed, explain: The run handled this card or found an existing producer relationship., final: true}
+      transitions:
+        - {from: listed, event: process_card, to: processed, by: [system, owner]}
+  - name: pa_show
+    title: Podcast account
+    plural: Podcast accounts
+    description: A producer relationship for one show, including its editorial owner, writing brief and contact details.
+    title_field: show_name
+    fields:
+      - {name: show_name, title: Show name, kind: text, required: true}
+      - {name: buyer_name, title: Producer name, kind: text, required: true}
+      - {name: buyer_email, title: Producer email, kind: email, required: true, sensitive: true}
+      - {name: lead_source, title: Source of the introduction, kind: text}
+      - {name: recent_gap, title: Episode and the copy gap, kind: text}
+      - {name: invited, title: The producer expects one introduction, kind: boolean}
+      - {name: releases_monthly, title: Episodes released in a typical month, kind: integer}
+      - {name: reader_brief, title: Reader and writing style, kind: long_text}
+      - {name: editorial_contact, title: Person approving the copy, kind: text}
+      - {name: language, title: Written edition language, kind: select, options: [english, other]}
+    states:
+      states:
+        - {name: prospect, explain: Introduction is available for review.}
+        - {name: quoted, explain: Producer requested a quote for one episode.}
+        - {name: active, explain: Producer agreed to the scope and supplied the writing brief.}
+        - {name: closed, explain: The show declined or ended the service., final: true}
+      transitions:
+        - {from: prospect, event: quote, to: quoted, by: [owner]}
+        - {from: quoted, event: activate, to: active, by: [owner], guard: "fields.language == 'english' and not empty(fields.reader_brief) and not empty(fields.editorial_contact)"}
+        - {from: prospect, event: close, to: closed, by: [owner]}
+        - {from: quoted, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: pa_episode
+    title: Podcast editorial job
+    plural: Podcast editorial jobs
+    description: One order per show and episode key, with a versioned source, editorial disposition, delivery receipt and acceptance evidence.
+    title_field: episode_name
+    fields:
+      - {name: show, title: Podcast account, kind: relation, to: pa_show, required: true}
+      - {name: customer, title: Billing customer, kind: relation, to: organisation}
+      - {name: episode_name, title: Episode name, kind: text, required: true}
+      - {name: episode_key, title: Stable episode identifier within the show, kind: text, required: true}
+      - {name: source_revision, title: Cleared source revision, kind: integer, required: true}
+      - {name: source_ref, title: Producer's transcript reference, kind: text}
+      - {name: clearance_ref, title: Reference for written rights and consent, kind: text, sensitive: true}
+      - {name: clearance, title: Permission to reuse, kind: select, options: [pending, cleared, withdrawn]}
+      - {name: source_language, title: Source language, kind: select, options: [english, other]}
+      - {name: claim_scope, title: Claims category, kind: select, options: [ordinary, specialist_review]}
+      - {name: sponsor, title: Sponsorship disposition, kind: select, options: [none, exclude_ad, disclose]}
+      - {name: disclosure, title: Producer-approved disclosure, kind: text}
+      - {name: duration_seconds, title: Episode runtime in seconds, kind: integer}
+      - {name: speakers, title: Approved speaker names, kind: json}
+      - {name: transcript, title: "Timestamped, rights-cleared segment index", kind: json, sensitive: true}
+      - {name: hold_reason, title: Current editorial hold, kind: long_text, sensitive: true}
+      - {name: review_round, title: Package edition number, kind: integer, required: true}
+      - {name: correction_ref, title: Producer's consolidated correction reference, kind: text, sensitive: true}
+      - {name: corrections_note, title: Editor's consolidated correction instructions, kind: long_text, sensitive: true}
+      - {name: package_copy, title: Checked article and release copy, kind: long_text, sensitive: true}
+      - {name: source_index, title: Private evidence index, kind: long_text, sensitive: true}
+      - {name: quote_count, title: Quote matches in the current edition, kind: integer}
+      - {name: handoff_id, title: Approval and delivery receipt, kind: text}
+      - {name: acceptance_ref, title: Producer's written acceptance of the current edition, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: incoming, explain: Waiting for editorial intake or an approved correction.}
+        - {name: ready, explain: The editor approved the copy. The handoff still needs separate approval and delivery.}
+        - {name: accepted, explain: The producer confirmed the delivered edition in writing. Eligible for one invoice., final: true}
+        - {name: withdrawn, explain: Work stopped. Unsent copy is held., final: true}
+      transitions:
+        - {from: incoming, event: prepare, to: ready, by: [system, owner], guard: "fields.clearance == 'cleared' and not empty(fields.package_copy) and not empty(fields.source_index)"}
+        - {from: ready, event: revise, to: incoming, by: [system, owner], guard: "fields.review_round == 2 and not empty(fields.correction_ref)"}
+        - {from: ready, event: accept_package, to: accepted, by: [system, owner], guard: "fields.clearance == 'cleared' and not empty(fields.customer) and not empty(fields.acceptance_ref) and not empty(fields.handoff_id)"}
+        - {from: incoming, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}
+        - {from: ready, event: withdraw, to: withdrawn, by: [system, owner], guard: "fields.clearance == 'withdrawn'"}

@@ -1,0 +1,174 @@
+{
+  "id": "offer-episode",
+  "title": "Offer one episode",
+  "summary": "When a producer has requested the scope, prepare the price and transcript intake for private review and approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand or from a scheduled routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "show",
+        "kind": "tool",
+        "title": "Read the qualified podcast account",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.show_id }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "quoted",
+        "kind": "condition",
+        "title": "Has the producer asked for a quote?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.show.output.type }}",
+              "op": "eq",
+              "to": "pa_show"
+            },
+            {
+              "value": "{{ nodes.show.output.state }}",
+              "op": "eq",
+              "to": "quoted"
+            }
+          ]
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "offer",
+        "kind": "tool",
+        "title": "Write the episode offer and intake",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "episode-offer",
+            "record": "{{ trigger.show_id }}"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Prepare the offer for owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ nodes.show.output.fields.buyer_name }}",
+              "address": "{{ nodes.show.output.fields.buyer_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.studio_mailbox }}"
+            },
+            "about": {
+              "id": "{{ trigger.show_id }}",
+              "type": "pa_show"
+            },
+            "purpose": "service",
+            "basis": {
+              "id": "{{ trigger.show_id }}",
+              "type": "pa_show"
+            },
+            "steps": [
+              {
+                "text": "{{ nodes.offer.output.body }}",
+                "subject": "{{ nodes.offer.output.subject }}",
+                "only_while": [
+                  {
+                    "id": "{{ trigger.show_id }}",
+                    "field": "state",
+                    "is": "quoted",
+                    "words": "The producer is still considering the quote."
+                  },
+                  {
+                    "id": "{{ trigger.show_id }}",
+                    "field": "buyer_email",
+                    "is": "{{ nodes.show.output.fields.buyer_email }}",
+                    "words": "The producer's email is unchanged."
+                  }
+                ]
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Only a quote-requested account gets an offer",
+        "config": {},
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "show"
+      },
+      {
+        "from": "show",
+        "to": "quoted"
+      },
+      {
+        "from": "quoted",
+        "to": "offer",
+        "port": "yes"
+      },
+      {
+        "from": "quoted",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "offer",
+        "to": "send"
+      },
+      {
+        "from": "send",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "show_id",
+        "label": "Podcast account ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

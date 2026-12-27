@@ -1,0 +1,270 @@
+{
+  "id": "editorial-holds",
+  "title": "Rights, sponsor, timestamp, attribution and editorial issues keep copy on hold",
+  "kind": "missing_information",
+  "fixtures": [
+    "fixtures/exception-desk.yaml"
+  ],
+  "steps": [
+    {
+      "check": {
+        "id": "source_cleared",
+        "record": "no-permission",
+        "expect": "fail"
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:no-permission"
+        },
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:no-permission"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Record written host and guest reuse permission and the exact transcript revision before drafting."
+            }
+          }
+        }
+      }
+    },
+    {
+      "check": {
+        "id": "editorial_scope",
+        "record": "regulated",
+        "expect": "fail"
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:regulated"
+        },
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:regulated"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Confirm English source, resolve specialist review and supply approved disclosure if sponsorship applies."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:missing-disclosure"
+        },
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:missing-disclosure"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Confirm English source, resolve specialist review and supply approved disclosure if sponsorship applies."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:overlap"
+        },
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:overlap"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "labels has a misordered, overlapping or out-of-range timestamp."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:false-quote"
+        },
+        "answers": {
+          "write": {
+            "package_json": "{\"title\": {\"text\": \"What a repair bench needs to remember\", \"refs\": [\"bench\", \"handover\"]}, \"description\": {\"text\": \"Lina Voss explains how a community repair bench records a visitor’s observations, keeps uncertainties visible and makes handovers easier to read.\", \"refs\": [\"labels\", \"handover\"]}, \"article\": [{\"text\": \"The first thing someone brings to a community repair bench is often a story. A drawer sticks when the weather turns damp. A lamp works until it goes dark for no clear reason. A kitchen timer is worth keeping because the person who uses it knows the sound of its bell. On Benchroom Voices, host Dev Rowan asked Lina Voss how her bench makes sense of those visits. Her answer starts at the counter. The person can often describe the circumstances of the fault even when they have no idea what caused it. A good first conversation gives that observation somewhere to go.\", \"refs\": [\"bench\", \"arrival\"]}, {\"text\": \"Voss begins by asking when the problem shows up. With the sticking drawer, the distinction between damp days and every day changes the question the volunteer takes to the bench. It also gives the visitor something concrete to say. Someone who says a drawer is difficult to open may have spent weeks noticing when it happens. If the volunteer interrupts too early, the useful bit may never reach the card. The conversation still has a boundary. If an item is outside the bench’s remit, Voss describes explaining that boundary plainly so the person can take the item away without leaving with a guessed diagnosis.\", \"refs\": [\"arrival\"]}, {\"text\": \"The bench card keeps the visitor’s account beside the volunteer’s observations. Voss gives the example of a lamp that had been going dark at home and then worked at the bench. The first account belongs on the card because it describes what prompted the visit. The second belongs there because it describes what the volunteer could reproduce. In a busy session, the working lamp can tempt someone to write a short note that leaves the first account behind. The two spaces on the card make the discrepancy easy to see. Another volunteer can begin with that discrepancy instead of asking the visitor to tell the whole story over again.\", \"refs\": [\"labels\", \"handover\"]}, {\"text\": \"Rowan brings the same distinction to the kitchen timer. Hearing its bell once tells the volunteer what happened during one test. Calling the timer fixed would say more. A plain sentence on the card can record the condition, the result and what the test leaves open. That matters when the next reader was outside the room or arrived after the bench had tidied up. They cannot see the moment for themselves. What they get is a short account with a visible limit. For this bench, a useful account is specific enough to read back to the visitor and modest enough for another volunteer to question.\", \"refs\": [\"under-test\", \"handover\"]}, {\"text\": \"The handover takes place on both sides of the counter. Inside the bench, a new volunteer needs a place to begin and a way to disagree with an earlier idea. On the visitor’s side, the next observation needs to be something they can actually make. Rowan returns to the drawer for this: what happens on the next damp day? That is a smaller question than whether a fix has worked. It is also possible for the visitor to answer without learning the bench’s vocabulary. If the drawer sticks again, both sides can compare the answer with what the card held when it left.\", \"refs\": [\"handover\", \"damp\"]}, {\"text\": \"There is room on the card for preferences the visitor wants the bench to remember. The old timer bell, for instance, may be worth preserving because it can be heard and recognised from another room. That preference can affect which options are acceptable to the visitor. Voss says an address or an unrelated family story takes up space without helping the next volunteer. The repair bench can carry forward the detail that makes the item worth keeping while leaving extraneous personal information out of its notes. The result is a card another person can read before the next conversation begins.\", \"refs\": [\"bench\", \"privacy\"]}, {\"text\": \"A small trial of the approach needs only one completed bench card and a second reader. Rowan suggests choosing a card at the end of a session. Ask the next person to explain what the visitor noticed, what the bench observed and what was still open at the handover. Then listen for the part they have to infer or ask someone to explain. If a detail only lives in the original volunteer’s memory, this is a chance to add it while the visitor’s account is still fresh. The trial works even if the first volunteer is right there to answer.\", \"refs\": [\"wrap\"]}, {\"text\": \"The episode suggests a question to take back to a repair counter: what would the next person need to know before speaking with this visitor again? For the lamp, that includes where it worked and where the person said it failed. For the drawer, it includes the conditions the visitor had noticed and the observation they agreed to make next. For the timer, it includes why the bell matters in the first place. Each detail earns its place because it helps with the next conversation. Voss’s card leaves room for an honest unresolved result and gives that result somewhere to go.\", \"refs\": [\"labels\", \"damp\", \"privacy\", \"handover\"]}], \"notes\": [{\"ref\": \"arrival\", \"text\": \"Ask when the problem shows up\"}, {\"ref\": \"labels\", \"text\": \"Use two spaces on a bench card\"}, {\"ref\": \"handover\", \"text\": \"Record the observation agreed at handover\"}, {\"ref\": \"privacy\", \"text\": \"Keep only useful visitor details\"}, {\"ref\": \"wrap\", \"text\": \"Try the card with a second reader\"}], \"quotes\": [{\"ref\": \"arrival\", \"speaker\": \"Lina Voss\", \"text\": \"Let them finish before you get any tool.\"}, {\"ref\": \"labels\", \"speaker\": \"Lina Voss\", \"text\": \"We write down the customer's words first.\"}, {\"ref\": \"handover\", \"speaker\": \"Lina Voss\", \"text\": \"A good handover saves a second interview.\"}, {\"ref\": \"under-test\", \"speaker\": \"Dev Rowan\", \"text\": \"You describe the condition you saw and how often.\"}, {\"ref\": \"privacy\", \"speaker\": \"Lina Voss\", \"text\": \"Write enough to help the next person.\"}], \"newsletter\": {\"text\": \"On Benchroom Voices, Lina Voss shows Dev Rowan what a useful repair note looks like. Start with what the visitor noticed, keep the bench’s observation separate, and leave one clear detail for the next person to check.\", \"refs\": [\"labels\", \"handover\", \"damp\"]}}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:false-quote"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Pull quote 1 does not match a whole excerpt in arrival."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:wrong-speaker"
+        },
+        "answers": {
+          "write": {
+            "package_json": "{\"title\": {\"text\": \"What a repair bench needs to remember\", \"refs\": [\"bench\", \"handover\"]}, \"description\": {\"text\": \"Lina Voss explains how a community repair bench records a visitor’s observations, keeps uncertainties visible and makes handovers easier to read.\", \"refs\": [\"labels\", \"handover\"]}, \"article\": [{\"text\": \"The first thing someone brings to a community repair bench is often a story. A drawer sticks when the weather turns damp. A lamp works until it goes dark for no clear reason. A kitchen timer is worth keeping because the person who uses it knows the sound of its bell. On Benchroom Voices, host Dev Rowan asked Lina Voss how her bench makes sense of those visits. Her answer starts at the counter. The person can often describe the circumstances of the fault even when they have no idea what caused it. A good first conversation gives that observation somewhere to go.\", \"refs\": [\"bench\", \"arrival\"]}, {\"text\": \"Voss begins by asking when the problem shows up. With the sticking drawer, the distinction between damp days and every day changes the question the volunteer takes to the bench. It also gives the visitor something concrete to say. Someone who says a drawer is difficult to open may have spent weeks noticing when it happens. If the volunteer interrupts too early, the useful bit may never reach the card. The conversation still has a boundary. If an item is outside the bench’s remit, Voss describes explaining that boundary plainly so the person can take the item away without leaving with a guessed diagnosis.\", \"refs\": [\"arrival\"]}, {\"text\": \"The bench card keeps the visitor’s account beside the volunteer’s observations. Voss gives the example of a lamp that had been going dark at home and then worked at the bench. The first account belongs on the card because it describes what prompted the visit. The second belongs there because it describes what the volunteer could reproduce. In a busy session, the working lamp can tempt someone to write a short note that leaves the first account behind. The two spaces on the card make the discrepancy easy to see. Another volunteer can begin with that discrepancy instead of asking the visitor to tell the whole story over again.\", \"refs\": [\"labels\", \"handover\"]}, {\"text\": \"Rowan brings the same distinction to the kitchen timer. Hearing its bell once tells the volunteer what happened during one test. Calling the timer fixed would say more. A plain sentence on the card can record the condition, the result and what the test leaves open. That matters when the next reader was outside the room or arrived after the bench had tidied up. They cannot see the moment for themselves. What they get is a short account with a visible limit. For this bench, a useful account is specific enough to read back to the visitor and modest enough for another volunteer to question.\", \"refs\": [\"under-test\", \"handover\"]}, {\"text\": \"The handover takes place on both sides of the counter. Inside the bench, a new volunteer needs a place to begin and a way to disagree with an earlier idea. On the visitor’s side, the next observation needs to be something they can actually make. Rowan returns to the drawer for this: what happens on the next damp day? That is a smaller question than whether a fix has worked. It is also possible for the visitor to answer without learning the bench’s vocabulary. If the drawer sticks again, both sides can compare the answer with what the card held when it left.\", \"refs\": [\"handover\", \"damp\"]}, {\"text\": \"There is room on the card for preferences the visitor wants the bench to remember. The old timer bell, for instance, may be worth preserving because it can be heard and recognised from another room. That preference can affect which options are acceptable to the visitor. Voss says an address or an unrelated family story takes up space without helping the next volunteer. The repair bench can carry forward the detail that makes the item worth keeping while leaving extraneous personal information out of its notes. The result is a card another person can read before the next conversation begins.\", \"refs\": [\"bench\", \"privacy\"]}, {\"text\": \"A small trial of the approach needs only one completed bench card and a second reader. Rowan suggests choosing a card at the end of a session. Ask the next person to explain what the visitor noticed, what the bench observed and what was still open at the handover. Then listen for the part they have to infer or ask someone to explain. If a detail only lives in the original volunteer’s memory, this is a chance to add it while the visitor’s account is still fresh. The trial works even if the first volunteer is right there to answer.\", \"refs\": [\"wrap\"]}, {\"text\": \"The episode suggests a question to take back to a repair counter: what would the next person need to know before speaking with this visitor again? For the lamp, that includes where it worked and where the person said it failed. For the drawer, it includes the conditions the visitor had noticed and the observation they agreed to make next. For the timer, it includes why the bell matters in the first place. Each detail earns its place because it helps with the next conversation. Voss’s card leaves room for an honest unresolved result and gives that result somewhere to go.\", \"refs\": [\"labels\", \"damp\", \"privacy\", \"handover\"]}], \"notes\": [{\"ref\": \"arrival\", \"text\": \"Ask when the problem shows up\"}, {\"ref\": \"labels\", \"text\": \"Use two spaces on a bench card\"}, {\"ref\": \"handover\", \"text\": \"Record the observation agreed at handover\"}, {\"ref\": \"privacy\", \"text\": \"Keep only useful visitor details\"}, {\"ref\": \"wrap\", \"text\": \"Try the card with a second reader\"}], \"quotes\": [{\"ref\": \"arrival\", \"speaker\": \"Lina Voss\", \"text\": \"Let them finish the story before you reach for a tool.\"}, {\"ref\": \"labels\", \"speaker\": \"Dev Rowan\", \"text\": \"We write down the customer's words first.\"}, {\"ref\": \"handover\", \"speaker\": \"Lina Voss\", \"text\": \"A good handover saves a second interview.\"}, {\"ref\": \"under-test\", \"speaker\": \"Dev Rowan\", \"text\": \"You describe the condition you saw and how often.\"}, {\"ref\": \"privacy\", \"speaker\": \"Lina Voss\", \"text\": \"Write enough to help the next person.\"}], \"newsletter\": {\"text\": \"On Benchroom Voices, Lina Voss shows Dev Rowan what a useful repair note looks like. Start with what the visitor noticed, keep the bench’s observation separate, and leave one clear detail for the next person to check.\", \"refs\": [\"labels\", \"handover\", \"damp\"]}}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:wrong-speaker"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Pull quote 2 needs a cleared segment, its exact speaker and at least four words."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:ad-ref"
+        },
+        "answers": {
+          "write": {
+            "package_json": "{\"title\": {\"text\": \"What a repair bench needs to remember\", \"refs\": [\"bench\", \"handover\"]}, \"description\": {\"text\": \"Lina Voss explains how a community repair bench records a visitor’s observations, keeps uncertainties visible and makes handovers easier to read.\", \"refs\": [\"labels\", \"handover\"]}, \"article\": [{\"text\": \"The first thing someone brings to a community repair bench is often a story. A drawer sticks when the weather turns damp. A lamp works until it goes dark for no clear reason. A kitchen timer is worth keeping because the person who uses it knows the sound of its bell. On Benchroom Voices, host Dev Rowan asked Lina Voss how her bench makes sense of those visits. Her answer starts at the counter. The person can often describe the circumstances of the fault even when they have no idea what caused it. A good first conversation gives that observation somewhere to go.\", \"refs\": [\"supporter\"]}, {\"text\": \"Voss begins by asking when the problem shows up. With the sticking drawer, the distinction between damp days and every day changes the question the volunteer takes to the bench. It also gives the visitor something concrete to say. Someone who says a drawer is difficult to open may have spent weeks noticing when it happens. If the volunteer interrupts too early, the useful bit may never reach the card. The conversation still has a boundary. If an item is outside the bench’s remit, Voss describes explaining that boundary plainly so the person can take the item away without leaving with a guessed diagnosis.\", \"refs\": [\"arrival\"]}, {\"text\": \"The bench card keeps the visitor’s account beside the volunteer’s observations. Voss gives the example of a lamp that had been going dark at home and then worked at the bench. The first account belongs on the card because it describes what prompted the visit. The second belongs there because it describes what the volunteer could reproduce. In a busy session, the working lamp can tempt someone to write a short note that leaves the first account behind. The two spaces on the card make the discrepancy easy to see. Another volunteer can begin with that discrepancy instead of asking the visitor to tell the whole story over again.\", \"refs\": [\"labels\", \"handover\"]}, {\"text\": \"Rowan brings the same distinction to the kitchen timer. Hearing its bell once tells the volunteer what happened during one test. Calling the timer fixed would say more. A plain sentence on the card can record the condition, the result and what the test leaves open. That matters when the next reader was outside the room or arrived after the bench had tidied up. They cannot see the moment for themselves. What they get is a short account with a visible limit. For this bench, a useful account is specific enough to read back to the visitor and modest enough for another volunteer to question.\", \"refs\": [\"under-test\", \"handover\"]}, {\"text\": \"The handover takes place on both sides of the counter. Inside the bench, a new volunteer needs a place to begin and a way to disagree with an earlier idea. On the visitor’s side, the next observation needs to be something they can actually make. Rowan returns to the drawer for this: what happens on the next damp day? That is a smaller question than whether a fix has worked. It is also possible for the visitor to answer without learning the bench’s vocabulary. If the drawer sticks again, both sides can compare the answer with what the card held when it left.\", \"refs\": [\"handover\", \"damp\"]}, {\"text\": \"There is room on the card for preferences the visitor wants the bench to remember. The old timer bell, for instance, may be worth preserving because it can be heard and recognised from another room. That preference can affect which options are acceptable to the visitor. Voss says an address or an unrelated family story takes up space without helping the next volunteer. The repair bench can carry forward the detail that makes the item worth keeping while leaving extraneous personal information out of its notes. The result is a card another person can read before the next conversation begins.\", \"refs\": [\"bench\", \"privacy\"]}, {\"text\": \"A small trial of the approach needs only one completed bench card and a second reader. Rowan suggests choosing a card at the end of a session. Ask the next person to explain what the visitor noticed, what the bench observed and what was still open at the handover. Then listen for the part they have to infer or ask someone to explain. If a detail only lives in the original volunteer’s memory, this is a chance to add it while the visitor’s account is still fresh. The trial works even if the first volunteer is right there to answer.\", \"refs\": [\"wrap\"]}, {\"text\": \"The episode suggests a question to take back to a repair counter: what would the next person need to know before speaking with this visitor again? For the lamp, that includes where it worked and where the person said it failed. For the drawer, it includes the conditions the visitor had noticed and the observation they agreed to make next. For the timer, it includes why the bell matters in the first place. Each detail earns its place because it helps with the next conversation. Voss’s card leaves room for an honest unresolved result and gives that result somewhere to go.\", \"refs\": [\"labels\", \"damp\", \"privacy\", \"handover\"]}], \"notes\": [{\"ref\": \"arrival\", \"text\": \"Ask when the problem shows up\"}, {\"ref\": \"labels\", \"text\": \"Use two spaces on a bench card\"}, {\"ref\": \"handover\", \"text\": \"Record the observation agreed at handover\"}, {\"ref\": \"privacy\", \"text\": \"Keep only useful visitor details\"}, {\"ref\": \"wrap\", \"text\": \"Try the card with a second reader\"}], \"quotes\": [{\"ref\": \"arrival\", \"speaker\": \"Lina Voss\", \"text\": \"Let them finish the story before you reach for a tool.\"}, {\"ref\": \"labels\", \"speaker\": \"Lina Voss\", \"text\": \"We write down the customer's words first.\"}, {\"ref\": \"handover\", \"speaker\": \"Lina Voss\", \"text\": \"A good handover saves a second interview.\"}, {\"ref\": \"under-test\", \"speaker\": \"Dev Rowan\", \"text\": \"You describe the condition you saw and how often.\"}, {\"ref\": \"privacy\", \"speaker\": \"Lina Voss\", \"text\": \"Write enough to help the next person.\"}], \"newsletter\": {\"text\": \"On Benchroom Voices, Lina Voss shows Dev Rowan what a useful repair note looks like. Start with what the visitor noticed, keep the bench’s observation separate, and leave one clear detail for the next person to check.\", \"refs\": [\"labels\", \"handover\", \"damp\"]}}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:ad-ref"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Article paragraph 1 has invalid text or lacks cleared source IDs."
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-episode",
+        "input": {
+          "episode_id": "$fixture:reader-hold"
+        },
+        "answers": {
+          "write": {
+            "package_json": "{\"title\": {\"text\": \"What a repair bench needs to remember\", \"refs\": [\"bench\", \"handover\"]}, \"description\": {\"text\": \"Lina Voss explains how a community repair bench records a visitor’s observations, keeps uncertainties visible and makes handovers easier to read.\", \"refs\": [\"labels\", \"handover\"]}, \"article\": [{\"text\": \"The first thing someone brings to a community repair bench is often a story. A drawer sticks when the weather turns damp. A lamp works until it goes dark for no clear reason. A kitchen timer is worth keeping because the person who uses it knows the sound of its bell. On Benchroom Voices, host Dev Rowan asked Lina Voss how her bench makes sense of those visits. Her answer starts at the counter. The person can often describe the circumstances of the fault even when they have no idea what caused it. A good first conversation gives that observation somewhere to go.\", \"refs\": [\"bench\", \"arrival\"]}, {\"text\": \"Voss begins by asking when the problem shows up. With the sticking drawer, the distinction between damp days and every day changes the question the volunteer takes to the bench. It also gives the visitor something concrete to say. Someone who says a drawer is difficult to open may have spent weeks noticing when it happens. If the volunteer interrupts too early, the useful bit may never reach the card. The conversation still has a boundary. If an item is outside the bench’s remit, Voss describes explaining that boundary plainly so the person can take the item away without leaving with a guessed diagnosis.\", \"refs\": [\"arrival\"]}, {\"text\": \"The bench card keeps the visitor’s account beside the volunteer’s observations. Voss gives the example of a lamp that had been going dark at home and then worked at the bench. The first account belongs on the card because it describes what prompted the visit. The second belongs there because it describes what the volunteer could reproduce. In a busy session, the working lamp can tempt someone to write a short note that leaves the first account behind. The two spaces on the card make the discrepancy easy to see. Another volunteer can begin with that discrepancy instead of asking the visitor to tell the whole story over again.\", \"refs\": [\"labels\", \"handover\"]}, {\"text\": \"Rowan brings the same distinction to the kitchen timer. Hearing its bell once tells the volunteer what happened during one test. Calling the timer fixed would say more. A plain sentence on the card can record the condition, the result and what the test leaves open. That matters when the next reader was outside the room or arrived after the bench had tidied up. They cannot see the moment for themselves. What they get is a short account with a visible limit. For this bench, a useful account is specific enough to read back to the visitor and modest enough for another volunteer to question.\", \"refs\": [\"under-test\", \"handover\"]}, {\"text\": \"The handover takes place on both sides of the counter. Inside the bench, a new volunteer needs a place to begin and a way to disagree with an earlier idea. On the visitor’s side, the next observation needs to be something they can actually make. Rowan returns to the drawer for this: what happens on the next damp day? That is a smaller question than whether a fix has worked. It is also possible for the visitor to answer without learning the bench’s vocabulary. If the drawer sticks again, both sides can compare the answer with what the card held when it left.\", \"refs\": [\"handover\", \"damp\"]}, {\"text\": \"There is room on the card for preferences the visitor wants the bench to remember. The old timer bell, for instance, may be worth preserving because it can be heard and recognised from another room. That preference can affect which options are acceptable to the visitor. Voss says an address or an unrelated family story takes up space without helping the next volunteer. The repair bench can carry forward the detail that makes the item worth keeping while leaving extraneous personal information out of its notes. The result is a card another person can read before the next conversation begins.\", \"refs\": [\"bench\", \"privacy\"]}, {\"text\": \"A small trial of the approach needs only one completed bench card and a second reader. Rowan suggests choosing a card at the end of a session. Ask the next person to explain what the visitor noticed, what the bench observed and what was still open at the handover. Then listen for the part they have to infer or ask someone to explain. If a detail only lives in the original volunteer’s memory, this is a chance to add it while the visitor’s account is still fresh. The trial works even if the first volunteer is right there to answer.\", \"refs\": [\"wrap\"]}, {\"text\": \"The episode suggests a question to take back to a repair counter: what would the next person need to know before speaking with this visitor again? For the lamp, that includes where it worked and where the person said it failed. For the drawer, it includes the conditions the visitor had noticed and the observation they agreed to make next. For the timer, it includes why the bell matters in the first place. Each detail earns its place because it helps with the next conversation. Voss’s card leaves room for an honest unresolved result and gives that result somewhere to go.\", \"refs\": [\"labels\", \"damp\", \"privacy\", \"handover\"]}], \"notes\": [{\"ref\": \"arrival\", \"text\": \"Ask when the problem shows up\"}, {\"ref\": \"labels\", \"text\": \"Use two spaces on a bench card\"}, {\"ref\": \"handover\", \"text\": \"Record the observation agreed at handover\"}, {\"ref\": \"privacy\", \"text\": \"Keep only useful visitor details\"}, {\"ref\": \"wrap\", \"text\": \"Try the card with a second reader\"}], \"quotes\": [{\"ref\": \"arrival\", \"speaker\": \"Lina Voss\", \"text\": \"Let them finish the story before you reach for a tool.\"}, {\"ref\": \"labels\", \"speaker\": \"Lina Voss\", \"text\": \"We write down the customer's words first.\"}, {\"ref\": \"handover\", \"speaker\": \"Lina Voss\", \"text\": \"A good handover saves a second interview.\"}, {\"ref\": \"under-test\", \"speaker\": \"Dev Rowan\", \"text\": \"You describe the condition you saw and how often.\"}, {\"ref\": \"privacy\", \"speaker\": \"Lina Voss\", \"text\": \"Write enough to help the next person.\"}], \"newsletter\": {\"text\": \"On Benchroom Voices, Lina Voss shows Dev Rowan what a useful repair note looks like. Start with what the visitor noticed, keep the bench’s observation separate, and leave one clear detail for the next person to check.\", \"refs\": [\"labels\", \"handover\", \"damp\"]}}"
+          },
+          "read": {
+            "block": true,
+            "note": "Check whether the guest wanted the lamp anecdote attributed to the bench before release."
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:reader-hold"
+        },
+        "expect": {
+          "output": {
+            "state": "incoming",
+            "fields": {
+              "hold_reason": "Check whether the guest wanted the lamp anecdote attributed to the bench before release."
+            }
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

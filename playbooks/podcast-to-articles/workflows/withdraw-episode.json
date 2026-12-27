@@ -1,0 +1,209 @@
+{
+  "id": "withdraw-episode",
+  "title": "Withdraw a podcast episode",
+  "summary": "Record withdrawn permission before stopping the existing delivery sequence. A sent copy still needs producer follow-up.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand or from a scheduled routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "job",
+        "kind": "tool",
+        "title": "Read the episode being withdrawn",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.episode_id }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "can_withdraw",
+        "kind": "code",
+        "title": "Check whether this episode can still be withdrawn",
+        "config": {
+          "code": "return {ok: input.type === 'pa_episode' && ['incoming','ready'].includes(input.state)};",
+          "input": {
+            "type": "{{ nodes.job.output.type }}",
+            "state": "{{ nodes.job.output.state }}"
+          }
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "open",
+        "kind": "condition",
+        "title": "Is this an episode that may be withdrawn?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.can_withdraw.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "revoke",
+        "kind": "tool",
+        "title": "Withdraw source clearance and record the reason",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.episode_id }}",
+            "fields": {
+              "clearance": "withdrawn",
+              "hold_reason": "{{ trigger.reason }}"
+            },
+            "version": "{{ nodes.job.output.version }}"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "withdraw",
+        "kind": "tool",
+        "title": "Mark the episode withdrawn",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.episode_id }}",
+            "event": "withdraw"
+          }
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "receipt",
+        "kind": "condition",
+        "title": "Does the job have a delivery sequence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.job.output.fields.handoff_id | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "tool",
+        "title": "Stop pending outreach for this edition",
+        "config": {
+          "tool": "outreach.stop",
+          "input": {
+            "id": "{{ nodes.job.output.fields.handoff_id }}",
+            "reason": "The producer withdrew clearance for this episode."
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Check with the producer if copy already left",
+        "config": {},
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "job"
+      },
+      {
+        "from": "job",
+        "to": "can_withdraw"
+      },
+      {
+        "from": "can_withdraw",
+        "to": "open"
+      },
+      {
+        "from": "open",
+        "to": "revoke",
+        "port": "yes"
+      },
+      {
+        "from": "open",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "revoke",
+        "to": "withdraw"
+      },
+      {
+        "from": "withdraw",
+        "to": "receipt"
+      },
+      {
+        "from": "receipt",
+        "to": "stop",
+        "port": "yes"
+      },
+      {
+        "from": "receipt",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "stop",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "episode_id",
+        "label": "Podcast episode job ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "reason",
+        "label": "Written withdrawal reference or reason",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,78 @@
+channels:
+  - id: studio-referral
+    title: Studio referrals
+    why: An audio editor often hears which producers want writing added to a release.
+    steps:
+      - Ask an existing production partner for an introduction to a producer who wants editorial help.
+      - Record who introduced the show and the episode the producer named. The weekly routine turns that card into one reviewable introduction.
+    limits: [Write once per invited show and do not follow up on silence., Never pay for contact lists or ask a partner for a mailbox export.]
+    needs: [mail]
+    messages: [introduction]
+  - id: publisher-enquiries
+    title: Producer enquiries and invited samples
+    why: A producer who has asked for a writing sample can judge the timestamped evidence on a single fictional episode.
+    steps:
+      - Capture the producer's invitation and compare the last two episode descriptions on the show's own page.
+      - Record a specific gap and ask whether a paid pilot fits their release plan.
+    limits: [Use only an address supplied for the enquiry. Never scrape feeds for personal contact details.]
+    needs: [mail]
+    messages: [introduction, episode-offer]
+research:
+  - {id: provenance, step: Confirm who invited the introduction and how to reach them., source: Producer reply or studio introduction., fills: [pa_referral.show_name, pa_referral.buyer_name, pa_referral.buyer_email, pa_referral.lead_source, pa_referral.invited], rule: Write only when the producer expects one note.}
+  - {id: release-gap, step: Identify one episode that lacks substantive notes or copy., source: Producer's enquiry or the show's episode listing., fills: [pa_referral.recent_gap], rule: Record a visible example. Do not infer traffic or ranking from thin notes.}
+  - {id: release-pattern, step: Note the number of published episodes in a typical month., source: Publisher's release listing or the producer., fills: [pa_referral.releases_monthly], rule: Leave unknown frequency empty instead of guessing.}
+qualification:
+  type: pa_show
+  rules:
+    - {id: warm, when: fields.invited == true, points: 2, reason: The producer wants a first note.}
+    - {id: repeat, when: fields.releases_monthly >= 2, points: 1, reason: A regular release calendar can support repeat work.}
+    - {id: copy-gap, when: "not empty(fields.recent_gap)", points: 1, reason: A specific episode can anchor a trial.}
+  disqualify:
+    - {id: no-introduction, when: "fields.invited != true", reason: The producer has not agreed to an introduction.}
+    - {id: unsupported-language, when: "fields.language == 'other'", reason: This editorial desk works in English.}
+  tiers:
+    - {id: pilot, min: 3, action: Offer one episode with permission and a named approver.}
+    - {id: clarify, min: 0, action: Ask the introducer which episode needs copy before quoting.}
+process:
+  - id: introduced
+    state: pa_show.prospect
+    goal: Establish whether a paid pilot is useful.
+    actions: [Review the one introduction and refer to the specific episode gap recorded by the owner.]
+    owner: owner
+    messages: [introduction]
+    wait_days: 10
+    if_silent: close
+    exit: On a quote request move to quoted. Close on a refusal or silence.
+  - id: proposal
+    state: pa_show.quoted
+    goal: Agree the episode and its price before taking files.
+    actions: [Run Offer an episode after the producer asks for the scope and price. Record their answer and enter the supplied brief.]
+    owner: owner
+    messages: [episode-offer]
+    wait_days: 14
+    if_silent: close
+    exit: Activate only after written agreement and a complete English brief. Close on refusal or silence.
+  - id: production
+    state: pa_show.active
+    goal: Establish a repeatable handoff with the producer named in the brief.
+    actions: [Create an editorial job for each authorised episode and enter the agreed billing customer.]
+    owner: owner
+    messages: [episode-handoff]
+    exit: Close when the producer ends the engagement.
+onboarding:
+  type: pa_show
+  message: episode-offer
+  form:
+    - {field: buyer_name, label: Who is our day-to-day producer contact?, sample: Dev Rowan, missing: Please give the producer's name.}
+    - {field: buyer_email, label: Which private mailbox receives the package?, sample: dev@benchroom.example, missing: Please give the producer's delivery address., sensitive: true}
+    - {field: editorial_contact, label: Who can approve the exact package edition?, sample: Dev Rowan, missing: Please name your editorial approver.}
+    - {field: language, label: Is the transcript and requested edition in English?, sample: english, valid: "value == 'english'", missing: This service needs an English transcript and delivers English copy.}
+    - {field: reader_brief, label: Who reads the article and how should it sound?, sample: Practical writing for small fabrication teams., missing: Please describe the reader and include a short style example if useful.}
+  required:
+    - {id: transcript, what: Timestamped and labelled transcript plus source revision and runtime, why: Check direct quotes and locate claims., how: Supply the cleared English transcript privately with its stable episode identifier., until: Drafting waits for a valid timestamp index.}
+    - {id: consent, what: Written audio and quote reuse rights for host and guests, why: Establish which words may be included., how: Supply the documented permission and mark excluded spans without copying their contents., until: The episode stays in Intake.}
+    - {id: disclosure, what: Sponsor scope and producer-approved wording where applicable, why: Keep ad reads out of the article and surface required disclosure., how: Identify paid reads and give the wording cleared for this package., until: A sponsored package waits for a decision and approved wording.}
+retention:
+  - {id: pilot-retro, type: pa_episode, when: "state == 'accepted'", every: once, action: Ask the producer which of the assets they used and where one correction would have saved review time.}
+upsell:
+  - {id: batch, type: pa_show, when: "state == 'active' and fields.releases_monthly >= 2", every: once, action: Offer a rolling slot for upcoming English episodes after confirming that the pilot was accepted. Agree the batch and the fee in writing.}

@@ -1,0 +1,76 @@
+customer:
+  who: Independent interview hosts and B2B podcast teams with a regular release schedule and no dedicated writer.
+  size: A host or small production team with one person responsible for approving written copy.
+  where: Start with English-language shows through studio introductions and publisher enquiries.
+  buyer: The show producer or content lead who owns the release calendar and can confirm usage rights.
+  signals:
+    - Recent episodes have little more than a listening link or a one-line description.
+    - A sponsor or an internal content team needs copy to accompany an upcoming episode.
+    - The team has an authorised transcript backlog and wants an article without recording again.
+  not_for:
+    - A show that cannot document host, guest and reuse permission, or asks to repackage someone else's episode.
+    - A buyer asking for unsupported health, legal or financial claims, fabricated quotes, or search ranking guarantees.
+    - A show without a reviewer fluent in the source language. This edition accepts English source and delivers English copy.
+problem:
+  statement: The producer already has the interview, but preparing copy, finding accurate quotes and answering guest corrections compete with the next release.
+  cost: A second editorial pass consumes producer time, and a bad quote can require changing several assets after release.
+  alternatives:
+    - Edit the transcript internally, with the producer finding timestamps and checking the framing by hand.
+    - Hire a repurposing freelancer or a podcast marketing agency. The sources record marketed alternatives, with limited direct buyer evidence.
+outcome:
+  statement: One approved English article, timestamped show notes, pull quotes, title, description and a short newsletter blurb, with a private transcript evidence index.
+  measured_by: [episodes_accepted, episodes_waiting, editorial_holds, checked_quotes]
+offer:
+  name: An editorial package for one podcast episode
+  summary: Turn a client-cleared, timestamped transcript into an article and accompanying release copy, with a human review and a private source index.
+  deliverables:
+    - {what: "An English article of 800 to 1,500 words, timestamped show notes, five pull quotes, a title, description and newsletter blurb.", by: [compose, review, handoff]}
+    - {what: "An evidence index tied to the supplied transcript revision, showing which speaker and time range back each passage or direct quote.", by: [verify, handoff]}
+  includes:
+    - {what: "One consolidated correction round before acceptance and a per-episode invoice after acceptance.", by: [corrections, episode-fee]}
+  excludes:
+    - Raw audio processing, translation, buying links, social publishing and CMS access.
+    - Sponsored ad copy, guest clearance, legal review and independent verification of assertions made on the show.
+  cycle: Agree the review date when the complete transcript and permissions arrive. The clock depends on source quality and the client's review.
+  pilot: Start with one fully cleared English episode before reserving a batch.
+pricing:
+  model: One fixed fee per accepted episode. The same price covers the original package and one correction before acceptance.
+  components:
+    - {id: episode_price, label: Accepted podcast editorial package, kind: fixed, price: episode_fee, when: Once after the producer accepts the episode package in writing.}
+  guidance:
+    - Quote before intake and estimate time spent listening to citations, reading drafts and handling corrections.
+    - Discuss a separate quote for additional rounds or episodes outside the agreed scope.
+economics:
+  assumptions:
+    - {id: review_minutes, label: Editorial and client review time per episode, value: 95, unit: minutes, source: estimate, note: Time the original review and correction separately on three deliveries.}
+    - {id: editor_hour, label: Owner cost per hour, value: 750, unit: INR per hour, source: estimate, note: Use actual staff costs or the producer's chosen value of an hour.}
+    - {id: model_cost, label: Model and messaging cost per accepted episode, value: 80, unit: INR, source: estimate, note: Compare usage records for the first three packages with their model and messaging charges.}
+    - {id: monthly_episodes, label: Episodes accepted per month, value: 6, unit: episodes, source: estimate, note: Replace with the accepted episode count after the first complete month.}
+  formulas:
+    - {id: direct_cost, label: Delivery cost per episode, expr: a.review_minutes / 60 * a.editor_hour + a.model_cost, unit: INR}
+    - {id: contribution, label: Contribution before overhead and tax, expr: params.episode_fee - f.direct_cost, unit: INR}
+    - {id: monthly_contribution, label: Estimated monthly contribution, expr: f.contribution * a.monthly_episodes, unit: INR}
+  sensitivity:
+    - Time spent resolving attribution and edits can outweigh generation costs. Track these minutes before agreeing a batch rate.
+limits:
+  - id: source-clearance
+    kind: ethics
+    rule: Use only a producer-cleared transcript and documented guest reuse rights. Omit restricted material from draft context and all client output.
+    handling: The owner records the approval reference and marks restricted spans without pasting their contents. The workflow checks clearance before drafting and rechecks it before release.
+    sources: [repurpose-guide]
+    enforced_by: [source_cleared]
+  - id: editorial-claims
+    kind: professional
+    rule: The package reports what participants said. The service declines regulated advice and claims supplied as facts without the necessary independent review.
+    handling: The intake routes a claims-sensitive episode to a hold. Evidence matching checks correspondence to the transcript, and a human reviewer checks context and factual framing.
+    sources: [article-listing, repurpose-guide]
+    enforced_by: [editorial_scope, faithful_reading]
+  - id: sponsorship
+    kind: ethics
+    rule: Exclude promotional reads and require producer-approved disclosure if a sponsor relationship applies to the editorial package.
+    handling: Mark ad spans separately and keep them out of the writing prompt and evidence. The owner checks the disclosure wording and placement before publication.
+    sources: [asci-faq]
+    enforced_by: [editorial_scope]
+check_before_relying:
+  - The research note reports ASCI guidance on disclosures. The producer must verify current channel rules and approved wording before publishing any sponsored package.
+  - Listing prices and repurposing guides show offers in the market. India-specific rates and direct complaint evidence were unavailable in the supplied research note.

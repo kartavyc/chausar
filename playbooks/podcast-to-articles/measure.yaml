@@ -1,0 +1,48 @@
+metrics:
+  - id: episodes_accepted
+    title: Accepted episode packages
+    definition: Count of jobs with a delivered edition and written producer acceptance.
+    query: {type: pa_episode, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: episodes_waiting
+    title: Packages awaiting producer review
+    definition: Jobs at Ready, including approved copy that still needs to leave the studio.
+    query: {type: pa_episode, where: [{field: state, op: eq, value: ready}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: editorial_holds
+    title: Editorial intake holds
+    definition: Intake jobs where the most recent run recorded a reason to stop.
+    query: {type: pa_episode, where: [{field: state, op: eq, value: incoming}, {field: hold_reason, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: checked_quotes
+    title: Checked quotes in accepted packages
+    definition: Sum of exact source matches in the current accepted edition of each job.
+    query: {type: pa_episode, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: quote_count, as: total}]}
+    unit: count
+    good: up
+dashboards:
+  - id: podcast-desk
+    title: Podcast editorial desk
+    pages:
+      - id: production
+        title: Production
+        widgets:
+          - {id: accepted, kind: stat, title: Accepted episodes, metric: episodes_accepted, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: pending, kind: stat, title: Awaiting review, metric: episodes_waiting, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: holds, kind: queue, title: Held at intake, query: {type: pa_episode, where: [{field: state, op: eq, value: incoming}, {field: hold_reason, op: not_empty}]}, layout: {x: 0, y: 2, w: 12, h: 4}}
+improvement:
+  - id: hold-retro
+    cadence: weekly
+    reads: [editorial_holds, episodes_waiting]
+    question: Which intake question would have prevented the most avoidable holds?
+    who: owner
+    may_change: [Update the intake example and ask the producer to preview edited source rows before submitting them.]
+  - id: accepted-retro
+    cadence: monthly
+    reads: [episodes_accepted, checked_quotes]
+    question: How many editor minutes did accepted episodes take, and which quotes or formats did clients use?
+    who: owner
+    may_change: [Replace costs with observed time and usage and discuss any price needed for future episodes. Record first receipt and acceptance dates separately if measuring turnaround.]

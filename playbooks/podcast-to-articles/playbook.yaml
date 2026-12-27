@@ -1,0 +1,62 @@
+format: 1
+id: podcast-to-articles
+version: 1.0.0
+title: Podcast articles and show notes
+summary: Turn a cleared podcast transcript into an English editorial package with verified quotations, an evidence index and private handoff.
+category: content
+tags: [podcast, editorial, transcript, show-notes]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: studio_name, question: What service name appears on client correspondence?, kind: text, sample: Wickline Editorial, shareable: false}
+  - {id: editor_name, question: Which editor signs each note?, kind: text, sample: Asha Vale, shareable: false}
+  - {id: studio_mailbox, question: Which connected studio mailbox sends owner-approved notes?, kind: connection, sample: con_editorial}
+  - {id: episode_fee, question: What is the agreed base fee for one accepted episode?, kind: money, sample: "4500"}
+  - {id: payment_days, question: How many days from invoice issue is payment due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which GST treatment has your accountant confirmed for this engagement?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate did your accountant confirm?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: Which service code has your accountant confirmed for the invoice?, kind: text, required: false, sample: "998399"}
+permissions:
+  - id: no-agent-sends
+    title: Writing agents cannot contact anyone
+    why: The owner reads and approves the exact handoff, and the producer handles publication.
+    rule: deny
+    tools: [inbox.send]
+    agents: [episode-writer, source-reader]
+  - id: invoice-needs-owner
+    title: Ask before issuing the producer's invoice
+    why: Drafts may be prepared automatically after written acceptance. The owner checks the work and amount before issue.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: repurpose-guide
+    title: Repurpose your audio content
+    publisher: Smart Passive Income
+    url: https://www.smartpassiveincome.com/blog/repurpose-audio-content-like-machine/
+    review_by: "2027-06-30"
+    supports: The December 2026 research note cites this as a creator guide to repurposing recorded material. This playbook applies its own documented permission and editorial rules.
+  - id: article-listing
+    title: Podcast audio or video to an SEO article
+    publisher: Upwork
+    url: https://www.upwork.com/services/product/writing-translation-an-seo-blog-or-article-from-your-podcast-audio-video-1676677723844624384
+    review_by: "2027-06-30"
+    supports: The supplied research note cites a listing offering an article from podcast audio or video. It establishes an available alternative, with demand and commercial outcomes unmeasured.
+  - id: asci-faq
+    title: Social media advertising FAQs
+    publisher: ASCI
+    url: https://www.ascionline.in/social/faqs/
+    review_by: "2027-03-31"
+    supports: The December 2026 note identifies these FAQs as relevant to disclosure. The producer confirms current requirements for their own distribution.
+  - id: agency-marketing
+    title: Podcast marketing services
+    publisher: Resonate Recordings
+    url: https://resonaterecordings.com/podcast-marketing
+    review_by: "2027-06-30"
+    supports: The supplied note reports agency marketing packages as a wider alternative. Recheck the listing before making a price comparison.
+changes:
+  - "1.0.0: Transcript-led article, show notes, quotation evidence, corrections and private handoff."

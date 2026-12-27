@@ -1,0 +1,11 @@
+routines:
+  - id: find-introductions
+    title: Prepare notes for invited podcast introductions
+    schedule: {weekly: tuesday, at: "09:30"}
+    do: {workflow: find-introductions}
+    why: Give the owner a small review queue from introductions they recorded.
+  - id: accepted-episode-bills
+    title: Draft invoices for accepted episodes
+    schedule: {monthly: 1, at: "09:30"}
+    do: {workflow: draft-invoices}
+    why: Tie each draft to a job with written acceptance in the concluded month.

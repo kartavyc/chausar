@@ -1,0 +1,401 @@
+{
+  "id": "draft-invoices",
+  "title": "Prepare invoices for accepted podcast episodes",
+  "summary": "Draft one fee per accepted episode from a closed period. Wait for the owner to issue the invoice and approve sending its checked PDF.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand or from a scheduled routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft charges for last month's accepted episodes",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each episode draft",
+        "config": {
+          "items": "{{ nodes.bill.output.installations.0.to_go_on }}"
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "job",
+        "kind": "tool",
+        "title": "Read the accepted episode",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.record }}"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Read the linked invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.invoice }}"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "is_draft",
+        "kind": "condition",
+        "title": "Is the invoice still a draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "issue_q",
+        "kind": "human",
+        "title": "Review the fee, customer and tax",
+        "config": {
+          "question": "Check the accepted episode {{ nodes.job.output.title }} and the billing details before issuing the invoice.",
+          "choices": [
+            {
+              "id": "issue",
+              "label": "Issue the matched invoice"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the invoice as a draft"
+            }
+          ],
+          "details": "{{ nodes.draft.output.fields.lines }}"
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "issue",
+        "kind": "tool",
+        "title": "Issue the approved invoice",
+        "config": {
+          "tool": "money.invoice_issue",
+          "input": {
+            "id": "{{ item.invoice }}"
+          }
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the numbered invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.invoice }}"
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      },
+      {
+        "id": "is_issued",
+        "kind": "condition",
+        "title": "Has the invoice been issued?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.invoice.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        }
+      },
+      {
+        "id": "show",
+        "kind": "tool",
+        "title": "Read the producer's address",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.job.output.fields.show }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "pdf",
+        "kind": "tool",
+        "title": "Render the issued invoice PDF",
+        "config": {
+          "tool": "money.document_file",
+          "input": {
+            "id": "{{ item.invoice }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 180
+        }
+      },
+      {
+        "id": "has_pdf",
+        "kind": "condition",
+        "title": "Is the attached PDF complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pdf.output.draft }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.pdf.output.format }}",
+              "op": "eq",
+              "to": "pdf"
+            },
+            {
+              "value": "{{ nodes.pdf.output.missing }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 490,
+          "y": 180
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Prepare the issued invoice cover note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "episode-invoice",
+            "record": "{{ item.record }}",
+            "with": {
+              "producer": "{{ nodes.show.output.fields.buyer_name }}",
+              "invoice": "{{ nodes.invoice.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 180
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Queue the invoice with its finished PDF",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ nodes.show.output.fields.buyer_name }}",
+              "address": "{{ nodes.show.output.fields.buyer_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.studio_mailbox }}"
+            },
+            "about": {
+              "id": "{{ item.record }}",
+              "type": "pa_episode"
+            },
+            "purpose": "service",
+            "basis": {
+              "type": "invoice",
+              "id": "{{ item.invoice }}"
+            },
+            "steps": [
+              {
+                "text": "{{ nodes.note.output.body }}",
+                "subject": "{{ nodes.note.output.subject }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.invoice }}",
+                    "field": "state",
+                    "is": "issued",
+                    "words": "The invoice is still issued."
+                  }
+                ],
+                "files": [
+                  "{{ nodes.pdf.output.file_id }}"
+                ]
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 180
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "The owner can review the invoice and missing details in Money",
+        "config": {},
+        "position": {
+          "x": 1225,
+          "y": 180
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finished the episode invoice queue",
+        "config": {},
+        "position": {
+          "x": 1470,
+          "y": 180
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "bill"
+      },
+      {
+        "from": "bill",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "job",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "job",
+        "to": "draft"
+      },
+      {
+        "from": "draft",
+        "to": "is_draft"
+      },
+      {
+        "from": "is_draft",
+        "to": "issue_q",
+        "port": "yes"
+      },
+      {
+        "from": "is_draft",
+        "to": "invoice",
+        "port": "no"
+      },
+      {
+        "from": "issue_q",
+        "to": "issue",
+        "port": "issue"
+      },
+      {
+        "from": "issue_q",
+        "to": "skip",
+        "port": "hold"
+      },
+      {
+        "from": "issue",
+        "to": "invoice"
+      },
+      {
+        "from": "invoice",
+        "to": "is_issued"
+      },
+      {
+        "from": "is_issued",
+        "to": "show",
+        "port": "yes"
+      },
+      {
+        "from": "is_issued",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "show",
+        "to": "pdf"
+      },
+      {
+        "from": "pdf",
+        "to": "has_pdf"
+      },
+      {
+        "from": "has_pdf",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "has_pdf",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "send"
+      }
+    ]
+  }
+}

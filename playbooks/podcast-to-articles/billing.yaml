@@ -1,0 +1,17 @@
+due_days: payment_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+invoices:
+  - id: episode-fee
+    title: One accepted podcast package
+    every: once
+    for: {type: pa_episode, bill_to: customer, if: "state == 'accepted'"}
+    components: [episode_price]
+    message: episode-invoice
+terms: One line per accepted episode, drafted for the month in which the producer confirmed acceptance. The owner verifies the customer, tax and episode before issue.
+late:
+  - The owner checks payment status and contacts the producer privately with the existing invoice reference.
+  - Pause additional bookings while a payment or scope dispute is unresolved.
+disputes: Compare the exact edition in the delivery receipt and the producer's written acceptance with the billed episode key. Correct an issued invoice through Money.
+tax: The studio's accountant sets and verifies the treatment, rate and service code before issue.

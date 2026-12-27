@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Studio mailbox
+    why: Private client correspondence and delivery to the producer after owner approval.
+    tools: []
+    manual: Keep the package in the episode record until a mailbox is available. If the producer uses another channel, provide the reviewed copy by the agreed private route and handle acceptance and invoicing manually.

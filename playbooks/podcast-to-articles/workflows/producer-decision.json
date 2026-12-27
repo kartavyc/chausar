@@ -1,0 +1,399 @@
+{
+  "id": "producer-decision",
+  "title": "Record a producer decision",
+  "summary": "Record a written decision on the latest delivery. Confirm the existing handoff receipt before an acceptance can be billed or a single included correction can reopen the job.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand or from a scheduled routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "job",
+        "kind": "tool",
+        "title": "Read the current edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.episode_id }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_receipt",
+        "kind": "condition",
+        "title": "Is there a ready edition with a delivery receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.job.output.type }}",
+              "op": "eq",
+              "to": "pa_episode"
+            },
+            {
+              "value": "{{ nodes.job.output.state }}",
+              "op": "eq",
+              "to": "ready"
+            },
+            {
+              "value": "{{ nodes.job.output.fields.clearance }}",
+              "op": "eq",
+              "to": "cleared"
+            },
+            {
+              "value": "{{ nodes.job.output.fields.handoff_id | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "read_receipt",
+        "kind": "tool",
+        "title": "Look up the existing receipt",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ nodes.job.output.fields.handoff_id }}"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "code",
+        "title": "Confirm delivery for this exact edition",
+        "config": {
+          "code": "\nconst step = input.receipt.steps[0];\nconst job = input.job;\nconst expected = job.title + ' | Editorial package ' + job.fields.review_round;\nreturn {ok: !!step && step.state === 'sent' && step.subject === expected &&\n  input.receipt.about && input.receipt.about.type === 'pa_episode' && input.receipt.about.id === job.id &&\n  input.receipt.purpose === 'delivery' && String(input.reference || '').trim().length > 0,\n  correction: job.fields.review_round === 1 && String(input.corrections || '').trim().length > 0};\n",
+          "input": {
+            "receipt": "{{ nodes.read_receipt.output }}",
+            "job": "{{ nodes.job.output }}",
+            "reference": "{{ trigger.reference }}",
+            "corrections": "{{ trigger.corrections | default('') }}"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Did this exact package reach the producer?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.confirm.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "decision",
+        "kind": "human",
+        "title": "Confirm the producer's written reply",
+        "config": {
+          "question": "Check that {{ trigger.reference }} is a written decision for edition {{ nodes.job.output.fields.review_round }} sent to {{ nodes.read_receipt.output.recipient.address }}.",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Producer accepted the edition"
+            },
+            {
+              "id": "correct",
+              "label": "Producer requested corrections"
+            },
+            {
+              "id": "hold",
+              "label": "Wait or leave for manual review"
+            }
+          ]
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "can_bill",
+        "kind": "condition",
+        "title": "Is the billing customer linked?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.job.output.fields.customer | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "record_acceptance",
+        "kind": "tool",
+        "title": "Record written acceptance",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.episode_id }}",
+            "fields": {
+              "acceptance_ref": "{{ trigger.reference }}"
+            },
+            "version": "{{ nodes.job.output.version }}"
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      },
+      {
+        "id": "accept",
+        "kind": "tool",
+        "title": "Accept the delivered episode",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.episode_id }}",
+            "event": "accept_package"
+          }
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        }
+      },
+      {
+        "id": "included",
+        "kind": "condition",
+        "title": "Is this the first correction with instructions?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.confirm.output.result.correction }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "save_corrections",
+        "kind": "tool",
+        "title": "Record the producer's corrections and clear the current edition",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.episode_id }}",
+            "fields": {
+              "correction_ref": "{{ trigger.reference }}",
+              "corrections_note": "{{ trigger.corrections }}",
+              "review_round": 2,
+              "package_copy": "",
+              "source_index": "",
+              "quote_count": 0,
+              "handoff_id": "",
+              "hold_reason": ""
+            },
+            "version": "{{ nodes.job.output.version }}"
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 180
+        }
+      },
+      {
+        "id": "revise",
+        "kind": "tool",
+        "title": "Return the job to Intake for edition two",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.episode_id }}",
+            "event": "revise"
+          }
+        },
+        "position": {
+          "x": 490,
+          "y": 180
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Decision recorded",
+        "config": {},
+        "position": {
+          "x": 735,
+          "y": 180
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "human",
+        "title": "Check what is missing",
+        "config": {
+          "question": "No decision was recorded. Check cleared rights, the matching sent delivery receipt, producer’s written reference and billing customer. A second correction or disputed edition needs a separate scope decision.",
+          "choices": [
+            {
+              "id": "acknowledge",
+              "label": "Review the job"
+            }
+          ]
+        },
+        "position": {
+          "x": 980,
+          "y": 180
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "job"
+      },
+      {
+        "from": "job",
+        "to": "has_receipt"
+      },
+      {
+        "from": "has_receipt",
+        "to": "read_receipt",
+        "port": "yes"
+      },
+      {
+        "from": "has_receipt",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "read_receipt",
+        "to": "confirm"
+      },
+      {
+        "from": "confirm",
+        "to": "delivered"
+      },
+      {
+        "from": "delivered",
+        "to": "decision",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "decision",
+        "to": "can_bill",
+        "port": "accept"
+      },
+      {
+        "from": "can_bill",
+        "to": "record_acceptance",
+        "port": "yes"
+      },
+      {
+        "from": "can_bill",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "decision",
+        "to": "included",
+        "port": "correct"
+      },
+      {
+        "from": "decision",
+        "to": "done",
+        "port": "hold"
+      },
+      {
+        "from": "record_acceptance",
+        "to": "accept"
+      },
+      {
+        "from": "accept",
+        "to": "done"
+      },
+      {
+        "from": "included",
+        "to": "save_corrections",
+        "port": "yes"
+      },
+      {
+        "from": "included",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "save_corrections",
+        "to": "revise"
+      },
+      {
+        "from": "revise",
+        "to": "done"
+      },
+      {
+        "from": "blocked",
+        "to": "done",
+        "port": "acknowledge"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "episode_id",
+        "label": "Podcast episode job ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "reference",
+        "label": "Written reply reference, including the edition confirmed",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "corrections",
+        "label": "Consolidated corrections, if requested",
+        "kind": "long_text",
+        "required": false
+      }
+    ]
+  }
+}

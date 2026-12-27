@@ -1,0 +1,81 @@
+steps:
+  - id: intake
+    title: Receive an authorised transcript revision
+    owner: owner
+    consumes: [The producer's agreed brief, source transcript, speaker roster and written permission]
+    produces: [pa_episode.episode_name, pa_episode.episode_key, pa_episode.source_revision, pa_episode.source_ref, pa_episode.clearance_ref, pa_episode.clearance, pa_episode.source_language, pa_episode.claim_scope, pa_episode.sponsor, pa_episode.disclosure, pa_episode.duration_seconds, pa_episode.speakers, pa_episode.transcript, pa_episode.review_round]
+    workflow: prepare-episode#source
+    checks: [source_cleared, editorial_scope]
+    how: Open one job per show and episode identifier. Record the written clearance and source revision before running Prepare episode. Store text only for approved editorial segments and mark excluded time ranges explicitly.
+    if_fails: Check the recorded hold reason. Ask the producer for narrower clearance, a corrected transcript or a specialist-reviewed brief before attempting the job again.
+  - id: compose
+    title: Draft copy and attach source IDs
+    owner: episode-writer
+    consumes: [The cleared transcript rows and audience brief]
+    produces: [Draft article, show notes, metadata, pull quotes and newsletter blurb]
+    workflow: prepare-episode#write
+    how: Draft an article of 800 to 1,500 words with a source ID on each paragraph and on every other editorial asset. Keep literal speech in the dedicated quote entries.
+    if_fails: If the source cannot support that length or five precise quotes, stop and ask for a cleaner or fuller source. Agree a revised scope outside this workflow if needed.
+  - id: verify
+    title: Validate the timestamp and quotation evidence
+    owner: owner
+    consumes: [The structured draft and exact transcript revision]
+    produces: [pa_episode.source_index, pa_episode.quote_count, pa_episode.hold_reason]
+    workflow: prepare-episode#verify
+    how: Code verifies ordered nonoverlapping ranges, accepted speaker names, resolvable references, distinct literal excerpts and article length. It builds the evidence index from the source itself.
+    if_fails: The reason enters the episode record. Correct the speaker, timestamp or generated copy, then rerun the checks before any handoff.
+  - id: review
+    title: Read for faithful framing
+    owner: owner
+    consumes: [The verified draft, source ranges and independent reading]
+    produces: [pa_episode.package_copy]
+    workflow: prepare-episode#review
+    checks: [faithful_reading]
+    approval: true
+    how: Listen to the cited spans and surrounding audio using the producer's copy. Compare contextual meaning against the article and check that headline, blurb and disclosure fit the episode. Approve the exact version or leave it in intake.
+    if_fails: Keep the hold and make corrections from a newly cleared source or ask the producer about the disputed claim.
+  - id: handoff
+    title: Send the private package to the producer
+    owner: owner
+    consumes: [The checked package, source index and producer email]
+    produces: [pa_episode.handoff_id, pa_episode.acceptance_ref]
+    workflow: prepare-episode#send
+    approval: true
+    how: Review the exact package in Outreach. After the producer replies, use Record producer decision to enter the written acceptance of that delivered edition.
+    if_fails: Inspect the existing receipt before retrying. Fix an address in the approved brief and use an owner-led recovery for a bounce, a stopped sequence or an uncertain send.
+  - id: corrections
+    title: Record one consolidated correction
+    owner: owner
+    consumes: [The producer's written corrections to the delivered first edition]
+    produces: [pa_episode.correction_ref, pa_episode.corrections_note]
+    workflow: producer-decision#revise
+    how: Enter the written reference and concise correction instructions. The second edition runs through source verification and owner approval again.
+    if_fails: Refer a second request to a new scope discussion. If consent is withdrawn, stop any prepared mail and remove the affected copy from the publication queue.
+checks:
+  - {id: source_cleared, title: Written clearance and exact source revision recorded, applies_to: pa_episode, kind: rule, rule: "fields.clearance == 'cleared' and not empty(fields.clearance_ref) and not empty(fields.source_ref) and fields.source_revision >= 1", severity: block, fail: Record written host and guest reuse permission and the exact transcript revision before drafting.}
+  - {id: editorial_scope, title: English editorial copy with sponsor treatment decided, applies_to: pa_episode, kind: rule, rule: "fields.source_language == 'english' and fields.claim_scope == 'ordinary' and in(fields.sponsor, ['none', 'exclude_ad', 'disclose']) and (fields.sponsor != 'disclose' or not empty(fields.disclosure))", severity: block, fail: "Confirm English source, resolve specialist review and supply approved disclosure if sponsorship applies."}
+  - id: faithful_reading
+    title: An editor has compared framing with the source
+    applies_to: pa_episode
+    kind: judge
+    rubric:
+      - Confirm the assets preserve caveats and make clear which claims come from a speaker's experience.
+      - Compare context around each quote and check names, attribution and the scope of the headline.
+      - Confirm that excluded speech, sensitive details and promotional copy are absent and that any approved disclosure appears.
+    severity: block
+    fail: Keep the current package in Intake and record the editorial issue.
+evidence:
+  - {id: source-snapshot, what: "Episode identifier, cleared transcript revision, roster and documented clearance reference.", proves: Identifies the material the editor was authorised to use., kind: record, required_for: [intake, verify]}
+  - {id: quote-ledger, what: "Exact excerpt, speaker, source ID and enclosing time range for each quote plus source IDs for all copy.", proves: Shows where to listen and how each claim traces to the supplied source., kind: record, required_for: [verify, review]}
+  - {id: acceptance, what: Outreach receipt and the producer's written acceptance reference for the delivered edition., proves: Establishes which copy left and which episode can be invoiced., kind: reply, required_for: [handoff]}
+exceptions:
+  - {id: missing-clearance, when: Rights are pending or a guest withdraws permission., handled_by: owner, action: "Run Withdraw a podcast episode to record the withdrawal and stop the pending sequence. If copy left, contact the producer to withdraw the affected edition and make a removal log."}
+  - {id: fuzzy-source, when: "The source has uncertain speech, missing ranges or overlapping labels.", handled_by: owner, action: Ask for a corrected transcript before using affected statements. Use a withheld marker to keep unusable spans out of drafting.}
+  - {id: disputed-quote, when: A quote does not match literally or the guest says the context is wrong., handled_by: owner, action: Listen to the range and surrounding audio. Replace or omit the passage and recheck every asset that used it.}
+  - {id: specialist-or-ad, when: A regulated assertion or a paid read is mixed into the episode., handled_by: owner, action: "Seek a producer-approved specialist decision or exclude the assertion. Mark ads as withheld, and get disclosure approval before handing over sponsored copy."}
+  - {id: silent-producer, when: The producer has not accepted the edition in writing., handled_by: owner, action: Check the receipt and ask the producer once in the same thread. Leave the episode unbilled until they confirm.}
+first_delivery:
+  - Install with your studio details, fee and accountant-approved terms. Leave routines paused until you have checked the settings and approval rules.
+  - Rehearse with the fictional episode and independently match the quotes and show-note anchors to it.
+  - For the first paid episode, obtain written consent and register the cleared revision and style brief before drafting.
+  - Read and listen to the exact package, approve the private handoff, and record written acceptance before billing.

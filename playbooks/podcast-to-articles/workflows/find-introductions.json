@@ -1,0 +1,433 @@
+{
+  "id": "find-introductions",
+  "title": "Find invited podcast introductions",
+  "summary": "Read the owner’s researched lead cards, register invited producers once and prepare one specific note for your approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand or from a scheduled routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "cards",
+        "kind": "tool",
+        "title": "Read up to twenty unprocessed, invited introduction cards",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pa_referral",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "listed"
+              },
+              {
+                "field": "invited",
+                "op": "eq",
+                "value": true
+              }
+            ],
+            "limit": 20
+          }
+        },
+        "position": {
+          "x": 245,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Look at each introduction",
+        "config": {
+          "items": "{{ nodes.cards.output.rows }}"
+        },
+        "position": {
+          "x": 490,
+          "y": 0
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "tool",
+        "title": "Look for an existing producer relationship",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pa_show",
+            "where": [
+              {
+                "field": "buyer_email",
+                "op": "eq",
+                "value": "{{ item.fields.buyer_email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 0
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Is there no account for this producer?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 980,
+          "y": 0
+        }
+      },
+      {
+        "id": "register",
+        "kind": "tool",
+        "title": "Register the warm prospect",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "pa_show",
+            "fields": {
+              "show_name": "{{ item.fields.show_name }}",
+              "buyer_name": "{{ item.fields.buyer_name }}",
+              "buyer_email": "{{ item.fields.buyer_email }}",
+              "lead_source": "{{ item.fields.lead_source }}",
+              "recent_gap": "{{ item.fields.recent_gap }}",
+              "invited": "{{ item.fields.invited }}",
+              "releases_monthly": "{{ item.fields.releases_monthly | default(0) }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1225,
+          "y": 0
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the registered relationship",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pa_show",
+            "where": [
+              {
+                "field": "buyer_email",
+                "op": "eq",
+                "value": "{{ item.fields.buyer_email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1470,
+          "y": 0
+        }
+      },
+      {
+        "id": "candidate",
+        "kind": "condition",
+        "title": "Is there one prospect for this producer and show?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.account.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.account.output.rows.0.state | default('') }}",
+              "op": "eq",
+              "to": "prospect"
+            },
+            {
+              "value": "{{ nodes.account.output.rows.0.fields.show_name | default('') }}",
+              "op": "eq",
+              "to": "{{ item.fields.show_name }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1715,
+          "y": 0
+        }
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Check for a note already prepared",
+        "config": {
+          "tool": "outreach.list",
+          "input": {
+            "about": {
+              "id": "{{ nodes.account.output.rows.0.id }}",
+              "type": "pa_show"
+            },
+            "purpose": "sales",
+            "limit": 1
+          }
+        },
+        "position": {
+          "x": 1960,
+          "y": 0
+        }
+      },
+      {
+        "id": "unwritten",
+        "kind": "condition",
+        "title": "Is there no previous note?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prior.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 2205,
+          "y": 0
+        }
+      },
+      {
+        "id": "qualify",
+        "kind": "tool",
+        "title": "Score the show",
+        "config": {
+          "tool": "playbooks.qualify",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.account.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "qualified",
+        "kind": "condition",
+        "title": "Is there enough evidence to offer a pilot?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.qualify.output.tier }}",
+              "op": "eq",
+              "to": "pilot"
+            }
+          ]
+        },
+        "position": {
+          "x": 245,
+          "y": 180
+        }
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Write a note about the observed gap",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "introduction",
+            "record": "{{ nodes.account.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 490,
+          "y": 180
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Prepare the one invited note",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ item.fields.buyer_name }}",
+              "address": "{{ item.fields.buyer_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.studio_mailbox }}"
+            },
+            "about": {
+              "id": "{{ nodes.account.output.rows.0.id }}",
+              "type": "pa_show"
+            },
+            "purpose": "sales",
+            "basis": {
+              "id": "{{ nodes.account.output.rows.0.id }}",
+              "type": "pa_show"
+            },
+            "steps": [
+              {
+                "text": "{{ nodes.intro.output.body }}",
+                "subject": "{{ nodes.intro.output.subject }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "invited",
+                    "is": true,
+                    "words": "The producer still expects an introduction."
+                  },
+                  {
+                    "id": "{{ nodes.account.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "prospect",
+                    "words": "The relationship is still at its first introduction."
+                  }
+                ]
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {
+          "x": 735,
+          "y": 180
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "tool",
+        "title": "Mark the researched introduction processed",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "process_card"
+          }
+        },
+        "position": {
+          "x": 980,
+          "y": 180
+        }
+      },
+      {
+        "id": "finished",
+        "kind": "end",
+        "title": "Finished the week's invited introductions",
+        "config": {},
+        "position": {
+          "x": 1225,
+          "y": 180
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "cards"
+      },
+      {
+        "from": "cards",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "existing",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "finished",
+        "port": "done"
+      },
+      {
+        "from": "existing",
+        "to": "new"
+      },
+      {
+        "from": "new",
+        "to": "register",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "account",
+        "port": "no"
+      },
+      {
+        "from": "register",
+        "to": "account"
+      },
+      {
+        "from": "account",
+        "to": "candidate"
+      },
+      {
+        "from": "candidate",
+        "to": "prior",
+        "port": "yes"
+      },
+      {
+        "from": "candidate",
+        "to": "complete",
+        "port": "no"
+      },
+      {
+        "from": "prior",
+        "to": "unwritten"
+      },
+      {
+        "from": "unwritten",
+        "to": "qualify",
+        "port": "yes"
+      },
+      {
+        "from": "unwritten",
+        "to": "complete",
+        "port": "no"
+      },
+      {
+        "from": "qualify",
+        "to": "qualified"
+      },
+      {
+        "from": "qualified",
+        "to": "intro",
+        "port": "yes"
+      },
+      {
+        "from": "qualified",
+        "to": "complete",
+        "port": "no"
+      },
+      {
+        "from": "intro",
+        "to": "send"
+      },
+      {
+        "from": "send",
+        "to": "complete"
+      }
+    ]
+  }
+}

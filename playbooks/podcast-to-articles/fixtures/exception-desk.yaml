@@ -1,0 +1,188 @@
+note: Invented shows, businesses, contributors and transcript evidence.
+records:
+  - ref: show
+    type: pa_show
+    state: active
+    fields:
+      show_name: "Night Shelf"
+      buyer_name: "Dev Rowan"
+      buyer_email: "editor@nightshelf.example"
+      lead_source: "your introduction through Rivet Studio"
+      recent_gap: "the short description for your repair bench episode"
+      invited: true
+      releases_monthly: 3
+      reader_brief: "Plain English for volunteers at community repair benches."
+      editorial_contact: "Dev Rowan"
+      language: "english"
+  - ref: no-permission
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "no-permission"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "pending"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: &transcript_1
+        - {"id": "bench", "start": 0, "end": 83, "speaker": "Dev Rowan", "kind": "editorial", "text": "Our guest Lina Voss runs a community repair bench. I was expecting a story about better tools. The conversation started with the things people bring in: a lamp from a parent, a kitchen timer whose bell they still recognise, a drawer that sticks whenever the weather turns damp. We are talking about how the bench handles those visits, and what the person at the door needs to hear."}
+        - {"id": "arrival", "start": 83, "end": 171, "speaker": "Lina Voss", "kind": "editorial", "text": "We start by asking when the problem shows up. A drawer that sticks when it rains is a different conversation from one that sticks every day. Sometimes the person has made a good observation but does not think it counts. Let them finish the story before you reach for a tool. If the item is outside the bench's remit, we say so and explain how to take it away safely without guessing at a cause."}
+        - {"id": "labels", "start": 171, "end": 281, "speaker": "Lina Voss", "kind": "editorial", "text": "We write down the customer's words first. On our bench card there is one space for what the person noticed and another for what the volunteer saw in front of them. That keeps the two accounts visible. We had a lamp that went dark at home but did not do it at the bench. The card kept that difference alive even though the volunteer could see the lamp working."}
+        - {"id": "under-test", "start": 281, "end": 393, "speaker": "Dev Rowan", "kind": "editorial", "text": "What struck me was the distinction between seeing something happen once and knowing why it happened. You describe the condition you saw and how often. For a kitchen timer, a bell that rang once is an observation. Calling it fixed would be a different statement. The producer in me likes that the card leaves space for a plain sentence about uncertainty."}
+        - {"id": "supporter", "start": 393, "end": 422, "kind": "ad"}
+        - {"id": "handover", "start": 422, "end": 530, "speaker": "Lina Voss", "kind": "editorial", "text": "The next volunteer should be able to pick up the card and know where to begin. A good handover saves a second interview. At the handover we record what is still open and what the visitor agreed to try or observe at home. A new volunteer might disagree with an earlier idea, and the card should make that possible without throwing away what the visitor told us."}
+        - {"id": "damp", "start": 530, "end": 620, "speaker": "Dev Rowan", "kind": "editorial", "text": "With the drawer, we kept the weather detail alongside what happened on the bench. That let the team hand it back with one thing to notice: whether it still stuck on the next damp day. The visitor could go away with a clear question. A repair session can leave someone with something they can check next time, even if it ends without a repair."}
+        - {"id": "privacy", "start": 620, "end": 725, "speaker": "Lina Voss", "kind": "editorial", "text": "Write enough to help the next person. The bench card can say that the person wants to keep the old timer bell because they would recognise it from another room. There is no point writing their home address or an unrelated family story. We used to write long notes because we wanted to sound thorough. On this bench the useful notes are the ones the next volunteer can read before a person reaches the counter."}
+        - {"id": "crosstalk", "start": 725, "end": 742, "kind": "unclear"}
+        - {"id": "wrap", "start": 742, "end": 820, "speaker": "Dev Rowan", "kind": "editorial", "text": "For a first attempt, take one bench card at the end of a session and see if someone else can explain what the visitor noticed, what the bench saw and what is still open. If they cannot, ask what part of the story was missing. Start with one card from one visit. Lina says the same test can apply when the original volunteer is standing next to you, since you can catch anything that only lives in their memory."}
+      review_round: 1
+  - ref: regulated
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "regulated"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "specialist_review"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
+  - ref: overlap
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "overlap"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: &transcript_2
+        - {"id": "bench", "start": 0, "end": 83, "speaker": "Dev Rowan", "kind": "editorial", "text": "Our guest Lina Voss runs a community repair bench. I was expecting a story about better tools. The conversation started with the things people bring in: a lamp from a parent, a kitchen timer whose bell they still recognise, a drawer that sticks whenever the weather turns damp. We are talking about how the bench handles those visits, and what the person at the door needs to hear."}
+        - {"id": "arrival", "start": 83, "end": 171, "speaker": "Lina Voss", "kind": "editorial", "text": "We start by asking when the problem shows up. A drawer that sticks when it rains is a different conversation from one that sticks every day. Sometimes the person has made a good observation but does not think it counts. Let them finish the story before you reach for a tool. If the item is outside the bench's remit, we say so and explain how to take it away safely without guessing at a cause."}
+        - {"id": "labels", "start": 100, "end": 281, "speaker": "Lina Voss", "kind": "editorial", "text": "We write down the customer's words first. On our bench card there is one space for what the person noticed and another for what the volunteer saw in front of them. That keeps the two accounts visible. We had a lamp that went dark at home but did not do it at the bench. The card kept that difference alive even though the volunteer could see the lamp working."}
+        - {"id": "under-test", "start": 281, "end": 393, "speaker": "Dev Rowan", "kind": "editorial", "text": "What struck me was the distinction between seeing something happen once and knowing why it happened. You describe the condition you saw and how often. For a kitchen timer, a bell that rang once is an observation. Calling it fixed would be a different statement. The producer in me likes that the card leaves space for a plain sentence about uncertainty."}
+        - {"id": "supporter", "start": 393, "end": 422, "kind": "ad"}
+        - {"id": "handover", "start": 422, "end": 530, "speaker": "Lina Voss", "kind": "editorial", "text": "The next volunteer should be able to pick up the card and know where to begin. A good handover saves a second interview. At the handover we record what is still open and what the visitor agreed to try or observe at home. A new volunteer might disagree with an earlier idea, and the card should make that possible without throwing away what the visitor told us."}
+        - {"id": "damp", "start": 530, "end": 620, "speaker": "Dev Rowan", "kind": "editorial", "text": "With the drawer, we kept the weather detail alongside what happened on the bench. That let the team hand it back with one thing to notice: whether it still stuck on the next damp day. The visitor could go away with a clear question. A repair session can leave someone with something they can check next time, even if it ends without a repair."}
+        - {"id": "privacy", "start": 620, "end": 725, "speaker": "Lina Voss", "kind": "editorial", "text": "Write enough to help the next person. The bench card can say that the person wants to keep the old timer bell because they would recognise it from another room. There is no point writing their home address or an unrelated family story. We used to write long notes because we wanted to sound thorough. On this bench the useful notes are the ones the next volunteer can read before a person reaches the counter."}
+        - {"id": "crosstalk", "start": 725, "end": 742, "kind": "unclear"}
+        - {"id": "wrap", "start": 742, "end": 820, "speaker": "Dev Rowan", "kind": "editorial", "text": "For a first attempt, take one bench card at the end of a session and see if someone else can explain what the visitor noticed, what the bench saw and what is still open. If they cannot, ask what part of the story was missing. Start with one card from one visit. Lina says the same test can apply when the original volunteer is standing next to you, since you can catch anything that only lives in their memory."}
+      review_round: 1
+  - ref: missing-disclosure
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "missing-disclosure"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: ""
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
+  - ref: false-quote
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "false-quote"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
+  - ref: wrong-speaker
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "wrong-speaker"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
+  - ref: ad-ref
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "ad-ref"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
+  - ref: reader-hold
+    type: pa_episode
+    state: incoming
+    fields:
+      show: "show"
+      episode_name: "Repair notes the next volunteer can use"
+      episode_key: "reader-hold"
+      source_revision: 1
+      source_ref: "Benchroom transcript BR-04"
+      clearance_ref: "Fictional producer release BR-04-A"
+      clearance: "cleared"
+      source_language: "english"
+      claim_scope: "ordinary"
+      sponsor: "disclose"
+      disclosure: "Rivet Studio supported this episode."
+      duration_seconds: 820
+      speakers: ["Dev Rowan", "Lina Voss"]
+      transcript: *transcript_1
+      review_round: 1
