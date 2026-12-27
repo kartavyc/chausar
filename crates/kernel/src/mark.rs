@@ -234,7 +234,8 @@ fn columns(c: &Connection, table: &str) -> Result<Vec<String>> {
     let mut q = c.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
     Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
-fn lineage(c: &Connection) -> Result<Option<String>> {
+/// Identifies this line of the engine's data. A detected restore or copy starts a new line.
+pub fn lineage(c: &Connection) -> Result<Option<String>> {
     Ok(c.query_row("SELECT value FROM settings WHERE key=?", [LINEAGE], |r| r.get(0)).optional()?)
 }
 fn past(c: &Connection) -> Result<Vec<String>> {

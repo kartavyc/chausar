@@ -144,6 +144,45 @@ checks every file against `manifest.json` first, so a copy that went wrong is re
 brought back. Keep `engine.key` in a different place from the copies (a password manager), not
 next to them.
 
+## Forward audit events to a monitoring service
+
+Audit forwarding is off by default. The owner can enable it from the engine host, check the
+delivery position, or turn it off.
+
+```sh
+chausar audit-forwarding enable https://monitor.example/audit
+chausar audit-forwarding status
+chausar audit-forwarding disable
+```
+
+The receiver gets one JSON line per POST with an opaque `id`, a fixed `action` and a UTC timestamp
+`at` in Unix milliseconds. The stream covers device pairing and access changes, directory and
+account settings changes, team creation, and permission, approval and workspace creation events
+from active, unheld business workspaces. It carries no record, actor or workspace identifiers,
+private payloads, personal workspace activity, message content or credentials.
+
+Chausar waits one minute after observing committed events before sending them in order. Forwarding
+starts with events committed after opt-in. The cursor and retry schedule survive an ordinary
+restart. Disabling clears the destination and delivery position after any in-flight attempt has
+finished. Choosing a different destination requires disabling first. A detected backup restore
+or engine copy requires a new opt-in.
+
+Use an HTTPS endpoint without credentials, query parameters or a fragment. A loopback collector on
+the engine host can use HTTP. Chausar connects directly, validates the resolved addresses,
+and refuses redirects. The receiver should deduplicate by `Idempotency-Key`, which matches the
+event `id`, return a 2xx only when it has accepted the event, and return other statuses only when
+it has rejected it. Rejected deliveries retry with backoff up to an hour. When Chausar cannot
+determine whether delivery happened, forwarding waits for the owner to check that event at the
+receiver. Use the `uncertain_receipt` shown by status to inspect and settle it.
+
+```sh
+chausar call receipts.get '{"id":"<receipt-id>"}'
+chausar call receipts.settle '{"id":"<receipt-id>","attempt":1,"happened":true}'
+```
+
+Use the actual receipt attempt and whether the receiver accepted the event. A confirmed receipt
+advances the cursor, and a checked rejection lets Chausar retry with the same event ID.
+
 ## Programs Chausar starts
 
 Every program the engine starts (terminals, git, the browser, the helpers behind computer control)

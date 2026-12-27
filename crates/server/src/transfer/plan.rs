@@ -68,6 +68,7 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: false,
         },
     ),
+    ("audit_forwarding", THIS_COMPUTER),
     ("bank_lines", Data),
     ("briefing_notes", Data),
     (

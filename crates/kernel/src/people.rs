@@ -115,6 +115,7 @@ pub const WITHOUT_A_WORKSPACE: &[(&str, Without, &str)] = &[
     ("settings.get", Without::Refused, "the engine's own settings, shared by every workspace"),
     ("usage.summary", Without::Refused, "can be asked for any workspace or all of them"),
     ("account.*", Without::Refused, "the owner’s optional email account on this engine"),
+    ("audit.*", Without::Refused, "the owner's audit destination and delivery state"),
     ("devices.sign_out", Without::Limits, "disconnects only the calling device"),
     ("devices.*", Without::Refused, "the owner's devices"),
     ("servers.*", Without::Refused, "the owner's other engines, with every workspace"),

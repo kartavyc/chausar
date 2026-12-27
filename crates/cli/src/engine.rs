@@ -91,6 +91,11 @@ pub enum EngineCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Manage redacted administrative audit delivery from this engine.
+    AuditForwarding {
+        #[command(subcommand)]
+        cmd: AuditForwardingCmd,
+    },
     /// Back up the database and the files people keep in Chausar now (safe while the engine
     /// runs). Not in it: the engine key, sign-ins, and downloaded tools. See docs/operations.md.
     Backup,
@@ -173,6 +178,16 @@ pub enum ServiceCmd {
     },
 }
 
+#[derive(Subcommand)]
+pub enum AuditForwardingCmd {
+    /// Start sending new administrative audit events to one endpoint.
+    Enable { destination: String },
+    /// Stop delivery and clear the destination and cursor.
+    Disable,
+    /// Show whether forwarding is enabled and where delivery stands.
+    Status,
+}
+
 fn url_of(home: &Path) -> anyhow::Result<String> {
     admin::engine_url(home, None)
 }
@@ -214,6 +229,18 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
             return Ok(if s.running { 0 } else { 1 });
         }
         EngineCmd::Logs { lines, follow } => admin::logs(&home, lines, follow).await?,
+        EngineCmd::AuditForwarding { cmd } => {
+            let (op, input) = match cmd {
+                AuditForwardingCmd::Enable { destination } => {
+                    ("audit.forwarding_enable", json!({ "destination": destination }))
+                }
+                AuditForwardingCmd::Disable => ("audit.forwarding_disable", json!({})),
+                AuditForwardingCmd::Status => ("audit.forwarding_status", json!({})),
+            };
+            let url = url_of(&home)?;
+            let reply = admin::call(&home, &url, op, input).await?;
+            println!("{}", serde_json::to_string_pretty(&reply)?);
+        }
         EngineCmd::Doctor { json } => {
             let checks = admin::doctor(&home).await;
             if json {
