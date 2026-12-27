@@ -662,7 +662,7 @@ export type Application = {
   id: string;
   candidate_id: string;
   opportunity_id: string;
-  /** `candidate_applies` or `direct`. */
+  /** `candidate_applies`, `direct` or `bridge`. */
   route: string;
   state: ApplicationState;
   pack: Pack2;
@@ -1831,7 +1831,7 @@ export type CaptionsImport = {
   max_chars?: number | null;
 };
 
-export type CardKind = "approval" | "object" | "workflow" | "dashboard" | "asset" | "receipt" | "task" | "playbook" | "agent" | "skill" | "connection" | "package";
+export type CardKind = "approval" | "object" | "workflow" | "dashboard" | "asset" | "receipt" | "task" | "playbook" | "agent" | "skill" | "connection" | "package" | "routine";
 
 export type CardLine = {
   /** Empty for a preference. */
@@ -7487,6 +7487,29 @@ export type Measure = {
   as: string;
 };
 
+export type MeetingAi = {
+  provider: string;
+  model?: string | null;
+  review: string;
+};
+
+export type MeetingAnswer = {
+  message: string;
+  /** The participant review that `meetings.review_reply` expects. */
+  participant: string;
+  usage: MeetingUsage;
+};
+
+export type MeetingAnswerRequest = {
+  id: string;
+  ai_review: string;
+  confirm_cost: boolean;
+  /** The reference of one caption line that names Chausar. */
+  line?: string | null;
+  /** Or a question the owner copied from the meeting. */
+  pasted?: string | null;
+};
+
 export type MeetingCaptions = "pending" | "unavailable" | "ready";
 
 export type MeetingDraft = {
@@ -7502,12 +7525,16 @@ export type MeetingJoin = {
   confirm_cost: boolean;
 };
 
+export type MeetingLanguage = "en" | "hi";
+
 export type MeetingLine = {
   recording: number;
   participant_id: number;
   name?: string | null;
   seconds?: number | null;
   text: string;
+  /** Set when this line names Chausar. It identifies the line within this visit only. */
+  ask?: string | null;
 };
 
 export type MeetingPhase = "requested" | "joining" | "waiting" | "in_call" | "denied" | "recording" | "left" | "finished" | "failed" | "expired" | "unknown";
@@ -7547,9 +7574,29 @@ export type MeetingStatus = {
   reply_review?: string | null;
 };
 
+export type MeetingSummary = {
+  text: string;
+  incomplete: boolean;
+  usage: MeetingUsage;
+};
+
+export type MeetingSummaryRequest = {
+  id: string;
+  ai_review: string;
+  confirm_cost: boolean;
+  language: MeetingLanguage;
+};
+
 export type MeetingTranscript = {
   lines: MeetingLine[];
   incomplete: boolean;
+};
+
+/** What the provider counted. Missing figures were not reported, not zero. */
+export type MeetingUsage = {
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  cost_micros?: number | null;
 };
 
 export type MeetingVisit = {
@@ -8783,6 +8830,11 @@ export type OutreachStart = {
   evidence?: string[];
   /** What to do when messages with other words to the same person about the same thing are still open. `refuse` unless the caller goes on to change the open one itself. */
   if_open?: IfOpen;
+};
+
+export type Outside = {
+  source: string;
+  text: string;
 };
 
 /** A tool an agent or workflow will use that reaches outside Chausar. */
@@ -12162,6 +12214,19 @@ export type RoutineAction = {
   input?: Record<string, unknown>;
 };
 
+export type RoutineCard = {
+  routine_id: string;
+  title: string;
+  status: RoutineCardStatus;
+  /** What it reported, or why it did not work. */
+  said?: string | null;
+  paused: boolean;
+  /** The routine's next time, while this card still waits for one to start. */
+  next_at?: number | null;
+};
+
+export type RoutineCardStatus = "running" | "done" | "failed" | "stopped" | "waiting" | "held" | "closed";
+
 export type RoutineChange = {
   id: string;
   /** Revision from routines.list or routines.get. */
@@ -12504,6 +12569,8 @@ export type RunWait = {
   what?: string;
   /** Set the timer although you are waiting for teammates too, because the time itself matters. */
   anyway?: boolean;
+  /** Wait for this routine to run instead of for a time. `minutes` or `until` then say how long to wait at most. */
+  routine_id?: string | null;
 };
 
 export type RunsList = {
@@ -14732,6 +14799,27 @@ export type TemplateSave = {
   language?: string | null;
 };
 
+export type TemporaryAi = {
+  provider: string;
+  model?: string | null;
+  /** Pass it back with the draft, so another AI cannot be used than the one shown. */
+  review: string;
+};
+
+export type TemporaryDraft = {
+  review: string;
+  instructions: string;
+  outside: Outside[];
+};
+
+/** What the provider counted. Missing figures were not reported, not zero. */
+export type TemporaryText = {
+  text: string;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  cost_micros?: number | null;
+};
+
 export type Term = "price" | "interview_promise" | "deadline" | "guarantee" | "refund" | "renewal";
 
 export type TermListIn = {
@@ -15749,7 +15837,7 @@ export type WaitIn = {
   timeout_ms?: number | null;
 };
 
-export type WaitKind = "approval" | "connection" | "task" | "time" | "owner" | "provider";
+export type WaitKind = "approval" | "connection" | "task" | "time" | "owner" | "provider" | "routine";
 
 export type Waiting = {
   /** `candidate`: they have to approve this exact pack. `owner`: approved, and a person sends or hands it over. */
@@ -16024,6 +16112,21 @@ export type WhatsAppPairing = {
   number: string;
 } | {
   state: "expired";
+};
+
+export type WhatsAppReply = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+};
+
+export type WhatsAppReview = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+  from: string;
+  to: string;
+  review: string;
 };
 
 export type When = "empty" | {
@@ -17234,6 +17337,10 @@ export interface Ops {
   "agents.suggest_specialists": { input: SpecialistRequest; output: SpecialistIdea[] };
   /** Agent templates (read) */
   "agents.templates": { input: Empty; output: AgentTemplate[] };
+  /** Review which AI writes a temporary draft (read) */
+  "agents.temporary_ai": { input: Empty; output: TemporaryAi };
+  /** Write a temporary draft from outside text (write) */
+  "agents.temporary_draft": { input: TemporaryDraft; output: TemporaryText };
   /** Change an agent (write) */
   "agents.update": { input: AgentUpdate; output: Agent };
   /** Answer a request (admin) */
@@ -18340,6 +18447,10 @@ export interface Ops {
   "inbox.threads": { input: ThreadsQuery; output: ThreadRow[] };
   /** Watch for a direct email reply (write) */
   "inbox.watch_reply": { input: StartReplyWatch; output: ReplyWatch };
+  /** Send one reviewed WhatsApp reply (send) */
+  "inbox.whatsapp_reply": { input: WhatsAppReview; output: InboxMessage };
+  /** Review a direct WhatsApp reply (read) */
+  "inbox.whatsapp_review": { input: WhatsAppReply; output: WhatsAppReview };
   /** Take the suggested step (write) */
   "insights.act": { input: Id2; output: Insight };
   /** Dismiss an insight (write) */
@@ -18454,6 +18565,8 @@ export interface Ops {
   "mcp.sign_out": { input: ById; output: Done };
   /** Start or check an MCP server (act) */
   "mcp.test": { input: ById; output: McpServer };
+  /** Draft an answer to a participant’s question (write) */
+  "meetings.draft_answer": { input: MeetingAnswerRequest; output: MeetingAnswer };
   /** Join a meeting with Recall.ai (spend) */
   "meetings.join": { input: MeetingJoin; output: MeetingVisit };
   /** Leave an online meeting (send) */
@@ -18466,10 +18579,14 @@ export interface Ops {
   "meetings.reply": { input: MeetingReply; output: MeetingReplyResult };
   /** Review a meeting link and account (read) */
   "meetings.review": { input: MeetingRequest; output: MeetingReview };
+  /** Review which AI would draft from this meeting (read) */
+  "meetings.review_ai": { input: ById; output: MeetingAi };
   /** Review one reply to the meeting (read) */
   "meetings.review_reply": { input: MeetingDraft; output: string };
   /** Check a meeting participant (fetch) */
   "meetings.status": { input: ById; output: MeetingStatus };
+  /** Draft a private meeting summary (write) */
+  "meetings.summarize": { input: MeetingSummaryRequest; output: MeetingSummary };
   /** Review meeting captions and speakers (fetch) */
   "meetings.transcript": { input: ById; output: MeetingTranscript };
   /** Add a private note for an agent (write) */
@@ -18980,6 +19097,8 @@ export interface Ops {
   "runs.report": { input: RunReport; output: Told };
   /** Continue stopped work (write) */
   "runs.resume": { input: RunResume; output: Run };
+  /** Look at a routine a chat waits for (read) */
+  "runs.routine_card": { input: ById; output: RoutineCard };
   /** What a run's result rests on (read) */
   "runs.sources": { input: SourcesOf; output: Sources };
   /** Tell a working agent something (write) */
