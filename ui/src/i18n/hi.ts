@@ -243,6 +243,13 @@ export const hi: Words = {
   Personal: "निजी",
   "You can look here. Only people who may work here can write.":
     "आप यहाँ देख सकते हैं। लिखना सिर्फ़ वही कर सकते हैं जो यहाँ काम कर सकते हैं।",
+  // Sidebar agents
+  "Your agents": "आपके एजेंट",
+  "Latest chat": "ताज़ा चैट",
+  "Show chats": "चैट दिखाएँ",
+  "Agent details": "एजेंट विवरण",
+  "1 unread message": "1 बिना पढ़ा संदेश",
+  "{n} unread messages": "{n} बिना पढ़े संदेश",
   // Names of things, the same in Hindi.
   WhatsApp: "WhatsApp",
   Telegram: "Telegram",

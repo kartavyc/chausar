@@ -30,6 +30,7 @@ import { openSearch, ui } from "./layout";
 import { Link, go, usePlace } from "./router";
 import { useMay } from "./role";
 import { ActivityButton } from "./activity-switcher";
+import { SidebarAgents, type SidebarGroups } from "./sidebar-agents";
 import { WorkspaceDialog } from "./workspace-dialog";
 
 export function Sidebar({ rail, width }: { rail: boolean; width: number }) {
@@ -58,7 +59,10 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
   return (
     <>
       <div
-        className={cx("flex h-16 shrink-0 items-center", rail ? "justify-center" : "px-2")}
+        className={cx(
+          "flex h-16 shrink-0 items-center [@media(max-height:780px)]:h-14",
+          rail ? "justify-center" : "px-2",
+        )}
         data-tauri-drag-region
       >
         <WorkspaceSwitcher rail={rail} />
@@ -73,6 +77,7 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
         />
         <Items areas={group("top")} rail={rail} className="mt-3 [@media(max-height:780px)]:mt-1" />
         <ActivityButton rail={rail} />
+        <SidebarAgents rail={rail} folded={folded} />
         <Cluster group="run" title={t("Run")} areas={group("run")} rail={rail} />
         <Cluster group="setup" title={t("Set up")} areas={group("setup")} rail={rail} />
         {rest.length > 0 && (
@@ -81,7 +86,7 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
           </div>
         )}
       </div>
-      <div className="shrink-0 border-t border-line px-2 py-2">
+      <div className="shrink-0 border-t border-line px-2 py-2 [@media(max-height:780px)]:py-1.5">
         <Connection rail={rail} />
         <SettingsLink rail={rail} />
       </div>
@@ -89,8 +94,8 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
   );
 }
 
-// Only these two display preferences are shared between windows. Never save names or activity.
-const folded = store("chausar.sidebar.groups", { run: false, setup: false });
+// Only these static display preferences are shared between windows. Never save names or activity.
+const folded = store<SidebarGroups>("chausar.sidebar.groups", { agents: false, run: false, setup: false });
 
 function Cluster({
   group,
@@ -109,7 +114,12 @@ function Cluster({
   const waiting = areas.filter((a) => !kept(a));
   return (
     <section aria-label={title} className="mt-4 [@media(max-height:780px)]:mt-1">
-      <header className={cx("flex h-7 items-center touch:h-10", !rail && "pr-1")}>
+      <header
+        className={cx(
+          "flex h-7 items-center touch:h-10 [@media(max-height:780px)_and_(pointer:fine)]:h-6",
+          !rail && "pr-1",
+        )}
+      >
         {rail ? (
           <span className="mx-auto h-px w-5 bg-line-strong" aria-hidden />
         ) : (
@@ -118,7 +128,7 @@ function Cluster({
               type="button"
               aria-expanded={!closed}
               onClick={() => folded.set((s) => ({ ...s, [group]: !closed }))}
-              className="flex h-7 w-full items-center gap-1 rounded-md px-1.5 hover:bg-hover hover:text-fg touch:h-10"
+              className="flex h-7 w-full items-center gap-1 rounded-md px-1.5 hover:bg-hover hover:text-fg touch:h-10 [@media(max-height:780px)_and_(pointer:fine)]:h-6"
             >
               <ChevronRight
                 size={13}

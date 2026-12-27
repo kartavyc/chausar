@@ -697,4 +697,8 @@ export const hi = {
     "फ़ोल्डर जोड़ा नहीं जा सकता। उसकी जगह फ़ाइलों में उसे लिंक करें।",
   "After your yes it may do anything it is allowed to do, not only these steps.":
     "आपकी हाँ के बाद यह वह सब कर सकता है जो इसे करने की अनुमति है, सिर्फ़ ये कदम नहीं।",
+  "Filter by agent": "एजेंट के अनुसार छाँटें",
+  "Filtered by {name}": "{name} के अनुसार छँटा",
+  "Clear agent filter": "एजेंट फ़िल्टर हटाएँ",
+  "No conversations with {name}": "{name} के साथ कोई बातचीत नहीं है",
 };

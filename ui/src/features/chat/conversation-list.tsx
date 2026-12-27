@@ -4,26 +4,97 @@ import { previews } from "@/kit/privacy";
 import { conversationPreview } from "@/features/chat/summary";
 import { Archive, ArchiveRestore, ListFilter, Pin, PinOff, Plus, Search, Users, X } from "lucide-react";
 import { DirectShortcut } from "./direct";
+import { AgentFilterBar, buildAgentFilterItems } from "./agent-filter";
 import { useCommands } from "@/shell/commands";
-import { createContext, useContext, useDeferredValue, useRef, useState, type ReactNode } from "react";
-import { type Conversation, useAction, useOp } from "@/engine";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { type Conversation, useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { ContextMenu, Empty, IconButton, Load, Menu, StateIcon, Time, cx, useStore } from "@/kit";
+import {
+  Button,
+  ContextMenu,
+  Empty,
+  IconButton,
+  Load,
+  Menu,
+  StateIcon,
+  Time,
+  cx,
+  useStore,
+  type MenuItem,
+} from "@/kit";
 import { useAsleep } from "@/shell/asleep";
+import { groupAgentsByFolder } from "@/shell/agent-folders";
 import { progress, progressLabel } from "./progress";
-import { Link, go } from "@/shell/router";
+import { Link, go, usePlace } from "@/shell/router";
 import { useHasTeamDraft } from "./team-post";
 import { useDraftKeys, useHasDraft } from "./drafts";
+import {
+  clearChatAgentFilter,
+  getChatAgentFilter,
+  setChatAgentFilter,
+  subscribeChatAgentFilter,
+} from "./chat-filter";
+import { agentName } from "@/features/agents/names";
 import { Face, useAgents, useWho } from "@/features/agents/use-agents";
 import { useNeedsYou } from "@/features/home/use-needs-you";
 import { useCan } from "@/shell/role";
 
 type Filter = "all" | "team" | "active" | "unread" | "archived";
 function useListState() {
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
+  const { query } = usePlace();
+  const queryAgent = query.get("agent")?.trim() || null;
   const [filter, setFilter] = useState<Filter>("all");
   const [text, setText] = useState("");
+  const storedAgent = useSyncExternalStore(
+    subscribeChatAgentFilter,
+    () => getChatAgentFilter(server.id, workspace.id),
+    () => null,
+  );
+  const agentId = queryAgent ?? storedAgent;
   const jumpingRef = useRef<string | null>(null);
-  return { filter, setFilter, text, setText, jumpingRef };
+
+  useEffect(() => {
+    if (queryAgent) setChatAgentFilter(server.id, workspace.id, queryAgent);
+  }, [queryAgent, server.id, workspace.id]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && !window.location.pathname.startsWith("/chat")) {
+        clearChatAgentFilter();
+      }
+    };
+  }, []);
+
+  const setAgentId = useCallback(
+    (next: string | null) => {
+      const normalized = next?.trim() || null;
+      setChatAgentFilter(server.id, workspace.id, normalized);
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has("agent")) {
+          if (normalized) params.set("agent", normalized);
+          else params.delete("agent");
+          const qs = params.toString();
+          go(window.location.pathname + (qs ? `?${qs}` : ""), { replace: true });
+        }
+      }
+    },
+    [server.id, workspace.id],
+  );
+
+  return { filter, setFilter, text, setText, agentId, setAgentId, jumpingRef };
 }
 const ListState = createContext<ReturnType<typeof useListState> | null>(null);
 // Keep the filter while changing chats, but forget searches on leaving this
@@ -40,10 +111,15 @@ export function useListNavigation() {
 
 /** Every conversation, the pinned ones first. Typing looks in titles and in what was said. */
 export function ConversationList({ current, onOpen }: { current?: string; onOpen?: () => void }) {
+  const workspace = useWorkspace();
   const draftKey = useDraftKeys();
   const mark = useChatMark();
   const needs = useNeedsYou().conversations;
   const can = useCan();
+  const hasAgents = useHas("agents.list");
+  const canAgents = hasAgents && can("agents.list");
+  const canStartChat = can("conversations.create") && can("messages.send");
+  const { query: agentsQuery, byId: agentsById } = useAgents();
   const { byId, actor } = useWho();
   const asleep = useAsleep();
   const filters = {
@@ -53,17 +129,32 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
     unread: t("Unread"),
     archived: t("Archived"),
   };
-  const { filter, setFilter, text, setText } = useListNavigation();
+  const { filter, setFilter, text, setText, agentId, setAgentId } = useListNavigation();
+  const candidateAgent = agentId ? agentsById.get(agentId) : undefined;
+  const activeAgent =
+    candidateAgent && candidateAgent.workspace_id === workspace.id && !candidateAgent.hidden
+      ? candidateAgent
+      : undefined;
+  useEffect(() => {
+    if (agentId && agentsQuery.data && !activeAgent) {
+      setAgentId(null);
+    }
+  }, [agentId, agentsQuery.data, activeAgent, setAgentId]);
+
+  const { ungrouped, folders } = groupAgentsByFolder(agentsQuery.data ?? [], workspace.id);
+  const visibleAgents = [...ungrouped, ...folders.flatMap((g) => g.agents)];
   const newKey = useCommands().find((c) => c.id === "chat.new")?.shortcut;
-  const all = useOp(
-    "conversations.list",
-    filter === "archived" ? { include_archived: true, limit: 1000 } : {},
-    { topics: ["messages", "runs"] },
-  );
+  const listInput = {
+    ...(activeAgent ? { agent_id: activeAgent.id, limit: 1000 } : {}),
+    ...(filter === "archived" ? { include_archived: true, limit: 1000 } : {}),
+  };
+  const all = useOp("conversations.list", listInput, { topics: ["messages", "runs"] });
   const activity = useJobActivity(filter === "archived" ? [] : (all.data ?? []), draftKey);
   const typed = useDeferredValue(text.trim());
   const search = typed.toLowerCase();
   const matches = (c: Conversation) => {
+    if (c.workspace_id !== workspace.id) return false;
+    if (activeAgent && !c.agent_ids.includes(activeAgent.id)) return false;
     if (filter === "archived") return c.state === "archived";
     if (filter === "team") return c.kind === "group";
     const work = activity.get(c.id);
@@ -81,6 +172,31 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
         c.agent_ids.some((id) => byId.get(id)?.name.toLowerCase().includes(search)),
     )
     .toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.last_at - a.last_at);
+
+  const agentItems = buildAgentFilterItems({
+    ungrouped,
+    folders,
+    activeId: activeAgent?.id,
+    onSelect: setAgentId,
+  });
+
+  const filterMenuItems: MenuItem[] = [
+    ...(Object.keys(filters) as (keyof typeof filters)[]).map((key) => ({
+      label: filters[key],
+      checked: key === filter,
+      onSelect: () => setFilter(key),
+    })),
+    ...(canAgents && visibleAgents.length > 0
+      ? (["separator", { heading: t("Agent") }, ...agentItems] as MenuItem[])
+      : []),
+  ];
+
+  const startWithAgent = () => {
+    if (!activeAgent) return;
+    go(`/chat/new?with=${encodeURIComponent(activeAgent.id)}`);
+    onOpen?.();
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-1 px-2 py-2">
@@ -101,11 +217,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
         </label>
         <Menu
           trigger={<IconButton icon={ListFilter} label={t("Filter conversations")} plainTip />}
-          items={(Object.keys(filters) as (keyof typeof filters)[]).map((key) => ({
-            label: filters[key],
-            checked: key === filter,
-            onSelect: () => setFilter(key),
-          }))}
+          items={filterMenuItems}
         />
         {can("conversations.create") && (
           <IconButton
@@ -119,7 +231,15 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
           />
         )}
       </div>
-      {filter === "all" && !text && <DirectShortcut onOpen={onOpen} />}
+      <AgentFilterBar
+        activeAgent={activeAgent}
+        showTrigger={canAgents && visibleAgents.length > 1}
+        canStartChat={canStartChat}
+        items={agentItems}
+        onStartChat={startWithAgent}
+        onClear={() => setAgentId(null)}
+      />
+      {filter === "all" && !text && !activeAgent && <DirectShortcut onOpen={onOpen} />}
       {filter !== "all" && (
         <button
           type="button"
@@ -135,7 +255,23 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
         <Load
           query={all}
           rows={6}
-          empty={<Empty className="px-3 py-10" title={t("Conversations appear here")} />}
+          empty={
+            activeAgent ? (
+              <Empty
+                className="px-3 py-10"
+                title={t("No conversations with {name}", { name: agentName(activeAgent) })}
+                action={
+                  canStartChat && activeAgent.state !== "archived" ? (
+                    <Button size="sm" onClick={startWithAgent}>
+                      {t("New chat with {name}", { name: agentName(activeAgent) })}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <Empty className="px-3 py-10" title={t("Conversations appear here")} />
+            )
+          }
         >
           {() => (
             <>
@@ -156,12 +292,23 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
                 ))}
               </ul>
               {!sorted.length && (
-                <p className="px-2 py-3 text-sm text-mute">{t("No matching conversations")}</p>
+                <div className="px-2 py-3 text-sm text-mute">
+                  <p>
+                    {activeAgent
+                      ? t("No conversations with {name}", { name: agentName(activeAgent) })
+                      : t("No matching conversations")}
+                  </p>
+                  {activeAgent && canStartChat && activeAgent.state !== "archived" && (
+                    <Button size="sm" className="mt-2" onClick={startWithAgent}>
+                      {t("New chat with {name}", { name: agentName(activeAgent) })}
+                    </Button>
+                  )}
+                </div>
               )}
               {typed.length > 1 && (
                 <Said
                   text={typed}
-                  matches={filter === "all" ? undefined : new Set(selected.map((c) => c.id))}
+                  matches={filter === "all" && !activeAgent ? undefined : new Set(selected.map((c) => c.id))}
                   onOpen={onOpen}
                 />
               )}
