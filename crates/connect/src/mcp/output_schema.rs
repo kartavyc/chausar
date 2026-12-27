@@ -88,10 +88,7 @@ impl<'a> Schema<'a> {
                 "enum" if value.as_array().is_some_and(|a| !a.is_empty()) => (),
                 "const" => (),
                 "minItems" | "maxItems" | "minLength" | "maxLength" | "minProperties" | "maxProperties"
-                    if value.as_u64().is_some() =>
-                {
-                    ()
-                }
+                    if value.as_u64().is_some() => {}
                 "minimum" | "maximum" | "exclusiveMinimum" | "exclusiveMaximum" if value.is_number() => (),
                 "pattern" => {
                     let pattern = value.as_str()?;
