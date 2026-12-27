@@ -47,15 +47,21 @@ pub struct Thought {
 }
 
 pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
-    run(c, t, true).await
+    run(c, t, true, 2).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false).await
+    run(c, t, false, 2).await
 }
-async fn run(c: &Ctx, t: Think, inherit: bool) -> Result<Thought> {
+/// A review is a single paid structured sample. No inherited terminal or
+/// tools, no second sample if a provider gives an unusable answer.
+pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
+    t.tools = None;
+    run(c, t, false, 1).await
+}
+async fn run(c: &Ctx, t: Think, inherit: bool, attempts: u32) -> Result<Thought> {
     let hub =
         c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
     // Thinking about work that may not use the runtime's own tools may not either.
@@ -67,7 +73,7 @@ async fn run(c: &Ctx, t: Think, inherit: bool) -> Result<Thought> {
     let mut prompt = t.prompt.clone();
     let mut last = String::new();
     let mut attempt = 0;
-    while attempt < 2 {
+    while attempt < attempts {
         let r = hub.resolve(&c.k, c.workspace()?, &t.choice)?;
         // Work that may not change anything now is thought about without them too (`plan`).
         let agent = t.agent_id.as_deref().unwrap_or_default();

@@ -2805,6 +2805,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose a listed review interval.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a local package.json up to 256 KiB.",
       "crate": "files"
     },
@@ -2975,6 +2979,10 @@
     {
       "text": "Choose an older or a newer backup.",
       "crate": "cli"
+    },
+    {
+      "text": "Choose an open one-to-one chat with learning enabled.",
+      "crate": "agents"
     },
     {
       "text": "Choose an operation that only reads.",
@@ -3163,6 +3171,10 @@
     {
       "text": "Choose what to use when the default fails",
       "crate": "providers"
+    },
+    {
+      "text": "Choose when to review chats for learning",
+      "crate": "agents"
     },
     {
       "text": "Choose which AI does the work first.",
@@ -8165,6 +8177,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can review learning.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can review tool questions.",
       "crate": "connect"
     },
@@ -10001,6 +10017,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review completed replies for learning",
+      "crate": "agents"
+    },
+    {
       "text": "Review computer activity in this workspace",
       "crate": "computer"
     },
@@ -10895,6 +10915,10 @@
     {
       "text": "See which employers are covered and which are not",
       "crate": "careers"
+    },
+    {
+      "text": "See which replies are ready for learning",
+      "crate": "agents"
     },
     {
       "text": "See which workflows a client's file would start",
@@ -15191,6 +15215,10 @@
     {
       "text": "These records make {groups_total} groups, more than {groups_read} can be added up and sorted at once.",
       "crate": "business"
+    },
+    {
+      "text": "These replies changed or a review has started. Check the chat again.",
+      "crate": "agents"
     },
     {
       "text": "They",

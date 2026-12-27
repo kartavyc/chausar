@@ -7,47 +7,24 @@ use crate::conversation;
 use crate::forget;
 use crate::mark::untrusted;
 use crate::memory::{self, MemoryKind, MemorySave, Saver};
-use crate::message;
 use crate::redact;
-use crate::run::{self, Run, RunState};
-use crate::skill::teach::{LearningLevel, level};
+use crate::run::{self, RunState};
 use crate::skill::{self, SkillSave};
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::base;
-use chausar_kernel::{Actor, Code, JobCtx, JobHandler, MINUTE, NewJob, Outcome, Result, Setup, Tx};
+use chausar_kernel::{Actor, Code, JobCtx, JobHandler, Outcome, Result, Setup, Tx};
+mod batch;
+mod schedule;
+use batch::Batch;
 use rusqlite::params;
+pub(crate) use schedule::{archived, consider};
 use serde::Deserialize;
 use serde_json::json;
 
-/// Wait for a pause in the conversation before looking back at it.
-const QUIET: i64 = 10 * MINUTE;
 /// Fewer steps than this are not a procedure.
 const STEPS: usize = 4;
 
-pub fn consider(tx: &Tx, run: &Run) -> Result<()> {
-    let w = base::workspace(tx, &run.workspace_id)?;
-    if level(&w.settings) != LearningLevel::Suggest || run.actor != Actor::Owner {
-        // Keep the cursor moving during manual-only periods, including when
-        // an older client turns off the workspace's learning flag.
-        tx.execute(
-            "UPDATE conversations SET learned_upto=? WHERE id=?",
-            params![conversation::last_seq(tx, &run.conversation_id)?, run.conversation_id],
-        )?;
-        return Ok(());
-    }
-    let job =
-        NewJob::new(&run.workspace_id, "agents.learn", json!({ "conversation_id": run.conversation_id }));
-    tx.enqueue(
-        job.at(tx.now + QUIET).dedupe(format!("learn:{}", run.conversation_id)).attempts(2).priority(-5),
-    )?;
-    Ok(())
-}
-
-#[derive(Deserialize)]
-struct LearnOf {
-    conversation_id: String,
-}
 #[derive(Deserialize)]
 struct Learned {
     #[serde(default)]
@@ -82,67 +59,66 @@ struct Learn;
 #[async_trait::async_trait]
 impl JobHandler for Learn {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
-        let id = job.payload::<LearnOf>()?.conversation_id;
+        let request = job.payload::<schedule::Request>()?;
+        let id = &request.conversation_id;
         let ws = job.workspace()?.to_string();
+        let through = request.through.unwrap_or(i64::MAX);
         let w = job.read(|c| base::workspace(c, &ws))?;
-        if level(&w.settings) != LearningLevel::Suggest || w.state != base::WorkspaceState::Active {
+        if !schedule::enabled(&w)
+            || request.revision != w.settings["learning_revision"]
+            || job.job.attempts > 1
+        {
             return Outcome::done();
         }
-        let allowed = |db: &rusqlite::Connection| -> Result<bool> {
-            let now = base::workspace(db, &ws)?;
-            Ok(now.state == base::WorkspaceState::Active
-                && level(&now.settings) == LearningLevel::Suggest
-                && now.settings["learning_revision"] == w.settings["learning_revision"])
+        let Ok(conv) = job.read(|c| conversation::in_workspace(c, &ws, id)) else { return Outcome::done() };
+        if !job.read(|db| schedule::available(db, &conv, request.archive))? {
+            return Outcome::done();
+        }
+        let batch = job.read(|db| Batch::next(db, &conv, through))?;
+        if batch.count() == 0 {
+            return Outcome::done();
+        }
+        let now = job.k.now();
+        let Some(at) = schedule::due(&w, &conv, &request, &batch, now) else { return Outcome::done() };
+        if at > now {
+            return Ok(Outcome::Again { at });
+        }
+        let key = batch.key(&request.revision)?;
+        if request.exact.as_ref().is_some_and(|v| v != &key) {
+            return Outcome::done();
+        }
+        let last = batch.last();
+        let allowed = |db: &rusqlite::Connection, starting: bool| -> Result<bool> {
+            let w = base::workspace(db, &ws)?;
+            if !schedule::enabled(&w) || w.settings["learning_revision"] != request.revision {
+                return Ok(false);
+            }
+            let Ok(c) = conversation::in_workspace(db, &ws, id) else { return Ok(false) };
+            // A later message cannot change which pairs were reviewed. Once
+            // paid for, save that result even if a new reply has just begun.
+            let ready = if starting {
+                schedule::available(db, &c, request.archive)?
+            } else {
+                schedule::valid_scope(db, &c, request.archive)?
+            };
+            Ok(ready && Batch::next(db, &c, through)?.key(&request.revision)? == key)
         };
-        let Ok(conv) = job.read(|c| conversation::in_workspace(c, &ws, &id)) else { return Outcome::done() };
-        if conv.kind != conversation::ConversationKind::Direct
-            || conv.state != conversation::ConversationState::Open
-            || conv.origin == "history_import"
-        {
+        let (mark, (messages, runs)) = job.read(|db| Ok((forget::mark(db)?, batch.load(db, &ws)?)))?;
+        let Some(worker) = runs.last() else { return Outcome::done() };
+        if job.read(|db| run::flow::over_limit(db, worker))?.is_some() {
             return Outcome::done();
         }
-        if conv
-            .active
-            .iter()
-            .any(|r| matches!(r.state, RunState::Working | RunState::Checking | RunState::Queued))
-        {
-            return Ok(Outcome::Again { at: job.k.now() + QUIET });
-        }
-        let (mark, messages, runs) = job.read(|c| {
-            let from: i64 =
-                c.query_row("SELECT learned_upto FROM conversations WHERE id=?", [&id], |r| r.get(0))?;
-            let messages = message::range(c, &id, from, i64::MAX, 200)?;
-            let mut seen = std::collections::HashSet::new();
-            let runs = messages
-                .iter()
-                .filter_map(|m| m.run_id.as_ref())
-                .filter(|r| seen.insert(*r))
-                .map(|r| run::in_workspace(c, &ws, r))
-                .collect::<Result<Vec<_>>>()?;
-            Ok((forget::mark(c)?, messages, runs))
-        })?;
-        let Some(last) = messages.last().map(|m| m.seq) else { return Outcome::done() };
-        let Some(worker) = runs.last() else { return Outcome::done() };
-        let done = |tx: &Tx| {
+        let done = |tx: &Tx| -> Result<usize> {
             Ok(tx.execute(
-                "UPDATE conversations SET learned_upto=max(learned_upto,?) WHERE id=?",
-                params![last, id],
+                "UPDATE conversations SET learned_upto=? WHERE id=? AND learned_upto=?",
+                params![last, id, batch.from],
             )?)
         };
-        // Never route another participant's words or another provider's conversation
-        // to the model that happened to answer last. Imported history is inert.
-        if runs.iter().any(|r| {
-            r.actor != Actor::Owner
-                || r.conversation_id != id
-                || r.agent_id != worker.agent_id
-                || r.choice != worker.choice
-        }) || messages.iter().any(|m| {
-            matches!(m.sender, Sender::Person { .. })
-                || m.parts.iter().any(|p| matches!(p, Part::ImportedTurn { .. }))
-        }) {
-            job.write(done)?;
-            return Outcome::done();
-        }
+        // Pin the actual account that answered, not today's default. Only
+        // owner prompts and successful final text reach this provider.
+        let mut choice = worker.choice.clone();
+        choice.provider_id = batch.provider();
+        choice.model = batch.model().or(choice.model);
         let known = job.read(|db| skill::teach::used(db, &ws, &runs))?;
         let mut steps = vec![];
         for r in &runs {
@@ -156,8 +132,13 @@ impl JobHandler for Learn {
             .map(|m| plain(&m.parts).split_whitespace().count())
             .sum();
         // A short exchange with no real work has nothing to teach, and thinking about it costs.
-        if said < 12 && steps.len() < STEPS {
-            job.write(done)?;
+        if request.exact.is_none() && said < 12 && steps.len() < STEPS {
+            job.write(|tx| {
+                if allowed(tx, false)? {
+                    done(tx)?;
+                }
+                Ok(())
+            })?;
             return Outcome::done();
         }
         let talk: Vec<String> = messages
@@ -177,7 +158,8 @@ impl JobHandler for Learn {
                     })
                     .collect::<Vec<_>>()
                     .join("\n");
-                (!t.is_empty()).then(|| format!("{who}: {}", brief(&t, 3000)))
+                (!t.is_empty())
+                    .then(|| format!("{who}: {}", brief(&t, (48_000 / messages.len().max(1)).min(3000))))
             })
             .collect();
         let ended: Vec<String> = runs.iter().map(|r| r.state.as_str().to_string()).collect();
@@ -190,7 +172,7 @@ impl JobHandler for Learn {
             if known.is_empty() {
                 "none".into()
             } else {
-                known.keys().cloned().collect::<Vec<_>>().join(", ")
+                untrusted("used skills", &known.keys().take(80).cloned().collect::<Vec<_>>().join(", "))
             }
         );
         let text = |d: &str| json!({ "type": "string", "description": d });
@@ -212,16 +194,16 @@ impl JobHandler for Learn {
                 }] }
             }
         });
-        if !job.read(allowed)? {
+        if !job.read(|db| Ok(allowed(db, true)? && !forget::since(db, &ws, mark)?))? {
             return Outcome::done();
         }
-        let t = brain::think(
+        let t = brain::review(
             &job,
             Think {
                 run_id: worker.id.clone(),
                 agent_id: Some(worker.agent_id.clone()),
                 turn: 300_000 + (last % 100_000) as u32,
-                choice: worker.choice.clone(),
+                choice,
                 system: SYSTEM.into(),
                 prompt,
                 schema: Some(schema),
@@ -241,11 +223,13 @@ impl JobHandler for Learn {
         let worked = runs.iter().any(|r| r.state == RunState::Done);
         let actor = Actor::Agent { agent_id: worker.agent_id.clone(), run_id: worker.id.clone() };
         let stale = job.k.db().write_as(&actor.to_string(), |tx| {
-            if !allowed(tx)? {
-                return Ok(false);
-            }
             if forget::since(tx, &ws, mark)? {
-                return Ok(true);
+                // Discard the result and start again with only the surviving
+                // words. On re-entry all settings and owner scope are rechecked.
+                return Ok(Some(true));
+            }
+            if !allowed(tx, false)? {
+                return Ok(None);
             }
             for m in found.memories {
                 let save = MemorySave {
@@ -257,7 +241,7 @@ impl JobHandler for Learn {
                 };
                 let by = Saver {
                     actor: &actor,
-                    conversation_id: Some(id.clone()),
+                    conversation_id: Some(id.to_string()),
                     run_id: Some(worker.id.clone()),
                 };
                 if let Err(e) = memory::save(tx, &ws, save, &by) {
@@ -281,12 +265,17 @@ impl JobHandler for Learn {
                 }
             }
             done(tx)?;
-            Ok(false)
+            Ok(Some(false))
         })?;
         // Learned from words of someone forgotten since: look again at what is left.
-        if stale { Ok(Outcome::Again { at: job.k.now() }) } else { Outcome::done() }
+        match stale {
+            Some(true) => Ok(Outcome::Again { at: job.k.now() }),
+            Some(false) => Ok(Outcome::Done(json!({"reviewed":true}))),
+            None => Outcome::done(),
+        }
     }
 }
 pub(crate) fn register(s: &mut Setup) {
+    schedule::register(s);
     s.job("agents.learn", Learn);
 }

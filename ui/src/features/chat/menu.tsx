@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  BookOpenCheck,
   CalendarClock,
   CirclePause,
   CirclePlay,
@@ -38,6 +39,7 @@ import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
+import { LearningReview, useMayReview } from "./review-learning";
 import { FollowUps } from "./follow-ups";
 
 /** Everything that can be done to a conversation. */
@@ -50,6 +52,8 @@ export function ConversationMenu({
 }) {
   const [renaming, setRenaming] = useState(false);
   const [resultsFor, setResultsFor] = useState<string>();
+  const [reviewFor, setReviewFor] = useState<string>();
+  const review = useMayReview(c);
   const [follows, setFollows] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const { actor, byId } = useWho();
@@ -127,6 +131,12 @@ export function ConversationMenu({
       icon: GitBranch,
       onSelect: () => branch.mutate({ id }),
     },
+    review &&
+      !!agent && {
+        label: t("Review for learning"),
+        icon: BookOpenCheck,
+        onSelect: () => setReviewFor(id),
+      },
     usage,
     "separator",
     c.state === "paused"
@@ -183,6 +193,9 @@ export function ConversationMenu({
       )}
       {resultsFor === id && can("messages.list") && (
         <ResultsPicker key={id} chat={c} close={() => setResultsFor(undefined)} />
+      )}
+      {review && reviewFor === id && agent && (
+        <LearningReview key={id} id={id} agent={agent} close={() => setReviewFor(undefined)} />
       )}
       {follows && <FollowUps c={c} close={() => setFollows(false)} />}
       {!readOnly && (

@@ -21,6 +21,22 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Review for learning": "सीखने के लिए समीक्षा",
+  "Review queued": "समीक्षा कतार में है",
+  "Review now": "अभी समीक्षा करें",
+  "1 completed reply": "1 पूरा जवाब",
+  "{n} completed replies": "{n} पूरे जवाब",
+  "Last review": "पिछली समीक्षा",
+  "A review is already underway.": "समीक्षा पहले से चल रही है।",
+  "Wait for this chat to finish or resume the agent first.":
+    "चैट का काम पूरा होने तक रुकें या पहले एजेंट फिर से चालू करें।",
+  "No new replies to review.": "समीक्षा के लिए कोई नया जवाब नहीं है।",
+  "This AI will review up to 40 of your messages and their replies, starting with the oldest unreviewed pair. This can use AI credits.":
+    "यह एआई आपके ज़्यादा से ज़्यादा 40 संदेश और उनके जवाब देखेगा। सबसे पहले वे पुराने संदेश देखे जाएँगे जिनकी अभी समीक्षा नहीं हुई है। इसमें एआई क्रेडिट लग सकते हैं।",
+  "It can save memories in this workspace. You decide which suggested skills to use.":
+    "इस कार्यक्षेत्र में यादें सहेजी जा सकती हैं। सुझाए गए कौशलों में से कौन से इस्तेमाल हों, यह आप तय करते हैं।",
+  "Reconnect the original AI account to review these replies.":
+    "इन जवाबों की समीक्षा के लिए पहले वाला एआई खाता फिर जोड़ें।",
   ...uploadHi,
   "Mark as read": "पढ़ा हुआ दिखाएँ",
   "Mark as unread": "बिना पढ़ा दिखाएँ",

@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose a listed review interval.": "सूची से समीक्षा का अंतराल चुनें।",
+  "Choose an open one-to-one chat with learning enabled.": "किसी एक एजेंट की खुली चैट चुनें जहाँ सीखना चालू है।",
+  "Choose when to review chats for learning": "चुनें कि सीखने के लिए चैट की समीक्षा कब हो",
+  "Only the owner can review learning.": "केवल मालिक सीखने के लिए समीक्षा कर सकता है।",
+  "Review completed replies for learning": "सीखने के लिए पूरे जवाबों की समीक्षा करें",
+  "See which replies are ready for learning": "देखें कि किन जवाबों से सीखा जा सकता है",
+  "These replies changed or a review has started. Check the chat again.":
+    "जवाब बदल गए हैं या समीक्षा शुरू हो गई है। चैट फिर से देखें।",
   "The agent needs its own folder inside this workspace.": "एजेंट को इस वर्कस्पेस में अपना फ़ोल्डर चाहिए।",
   "Restore the original folder and remove any shortcuts in its place.":
     "मूल फ़ोल्डर वापस रखें और उसकी जगह बने शॉर्टकट हटाएँ।",

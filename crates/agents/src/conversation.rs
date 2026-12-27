@@ -426,7 +426,10 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
         tx.advance::<ConversationMachine>(id, e, None)?;
         match e {
             ConversationEvent::Archive => {
-                crate::run::stop_conversation(tx, id, "The conversation was archived.")?
+                crate::run::stop_conversation(tx, id, "The conversation was archived.")?;
+                if c.actor == chausar_kernel::Actor::Owner {
+                    crate::learn::archived(tx, &ws, id)?;
+                }
             }
             ConversationEvent::Resume | ConversationEvent::Restore => crate::run::next(tx, id)?,
             ConversationEvent::Pause => {}

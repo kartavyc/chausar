@@ -1,4 +1,13 @@
 export const learningHi = {
+  "After this many replies": "इतने जवाबों के बाद",
+  "{n} replies": "{n} जवाब",
+  "After a quiet period": "बातचीत रुके इतना समय होने पर",
+  "{n} minutes": "{n} मिनट",
+  "Review when I archive a chat": "जब मैं चैट को पुराने में रखूँ, तब समीक्षा करें",
+  "The first matching rule starts a review of your completed one-to-one replies. Changes apply from the next reply or archive.":
+    "जो शर्त पहले पूरी होगी उसी पर आपकी आमने-सामने की चैट के पूरे जवाबों की समीक्षा होगी। बदलाव अगले जवाब से या चैट को पुराने में रखने से लागू होंगे।",
+  "No automatic reviews. Use Review for learning in a one-to-one chat.":
+    "समीक्षा अपने आप नहीं होगी। किसी एक एजेंट की चैट में सीखने के लिए समीक्षा चुनें।",
   "Learning from work": "काम से सीखना",
   "Applies to this workspace. Changing this leaves saved skills and memories in place.":
     "इस कार्यक्षेत्र पर लागू होता है। इसे बदलने पर सहेजे गए कौशल और यादें बनी रहेंगी।",

@@ -5568,6 +5568,16 @@ export type Learn = {
 
 export type LearningLevel = "off" | "manual" | "suggest";
 
+export type LearningReview = {
+  replies: number;
+  key?: string | null;
+  provider_id?: string | null;
+  model?: string | null;
+  busy: boolean;
+  pending: boolean;
+  reviewed_at?: number | null;
+};
+
 export type Learnt = {
   facts: ProfileFact[];
   /** What was not taken as it was given, and why. */
@@ -11060,6 +11070,19 @@ export type Review = {
 
 export type ReviewAction = "submit" | "approve" | "request_changes" | "withdraw" | "archive" | "restore";
 
+export type ReviewChat = {
+  id: string;
+  key: string;
+};
+
+export type ReviewTiming = {
+  /** 0 means off. */
+  turns: number;
+  /** 0 means off. */
+  idle_minutes: number;
+  archive: boolean;
+};
+
 export type ReviewYear = {
   year?: number | null;
 };
@@ -12034,6 +12057,11 @@ export type SetPortrait = {
   previous: string;
   /** Exactly 96 × 96 RGBA pixels in lowercase hexadecimal. Null removes the picture. */
   rgba?: string | null;
+};
+
+export type SetReviewTiming = {
+  expected: ReviewTiming;
+  timing: ReviewTiming;
 };
 
 export type SetRole = {
@@ -17592,12 +17620,18 @@ export interface Ops {
   "skills.reject": { input: SkillReject; output: Skill };
   /** Delete a skill (delete) */
   "skills.remove": { input: ById; output: Done };
+  /** Review completed replies for learning (admin) */
+  "skills.review_chat": { input: ReviewChat; output: Done };
+  /** See which replies are ready for learning (read) */
+  "skills.review_status": { input: ById; output: LearningReview };
   /** Go back to an earlier version of a skill (admin) */
   "skills.rollback": { input: SkillRollback; output: Skill };
   /** Save a skill (write) */
   "skills.save": { input: SkillSave; output: Skill };
   /** Change how this workspace learns (admin) */
   "skills.set_learning": { input: SetLearning; output: Workspace };
+  /** Choose when to review chats for learning (admin) */
+  "skills.set_review_timing": { input: SetReviewTiming; output: Workspace };
   /** Turn a skill on or off (write) */
   "skills.switch": { input: SkillSwitch; output: Skill };
   /** Save a correction for future work (admin) */
