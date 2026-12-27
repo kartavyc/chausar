@@ -168,8 +168,8 @@
       {
         "id": "OB-agents-028",
         "status": "partial",
-        "file": "crates/agents/tests/goals.rs",
-        "note": "Goal checks can require more work. Ordinary replies lack a background duplicate and completeness check."
+        "file": "ui/tests/e2e/agent-finish.spec.ts",
+        "note": "An optional check on direct replies flags open steps, a failed or uncertain last change, a missing file or repeated text. It replaces a completion notice without retrying the work or making an extra AI call. This is not a general check of whether the answer satisfies every requirement."
       },
       {
         "id": "OB-messaging-001",
@@ -216,8 +216,8 @@
       {
         "id": "OB-messaging-008",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-tool-choice.spec.ts",
-        "note": "Select a teammate, skill, exact workspace file or a connected tool in the composer. Tool selection is for owners in direct chats, one tool per request. Names of agents remain editable text."
+        "file": "ui/tests/e2e/chat-tools.spec.ts",
+        "note": "Tools groups workspace files, skills, people, app connections and meeting notes. Direct owners can request one connected tool at a time. Agent names are still editable text. Closing the file picker returns focus to the unchanged draft."
       },
       {
         "id": "OB-messaging-009",
@@ -841,7 +841,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/gmail-sync.spec.ts",
-        "note": "Direct Gmail Inbox reports gaps when history expires and stops after disconnect. Direct email replies can include prechecked files, saved replies and signatures. Full folder and live-server coverage is incomplete."
+        "note": "Direct Gmail sync can be checked per account. Vanished messages, a history restart and provider pauses are reported separately. Replies can include prechecked files, signatures and saved text. Full IMAP and SMTP folders, missed mail recovery and live accounts are outstanding."
       },
       {
         "id": "OB-communications-009",
@@ -1278,8 +1278,8 @@
       {
         "id": "OB-onboarding-001",
         "status": "partial",
-        "file": "ui/tests/e2e/continue-plan.spec.ts",
-        "note": "Choose an AI and resume an unfinished earning conversation. Review the first delivery and goals without starting work. The first launch and hosted account setup differ."
+        "file": "ui/tests/e2e/first-choice.spec.ts",
+        "note": "Choose an AI and review an editable starting request for a business, skill or CV. Return to current work and drafts in the workspace. Local checks cover conflicts, group chats, narrow screens and Hindi. The first launch and hosted account setup differ."
       },
       {
         "id": "OB-onboarding-002",
@@ -2035,7 +2035,7 @@
         "name": "Google inbox and calendar access",
         "status": "partial",
         "file": "ui/tests/e2e/gmail-sync.spec.ts",
-        "note": "Gmail via Composio can provide tools for chat. Automatic Inbox sync is separate and needs a direct Google connection. Local tests cover direct sync gaps and disconnects, not a live mailbox or calendar.",
+        "note": "Gmail tools connected through Composio serve chat. Automatic Inbox sync and Check now use a separate direct Google connection. Fictional accounts cover missing messages, rate pauses and revocation. No real inbox or calendar was used.",
         "upstream": [
           "packages/adapters/src/integrations"
         ]
