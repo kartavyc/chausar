@@ -1,8 +1,6 @@
 //! Repair a lost send response. A search hit alone is not proof, and no hit
 //! cannot distinguish a failed send from a mailbox still indexing the message.
-use super::{
-    Direction, Message, OutboxEvent, OutboxMachine, OutboxState, Thread, completion, message, routing, thread,
-};
+use super::{Direction, Message, OutboxState, Thread, completion, message, routing, thread};
 use crate::{
     adapters::{graph, mail},
     connection::{self, Connection, ConnectionState},

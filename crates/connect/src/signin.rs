@@ -446,7 +446,7 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     } else {
         None
     };
-    let row = ctx.read(|db| connection::get(db, ws, id))?;
+    let row = ctx.read(|db| connection::get(db, &ws, id))?;
     hub.pending().retain(|_, p| p.connection_id != row.id);
     if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         let conn = hub.conn(ctx, row.clone())?;

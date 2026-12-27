@@ -1,7 +1,7 @@
 //! A short-lived grant issued only by Review on this engine. Receipts still
 //! resolve exact replays after restart, without starting another dispatch.
 use super::*;
-use chausar_kernel::{Secret, kernel::OwnerDevices};
+use chausar_kernel::{MINUTE, Secret, kernel::OwnerDevices};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::sync::Arc;
