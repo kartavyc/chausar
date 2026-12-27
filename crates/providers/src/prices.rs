@@ -108,7 +108,7 @@ const PRICES: &[Price] = &[
 ];
 
 /// `gpt-5.2` also covers `gpt-5.2-2025-12-11` and `claude-haiku-4-5-20251001`, but not `gpt-5.2-pro`.
-fn same_model(listed: &str, asked: &str) -> bool {
+pub(crate) fn same_model(listed: &str, asked: &str) -> bool {
     asked.strip_prefix(listed).is_some_and(|rest| {
         rest.is_empty()
             || rest.strip_prefix('-').is_some_and(|d| {
@@ -131,6 +131,17 @@ pub fn cost(seller: Seller, model: &str, t: &Tokens, now: Ms) -> Option<u64> {
     }
     let sum = t.fresh * rate[0] + t.cached * rate[1] + t.written * rate[2] + t.output * rate[3];
     Some(sum.div_ceil(1000))
+}
+
+/// Maximum standard-tier price for the request, including any published longer
+/// context rate and any announced increase while the request could be in flight.
+pub(crate) fn maximum(seller: Seller, model: &str, input: u64, output: u64, now: Ms) -> Option<u64> {
+    PRICES
+        .iter()
+        .filter(|p| p.seller == seller && same_model(p.model, model) && p.until.is_none_or(|u| now < u))
+        .flat_map(|p| std::iter::once(p.base).chain(p.long.map(|(_, rate)| rate)))
+        .map(|rate| (input * rate[0].max(rate[1]).max(rate[2]) + output * rate[3]).div_ceil(1000))
+        .max()
 }
 
 #[cfg(test)]

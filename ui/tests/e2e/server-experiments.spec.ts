@@ -1,36 +1,26 @@
 import type { Pairing } from "../../src/contracts";
-import { expect, test, KEYS } from "./fixtures";
+import { expect, test } from "./fixtures";
 
-test("only a confirmed choice enables background summaries across this server", async ({ fresh, page }) => {
-  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
-  const first = await fresh.workspace("Garden shop");
-  const second = await fresh.workspace("Flower shop");
-  await fresh.open(page, "/settings", first);
+test("background reviews are off and require a supported account and owner consent", async ({
+  fresh,
+  page,
+}) => {
+  const ws = await fresh.workspace("Garden shop");
+  await fresh.open(page, "/settings", ws);
   const search = page.getByRole("searchbox", { name: "Search settings" });
-  await search.fill("background summaries");
+  await search.fill("background reviews");
   await search.press("Enter");
-  const group = page.getByRole("group", { name: "Experimental features" });
+  const group = page.getByRole("group", { name: "Background reviews" });
   await expect(group).toBeFocused();
-  const toggle = page.getByRole("switch", { name: /Background chat summaries/ });
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
-  const confirm = page.getByRole("dialog", { name: "Allow AI charges for background summaries?" });
-  await expect(confirm).toContainText("every workspace on this server");
-  await confirm.getByRole("button", { name: "Cancel" }).click();
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
-  await confirm.getByRole("button", { name: "Allow charges and turn on" }).click();
-  await expect(toggle).toBeChecked();
-  expect(await fresh.call("servers.experiments", {}, second)).toMatchObject({ background_summaries: true });
-  await page.reload();
-  await expect(toggle).toBeChecked();
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
-  await page.reload();
-  await expect(toggle).not.toBeChecked();
+  await expect(group.getByText("Background reviews are off.")).toBeVisible();
+  await expect(group.getByLabel("Daily spending cap in US dollars")).toBeEmpty();
+  await expect(group.getByRole("button", { name: "Allow background reviews" })).toBeDisabled();
+  await expect(
+    group.getByRole("checkbox", { name: "Send me an in-app notice when a follow-up suggestion is ready." }),
+  ).not.toBeChecked();
 });
 
-test("a teammate cannot open or find experimental features", async ({ app, page }) => {
+test("a teammate cannot open or find background review settings", async ({ app, page }) => {
   const ws = await app.workspace("Members");
   const { code } = (await app.call("devices.pair_start", {
     name: "Assistant",
@@ -45,7 +35,7 @@ test("a teammate cannot open or find experimental features", async ({ app, page 
   const { ok } = (await response.json()) as { ok: { token: string } };
   await page.goto(app.url + "/settings/servers?show=experiments#token=" + ok.token);
   await expect(page.getByRole("alert")).toContainText("unavailable here");
-  await expect(page.getByRole("switch", { name: /Background chat summaries/ })).toHaveCount(0);
-  await page.getByRole("searchbox", { name: "Search settings" }).fill("experimental features");
+  await expect(page.getByRole("group", { name: "Background reviews" })).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("background reviews");
   await expect(page.getByText("No matching settings")).toBeVisible();
 });

@@ -80,12 +80,13 @@ impl ProviderHub {
     }
     /// Make a runtime available under `id`.
     pub fn add(&self, id: &str, name: &str, runtime: Arc<dyn Runtime>) {
+        let client_id = self.entry(id).map_or_else(String::new, |_| chausar_kernel::new_id("client"));
         self.put(
             id,
             Entry {
                 name: name.into(),
                 runtime,
-                client_id: String::new(),
+                client_id,
                 backend: None,
                 looking: Arc::default(),
                 trying: Arc::default(),
@@ -128,9 +129,32 @@ impl ProviderHub {
     /// The runtime that does work for a workspace, or a structured error saying what the owner has to
     /// do: `auth_required` and `missing` carry `data.provider`.
     pub fn resolve(&self, k: &Kernel, workspace: &str, want: &Choice) -> Result<Resolved> {
+        k.db().read(|db| self.resolve_from(db, workspace, want))
+    }
+
+    /// Resolve within the same snapshot that authorizes a background request.
+    pub fn resolve_in(&self, db: &Connection, workspace: &str, want: &Choice) -> Result<Resolved> {
+        let resolved = self.resolve_from(db, workspace, want)?;
+        if self.managed && store::get(db, &resolved.provider_id)?.reach.client_id != resolved.client_id {
+            return Err(Self::removed_since(&resolved.provider_id));
+        }
+        Ok(resolved)
+    }
+
+    pub fn review_available(&self, db: &Connection, r: &Resolved, now: chausar_kernel::Ms) -> Result<bool> {
+        if !self.managed {
+            return Ok(true);
+        }
+        let p = store::get(db, &r.provider_id)?;
+        Ok(!p.disabled
+            && !p.spent
+            && !p.limits.iter().any(|l| l.used_percent >= 100.0 && l.resets_at.is_none_or(|end| end > now)))
+    }
+
+    fn resolve_from(&self, db: &Connection, workspace: &str, want: &Choice) -> Result<Resolved> {
         let mut want = want.clone();
         if self.managed {
-            let (choices, all) = k.db().read(|c| Ok((store::choices(c)?, store::list(c)?)))?;
+            let (choices, all) = (store::choices(db)?, store::list(db)?);
             let only = || {
                 all.iter()
                     .find(|p| p.default)
@@ -149,15 +173,13 @@ impl ProviderHub {
             let Some(id) = &want.provider_id else { return Err(nothing_chosen(&all)) };
             let p = all.iter().find(|p| p.id == *id).ok_or_else(|| Error::not_found("provider", id))?;
             usable(p)?;
-            if !k.db().read(|c| self.may_work(c, p, workspace))? {
+            if !self.may_work(db, p, workspace)? {
                 if p.reach.scoped {
                     return Err(fault::no_access(id));
                 }
-                let name = k.db().read(|c| {
-                    let name =
-                        c.query_row("SELECT name FROM workspaces WHERE id=?", [workspace], |r| r.get(0));
-                    Ok(name.unwrap_or_else(|_| "this business".to_string()))
-                })?;
+                let name: String = db
+                    .query_row("SELECT name FROM workspaces WHERE id=?", [workspace], |r| r.get(0))
+                    .unwrap_or_else(|_| "this business".to_string());
                 return Err(fault::not_for_work(id, &p.name, &name));
             }
         }

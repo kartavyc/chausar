@@ -163,6 +163,44 @@ impl Desk {
     pub async fn ok(&self, op: &str, input: Value) -> Value {
         self.call(op, input).await.unwrap_or_else(|e| panic!("{op}: {e:?}"))
     }
+    pub async fn review_agent(&self) -> String {
+        use chausar_providers::{Choice, runtime::Runtime, testkit::MODEL};
+
+        self.brain.can(chausar_providers::runtime::Capabilities {
+            sessions: false,
+            compact: false,
+            ..self.brain.capabilities()
+        });
+        let agent = id(&self.lead().await);
+        let provider = self
+            .k
+            .ext::<ProviderHub>()
+            .unwrap()
+            .resolve(&self.k, self.owner().workspace().unwrap(), &Choice::default())
+            .unwrap()
+            .provider_id;
+        self.ok("agents.update", json!({"id":agent,"provider_id":provider,"model":MODEL})).await;
+        agent
+    }
+
+    pub async fn allow_reviews(&self, agent: &str, cents: u32, proactive: bool) -> Value {
+        let before = self.ok("agents.background_reviews", json!({"agent_id":agent})).await;
+        self.ok(
+            "agents.set_background_reviews",
+            json!({
+                "previous":before["revision"],
+                "enable":{
+                    "agent_id":agent,
+                    "seen":before["selection"]["seen"],
+                    "daily_limit":{"minor":cents,"currency":"USD"},
+                    "allow_reviews":true,
+                    "proactive_messages":proactive
+                }
+            }),
+        )
+        .await
+    }
+
     pub async fn lead(&self) -> Value {
         let all = self.ok("agents.list", json!({})).await;
         all.as_array().expect("a list").iter().find(|a| a["lead"] == true).expect("a lead agent").clone()

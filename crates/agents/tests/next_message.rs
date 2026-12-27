@@ -18,6 +18,11 @@ const OFFER: &str = "Which package weighs less?";
 const QUESTION: &str = "Compare the two boxes.";
 const REPLY: &str = "The small box costs less.";
 
+async fn ready(d: &Desk, cents: u32, proactive: bool) {
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, cents, proactive).await;
+}
+
 async fn set(d: &Desk, chat: &str, enabled: bool) {
     d.ok(SET, json!({"conversation_id":chat, "enabled":enabled})).await;
 }
@@ -52,6 +57,7 @@ async fn away_for_minutes_then_back_and_restarted_never_bills_twice() {
     let brain = Scripted::new([answer(REPLY)]);
     brain.then([answer(OFFER)]).then([answer(REPLY)]).then([answer("How much could we save?")]);
     let d = Desk::new(brain).await;
+    ready(&d, 10, false).await;
     let chat = d.chat().await;
     set(&d, &chat, true).await;
     let pair = turn(&d, &chat, QUESTION).await;
@@ -136,6 +142,12 @@ impl Runtime for Held {
     fn capabilities(&self) -> Capabilities {
         self.0.capabilities()
     }
+    fn review_cost_bound(&self, model: &str, bytes: usize, now: i64) -> Option<u64> {
+        self.0.review_cost_bound(model, bytes, now)
+    }
+    async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.turn(req, events).await
+    }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         self.0.models().await
     }
@@ -148,13 +160,14 @@ impl Runtime for Held {
     }
 }
 
-async fn pending() -> (Desk, Arc<Notify>, String, Value) {
+async fn pending_with_budget(cents: u32) -> (Desk, Arc<Notify>, String, Value) {
     let brain = Scripted::new([answer(REPLY)]);
     brain.then([answer(OFFER)]);
     let hub = ProviderHub::empty();
     let release = Arc::new(Notify::new());
     hub.add("held", "Held", Arc::new(Held(brain.clone(), release.clone())));
     let d = Desk::on(hub, brain).await;
+    ready(&d, cents, false).await;
     let chat = d.chat().await;
     set(&d, &chat, true).await;
     let pair = turn(&d, &chat, QUESTION).await;
@@ -164,7 +177,7 @@ async fn pending() -> (Desk, Arc<Notify>, String, Value) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn off_then_on_drops_a_paid_sample_and_a_racing_manual_request_cannot_repeat_it() {
-    let (d, release, chat, pair) = pending().await;
+    let (d, release, chat, pair) = pending_with_budget(10).await;
     assert!(d.ok(ASK, pair.clone()).await.is_null());
     set(&d, &chat, false).await;
     set(&d, &chat, true).await;
@@ -176,7 +189,7 @@ async fn off_then_on_drops_a_paid_sample_and_a_racing_manual_request_cannot_repe
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_message_during_sampling_retires_the_previous_offer() {
-    let (d, release, chat, pair) = pending().await;
+    let (d, release, chat, pair) = pending_with_budget(10).await;
     d.brain.then([answer("A new answer.")]).then([answer("How does the new one compare?")]);
     let new_pair = turn(&d, &chat, "Use a different box.").await;
     release.notify_one();
@@ -191,6 +204,7 @@ async fn a_crash_after_dispatch_never_repeats_an_uncertain_sample() {
     let brain = Scripted::new([answer(REPLY)]);
     brain.then([Step::Hang]).then([answer("Do not repeat this.")]);
     let d = Desk::new(brain).await;
+    ready(&d, 10, false).await;
     let chat = d.chat().await;
     set(&d, &chat, true).await;
     let pair = turn(&d, &chat, QUESTION).await;
@@ -206,6 +220,7 @@ async fn a_crash_after_dispatch_never_repeats_an_uncertain_sample() {
 #[tokio::test(flavor = "multi_thread")]
 async fn spent_budget_and_private_words_skip_the_extra_request() {
     let d = Desk::new(Scripted::replying(|_| vec![answer(REPLY)])).await;
+    ready(&d, 10, false).await;
     let chat = d.chat().await;
     set(&d, &chat, true).await;
     let private = turn(&d, &chat, "Where is the password field?").await;
@@ -223,7 +238,7 @@ async fn spent_budget_and_private_words_skip_the_extra_request() {
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_off_before_the_job_starts_avoids_the_charge() {
     // A sample for another chat holds this workspace's lane.
-    let (d, release, _, _) = pending().await;
+    let (d, release, _, _) = pending_with_budget(10).await;
     let chat = d.chat().await;
     d.brain.then([answer(REPLY)]).then([answer("Should never sample this.")]);
     set(&d, &chat, true).await;
@@ -238,11 +253,95 @@ async fn switching_off_before_the_job_starts_avoids_the_charge() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_switch_while_away_invalidates_the_sample_without_using_the_new_model() {
-    let (d, release, chat, pair) = pending().await;
+    let (d, release, chat, pair) = pending_with_budget(10).await;
     d.ok("conversations.choose_ai", json!({"id":chat,"choice":{"provider_id":"held","model":"another"}}))
         .await;
     release.notify_one();
     finished(&d, 1).await;
     assert!(d.ok(GET, pair).await["text"].is_null());
     assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_notice_requires_separate_consent_and_can_only_be_claimed_once() {
+    for proactive in [false, true] {
+        let brain = Scripted::new([answer(REPLY)]);
+        brain.then([answer(OFFER)]);
+        let d = Desk::new(brain).await;
+        ready(&d, 10, proactive).await;
+        let chat = d.chat().await;
+        set(&d, &chat, true).await;
+        let pair = turn(&d, &chat, QUESTION).await;
+        finished(&d, 1).await;
+        assert_eq!(d.ok(GET, pair).await["text"], OFFER);
+        let notice = json!({"conversation_id": chat});
+        let member = d.owner().with_actor(Actor::Person { device_id: "one".into(), role: Role::Member });
+        assert!(member.call("agents.background_review_notice", notice.clone()).await.is_err());
+        let (a, b) = tokio::join!(
+            d.ok("agents.background_review_notice", notice.clone()),
+            d.ok("agents.background_review_notice", notice)
+        );
+        assert_eq!(u8::from(a == true) + u8::from(b == true), u8::from(proactive));
+        assert_eq!(d.said(&chat).await.len(), 2);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn simultaneous_learning_and_follow_up_share_one_reservation() {
+    let (d, release, _, _) = pending_with_budget(1).await;
+    let state = d.ok("agents.background_reviews", json!({})).await;
+    assert_eq!(state["counted_micros"], 10_000);
+
+    // The learning job uses its own lane so it can run during the held follow-up.
+    d.brain.then([answer(REPLY)]);
+    let learn = d.chat().await;
+    turn(
+        &d,
+        &learn,
+        "Before updating the workshop plan please check the ordering dates and the fabric needed for class.",
+    )
+    .await;
+    d.clock.advance(11 * MINUTE);
+    testkit::eventually("the learning job was refused before dispatch", || {
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM jobs WHERE kind='agents.learn' AND state='done'
+             AND json_extract(payload,'$.conversation_id')=?)",
+                    [&learn],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert_eq!(d.brain.seen().len(), 3);
+    release.notify_one();
+    finished(&d, 1).await;
+    assert_eq!(d.ok("agents.background_reviews", json!({})).await["counted_micros"], 50);
+    d.clock.advance(chausar_kernel::DAY);
+    assert_eq!(d.ok("agents.background_reviews", json!({})).await["counted_micros"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn replacing_a_client_under_the_same_provider_id_requires_new_consent() {
+    let (d, release, chat, pair) = pending_with_budget(10).await;
+    let next = Scripted::replying(|_| vec![answer(REPLY)]);
+    next.can(d.brain.capabilities());
+    let hub = d.k.ext::<ProviderHub>().unwrap();
+    hub.add("held", "Replacement workshop account", next.clone());
+    assert_eq!(d.ok("agents.background_reviews", json!({})).await["needs_consent"], true);
+    release.notify_one();
+    finished(&d, 1).await;
+    assert!(d.ok(GET, pair).await["text"].is_null());
+
+    let new_pair = turn(&d, &chat, QUESTION).await;
+    finished(&d, 2).await;
+    assert_eq!(next.seen().len(), 1);
+    assert!(d.ok(GET, new_pair).await["text"].is_null());
+    let agent = id(&d.lead().await);
+    d.allow_reviews(&agent, 10, false).await;
+    turn(&d, &chat, QUESTION).await;
+    finished(&d, 3).await;
+    assert_eq!(next.seen().len(), 3);
 }

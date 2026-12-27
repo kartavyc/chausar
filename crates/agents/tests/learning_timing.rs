@@ -57,6 +57,8 @@ async fn reviewed(d: &Desk, n: usize) {
 #[tokio::test(flavor = "multi_thread")]
 async fn quiet_time_moves_to_the_last_completed_reply() {
     let d = desk().await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let c = d.chat().await;
     set(&d, timing(0, 10, false), timing(0, 15, false)).await;
     say(&d, &c, "First").await;
@@ -106,6 +108,8 @@ async fn only_the_owner_can_review_once_and_only_the_previewed_replies() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_completed_turns_count_and_archive_is_a_separate_opt_in() {
     let d = desk().await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let c = d.chat().await;
     let mut current = timing(0, 10, false);
     for n in [40, 20, 10] {
@@ -135,6 +139,8 @@ async fn only_completed_turns_count_and_archive_is_a_separate_opt_in() {
 #[tokio::test(flavor = "multi_thread")]
 async fn higher_thresholds_start_once_each_and_do_not_replay_the_previous_batch() {
     let d = desk().await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let c = d.chat().await;
     let mut old = timing(0, 10, false);
     for (index, n) in [20u8, 40].into_iter().enumerate() {

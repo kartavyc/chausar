@@ -13,14 +13,24 @@ use std::time::Duration;
 /// Never follows redirects: the key belongs to one address.
 pub fn client() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| builder().build().unwrap_or_default())
+}
+
+pub fn review_client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("Chausar/", env!("CARGO_PKG_VERSION")))
+        builder()
+            .retry(reqwest::retry::never())
             .build()
-            .unwrap_or_default()
+            .expect("the background review HTTP client can be configured")
     })
+}
+
+fn builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(concat!("Chausar/", env!("CARGO_PKG_VERSION")))
 }
 
 /// What went wrong, and whether the same request may work in a moment.

@@ -10,23 +10,22 @@ use common::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const GET: &str = "servers.experiments";
-const SET: &str = "servers.set_experiments";
+const GET: &str = "agents.background_reviews";
+const SET: &str = "agents.set_background_reviews";
 const KEY: &str = "experiments.background_summaries";
 const RESULT: &str = "The workshop chose indigo.";
 const POLICY: &str = "conversations.set_context_policy";
 
-fn change(revision: &str, enabled: bool) -> Value {
-    json!({"previous":revision, "background_summaries":enabled, "allow_ai_costs":enabled})
-}
-
 async fn toggle(d: &Desk, enabled: bool) -> Value {
+    if enabled {
+        let agent = d.review_agent().await;
+        return d.allow_reviews(&agent, 10, false).await;
+    }
     let old = d.ok(GET, json!({})).await;
-    d.ok(SET, change(&text(&old, "revision"), enabled)).await
+    d.ok(SET, json!({"previous":old["revision"]})).await
 }
 
-async fn denied(c: Ctx) {
-    let input = change("", true);
+async fn denied(c: Ctx, input: &Value) {
     assert!(c.call(GET, json!({})).await.is_err());
     assert!(c.call(SET, input.clone()).await.is_err());
     assert!(c.call("tools.call", json!({"name":SET,"input":input})).await.is_err());
@@ -34,49 +33,82 @@ async fn denied(c: Ctx) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn server_consent_is_explicit_owner_only_revision_checked_and_persistent() {
+async fn consent_is_explicit_owner_only_revision_checked_and_workspace_scoped() {
     let d = Desk::new(Scripted::echo()).await;
+    let lead = d.review_agent().await;
+    let shown = d.ok(GET, json!({"agent_id":lead})).await;
+    let input = json!({"previous": "", "enable": {
+        "agent_id":lead, "seen":shown["selection"]["seen"], "allow_reviews":true,
+        "daily_limit":{"minor":10,"currency":"USD"}, "proactive_messages":false
+    }});
     let other = id(&d.ok("workspaces.create", json!({"kind":"business","name":"Workshop"})).await);
     for role in [Role::Viewer, Role::Member] {
-        denied(d.owner().with_actor(Actor::Person { device_id: "test".into(), role })).await;
+        denied(d.owner().with_actor(Actor::Person { device_id: "test".into(), role }), &input).await;
     }
     let agent = d.agent("Guide").await;
     for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
         d.ok("agents.update", json!({"id":agent,"autonomy":level})).await;
         let ctx = testkit::agent(&d.k, &agent);
         assert_eq!(ctx.autonomy().unwrap(), level);
-        denied(ctx).await;
-        denied(d.owner().with_actor(Actor::Workflow {
-            workflow_id: "w".into(),
-            run_id: "r".into(),
-            step: None,
-            reach: Some(Reach { autonomy: level, agents: vec![agent.clone()], tools: None, author: None }),
-        }))
+        denied(ctx, &input).await;
+        denied(
+            d.owner().with_actor(Actor::Workflow {
+                workflow_id: "w".into(),
+                run_id: "r".into(),
+                step: None,
+                reach: Some(Reach {
+                    autonomy: level,
+                    agents: vec![agent.clone()],
+                    tools: None,
+                    author: None,
+                }),
+            }),
+            &input,
+        )
         .await;
     }
-    assert_eq!(d.ok(GET, json!({})).await, json!({"background_summaries":false,"revision":""}));
-    for attempt in [
-        json!({"previous":"","background_summaries":true}),
-        json!({"previous":"","background_summaries":true,"allow_ai_costs":false}),
-        json!({"previous":"","background_summaries":true,"allow_ai_costs":true,"unrelated":true}),
+    let other = d.k.ctx(Actor::Owner, Some(&other));
+    assert!(other.call(SET, input.clone()).await.is_err());
+    assert!(other.call(GET, json!({})).await.unwrap()["agent_id"].is_null());
+    for (field, value) in [
+        ("allow_reviews", json!(false)),
+        ("daily_limit", json!({"minor":0,"currency":"USD"})),
+        ("seen", json!("wrong")),
     ] {
-        assert!(d.call(SET, attempt).await.is_err());
+        let mut invalid = input.clone();
+        invalid["enable"][field] = value;
+        assert!(d.call(SET, invalid).await.is_err());
     }
-    let forged = json!({"revision":"experiment_forged","background_summaries":true});
-    assert!(d.call("settings.set", json!({"key":KEY,"value":forged})).await.is_err());
-    assert!(d.call("settings.get", json!({"key":KEY})).await.is_err());
-    let saved = d.ok(SET, change("", true)).await;
-    assert_eq!(saved["background_summaries"], true);
-    assert_eq!(d.k.ctx(Actor::Owner, Some(&other)).call(GET, json!({})).await.unwrap(), saved);
+    assert!(
+        d.call(
+            "servers.set_experiments",
+            json!({
+                "previous":"", "background_summaries":true, "allow_ai_costs":true
+            })
+        )
+        .await
+        .is_err()
+    );
+    let saved = d.ok(SET, input.clone()).await;
+    assert_eq!(saved["agent_id"], lead);
+    let protected: String =
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT key FROM settings WHERE key LIKE 'experiments.reviews.consent.%'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+    assert!(d.call("settings.set", json!({"key":protected,"value":null})).await.is_err());
     let d = d.restart().await;
     assert_eq!(d.ok(GET, json!({})).await, saved);
-    assert_eq!(d.call(SET, change("", false)).await.unwrap_err().code, Code::Conflict);
     let off = toggle(&d, false).await;
-    assert_eq!(off["background_summaries"], false);
+    assert!(off["agent_id"].is_null());
     assert_ne!(off["revision"], saved["revision"]);
-    assert!(d.call(SET, change(&text(&saved, "revision"), true)).await.is_err());
+    assert!(d.call(SET, input).await.is_err());
     assert!(d.brain.seen().is_empty());
-    assert!(d.ok("approvals.list", json!({})).await.as_array().unwrap().is_empty());
 }
 
 // The first request fits the 24k policy. The second still fits, then its
@@ -130,11 +162,12 @@ async fn summary(d: &Desk, chat: &str) -> Value {
 async fn only_new_eligible_replies_can_start_work() {
     for enabled in [false, true] {
         let brain = scripted();
-        if enabled {
-            brain.can(Capabilities { sessions: true, ..brain.capabilities() });
-        }
         let d = Desk::new(brain).await;
-        let chat = history(&d, enabled).await;
+        if enabled {
+            toggle(&d, true).await;
+            d.brain.can(Capabilities { sessions: true, ..d.brain.capabilities() });
+        }
+        let chat = history(&d, false).await;
         if !enabled {
             toggle(&d, true).await;
         }
@@ -187,7 +220,7 @@ async fn one_idle_summary_survives_restart_and_is_used_by_the_next_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn queued_work_expires_on_consent_policy_or_manual_request_changes() {
-    for reason in ["off", "revision", "policy", "manual", "budget", "model", "delete"] {
+    for reason in ["off", "revision", "policy", "manual", "budget", "model", "restored model", "delete"] {
         let d = Desk::new(scripted()).await;
         let chat = history(&d, true).await;
         match reason {
@@ -210,6 +243,13 @@ async fn queued_work_expires_on_consent_policy_or_manual_request_changes() {
                     json!({"id":chat,"choice":{"provider_id":PROVIDER,"model":"another"}}),
                 )
                 .await;
+            }
+            "restored model" => {
+                let agent = id(&d.lead().await);
+                for model in ["another", MODEL] {
+                    d.ok("agents.update", json!({"id":agent,"model":model})).await;
+                }
+                assert_eq!(d.ok(GET, json!({})).await["needs_consent"], true);
             }
             "budget" => {
                 d.ok("agents.update", json!({"id":d.lead().await["id"],"budget":{"turns":1}})).await;
@@ -271,6 +311,16 @@ struct Held(Arc<Scripted>, Arc<tokio::sync::Notify>);
 impl Runtime for Held {
     fn capabilities(&self) -> Capabilities {
         self.0.capabilities()
+    }
+    fn review_cost_bound(&self, model: &str, bytes: usize, now: i64) -> Option<u64> {
+        self.0.review_cost_bound(model, bytes, now)
+    }
+    async fn review_turn(
+        &self,
+        req: chausar_providers::runtime::TurnRequest,
+        events: tokio::sync::mpsc::Sender<chausar_providers::runtime::TurnEvent>,
+    ) -> chausar_kernel::Result<chausar_providers::runtime::Ended> {
+        self.turn(req, events).await
     }
     async fn models(&self) -> chausar_kernel::Result<Vec<chausar_providers::runtime::ModelInfo>> {
         self.0.models().await

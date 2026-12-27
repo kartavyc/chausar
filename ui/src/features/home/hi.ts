@@ -1,4 +1,5 @@
 export const hi = {
+  "A follow-up suggestion is ready.": "आगे के सवाल का सुझाव तैयार है।",
   "My follow-ups": "मेरे फ़ॉलो-अप",
   "Only your list changes. Chats, mail and calendar events stay as they are.":
     "सिर्फ़ आपकी सूची बदलेगी। चैट, ईमेल और कैलेंडर वैसे ही रहेंगे।",

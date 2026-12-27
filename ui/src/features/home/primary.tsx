@@ -23,6 +23,7 @@ import { Button, Dialog, Field, Segmented, Select, useStore } from "@/kit";
 import { t } from "@/i18n";
 import { useAsleep } from "@/shell/asleep";
 import { Link } from "@/shell/router";
+import { BackgroundReviewSettings, backgroundReviewOps } from "@/features/settings/experiments";
 
 const ops = [
   "briefings.primary",
@@ -367,6 +368,7 @@ function Edit({
   active: Agent[];
   close: () => void;
 }) {
+  const backgroundReviews = useHasAll(backgroundReviewOps);
   const ws = useWorkspace();
   const [initial] = useState(choice);
   const [id, pick] = useState(chosen?.id);
@@ -458,6 +460,12 @@ function Edit({
           </p>
         )}
       </div>
+      {backgroundReviews && (
+        <details className="mt-4 border-t border-line pt-3">
+          <summary className="mb-3 cursor-pointer font-medium">{t("Background reviews")}</summary>
+          <BackgroundReviewSettings />
+        </details>
+      )}
     </Dialog>
   );
 }

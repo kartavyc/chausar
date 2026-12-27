@@ -79,6 +79,10 @@ impl Wire for Responses {
         }
         input.extend(a.talk.iter().cloned());
         let mut b = json!({ "model": a.model, "input": input, "stream": true, "store": false });
+        if let Some(limit) = a.review_output_limit {
+            b["max_output_tokens"] = limit.into();
+            b["service_tier"] = "default".into();
+        }
         if !a.tools.is_empty() {
             b["tools"] = a
                 .tools

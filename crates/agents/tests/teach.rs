@@ -128,6 +128,8 @@ async fn settle(d: &Desk) {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_the_owner_turns_reviewed_while_on_can_teach_and_the_old_file_and_metadata_survive() {
     let d = Desk::new(scripted()).await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let old = original(&d).await;
     let c = d.chat().await;
     finish(&d, &c, "Private old turn before disabling").await;
@@ -160,6 +162,8 @@ async fn only_the_owner_turns_reviewed_while_on_can_teach_and_the_old_file_and_m
 #[tokio::test(flavor = "multi_thread")]
 async fn switching_off_during_review_invalidates_the_answer_even_after_reenabling() {
     let d = Desk::new(scripted()).await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let old = original(&d).await;
     let c = d.chat().await;
     finish(&d, &c, "Pack the delivery").await;

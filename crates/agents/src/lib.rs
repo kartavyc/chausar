@@ -11,6 +11,7 @@
 mod access;
 pub mod agent;
 pub mod ask;
+mod background_review;
 pub mod brain;
 pub mod bundle;
 mod chat_ai;
@@ -151,6 +152,7 @@ impl Module for Agents {
         ask::register(s);
         bundle::register(s);
         compact::register(s);
+        background_review::register(s);
         conversation::register(s);
         chat_ai::register(s);
         next_message::register(s);

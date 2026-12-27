@@ -2,6 +2,7 @@
 //! was done is worth writing down as a skill. It never changes how agents behave by itself:
 //! memories keep their source, and skills wait for the owner.
 
+use crate::background_review;
 use crate::brain::{self, Think};
 use crate::conversation;
 use crate::forget;
@@ -13,7 +14,7 @@ use crate::skill::{self, SkillSave};
 use crate::toolbox;
 use crate::types::*;
 use chausar_kernel::base;
-use chausar_kernel::{Actor, Code, JobCtx, JobHandler, Outcome, Result, Setup, Tx};
+use chausar_kernel::{Actor, Code, Dispatch, JobCtx, JobHandler, Outcome, Result, Setup, Tx};
 mod batch;
 mod schedule;
 use batch::Batch;
@@ -67,6 +68,7 @@ impl JobHandler for Learn {
         if !schedule::enabled(&w)
             || request.revision != w.settings["learning_revision"]
             || job.job.attempts > 1
+            || (request.exact.is_none() && request.review.is_none())
         {
             return Outcome::done();
         }
@@ -197,27 +199,50 @@ impl JobHandler for Learn {
         if !job.read(|db| Ok(allowed(db, true)? && !forget::since(db, &ws, mark)?))? {
             return Outcome::done();
         }
-        let t = brain::review(
-            &job,
-            Think {
-                run_id: worker.id.clone(),
-                agent_id: Some(worker.agent_id.clone()),
-                turn: 300_000 + (last % 100_000) as u32,
-                choice,
-                system: SYSTEM.into(),
-                prompt,
-                schema: Some(schema),
-                tools: None,
-            },
-        )
-        .await;
-        let t = match t {
-            Ok(t) => t,
-            // Learning is a nicety. If there is no provider now, do not nag about it.
-            Err(e) if matches!(e.code, Code::AuthRequired | Code::Missing | Code::BudgetExceeded) => {
-                return Outcome::done();
+        let thought = Think {
+            run_id: worker.id.clone(),
+            agent_id: Some(worker.agent_id.clone()),
+            turn: 300_000 + (last % 100_000) as u32,
+            choice,
+            system: SYSTEM.into(),
+            prompt,
+            schema: Some(schema),
+            tools: None,
+        };
+        let t = if request.exact.is_some() {
+            match brain::review(&job, thought).await {
+                Ok(t) => t,
+                Err(e) if matches!(e.code, Code::AuthRequired | Code::Missing | Code::BudgetExceeded) => {
+                    return Outcome::done();
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) => return Err(e),
+        } else {
+            let Some(review) = &request.review else { return Outcome::done() };
+            let mut answer = None;
+            let receipt = job
+                .external(
+                    "agents.learn",
+                    &format!("background-learn:{id}:{key}"),
+                    "Review a chat for learning",
+                    json!({"conversation_id":id}),
+                    || async {
+                        match background_review::sample(&job, thought, review, id, |tx| {
+                            Ok(allowed(tx, true)? && !forget::since(tx, &ws, mark)?)
+                        })
+                        .await
+                        {
+                            Ok(t) => {
+                                answer = t;
+                                Dispatch::Confirmed(json!(null))
+                            }
+                            Err(_) => Dispatch::Unknown("Review a chat for learning".into()),
+                        }
+                    },
+                )
+                .await;
+            let (Ok(_), Some(t)) = (receipt, answer) else { return Outcome::done() };
+            t
         };
         let found: Learned = chausar_kernel::op::parse(t.data.unwrap_or_default())?;
         let worked = runs.iter().any(|r| r.state == RunState::Done);
@@ -228,7 +253,18 @@ impl JobHandler for Learn {
                 // words. On re-entry all settings and owner scope are rechecked.
                 return Ok(Some(true));
             }
-            if !allowed(tx, false)? {
+            if !allowed(tx, false)?
+                || (request.exact.is_none()
+                    && !background_review::allowed(
+                        tx,
+                        &job,
+                        &ws,
+                        &worker.agent_id,
+                        id,
+                        request.review.as_deref().unwrap_or_default(),
+                        false,
+                    )?)
+            {
                 return Ok(None);
             }
             for m in found.memories {

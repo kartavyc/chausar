@@ -3,6 +3,7 @@ import { useHasAll } from "@/engine";
 import { DesktopNoticeClicks } from "./notice-open";
 import { NoticesPoll } from "./notices-poll";
 import { DesktopNotices } from "./desktop-notices";
+import { ReviewNotices } from "./review-notices";
 import { FollowUpAlerts } from "./follow-ups";
 
 export function Always() {
@@ -13,6 +14,7 @@ export function Always() {
       <>
         <DesktopNoticeClicks />
         <FollowUpAlerts />
+        <ReviewNotices />
       </>
     );
   return (
@@ -20,6 +22,7 @@ export function Always() {
       {!central && <DesktopNotices />}
       <NoticesPoll />
       <FollowUpAlerts />
+      <ReviewNotices />
     </>
   );
 }

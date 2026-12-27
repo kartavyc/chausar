@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This AI cannot enforce a background review spending limit.":
+    "यह AI बैकग्राउंड समीक्षा के खर्च की सीमा लागू नहीं कर सकती।",
   "{name} was taken out of use while it was working on this.":
     "{name} इस काम के बीच में ही इस्तेमाल से हटा दिया गया।",
   "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.":

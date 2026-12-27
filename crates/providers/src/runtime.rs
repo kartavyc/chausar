@@ -320,6 +320,22 @@ pub trait Runtime: Send + Sync {
     /// `unavailable` and so on, so the harness can wait, fall back or ask. The session from
     /// `Started` stays usable after an error.
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended>;
+    /// Upper bound in millionths of USD for one text review. A runtime without a
+    /// provable bound cannot be used by the background reviewer.
+    fn review_cost_bound(&self, _model: &str, _input_bytes: usize, _now: chausar_kernel::Ms) -> Option<u64> {
+        None
+    }
+    fn review_model_matches(&self, selected: &str, answered: &str) -> bool {
+        selected == answered
+    }
+    /// One standard-tier request with a hard output limit. No fallback, tools,
+    /// continuations or retry after dispatch.
+    async fn review_turn(&self, _req: TurnRequest, _events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        Err(chausar_kernel::Error::new(
+            chausar_kernel::Code::BudgetExceeded,
+            "This AI cannot enforce a background review spending limit.",
+        ))
+    }
     /// Adapters that can identify individual steering batches fill in receipts, including
     /// when the turn fails. Others retain the original turn and leftover contract.
     async fn turn_tracked(

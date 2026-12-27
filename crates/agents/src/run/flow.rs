@@ -264,7 +264,6 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
     if run.state == RunState::Done {
         super::deliverables::release(tx, &run)?;
         crate::queue::pass_floor(tx, &run)?;
-        crate::next_message::consider(tx, &run)?;
     }
     // A question asked on its own is not continued: the program keeps nothing of it. Asked again in
     // the same thread, it is told our messages anew.

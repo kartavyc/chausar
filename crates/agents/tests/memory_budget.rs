@@ -122,6 +122,8 @@ async fn automatic_learning_keeps_its_first_note_and_finishes_when_the_limit_is_
         ]
     }))
     .await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let a = id(&d.lead().await);
     d.ok(LIMIT, json!({"agent_id":a,"limit":1})).await;
     let conv = d.chat().await;

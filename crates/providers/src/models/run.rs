@@ -82,6 +82,7 @@ pub(super) async fn turn(
         format,
         without: vec![],
         official: api.official(),
+        review_output_limit: None,
         info,
     };
     let mut t =
@@ -195,6 +196,72 @@ pub(super) async fn turn(
     }
 }
 
+pub(super) const REVIEW_OUTPUT: u32 = 2048;
+const REVIEW_FRAMING: u64 = 4096;
+
+pub(super) fn review_input_limit(bytes: usize) -> u64 {
+    // Two plain text messages and their role markers. OpenAI's byte-based
+    // tokenizer cannot produce more content tokens than content bytes.
+    bytes as u64 + REVIEW_FRAMING
+}
+
+pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+    let denied = || {
+        chausar_kernel::Error::new(
+            chausar_kernel::Code::BudgetExceeded,
+            "This AI cannot enforce a background review spending limit.",
+        )
+    };
+    let [Input::Text { text }] = req.input.as_slice() else { return Err(denied()) };
+    let model = req.model.ok_or_else(denied)?;
+    if api.review_cost_bound(&model, req.system.len().saturating_add(text.len()), now()).is_none()
+        || api.manual.as_ref().is_some_and(|selected| selected != &model)
+    {
+        return Err(denied());
+    }
+    let wire = api.wire();
+    let ask = Ask {
+        model,
+        system: req.system,
+        talk: vec![wire.user(&[Part::Text(text.clone())])],
+        tools: vec![],
+        may_call: false,
+        effort: req.effort,
+        info: None,
+        format: None,
+        without: vec![Extra::Summary],
+        official: true,
+        review_output_limit: Some(REVIEW_OUTPUT),
+    };
+    let mut turn =
+        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 1, model: None, retries: 0 };
+    let input_limit = review_input_limit(ask.system.len().saturating_add(text.len()));
+    let mut quiet = true;
+    let reply = tokio::select! {
+        result = turn.once(&ask, &mut quiet) => result.map_err(|trouble| trouble.error)?,
+        _ = req.cancel.cancelled() => return Err(fault::stopped()),
+    };
+    if reply.stop != Stop::Done
+        || !reply.calls.is_empty()
+        || reply.inconsistent_model
+        || reply.other_tier
+        || !reply.model.as_deref().is_some_and(|m| api.review_model_matches(&ask.model, m))
+        || !(1..=input_limit).contains(&reply.tokens.input())
+        || reply.tokens.output > u64::from(REVIEW_OUTPUT)
+    {
+        return Err(fault::lost(api.id(), api.name()));
+    }
+    turn.count(&ask, &reply).await;
+    Ok(Ended {
+        session: None,
+        model: turn.model,
+        text: reply.texts.last().map(|(_, text)| text.clone()).unwrap_or_default(),
+        data: None,
+        usage: turn.usage,
+        leftover: vec![],
+    })
+}
+
 /// Steering that is already here. Closes the channel when there is none, so nothing can slip in
 /// between this look and the end of the turn.
 fn leftover_or_more(
@@ -284,7 +351,13 @@ impl Turn<'_> {
     async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
         let quiet = *shown;
         let peer = self.api.peer(Some(&ask.model));
-        let request = self.api.post(self.wire.path())?.json(&self.wire.body(ask));
+        let request = if ask.review_output_limit.is_some() {
+            let url = format!("{}{}", self.api.base, self.wire.path());
+            self.api.request(http::review_client().post(url))?
+        } else {
+            self.api.post(self.wire.path())?
+        }
+        .json(&self.wire.body(ask));
         let idle = self.api.idle();
         let sent = tokio::time::timeout(idle, request.send()).await;
         let sent =
@@ -480,4 +553,37 @@ fn offer(specs: Vec<chausar_kernel::ToolSpec>) -> (Vec<Tool>, Names) {
         out.push(Tool { name, description: s.description, schema });
     }
     (out, real)
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::models::{Kind, responses::Responses};
+    use std::sync::Arc;
+
+    #[test]
+    fn a_review_has_one_bounded_standard_tier_request() {
+        let api = Api::new("test", "Fixture", Kind::OpenAi, "", Arc::new(|| Ok(None))).unwrap();
+        let model = "gpt-4o-mini".to_string();
+        assert_eq!(api.review_cost_bound(&model, 100, 0), Some(1859));
+        assert!(api.review_cost_bound("unpriced-model", 100, 0).is_none());
+        let ask = Ask {
+            model,
+            system: "Review the supplied text".into(),
+            talk: vec![Responses.user(&[Part::Text("The workshop needs fabric.".into())])],
+            tools: vec![],
+            may_call: false,
+            effort: None,
+            info: None,
+            format: None,
+            without: vec![Extra::Summary],
+            official: true,
+            review_output_limit: Some(REVIEW_OUTPUT),
+        };
+        let body = Responses.body(&ask);
+        assert_eq!(body["max_output_tokens"], REVIEW_OUTPUT);
+        assert_eq!(body["service_tier"], "default");
+        assert_eq!(body["store"], false);
+        assert!(body.get("tools").is_none());
+    }
 }

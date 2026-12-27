@@ -44,6 +44,7 @@ pub struct Thought {
     pub data: Option<Value>,
     pub by: Provenance,
     pub tokens: (u64, u64),
+    cost_micros: Option<u64>,
 }
 
 pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
@@ -63,10 +64,11 @@ pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
 }
 /// Use exactly the client checked for this background request. Resolving a
 /// default again after the check could send history to a different account.
-pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
     t.tools = None;
-    t.schema = None;
-    run(c, t, false, 1, Some(client)).await
+    let answer = run(c, t, false, 1, Some(client)).await?;
+    let cost = answer.cost_micros;
+    Ok((answer, cost))
 }
 async fn run(
     c: &Ctx,
@@ -83,6 +85,7 @@ async fn run(
             let free = db.query_row("SELECT tools IS NULL FROM runs WHERE id=?", [&t.run_id], |r| r.get(0));
             Ok(free.optional()?.unwrap_or(true))
         })?;
+    let bounded = client.is_some();
     let mut prompt = t.prompt.clone();
     let mut last = String::new();
     let mut attempt = 0;
@@ -98,9 +101,9 @@ async fn run(
         // An empty folder: whatever this runtime can do by itself, there is nothing here to touch.
         let cwd = c.k.home().dir("scratch")?.join(new_id("think"));
         std::fs::create_dir_all(&cwd)?;
-        let native = r.runtime.capabilities().structured;
+        let native = !bounded && r.runtime.capabilities().structured;
         let ask = match &t.schema {
-            Some(s) if !native => format!(
+            Some(s) if !native && !bounded => format!(
                 "{prompt}\n\nAnswer with one JSON object and nothing else. It must match this schema:\n{s}"
             ),
             _ => prompt.clone(),
@@ -143,7 +146,13 @@ async fn run(
         };
         let (mut again, mut killed) = (false, false);
         let out = {
-            let work = tokio::time::timeout(Duration::from_secs(600), r.runtime.turn(req, events));
+            let work = tokio::time::timeout(Duration::from_secs(600), async {
+                if bounded {
+                    r.runtime.review_turn(req, events).await
+                } else {
+                    r.runtime.turn(req, events).await
+                }
+            });
             tokio::pin!(work);
             let shut = async {
                 match free.as_mut() {
@@ -202,9 +211,12 @@ async fn run(
             },
         )?;
         let tokens = (e.usage.input_tokens, e.usage.output_tokens);
-        let Some(schema) = &t.schema else { return Ok(Thought { text: e.text, data: None, by, tokens }) };
+        let cost_micros = e.usage.cost_micros;
+        let Some(schema) = &t.schema else {
+            return Ok(Thought { text: e.text, data: None, by, tokens, cost_micros });
+        };
         match crate::json::fit(e.data, &e.text, schema) {
-            Ok(v) => return Ok(Thought { text: e.text, data: Some(v), by, tokens }),
+            Ok(v) => return Ok(Thought { text: e.text, data: Some(v), by, tokens, cost_micros }),
             Err(why) => {
                 last = why;
                 prompt = format!("{}\n\nYour last answer did not fit: {last}. Answer again.", t.prompt);

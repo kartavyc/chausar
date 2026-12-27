@@ -249,6 +249,12 @@ impl Runtime for Scripted {
     fn capabilities(&self) -> Capabilities {
         self.state().capabilities.clone()
     }
+    fn review_cost_bound(&self, model: &str, _: usize, _: chausar_kernel::Ms) -> Option<u64> {
+        (model == MODEL).then_some(10_000)
+    }
+    async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.turn(req, events).await
+    }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         Ok(vec![ModelInfo {
             id: MODEL.into(),

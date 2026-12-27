@@ -48,6 +48,7 @@ pub struct Ask {
     pub without: Vec<Extra>,
     /// Talking to the provider's own address rather than something compatible with it.
     pub official: bool,
+    pub review_output_limit: Option<u32>,
 }
 /// Optional request fields that not every compatible server or account takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

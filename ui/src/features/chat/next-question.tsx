@@ -79,6 +79,7 @@ function Offer({
   const offer = useQuery({
     ...opQuery(useEngine(), useWorkspace().id, "conversations.suggestion", request, [
       "chat_suggestions",
+      "background_reviews",
       "privacy",
       "providers",
       "agents",

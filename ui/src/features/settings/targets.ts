@@ -127,11 +127,12 @@ export const destinations = [
   },
   {
     id: "experiments",
-    title: "Experimental features",
+    title: "Background reviews",
     section: "servers",
-    words: "experiments flags background chat summaries compaction context प्रयोग चैट सारांश सर्वर",
+    words:
+      "background reviews chat summaries daily spending cap learning notice primary agent समीक्षा चैट सारांश खर्च",
     owner: true,
-    needs: ["servers.list", "servers.experiments", "servers.set_experiments"],
+    needs: ["servers.list", "agents.background_reviews", "agents.set_background_reviews"],
   },
   {
     id: "usage-period",

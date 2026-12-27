@@ -170,6 +170,8 @@ async fn finished_work_teaches_but_only_the_owner_accepts_a_skill() {
         vec![n("a"), n("b"), n("c"), n("d"), answer("All four invoices are right.")]
     }))
     .await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let conv = d.chat().await;
     let s = d
         .say(&conv, "Go through the four GST invoices, and always check them before Friday from now on")

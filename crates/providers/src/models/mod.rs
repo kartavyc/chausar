@@ -329,6 +329,24 @@ impl Runtime for Api {
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         self.list(false).await
     }
+    fn review_cost_bound(&self, model: &str, bytes: usize, now: Ms) -> Option<u64> {
+        if !self.official || self.kind != Kind::OpenAi || bytes > 256_000 {
+            return None;
+        }
+        crate::prices::maximum(
+            crate::prices::Seller::OpenAi,
+            model,
+            run::review_input_limit(bytes),
+            run::REVIEW_OUTPUT.into(),
+            now,
+        )
+    }
+    fn review_model_matches(&self, selected: &str, answered: &str) -> bool {
+        crate::prices::same_model(selected, answered)
+    }
+    async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        run::review(self, req, events).await
+    }
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         self.turn_tracked(req, events, &mut None).await
     }

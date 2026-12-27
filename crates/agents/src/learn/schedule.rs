@@ -2,7 +2,7 @@
 //! replace a running job's input, and never defer a review requested by hand.
 use super::batch::Batch;
 use crate::{
-    agent,
+    agent, background_review,
     conversation::{self, Conversation, ConversationKind, ConversationState},
     run::{Run, RunKind},
     skill::teach::{LearningLevel, level},
@@ -60,6 +60,8 @@ pub(super) struct Request {
     pub archive: bool,
     #[serde(default)]
     pub exact: Option<String>,
+    #[serde(default)]
+    pub review: Option<String>,
 }
 
 fn lane(id: &str) -> String {
@@ -68,12 +70,17 @@ fn lane(id: &str) -> String {
 
 fn schedule(tx: &Tx, c: &Conversation, w: &base::Workspace, at: Ms, exact: Option<String>) -> Result<()> {
     let lane = lane(&c.id);
+    let review = background_review::stamp(tx, &c.workspace_id, &c.agent_ids[0], &c.id)?;
+    if exact.is_none() && review.is_none() {
+        return Ok(());
+    }
     let request = Request {
         conversation_id: c.id.clone(),
         through: Some(conversation::last_seq(tx, &c.id)?),
         revision: w.settings["learning_revision"].clone(),
         archive: c.state == ConversationState::Archived,
         exact,
+        review,
     };
     let payload = serde_json::to_value(&request)?;
     // A previous release used only dedupe, with no lane. Adopt its pending

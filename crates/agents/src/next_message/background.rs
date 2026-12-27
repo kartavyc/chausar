@@ -2,14 +2,16 @@
 //! every opt-in prevents an off/on cycle from reviving old work.
 use super::{SuggestNext, current, owner, suggest};
 use crate::{
+    background_review,
     conversation::{self, ConversationKind, ConversationState},
     forget,
     run::{Run, RunKind},
 };
 use chausar_kernel::{
-    Actor, Ctx, DONE, Effect, Error, JobCtx, JobHandler, NewEvent, NewJob, Op, Outcome, Result, Setup, Tx,
-    base, new_id,
+    Actor, Ctx, DONE, Effect, Error, JobCtx, JobHandler, MINUTE, Ms, NewEvent, NewJob, Op, Outcome, Result,
+    Setup, Tx, base, new_id,
 };
+use chausar_providers::Resolved;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -50,11 +52,15 @@ pub(super) struct Request {
     pub(super) input: SuggestNext,
     revision: Option<String>,
     mark: i64,
+    #[serde(default)]
+    pub(super) review: Option<String>,
+    #[serde(default)]
+    pub(super) client: Option<String>,
 }
 
 impl Request {
     pub(super) fn manual(c: &Ctx, input: SuggestNext) -> Result<Self> {
-        Ok(Self { input, revision: None, mark: c.read(forget::mark)? })
+        Ok(Self { input, revision: None, mark: c.read(forget::mark)?, review: None, client: None })
     }
 
     pub(super) fn valid(&self, db: &Connection, ws: &str) -> Result<bool> {
@@ -70,7 +76,7 @@ impl Request {
 
 /// Runs inside the transaction that completes the reply. Never backfill a
 /// turn when opening a chat, opting in or starting the engine.
-pub(crate) fn consider(tx: &Tx, run: &Run) -> Result<()> {
+pub(crate) fn consider(tx: &Tx, run: &Run, client: &Resolved) -> Result<()> {
     if run.kind != RunKind::Chat
         || run.actor != Actor::Owner
         || run.task_id.is_some()
@@ -81,6 +87,11 @@ pub(crate) fn consider(tx: &Tx, run: &Run) -> Result<()> {
     }
     let (ws, chat) = (&run.workspace_id, &run.conversation_id);
     let Some(revision) = revision(tx, ws, chat)? else { return Ok(()) };
+    let Some(review) = background_review::stamp(tx, ws, &run.agent_id, chat)? else { return Ok(()) };
+    let caps = client.runtime.capabilities();
+    if caps.sessions || caps.executes {
+        return Ok(());
+    }
     let ids = tx
         .query_row(
             "SELECT q.id, a.id FROM messages a JOIN messages q ON q.seq=(
@@ -96,7 +107,13 @@ pub(crate) fn consider(tx: &Tx, run: &Run) -> Result<()> {
         )
         .optional()?;
     if let Some(input) = ids {
-        let request = Request { input, revision: Some(revision), mark: forget::mark(tx)? };
+        let request = Request {
+            input,
+            revision: Some(revision),
+            mark: forget::mark(tx)?,
+            review: Some(review),
+            client: Some(background_review::source_key(client, chat)),
+        };
         tx.enqueue(
             NewJob::new(ws, JOB, json!(request))
                 .lane(format!("{JOB}:{ws}"))
@@ -111,7 +128,21 @@ pub(crate) fn consider(tx: &Tx, run: &Run) -> Result<()> {
 // Only the latest offer per chat, bounded across the engine. No text is
 // written to disk, broadcast to teammates or replayed after a restart.
 #[derive(Default, Clone)]
-struct Offers(Arc<Mutex<VecDeque<(Request, String)>>>);
+struct Offers(Arc<Mutex<VecDeque<Offer>>>);
+
+#[derive(Clone)]
+struct Offer {
+    request: Request,
+    text: String,
+    at: Ms,
+    notified: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ClaimNotice {
+    conversation_id: String,
+}
 
 impl Offers {
     fn read(&self, c: &Ctx, i: SuggestNext) -> Result<ChatSuggestion> {
@@ -122,15 +153,56 @@ impl Offers {
         })?;
         let mut result = ChatSuggestion { enabled, text: None };
         if enabled {
-            let offer =
-                self.0.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(r, _)| r.input == i).cloned();
-            if let Some((request, text)) = offer
-                && matches!(current(c, &request), Ok(Some(_)))
+            let offer = self
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|o| o.request.input == i)
+                .cloned();
+            if let Some(Offer { request, text, .. }) = offer
+                && let Ok(Some(pair)) = current(c, &request)
+                && let Some(review) = &request.review
+                && c.read(|db| {
+                    background_review::allowed(db, c, ws, &pair.agent, &i.conversation_id, review, false)
+                })?
             {
                 result.text = Some(text);
             }
         }
         Ok(result)
+    }
+
+    fn claim_notice(&self, c: &Ctx, i: ClaimNotice) -> Result<bool> {
+        let ws = owner(c)?;
+        let offer = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|o| {
+                o.request.input.conversation_id == i.conversation_id
+                    && !o.notified
+                    && (0..2 * MINUTE).contains(&(c.k.now() - o.at))
+            })
+            .cloned();
+        let Some(offer) = offer else { return Ok(false) };
+        let request = &offer.request;
+        let (Some(review), Some(pair)) = (&request.review, current(c, request)?) else { return Ok(false) };
+        c.write(|tx| {
+            if !request.valid(tx, ws)?
+                || !background_review::allowed(tx, c, ws, &pair.agent, &i.conversation_id, review, true)?
+            {
+                return Ok(false);
+            }
+            let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(found) = offers.iter_mut().find(|o| !o.notified && o.request.input == request.input)
+            else {
+                return Ok(false);
+            };
+            found.notified = true;
+            Ok(true)
+        })
     }
 }
 
@@ -138,7 +210,11 @@ impl Offers {
 impl JobHandler for Offers {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let request = job.payload::<Request>()?;
-        if request.revision.is_none() || job.job.attempts > 1 {
+        if request.review.is_none()
+            || request.client.is_none()
+            || request.revision.is_none()
+            || job.job.attempts > 1
+        {
             return Outcome::done();
         }
         let ws = job.workspace()?;
@@ -149,8 +225,13 @@ impl JobHandler for Offers {
             {
                 {
                     let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
-                    offers.retain(|(r, _)| r.input.conversation_id != *chat);
-                    offers.push_front((request.clone(), text));
+                    offers.retain(|o| o.request.input.conversation_id != *chat);
+                    offers.push_front(Offer {
+                        request: request.clone(),
+                        text,
+                        at: job.k.now(),
+                        notified: false,
+                    });
                     offers.truncate(128);
                 }
                 job.write(|tx| {
@@ -168,6 +249,14 @@ impl JobHandler for Offers {
 pub(super) fn register(s: &mut Setup) {
     let offers = Offers::default();
     s.job(JOB, offers.clone());
+    let notices = offers.clone();
+    s.ops.add(
+        Op::write("agents.background_review_notice", "Show a private review notice").ui_only(),
+        move |c: Ctx, i: ClaimNotice| {
+            let notices = notices.clone();
+            async move { notices.claim_notice(&c, i) }
+        },
+    );
     s.ops.add(
         Op::read("conversations.suggestion", "See a suggested follow-up question").ui_only(),
         move |c: Ctx, i: SuggestNext| {

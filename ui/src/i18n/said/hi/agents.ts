@@ -6,8 +6,19 @@ export const hi: Words = {
   "Only the owner can manage experimental features.": "सिर्फ़ मालिक ही प्रयोग के लिए उपलब्ध सुविधाएँ बदल सकते हैं।",
   "See experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ देखें",
   "Change experimental features on this server": "इस सर्वर पर प्रयोग के लिए उपलब्ध सुविधाएँ बदलें",
-  "Agree to possible AI charges before turning on background summaries.":
-    "बैकग्राउंड में सारांश बनाना चालू करने से पहले संभावित AI शुल्क की अनुमति दें।",
+  "Set a spending limit in background review settings.": "बैकग्राउंड समीक्षा की सेटिंग में खर्च की सीमा तय करें।",
+  "Only the owner can manage background reviews.": "सिर्फ़ मालिक बैकग्राउंड समीक्षाएँ सँभाल सकते हैं।",
+  "See background review settings": "बैकग्राउंड समीक्षा की सेटिंग देखें",
+  "Change background review settings": "बैकग्राउंड समीक्षा की सेटिंग बदलें",
+  "Background review settings changed. Check them and try again.":
+    "बैकग्राउंड समीक्षा की सेटिंग बदल गई है। उसे जाँचकर फिर कोशिश करें।",
+  "Agree to background reviews and set a daily limit in US dollars.":
+    "बैकग्राउंड समीक्षा की अनुमति दें और अमेरिकी डॉलर में रोज़ की सीमा तय करें।",
+  "The agent or its AI changed. Review the current choice and agree again.":
+    "एजेंट या उसकी AI बदल गई है। मौजूदा चुनाव देखकर फिर अनुमति दें।",
+  "Show a private review notice": "निजी समीक्षा की सूचना दिखाएँ",
+  "This background suggestion is unavailable.": "बैकग्राउंड में यह सुझाव अभी उपलब्ध नहीं है।",
+  "Review a chat for learning": "सीखने के लिए चैट की समीक्षा करें",
   "Experimental features changed. Check the latest settings and try again.":
     "प्रयोग के लिए उपलब्ध सुविधाएँ बदल गई हैं। नई सेटिंग्स देखकर फिर कोशिश करें।",
   "Summarise an idle chat": "इस समय रुकी हुई चैट का सारांश बनाएँ",

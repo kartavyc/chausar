@@ -5,6 +5,25 @@ export const hi = {
   "Chausar browser language": "Chausar ब्राउज़र की भाषा",
   "Applies across workspaces the next time each Chausar browser starts. Websites and Chrome menus use this language where available.":
     "हर Chausar ब्राउज़र के अगली बार शुरू होने पर यह भाषा सभी वर्कस्पेस में लागू होगी। वेबसाइटें और Chrome के मेनू उपलब्ध होने पर यह भाषा इस्तेमाल करेंगे।",
+  "Background reviews": "बैकग्राउंड में समीक्षा",
+  "The primary review agent can summarize idle chats and review finished replies for learning or follow-ups in this workspace. This can send private chat text to the selected AI account.":
+    "मुख्य समीक्षा एजेंट इस कार्यक्षेत्र में रुकी हुई चैट का सारांश बना सकता है और सीखने या आगे के सवाल सुझाने के लिए पूरे हो चुके जवाबों की समीक्षा कर सकता है। इससे निजी चैट का पाठ चुने हुए AI खाते को भेजा जा सकता है।",
+  "Reviews are paused. Check the agent, model and account, then agree again.":
+    "समीक्षाएँ रुकी हुई हैं। एजेंट, मॉडल और खाता जाँचकर फिर अनुमति दें।",
+  "Background reviews are on.": "बैकग्राउंड में समीक्षा चालू है।",
+  "Background reviews are off.": "बैकग्राउंड में समीक्षा बंद है।",
+  "Primary agent for background reviews": "बैकग्राउंड में समीक्षा करने वाला मुख्य एजेंट",
+  "Account and model · {account} · {model}": "खाता और मॉडल · {account} · {model}",
+  "Assign this agent a connected OpenAI API account and a supported model in the agent’s AI settings.":
+    "एजेंट की AI सेटिंग में जुड़ा हुआ OpenAI API खाता और समर्थित मॉडल चुनें।",
+  "Daily spending cap in US dollars": "अमेरिकी डॉलर में रोज़ के खर्च की सीमा",
+  "{amount} used or reserved today. The cap resets at midnight UTC.":
+    "आज {amount} खर्च हुए हैं या अलग रखे गए हैं। सीमा हर दिन आधी रात UTC पर फिर से शुरू होती है।",
+  "I allow background reviews with this account, model and spending cap.":
+    "मैं इस खाते, मॉडल और खर्च की सीमा के साथ बैकग्राउंड में समीक्षा करने की अनुमति देता हूँ।",
+  "Send me an in-app notice when a follow-up suggestion is ready.": "आगे का सवाल सुझाया जाए तो मुझे ऐप में सूचना दें।",
+  "Allow background reviews": "बैकग्राउंड में समीक्षा की अनुमति दें",
+  "Turn off background reviews": "बैकग्राउंड में समीक्षा बंद करें",
   "Company directories": "कंपनी की डायरेक्टरियाँ",
   "Connect a directory": "डायरेक्टरी जोड़ें",
   "Disconnect {name}?": "क्या {name} को अलग करें?",

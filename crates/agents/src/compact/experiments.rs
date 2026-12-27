@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-pub(super) const KEY: &str = "experiments.background_summaries";
+const KEY: &str = "experiments.background_summaries";
 
 #[derive(Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -30,11 +30,6 @@ fn read(db: &Connection) -> Result<ServerExperiments> {
         .unwrap_or_default())
 }
 
-pub(super) fn consent(db: &Connection) -> Result<Option<String>> {
-    let value = read(db)?;
-    Ok(value.background_summaries.then_some(value.revision))
-}
-
 fn owner(c: &Ctx) -> Result<()> {
     if c.actor != Actor::Owner || c.approval().is_some() {
         return Err(Error::new(Code::Denied, "Only the owner can manage experimental features."));
@@ -47,7 +42,7 @@ pub(super) fn register(s: &mut Setup) {
         Op::read("servers.experiments", "See experimental features on this server").ui_only(),
         |c: Ctx, _: Empty| async move {
             owner(&c)?;
-            c.read(read)
+            c.read(|db| Ok(ServerExperiments { background_summaries: false, ..read(db)? }))
         },
     );
     s.ops.add(
@@ -55,10 +50,8 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only(),
         |c: Ctx, i: SetServerExperiments| async move {
             owner(&c)?;
-            if i.background_summaries && !i.allow_ai_costs {
-                return Err(Error::invalid(
-                    "Agree to possible AI charges before turning on background summaries.",
-                ));
+            if i.background_summaries || i.allow_ai_costs {
+                return Err(Error::invalid("Set a spending limit in background review settings."));
             }
             c.write(|tx| {
                 let current = read(tx)?;

@@ -474,6 +474,11 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
             i.id
         ],
     )?;
+    if (p.provider_id.as_ref(), p.model.as_ref(), p.effort)
+        != (old.profile.provider_id.as_ref(), old.profile.model.as_ref(), old.profile.effort)
+    {
+        crate::background_review::invalidate(tx, ws, Some(&i.id))?;
+    }
     if p.plan_first != was_plan_first {
         crate::plan::switched(tx, ws)?;
     }

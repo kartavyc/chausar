@@ -38,7 +38,7 @@ export function Learning() {
             : level === "manual"
               ? t("Use Teach a correction on a reply. No background reviews.")
               : t(
-                  "AI may review completed work, save memories and suggest skills. You decide which skills to use. Reviews can use AI credits.",
+                  "Allow background reviews to let AI review completed work, save memories and suggest skills. You decide which skills to use.",
                 )}
         </p>
       </Field>

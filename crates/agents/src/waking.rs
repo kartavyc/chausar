@@ -95,6 +95,8 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
 }
 
 pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
+    // A workspace moved back to this engine could have an earlier local grant.
+    crate::background_review::invalidate(tx, ws, None)?;
     let free: Vec<String> = {
         let mut q = tx.prepare(
             "SELECT id FROM agents WHERE workspace_id=? AND json_extract(profile,'$.autonomy') IN ('within_limits','autonomous')",

@@ -1,8 +1,8 @@
 //! Prepare a summary only after an ordinary owner reply crossed the workspace
 //! threshold. No live session is touched and no job carries conversation text.
-use super::{experiments, policy, prepare};
+use super::{policy, prepare};
 use crate::{
-    agent, brain,
+    agent, background_review,
     conversation::{self, ConversationKind, ConversationState},
     forget,
     run::{self, Run, RunKind, RunState},
@@ -35,12 +35,6 @@ fn client(r: &Resolved) -> String {
     hex::encode(Sha256::digest(identity.to_string()))
 }
 
-// The same public job read must not reveal the settings revision, or
-// make it possible to correlate that revision between workspaces.
-fn consent(revision: &str, run: &str) -> String {
-    hex::encode(Sha256::digest(format!("{revision}:{run}")))
-}
-
 fn eligible(run: &Run) -> bool {
     run.kind == RunKind::Chat
         && run.actor == Actor::Owner
@@ -56,14 +50,18 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     if !eligible(run) {
         return Ok(());
     }
-    let Some(revision) = experiments::consent(tx)? else { return Ok(()) };
     let ws = &run.workspace_id;
+    let Some(consent) = background_review::stamp(tx, ws, &run.agent_id, &run.id)? else { return Ok(()) };
+    let caps = r.runtime.capabilities();
+    if caps.sessions || caps.executes {
+        return Ok(());
+    }
     let threshold = policy::read(tx, ws)?.history_tokens;
     // Cheap upper bound on plain text. Leave exact token counting, message
     // decoding and privacy checks to the worker, outside this write lock.
     let changed = tx
-        .prepare_cached("SELECT 1 FROM events WHERE seq>? AND topic='settings' AND entity_id=?")?
-        .exists(params![started, experiments::KEY])?;
+        .prepare_cached("SELECT 1 FROM events WHERE seq>? AND topic='background_reviews' AND workspace_id=?")?
+        .exists(params![started, ws])?;
     if changed
         || !tx
             .prepare_cached(
@@ -77,7 +75,7 @@ pub(crate) fn consider(tx: &Tx, run: &Run, r: &Resolved, started: i64) -> Result
     }
     let request = Request {
         run: run.id.clone(),
-        consent: consent(&revision, &run.id),
+        consent,
         client: client(r),
         threshold,
         mark: forget::mark(tx)?,
@@ -98,7 +96,7 @@ impl Request {
     fn current(&self, db: &Connection, run: &Run, now: Ms) -> Result<bool> {
         let (ws, id) = (&run.workspace_id, &run.conversation_id);
         if now >= self.expires
-            || experiments::consent(db)?.is_none_or(|rev| consent(&rev, &run.id) != self.consent)
+            || background_review::stamp(db, ws, &run.agent_id, &run.id)?.as_deref() != Some(&self.consent)
             || policy::read(db, ws)?.history_tokens != self.threshold
             || base::workspace(db, ws)?.state != base::WorkspaceState::Active
             || hold::is_held(db, ws)?
@@ -214,6 +212,9 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
     })?;
     let mut thought = plan.request(&run.choice, Some(&run.agent_id), &run.id);
     thought.turn = TURN;
+    thought.choice.model = Some(model);
+    let source = hub.resolve(&job.k, ws, &run.choice)?;
+    thought.choice.provider_id = Some(source.provider_id);
     let mut result = None;
     job.external(
         JOB,
@@ -221,22 +222,14 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         "Summarise an idle chat",
         json!({"run_id":run.id}),
         || async {
-            let Ok(mut r) = hub.resolve(&job.k, ws, &run.choice) else {
-                return Dispatch::Confirmed(json!({"skipped":true}));
-            };
-            let caps = r.runtime.capabilities();
-            if job.cancel.is_cancelled()
-                || client(&r) != request.client
-                || caps.sessions
-                || caps.executes
-                || !matches!(job.read(|db| request.current(db, &run, job.k.now())), Ok(true))
+            match background_review::sample(job, thought, &request.consent, &run.id, |tx| {
+                Ok(request.current(tx, &run, tx.now)?
+                    && hub.resolve_in(tx, ws, &run.choice).is_ok_and(|r| client(&r) == request.client))
+            })
+            .await
             {
-                return Dispatch::Confirmed(json!({"skipped":true}));
-            }
-            r.model.get_or_insert(model);
-            match brain::background(job, thought, r).await {
                 Ok(answer) => {
-                    result = Some(answer.text);
+                    result = answer.map(|answer| answer.text);
                     Dispatch::Confirmed(json!(null))
                 }
                 Err(_) => Dispatch::Unknown("Summarise an idle chat".into()),
@@ -253,7 +246,11 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         return Ok(());
     }
     job.write(|tx| {
-        if !job.cancel.is_cancelled() && request.current(tx, &run, tx.now)? && plan.save(tx, ws, id, text)? {
+        if !job.cancel.is_cancelled()
+            && request.current(tx, &run, tx.now)?
+            && background_review::allowed(tx, job, ws, &run.agent_id, &run.id, &request.consent, false)?
+            && plan.save(tx, ws, id, text)?
+        {
             tx.emit(NewEvent::new(ws, "conversations", "updated", id, json!({})))?;
         }
         Ok(())

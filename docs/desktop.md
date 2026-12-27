@@ -88,3 +88,27 @@ installed here) and an Apple Developer team for signing; `tauri android init` ne
 SDK and NDK, which are not installed. With those in place, `npx tauri ios init` and
 `npx tauri android init` in `apps/desktop` are the next step; the shell's code already marks the
 desktop-only plugins with `cfg(desktop)`.
+
+### Background reviews
+
+The owner can configure background reviews from Home's primary agent menu or
+Settings → Servers. Choose an active agent with an explicitly assigned
+OpenAI API account and a priced model. Agree to the account, model and daily
+USD spending cap for this workspace. A changed provider, model or credential
+requires a fresh agreement. The previous server-wide summaries switch grants
+no spending permission. Workspace transfers require a fresh agreement on the
+receiving engine.
+
+Eligible idle summaries, automatic learning reviews and automatic follow-up
+suggestions share the cap. Each request reserves its maximum standard-tier
+model charge before dispatch. Chausar uses a single text request with an output
+token limit and no automatic retry. Reported usage replaces the reservation when
+the charge is known. Uncertain calls keep their reservation until the next UTC
+day. Accounts and models without an enforceable cost ceiling stay paused.
+Provider-reported plan blocks still apply. Subscription capacity is not a
+supported budget because these providers do not expose a per-request bound
+against their plan allowance.
+
+The separate notice checkbox allows private in-app notices when a follow-up
+suggestion is ready. Suggestions stay in the originating chat. Home's daily
+update count continues to control how many source items appear.
