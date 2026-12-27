@@ -41,6 +41,8 @@ pub enum WaitKind {
     Owner,
     /// The AI provider: a sign-in or a usage limit.
     Provider,
+    /// A routine to run.
+    Routine,
 }
 
 /// Kinds of input a run can be given. Stored as text because it is also what the agent reads.
@@ -168,6 +170,7 @@ pub fn drop_all(tx: &Tx, run: &str, kinds: &[WaitKind]) -> Result<()> {
         crate::plan::dropped(tx, run, &w.key)?;
         if w.kind == WaitKind::Owner {
             crate::own::question::withdraw(tx, run, &w.key)?;
+            crate::own::question::close(tx, run, &w.key)?;
         }
     }
     Ok(())

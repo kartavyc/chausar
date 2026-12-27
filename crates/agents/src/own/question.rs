@@ -186,6 +186,48 @@ pub(crate) fn withdraw(tx: &Tx, child: &str, key: &str) -> Result<()> {
     Ok(())
 }
 
+const CLOSED: &str = "This question is closed. Send a new message if it still matters.";
+
+/// Nobody waits for the answer any more: newer instructions came, or the work ended. The card says
+/// so for good instead of offering an answer that nothing would hear.
+pub(crate) fn close(tx: &Tx, run: &str, key: &str) -> Result<()> {
+    let Some(id) = key.strip_prefix("question:").filter(|s| s.starts_with("qst_")) else { return Ok(()) };
+    let found = tx
+        .query_row(
+            "SELECT m.workspace_id,m.conversation_id,m.id,p.idx,p.body FROM messages m
+             JOIN message_parts p ON p.message_id=m.id WHERE m.run_id=? AND p.item=?",
+            params![run, id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, u32>(3)?,
+                    chausar_kernel::json_col::<Part>(r, "body")?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((ws, conversation, message, index, mut part)) = found else { return Ok(()) };
+    let Part::Question { answer: None, gone: gone @ None, .. } = &mut part else { return Ok(()) };
+    *gone = Some(CLOSED.into());
+    message::set_part(tx, &message, index, &part)?;
+    message::index(tx, &message)?;
+    let of = json!({ "conversation_id": conversation });
+    tx.emit(NewEvent::new(&ws, "messages", "updated", &message, of))?;
+    Ok(())
+}
+
+/// Whether this is a question that was closed without an answer.
+fn closed(db: &Connection, ws: &str, id: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
+         WHERE m.workspace_id=? AND p.item=? AND p.body->>'$.gone' IS NOT NULL)",
+        [ws, id],
+        |r| r.get(0),
+    )?)
+}
+
 /// Resolve the pointer immediately before a turn, including one recovered after a crash.
 pub(crate) fn deliver(tx: &Tx, parent: &Run, inputs: &mut Vec<context::Told>) -> Result<()> {
     let mut keep = Vec::new();
@@ -242,6 +284,11 @@ fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
     let ws = c.workspace()?;
     let answer = needed(&i.answer, "Write an answer.")?;
     let who = Sender::of(&c.actor);
+    // Said to the person who answers late. Nothing is kept and no work starts.
+    if !teammate && i.id.starts_with("qst_") && c.read(|db| closed(db, ws, &i.id))? {
+        return Err(Error::new(Code::NotAllowedNow, "This question is closed.")
+            .recovery("Send your answer as a new message if it still matters."));
+    }
     let q = c.write(|tx| {
         let mut q = if teammate { permitted(tx, c, &i.id)? } else { open(tx, ws, &i.id)? };
         let answer = if teammate {

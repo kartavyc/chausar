@@ -276,6 +276,7 @@ pub fn recover(k: &Kernel) -> Result<()> {
                         )?;
                         return Ok(());
                     }
+                    crate::permit::abandoned(tx, &run.id)?;
                     if run.turn_open {
                         tx.execute("UPDATE runs SET resumes=resumes+1 WHERE id=?", [&run.id])?;
                     }

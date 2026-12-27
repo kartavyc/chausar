@@ -5649,6 +5649,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Give it a new time or run it now, then wait for it.",
+      "crate": "agents"
+    },
+    {
       "text": "Give it a short name, up to 120 letters.",
       "crate": "business"
     },
@@ -7439,6 +7443,10 @@
     {
       "text": "Look at a post",
       "crate": "social"
+    },
+    {
+      "text": "Look at a routine a chat waits for",
+      "crate": "agents"
     },
     {
       "text": "Look at a skill",
@@ -11257,6 +11265,10 @@
       "crate": "market"
     },
     {
+      "text": "Routines are not available here.",
+      "crate": "agents"
+    },
+    {
       "text": "Row {h} of the file is not a row of column names.",
       "crate": "files"
     },
@@ -12279,6 +12291,10 @@
     {
       "text": "Send this as named fields, not as a list{place}.",
       "crate": "kernel"
+    },
+    {
+      "text": "Send your answer as a new message if it still matters.",
+      "crate": "agents"
     },
     {
       "text": "Send yourself a test question",
@@ -13601,6 +13617,10 @@
       "crate": "content"
     },
     {
+      "text": "That card no longer exists.",
+      "crate": "agents"
+    },
+    {
       "text": "That case is closed.",
       "crate": "careers"
     },
@@ -14322,7 +14342,11 @@
     },
     {
       "text": "That routine no longer exists.",
-      "crate": "workflows"
+      "crate": "agents"
+    },
+    {
+      "text": "That routine will not run again.",
+      "crate": "agents"
     },
     {
       "text": "That rule no longer exists.",
@@ -14782,6 +14806,10 @@
     },
     {
       "text": "The agent is waiting for a connection.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent is waiting for a routine to run.",
       "crate": "agents"
     },
     {
@@ -17693,6 +17721,14 @@
       "crate": "workflows"
     },
     {
+      "text": "This question is closed.",
+      "crate": "agents"
+    },
+    {
+      "text": "This question is closed. Send a new message if it still matters.",
+      "crate": "agents"
+    },
+    {
       "text": "This record cannot be read, so nothing about it can be agreed to.",
       "crate": "business"
     },
@@ -17985,7 +18021,15 @@
       "crate": "server"
     },
     {
+      "text": "This work is part of that routine, so it cannot wait for it.",
+      "crate": "agents"
+    },
+    {
       "text": "This work is queued while the agent is paused.",
+      "crate": "agents"
+    },
+    {
+      "text": "This work may not read what routines report.",
       "crate": "agents"
     },
     {

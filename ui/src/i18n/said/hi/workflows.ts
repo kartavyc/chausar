@@ -239,7 +239,6 @@ export const hi: Words = {
   "That is not a host.": "यह कोई होस्ट नहीं है।",
   "That is too far away.": "वह बहुत दूर है।",
   "That moment has already passed.": "वह क्षण पहले ही बीत चुका है।",
-  "That routine no longer exists.": "वह नियमित काम अब नहीं है।",
   "That schedule never comes round.": "वह समय-क्रम कभी आता ही नहीं।",
   "That secret is too short.": "वह गुप्त कोड बहुत छोटा है।",
   "That step no longer exists.": "वह कदम अब नहीं है।",

@@ -80,6 +80,8 @@ pub enum CardKind {
     Playbook,
     Agent,
     Skill,
+    /// A routine this chat waits for. `id` is the card's own, read with `runs.routine_card`.
+    Routine,
 }
 
 /// What the sender saw when choosing a file. Never resolve a file from the hash alone.

@@ -84,6 +84,7 @@ pub(crate) fn current(ctx: &Ctx, db: &Connection) -> Result<HashMap<String, Agen
                 Some(WaitKind::Task) => "The agent is waiting for another task to finish.",
                 Some(WaitKind::Time) => "The agent is waiting for the scheduled time.",
                 Some(WaitKind::Owner) => "The agent is waiting for an answer.",
+                Some(WaitKind::Routine) => "The agent is waiting for a routine to run.",
             }.into(),
         };
         out.insert(id, wait);

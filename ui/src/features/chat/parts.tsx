@@ -37,6 +37,7 @@ import { go } from "@/shell/router";
 import { ChartOrigin, VisualReply } from "./visual-reply";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { Attached, drawn } from "./attached";
+import { RoutineCard } from "./routine-card";
 import { Plan, type Step, Steps } from "./steps";
 import { ToolTable } from "./tool-table";
 import { useWho } from "@/features/agents/use-agents";
@@ -214,9 +215,11 @@ const cardWords: Record<CardKind, string> = {
   playbook: "Playbook",
   agent: "Agent",
   skill: "Skill",
+  routine: "Routine",
 };
 function Card({ kind, id }: { kind: CardKind; id: string }) {
   if (kind === "connection") return <RequiredConnection target={id} />;
+  if (kind === "routine") return <RoutineCard id={id} />;
   if (kind === "approval")
     return (
       <div className="my-3">

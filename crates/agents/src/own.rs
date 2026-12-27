@@ -55,6 +55,10 @@ pub struct RunWait {
     /// Set the timer although you are waiting for teammates too, because the time itself matters.
     #[serde(default)]
     pub anyway: bool,
+    /// Wait for this routine to run instead of for a time. `minutes` or `until` then say how long to
+    /// wait at most.
+    #[serde(default)]
+    pub routine_id: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct OutputRead {
@@ -217,11 +221,14 @@ pub(crate) fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::read("runs.wait", "Wait for something").describe("Continue by yourself later: after some minutes or at a time. You do not need this for teammates, approvals or connections you already wait for. End your turn after calling it."),
+        Op::read("runs.wait", "Wait for something").describe("Continue by yourself later: after some minutes, at a time, or when a routine has run. For a routine give routine_id: the one already under way or that you just ran, else its next time. This chat shows one card that follows it, and the routine still reports where it always does. You do not need this for teammates, approvals or connections you already wait for. End your turn after calling it."),
         |c: Ctx, i: RunWait| async move {
             let run = run::current(&c)?;
             let what = needed(&i.what, "Say what you are waiting for.")?;
             let at = i.until.or(i.minutes.map(|m| c.k.now() + i64::from(m) * MINUTE));
+            let routine = i.routine_id.as_deref().map(str::trim).filter(|r| !r.is_empty());
+            // A routine that never comes round must not hold the work for ever.
+            let at = at.or(routine.map(|_| c.k.now() + 90 * chausar_kernel::DAY));
             let Some(at) = at else {
                 if run.waiting.is_empty() {
                     return Err(Error::invalid("Say for how long: minutes or until."));
@@ -230,6 +237,9 @@ pub(crate) fn register(s: &mut Setup) {
             };
             if at < c.k.now() || at > c.k.now() + 90 * chausar_kernel::DAY {
                 return Err(Error::invalid("Choose a time from now to 90 days ahead."));
+            }
+            if let Some(routine) = routine {
+                return run::wait_for_routine(&c, &run, routine, at);
             }
             // A timer for a teammate would hold the work open long after their answer is in.
             let set = c.write(|tx| {

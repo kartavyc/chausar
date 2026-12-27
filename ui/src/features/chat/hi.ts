@@ -720,4 +720,8 @@ export const hi = {
   "Filtered by {name}": "{name} के अनुसार छँटा",
   "Clear agent filter": "एजेंट फ़िल्टर हटाएँ",
   "No conversations with {name}": "{name} के साथ कोई बातचीत नहीं है",
+  "Not started yet": "अभी शुरू नहीं हुआ",
+  "No longer waiting": "अब इंतज़ार नहीं",
+  "This routine could not be loaded.": "यह नियमित काम लोड नहीं हो सका।",
+  "The routine is paused.": "यह नियमित काम रुका हुआ है।",
 };

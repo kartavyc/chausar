@@ -144,6 +144,20 @@ async fn stopping_the_run_withdraws_the_card() {
     panic!("still {}", state(&d, &a).await);
 }
 
+/// The program is gone with the engine, so a yes given afterwards would reach nobody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_left_by_a_crash_cannot_be_answered() {
+    let d = Desk::new(Scripted::new([ask(vec![command("deploy", false)], 600), answer("Never.")])).await;
+    let conv = d.chat().await;
+    d.say(&conv, "Go").await;
+    let a = id(&pending(&d, 1).await[0]);
+    let d = d.crash().await;
+    assert_eq!(state(&d, &a).await, "withdrawn");
+    let yes = json!({ "id": a, "seen": chausar_kernel::testkit::seen(json!(a)), "approve": true });
+    assert!(d.call("approvals.answer", yes).await.is_err());
+    assert_eq!(state(&d, &a).await, "withdrawn");
+}
+
 /// Models never see the question and cannot ask it, and a run kept to named tools gets no at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_cannot_ask_it_and_limited_work_is_refused_at_once() {

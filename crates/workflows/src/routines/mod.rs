@@ -11,6 +11,7 @@ pub(crate) mod deadline;
 mod handoffs;
 mod history;
 mod tick;
+mod watch;
 pub mod week;
 
 pub use history::{Log, LogOutcome, history};
@@ -23,6 +24,7 @@ pub fn register(s: &mut chausar_kernel::Setup) {
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
+    s.provide(std::sync::Arc::new(watch::WATCH));
 }
 
 use crate::def::{CatchUp, Match};

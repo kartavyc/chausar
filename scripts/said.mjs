@@ -70,6 +70,8 @@ export const SCOPED = [
   { file: "careers/src/terms.rs", calls: {}, lets: [], constants: ["PAYMENT_PENDING"] },
   { file: "careers/src/booking_review.rs", calls: {}, lets: [], constants: ["CHECK"] },
   { file: "agents/src/run/deliverables.rs", calls: {}, lets: [], constants: ["DELIVERY_WARNING"] },
+  // Left on a question card that nobody can answer any more.
+  { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },
   // "3 items, 4 MB": how much an "all of it" call takes away.
   { file: "kernel/src/shown.rs", calls: {}, lets: ["count"] },

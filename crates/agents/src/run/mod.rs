@@ -19,6 +19,9 @@ pub(crate) mod removed;
 mod reopen;
 mod review;
 pub use review::FinishReview;
+mod routine_wake;
+pub(crate) use routine_wake::wait as wait_for_routine;
+pub use routine_wake::{RoutineCard, RoutineCardStatus};
 pub mod turn;
 pub mod waits;
 pub mod write;
@@ -339,6 +342,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));
     waits::register(s);
     helpers::register(s);
+    routine_wake::register(s);
     notices::register(s);
     s.job("agents.run", drive::Kick);
     s.provide(std::sync::Arc::new(live::Live::default()));

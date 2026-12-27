@@ -408,14 +408,7 @@ pub fn ended(tx: &Tx, run_id: &str) -> Result<()> {
 fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     let Some(id) = &run.routine_id else { return Ok(()) };
     let r = get_row(tx, id)?;
-    let said = run.output.as_ref().and_then(|o| {
-        if run.input.get("routine_hash").is_some()
-            && let Some(report) = o.pointer("/data/report").and_then(Value::as_str)
-        {
-            return Some(report);
-        }
-        o.get("text").and_then(Value::as_str)
-    });
+    let said = super::watch::report(run);
     let nothing = said.is_some_and(|s| s.trim().trim_end_matches('.').eq_ignore_ascii_case(NOTHING));
     let (outcome, note) = match run.state {
         RunState::Done if nothing => (LogOutcome::NothingNew, None),

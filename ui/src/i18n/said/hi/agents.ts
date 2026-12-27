@@ -639,4 +639,18 @@ export const hi: Words = {
   "You said it": "आपने यह कहा",
   "{name}: it could not be read": "{name}: इसे पढ़ा नहीं जा सका",
   "{name}: {value}, too big to read here": "{name}: {value}, यहाँ पढ़ने के लिए बहुत बड़ी",
+  "Give it a new time or run it now, then wait for it.": "इसे नया समय दें या अभी चलाएँ, फिर इसका इंतज़ार करें।",
+  "Look at a routine a chat waits for": "चैट जिस नियमित काम का इंतज़ार कर रही है उसे देखें",
+  "Routines are not available here.": "यहाँ नियमित काम उपलब्ध नहीं हैं।",
+  "Send your answer as a new message if it still matters.": "अगर अब भी ज़रूरी हो तो अपना जवाब नए संदेश में भेजें।",
+  "That card no longer exists.": "वह कार्ड अब मौजूद नहीं है।",
+  "That routine will not run again.": "वह नियमित काम दोबारा नहीं चलेगा।",
+  "The agent is waiting for a routine to run.": "एजेंट एक नियमित काम के चलने का इंतज़ार कर रहा है।",
+  "This question is closed.": "यह सवाल बंद हो चुका है।",
+  "This question is closed. Send a new message if it still matters.":
+    "यह सवाल बंद हो चुका है। अगर अब भी ज़रूरी हो तो नया संदेश भेजें।",
+  "This work is part of that routine, so it cannot wait for it.":
+    "यह काम उसी नियमित काम का हिस्सा है, इसलिए उसका इंतज़ार नहीं कर सकता।",
+  "This work may not read what routines report.": "इस काम को नियमित कामों की रिपोर्ट पढ़ने की अनुमति नहीं है।",
+  "That routine no longer exists.": "वह नियमित काम अब नहीं है।",
 };

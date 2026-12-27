@@ -9,7 +9,7 @@
 use crate::run::{self, RunState};
 use chausar_kernel::approval::{self, ApprovalEvent, ApprovalMachine, ApprovalState};
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Code, Ctx, Effect, Error, Facts, Op, Result, Setup};
+use chausar_kernel::{Code, Ctx, Effect, Error, Facts, Op, Result, Setup, Tx};
 use chausar_providers::runtime::{OwnAct, OwnKind, Permit};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -222,6 +222,22 @@ pub(crate) async fn ask(
             }
         }
     }
+}
+
+/// The program that asked went with the engine. A yes now would reach nobody, so none is offered.
+pub(crate) fn abandoned(tx: &Tx, run: &str) -> Result<()> {
+    let ids: Vec<String> = {
+        let mut q = tx.prepare(
+            "SELECT id FROM approvals WHERE state='pending' AND tool=?
+             AND json_extract(actor,'$.kind')='agent' AND json_extract(actor,'$.run_id')=?",
+        )?;
+        q.query_map([OP, run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for id in ids {
+        tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Withdraw, Some("The program stopped waiting."))?;
+        tx.wake_jobs(&format!("approval:{id}"))?;
+    }
+    Ok(())
 }
 
 /// A question still waiting when nobody waits for it any more is withdrawn.
