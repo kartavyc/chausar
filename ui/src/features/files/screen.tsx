@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   File as FileIcon,
   Folder,
   FolderGit2,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { Entry, File } from "@/contracts";
-import { useAction, useCurrentServer, useOp } from "@/engine";
+import { useAction, useCurrentServer, useHas, useOp } from "@/engine";
 import { useFiles } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
@@ -37,7 +38,7 @@ import {
   toast,
   toastError,
 } from "@/kit";
-import { useQueryValue } from "@/shell/router";
+import { go, useQueryValue } from "@/shell/router";
 import { FileView } from "./file-view";
 import { DraftShelf, NewFile } from "./new-file";
 import { useCanSeeSessions } from "./sessions";
@@ -73,6 +74,9 @@ export default function FilesScreen() {
   const [draftSelection, selectDraft] = useState(0);
   const saveZip = useSaveAsZip();
   const mayLink = useMay("files.link_folder");
+  const hasConvCreate = useHas("conversations.create");
+  const mayReadFiles = useMay("files.read");
+  const hasStudio = hasConvCreate && mayReadFiles;
   const [width, setWidth] = useState(460);
   const [wideId, setWide] = useState<string | null>(null);
   const folder = path ?? "";
@@ -92,6 +96,11 @@ export default function FilesScreen() {
       flush
       actions={
         <>
+          {hasStudio && (
+            <Button kind="ghost" icon={AppWindow} onClick={() => go("/app-studio")}>
+              {t("App Studio")}
+            </Button>
+          )}
           {canSee && (
             <IconButton
               icon={SquareTerminal}

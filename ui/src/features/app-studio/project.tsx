@@ -1,0 +1,383 @@
+/**
+ * Single App Studio project workspace: live safe preview, declarative editor, isolated project
+ * conversation, version history with safe restore/undo, and bounded local interaction testing.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { RefreshCw, Save } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { File } from "@/contracts";
+import { useEngine, useOp, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Empty, ErrorNote, Input, Page, Segmented, Tag, Waiting, cx, toast, toastError } from "@/kit";
+import { useNarrow } from "@/shell/layout";
+import { useMay } from "@/shell/role";
+import { go } from "@/shell/router";
+import type { ScreenProps } from "@/shell/feature";
+import { ProjectChatPanel } from "./chat";
+import { BlueprintEditor } from "./editor";
+import {
+  type AppBlueprint,
+  type ProjectMeta,
+  appBlueprintPath,
+  isValidSlug,
+  parseAppBlueprint,
+  parseProjectMeta,
+  projectMetaPath,
+  serializeBlueprint,
+  serializeProjectMeta,
+} from "./model";
+import { AppPreview } from "./preview";
+import { TestsPanel } from "./tests-panel";
+import { type HistoricalPreview, VersionsPanel } from "./versions";
+
+type PaneTab = "preview" | "edit" | "chat" | "versions" | "tests";
+
+type LoadedProject = {
+  meta: ProjectMeta;
+  metaFile: File;
+  blueprint: AppBlueprint;
+  savedText: string;
+  appFile: File;
+};
+
+export default function AppStudioProjectScreen({ params }: ScreenProps) {
+  const slug = params.slug ?? "";
+  if (!isValidSlug(slug)) {
+    return (
+      <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
+        <Empty
+          title={t("That app project address is not valid")}
+          action={<Button onClick={() => go("/app-studio")}>{t("Back to App Studio")}</Button>}
+        />
+      </Page>
+    );
+  }
+  return <ProjectWorkspace key={slug} slug={slug} />;
+}
+
+function ProjectWorkspace({ slug }: { slug: string }) {
+  const engine = useEngine();
+  const ws = useWorkspace().id;
+  const narrow = useNarrow();
+  const mayWrite = useMay("files.write");
+  const mayCreateChat = useMay("conversations.create");
+
+  const [draftOverride, setDraftOverride] = useState<{ baseVersion: number; blueprint: AppBlueprint } | null>(
+    null,
+  );
+  const [saveNote, setSaveNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<{ latestVersion: number } | null>(null);
+  const [historical, setHistorical] = useState<HistoricalPreview | null>(null);
+  const [tab, setTab] = useState<PaneTab>("edit");
+
+  // Also observe sibling projects for quick switching.
+  const siblings = useOp("files.list", { path: "App Studio" }, { topics: ["files"] });
+
+  const projectQuery = useQuery<LoadedProject, Error>({
+    queryKey: ["app-studio", "project", ws, slug],
+    queryFn: async () => {
+      const metaRead = await engine.call("files.read", { path: projectMetaPath(slug) }, { workspace: ws });
+      const parsedMeta = parseProjectMeta(metaRead.text ?? "");
+      if (!parsedMeta.ok) throw new Error(parsedMeta.error);
+      let meta = parsedMeta.meta;
+      let metaFile = metaRead.file;
+
+      // If an imported project on disk lacks a conversation yet, bind one cleanly when allowed.
+      if (!meta.conversationId && mayCreateChat && mayWrite) {
+        const conv = await engine.call(
+          "conversations.create",
+          {
+            title: `App Studio: ${meta.name}`,
+            kind: "direct",
+            about: { type: "app_studio", id: slug },
+          },
+          { workspace: ws },
+        );
+        meta = { ...meta, conversationId: conv.id, updatedAt: Date.now() };
+        metaFile = await engine.call(
+          "files.write",
+          {
+            path: projectMetaPath(slug),
+            text: serializeProjectMeta(meta),
+            expect_version: metaFile.version,
+            note: "Linked project conversation",
+          },
+          { workspace: ws },
+        );
+      }
+
+      const appRead = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
+      const parsedApp = parseAppBlueprint(appRead.text ?? "");
+      if (!parsedApp.ok) throw new Error(parsedApp.error);
+
+      return {
+        meta,
+        metaFile,
+        blueprint: parsedApp.blueprint,
+        savedText: serializeBlueprint(parsedApp.blueprint),
+        appFile: appRead.file,
+      };
+    },
+  });
+
+  const loaded = projectQuery.data ?? null;
+  const draft =
+    loaded && draftOverride && draftOverride.baseVersion === loaded.appFile.version
+      ? draftOverride.blueprint
+      : (loaded?.blueprint ?? null);
+  const setDraft = (next: AppBlueprint) => {
+    if (!loaded) return;
+    setDraftOverride({ baseVersion: loaded.appFile.version, blueprint: next });
+  };
+
+  const reloadProject = async () => {
+    setDraftOverride(null);
+    setConflict(null);
+    setHistorical(null);
+    await projectQuery.refetch();
+  };
+
+  const draftText = useMemo(() => (draft ? serializeBlueprint(draft) : ""), [draft]);
+  const hasUnsavedChanges = Boolean(loaded && draft && draftText !== loaded.savedText);
+
+  async function saveChanges(forceAfterReload = false) {
+    if (!loaded || !draft || !mayWrite) return;
+    setSaving(true);
+    try {
+      let expectVersion = loaded.appFile.version;
+      if (forceAfterReload) {
+        const latest = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
+        expectVersion = latest.file.version;
+      }
+      const text = serializeBlueprint(draft);
+      const written = await engine.call(
+        "files.write",
+        {
+          path: appBlueprintPath(slug),
+          text,
+          expect_version: expectVersion,
+          note: saveNote.trim() || t("Saved app edits"),
+        },
+        { workspace: ws },
+      );
+      setSaveNote("");
+      setConflict(null);
+      setHistorical(null);
+      setDraftOverride(null);
+      await projectQuery.refetch();
+      toast(t("Saved version {n}", { n: written.version }));
+    } catch (e) {
+      const err = e as Error & { code?: string; get?: (k: string) => unknown; recovery?: string };
+      if (err.code === "conflict") {
+        const latest = Number(err.get?.("version") ?? loaded.appFile.version + 1);
+        setConflict({ latestVersion: latest });
+      } else {
+        toastError(err);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (projectQuery.isPending && !loaded) {
+    return (
+      <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
+        <Waiting rows={5} />
+      </Page>
+    );
+  }
+
+  if (projectQuery.error || !loaded || !draft) {
+    return (
+      <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
+        <ErrorNote
+          error={{
+            message: projectQuery.error?.message || t("Could not open this app project."),
+            recovery: t("Return to App Studio and choose a project."),
+          }}
+          action={<Button onClick={() => go("/app-studio")}>{t("Back to App Studio")}</Button>}
+        />
+      </Page>
+    );
+  }
+
+  const activeTab: PaneTab = !narrow && tab === "preview" ? "edit" : tab;
+  const shownBlueprint = historical ? historical.blueprint : draft;
+  const shownVersion = historical ? historical.version : loaded.appFile.version;
+  const shownSha = historical ? historical.sha256 : loaded.appFile.sha256;
+
+  const projectFolders = (siblings.data ?? []).filter((e) => e.kind === "folder" && isValidSlug(e.name));
+
+  return (
+    <Page
+      title={loaded.meta.name}
+      width="full"
+      flush
+      up={{ to: "/app-studio", label: t("App Studio") }}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Tag>{t("Version {n}", { n: loaded.appFile.version })}</Tag>
+          {hasUnsavedChanges && <Tag>{t("Unsaved changes")}</Tag>}
+          {mayWrite && loaded.meta.runtime === "declarative" && (
+            <Button
+              kind="primary"
+              size="sm"
+              icon={Save}
+              busy={saving}
+              disabled={!hasUnsavedChanges}
+              onClick={() => void saveChanges(false)}
+            >
+              {t("Save version")}
+            </Button>
+          )}
+        </div>
+      }
+      tools={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <Segmented
+            label={t("Project view")}
+            value={activeTab}
+            onChange={setTab}
+            options={[
+              ...(narrow ? [{ value: "preview" as const, label: t("Preview") }] : []),
+              { value: "edit", label: t("Edit") },
+              { value: "chat", label: t("Chat") },
+              { value: "versions", label: t("Versions") },
+              { value: "tests", label: t("Tests") },
+            ]}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {mayWrite && loaded.meta.runtime === "declarative" && hasUnsavedChanges && (
+              <Input
+                className="w-52 narrow:w-full"
+                value={saveNote}
+                aria-label={t("Version note")}
+                placeholder={t("Version note (optional)")}
+                onChange={(e) => setSaveNote(e.target.value)}
+              />
+            )}
+            {projectFolders.length > 1 && (
+              <nav aria-label={t("Switch project")} className="flex flex-wrap items-center gap-1">
+                {projectFolders.slice(0, 6).map((f) => (
+                  <Button
+                    key={f.name}
+                    size="sm"
+                    kind={f.name === slug ? "plain" : "ghost"}
+                    onClick={() => {
+                      if (f.name !== slug) go(`/app-studio/${f.name}`);
+                    }}
+                  >
+                    {f.name}
+                  </Button>
+                ))}
+              </nav>
+            )}
+          </div>
+        </div>
+      }
+    >
+      <div className="flex h-full min-h-0 flex-col">
+        {conflict && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-line-strong bg-inner px-4 py-2.5 text-sm"
+          >
+            <div>
+              <p className="font-medium">
+                {t("This app changed elsewhere (now version {n}). Your edits were not overwritten.", {
+                  n: conflict.latestVersion,
+                })}
+              </p>
+              <p className="text-fg2">
+                {t("Reload the latest version to inspect it, or save your draft as a new version on top.")}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" icon={RefreshCw} onClick={() => void reloadProject()}>
+                {t("Reload latest")}
+              </Button>
+              <Button size="sm" busy={saving} onClick={() => void saveChanges(true)}>
+                {t("Save as new version")}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1 narrow:flex-col">
+          <div
+            className={cx(
+              "min-h-0 min-w-0 flex-1 overflow-y-auto border-r border-line narrow:border-r-0",
+              narrow && activeTab !== "preview" && "hidden",
+            )}
+          >
+            <AppPreview
+              key={`${slug}:${historical ? `hist-${historical.version}` : `live-${loaded.appFile.version}`}`}
+              blueprint={shownBlueprint}
+              meta={loaded.meta}
+              historicalVersion={historical?.version ?? null}
+              onExitHistorical={() => setHistorical(null)}
+            />
+          </div>
+
+          <div
+            className={cx(
+              "min-h-0 min-w-0 flex-1 overflow-y-auto",
+              narrow && activeTab === "preview" && "hidden",
+            )}
+          >
+            {activeTab === "edit" && (
+              <BlueprintEditor
+                blueprint={draft}
+                readOnly={!mayWrite || loaded.meta.runtime !== "declarative"}
+                onChange={(next) => {
+                  setHistorical(null);
+                  setDraft(next);
+                }}
+              />
+            )}
+
+            {activeTab === "chat" &&
+              (loaded.meta.conversationId ? (
+                <ProjectChatPanel
+                  key={loaded.meta.conversationId}
+                  conversationId={loaded.meta.conversationId}
+                  projectName={loaded.meta.name}
+                />
+              ) : (
+                <Empty title={t("No conversation linked to this project")}>
+                  {t("Projects created in App Studio keep their own dedicated conversation.")}
+                </Empty>
+              ))}
+
+            {activeTab === "versions" && (
+              <VersionsPanel
+                appFileId={loaded.appFile.id}
+                appPath={appBlueprintPath(slug)}
+                currentVersion={loaded.appFile.version}
+                conversationId={loaded.meta.conversationId}
+                hasUnsavedChanges={hasUnsavedChanges}
+                previewingVersion={historical?.version ?? null}
+                onPreviewVersion={(v) => {
+                  setHistorical(v);
+                  if (v && narrow) setTab("preview");
+                }}
+                onRestored={async () => {
+                  await reloadProject();
+                }}
+              />
+            )}
+
+            {activeTab === "tests" && (
+              <TestsPanel
+                blueprint={shownBlueprint}
+                meta={loaded.meta}
+                build={{ slug, version: shownVersion, sha256: shownSha }}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </Page>
+  );
+}
