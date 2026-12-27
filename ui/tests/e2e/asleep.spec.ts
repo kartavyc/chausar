@@ -46,3 +46,31 @@ test("a sleeping business says so on every page and answers once it is switched 
     )
     .not.toBe("queued");
 });
+test("a paused Home keeps the chosen agent and does not offer suggestions or start work", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Paused studio");
+  const agent = (await app.call("agents.create", { name: "Aruna" }, ws)) as { id: string };
+  await app.call("briefings.primary_save", { agent_id: agent.id, daily: 3, expected: 0 }, ws);
+  const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.prepare("INSERT INTO holds(workspace_id,why,since) VALUES(?,?,?)").run(ws, "put_back", Date.now());
+  } finally {
+    db.close();
+  }
+  await app.open(page, "/", ws);
+  await expect(page.getByText(/Paused studio is asleep/)).toBeVisible();
+  const picker = page.getByRole("button", { name: /Primary agent · Aruna.*Primary agent and daily updates/ });
+  await expect(picker).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Daily updates" })).toHaveCount(0);
+  const box = page.locator("textarea[data-message]");
+  await box.fill("Keep this for after the review");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(page.getByText(/starts when this business is switched on/)).toBeVisible();
+  const id = page.url().split("/chat/")[1]!.split(/[?#]/)[0]!;
+  expect(await app.call("conversations.get", { id }, ws)).toMatchObject({ agent_ids: [agent.id] });
+  expect(app.ai.turns).toHaveLength(0);
+});

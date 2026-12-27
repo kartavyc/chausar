@@ -237,7 +237,7 @@ test("Voice mode and its unsent draft stay with the agent named at the start", a
   await select(primary.id, 0);
   const { d, open, button, type, state } = await simulation(page);
   await app.open(page, "/", ws);
-  const current = page.locator('[aria-label="Primary agent and daily updates"]');
+  const current = page.locator("[data-home-primary]");
   await expect(current).toContainText("Meera");
   await open();
   await expect(d.locator("header")).toContainText("Meera");
@@ -271,7 +271,7 @@ test("an unavailable Home agent cannot silently turn a voice request into a chat
   await app.call("briefings.primary_save", { agent_id: primary.id, expected: 0, daily: 0 }, ws);
   const { d, open, button, type, state } = await simulation(page);
   await app.open(page, "/", ws);
-  const current = page.locator('[aria-label="Primary agent and daily updates"]');
+  const current = page.locator("[data-home-primary]");
   await expect(current).toContainText("Amal");
   await open();
   await button("Type and listen").click();

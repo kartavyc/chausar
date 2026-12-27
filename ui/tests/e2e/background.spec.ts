@@ -70,7 +70,9 @@ for (const s of [
     const found = await new AxeBuilder({ page }).analyze();
     expect
       .soft(
-        found.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id),
+        found.violations
+          .filter((v) => v.impact === "serious" || v.impact === "critical")
+          .map((v) => [v.id, v.nodes.map((node) => [node.target, node.html])]),
       )
       .toEqual([]);
 

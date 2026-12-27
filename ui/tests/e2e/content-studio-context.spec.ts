@@ -90,7 +90,8 @@ test("hidden pictures, quote credits and workspace drafts stay in their own cont
   page,
 }) => {
   const ws = await app.workspace("Studio A");
-  await app.workspace("Studio B");
+  await app.workspace("Studio briefs archive");
+  const destination = await app.workspace("Studio B");
   await picture(app.call, ws, "atelier.png");
   await app.open(page, "/content", ws);
   await page.getByRole("radio", { name: "Photo", exact: true }).click();
@@ -113,8 +114,11 @@ test("hidden pictures, quote credits and workspace drafts stay in their own cont
   await page.getByRole("button", { name: "Who can read this chat?" }).click();
   await page
     .getByRole("region", { name: "Switch workspace" })
-    .getByRole("button", { name: "Studio B" })
+    .getByRole("button", { name: "Studio B", exact: true })
     .click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("chausar.window-workspace." + location.host)))
+    .toBe(destination);
   await page.getByRole("link", { name: "Content", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Headline" })).toHaveValue("");
   await expect(page.getByRole("button", { name: "Brainstorm in chat" })).toBeDisabled();

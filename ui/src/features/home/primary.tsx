@@ -55,8 +55,9 @@ export function usePrimary() {
   const owner = me.data?.role === "owner";
   const online = useStatus().state === "online";
   const asleep = useAsleep();
-  const allowed =
-    owner && supported && online && !asleep && ws.state === "active" && !me.isFetching && !me.isError;
+  // Paused workspaces still accept queued messages for the selected agent.
+  // Read the destination without claiming a daily update or waking the business.
+  const allowed = owner && supported && online && ws.state === "active" && !me.isFetching && !me.isError;
   const { team, lead, query } = useAgents();
   const active = team.filter((a) => a.state === "active" && a.workspace_id === ws.id);
   const engine = useEngine();
@@ -71,6 +72,7 @@ export function usePrimary() {
   const id = owner && supported ? choice && (choice.agent_id ?? lead?.id) : lead?.id;
   const chosen = active.find((a) => a.id === id);
   const canShow = !!(
+    !asleep &&
     choice?.available &&
     choice.daily &&
     !choice.snooze_until &&
@@ -141,8 +143,9 @@ export function usePrimary() {
       d = { ...d, text: d.text + "\n\n" + reference };
     }
     if (d.to.length && !draft?.update) return [d, []];
-    if (!target || query.isError || (id === target.id && choice && !choice.available)) throw conflict();
-    if (!target.lead || draft) {
+    if (!target || query.isError || (id === target.id && choice && !choice.available && !asleep))
+      throw conflict();
+    if (asleep || !target.lead || draft) {
       const current = await call("agents.get", { id: target.id }, signal);
       if (
         signal.aborted ||
@@ -157,6 +160,7 @@ export function usePrimary() {
   }
   return {
     settings,
+    asleep,
     choice,
     active,
     chosen,
@@ -179,27 +183,30 @@ export function PrimaryButton({ home }: { home: Primary }) {
   const { choice, chosen, target, active, filled } = home;
   if (!choice) return null;
   const name = target && agentName(target);
+  const label = !name
+    ? t("Choose an agent")
+    : filled && target !== chosen
+      ? t("Draft for {name}", { name })
+      : t("Primary agent · {name}", { name });
   return (
     <>
       <button
         type="button"
         className="inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 align-middle text-sm text-fg2 hover:bg-hover touch:min-h-10"
-        aria-label={t("Primary agent and daily updates")}
+        data-home-primary=""
+        disabled={home.asleep}
         aria-haspopup="dialog"
         onClick={() => set(true)}
       >
         {target && <Face agent={target} size={19} />}
-        <span className="truncate">
-          {!name
-            ? t("Choose an agent")
-            : filled && target !== chosen
-              ? t("Draft for {name}", { name })
-              : t("Primary agent · {name}", { name })}
-        </span>
+        <span className="truncate">{label}</span>
+        <span className="sr-only">{t("Primary agent and daily updates")}</span>
         {choice.daily > 0 && (choice.snooze_until || choice.quiet) && <Moon size={13} aria-hidden />}
         <ChevronDown size={13} aria-hidden />
       </button>
-      {show && <Edit choice={choice} chosen={chosen} active={active} close={() => set(false)} />}
+      {show && !home.asleep && (
+        <Edit choice={choice} chosen={chosen} active={active} close={() => set(false)} />
+      )}
     </>
   );
 }
