@@ -1,7 +1,7 @@
 //! Server-wide consent and real chat turns. No network, local programs or live accounts.
 mod common;
 
-use chausar_kernel::{Actor, Autonomy, Code, Ctx, MINUTE, Reach, Role, testkit};
+use chausar_kernel::{Actor, Autonomy, Ctx, MINUTE, Reach, Role, testkit};
 use chausar_providers::{
     runtime::{Capabilities, Runtime},
     testkit::{MODEL, PROVIDER, Scripted, Step, answer, call},
