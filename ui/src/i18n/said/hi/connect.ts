@@ -2,6 +2,50 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review one reply to the meeting": "बैठक में भेजने से पहले जवाब जाँचें",
+  "A participant was already requested for this room. Check its status first.":
+    "इस बैठक के लिए पहले ही प्रतिभागी बुलाया गया है। पहले उसकी स्थिति जाँचें।",
+  "Approve this exact reply to everyone in the meeting.": "बैठक में सभी को यही जवाब भेजने की मंज़ूरी दें।",
+  "Ask Recall.ai to join one meeting and capture captions":
+    "Recall.ai से एक बैठक में शामिल होकर कैप्शन दर्ज करने को कहें",
+  "Ask the participant to leave this meeting": "प्रतिभागी को यह बैठक छोड़ने को कहें",
+  "Check a meeting participant": "बैठक के प्रतिभागी की स्थिति जाँचें",
+  "Check the participant again before replying.": "जवाब देने से पहले प्रतिभागी की स्थिति फिर जाँचें।",
+  "Choose a connected Recall.ai account in this workspace.": "इस वर्कस्पेस में जुड़ा Recall.ai खाता चुनें।",
+  "Could not reach Recall.ai.": "Recall.ai से संपर्क नहीं हो सका।",
+  "Get everyone’s permission and approve Recall.ai charges for this meeting.":
+    "सभी की अनुमति लें और इस बैठक के लिए Recall.ai का शुल्क मंज़ूर करें।",
+  "Join a meeting with Recall.ai": "Recall.ai के ज़रिए बैठक में शामिल हों",
+  "Join an online meeting from Meeting notes and review speaker captions.":
+    "बैठक के नोट्स से ऑनलाइन बैठक में शामिल हों और वक्ताओं के कैप्शन देखें।",
+  "Leave an online meeting": "ऑनलाइन बैठक छोड़ें",
+  "List recent online meetings": "हाल की ऑनलाइन बैठकें देखें",
+  "Only the owner can manage online meetings.": "सिर्फ़ मालिक ऑनलाइन बैठकें संभाल सकते हैं।",
+  "Paste a Google Meet, Zoom or Microsoft Teams work meeting link.":
+    "Google Meet, Zoom या दफ़्तर के Microsoft Teams की बैठक का लिंक डालें।",
+  "Recall.ai charges for the time the participant runs. Check your plan before joining.":
+    "Recall.ai प्रतिभागी के सक्रिय रहने के समय का शुल्क लेता है। शामिल होने से पहले अपना प्लान जाँचें।",
+  "Recall.ai did not return a readable meeting record.": "Recall.ai से मिली बैठक की जानकारी पढ़ नहीं सके।",
+  "Recall.ai returned a transcript that could not be read.": "Recall.ai से मिली लिखी हुई बातचीत पढ़ नहीं सके।",
+  "Reconnect the original Recall.ai account to check this meeting.":
+    "इस बैठक को जाँचने के लिए पहले वाला Recall.ai खाता फिर जोड़ें।",
+  "Reply to everyone in the meeting": "बैठक में सभी को जवाब दें",
+  "Review a meeting link and account": "बैठक का लिंक और खाता जाँचें",
+  "Review meeting captions and speakers": "बैठक के कैप्शन और वक्ताओं को देखें",
+  "Send one reply to everyone in the meeting": "बैठक में सभी को एक जवाब भेजें",
+  "The meeting or account changed. Review the link again.": "बैठक या खाता बदल गया है। लिंक फिर जाँचें।",
+  "The meeting record is too large to open here.": "बैठक का रिकॉर्ड यहाँ खोलने के लिए बहुत बड़ा है।",
+  "The participant is unconfirmed. Check Recall.ai and the receipt in Activity.":
+    "प्रतिभागी की पुष्टि बाकी है। Recall.ai में और गतिविधि में रसीद जाँचें।",
+  "The transcript link is unavailable. Check the meeting again.":
+    "लिखी हुई बातचीत का लिंक उपलब्ध नहीं है। बैठक फिर जाँचें।",
+  "There is no transcript to review yet.": "अभी देखने के लिए लिखी हुई बातचीत नहीं है।",
+  "This meeting is not in this workspace.": "यह बैठक इस वर्कस्पेस में नहीं है।",
+  "This meeting reference is incomplete. Check Recall.ai.": "इस बैठक का विवरण अधूरा है। Recall.ai में जाँचें।",
+  "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.":
+    "Recall का क्षेत्र चुनें, जैसे us-west-2, us-east-1, eu-central-1 या ap-northeast-1।",
+  "Write one line of plain text, up to 1,000 characters, without angle brackets.":
+    "एक पंक्ति में सादा पाठ लिखें। 1,000 अक्षरों से अधिक या कोणीय कोष्ठक न लिखें।",
   "Check the original Message-ID.": "मूल ईमेल का Message-ID जाँचें।",
   "Check the original Outlook account.": "पहले वाला Outlook खाता जाँचें।",
   "Check the original email account.": "पहले वाला ईमेल खाता जाँचें।",

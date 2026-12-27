@@ -637,6 +637,10 @@
       "crate": "server"
     },
     {
+      "text": "A participant was already requested for this room. Check its status first.",
+      "crate": "connect"
+    },
+    {
       "text": "A payment has no step \"{other}\".",
       "crate": "business"
     },
@@ -1453,6 +1457,10 @@
       "crate": "content"
     },
     {
+      "text": "Approve this exact reply to everyone in the meeting.",
+      "crate": "connect"
+    },
+    {
       "text": "Approved by the candidate",
       "crate": "careers"
     },
@@ -1483,6 +1491,10 @@
     {
       "text": "As the program asked it",
       "crate": "agents"
+    },
+    {
+      "text": "Ask Recall.ai to join one meeting and capture captions",
+      "crate": "connect"
     },
     {
       "text": "Ask a candidate which of two things to go by",
@@ -1619,6 +1631,10 @@
     {
       "text": "Ask the owner.",
       "crate": "files"
+    },
+    {
+      "text": "Ask the participant to leave this meeting",
+      "crate": "connect"
     },
     {
       "text": "Ask the person, then note their choice.",
@@ -2485,6 +2501,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check a meeting participant",
+      "crate": "connect"
+    },
+    {
       "text": "Check a message before sending",
       "crate": "outreach"
     },
@@ -2713,6 +2733,10 @@
       "crate": "browser"
     },
     {
+      "text": "Check the participant again before replying.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the picture, title and timing before previewing this change.",
       "crate": "content"
     },
@@ -2866,6 +2890,10 @@
     },
     {
       "text": "Choose a connected Gmail account in this workspace.",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose a connected Recall.ai account in this workspace.",
       "crate": "connect"
     },
     {
@@ -3790,6 +3818,10 @@
     },
     {
       "text": "Could not open a local port for the sign-in.",
+      "crate": "connect"
+    },
+    {
+      "text": "Could not reach Recall.ai.",
       "crate": "connect"
     },
     {
@@ -4970,6 +5002,10 @@
     },
     {
       "text": "Get an MCP prompt",
+      "crate": "connect"
+    },
+    {
+      "text": "Get everyone’s permission and approve Recall.ai charges for this meeting.",
       "crate": "connect"
     },
     {
@@ -6237,6 +6273,14 @@
       "crate": "careers"
     },
     {
+      "text": "Join a meeting with Recall.ai",
+      "crate": "connect"
+    },
+    {
+      "text": "Join an online meeting from Meeting notes and review speaker captions.",
+      "crate": "connect"
+    },
+    {
       "text": "Join two people into one",
       "crate": "connect"
     },
@@ -6399,6 +6443,10 @@
     {
       "text": "Leave a message out",
       "crate": "outreach"
+    },
+    {
+      "text": "Leave an online meeting",
+      "crate": "connect"
     },
     {
       "text": "Leave it out: every program on this computer could read it. Sign in to the program itself instead.",
@@ -6683,6 +6731,10 @@
     {
       "text": "List people who wrote from an unknown number",
       "crate": "careers"
+    },
+    {
+      "text": "List recent online meetings",
+      "crate": "connect"
     },
     {
       "text": "List record types",
@@ -8393,6 +8445,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner can manage online meetings.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can manage servers.",
       "crate": "server"
     },
@@ -8943,6 +8999,10 @@
     {
       "text": "Passwords, codes and keys are not kept in memory.",
       "crate": "agents"
+    },
+    {
+      "text": "Paste a Google Meet, Zoom or Microsoft Teams work meeting link.",
+      "crate": "connect"
     },
     {
       "text": "Paste a key instead.",
@@ -9737,6 +9797,18 @@
       "crate": "business"
     },
     {
+      "text": "Recall.ai charges for the time the participant runs. Check your plan before joining.",
+      "crate": "connect"
+    },
+    {
+      "text": "Recall.ai did not return a readable meeting record.",
+      "crate": "connect"
+    },
+    {
+      "text": "Recall.ai returned a transcript that could not be read.",
+      "crate": "connect"
+    },
+    {
       "text": "Receive a waiting-list form",
       "crate": "careers"
     },
@@ -9771,6 +9843,10 @@
     {
       "text": "Recent permission decisions",
       "crate": "kernel"
+    },
+    {
+      "text": "Reconnect the original Recall.ai account to check this meeting.",
+      "crate": "connect"
     },
     {
       "text": "Reconnect to a terminal",
@@ -10213,6 +10289,10 @@
       "crate": "agents"
     },
     {
+      "text": "Reply to everyone in the meeting",
+      "crate": "connect"
+    },
+    {
       "text": "Report title",
       "crate": "dashboards"
     },
@@ -10285,6 +10365,10 @@
       "crate": "content"
     },
     {
+      "text": "Review a meeting link and account",
+      "crate": "connect"
+    },
+    {
       "text": "Review a project",
       "crate": "content"
     },
@@ -10329,12 +10413,20 @@
       "crate": "content"
     },
     {
+      "text": "Review meeting captions and speakers",
+      "crate": "connect"
+    },
+    {
       "text": "Review notes counted toward an agent’s limit",
       "crate": "agents"
     },
     {
       "text": "Review one customer before a call",
       "crate": "business"
+    },
+    {
+      "text": "Review one reply to the meeting",
+      "crate": "connect"
     },
     {
       "text": "Review pending tool questions",
@@ -11335,6 +11427,10 @@
     {
       "text": "Send it in parts, for example one month at a time.",
       "crate": "files"
+    },
+    {
+      "text": "Send one reply to everyone in the meeting",
+      "crate": "connect"
     },
     {
       "text": "Send something from an app",
@@ -14333,6 +14429,14 @@
       "crate": "market"
     },
     {
+      "text": "The meeting or account changed. Review the link again.",
+      "crate": "connect"
+    },
+    {
+      "text": "The meeting record is too large to open here.",
+      "crate": "connect"
+    },
+    {
       "text": "The memory limit changed. Reopen it before saving.",
       "crate": "agents"
     },
@@ -14643,6 +14747,10 @@
     {
       "text": "The page says",
       "crate": "browser"
+    },
+    {
+      "text": "The participant is unconfirmed. Check Recall.ai and the receipt in Activity.",
+      "crate": "connect"
     },
     {
       "text": "The parts are taken away newest first. If one cannot be, the older ones stay and you are told which.",
@@ -15129,6 +15237,10 @@
       "crate": "connect"
     },
     {
+      "text": "The transcript link is unavailable. Check the meeting again.",
+      "crate": "connect"
+    },
+    {
       "text": "The trim would leave nothing of the clip.",
       "crate": "content"
     },
@@ -15487,6 +15599,10 @@
     {
       "text": "There is no track {id}.",
       "crate": "content"
+    },
+    {
+      "text": "There is no transcript to review yet.",
+      "crate": "connect"
     },
     {
       "text": "There is no upcoming interview to prepare for.",
@@ -16263,6 +16379,14 @@
     {
       "text": "This may be a code or a PIN. Only the owner types those.",
       "crate": "browser"
+    },
+    {
+      "text": "This meeting is not in this workspace.",
+      "crate": "connect"
+    },
+    {
+      "text": "This meeting reference is incomplete. Check Recall.ai.",
+      "crate": "connect"
     },
     {
       "text": "This memory search is no longer available.",
@@ -17147,6 +17271,10 @@
     {
       "text": "Use Markdown without embedded HTML, or choose HTML for the whole report.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.",
+      "crate": "connect"
     },
     {
       "text": "Use a chat title of up to 120 characters on one line.",
@@ -18223,6 +18351,10 @@
     {
       "text": "Write it with its offset, such as 2026-10-25 01:30+01:00, so it is clear which one.",
       "crate": "business"
+    },
+    {
+      "text": "Write one line of plain text, up to 1,000 characters, without angle brackets.",
+      "crate": "connect"
     },
     {
       "text": "Write one sentence that says a person will look at it.",

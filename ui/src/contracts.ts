@@ -7062,6 +7062,70 @@ export type Measure = {
   as: string;
 };
 
+export type MeetingCaptions = "pending" | "unavailable" | "ready";
+
+export type MeetingDraft = {
+  id: string;
+  message: string;
+  participant: string;
+};
+
+export type MeetingJoin = {
+  meeting: MeetingRequest;
+  review: string;
+  everyone_agreed: boolean;
+  confirm_cost: boolean;
+};
+
+export type MeetingLine = {
+  recording: number;
+  participant_id: number;
+  name?: string | null;
+  seconds?: number | null;
+  text: string;
+};
+
+export type MeetingPhase = "requested" | "joining" | "waiting" | "in_call" | "denied" | "recording" | "left" | "finished" | "failed" | "expired" | "unknown";
+
+export type MeetingReply = {
+  id: string;
+  message: string;
+  review: string;
+  confirm_everyone: boolean;
+};
+
+export type MeetingRequest = {
+  connection_id: string;
+  link: string;
+};
+
+export type MeetingReview = {
+  platform: string;
+  region: string;
+  review: string;
+};
+
+export type MeetingStatus = {
+  phase: MeetingPhase;
+  captions: MeetingCaptions;
+  leave_requested: boolean;
+  can_leave: boolean;
+  reply_review?: string | null;
+};
+
+export type MeetingTranscript = {
+  lines: MeetingLine[];
+  incomplete: boolean;
+};
+
+export type MeetingVisit = {
+  id: string;
+  platform: string;
+  connection_id: string;
+  requested_at: number;
+  bot?: string | null;
+};
+
 export type MemberRooms = {
   team_id: string;
   shared_id: string;
@@ -17439,6 +17503,22 @@ export interface Ops {
   "mcp.sign_out": { input: ById; output: Done };
   /** Start or check an MCP server (act) */
   "mcp.test": { input: ById; output: McpServer };
+  /** Join a meeting with Recall.ai (spend) */
+  "meetings.join": { input: MeetingJoin; output: MeetingVisit };
+  /** Leave an online meeting (send) */
+  "meetings.leave": { input: ById; output: Done };
+  /** List recent online meetings (read) */
+  "meetings.list": { input: Empty; output: MeetingVisit[] };
+  /** Reply to everyone in the meeting (send) */
+  "meetings.reply": { input: MeetingReply; output: Done };
+  /** Review a meeting link and account (read) */
+  "meetings.review": { input: MeetingRequest; output: MeetingReview };
+  /** Review one reply to the meeting (read) */
+  "meetings.review_reply": { input: MeetingDraft; output: string };
+  /** Check a meeting participant (fetch) */
+  "meetings.status": { input: ById; output: MeetingStatus };
+  /** Review meeting captions and speakers (fetch) */
+  "meetings.transcript": { input: ById; output: MeetingTranscript };
   /** Add a private note for an agent (write) */
   "memory.add_private": { input: PrivateMemoryDraft; output: Memory };
   /** See an agent’s memory limit (read) */

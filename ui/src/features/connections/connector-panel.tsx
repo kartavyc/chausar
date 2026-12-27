@@ -149,7 +149,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
                   ? t("Connect another account")
                   : route
                     ? t("Advanced setup for direct workflows")
-                    : page
+                    : page || keyOnly
                       ? t("Enter a key")
                       : t("Other email provider")}
             </Button>
@@ -190,7 +190,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
         <Section title={t("How to set it up")}>
           <ol className="list-decimal space-y-2 pl-5 text-fg2">
             {c.setup.map((s) => (
-              <li key={s}>{s}</li>
+              <li key={s}>{t(s)}</li>
             ))}
           </ol>
         </Section>
@@ -448,7 +448,7 @@ export function SignIn({
           <p className="text-fg2">{said(c.enables)}</p>
           <ol className="list-decimal space-y-2 pl-5 text-sm text-fg2">
             {c.setup.map((s) => (
-              <li key={s}>{s}</li>
+              <li key={s}>{t(s)}</li>
             ))}
           </ol>
           <Button kind="primary" busy={busy} onClick={begin}>
@@ -486,7 +486,7 @@ export function SignIn({
           )}
           <SecureKey c={c} id={shown.connection_id} busy={busy} submit={submit} />
           {shown.fields.map((f) => (
-            <Field key={f.name} label={f.label} hint={f.help} optional={!f.required}>
+            <Field key={f.name} label={t(f.label)} hint={f.help && t(f.help)} optional={!f.required}>
               <Input
                 type={f.secret ? "password" : "text"}
                 autoComplete="off"

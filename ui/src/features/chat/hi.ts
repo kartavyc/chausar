@@ -1,3 +1,4 @@
+import { meetingHi } from "./meeting-hi";
 import { catchUpHi } from "./catch-up-hi";
 import { teamPostHi } from "./team-post-hi";
 import { jobsHi } from "./jobs-hi";
@@ -24,6 +25,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...meetingHi,
   ...catchUpHi,
   ...teamPostHi,
   ...jobsHi,

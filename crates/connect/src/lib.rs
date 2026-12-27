@@ -25,6 +25,7 @@ pub mod mcp_import;
 pub mod mcp_launch;
 pub mod mcp_oauth;
 pub mod mcp_place;
+mod meetings;
 pub mod need;
 pub mod oauth;
 pub mod poll;
@@ -111,6 +112,7 @@ impl Module for Connect {
         allowance::register(s);
         need::register(s);
         mcp::register(s);
+        meetings::register(s);
         directory::register(s);
         poll::register(s);
         inbox::register(s);

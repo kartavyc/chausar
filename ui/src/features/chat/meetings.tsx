@@ -1,8 +1,10 @@
 import { NotebookPen, Mic, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useCurrentServer, useOp, useWorkspace } from "@/engine";
+import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Spinner } from "@/kit";
+import { useOwner } from "@/shell/role";
+import { OnlineMeetings } from "./meeting-online";
 import { canRecord, micProblem } from "./voice";
 import { MeetingRecorder } from "./meeting-recorder";
 import { type Meeting, meetingScope, savedMeetings } from "./meeting-store";
@@ -35,6 +37,18 @@ function Meetings({
   close: () => void;
   add: Draft;
 }) {
+  const [online, showOnline] = useState(false);
+  const owner = useOwner();
+  const supportsOnline = useHasAll([
+    "meetings.list",
+    "meetings.review",
+    "meetings.join",
+    "meetings.status",
+    "meetings.leave",
+    "meetings.transcript",
+    "meetings.review_reply",
+    "meetings.reply",
+  ]);
   const [items, setItems] = useState<Meeting[]>();
   const [review, select] = useState<Meeting>();
   const [error, problem] = useState("");
@@ -145,12 +159,14 @@ function Meetings({
       width="lg"
     >
       <div className="flex flex-col gap-4">
-        {error && (
+        {error && !online && (
           <p role="alert" className="text-fail">
             {error}
           </p>
         )}
-        {review ? (
+        {online && owner && supportsOnline ? (
+          <OnlineMeetings back={() => showOnline(false)} close={close} />
+        ) : review ? (
           <ReviewMeeting
             meeting={review}
             back={back}
@@ -183,6 +199,17 @@ function Meetings({
           </>
         ) : (
           <>
+            {owner && supportsOnline && (
+              <Button
+                className="self-start"
+                onClick={() => {
+                  agree(false);
+                  showOnline(true);
+                }}
+              >
+                {t("Online meetings")}
+              </Button>
+            )}
             <p className="text-fg2">
               {t(
                 "Microphone only. Audio and notes stay in this browser profile. Clearing its data removes them.",

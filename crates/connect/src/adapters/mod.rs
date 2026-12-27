@@ -36,6 +36,7 @@ pub fn all() -> Vec<Arc<dyn Connector>> {
         Arc::new(mail::Mail::new()),
         Arc::new(graph::Outlook::new()),
         Arc::new(graph::OutlookCalendar::new()),
+        Arc::new(crate::meetings::connector()),
         Arc::new(chat::Slack::new()),
         Arc::new(chat::Discord::new()),
         Arc::new(dev::GitHub::new()),
