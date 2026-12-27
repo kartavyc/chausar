@@ -157,6 +157,6 @@ async fn a_press_on_a_displayed_form_cannot_submit_its_replacement() {
     }
     assert_eq!(eval(&t, "window.actions").await.unwrap(), json!([]));
     assert!(!t.with_owner());
-    assert!(seen.all().is_empty());
+    assert!(seen.all().is_empty(), "unexpected requests: {:?}", seen.all());
     stop(&k).await;
 }
