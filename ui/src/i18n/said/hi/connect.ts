@@ -73,8 +73,7 @@ export const hi: Words = {
   "Choose a connected Outlook account in this workspace.": "इस कार्यस्थान में जुड़ा हुआ Outlook खाता चुनें।",
   "Choose a folder from this Outlook account.": "इस Outlook खाते का कोई फ़ोल्डर चुनें।",
   "Choose up to 12 additional Outlook folders for this account.": "इस खाते के लिए Outlook के 12 और फ़ोल्डर तक चुनें।",
-  "Choose whether to check an IMAP folder for new mail":
-    "चुनें कि IMAP फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
+  "Choose whether to check an IMAP folder for new mail": "चुनें कि IMAP फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
   "List folders in one IMAP account": "एक IMAP खाते के फ़ोल्डर दिखाएँ",
   "Read selected IMAP folders": "चुने गए IMAP फ़ोल्डर देखें",
   "Only the owner can choose IMAP folders.": "सिर्फ़ मालिक IMAP फ़ोल्डर चुन सकते हैं।",

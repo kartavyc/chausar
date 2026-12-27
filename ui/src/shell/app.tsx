@@ -194,11 +194,9 @@ function Shell() {
   const status = useStatus();
   // Preserve the already open desk during a transport interruption. Role and
   // operation grants still clear immediately and must be read again on reconnect.
-  const [opened, setOpened] = useState(false);
-  useEffect(() => {
-    if (decision !== undefined) setOpened(!decision);
-  }, [decision]);
-  const needed = decision ?? (opened && status.state === "connecting" ? false : undefined);
+  const [lastDecision, setLastDecision] = useState(decision);
+  if (decision !== undefined && lastDecision !== decision) setLastDecision(decision);
+  const needed = decision ?? (lastDecision === false && status.state === "connecting" ? false : undefined);
   const { query } = usePlace();
   // Nothing for a moment is calmer than the app flashing past before the first start.
   if (needed === undefined) return null;

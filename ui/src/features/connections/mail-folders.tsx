@@ -41,13 +41,7 @@ export function MailFolders({ connector }: { connector: Connector }) {
   );
 }
 
-function Mailbox({
-  account,
-  ops,
-}: {
-  account: Connection;
-  ops: (typeof operations)[Connector];
-}) {
+function Mailbox({ account, ops }: { account: Connection; ops: (typeof operations)[Connector] }) {
   const [folder, setFolder] = useState("");
   const input = { connection_id: account.id, account_id: account.account?.id ?? "" };
   const ready = account.state === "ready" || account.state === "needs_attention";

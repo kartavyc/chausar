@@ -109,9 +109,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
       )}
       {owner && route && !required && <BrowserConnect route={route} />}
       {owner && c.id === "gmail" && !required && <GmailSync card={c} setup={() => setSigning("start")} />}
-      {owner && (c.id === "outlook" || c.id === "mail") && !required && (
-        <MailFolders connector={c.id} />
-      )}
+      {owner && (c.id === "outlook" || c.id === "mail") && !required && <MailFolders connector={c.id} />}
       {owner && c.id === "teams" && !required && <TeamsSync />}
       {owner && page && (
         <div className="flex flex-col items-start gap-2">
