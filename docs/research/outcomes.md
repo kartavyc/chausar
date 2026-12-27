@@ -158,6 +158,10 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Wait for a routine | Follow a scheduled result after restart. Check member and viewer access, late answers and an agent waiting on a run. | routine-wait | 3 | person-wait.png agent-wait.png |
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
+| Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
+| Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
+| Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
+| Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 9 | |
 
 ## Repeat locally
 

@@ -183,6 +183,19 @@ test("the shared links and build directive each retain their desktop checks", ()
     "x.com/searchforryan/status/2136773531077599253",
     "x.com/spreadjam/status/2127504549909078019",
     "github.com/esmworks/openrustbot",
+    "x.com/jeffyuchang/status/2135003463545192909",
+  ]);
+  verify("Agent harness reading list", [
+    "ampcode.com/notes/how-to-build-an-agent",
+    "minimal-agent.com/",
+    "github.com/SWE-agent/mini-swe-agent",
+    "github.com/shareAI-lab/learn-claude-code",
+    "github.com/walkinglabs/learn-harness-engineering",
+    "building-a-coding-agent-from-scratch-course.decodingai.com/",
+    "vercel.com/academy/build-ai-agent-harness",
+    "tej.as/blog/how-to-build-a-coding-agent-harness",
+    "notesbylex.com/building-an-agent-harness-from-scratch",
+    "mariozechner.at/posts/2025-11-30-pi-coding-agent/",
   ]);
   verify("Additional links from the build directive", [
     "github.com/openbot-hub/openbot",

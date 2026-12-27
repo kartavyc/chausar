@@ -19,7 +19,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 | [Ether](https://www.ether.dev/intro/) | Move a customised playbook and check what travels with it. | market-sharing, playbook | Check private data and access when moving across organisations. |
 | [NVIDIA auto-ontology](https://github.com/NVIDIA/auto-ontology) | Trace a dashboard number to changes in its business records. | dashboard-records | Explain conflicting links and let the owner correct them. |
 | [Customer relationships](https://x.com/anandv2409/status/2122374256952741988) | Find a customer immediately after adding them and follow their history. | first-day, customer-brief, customer-records | Resolve changed links or a reassigned payment while two owners are working. |
-| [Firecrawl job tools](https://alexandria.firecrawl.dev/go/jobtools) | Match a candidate to a role and record the decision. | careers | Trace a new vacancy to its source, deduplicate it and honour a change of mind. |
+| [Firecrawl job tools](https://alexandria.firecrawl.dev/go/jobtools) | Match a candidate to a role and recover a confirmed submission from the employer’s journal. | careers, careers-application-bridge | Trace a new vacancy to its source, deduplicate it and honour a change of mind. |
 | [Atria](https://tryatria.com) | Use locally supplied creative research in a reviewed campaign. | content-provider-options, content-sourced-campaign | Verify live research results, provenance and reuse permissions. |
 | [Benson](https://www.usebenson.com) | Interrupt a spoken answer without losing the intended recipient. | voice-live, voice-turns | Check speech on a real device and across agent changes. |
 | [NVIDIA NOCA](https://docs.nvidia.com/noca/docs/overview) | Select the target computer explicitly for a task. | agent-computers | Ensure a host can see, decline and stop a remote session. |
@@ -31,6 +31,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 | [Ryan Darani on search](https://x.com/searchforryan/status/2136773531077599253) | Choose a destination and review suggested internal links. | content-links | Inspect relevance and placement before applying edits. |
 | [OpenAEO](https://x.com/spreadjam/status/2127504549909078019) | Explain which customer questions need better evidence. | content-visibility | Check a second collection period against the same questions and distinguish sampling changes from real differences. |
 | [OpenRustBot](https://github.com/esmworks/openrustbot) | Review opportunities by urgency and income, then inspect their source. | home-work-review | Verify each proposed action resolves a real finding without duplicating work. |
+| [Jeff Yu’s agent harness reading list](https://x.com/jeffyuchang/status/2135003463545192909) | Pause at a quota limit, inspect the work already done and pick up only the unfinished assignments. | chat-model-side, chat-team-recovery, chat-lost-action | Combine a provider change with a crash after an outside action. Check the receipt before any retry. |
 
 ## Additional links from the build directive
 
@@ -45,7 +46,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 
 ## Related examples and named products
 
-These are supporting references from earlier research. The first two sections keep the 23 shared links and six directive links separate. The local tool checks use substitutes and do not establish live support for a named service. Wonderful OS also informed the dashboard questions below.
+These are supporting references from earlier research. The first two sections keep the 24 shared links and six directive links separate. The local tool checks use substitutes and do not establish live support for a named service. Wonderful OS also informed the dashboard questions below.
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
@@ -61,7 +62,24 @@ These are supporting references from earlier research. The first two sections ke
 | [Concat](https://github.com/jub0t/Concat) | Reorder a clip by editing the transcript. | content-word-cut, content-caption-editor | Verify captions and audio after several overlapping revisions. |
 | [Video editing example](https://x.com/rileybrown/status/2130868898950263194) | Preview gaps between captions and remove only the selected gaps. | content-pause-cut | Check the original audio before cutting. Missing captions can cover speech. |
 | [Video comparisons](https://x.com/rileybrown/status/2124581053314850904) | Compare a proposed edit with its exported result. | content-compare, content-campaign-review | Reopen a saved version and verify its exported timing and dimensions. |
-| [Higgsfield](https://docs.higgsfield.ai) | Check a single approved order, original footage, exports and the eventual cost. | content-provider-options, content-spend, content-sourced-campaign | Verify actual delivery, price and charge with the live provider. |
+| [Higgsfield](https://docs.higgsfield.ai) | Check a single approved order, original footage, exports and the eventual cost. | content-provider-options, content-spend, content-sourced-campaign, chat-paid-media | Verify actual delivery, price and charge with the live provider. |
 | [Monid](https://monid.ai) | Find a tool and select the account that will use it. | market-app-guide, mcp-accounts | Verify the live service separately. Discovery does not confirm account access. |
 | [Exa](https://exa.ai) | Review the address and requested access for a search tool. | plugin-folder, plugin-sign-in | Confirm the selected account can perform the intended search before promising results. |
 | [Parallel](https://mcp.parallel.ai/mcp) | Review a remote tool before using it from a chat. | market-app-guide, plugin-sign-in | Check expiry, reauthorization and the scope of a real research result. |
+
+## Agent harness reading list
+
+These ten resources come from the Jeff Yu post above. The checks exercise Chausar with fictional data on the desktop. They do not run the example projects or establish a benchmark score.
+
+| Reference | Task in Chausar | Local check | What to check next |
+| --- | --- | --- | --- |
+| [Amp agent tutorial](https://ampcode.com/notes/how-to-build-an-agent) | Let the agent use a selected tool, then see its answer in the right conversation. | tool-selection, chat-reply-protocol | Remove permission between selection and invocation and confirm the answer explains the refusal. |
+| [Minimal AI agent tutorial](https://minimal-agent.com/) | Recover a workflow after an unusable reply or missing tool without repeating a completed step. | workflow-preflight, workflow-generation | Return malformed output on a later turn and verify that an invalid request never reaches a tool. |
+| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) | Trace a task from its first request through a failed step to the final result. | chat-jobs, workflow-history | Make the responsible specialist and each completed action easy to inspect in one place. |
+| [Learn Claude Code](https://github.com/shareAI-lab/learn-claude-code) | Keep parallel assignments separate when a person corrects one agent and another keeps working. | chat-queue-steer, chat-team-recovery | Withdraw a shared tool while a delegated task is waiting, then resume it. |
+| [Learn Harness Engineering](https://github.com/walkinglabs/learn-harness-engineering) | Resume after a restart from saved progress and compare the delivered file with the reviewed revision. | chat-team-recovery, agent-finish | Change the source file during independent review and require another check. |
+| [Building a Coding Agent From Scratch](https://building-a-coding-agent-from-scratch-course.decodingai.com/) | Check permissions on the working folder and recover an interrupted action from its saved receipt. | agent-files, chat-lost-action | Prove that an isolated worker cannot inherit another worker’s file grant on reconnect. |
+| [Vercel Academy agent harness](https://vercel.com/academy/build-ai-agent-harness) | Inspect context use and keep completed branches intact when a workflow resumes. | chat-usage, workflow-generation | Force a context limit during a waiting branch and compare the tool requests before and after recovery. |
+| [Tejas Kumar on agent harnesses](https://tej.as/blog/how-to-build-a-coding-agent-harness) | Give a task just the tools selected for it and keep follow-up work in its original conversation. | tool-selection, side-chat | Verify that one task cannot recover a deselected tool through a saved session. |
+| [Notes by Lex on agent harnesses](https://notesbylex.com/building-an-agent-harness-from-scratch) | Inspect context use and choose when older details can be shortened. | chat-usage, scheduled-research | Return a very large tool result and verify that the shortened history preserves the latest correction and cited file revision. |
+| [Pi design notes](https://mariozechner.at/posts/2025-11-30-pi-coding-agent/) | Verify which provider answers after a rate limit and whether work can continue from a saved reference. | chat-model-side, scheduled-research | Switch a blocked assignment to an approved second provider after restart. Keep private context out and never repeat an earlier action. |
