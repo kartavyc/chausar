@@ -1184,6 +1184,87 @@ export type Billed = {
   changed_since_billed?: unknown[];
 };
 
+export type BillingAction = {
+  kind: BillingActionKind;
+  plan?: string | null;
+};
+
+export type BillingActionKind = "checkout" | "manage" | "buy" | "grant" | "redeem" | "transfer" | "referrals" | "fallback";
+
+export type BillingConnection = {
+  id: string;
+  origin: string;
+  account: string;
+  server: string;
+};
+
+export type BillingInterval = "month" | "year" | "once";
+
+export type BillingPlan = {
+  id: string;
+  name: string;
+  price: Money;
+  interval: BillingInterval;
+  /** Included in price. Absent when the provider has not calculated tax. */
+  included_tax?: Money | null;
+};
+
+export type BillingRead = {
+  connection: string;
+  after?: number | null;
+};
+
+export type BillingReview = {
+  connection: string;
+  revision: number;
+  kind: BillingActionKind;
+  plan?: string | null;
+};
+
+export type BillingSetup = {
+  origin: string;
+  account: string;
+  server: string;
+  token: string;
+};
+
+export type BillingSnapshot = {
+  account: string;
+  server: string;
+  revision: number;
+  as_of: number;
+  /** Time left before this report expires, measured by the engine. */
+  remaining_ms?: number;
+  live: boolean;
+  subscription: SubscriptionStatus;
+  current_plan?: string | null;
+  period_end?: number | null;
+  plans: BillingPlan[];
+  usage: BillingUsage[];
+  personal_credits?: number | null;
+  server_credits?: number | null;
+  fallback?: CreditFallback | null;
+  referrals?: ReferralRewards | null;
+  transactions: BillingTransaction[];
+  actions: BillingAction[];
+};
+
+export type BillingTransaction = {
+  id: string;
+  at: number;
+  description: string;
+  amount?: Money | null;
+  credits?: number | null;
+  balance: CreditBalance;
+};
+
+export type BillingUsage = {
+  unit: string;
+  used: number;
+  limit?: number | null;
+  resets_at?: number | null;
+};
+
 export type Book = {
   /** Calendar to put it in; the primary writable one when absent. */
   calendar_id?: string | null;
@@ -1964,6 +2045,11 @@ export type ChatSource = {
   selection?: ChatSelection | null;
   /** Omit to preview. Required on the saved widget. */
   fingerprint?: string | null;
+};
+
+export type ChatSuggestion = {
+  enabled: boolean;
+  text?: string | null;
 };
 
 /** How a criterion is checked without a model. Anything else is judged by a reviewer that did not do the work. */
@@ -2992,6 +3078,10 @@ export type Create2 = {
   is_test?: boolean;
 };
 
+export type CreditBalance = "personal" | "server";
+
+export type CreditFallback = "off" | "available" | "in_use" | "exhausted";
+
 export type CreditInput = {
   invoice: string;
   reason: string;
@@ -3258,6 +3348,12 @@ export type Device = {
   workspaces?: string[] | null;
   /** Paired before workspaces could be chosen: it sees every one until the owner chooses. */
   before_choosing: boolean;
+};
+
+export type DevicePosition = {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
 };
 
 export type DeviceTeam = {
@@ -4501,6 +4597,17 @@ export type ForecastMonth = {
   receivables: Record<string, Figure>;
   usual: Record<string, Figure>;
   total: Record<string, Figure>;
+};
+
+export type ForegroundInput = {
+  tab: string;
+  lease?: string | null;
+  events?: unknown[];
+  release?: boolean;
+};
+
+export type ForegroundView = {
+  lease: string;
 };
 
 /** Who to forget. Given to every module's hooks. */
@@ -6186,7 +6293,7 @@ export type ListIn2 = {
 };
 
 export type ListInput = {
-  /** `open acting done dismissed stale`; open and acting when left out. */
+  /** `open acting review done dismissed stale`; open, acting and review when left out. */
   states?: string[];
   limit?: number | null;
 };
@@ -6291,6 +6398,24 @@ export type LocateFile = {
 export type Located = {
   disk_path: string;
   file: File;
+};
+
+export type LocationAnswer = {
+  tab: string;
+  origin: string;
+  choice: LocationChoice;
+  agent_id?: string | null;
+  request?: string | null;
+  grant?: string | null;
+  position?: DevicePosition | null;
+};
+
+export type LocationChoice = "once" | "remember" | "reuse" | "deny" | "revoke";
+
+export type LocationStatus = {
+  origin?: string | null;
+  request?: string | null;
+  grant?: string | null;
 };
 
 export type LogsIn = {
@@ -8852,7 +8977,7 @@ export type PermissionIn = {
   profile?: string | null;
   /** `https://example.com` */
   origin?: string;
-  /** `geolocation`, `notifications`, `camera`, `microphone`, `clipboardReadWrite`, `midi` and so on. */
+  /** `notifications`, `camera`, `microphone`, `clipboardReadWrite`, `midi` and so on. */
   permission?: string;
   /** `granted`, `denied` or `prompt`. */
   setting?: string;
@@ -11208,6 +11333,12 @@ export type Reference = {
   dated: number;
 };
 
+export type ReferralRewards = {
+  code: string;
+  joined: number;
+  earned_credits: number;
+};
+
 export type Refine = {
   candidate_id: string;
   /** What they want instead, in their words. */
@@ -12707,6 +12838,11 @@ export type SetRole = {
   every?: boolean;
 };
 
+export type SetSuggestions = {
+  conversation_id: string;
+  enabled: boolean;
+};
+
 /** What the owner chose for a device. */
 export type SetWorkspaces = {
   id: string;
@@ -13740,6 +13876,8 @@ export type Submitted = {
   ok: boolean;
   message: string;
 };
+
+export type SubscriptionStatus = "none" | "trial" | "active" | "past_due" | "ending" | "cancelled" | "paused";
 
 export type SuggestNext = {
   conversation_id: string;
@@ -16810,6 +16948,16 @@ export interface Ops {
   "backups.restored": { input: Empty; output: LastRestore };
   /** What changed since a backup (read) */
   "backups.since": { input: ABackup; output: Since2 };
+  /** Connect a billing provider (admin) */
+  "billing.connect": { input: BillingSetup; output: Done };
+  /** Check the billing connection (read) */
+  "billing.connection": { input: Empty; output: BillingConnection | null };
+  /** Disconnect billing on this server (admin) */
+  "billing.disconnect": { input: ById; output: Done };
+  /** Check a billing review page (fetch) */
+  "billing.review": { input: BillingReview; output: string };
+  /** Check plans, usage and credits (fetch) */
+  "billing.snapshot": { input: BillingRead; output: BillingSnapshot };
   /** Change a private follow-up (write) */
   "briefings.change_follow_up": { input: ChangeFollowUp; output: null };
   /** Review one customer before a call (read) */
@@ -16868,6 +17016,8 @@ export interface Ops {
   "browser.drag": { input: DragIn; output: Done2 };
   /** Pick a page element (read) */
   "browser.elements": { input: TabIn; output: BrowserElements };
+  /** Use a tab while it is open (act) */
+  "browser.foreground": { input: ForegroundInput; output: ForegroundView };
   /** Go forward (act) */
   "browser.forward": { input: TabIn; output: Done2 };
   /** Hand a tab back (write) */
@@ -16882,6 +17032,10 @@ export interface Ops {
   "browser.hover": { input: HoverIn; output: Done2 };
   /** Use a tab directly (act) */
   "browser.input": { input: InputIn2; output: unknown };
+  /** Check a page’s location request (read) */
+  "browser.location": { input: TabIn; output: LocationStatus };
+  /** Answer a page’s location request (admin) */
+  "browser.location_answer": { input: LocationAnswer; output: LocationStatus };
   /** Go to an address (act) */
   "browser.navigate": { input: NavigateIn; output: Done2 };
   /** Open a web page (act) */
@@ -17588,10 +17742,14 @@ export interface Ops {
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
+  /** Change automatic follow-up suggestions (admin) */
+  "conversations.set_suggestions": { input: SetSuggestions; output: Done };
   /** Ask a temporary question without tools (write) */
   "conversations.side_question": { input: SideQuestion; output: SideAnswer };
-  /** Suggest a follow-up question (write) */
+  /** Suggest a follow-up question (spend) */
   "conversations.suggest": { input: SuggestNext; output: string | null };
+  /** See a suggested follow-up question (read) */
+  "conversations.suggestion": { input: SuggestNext; output: ChatSuggestion };
   /** Find this workspace’s team chat (read) */
   "conversations.team_chat": { input: TeamChatLookup; output: TeamChat };
   /** Change a conversation (write) */
