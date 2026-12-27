@@ -7,6 +7,7 @@ type RoomMessage = { id: string; parts: { type: string; text?: string; count?: n
 const tool = "messages.post_automated_update";
 
 async function room(app: Stage) {
+  await app.call("providers.connect", { id: "openai", key: "good-test-key" });
   const ws = await app.workspace("Indigo workshop");
   const call = (op: string, input: object) => app.call(op, input, ws);
   const chat = (await call("conversations.create", { title: "Stock room", kind: "group" })) as Conversation;
