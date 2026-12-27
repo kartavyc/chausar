@@ -2,7 +2,7 @@
 //! may change by itself.
 
 use super::{
-    Agent, AgentEvent, AgentMachine, Avatar, Notify, advance, create, free_name, get, in_workspace,
+    Agent, AgentEvent, AgentMachine, Avatar, Notify, advance, create, dirs, free_name, get, in_workspace,
     in_workspace_for, lead_for, list_for, read_key, update,
 };
 use crate::plan::free::Bar;
@@ -174,6 +174,9 @@ fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
         let mut settings = crate::bundle::as_create(&a, name);
         settings.browser_profile = None;
         let copy = create(tx, ws, settings, false)?;
+        if copy.profile.extra_dirs != a.profile.extra_dirs {
+            return Err(Error::conflict("This agent changed. Review the agent before copying it."));
+        }
         if !i.check_ins.is_empty() {
             let save =
                 c.k.ext::<CopyCheckIns>()
@@ -270,13 +273,16 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(super::yes::create),
         |c: Ctx, i: AgentCreate| async move {
             let ws = c.workspace()?.to_string();
+            let agreed = c.agreed()?;
             c.write(|tx| {
                 let mut i = i;
                 // Requests made on someone's behalf use the exact profile shown on the approval.
                 if matches!(c.actor, chausar_kernel::Actor::Owner) && c.approval().is_none() {
                     super::defaults::prefill(tx, &ws, &mut i)?;
                 }
-                create(tx, &ws, i, false)
+                let agent = create(tx, &ws, i, false)?;
+                dirs::hold(agreed.as_ref(), &agent.profile.extra_dirs)?;
+                Ok(agent)
             })
         },
     );
@@ -303,7 +309,15 @@ pub(crate) fn register(s: &mut Setup) {
                 true => Some(Bar::put(&c.k, &i.id).await?),
                 false => None,
             };
-            c.write(|tx| update(tx, &ws, i, read_key(&c, tx)?.as_deref()))
+            let changing_dirs = i.extra_dirs.is_some();
+            let agreed = c.agreed()?;
+            c.write(|tx| {
+                let agent = update(tx, &ws, i, read_key(&c, tx)?.as_deref())?;
+                if changing_dirs {
+                    dirs::hold(agreed.as_ref(), &agent.profile.extra_dirs)?;
+                }
+                Ok(agent)
+            })
         },
     );
     o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {

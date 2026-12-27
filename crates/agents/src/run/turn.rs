@@ -167,7 +167,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         history: told.history.clone(),
         session: s.id.clone(),
         cwd,
-        extra_dirs: a.profile.extra_dirs.iter().map(Into::into).collect(),
+        extra_dirs: agent::dirs::for_turn(&a.profile.extra_dirs),
         mcp: lease.as_ref().map(|l| l.address.clone()),
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),

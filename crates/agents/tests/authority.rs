@@ -1,6 +1,8 @@
 //! Attacks from the safety review: an agent that turned bad tries to speak as the owner, or to get
 //! from a teammate what it may not do itself. Each has to fail at every level of autonomy.
 mod common;
+#[path = "authority/extra_dirs.rs"]
+mod extra_dirs;
 #[path = "authority/marked.rs"]
 mod marked;
 #[path = "authority/team.rs"]

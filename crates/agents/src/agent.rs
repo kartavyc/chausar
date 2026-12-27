@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
 mod defaults;
+pub(crate) mod dirs;
 pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;
@@ -282,40 +283,7 @@ fn folder_name(tx: &Tx, ws: &str, name: &str) -> Result<String> {
     }
     Ok(dir)
 }
-/// Extra folders must be real, absolute and not somewhere that would hand over the computer.
-fn check_dirs(c: &Connection, dirs: &[String]) -> Result<()> {
-    if dirs.len() > 32 {
-        return Err(Error::invalid("An agent can have up to 32 extra folders."));
-    }
-    let home = std::env::home_dir().unwrap_or_default();
-    // Chausar's own home, where its database is: a program given it would read the keys, the
-    // sign-ins of its programs and every workspace's files.
-    let ours = c.path().filter(|p| !p.is_empty()).and_then(|p| Path::new(p).parent()?.canonicalize().ok());
-    for d in dirs {
-        let p = Path::new(d);
-        if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(Error::invalid(format!("\"{d}\" is not a full folder path.")));
-        }
-        let real =
-            p.canonicalize().map_err(|_| Error::invalid(format!("The folder \"{d}\" is not there.")))?;
-        let parts = real.components().count();
-        let private =
-            [".ssh", ".aws", ".gnupg", ".codex", ".claude", ".config", "Library", "AppData", "Keychains"];
-        if parts < 3 || real == home || real.components().any(|c| private.iter().any(|x| c.as_os_str() == *x))
-        {
-            return Err(Error::invalid(format!("\"{d}\" is too broad or holds private settings."))
-                .recovery("Choose the project folder itself."));
-        }
-        if ours.as_ref().is_some_and(|o| real.starts_with(o) || o.starts_with(&real))
-            || chausar_providers::jail::reaches_closed(&real)
-        {
-            return Err(Error::invalid(format!("\"{d}\" is Chausar's own folder, or holds it."))
-                .recovery("Choose a folder of your own, outside Chausar's."));
-        }
-    }
-    Ok(())
-}
-fn check(c: &Connection, ws: &str, name: &str, p: &Profile) -> Result<()> {
+fn check(c: &Connection, ws: &str, name: &str, p: &mut Profile) -> Result<()> {
     if name.chars().count() > 60 {
         return Err(Error::invalid("Use a shorter name."));
     }
@@ -326,8 +294,9 @@ fn check(c: &Connection, ws: &str, name: &str, p: &Profile) -> Result<()> {
             return Err(Error::invalid("Use a colour like #3366ff."));
         }
     }
+    dirs::resolve(c, &mut p.extra_dirs)?;
     if no_skills(&p.skills) {
-        return check_dirs(c, &p.extra_dirs);
+        return Ok(());
     }
     for s in &p.skills {
         if s == NO_SKILLS {
@@ -341,7 +310,7 @@ fn check(c: &Connection, ws: &str, name: &str, p: &Profile) -> Result<()> {
             return Err(Error::not_found("skill", s));
         }
     }
-    check_dirs(c, &p.extra_dirs)
+    Ok(())
 }
 fn name_free(c: &Connection, ws: &str, name: &str, but: &str) -> Result<()> {
     let taken: bool = c.query_row(
@@ -440,8 +409,8 @@ pub fn create(tx: &Tx, ws: &str, i: AgentCreate, lead: bool) -> Result<Agent> {
     let name = needed(&i.name, "Give the agent a name.")?;
     name_free(tx, ws, &name, "")?;
     let some = |o: Option<String>| o.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let profile = Profile { dir: folder_name(tx, ws, &name)?, ..profile_of(&i) };
-    check(tx, ws, &name, &profile)?;
+    let mut profile = Profile { dir: folder_name(tx, ws, &name)?, ..profile_of(&i) };
+    check(tx, ws, &name, &mut profile)?;
     let id = new_id("agt");
     let position: i64 =
         tx.query_row("SELECT coalesce(max(position),0)+1 FROM agents WHERE workspace_id=?", [ws], |r| {
@@ -487,8 +456,12 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
         name_free(tx, ws, &name, &i.id)?;
     }
     let was_plan_first = old.profile.plan_first;
-    let (name, folder, p) = patched(&old, &i);
-    check(tx, ws, &name, &p)?;
+    let (name, folder, mut p) = patched(&old, &i);
+    check(tx, ws, &name, &mut p)?;
+    // An edit to another field must never turn an old shortcut into a new grant.
+    if i.extra_dirs.is_none() && p.extra_dirs != old.profile.extra_dirs {
+        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
+    }
     tx.execute(
         "UPDATE agents SET name=?, folder=?, pinned=?, hidden=?, profile=?, updated_at=? WHERE id=?",
         params![

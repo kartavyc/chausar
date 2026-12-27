@@ -3,7 +3,7 @@
 //! its instructions whole. On a change, from what to what, and whatever widens what it may do first.
 //! The settings come from the same functions that make the record (`profile_of`, `patched`).
 
-use super::{Agent, AgentCreate, AgentUpdate, Notify, Profile, in_workspace, patched, profile_of};
+use super::{Agent, AgentCreate, AgentUpdate, Notify, Profile, dirs, in_workspace, patched, profile_of};
 use crate::types::Budget;
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Autonomy, Ctx, Result};
@@ -91,11 +91,10 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
     let looser =
         |new: Option<u64>, old: Option<u64>| old.is_some() && new.is_none_or(|n| n > old.unwrap_or(0));
     let w = was.cloned().unwrap_or_default();
-    let line = |s: Shown, before: String, widens: bool| {
-        let s = match was {
-            Some(_) => Shown::change(s.label, before, s.text),
-            None => s,
-        };
+    let line = |mut s: Shown, before: String, widens: bool| {
+        if was.is_some() {
+            s.before = Some(before);
+        }
         (s, widens)
     };
     vec![
@@ -122,7 +121,7 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
             was.is_some() && p.network && !w.network,
         ),
         line(
-            Shown::new("Folders on this computer", folders(p)),
+            dirs::shown(folders(p), &p.extra_dirs),
             folders(&w),
             was.is_some() && p.extra_dirs.iter().any(|d| !w.extra_dirs.contains(d)),
         ),
@@ -213,7 +212,8 @@ pub(crate) fn new_agent(i: &AgentCreate, names: &BTreeMap<String, String>) -> Ve
 
 /// `agents.create`.
 pub(crate) async fn create(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let i: AgentCreate = chausar_kernel::op::parse(v)?;
+    let mut i: AgentCreate = chausar_kernel::op::parse(v)?;
+    c.read(|db| dirs::resolve(db, &mut i.extra_dirs))?;
     Ok(new_agent(&i, &skill_names(&c)))
 }
 
@@ -227,7 +227,9 @@ pub(crate) fn change(old: &Agent, i: &AgentUpdate, names: &BTreeMap<String, Stri
     }];
     let all: Vec<(Shown, bool)> = settings(&p, Some(&old.profile), names)
         .into_iter()
-        .filter(|(s, _)| s.before.as_deref() != Some(s.text.as_str()))
+        .filter(|(s, _)| {
+            s.before.as_deref() != Some(s.text.as_str()) || (s.digest.is_some() && i.extra_dirs.is_some())
+        })
         .collect();
     let wider: Vec<String> = all.iter().filter(|(_, w)| *w).map(|(s, _)| s.label.clone()).collect();
     if !wider.is_empty() {
@@ -243,9 +245,15 @@ pub(crate) fn change(old: &Agent, i: &AgentUpdate, names: &BTreeMap<String, Stri
 
 /// `agents.update`.
 pub(crate) async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let i: AgentUpdate = chausar_kernel::op::parse(v)?;
+    let mut i: AgentUpdate = chausar_kernel::op::parse(v)?;
     let ws = c.workspace()?.to_string();
-    let old = c.read(|db| in_workspace(db, &ws, &i.id))?;
+    let old = c.read(|db| {
+        let old = in_workspace(db, &ws, &i.id)?;
+        if let Some(dirs) = &mut i.extra_dirs {
+            dirs::resolve(db, dirs)?;
+        }
+        Ok(old)
+    })?;
     Ok(change(&old, &i, &skill_names(&c)))
 }
 

@@ -118,20 +118,23 @@ async fn a_change_says_from_what_to_what_and_what_widens_comes_first() {
 async fn a_new_agent_shows_everything_it_will_be_told_and_may_do() {
     let d = Desk::new(Scripted::echo()).await;
     let bot = d.agent("Bot").await;
+    let outside = testkit::temp_home();
+    let shared = outside.dir("shared").unwrap().canonicalize().unwrap();
     let long = "Read every new enquiry and write a short, warm reply. ".repeat(20);
     let (_, lines) = asked(
         &d,
         &bot,
         "agents.create",
         json!({"name": "Mira", "instructions": long, "tools": ["inbox.send"], "budget": {"turns": 3},
-               "extra_dirs": ["/tmp/shared"], "browser_profile": "Shop"}),
+               "extra_dirs": [shared], "browser_profile": "Shop"}),
     )
     .await;
     assert_eq!(line(&lines, "Agent").2, "Mira");
     assert!(line(&lines, "Level").2.starts_with("Prepare"));
     assert_eq!(line(&lines, "May use").2, "inbox.send");
     assert_eq!(line(&lines, "Budget for each piece of work").2, "At most 3 turns");
-    assert!(line(&lines, "Folders on this computer").2.ends_with("/tmp/shared"));
+    assert!(line(&lines, "Folders on this computer").2.ends_with(shared.to_str().unwrap()));
+    std::fs::remove_dir_all(outside.root()).unwrap();
     assert_eq!(line(&lines, "Browser profile").2, "Shop");
     assert_eq!(line(&lines, "AI account").2, "the workspace's default");
     assert_eq!(line(&lines, "Instructions").2, long.trim(), "whole, not shortened");
