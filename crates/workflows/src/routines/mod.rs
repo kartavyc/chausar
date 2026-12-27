@@ -10,6 +10,7 @@ pub(crate) mod dates;
 pub(crate) mod deadline;
 mod handoffs;
 mod history;
+pub(crate) mod mcp_events;
 mod tick;
 mod watch;
 pub mod week;
@@ -21,6 +22,7 @@ pub(crate) use tick::{for_source, request_run};
 
 pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
+    s.provide(std::sync::Arc::new(chausar_kernel::mcp_events::ResolveWatch(mcp_events::resolve)));
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
     s.provide(std::sync::Arc::new(ai::SCHEDULED));
@@ -90,6 +92,9 @@ pub enum RoutineAction {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoutineCheck {
+    /// Poll the chosen event on a configured MCP connection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_event: Option<chausar_kernel::mcp_events::McpEventWatch>,
     /// What to ask `objects.query`. Or use `op`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query: Option<Value>,
@@ -133,11 +138,33 @@ impl RoutineBody {
     }
     /// The same, a line each: when, what it looks at first, what it does.
     pub fn lines(&self) -> Vec<String> {
+        self.lines_for(None)
+    }
+    pub(super) fn lines_for(&self, destination: Option<&str>) -> Vec<String> {
         let with = |input: &Map<String, Value>| {
             if input.is_empty() { String::new() } else { format!(" with {}", crate::expr::listed(input)) }
         };
         let look = match &self.check {
             None => None,
+            Some(RoutineCheck { mcp_event: Some(watch), .. }) => {
+                let connection = destination.unwrap_or(&watch.server_id);
+                let event = &watch.name;
+                let text = if watch.arguments.is_empty() {
+                    chausar_kernel::shown::Shown::new(
+                        "It first looks",
+                        format!("It checks MCP connection {connection} for the event {event}."),
+                    )
+                } else {
+                    let arguments = Value::Object(watch.arguments.clone()).to_string();
+                    chausar_kernel::shown::Shown::new(
+                        "It first looks",
+                        format!(
+                            "It checks MCP connection {connection} for the event {event} with {arguments}."
+                        ),
+                    )
+                };
+                Some(text.text)
+            }
             Some(RoutineCheck { query: Some(q), .. }) => {
                 Some(format!("It first looks at your records: {q}."))
             }
@@ -363,7 +390,11 @@ pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
     let (_, Some(next)) = dates::upcoming(ctx, i.id.as_deref(), &i.body.schedule, &tz, now)? else {
         return Err(Error::invalid("That moment has already passed.").recovery("Choose a later one."));
     };
-    if let Some(c) = &i.body.check {
+    if let Some(c) = &i.body.check
+        && let Some(watch) = &c.mcp_event
+    {
+        mcp_events::validate(&i.body, c, watch)?;
+    } else if let Some(c) = &i.body.check {
         if c.only_if == OnlyIf::Matches && c.filter.is_empty() {
             return Err(Error::invalid("The check has nothing to compare.")
                 .recovery("Add a comparison, or use \"changed\" or \"not empty\"."));
@@ -408,7 +439,11 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     let hands = serde_json::to_string(hands)?;
     let tz = base::workspace(tx, ws)?.timezone;
     let body = serde_json::to_string(&i.body)?;
+    let review = || Error::invalid("Save this MCP event routine paused, then review and switch it on.");
     let Some(id) = i.id else {
+        if i.body.event_watch().is_some() && !i.paused {
+            return Err(review());
+        }
         if i.expected.is_some() {
             return Err(changed());
         }
@@ -440,6 +475,16 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
         return Err(Error::not_found("routine", &id));
     }
     let old = if deadline::expire(tx, &old)? { get_row(tx, &id)? } else { old };
+    if i.body.event_watch().is_some()
+        && !i.paused
+        && old.state != RoutineState::Paused
+        && (old.body != i.body || old.state == RoutineState::Finished)
+    {
+        return Err(review());
+    }
+    if old.body.event_watch() != i.body.event_watch() {
+        chausar_kernel::vault::Vault::remove_named(tx, &chausar_kernel::mcp_events::progress_key(&id))?;
+    }
     let changed_end = old.body.ends_at != i.body.ends_at;
     let moved = old.body.schedule != i.body.schedule || old.state == RoutineState::Finished;
     if changed_end {
@@ -502,6 +547,7 @@ pub fn switch(tx: &Tx, r: &Routine, e: RoutineEvent) -> Result<Routine> {
         deadline::cancel_tick(tx, r)?;
         if e == RoutineEvent::Remove {
             deadline::disarm(tx, r)?;
+            chausar_kernel::vault::Vault::remove_named(tx, &chausar_kernel::mcp_events::progress_key(&r.id))?;
         }
         tx.execute("UPDATE routines SET next_at=NULL WHERE id=?", [&r.id])?;
     }

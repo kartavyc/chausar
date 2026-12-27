@@ -9,6 +9,7 @@ pub(crate) mod accounts;
 pub(crate) mod catalog;
 pub(crate) mod choice;
 pub(crate) mod email;
+mod events;
 mod forms;
 mod legacy_sse;
 mod memory;
@@ -618,7 +619,6 @@ async fn start(
     program: Option<&str>,
 ) -> Result<(Client, Option<Ms>)> {
     let mut expires = None;
-    let vault = ctx.k.vault();
     // Its secrets go only where the owner agreed they go; what runs is the file that was checked.
     let place = crate::mcp_place::here(ctx, s).await;
     crate::mcp_place::check(ctx, s, &place)?;
@@ -646,6 +646,7 @@ async fn start(
             if let Some(d) = cwd {
                 cmd.current_dir(d);
             }
+            let vault = ctx.k.vault();
             let mut hidden = Vec::new();
             for k in env.keys() {
                 if let Some(v) = vault.get(&format!("mcp:{}:env:{k}", s.id))? {
@@ -689,32 +690,8 @@ async fn start(
         }
         Transport::Http { url, headers, legacy_sse } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
-            // Asked each time, so an address changed after the key was saved is caught too.
-            if !headers.is_empty() {
-                chausar_net::secret::may_carry_text(url)?;
-            }
-            let oauth = crate::mcp_oauth::token(ctx, s).await?;
-            if s.account_of.is_some() && (s.account_key() == oauth.is_some()) {
-                return Err(s.require_sign_in());
-            }
-            if let Some((_, exp)) = &oauth {
-                chausar_net::secret::may_carry_text(url)?;
-                expires = *exp;
-            }
-            let mut extra = HashMap::new();
-            for k in headers.keys() {
-                if let Some(v) = vault.get(&format!("mcp:{}:header:{k}", s.id))? {
-                    let name = reqwest::header::HeaderName::from_bytes(k.as_bytes())
-                        .map_err(|_| Error::invalid(format!("\"{k}\" is not a valid header name.")))?;
-                    let mut value = reqwest::header::HeaderValue::from_str(v.expose()).map_err(|_| {
-                        Error::invalid(format!("The value of \"{k}\" is not valid in a header."))
-                    })?;
-                    value.set_sensitive(true);
-                    extra.insert(name, value);
-                } else if s.account_of.is_some() {
-                    return Err(s.require_sign_in());
-                }
-            }
+            let (extra, oauth) = http_credentials(ctx, s, url, headers).await?;
+            expires = oauth.as_ref().and_then(|(_, exp)| *exp);
             if *legacy_sse {
                 let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t)).await?;
                 let stop = t.stop_token();
@@ -758,6 +735,43 @@ async fn start(
             })
         }
     }
+}
+
+type HttpHeaders = HashMap<reqwest::header::HeaderName, reqwest::header::HeaderValue>;
+type HttpToken = Option<(Secret, Option<Ms>)>;
+
+async fn http_credentials(
+    ctx: &Ctx,
+    s: &McpServer,
+    url: &str,
+    headers: &BTreeMap<String, String>,
+) -> Result<(HttpHeaders, HttpToken)> {
+    let vault = ctx.k.vault();
+    // Asked each time, so an address changed after the key was saved is caught too.
+    if !headers.is_empty() {
+        chausar_net::secret::may_carry_text(url)?;
+    }
+    let oauth = crate::mcp_oauth::token(ctx, s).await?;
+    if s.account_of.is_some() && (s.account_key() == oauth.is_some()) {
+        return Err(s.require_sign_in());
+    }
+    if oauth.is_some() {
+        chausar_net::secret::may_carry_text(url)?;
+    }
+    let mut extra = HashMap::new();
+    for k in headers.keys() {
+        if let Some(v) = vault.get(&format!("mcp:{}:header:{k}", s.id))? {
+            let name = reqwest::header::HeaderName::from_bytes(k.as_bytes())
+                .map_err(|_| Error::invalid(format!("\"{k}\" is not a valid header name.")))?;
+            let mut value = reqwest::header::HeaderValue::from_str(v.expose())
+                .map_err(|_| Error::invalid(format!("The value of \"{k}\" is not valid in a header.")))?;
+            value.set_sensitive(true);
+            extra.insert(name, value);
+        } else if s.account_of.is_some() {
+            return Err(s.require_sign_in());
+        }
+    }
+    Ok((extra, oauth))
 }
 
 fn service_error(server: &McpServer, e: rmcp::ServiceError) -> Error {
@@ -1090,6 +1104,7 @@ fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
 pub fn register(s: &mut Setup) {
     s.provide(Arc::new(chausar_kernel::tool_choice::ToolChoices(choice::choices)));
     account_status::register(s);
+    events::register(s);
     accounts::register(s);
     crate::mcp_oauth::device::register(s);
     forms::register(s);

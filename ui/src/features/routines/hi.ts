@@ -1,4 +1,25 @@
 export const hi = {
+  "Choose an event and fill in its arguments.": "कोई घटना चुनें और उसके तर्क भरें।",
+  "Choose a repeating schedule for MCP events.": "MCP घटनाओं के लिए दोहराया जाने वाला समय चुनें।",
+  "Save paused": "बंद रखकर सहेजें",
+  "MCP events": "MCP घटनाएँ",
+  "The routine checks for events at the scheduled times.": "नियमित काम तय समय पर घटनाओं की जाँच करता है।",
+  "Event argument schema": "घटना के तर्कों की संरचना",
+  "This lets the routine check the selected connection for new events at its scheduled times.":
+    "इससे नियमित काम तय समय पर चुने गए कनेक्शन में नई घटनाओं की जाँच कर सकेगा।",
+  "MCP connection": "MCP कनेक्शन",
+  "Choose a connection": "कनेक्शन चुनें",
+  "Find events": "घटनाएँ खोजें",
+  "Add a Streamable HTTP server in Connections to look for events.":
+    "घटनाएँ खोजने के लिए कनेक्शन में Streamable HTTP सर्वर जोड़ें।",
+  "This server offers no pollable events.": "इस सर्वर पर नियमित जाँच के लिए कोई घटना उपलब्ध नहीं है।",
+  "MCP event type": "MCP घटना का प्रकार",
+  "Choose an event": "घटना चुनें",
+  "Review this event again": "इस घटना की दोबारा समीक्षा करें",
+  "Event arguments in JSON": "घटना के तर्क JSON में",
+  "Required arguments · {names}": "ज़रूरी तर्क · {names}",
+  "Available arguments · {names}": "उपलब्ध तर्क · {names}",
+  "Enter a JSON object with the required arguments.": "ज़रूरी तर्कों के साथ JSON ऑब्जेक्ट डालें।",
   "Set a deadline": "समय-सीमा तय करें",
   "Choose a valid deadline.": "सही समय-सीमा चुनें।",
   "Checks stop at the deadline or when the agent reports success.":

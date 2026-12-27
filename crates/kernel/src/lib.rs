@@ -16,6 +16,7 @@ pub mod job;
 pub mod kernel;
 pub mod machine;
 pub mod mark;
+pub mod mcp_events;
 pub mod money;
 pub mod op;
 pub mod paid_media;

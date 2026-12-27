@@ -9,6 +9,7 @@ import { Button, Dialog, Load, toast } from "@/kit";
  */
 export function ReadFirst({
   title,
+  about,
   busy,
   action,
   onYes,
@@ -16,6 +17,7 @@ export function ReadFirst({
   children,
 }: {
   title: string;
+  about?: string;
   busy: boolean;
   action: string;
   /** Left out while there is nothing to read yet. */
@@ -28,7 +30,10 @@ export function ReadFirst({
       open
       onOpenChange={(o) => !o && onClose()}
       title={title}
-      about={t("Someone else wrote this. Read it before you say yes: then it is yours, with all you may do.")}
+      about={
+        about ??
+        t("Someone else wrote this. Read it before you say yes: then it is yours, with all you may do.")
+      }
       width="lg"
       actions={
         <>

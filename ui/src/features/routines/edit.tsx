@@ -20,6 +20,8 @@ import { deadlineValue, localDeadline } from "./deadline";
 import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
+import { emptyWatch, eventWatch, type EventCheck, McpEventPicker, useEventDiscovery } from "./mcp-event";
+
 type What = "ask" | "workflow" | "op";
 const whatOf = (a?: RoutineAction): What =>
   !a || "prompt" in a ? "ask" : "workflow_id" in a ? "workflow" : "op";
@@ -69,7 +71,8 @@ export function EditRoutine({
   const ends_at = timed ? deadlineValue(deadline, r?.ends_at) : undefined;
   const preview: RoutinePreview = { ...schedule, routine_id: r?.id, ends_at };
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
-  const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
+  const [check, setCheck] = useState<EventCheck | null>(r?.check ?? null);
+  const event = eventWatch(check);
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
   const [late, setLate] = useState<CatchUp>(
     r ? (r.catch_up === "skip" ? "skip" : "once") : assignment ? "skip" : "once",
@@ -87,19 +90,23 @@ export function EditRoutine({
   );
   const providers = accounts.data ?? [];
   const missing =
-    timed && !ends_at
-      ? t("Choose a valid deadline.")
-      : choice && !recurring
-        ? t("Return to the agent’s AI settings before switching to a one-time reminder.")
-        : choice && (!canChoose || !supports(providers, choice))
-          ? t("This choice is unavailable. Choose a connected account and a listed model.")
-          : "prompt" in act && !act.prompt.trim()
-            ? t("Say what to do.")
-            : "workflow_id" in act && !act.workflow_id
-              ? t("Choose a workflow.")
-              : check && !check.op && !typeOf(check)
-                ? t("Choose what to look at first.")
-                : undefined;
+    event && !event.name
+      ? t("Choose an event and fill in its arguments.")
+      : event && schedule.at
+        ? t("Choose a repeating schedule for MCP events.")
+        : timed && !ends_at
+          ? t("Choose a valid deadline.")
+          : choice && !recurring
+            ? t("Return to the agent’s AI settings before switching to a one-time reminder.")
+            : choice && (!canChoose || !supports(providers, choice))
+              ? t("This choice is unavailable. Choose a connected account and a listed model.")
+              : "prompt" in act && !act.prompt.trim()
+                ? t("Say what to do.")
+                : "workflow_id" in act && !act.workflow_id
+                  ? t("Choose a workflow.")
+                  : check && !event && !check.op && !typeOf(check)
+                    ? t("Choose what to look at first.")
+                    : undefined;
   const named =
     title.trim() ||
     ("prompt" in act
@@ -123,7 +130,7 @@ export function EditRoutine({
       await save.mutateAsync({
         id: r?.id,
         expected: r?.revision,
-        paused: r?.state === "paused",
+        paused: !!event || r?.state === "paused",
         title: named,
         schedule,
         ends_at,
@@ -152,7 +159,7 @@ export function EditRoutine({
             {t("Cancel")}
           </Button>
           <Button kind="primary" busy={busy} why={missing} onClick={go}>
-            {followUp ? t("Schedule") : t("Save")}
+            {followUp ? t("Schedule") : event ? t("Save paused") : t("Save")}
           </Button>
         </>
       }
@@ -318,41 +325,57 @@ function Look({
   names,
 }: {
   schedule: RoutinePreview;
-  check: RoutineCheck | null;
-  onChange: (c: RoutineCheck | null) => void;
+  check: EventCheck | null;
+  onChange: (c: EventCheck | null) => void;
   names: ReturnType<typeof useNames>;
 }) {
   const types = useOp("objects.types", {});
   const op = check?.op ?? "";
   const tool = useOp("workflows.tool", { name: op }, { enabled: Boolean(op) });
-  const other = Boolean(check) && !check?.query;
+  const event = eventWatch(check);
+  const canDiscover = useEventDiscovery();
+  const owner = useOwner();
+  const other = !!check && !event && !check.query;
   return (
     <div className="flex flex-col gap-3">
       <Switch
         checked={check !== null}
         onChange={(on) => onChange(on ? { query: { type: "" }, only_if: "changed" } : null)}
         label={t("Look first, and only go on if there is something")}
-        hint={t("Looking is free. No AI is used unless it finds something.")}
+        hint={
+          event
+            ? t("The routine checks for events at the scheduled times.")
+            : t("Looking is free. No AI is used unless it finds something.")
+        }
       />
       {check && (
         <div className="flex flex-col gap-3 border-l border-line pl-4">
           <Field label={t("Look at")}>
             <Select
-              value={other ? "other" : (typeOf(check) ?? "")}
+              value={event ? "mcp_event" : other ? "other" : (typeOf(check) ?? "")}
               placeholder={t("Choose")}
               onChange={(v) =>
                 onChange(
-                  v === "other"
-                    ? { op: "", input: {}, only_if: check.only_if }
-                    : { query: { type: v }, only_if: check.only_if },
+                  v === "mcp_event"
+                    ? { mcp_event: emptyWatch(), only_if: "changed" }
+                    : v === "other"
+                      ? { op: "", input: {}, only_if: check.only_if }
+                      : { query: { type: v }, only_if: check.only_if },
                 )
               }
               options={[
                 ...(types.data ?? []).map((x) => ({ value: x.name, label: x.plural || x.title })),
                 { value: "other", label: t("Something else") },
+                ...((canDiscover && owner) || event ? [{ value: "mcp_event", label: t("MCP events") }] : []),
               ]}
             />
           </Field>
+          {event && (
+            <McpEventPicker
+              watch={event}
+              change={(mcp_event) => onChange({ mcp_event, only_if: "changed" })}
+            />
+          )}
           {other && (
             <>
               <ToolPick
@@ -387,26 +410,30 @@ function Look({
                 )}
             </>
           )}
-          <CheckDates
-            check={check}
-            schedule={schedule}
-            fields={tool.data?.fields ?? []}
-            type={types.data?.find((x) => x.name === typeOf(check))}
-            onChange={onChange}
-          />
-          <Field label={t("Go on if")}>
-            <Select<OnlyIf>
-              value={check.only_if ?? "changed"}
-              onChange={(only_if) => onChange({ ...check, only_if })}
-              options={[
-                { value: "changed", label: t("It is different from last time") },
-                { value: "not_empty", label: t("There is anything at all") },
-                ...(check.where?.length
-                  ? [{ value: "matches" as const, label: t("It matches what was set up") }]
-                  : []),
-              ]}
-            />
-          </Field>
+          {!event && (
+            <>
+              <CheckDates
+                check={check}
+                schedule={schedule}
+                fields={tool.data?.fields ?? []}
+                type={types.data?.find((x) => x.name === typeOf(check))}
+                onChange={onChange}
+              />
+              <Field label={t("Go on if")}>
+                <Select<OnlyIf>
+                  value={check.only_if ?? "changed"}
+                  onChange={(only_if) => onChange({ ...check, only_if })}
+                  options={[
+                    { value: "changed", label: t("It is different from last time") },
+                    { value: "not_empty", label: t("There is anything at all") },
+                    ...(check.where?.length
+                      ? [{ value: "matches" as const, label: t("It matches what was set up") }]
+                      : []),
+                  ]}
+                />
+              </Field>
+            </>
+          )}
         </div>
       )}
     </div>

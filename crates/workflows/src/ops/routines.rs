@@ -124,7 +124,7 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
                     None => None,
                 };
                 let waits = attention_run_id.as_ref().or(run_id.as_ref()).map(|id| waits(c, id, &mut work)).transpose()?.unwrap_or_default();
-                let reads = r.body.lines();
+                let reads = routines::mcp_events::lines(ctx, c, &r.body);
                 Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, attention_run_id, waits, reads })
             })
             .collect()
@@ -199,6 +199,14 @@ fn switch(
                 | (RoutineEvent::Remove, RoutineState::Removed)
         );
         if e == RoutineEvent::Resume && !there {
+            if r.body.event_watch().is_some()
+                && (!read || seen != Some(r.hash.as_str()) || !hands::is_owner(&ctx.actor))
+            {
+                return Err(chausar_kernel::Error::new(
+                    chausar_kernel::Code::Denied,
+                    "Review this MCP event routine before switching it on.",
+                ));
+            }
             ai::validate(ctx, tx, &r.body)?;
         }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {
@@ -208,7 +216,14 @@ fn switch(
                 chausar_kernel::rusqlite::params![serde_json::to_string(&left)?, &r.id],
             )?;
         }
-        if there { Ok(r) } else { routines::switch(tx, &r, e) }
+        if there {
+            return Ok(r);
+        }
+        let r = routines::switch(tx, &r, e)?;
+        if e == RoutineEvent::Resume {
+            routines::mcp_events::check_access(&ctx.k, tx, &r)?;
+        }
+        Ok(r)
     })
 }
 fn preview(ctx: &Ctx, request: RoutinePreview) -> Result<SchedulePreview> {
@@ -328,6 +343,9 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::resume)
             .ready(|c, v| async move {
                 let r = find(&c, &v).await?;
+                if r.body.event_watch().is_some() {
+                    deadline::owner(&c)?;
+                }
                 same(&c.actor, v["hash"].as_str(), &r.hash)
             }),
         |c: Ctx, i: RoutineSwitchOn| async move {

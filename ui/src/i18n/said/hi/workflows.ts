@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "An MCP event must be the routine's only check.": "इस नियमित काम की एक ही जाँच हो सकती है, MCP घटना की।",
+  "Choose a discovered MCP event and check its arguments.": "मिली हुई कोई MCP घटना चुनें और उसके तर्क जाँचें।",
+  "Choose a repeating schedule to check for MCP events.": "MCP घटनाओं की जाँच के लिए दोहराया जाने वाला समय चुनें।",
+  "MCP event checks are unavailable.": "MCP घटनाओं की जाँच उपलब्ध नहीं है।",
+  "Only a due routine can poll for MCP events.": "MCP घटनाओं की जाँच नियमित काम के तय समय पर ही हो सकती है।",
+  "Review this MCP event routine before switching it on.":
+    "इस MCP घटना वाले नियमित काम को चालू करने से पहले इसकी समीक्षा करें।",
+  "Save credentials in the MCP connection before choosing an event.":
+    "घटना चुनने से पहले साइन-इन की जानकारी MCP कनेक्शन में सहेजें।",
+  "Save this MCP event routine paused, then review and switch it on.":
+    "इस MCP घटना वाले काम को बंद रखकर सहेजें, फिर इसकी समीक्षा करके चालू करें।",
+  "This routine runs when it receives an MCP event.": "यह नियमित काम MCP घटना मिलने पर चलता है।",
+  "It checks MCP connection {connection} for the event {event}.":
+    "यह {connection} MCP कनेक्शन में {event} घटना की जाँच करता है।",
+  "It checks MCP connection {connection} for the event {event} with {arguments}.":
+    "यह {connection} MCP कनेक्शन में {arguments} के साथ {event} घटना की जाँच करता है।",
   "It runs by itself until it ends or you switch it off.": "समाप्त होने या आपके बंद करने तक यह अपने आप चलता रहेगा।",
   "A one-time routine cannot have a separate deadline.":
     "सिर्फ़ एक बार चलने वाले काम के लिए अलग से समय-सीमा नहीं रख सकते।",

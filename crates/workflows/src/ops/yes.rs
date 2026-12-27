@@ -47,7 +47,14 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
         }
         CatchUp::Skip => Shown::new("Missed times", "Times that pass while Chausar is closed are left out."),
     });
-    if let Some(k) = &b.check {
+    if b.event_watch().is_some() {
+        out.extend(
+            ctx.read(|db| Ok(crate::routines::mcp_events::lines(ctx, db, b)))?
+                .into_iter()
+                .filter(|line| line.starts_with("It checks MCP connection "))
+                .map(|line| Shown::new("It first looks", line)),
+        );
+    } else if let Some(k) = &b.check {
         let (op, input) = k.call()?;
         let what = ctx.k.ops().get(&op).map_or(op.clone(), |o| o.spec.title.clone());
         let with = input.as_object().map(crate::expr::listed).filter(|w| !w.is_empty());

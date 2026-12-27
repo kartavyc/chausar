@@ -468,6 +468,7 @@ fn keep(
         // retains its tool grants, but a new sign-in must rediscover them.
         if sign_in.is_some() {
             server.check_login_method()?;
+            tx.execute("UPDATE mcp_servers SET event_epoch=event_epoch+1 WHERE id=?", [id])?;
             if server.account_of.is_some() {
                 // A fresh sign-in cannot prove it is the same account. Old
                 // steps must stop until the owner selects this login again.

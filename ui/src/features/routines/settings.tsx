@@ -18,6 +18,7 @@ import { handsLine, notOwners } from "@/features/workflows/hands";
 import { useNames } from "@/features/workflows/names";
 import { Reads } from "@/features/workflows/read-first";
 import { locale, t, tn } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Input, Load, Segmented, Select, StateLabel, toast } from "@/kit";
 import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
@@ -294,7 +295,9 @@ function Review({ r, label, close }: { r: RoutineRow; label: string; close: () =
             · {zone}
           </p>
         )}
-        <Reads lines={r.reads} />
+        <Reads
+          lines={r.reads.map((line) => (line.startsWith("It checks MCP connection ") ? said(line) : line))}
+        />
         <p className="text-fg2">{handsLine(r.hands, names)}</p>
         {mode === "remove" ? (
           <p>{t("It does not run again. What it did stays in the history.")}</p>

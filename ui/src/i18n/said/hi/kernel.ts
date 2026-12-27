@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The current rules do not allow this routine to read MCP events.":
+    "मौजूदा नियम इस नियमित काम को MCP घटनाएँ पढ़ने की अनुमति नहीं देते।",
   "That setting no longer exists.": "वह सेटिंग अब मौजूद नहीं है।",
   "Approve this request just once, as written.": "यह अनुरोध जैसा लिखा है, उसे सिर्फ़ एक बार मंज़ूर करें।",
   "This request changed. Ask the agent to make a new request.":

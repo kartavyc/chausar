@@ -117,6 +117,7 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
 
 pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
     crate::mcp::choice::renew_after_move(tx, ws)?;
+    tx.execute("UPDATE mcp_servers SET event_epoch=event_epoch+1 WHERE workspace_id=?", [ws])?;
     let programs: Vec<String> = {
         let mut q = tx.prepare("SELECT id FROM mcp_servers WHERE workspace_id=? AND state<>'removed' AND enabled=1 AND json_extract(transport,'$.kind')='stdio'")?;
         q.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?

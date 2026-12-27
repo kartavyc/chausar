@@ -123,7 +123,7 @@ pub(super) async fn connect(
     if response.status() != StatusCode::OK || !sse {
         return Err(unavailable(server));
     }
-    let mut events = Events::new(response);
+    let mut events = Events::new(response, WIRE_LIMIT, None);
     let endpoint = match events.next().await {
         Ok(Some((Kind::Endpoint, data))) => posting_address(&address, &data),
         _ => None,
@@ -224,14 +224,14 @@ impl Transport<RoleClient> for LegacySse {
 }
 
 #[derive(Clone, Copy, Default)]
-enum Kind {
+pub(super) enum Kind {
     #[default]
     Message,
     Endpoint,
     Ignored,
 }
 
-struct Events {
+pub(super) struct Events {
     response: Response,
     chunk: Bytes,
     line: Vec<u8>,
@@ -240,10 +240,12 @@ struct Events {
     first_line: bool,
     skip_lf: bool,
     event_bytes: usize,
+    max_event: usize,
+    remaining: Option<usize>,
 }
 
 impl Events {
-    fn new(response: Response) -> Self {
+    pub(super) fn new(response: Response, max_event: usize, remaining: Option<usize>) -> Self {
         Self {
             response,
             chunk: Bytes::new(),
@@ -253,11 +255,20 @@ impl Events {
             first_line: true,
             skip_lf: false,
             event_bytes: 0,
+            max_event,
+            remaining,
         }
     }
 
+    fn consume(&mut self, bytes: usize) -> Result<(), WireError> {
+        if let Some(left) = &mut self.remaining {
+            *left = left.checked_sub(bytes).ok_or(WireError::Limit)?;
+        }
+        Ok(())
+    }
+
     // Keep all partial input here so polling receive alongside outgoing messages is safe.
-    async fn next(&mut self) -> Result<Option<(Kind, Vec<u8>)>, WireError> {
+    pub(super) async fn next(&mut self) -> Result<Option<(Kind, Vec<u8>)>, WireError> {
         loop {
             if self.chunk.is_empty() {
                 let Some(chunk) = self.response.chunk().await.map_err(|_| WireError::Closed)? else {
@@ -267,12 +278,14 @@ impl Events {
                 continue;
             }
             if std::mem::take(&mut self.skip_lf) && self.chunk[0] == b'\n' {
+                self.consume(1)?;
                 let _ = self.chunk.split_to(1);
                 continue;
             }
             let end = self.chunk.iter().position(|b| matches!(b, b'\r' | b'\n'));
             let len = end.unwrap_or(self.chunk.len());
-            if self.event_bytes + self.line.len() + len > WIRE_LIMIT {
+            self.consume(len + usize::from(end.is_some()))?;
+            if self.event_bytes + self.line.len() + len > self.max_event {
                 return Err(WireError::Limit);
             }
             self.line.extend_from_slice(&self.chunk.split_to(len));
@@ -306,6 +319,7 @@ impl Events {
                 match name {
                     b"event" => {
                         self.kind = match value {
+                            _ if self.remaining.is_some() => Kind::Message,
                             b"" | b"message" => Kind::Message,
                             b"endpoint" => Kind::Endpoint,
                             _ => Kind::Ignored,

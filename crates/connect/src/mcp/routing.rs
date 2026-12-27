@@ -168,6 +168,10 @@ pub(super) struct Parameters<'a> {
 }
 
 impl Parameters<'_> {
+    pub(super) fn headers(&self) -> impl Iterator<Item = (HeaderName, HeaderValue)> + '_ {
+        self.values.iter().map(|p| (p.name.clone(), p.wire.clone()))
+    }
+
     pub(super) fn content(&self, s: &McpServer, t: &McpTool) -> String {
         let values: Vec<_> = self.values.iter().map(|p| (p.name.as_str(), p.text.as_ref())).collect();
         crate::content_hash(&json!([s.id, self.url, t.definition, values]))
@@ -199,7 +203,7 @@ fn argument<'a>(args: Option<&'a Map<String, Value>>, field: &Field<'_>) -> Resu
     text.map(Some).ok_or_else(bad_value)
 }
 
-fn encode(text: &str, name: &HeaderName, total: &mut usize) -> Result<HeaderValue> {
+pub(super) fn encode(text: &str, name: &HeaderName, total: &mut usize) -> Result<HeaderValue> {
     let escape = text.starts_with(' ')
         || text.ends_with(' ')
         || (text.starts_with("=?base64?") && text.ends_with("?="))

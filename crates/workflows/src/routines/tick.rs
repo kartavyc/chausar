@@ -3,7 +3,7 @@
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{deadline, history::Provenance};
+use super::{deadline, history::Provenance, mcp_events};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -222,9 +222,12 @@ impl JobHandler for TickJob {
             Ok(due(&times, n, previous.body.catch_up, before).last().map(|d| (d.at, zone)))
         };
         let checked = job.read(slot)?;
-        let seen = match (&previous.body.check, checked) {
-            (Some(c), Some((at, zone))) => Some(look(&job.k, &previous, c, at, zone).await),
-            _ => None,
+        let (seen, events) = match (&previous.body.check, checked) {
+            (Some(c), Some((at, zone))) => match &c.mcp_event {
+                Some(watch) => (None, Some(mcp_events::look(&job.k, &previous, watch, p.at).await)),
+                None => (Some(look(&job.k, &previous, c, at, zone).await), None),
+            },
+            _ => (None, None),
         };
         job.k.db().write_as("system:routines", |tx| {
             let r = get_row(tx, &p.id)?;
@@ -264,6 +267,17 @@ impl JobHandler for TickJob {
                 {
                     return Ok(Outcome::Again { at: p.at });
                 }
+                let seen = match events {
+                    Some(batch) => Some(batch.and_then(|batch| {
+                        let result = batch
+                            .map(|b| mcp_events::keep(&job.k, tx, &r, b))
+                            .transpose()?
+                            .unwrap_or(Value::Null);
+                        let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
+                        Ok(Look { go: !result.is_null(), result, mark })
+                    })),
+                    None => seen,
+                };
                 match seen {
                     // The earlier run ended between the two checks.
                     None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
@@ -272,8 +286,22 @@ impl JobHandler for TickJob {
                         e.message = looked(&e);
                         start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
                         trouble(tx, &r, failures, &e)?;
+                        if r.body.event_watch().is_some()
+                            && matches!(e.code, Code::Conflict | Code::NotFound | Code::AuthRequired)
+                        {
+                            let failing = get_row(tx, &r.id)?;
+                            super::switch(tx, &failing, RoutineEvent::Pause)?;
+                            return Outcome::done();
+                        }
                     }
-                    Some(Ok(l)) if !l.go => start.log(tx, &r, at, LogOutcome::Quiet, None, None)?,
+                    Some(Ok(l)) if !l.go => {
+                        start.log(tx, &r, at, LogOutcome::Quiet, None, None)?;
+                        if r.body.event_watch().is_some() && r.state == RoutineState::Failing {
+                            failures = 0;
+                            tx.execute("UPDATE routines SET failures=0 WHERE id=?", [&r.id])?;
+                            tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Recover, None)?;
+                        }
+                    }
                     other => {
                         let run =
                             begin(tx, &r, at, &start, Some(format!("at:{at}")), other.transpose()?, vec![])?;
@@ -329,6 +357,9 @@ pub(crate) async fn request_run(
         return Err(Error::not_found("routine", &r.id));
     }
     r.check_revision(expected)?;
+    if r.body.event_watch().is_some() {
+        return Err(Error::new(Code::NotAllowedNow, "This routine runs when it receives an MCP event."));
+    }
     deadline::check_start(&r, ctx.k.now())?;
     if trial && !matches!(r.body.action, RoutineAction::Agent { .. }) {
         return Err(Error::invalid("Choose an agent routine for a test conversation."));

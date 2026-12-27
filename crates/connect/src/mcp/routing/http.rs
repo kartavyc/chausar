@@ -73,7 +73,7 @@ pub(in crate::mcp) async fn call(
         access: t.access_id.clone(),
         definition: t.definition.clone(),
         effect: t.effect,
-        headers: parameters.values.iter().map(|p| (p.name.clone(), p.wire.clone())).collect(),
+        headers: parameters.headers().collect(),
     };
     let mut request = CallToolRequest::new(request);
     request.extensions.insert(invocation);

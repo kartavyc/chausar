@@ -28,6 +28,7 @@ import { useMay, useOwner } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
+import { eventWatch } from "./mcp-event";
 import { handoffLine, occurrence, routineOrigin } from "./origin";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
 
@@ -74,6 +75,7 @@ export default function RoutinePanel({ id }: PanelProps) {
 
 function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const names = useNames();
+  const event = eventWatch(r.check);
   const request = useRef<{ id: string; revision: string; key: string } | null>(null);
   const run = useAction("routines.run_now", {
     onSuccess: () => {
@@ -153,7 +155,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       )}
       {r.state !== "removed" && (
         <div className="flex flex-wrap gap-2">
-          {!ended && (
+          {!ended && !event && (
             <Button
               icon={Play}
               disabled={Boolean(r.run_id)}
@@ -178,7 +180,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
               {separate ? t("Start a separate run") : t("Do it now")}
             </Button>
           )}
-          {!ended && owner && canTest && "prompt" in r.do && (
+          {!ended && !event && owner && canTest && "prompt" in r.do && (
             <Button
               disabled={Boolean(r.run_id)}
               busy={trial.isPending}
@@ -221,7 +223,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
             <Button
               busy={resume.isPending}
               onClick={() =>
-                notOwners(r.hands)
+                event || notOwners(r.hands)
                   ? setReading(r)
                   : resume.mutate({ id: r.id, hash: r.hash, expected: r.revision })
               }
@@ -263,6 +265,13 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       {reading && (
         <ReadFirst
           title={t('Switch "{title}" on?', { title: reading.title })}
+          about={
+            event
+              ? t(
+                  "This lets the routine check the selected connection for new events at its scheduled times.",
+                )
+              : undefined
+          }
           action={t("Switch it on")}
           busy={resume.isPending}
           onYes={() =>
@@ -270,7 +279,11 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
           }
           onClose={() => setReading(null)}
         >
-          <Reads lines={reading.reads} />
+          <Reads
+            lines={reading.reads.map((line) =>
+              line.startsWith("It checks MCP connection ") ? said(line) : line,
+            )}
+          />
         </ReadFirst>
       )}
       <Section title={t("History")}>
