@@ -153,7 +153,7 @@ function One({
   switch (p.type) {
     case "team_post":
       return (
-        <p dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
+        <p data-find-text="" dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
           {p.text}
         </p>
       );
@@ -161,7 +161,7 @@ function One({
       return (
         <blockquote className="my-1 rounded-md border-l-2 border-line-strong bg-inner px-3 py-2">
           <p className="mb-1 text-xs font-medium text-fg2">{historyLabel(p.source, p.speaker)}</p>
-          <p dir="auto" className="text-sm whitespace-pre-wrap wrap-anywhere">
+          <p data-find-text="" dir="auto" className="text-sm whitespace-pre-wrap wrap-anywhere">
             {p.text}
           </p>
         </blockquote>
@@ -178,11 +178,13 @@ function One({
     case "text":
       return (
         <ChartOrigin value={source}>
-          <Markdown
-            text={p.text}
-            preview={visual ? VisualReply : undefined}
-            className="text-read chat-prose"
-          />
+          <div data-find-text="">
+            <Markdown
+              text={p.text}
+              preview={visual ? VisualReply : undefined}
+              className="text-read chat-prose"
+            />
+          </div>
         </ChartOrigin>
       );
     case "plan":

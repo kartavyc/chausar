@@ -22,6 +22,8 @@ import { useLessonHints } from "./correction";
 import { useSendItem } from "./send-item";
 import { CatchUpBar, useCatchUp } from "./catch-up";
 import { MessageRow } from "./message";
+import type { ChatFind } from "./find-here";
+import { revealFindText, useFindHighlights } from "./find-highlights";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -36,6 +38,7 @@ export function TranscriptView({
   conversation,
   beside,
   jump,
+  find,
   onReply,
   onFollow,
   foot,
@@ -45,6 +48,7 @@ export function TranscriptView({
   conversation: Conversation;
   beside: boolean;
   jump: boolean;
+  find?: ChatFind;
   onReply?: (m: Message) => void;
   onFollow?: (prompt: string) => void;
   /** After the last message: what is being worked on right now. */
@@ -65,6 +69,9 @@ export function TranscriptView({
     });
   const box = useRef<HTMLDivElement>(null);
   const [found, setFound] = useState<string | null>(null);
+  const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(flash.current), []);
+  useFindHighlights(box, find?.query ?? "", find?.ids, find?.active);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
   const again = useMemo(() => writtenAgain(messages), [messages]);
   const position = usePlaceInChat(store, beside, jump);
@@ -110,8 +117,9 @@ export function TranscriptView({
   useReadThrough(conversation.id, conversation.unread && mayAdvance ? newest.id : undefined, end, box);
 
   const goTo = useCallback(
-    async (id: string) => {
+    async (id: string, findSignal?: AbortSignal) => {
       const signal = seek();
+      findSignal?.addEventListener("abort", dismiss, { once: true, signal });
       const loaded = await reach(id, signal).catch((error) => {
         if (!signal.aborted) toastError(asError(error));
         return false;
@@ -123,13 +131,33 @@ export function TranscriptView({
         if (signal.aborted) return;
         const i = store.getList().findIndex((m) => m.id === id);
         if (i >= 0) v.scrollToIndex(i, { align: "center" });
+        if (findSignal) {
+          // Give the virtual row a frame to mount and register its text ranges.
+          requestAnimationFrame(() => {
+            if (signal.aborted) return;
+            revealFindText(box.current);
+            dismiss();
+          });
+          return;
+        }
         dismiss();
         setFound(id);
-        setTimeout(() => setFound(null), 1600);
+        clearTimeout(flash.current);
+        flash.current = setTimeout(() => setFound(null), 1600);
       });
     },
     [reach, store, v, dismiss, seek],
   );
+  const activeMatch = find?.active;
+  const findQuery = find?.query;
+  const ready = messages.length > 0;
+  useEffect(() => {
+    if (!activeMatch || !ready) return;
+    const seek = new AbortController();
+    void goTo(activeMatch, seek.signal);
+    return () => seek.abort();
+  }, [activeMatch, findQuery, ready, goTo]);
+
   const latestMessage = useCallback(() => {
     dismiss();
     v.scrollToEnd();
@@ -233,6 +261,7 @@ export function TranscriptView({
                     onFollow={onFollow}
                     onGoTo={(id) => void goTo(id)}
                     found={found === m.id}
+                    findMatch={find?.ids.has(m.id) ? (activeMatch === m.id ? "active" : "match") : undefined}
                   />
                 </ReplyMessage>
               </div>

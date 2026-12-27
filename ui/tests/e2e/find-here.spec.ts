@@ -1,42 +1,128 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "./fixtures";
 
-type Message = { id: string; sender: { kind: string } };
+import type { Conversation } from "../../src/contracts";
 
-test("words said in one conversation can be found there, and its pinned messages listed", async ({
+test("desktop find highlights the open chat and steps back through virtual history", async ({
   page,
   app,
 }) => {
   const ws = await app.workspace("Gulmohar Florist");
-  const c = (await app.call("conversations.create", {}, ws)) as { id: string };
-  const other = (await app.call("conversations.create", {}, ws)) as { id: string };
-  await app.call(
-    "messages.send",
-    { conversation_id: c.id, text: "Order forty marigold garlands for Sunday. The van comes at nine" },
-    ws,
+  const c = (await app.call("conversations.create", { title: "Wedding orders" }, ws)) as Conversation;
+  const other = (await app.call("conversations.create", { title: "Other orders" }, ws)) as Conversation;
+  const send = async (chat: Conversation, text: string) =>
+    (await app.call("messages.send", { conversation_id: chat.id, text }, ws)) as { message_id: string };
+  const old = await send(
+    c,
+    "Packing details. ".repeat(240) + "\n\nOrder forty **Marigold** garlands for Sunday.",
   );
-  await app.call("messages.send", { conversation_id: other.id, text: "Marigold prices elsewhere" }, ws);
-  const said = (await app.call("messages.list", { conversation_id: c.id }, ws)) as Message[];
-  const van = said.find((m) => m.sender.kind === "owner");
-  await app.call("messages.pin", { id: van?.id, pinned: true }, ws);
+  for (let i = 0; i < 45; i++) await send(c, "Packing note " + i);
+  const recent = await send(c, "The last marigold arrives at nine.");
+  await send(other, "Marigold prices elsewhere");
+  await app.call("messages.pin", { id: old.message_id, pinned: true }, ws);
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+      window.__CHAUSAR__ = { url, token, platform: "desktop" };
+    },
+    { url: app.url, token: app.token },
+  );
   await app.open(page, `/chat/${c.id}`, ws);
+  const log = page.getByRole("log");
+  await expect(log.locator("#" + recent.message_id)).toBeAttached();
+  await expect(log.locator("#" + old.message_id)).toHaveCount(0);
+  const composer = page.locator("textarea[data-message]");
+  await composer.fill("Unsent note");
+  await composer.press("Meta+f");
+  const find = page.getByRole("search", { name: "Find in this conversation" });
+  const field = find.getByRole("searchbox", { name: "Words to find" });
+  await expect(field).toBeFocused();
+  await field.fill("MARIGOL");
+  await expect(find.getByRole("status")).toHaveText("1 of 2 matches");
+  const active = log.locator('[data-find-match="active"]');
+  await expect(active).toHaveAttribute("id", recent.message_id);
+  const highlights = () =>
+    page.evaluate(() => Array.from(CSS.highlights.get("chat-find-active") ?? [], (range) => String(range)));
+  await expect.poll(highlights).toEqual(["marigold"]);
 
-  await page.getByRole("button", { name: "Find in this conversation" }).click();
-  const find = page.getByRole("dialog", { name: "Find in this conversation" });
-  await page.keyboard.type("marigold");
-  await expect(find.getByRole("listitem")).toHaveCount(1);
-  await expect(find.getByText("elsewhere")).toHaveCount(0);
-  await find.getByRole("link").first().click();
+  await field.press("Enter");
+  await expect(find.getByRole("status")).toHaveText("2 of 2 matches");
+  await expect(active).toHaveAttribute("id", old.message_id);
+  await expect(active.getByText("Marigold", { exact: true })).toBeInViewport();
+  await expect.poll(highlights).toEqual(["Marigold"]);
+  await field.press("Shift+Enter");
+  await expect(active).toHaveAttribute("id", recent.message_id);
+  await field.press("ArrowUp");
+  await expect(active).toHaveAttribute("id", old.message_id);
+  await field.press("ArrowDown");
+  await expect(active).toHaveAttribute("id", recent.message_id);
+  await field.press("Escape");
   await expect(find).toBeHidden();
-  await expect(page).toHaveURL(/\?message=/);
+  await expect.poll(highlights).toEqual([]);
+  await expect(composer).toHaveValue("Unsent note");
+  await expect(page.getByRole("button", { name: "Find in this conversation" })).toBeFocused();
 
-  await page.getByRole("button", { name: "Pinned messages" }).click();
+  const pinned = page.getByRole("button", { name: "Pinned messages" });
+  await pinned.click();
   const pins = page.getByRole("dialog", { name: "Pinned messages" });
   await expect(pins.getByRole("listitem")).toHaveCount(1);
-  await expect(pins.getByText(/The van comes at nine/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(pins).toBeHidden();
-  await expect(page.getByRole("button", { name: "Pinned messages" })).toBeFocused();
+  await expect(pins.getByText(/garlands for Sunday/)).toBeVisible();
+  await pins.getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp("message=" + old.message_id + "$"));
+  await expect(log.locator("#" + old.message_id)).toBeInViewport();
+});
+
+test("Hindi find discards late answers and resets when another chat opens", async ({ app, page }) => {
+  const ws = await app.workspace("फ़ूलों की दुकान");
+  const make = async (title: string) =>
+    (await app.call("conversations.create", { title }, ws)) as Conversation;
+  const here = await make("दुकान की बातें");
+  const other = await make("दूसरी बातचीत");
+  await app.call("messages.send", { conversation_id: here.id, text: "रविवार को गेंदे की माला।" }, ws);
+  await app.call("messages.send", { conversation_id: here.id, text: "गुलाब की पंखुड़ियाँ।" }, ws);
+  await app.call("messages.send", { conversation_id: other.id, text: "दूसरे गुलाब।" }, ws);
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.defineProperty(navigator, "platform", { value: "Linux x86_64" });
+      window.__CHAUSAR__ = { url, token, platform: "desktop" };
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" }));
+    },
+    { url: app.url, token: app.token },
+  );
+
+  let release: (() => void) | undefined;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    let slow: string | undefined;
+    socket.onMessage((raw) => {
+      const { id, op, input } = JSON.parse(raw.toString());
+      if (op === "messages.search" && input.query === "गेंदे") slow = id;
+      server.send(raw);
+    });
+    server.onMessage((raw) => {
+      if (slow !== undefined && JSON.parse(raw.toString()).id === slow) release = () => socket.send(raw);
+      else socket.send(raw);
+    });
+  });
+  await app.open(page, "/chat/" + here.id, ws);
+  const opener = page.getByRole("button", { name: "इस बातचीत में खोजें" });
+  await opener.press("Control+f");
+  const find = page.getByRole("search", { name: "इस बातचीत में खोजें" });
+  const field = find.getByRole("searchbox", { name: "खोजने के शब्द" });
+  await field.fill("गेंदे");
+  await expect.poll(() => !!release).toBe(true);
+  await field.fill("गुलाब");
+  await expect(find.getByRole("status")).toHaveText("1 में से 1 नतीजा");
+  release?.();
+  await expect(page.locator('[data-find-match="active"]')).toContainText("गुलाब की पंखुड़ियाँ");
+  await expect
+    .poll(() => page.evaluate(() => Array.from(CSS.highlights.get("chat-find-active") ?? [], String)))
+    .toEqual(["गुलाब"]);
+  await expect(find.getByRole("button", { name: "अगला नतीजा" })).toBeDisabled();
+  await page.getByRole("link", { name: "दूसरी बातचीत", exact: true }).click();
+  await expect(find).toBeHidden();
+  await opener.press("Control+f");
+  await expect(field).toHaveValue("");
 });
 
 test("older pins stay reachable and unpinning the oldest does not pull in another chat", async ({

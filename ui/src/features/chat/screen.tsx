@@ -12,7 +12,8 @@ import { useNarrow } from "@/shell/layout";
 import { go, usePlace } from "@/shell/router";
 import { Chats, ConversationList, useListNavigation } from "./conversation-list";
 import { ConversationView } from "./conversation";
-import { FindHere, PinnedHere } from "./find";
+import { PinnedHere } from "./find";
+import { type ChatFind, FindHereButton, useFindHere } from "./find-here";
 import { DirectScreen } from "./direct";
 import { useRoutineVisit } from "./reading";
 import { ChatUsage } from "./usage";
@@ -81,6 +82,7 @@ function Opened({ id }: { id: string }) {
   );
   const up = narrow ? { to: "/chat", label: t("Chat") } : undefined;
   const c = q.error ? undefined : q.data;
+  const find = useFindHere(c);
   useRoutineVisit(!q.error && c?.routine_run_id && c.id === id ? id : undefined);
   // Keep the same Page and list throughout loading. Remounting the
   // header drops keyboard focus just before the composer appears.
@@ -111,11 +113,11 @@ function Opened({ id }: { id: string }) {
       tools={computers}
       up={up}
       flush
-      actions={c && <ChatActions c={c} />}
+      actions={c && <ChatActions c={c} find={find} />}
     >
       <Split current={id}>
         {c ? (
-          <ConversationView key={c.id} conversation={c} goTo={query.get("message")} />
+          <ConversationView key={c.id} conversation={c} goTo={query.get("message")} find={find} />
         ) : q.error ? (
           <ErrorNote
             className="m-6"
@@ -130,7 +132,7 @@ function Opened({ id }: { id: string }) {
   );
 }
 
-function ChatActions({ c }: { c: Conversation }) {
+function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
   const [usage, show] = useState<string>();
   const canRead = useMay("conversations.context");
   const context = useOp(
@@ -154,7 +156,7 @@ function ChatActions({ c }: { c: Conversation }) {
       {canRead && usage === c.id && <ChatUsage key={c.id} chat={c} close={() => show(undefined)} />}
       <Beside conversation={c.id} />
       <TeamButton conversation={c} />
-      <FindHere conversation={c} />
+      <FindHereButton find={find} />
       <PinnedHere conversation={c} />
       <ConversationMenu conversation={c} showUsage={() => show(c.id)} />
     </>

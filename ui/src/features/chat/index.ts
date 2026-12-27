@@ -1,7 +1,8 @@
-import { MessageSquare, SquarePen } from "lucide-react";
+import { MessageSquare, SquarePen, Users } from "lucide-react";
 import { RecentSwitcher } from "./recent-switcher";
 import { chatActions, newKey } from "./shortcuts";
 import { t } from "@/i18n";
+import { cleanText } from "@/features/agents/names";
 import { defineFeature, finder } from "@/shell/feature";
 
 export default defineFeature({
@@ -35,12 +36,28 @@ export default defineFeature({
   ],
   find: [
     finder({
+      title: "Channels",
+      icon: Users,
+      op: "conversations.list",
+      input: () => ({ limit: 1000 }),
+      hits: (out, text) =>
+        out.flatMap((c) => {
+          if (c.kind !== "group" || c.channel_id || c.state === "archived") return [];
+          const title = cleanText(c.title) || t("New team chat");
+          return title.toLowerCase().includes(text.toLowerCase())
+            ? [{ id: c.id, title, to: `/chat/${c.id}` }]
+            : [];
+        }),
+    }),
+    finder({
       title: "Conversations",
       op: "conversations.list",
       input: () => ({ limit: 200 }),
       hits: (out, text) =>
         out
-          .filter((c) => c.title.toLowerCase().includes(text.toLowerCase()))
+          .filter(
+            (c) => (c.kind !== "group" || c.channel_id) && c.title.toLowerCase().includes(text.toLowerCase()),
+          )
           .map((c) => ({ id: c.id, title: c.title || t("Conversation"), to: `/chat/${c.id}` })),
     }),
     finder({

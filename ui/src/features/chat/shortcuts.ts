@@ -134,7 +134,9 @@ export const chatActions: Command[] = [
     shortcut: typeof window !== "undefined" && window.__CHAUSAR__ ? "mod+f" : "alt+shift+f",
     needs: ["messages.search"],
     available: () => ready() && !!find(),
-    acceptsKey: newKey,
+    acceptsKey: (e) =>
+      newKey(e) ||
+      (ready() && e.target instanceof HTMLInputElement && e.target.hasAttribute("data-chat-find-input")),
     run: () => find()?.click(),
   },
 ];

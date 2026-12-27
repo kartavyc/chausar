@@ -37,6 +37,7 @@ export function inUse<N extends OpName>(op: N, input: Input<N>, when: (out: Outp
 export type Hit = { id: string; title: string; sub?: string | null; to: string };
 export type Finder = {
   title: string;
+  icon?: LucideIcon;
   op: OpName;
   input: (text: string) => unknown;
   hits: (out: unknown, text: string) => Hit[];
@@ -45,6 +46,7 @@ export type Finder = {
 };
 export function finder<N extends OpName>(f: {
   title: string;
+  icon?: LucideIcon;
   op: N;
   input: (text: string) => Input<N>;
   hits: (out: Output<N>, text: string) => Hit[];

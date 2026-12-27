@@ -86,6 +86,7 @@ export type MessageProps = {
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
   found?: boolean;
+  findMatch?: "active" | "match";
 };
 
 export const MessageRow = memo(function MessageRow(p: MessageProps) {
@@ -148,11 +149,13 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
     <ContextMenu items={items}>
       <article
         id={m.id}
+        data-find-match={p.findMatch}
         aria-label={mine ? t("You said") : t("{name} said", { name })}
         className={cx(
           "group/msg relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
           first ? "pt-5" : "pt-1.5",
           found && "anim-found",
+          p.findMatch === "active" && "rounded-md ring-2 ring-inset ring-accent",
         )}
       >
         {mine ? (
@@ -220,7 +223,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
               {lesson && lesson.proposed.length > 0 && <SuggestedSkill ids={lesson.proposed} />}
               {!editing && !imported && <MessageSources message={m} />}
               {m.state === "stopped" && <Status tone="quiet">{t("Stopped here")}</Status>}
-              {firstTry && <FirstTry text={firstTry} />}
+              {firstTry && <FirstTry text={firstTry} finding={p.findMatch === "active"} />}
               {m.state === "failed" && !firstTry && !parts.some((x) => x.type === "error") && (
                 <Status tone="quiet">{t("Cut off here")}</Status>
               )}
@@ -261,14 +264,16 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   );
 });
 
-function FirstTry({ text }: { text: Part }) {
-  const [open, setOpen] = useState(false);
+function FirstTry({ text, finding }: { text: Part; finding: boolean }) {
+  const [expanded, setOpen] = useState(false);
+  const open = expanded || finding;
   return (
     <>
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen(!expanded)}
+        disabled={finding}
         className="-ml-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-mute hover:bg-hover hover:text-fg"
       >
         <ChevronRight size={15} className={cx("transition-transform", open && "rotate-90")} aria-hidden />

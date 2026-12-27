@@ -1,76 +1,15 @@
-/** Finding things inside one conversation: words that were said, and the messages kept pinned. */
-import { useCommands } from "@/shell/commands";
+/** The messages kept pinned in one conversation. */
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Pin, Search } from "lucide-react";
+import { Pin } from "lucide-react";
 import { useRef, useState } from "react";
-import { type Conversation, asError, opQuery, useEngine, useOp, useWorkspace } from "@/engine";
+import { type Conversation, asError, opQuery, useEngine, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, IconButton, SearchField, Time, Waiting } from "@/kit";
+import { Button, Dialog, ErrorNote, IconButton, Time, Waiting } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { Link } from "@/shell/router";
-import { Marked } from "./conversation-list";
 import { textOf } from "./parts";
 
 const to = (c: Conversation, message: string) => `/chat/${c.id}?message=${message}`;
-
-export function FindHere({ conversation: c }: { conversation: Conversation }) {
-  const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
-  const [text, setText] = useState("");
-  const findKey = useCommands().find((c) => c.id === "chat.find")?.shortcut;
-  const who = useWho();
-  const hits = useOp(
-    "messages.search",
-    { query: text.trim(), conversation_id: c.id, limit: 30 },
-    { enabled: open && text.trim().length > 0, keep: true },
-  );
-  return (
-    <>
-      <IconButton
-        ref={opener}
-        data-find-chat=""
-        shortcut={findKey}
-        icon={Search}
-        label={t("Find in this conversation")}
-        onClick={() => setOpen(true)}
-      />
-      <Dialog open={open} onOpenChange={setOpen} title={t("Find in this conversation")} returnTo={opener}>
-        <SearchField
-          value={text}
-          onChange={setText}
-          aria-label={t("Words to find")}
-          placeholder={t("Words to find")}
-          autoFocus
-        />
-        <div className="mt-3 max-h-[60vh] overflow-y-auto">
-          {!text.trim() ? null : hits.isPending && !hits.data ? (
-            <Waiting />
-          ) : !hits.data?.length ? (
-            <p className="px-2 py-3 text-mute">{t("Nothing here says that.")}</p>
-          ) : (
-            <ul className="flex flex-col gap-px">
-              {hits.data.map((h) => (
-                <li key={h.message_id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
-                  <Link
-                    to={to(c, h.message_id)}
-                    onClick={() => setOpen(false)}
-                    className="flex gap-2 text-sm text-mute after:absolute after:inset-0"
-                  >
-                    <span className="min-w-0 truncate">{who.actor(h.sender)}</span>
-                    <Time at={h.at} className="ml-auto shrink-0" />
-                  </Link>
-                  <p className="line-clamp-2">
-                    <Marked text={h.snippet} />
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Dialog>
-    </>
-  );
-}
 
 export function PinnedHere({ conversation: c }: { conversation: Conversation }) {
   const [open, setOpen] = useState(false);

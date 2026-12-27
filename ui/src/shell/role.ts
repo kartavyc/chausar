@@ -5,7 +5,8 @@ import { type OpName, useOp } from "@/engine";
 type Me = { role: Role; may?: string[]; workspaces?: string[] };
 
 function useMe(): Me | undefined {
-  return useOp("people.me", {}).data as Me | undefined;
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  return me.error ? undefined : (me.data as Me | undefined);
 }
 
 /** What the person at this device may do (`people.me`). Undefined until the engine answers. */
@@ -36,7 +37,7 @@ export function useMay(op: OpName): boolean {
   return may(useMe(), op);
 }
 /** The same for several operations at once: `const can = useCan(); can("messages.pin")`. */
-export function useCan(): (op: OpName) => boolean {
+export function useCan(): (op: string) => boolean {
   const me = useMe();
   return (op) => may(me, op);
 }

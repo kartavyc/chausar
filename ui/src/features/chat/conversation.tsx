@@ -31,16 +31,19 @@ import { WorkingLine } from "./working-line";
 import { Audience } from "./audience";
 import { SkillTarget } from "./use-here";
 import { AddQuote } from "./apps";
+import { type ChatFind, FindHere } from "./find-here";
 
 export function ConversationView({
   conversation: c,
   goTo,
+  find,
   beside,
   docked,
 }: {
   conversation: Conversation;
   /** A message to show, from search or a pin. */
   goTo?: string | null;
+  find?: ChatFind;
   /** In the side panel, where the main conversation keeps its keys. */
   beside?: boolean;
   docked?: boolean;
@@ -111,6 +114,7 @@ export function ConversationView({
     >
       {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
       <Discussions chat={c} />
+      {find?.open && <FindHere find={find} />}
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
           key={"jobs:" + c.id}
@@ -140,6 +144,7 @@ export function ConversationView({
                 conversation={c}
                 beside={Boolean(beside)}
                 jump={Boolean(goTo)}
+                find={find}
                 data={data}
                 onReply={mode.active ? undefined : onReply}
                 ref={view}

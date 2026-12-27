@@ -3,9 +3,9 @@ import { useQueries } from "@tanstack/react-query";
 import { Command as K } from "cmdk";
 import { MessageSquare, Play } from "lucide-react";
 import { Dialog as D } from "radix-ui";
-import { type ReactNode, useDeferredValue, useEffect, useRef, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OperationInfo } from "@/contracts";
-import { opQuery, useEngine, useHas, useOperations, useWorkspace } from "@/engine";
+import { opQuery, useEngine, useHas, useOperations, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { cx } from "@/kit/cx";
@@ -14,18 +14,25 @@ import { panelLook } from "@/kit/overlay";
 import { useStore } from "@/kit/store";
 import { useOfferDraft } from "@/features/chat/draft-offer";
 import { useCan, useMay } from "./role";
-import { useAreas } from "./areas";
+import { type Area, useAreas } from "./areas";
+import type { Hit } from "./feature";
 import { useCommands } from "./commands";
-import { features } from "./features";
 import { finders as extra } from "./finders";
 import { ui } from "./layout";
 import { OperationDialog } from "./operation";
 import { go } from "./router";
 
+const close = () => ui.set((v) => (v.search === false ? v : { ...v, search: false }));
+
 export function SearchDialog() {
   const initial = useStore(ui, (v) => v.search);
   const [op, setOp] = useState<OperationInfo | null>(null);
-  const close = () => ui.set((v) => ({ ...v, search: false }));
+  const can = useCan();
+  const online = useStatus().state === "online";
+  const allowed = !!op && online && can(op.name);
+  // The desk is keyed to the active workspace and login.
+  useLayoutEffect(() => close, []);
+  if (op && !allowed) setOp(null);
   return (
     <>
       <D.Root open={initial !== false} onOpenChange={(o) => !o && close()}>
@@ -47,7 +54,7 @@ export function SearchDialog() {
           </D.Content>
         </D.Portal>
       </D.Root>
-      {op && <OperationDialog op={op} onClose={() => setOp(null)} />}
+      {allowed && op && <OperationDialog op={op} onClose={() => setOp(null)} />}
     </>
   );
 }
@@ -66,11 +73,13 @@ function Palette({
   const query = (doing ? text.slice(1) : text).trim();
   const areas = useAreas();
   const commands = useCommands();
+  const online = useStatus().state === "online";
+  const can = useCan();
   const { data: ops } = useOperations();
   const offer = useOfferDraft("new");
   const mayAsk = useMay("messages.send");
-  const canAsk = useHas("messages.send") && mayAsk;
-  const found = useHits(doing ? "" : query);
+  const canAsk = useHas("messages.send") && mayAsk && online;
+  const found = useHits(!online || doing ? "" : query, areas);
   // What Enter opens. The first line, also when results arrive late, until the arrows choose another.
   const [chosen, setChosen] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -119,11 +128,12 @@ function Palette({
           </K.Empty>
         )}
         {found.groups.map((g) => (
-          <Group key={g.title} title={t(g.title)}>
+          <Group key={g.key} title={t(g.title)}>
             {g.hits.map((h) => (
               <Item
                 key={h.id}
-                value={`${query} ${h.title} ${h.id}`}
+                value={hitValue(g.key, h)}
+                words={hitWords(h)}
                 icon={<g.icon size={16} strokeWidth={1.75} />}
                 sub={h.sub}
                 onSelect={pick(() => go(h.to))}
@@ -151,7 +161,13 @@ function Palette({
         {(doing || query.length > 1) && (
           <Group title={t("Do")}>
             {commands
-              .filter((c) => c.id !== "search" && c.id !== "do" && (!c.available || c.available()))
+              .filter(
+                (c) =>
+                  c.id !== "search" &&
+                  c.id !== "do" &&
+                  (online || !c.needs) &&
+                  (!c.available || c.available()),
+              )
               .map((c) => (
                 <Item
                   key={c.id}
@@ -173,17 +189,20 @@ function Palette({
                   {t(c.title)}
                 </Item>
               ))}
-            {[...(ops?.values() ?? [])].map((o) => (
-              <Item
-                key={o.name}
-                value={`op ${o.name}`}
-                words={[o.title, o.name.replaceAll(/[._]/g, " ")]}
-                icon={<Play size={16} strokeWidth={1.75} />}
-                onSelect={pick(() => onOperation(o))}
-              >
-                {said(o.title)}
-              </Item>
-            ))}
+            {online &&
+              [...(ops?.values() ?? [])]
+                .filter((o) => can(o.name))
+                .map((o) => (
+                  <Item
+                    key={o.name}
+                    value={`op ${o.name}`}
+                    words={[o.title, said(o.title), o.name.replaceAll(/[._]/g, " ")]}
+                    icon={<Play size={16} strokeWidth={1.75} />}
+                    onSelect={pick(() => onOperation(o))}
+                  >
+                    {said(o.title)}
+                  </Item>
+                ))}
           </Group>
         )}
         {asks && (
@@ -215,54 +234,61 @@ function Palette({
   );
 }
 
-/** Every typed word must start a word of the item. Prefixes and shorter names come first. */
+/** Label matches rank above results matched through text the engine didn't return. */
 export function score(value: string, search: string, keywords: string[] = []): number {
   const words = search.toLowerCase().replace(/^>/, "").trim().split(/\s+/).filter(Boolean);
   if (!words.length) return value.startsWith("op ") ? 0.1 : 1;
-  const hay = `${value.replace(/^(go|do|op) /, "")} ${keywords.join(" ")}`.toLowerCase();
+  const hit = value.startsWith("hit ");
+  const hay = (
+    hit ? keywords.join(" ") : `${value.replace(/^(go|do|op) /, "")} ${keywords.join(" ")}`
+  ).toLowerCase();
+  const fallback = hit ? 0.2 : 0;
   let total = 0;
   for (const w of words) {
     const at = hay.indexOf(w);
-    if (at < 0) return 0;
+    if (at < 0) return fallback;
     const starts = at === 0 || /[\s._-]/.test(hay[at - 1] ?? "");
-    if (!starts && w.length < 3) return 0;
+    if (!starts && w.length < 3) return fallback;
     total += at === 0 ? 1 : starts ? 0.8 : 0.3;
   }
   const base = total / words.length;
   return value.startsWith("op ") ? base * 0.5 : base;
 }
 
-function useHits(query: string) {
+function useHits(query: string, areas: Area[]) {
   const text = useDeferredValue(query);
   const can = useCan();
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const { data: ops } = useOperations();
   const finders =
-    text.length < 2
+    query.length < 2 || text.length < 2
       ? []
-      : features
-          .flatMap((f) => (f.find ?? []).map((x) => ({ ...x, icon: f.icon })))
+      : areas
+          .flatMap((f) => (f.find ?? []).map((x) => ({ ...x, icon: x.icon ?? f.icon })))
           .concat(extra)
           .filter((f) => ops?.has(f.op) && can(f.op))
           .toSorted((a, b) => Number(a.last ?? false) - Number(b.last ?? false));
   const answers = useQueries({
     queries: finders.map((f) => opQuery(engine, workspace, f.op, f.input(text) as never)),
   });
-  return {
-    groups: finders
-      .map((f, i) => {
-        const data = answers[i]?.data;
-        return {
-          title: f.title,
-          icon: f.icon,
-          hits:
-            text !== query || data === undefined || answers[i]?.isError ? [] : f.hits(data, text).slice(0, 6),
-        };
-      })
-      .filter((g) => g.hits.length),
-  };
+  const groups = finders
+    .flatMap((f, i) => {
+      const answer = answers[i];
+      if (text !== query || answer?.data === undefined || answer.isError) return [];
+      const hits = f.hits(answer.data, text).slice(0, 6);
+      if (!hits.length) return [];
+      const key = f.op + ":" + f.title;
+      const rank = Math.max(...hits.map((h) => score(hitValue(key, h), text, hitWords(h))));
+      return [{ key, title: f.title, icon: f.icon, hits, rank }];
+    })
+    // A later response can add a stronger label match than the first engine hit.
+    .sort((a, b) => b.rank - a.rank);
+  return { groups };
 }
+
+const hitValue = (group: string, h: Hit) => `hit ${group} ${h.id}`;
+const hitWords = (h: Hit) => [h.title, h.sub ?? ""];
 
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <K.Group

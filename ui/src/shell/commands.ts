@@ -101,7 +101,8 @@ export function CommandKey({ command }: { command: ReturnType<typeof useCommands
       if (typing(event.target)) {
         if (command.changed && command.shortcut && editingKey(command.shortcut, isMac)) return false;
         const composer =
-          event.target instanceof HTMLTextAreaElement && event.target.matches("textarea[data-message]");
+          event.target instanceof Element &&
+          event.target.matches("textarea[data-message], input[data-chat-find-input]");
         const palette = ["search", "do", "keys"].includes(command.id);
         if (
           !command.acceptsKey &&
