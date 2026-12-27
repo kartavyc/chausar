@@ -3,7 +3,7 @@
 use crate::approach::{ApproveStep, PURPOSE};
 use crate::db::opt;
 use crate::evidence::{self, StatementKind};
-use crate::{guard, heard, project, text};
+use crate::{approach_mailbox, guard, heard, project, text};
 use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
@@ -24,8 +24,14 @@ pub(crate) struct Reviewed {
     approval: String,
     fingerprint: String,
     recipient: Recipient,
+    from: Mailbox,
     sender: Option<String>,
     steps: Vec<Email>,
+}
+
+#[derive(Deserialize)]
+struct Mailbox {
+    connection_id: String,
 }
 
 #[derive(Deserialize)]
@@ -178,6 +184,7 @@ pub(crate) fn ask(
     i: &Ask,
     reviewed: &Reviewed,
 ) -> Result<Question> {
+    approach_mailbox::require(tx, ws, candidate, &reviewed.from.connection_id)?;
     let versions = reviewed.versions();
     let language = match i.language {
         Language::En => "en",
@@ -231,6 +238,7 @@ pub(crate) fn bind(
     reviewed: &Reviewed,
     authentication: Option<&SenderAuthentication>,
 ) -> Result<()> {
+    approach_mailbox::require(tx, ws, candidate, &reviewed.from.connection_id)?;
     let (Some(question), Some(id), Some(quote)) = (&i.question_id, &i.statement_id, &i.quote) else {
         return Err(refuse());
     };
@@ -353,6 +361,9 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
     }
     let missing = || Ok(Some(Withheld::NotYet(MISSING.into())));
     let (Some(candidate), Some(draft)) = (candidate, &m.prepared) else { return missing() };
+    if m.purpose == PURPOSE && !approach_mailbox::owns(c, ws, &candidate, draft.connection_id)? {
+        return Ok(Some(Withheld::Never(approach_mailbox::required().message)));
+    }
     if draft.revised_at <= 0 {
         return missing();
     }
@@ -361,6 +372,9 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
          WHERE a.workspace_id=? AND a.candidate_id=? AND a.sequence_id=? AND a.ended_at IS NULL",
         params![ws, candidate, draft.sequence], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
     let Some((role, company, recipient)) = role else { return missing() };
+    if m.purpose != PURPOSE && !approach_mailbox::owns(c, ws, &candidate, draft.connection_id)? {
+        return Ok(Some(Withheld::Never(approach_mailbox::required().message)));
+    }
     if opportunity.is_some_and(|id| id != role) || &Address::parse(&recipient, Some("email"))? != m.to {
         return missing();
     }

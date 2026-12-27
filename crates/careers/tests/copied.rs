@@ -29,6 +29,7 @@ async fn pass(w: &World, ms: i64) {
     w.calm().await;
 }
 async fn approve(w: &World, r: &str, to: &str) -> String {
+    w.bind_mailbox(&role(w, r), "con_one");
     let s = w
         .ok("careers.approach_start", json!({"opportunity_id": role(w, r), "email": to, "connection_id": "con_one", "emails": [{"subject": "Product Manager role", "text": "Hello, I would like to talk about the Product Manager role."}]}))
         .await["id"]

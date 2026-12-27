@@ -1035,6 +1035,11 @@ export const hi = {
   "Add a follow-up": "एक और फ़ॉलो-अप जोड़ें",
   "Choose the job first.": "पहले नौकरी चुनें।",
   "Choose which mailbox is theirs.": "चुनें कि उनका मेलबॉक्स कौन-सा है।",
+  "Assign this mailbox to the candidate first.": "पहले यह मेलबॉक्स उम्मीदवार को सौंपें।",
+  "The workspace owner needs to connect and assign their mailbox.":
+    "कार्यक्षेत्र के मालिक को उम्मीदवार का मेलबॉक्स जोड़कर उन्हें सौंपना होगा।",
+  "Assign mailbox to {name}": "{name} को मेलबॉक्स सौंपें",
+  "{address}, unassigned": "{address}, किसी को नहीं सौंपा गया",
   "Email {n}": "ईमेल {n}",
   "From {from}": "भेजने वाला: {from}",
   "Goes some working days later, unless they answer.": "जवाब न आने पर कुछ कामकाजी दिन बाद जाएगा।",
@@ -1073,5 +1078,4 @@ export const hi = {
   "Write to an employer for {name}": "{name} की ओर से नियोक्ता को लिखें",
   "Write to an employer": "नियोक्ता को लिखें",
   "{address}, marked as theirs": "{address}, उनका बताया हुआ",
-  "Connect their mailbox first, in Connections.": "पहले कनेक्शन में उनका मेलबॉक्स जोड़ें।",
 };

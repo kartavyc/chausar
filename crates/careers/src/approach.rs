@@ -6,7 +6,7 @@
 use crate::db::{all, opt, todo};
 use crate::guard::{self, Block};
 use crate::machines::*;
-use crate::{access, flags, lint, messages, opportunities, out, stages, time};
+use crate::{access, approach_mailbox, flags, lint, messages, opportunities, out, stages, time};
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{
@@ -42,11 +42,23 @@ fn blocks(
     let matches = |raw: &String| Address::parse(raw, Some("email")).is_ok_and(|a| a.key() == key);
     let previous = crate::db::strings(
         c,
-        "SELECT recipient FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2
-         UNION SELECT recipient FROM careers_outreach WHERE workspace_id=?1 AND candidate_id=?2",
+        "SELECT recipient FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2",
         [ws, &o.candidate_id],
     )?;
-    if previous.iter().any(matches) {
+    let claims = all(
+        c,
+        "SELECT sequence_id, recipient FROM careers_outreach WHERE workspace_id=? AND candidate_id=?",
+        [ws, &o.candidate_id],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+    )?;
+    let mut contacted = previous.iter().any(matches);
+    for (sequence, recipient) in claims {
+        if matches(&recipient) && !stopped_without_contact(c, ws, &sequence)? {
+            contacted = true;
+            break;
+        }
+    }
+    if contacted {
         out.push(Block::new("already_contacted", "This candidate has already written to this person."));
     }
     let active = crate::db::strings(
@@ -58,6 +70,37 @@ fn blocks(
         out.push(Block::new("claimed", "Someone else we help is writing to this person now."));
     }
     Ok(out)
+}
+
+/// The Careers stop flag can be set before Outreach cancels the sequence. Check the actual
+/// terminal state and the durable evidence of an attempt, including a send later settled as unsent.
+fn stopped_without_contact(c: &Connection, ws: &str, sequence: &str) -> Result<bool> {
+    if opt(c, "SELECT 1 FROM sqlite_schema WHERE name='outreach_sequences' AND type='table'", [], |_| Ok(()))?
+        .is_none()
+    {
+        return Ok(false);
+    }
+    Ok(c.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM outreach_sequences q
+           WHERE q.id=?2 AND q.workspace_id=?1 AND q.state='stopped' AND q.ended_by IN ('by_hand','rule')
+             AND q.job_id IS NULL AND q.next_at IS NULL AND q.thread_id IS NULL
+             AND EXISTS (SELECT 1 FROM outreach_steps s WHERE s.sequence_id=q.id)
+             AND NOT EXISTS (SELECT 1 FROM outreach_firsts f WHERE f.workspace_id=?1 AND f.sequence_id=q.id)
+             AND NOT EXISTS (
+               SELECT 1 FROM outreach_steps s WHERE s.sequence_id=q.id AND (
+                 s.workspace_id<>?1 OR s.state NOT IN ('cancelled','skipped') OR s.attempt<>0
+                   OR s.sending_at IS NOT NULL OR s.sent_at IS NOT NULL OR s.message_id IS NOT NULL
+                   OR s.external_id IS NOT NULL OR s.rfc_message_id IS NOT NULL OR s.receipt_id IS NOT NULL
+                   OR EXISTS (SELECT 1 FROM inbox_outbox m WHERE m.workspace_id=?1 AND m.key='outreach:'||s.id||':0')
+                   OR EXISTS (SELECT 1 FROM transitions t WHERE t.workspace_id=?1 AND t.machine='outreach_step'
+                     AND t.entity_id=s.id AND t.event='send')
+               )
+             )
+         )",
+        params![ws, sequence],
+        |r| r.get(0),
+    )?)
 }
 
 /// Working days between an email and the one after it, counted from the first.
@@ -196,16 +239,14 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     if !ok {
         return Err(Error::new(Code::NotAllowedNow, format!("The candidate has not agreed to this: {why}.")));
     }
-    let record = crate::project::record(c, &who.id).await?;
-    let from = match (&i.connection_id, &record) {
-        (Some(id), _) => json!({ "connection_id": id }),
-        (None, Some(id)) => json!({"whose": {"type": "candidate", "id": id}}),
-        (None, None) => {
-            return Err(Error::invalid("Say which email account is the candidate's.")
-                .recovery("Pass its connection_id, from connections.list."));
+    let about = crate::project::record(c, &who.id).await?.ok_or_else(approach_mailbox::required)?;
+    let from = match &i.connection_id {
+        Some(id) => {
+            c.read(|db| approach_mailbox::require(db, &ws, &who.id, id))?;
+            json!({ "connection_id": id })
         }
+        None => json!({"whose": {"type": "candidate", "id": about}}),
     };
-    let about = record.as_deref().unwrap_or(&who.id);
     let steps: Vec<Value> = i.emails.iter().enumerate().map(|(n, m)| json!({"working_days": if n == 0 { 0 } else { m.working_days.unwrap_or(gap(n)) }, "subject": m.subject, "text": m.text})).collect();
     purpose(c, &who.id).await?;
     // Kept by outreach too, so its own check at the moment of sending knows their employer.
@@ -214,7 +255,7 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
         &who.id,
         "outreach.exclusions_save",
         "Outreach",
-        exclusions(about, &domains(&who.employers)),
+        exclusions(&about, &domains(&who.employers)),
     )
     .await?;
     let seq = out::call_as(
@@ -229,7 +270,14 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     )
     .await?;
     let sid = seq["id"].as_str().ok_or_else(|| Error::internal("outreach.start returned no id"))?.to_string();
+    let from = seq["from"]["connection_id"].as_str().ok_or_else(approach_mailbox::required)?;
+    if i.connection_id.as_deref().is_some_and(|requested| requested != from) {
+        return Err(Error::conflict(
+            "The open draft uses a different mailbox. Stop it before preparing a replacement.",
+        ));
+    }
     c.write(|tx| {
+        approach_mailbox::require(tx, &ws, &who.id, from)?;
         tx.execute("INSERT INTO careers_outreach(sequence_id,workspace_id,candidate_id,opportunity_id,recipient,steps,style,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING", params![sid, ws, o.candidate_id, o.id, to, i.emails.len() as i64, i.style, tx.now])?;
         tx.execute("UPDATE careers_opportunities SET contact_name=?, contact_email=?, route='email' WHERE id=?", params![i.name, to, o.id])?;
         stages::fire(tx, &ws, &o.candidate_id, StageEvent::Ready, "an email is ready to approve")?;

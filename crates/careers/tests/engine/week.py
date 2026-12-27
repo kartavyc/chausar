@@ -224,6 +224,7 @@ try:
     http(f"http://127.0.0.1:{bport}/_exa", {"down": False})
     f = w.ok("careers.contact_find", opportunity_id=o)
     w.check("once it works it finds an address with the page it stands on", [(x["email"], x["url"]) for x in f["contacts"]] == [("hiring@orbitlabs.example", "https://orbitlabs.example/team")], f, cases="053")
+    w.assign_mailbox(con, candidate()["ref"])
     seq = w.ok("careers.approach_start", opportunity_id=o, email=f["contacts"][0]["email"], connection_id=con,
                emails=[{"subject": "Nisha Rao, Product Manager", "text": "Hello, Nisha Rao applied for the Product Manager role and ran billing for three years. Could she have a short call?"},
                        {"text": "Hello, did you have a moment to look at my note about Nisha Rao?"}])

@@ -125,6 +125,7 @@ async fn both(w: &World) -> (common::Ready, String, Value, Value) {
     everyone(w).await;
     let p = w.ready("Maya Pillai", "+447700900137").await;
     let o = w.chosen(&p, "Orbit Labs").await;
+    w.bind_mailbox(&o, "con_one");
     w.ok("careers.approach_start", json!({"opportunity_id": o, "name": "Ravi Menon", "email": "ravi@orbitlabs.example", "connection_id": "con_one", "emails": [
         {"subject": "Product Manager role", "text": "Hello Ravi, I would like to talk about the Product Manager role."}]})).await;
     w.calm().await;
@@ -137,7 +138,7 @@ async fn both(w: &World) -> (common::Ready, String, Value, Value) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_037_two_different_wishes_go_to_the_candidate_and_nothing_is_written() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     let (p, o, theirs, hers) = both(&w).await;
     w.ok(
         "careers.text_save",
@@ -214,6 +215,7 @@ async fn an_email_to_an_employer_leaves_from_the_candidates_own_account() {
     let o = w.chosen(&p, "Orbit Labs").await;
     let start = json!({"opportunity_id": o, "name": "Ravi Menon", "email": "ravi@orbitlabs.example", "emails": [
         {"subject": "Product Manager role", "text": "Hello Ravi, I would like to talk about the Product Manager role."}]});
+    w.bind_mailbox(&o, "con_one");
     w.ok("careers.approach_start", start).await;
     w.calm().await;
     let rows = w.ok("objects.query", json!({"type": "candidate"})).await["rows"].clone();

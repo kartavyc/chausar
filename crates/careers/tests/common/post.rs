@@ -5,7 +5,7 @@ use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::testkit;
 use chausar_kernel::{
-    Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Migration, Module, NewEvent, Op, Result, Setup,
+    Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Module, NewEvent, Op, Result, Setup,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -261,13 +261,6 @@ impl Module for Post {
     fn name(&self) -> &'static str {
         "post"
     }
-    fn migrations(&self) -> Vec<Migration> {
-        if self.0.lock().unwrap().direct_mail {
-            chausar_connect::MIGRATIONS.iter().filter(|m| m.module == "connect").cloned().collect()
-        } else {
-            vec![]
-        }
-    }
     fn register(&self, s: &mut Setup) {
         if self.0.lock().unwrap().direct_mail {
             let authenticated = self.1.clone();
@@ -304,7 +297,7 @@ impl Module for Post {
             }
         });
         let p = self.clone();
-        s.ops.add(Op::read("connections.list", "List connected accounts"), move |_: Ctx, _: Any| {
+        s.ops.add(Op::read("connections.list", "List connected accounts"), move |c: Ctx, _: Any| {
             let wait = {
                 let mut room = p.0.lock().unwrap();
                 match &mut room.hold_accounts {
@@ -320,8 +313,18 @@ impl Module for Post {
                 if let Some(wait) = wait {
                     wait.await.expect("release the account lookup");
                 }
-                let con = |id: &str, kind: &str, at: &str| json!({"id": id, "connector": kind, "label": at, "state": "ready", "account": {"id": id, "name": at, "email": at}});
-                Ok(Out(json!([con("con_one", "gmail", "one@mail.example"), con("con_two", "gmail", "two@mail.example"), con("con_wa", "whatsapp", "+442079460000")])))
+                let mut accounts = c.read(|db| chausar_connect::connection::list(db, c.workspace()?, None))?
+                    .into_iter().map(serde_json::to_value).collect::<serde_json::Result<Vec<_>>>()?;
+                for (id, connector, at) in [
+                    ("con_one", "gmail", "one@mail.example"),
+                    ("con_two", "gmail", "two@mail.example"),
+                    ("con_wa", "whatsapp", "+442079460000"),
+                ] {
+                    if !accounts.iter().any(|a| a["id"] == id) {
+                        accounts.push(json!({"id": id, "connector": connector, "label": at, "state": "ready", "account": {"id": id, "name": at, "email": at}}));
+                    }
+                }
+                Ok(Out(json!(accounts)))
             }
         });
     }

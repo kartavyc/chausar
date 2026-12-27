@@ -18,6 +18,7 @@ async fn desk() -> (World, Ready, String) {
 }
 
 async fn approach(w: &World, opportunity: &str) -> Value {
+    w.bind_mailbox(opportunity, "con_one");
     w.ok("careers.approach_start", json!({"opportunity_id": opportunity, "email": TO, "connection_id": "con_one", "emails": [
         {"subject": "Product Manager role", "text": "Hello, I would like to discuss the Product Manager role."},
         {"working_days": 4, "text": "Hello, did you have a moment to look at my note?"}
@@ -41,6 +42,58 @@ async fn question(w: &World, s: &Value, n: Option<usize>, direct: bool) -> Value
         }),
     )
     .await
+}
+
+#[tokio::test]
+async fn preparation_and_candidate_consent_require_the_candidates_assigned_mailbox() {
+    let (w, candidate, role) = desk().await;
+    let other = w.ready("Neha Bhatt", "+447700900157").await;
+    let other_role = w.chosen(&other, "Orbit Labs").await;
+    w.bind_mailbox(&other_role, "con_two");
+    let mut input = json!({"opportunity_id": role, "email": TO, "connection_id": "con_one", "emails": [
+        {"subject": "Product Manager role", "text": "Hello, I would like to discuss the Product Manager role."}
+    ]});
+    let required = "Assign a connected email account to this candidate";
+    for id in ["con_one", "con_two", "con_wa"] {
+        input["connection_id"] = json!(id);
+        let e = w.no("careers.approach_start", input.clone()).await;
+        assert_eq!(e.code, Code::NotAllowedNow);
+        assert!(e.message.starts_with(required), "{e:?}");
+    }
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 0);
+
+    w.bind_mailbox(&role, "con_one");
+    // Omitting the ID still chooses the candidate's one assigned mailbox.
+    input.as_object_mut().unwrap().remove("connection_id");
+    let s = w.ok("careers.approach_start", input).await;
+    assert_eq!(s["from"]["connection_id"], "con_one");
+    let q = question(&w, &s, Some(1), true).await;
+    w.k.clock().advance(2000);
+    let words = format!("Yes {}", q["code"].as_str().unwrap());
+    let statement = w.says(&candidate.id, &words).await;
+    let mut approval = answer(&s, 1, &statement, &words);
+    approval["question_id"] = q["id"].clone();
+
+    w.c.write(|tx| {
+        tx.execute("UPDATE connections SET orphaned=1 WHERE id='con_one'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let e = w
+        .no(
+            "careers.approach_question",
+            json!({"sequence_id": s["id"], "step": 1,
+        "fingerprint": s["steps"][0]["fingerprint"], "direct": true}),
+        )
+        .await;
+    assert!(e.message.starts_with(required), "{e:?}");
+    let e = w.no("careers.approach_approve", approval).await;
+    assert!(e.message.starts_with(required), "{e:?}");
+    assert_eq!(
+        w.one::<i64>("SELECT count(*) FROM careers_approach_questions WHERE answer_statement IS NOT NULL"),
+        0
+    );
+    assert_eq!(w.one::<String>("SELECT state FROM outreach_steps"), "draft");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -236,6 +289,20 @@ async fn dispatch_rechecks_the_exact_email_and_the_candidate_answer() {
     let last = |email: &EmailSend<'_>| {
         w.k.db().read(|db| (guard.0)(&w.c, db, "gmail", TO, Some("job_application"), Some(email)))
     };
+    last(&email).unwrap();
+    w.c.write(|tx| {
+        tx.execute("UPDATE connections SET belongs_type=NULL WHERE id='con_one'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let problem = last(&email).unwrap_err();
+    assert_eq!(problem.data.unwrap()["block"], "cannot_go");
+    assert!(problem.message.contains("Assign a connected email account"));
+    w.c.write(|tx| {
+        tx.execute("UPDATE connections SET belongs_type='candidate' WHERE id='con_one'", [])?;
+        Ok(())
+    })
+    .unwrap();
     last(&email).unwrap();
     let inline = [None];
     email.attachments = &inline;

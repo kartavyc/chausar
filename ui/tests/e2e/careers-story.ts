@@ -1,7 +1,25 @@
+import { expect } from "@playwright/test";
+
 type Obj = { id: string };
 
 export type Call = (op: string, input?: unknown, ws?: string) => Promise<unknown>;
 type Step = "told" | "matched" | "ready";
+
+export async function candidateRecord(call: Call, ws: string, person: string) {
+  const { candidate } = (await call("careers.candidate", { id: person }, ws)) as {
+    candidate: { ref: string };
+  };
+  const lookup = async () => {
+    const found = (await call(
+      "objects.query",
+      { type: "candidate", where: [{ field: "label", op: "eq", value: candidate.ref }] },
+      ws,
+    )) as { rows: Obj[] };
+    return found.rows[0]?.id;
+  };
+  await expect.poll(lookup).toBeTruthy();
+  return { type: "candidate", id: (await lookup())! };
+}
 
 /**
  * One invented person, made through the engine's operations: up to what they told us, up to a job

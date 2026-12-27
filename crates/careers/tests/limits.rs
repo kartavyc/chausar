@@ -237,7 +237,7 @@ async fn ac_053_out_of_credit_is_an_outage_and_never_nobody() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_055_two_openers_are_counted_and_thirty_each_may_not_be_enough() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     w.ok("careers.access_save", json!({"agent_id": "agt_helper", "everyone": true})).await;
     let p = w.ready("Leela Iyer", HER).await;
     let o = w.chosen(&p, "Orbit Labs").await;
@@ -249,6 +249,7 @@ async fn ac_055_two_openers_are_counted_and_thirty_each_may_not_be_enough() {
     let start = |style: &str| json!({"opportunity_id": o, "name": "Ravi Menon", "email": "ravi@orbitlabs.example", "connection_id": "con_one", "style": style, "emails": [{"subject": "Product Manager role", "text": "Hello Ravi, may I ask about the Product Manager role?"}]});
     let e = w.no("careers.approach_start", start("joke")).await;
     assert_eq!(e.code, Code::NotAllowedNow, "a way nobody approved is not used: {e:?}");
+    w.bind_mailbox(&o, "con_one");
     w.ok("careers.approach_start", start("question")).await;
     assert_eq!(w.one::<String>("SELECT style FROM careers_outreach"), "question");
 

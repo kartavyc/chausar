@@ -100,6 +100,7 @@ async fn invitation(w: &World, post: &Post, sent: &Value) -> Value {
         "Hello, could we discuss my Product Manager application {}?",
         sent["reference"].as_str().unwrap()
     );
+    w.bind_mailbox(sent["opportunity_id"].as_str().unwrap(), "con_one");
     let sequence = w
         .ok(
             "careers.approach_start",

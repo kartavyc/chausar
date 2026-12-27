@@ -8,7 +8,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import type { File, Sequence } from "../../src/contracts";
-import { waiting } from "./careers-story";
+import { candidateRecord, waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 import { type StandInMail, standInMail } from "./mail-stand-in";
 
@@ -92,6 +92,8 @@ test("each person sees their own employer emails, and one goes only after their 
     // The same name and number in another business of the same owner.
     const namesake = await waiting(app.call, other, "ready");
 
+    const aaravRecord = await candidateRecord(app.call, ws, aarav.person);
+    await call("connections.belongs", { id: aaravBox, to: aaravRecord });
     // What job search prepares is filed under the person's record, not their candidate id.
     const filed = (await call("careers.approach_start", {
       opportunity_id: aarav.role,
@@ -100,30 +102,23 @@ test("each person sees their own employer emails, and one goes only after their 
       connection_id: aaravBox,
       emails: [{ subject: "Product Manager role", text: "Hello Ravi, may we talk about the role?" }],
     })) as Seq;
-    const recordOf = async (person: string) => {
-      const { candidate } = (await call("careers.candidate", { id: person })) as {
-        candidate: { ref: string };
-      };
-      const found = (await call("objects.query", {
-        type: "candidate",
-        where: [{ field: "label", op: "eq", value: candidate.ref }],
-      })) as { rows: { id: string }[] };
-      return found.rows[0]!.id;
-    };
-    expect(filed.about?.id).toBe(await recordOf(aarav.person));
+    expect(filed.about?.id).toBe(aaravRecord.id);
     expect(filed.about?.id).not.toBe(aarav.person);
-    // An older one, filed under the candidate id as it was before people had records.
-    await call("outreach.exclusions_save", {
-      about: { type: "candidate", id: aarav.person },
-      domains: ["zenith.example"],
-    });
+    // An older draft was filed under the candidate id before people had projected records.
     const older = (await call("outreach.start", {
       recipient: { name: "Sunil Rao", address: "sunil.rao@orbitlabs.example", channel: "email" },
       from: { connection_id: aaravBox },
-      about: { type: "candidate", id: aarav.person },
+      about: aaravRecord,
       purpose: "job_application",
       steps: [{ working_days: 0, subject: "An earlier note", text: "Hello Sunil, an earlier note." }],
     })) as Seq;
+    const fixture = new DatabaseSync(join(app.home, "chausar.sqlite"));
+    try {
+      fixture.exec("PRAGMA busy_timeout = 4000");
+      fixture.prepare("UPDATE outreach_sequences SET about_id=? WHERE id=?").run(aarav.person, older.id);
+    } finally {
+      fixture.close();
+    }
 
     await app.open(page, `/careers/people/${aarav.person}`, ws);
     await expect(rows(page)).toHaveCount(2);
@@ -145,7 +140,7 @@ test("each person sees their own employer emails, and one goes only after their 
     // Neha's own mailbox is marked as hers, so it is offered to her and to nobody else.
     await call("connections.belongs", {
       id: nehaBox,
-      to: { type: "candidate", id: await recordOf(neha.person) },
+      to: await candidateRecord(app.call, ws, neha.person),
     });
     await page.goto(`${app.url}/careers/people/${aarav.person}`);
     await emails(page).getByRole("button", { name: "Write to an employer" }).click();
@@ -242,18 +237,21 @@ test("each person sees their own employer emails, and one goes only after their 
   }
 });
 
-test("a candidate with one mailbox can approve the exact employer draft directly", async ({ page, app }) => {
+test("an owner assigns a mailbox before the candidate approves the exact employer draft", async ({
+  page,
+  app,
+}) => {
   const ws = await app.workspace("Employer approval with one mailbox");
   const call = (op: string, input: object) => app.call(op, input, ws);
   const desk = await standInMail();
   const sender = "aarav@mail.example";
   const contact = "aarav+jobs@mail.example";
   try {
-    await call("connections.start", {
+    const { connection_id } = (await call("connections.start", {
       connector: "mail",
       config: { plain: true, poll_seconds: 5 },
       values: desk.values(sender),
-    });
+    })) as { connection_id: string };
     await call("outreach.limits_save", { undo_minutes: 30 });
     const { person } = await waiting(app.call, ws, "ready", {
       name: "Aarav Kulkarni",
@@ -281,10 +279,20 @@ test("a candidate with one mailbox can approve the exact employer draft directly
     const draft = "Hello Ravi, may we talk about the role?";
     await dialog.getByLabel("Employer contact’s email address").fill(recipient);
     await dialog.getByRole("combobox", { name: "Send from" }).click();
-    await page.getByRole("option", { name: sender }).click();
+    await page.getByRole("option", { name: `${sender}, unassigned` }).click();
     await dialog.getByLabel("Subject").fill("Product Manager role");
     await dialog.getByLabel("Message").fill(draft);
-    await dialog.getByRole("button", { name: "Prepare emails" }).click();
+    const prepare = dialog.getByRole("button", { name: "Prepare emails" });
+    await expect(prepare).toBeDisabled();
+    expect(await call("connections.get", { id: connection_id })).toMatchObject({ belongs_to: null });
+    await dialog.getByRole("button", { name: "Assign mailbox to Aarav Kulkarni" }).click();
+    await expect(dialog.getByRole("combobox", { name: "Send from" })).toContainText(
+      `${sender}, marked as theirs`,
+    );
+    expect(await call("connections.get", { id: connection_id })).toMatchObject({
+      belongs_to: await candidateRecord(app.call, ws, person),
+    });
+    await prepare.click();
 
     const review = panel(page);
     await expect(review.getByRole("heading", { name: "Get Aarav’s approval directly" })).toBeVisible();
@@ -325,6 +333,7 @@ test("a changed employer email needs a fresh yes and an attachment blocks the wh
       values: desk.values("aarav@mail.example"),
     })) as { connection_id: string };
     const { person, role } = await waiting(app.call, ws);
+    await call("connections.belongs", { id: connection_id, to: await candidateRecord(app.call, ws, person) });
     await call("careers.candidate_approvals", { id: person, level: "sequence" });
     const seq = (await call("careers.approach_start", {
       opportunity_id: role,
@@ -407,6 +416,10 @@ for (const step of [2, null] as const) {
       })) as { connection_id: string };
       await call("outreach.limits_save", { undo_minutes: 30 });
       const { person, role } = await waiting(app.call, ws);
+      await call("connections.belongs", {
+        id: connection_id,
+        to: await candidateRecord(app.call, ws, person),
+      });
       if (step === null) await call("careers.candidate_approvals", { id: person, level: "sequence" });
       const seq = (await call("careers.approach_start", {
         opportunity_id: role,
@@ -535,6 +548,7 @@ test("only the next draft's attachments affect its own approval", async ({ page,
       values: desk.values("aarav@mail.example"),
     })) as { connection_id: string };
     const { person, role } = await waiting(app.call, ws);
+    await call("connections.belongs", { id: connection_id, to: await candidateRecord(app.call, ws, person) });
     const seq = (await call("careers.approach_start", {
       opportunity_id: role,
       email: "ravi.next@orbitlabs.example",

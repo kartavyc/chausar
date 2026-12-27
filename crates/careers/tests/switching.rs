@@ -30,6 +30,7 @@ async fn pass(w: &World, ms: i64) {
 }
 /// Write to somebody new and let it go.
 async fn send(w: &World, r: &str, to: &str) -> String {
+    w.bind_mailbox(&role(w, r), "con_one");
     let s = w.ok("careers.approach_start", mail(&role(w, r), to)).await["id"].as_str().unwrap().to_string();
     w.approve_email(&json!(s), 1).await;
     pass(w, 11 * MINUTE).await;

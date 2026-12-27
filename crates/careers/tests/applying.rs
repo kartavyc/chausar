@@ -337,9 +337,10 @@ async fn ac_043_preparation_uses_confirmed_evidence_and_sourced_facts_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_044_an_offer_closes_everything_and_counts_only_with_proof() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Dhruv Anand", "+447700900069").await;
     let (o, _) = applied(&w, &p, "Orbit Labs").await;
+    w.bind_mailbox(&o, "con_1");
     w.ok("careers.approach_start", json!({"opportunity_id": o, "email": "ravi@orbitlabs.example", "connection_id": "con_1", "emails": [{"subject": "Hello", "text": "I would like to talk about the role."}]})).await;
     let a = slot(&w, 2, 6);
     free(&w, &p, &[&a]).await;
@@ -364,10 +365,11 @@ async fn ac_044_an_offer_closes_everything_and_counts_only_with_proof() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_045_the_weekly_report_lists_only_what_can_be_shown() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Eesha Pal", "+447700900070").await;
     let (o, a) = applied(&w, &p, "Orbit Labs").await;
     w.ok("careers.application_report", json!({"id": a["id"]})).await;
+    w.bind_mailbox(&o, "con_1");
     let s = w.ok("careers.approach_start", json!({"opportunity_id": o, "email": "ravi@orbitlabs.example", "connection_id": "con_1", "emails": [{"subject": "Hello", "text": "I would like to talk about the role."}, {"text": "A second note."}]})).await;
     let seq = s["id"].as_str().unwrap();
     w.event("outreach", "sent", seq, json!({"sequence_id": seq, "step": 1, "message_id": "msg_11"})).await;

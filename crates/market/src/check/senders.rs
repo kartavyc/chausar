@@ -797,6 +797,27 @@ impl Module for Senders {
                     let Some(conn) = st.connections.iter_mut().find(|x| x["id"] == id.as_str()) else {
                         return Err(Error::not_found("connection", &id));
                     };
+                    // The Careers guards read the binding in the same transaction as approval
+                    // and dispatch. Mirror the sandbox mailbox there, with no credentials.
+                    if conn["connector"] == "mail" {
+                        let ws = c.workspace()?;
+                        c.write(|tx| {
+                            let changed = tx.execute(
+                                "INSERT INTO connections(id,workspace_id,connector,label,method,state,account,scopes,config,created_at,updated_at,belongs_type,belongs_id)
+                                 VALUES (?1,?2,'mail',?3,'api_key','ready',?4,'[]','{}',?5,?5,?6,?7)
+                                 ON CONFLICT(id) DO UPDATE SET belongs_type=excluded.belongs_type, belongs_id=excluded.belongs_id,
+                                   updated_at=excluded.updated_at
+                                 WHERE connections.workspace_id=excluded.workspace_id",
+                                chausar_kernel::rusqlite::params![id, ws, conn["label"].as_str(), conn["account"].to_string(),
+                                    tx.now, to.as_ref().and_then(|t| t["type"].as_str()),
+                                    to.as_ref().and_then(|t| t["id"].as_str())],
+                            )?;
+                            if changed != 1 {
+                                return Err(Error::not_found("connection", &id));
+                            }
+                            Ok(())
+                        })?;
+                    }
                     conn["belongs_to"] = match to {
                         Some(t) => json!({"type": t["type"], "id": t["id"], "title": title}),
                         None => Value::Null,
@@ -861,11 +882,17 @@ impl Module for Senders {
                     }
                     let id = i.0["id"].as_str().unwrap_or_default().to_string();
                     let mut st = b.state.lock().map_err(Error::internal)?;
-                    let had = st.connections.len();
-                    st.connections.retain(|x| x["id"] != id.as_str());
-                    if st.connections.len() == had {
-                        return Err(Error::not_found("connection", &id));
-                    }
+                    let index = st
+                        .connections
+                        .iter()
+                        .position(|x| x["id"] == id.as_str())
+                        .ok_or_else(|| Error::not_found("connection", &id))?;
+                    let ws = c.workspace()?;
+                    c.write(|tx| {
+                        tx.execute("DELETE FROM connections WHERE workspace_id=? AND id=?", [ws, &id])?;
+                        Ok(())
+                    })?;
+                    st.connections.remove(index);
                     Ok(chausar_kernel::DONE)
                 }
             },

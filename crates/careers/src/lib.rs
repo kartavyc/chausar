@@ -6,6 +6,7 @@ pub mod access;
 pub mod applications;
 pub mod approach;
 mod approach_consent;
+mod approach_mailbox;
 mod booking;
 mod booking_review;
 pub mod candidates;

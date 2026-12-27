@@ -1917,6 +1917,10 @@
       "crate": "market"
     },
     {
+      "text": "Assign a connected email account to this candidate before using it for employer emails.",
+      "crate": "careers"
+    },
+    {
       "text": "Assign a conversation",
       "crate": "connect"
     },
@@ -12453,10 +12457,6 @@
       "crate": "browser"
     },
     {
-      "text": "Say which email account is the candidate's.",
-      "crate": "careers"
-    },
-    {
       "text": "Say which entry to take off the list.",
       "crate": "outreach"
     },
@@ -16507,6 +16507,10 @@
     {
       "text": "The old site is larger than 20 MB.",
       "crate": "content"
+    },
+    {
+      "text": "The open draft uses a different mailbox. Stop it before preparing a replacement.",
+      "crate": "careers"
     },
     {
       "text": "The original chart or table is no longer available.",
@@ -22726,11 +22730,6 @@
     {
       "text": "Pass from with a connection_id from connections.list.",
       "crate": "outreach",
-      "why": "names an operation or shows code: written for an agent"
-    },
-    {
-      "text": "Pass its connection_id, from connections.list.",
-      "crate": "careers",
       "why": "names an operation or shows code: written for an agent"
     },
     {

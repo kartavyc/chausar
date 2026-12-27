@@ -5,7 +5,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { waiting } from "./careers-story";
+import { candidateRecord, waiting } from "./careers-story";
 import { expect, test } from "./fixtures";
 import { standInMail } from "./mail-stand-in";
 import { standInPhone } from "./phone-stand-in";
@@ -189,6 +189,11 @@ test("a reply that fits two people is given to the one the owner names", async (
       await waiting(app.call, ws, "ready", { name: "Neha Bhatt", phone: "+91 98220 40517" }),
     ];
     for (const [i, p] of people.entries()) {
+      // The two historical conversations used the same mailbox at different times.
+      await call("connections.belongs", {
+        id: connection_id,
+        to: await candidateRecord(app.call, ws, p.person),
+      });
       const s = (await call("careers.approach_start", {
         opportunity_id: p.role,
         email: ["ravi@orbitlabs.example", "sunil@orbitlabs.example"][i],
@@ -217,8 +222,8 @@ test("a reply that fits two people is given to the one the owner names", async (
         ...target,
         question_id: question.id,
       });
+      await expect.poll(() => desk.sent.length, { timeout: 60_000 }).toBe(i + 1);
     }
-    await expect.poll(() => desk.sent.length, { timeout: 60_000 }).toBe(2);
     desk.receive(
       [
         "From: Meera Joshi <meera@orbitlabs.example>",

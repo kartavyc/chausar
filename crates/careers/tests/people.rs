@@ -158,7 +158,7 @@ async fn ac_006_one_reminder_then_the_case_closes() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_007_stop_closes_blocks_and_cancels_at_once() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Diya Rao", "+447700900008").await;
     w.ok(
         "careers.text_save",
@@ -166,6 +166,7 @@ async fn ac_007_stop_closes_blocks_and_cancels_at_once() {
     )
     .await;
     let o = w.chosen(&p, "Orbit Labs").await;
+    w.bind_mailbox(&o, "con_1");
     let s = w.ok("careers.approach_start", json!({"opportunity_id": o, "email": "ravi@orbitlabs.example", "connection_id": "con_1", "emails": [{"subject": "Product Manager role", "text": "I would like to talk about the Product Manager role."}]})).await;
     w.o.forget();
     w.ok("careers.candidate_opt_out", json!({"id": p.id, "why": "STOP"})).await;
@@ -362,9 +363,10 @@ async fn ac_015_the_latest_explicit_answer_wins_and_open_rows_are_looked_at_agai
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ac_040_a_pause_freezes_everything_until_they_ask() {
-    let w = world().await;
+    let w = common::Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Neha Gill", "+447700900016").await;
     let o = w.chosen(&p, "Orbit Labs").await;
+    w.bind_mailbox(&o, "con_1");
     w.ok("careers.approach_start", json!({"opportunity_id": o, "email": "ravi@orbitlabs.example", "connection_id": "con_1", "emails": [{"subject": "Hello", "text": "I would like to talk about the role."}]})).await;
     let d = w.cv(&p, &o).await;
     let a = w.ok("careers.application_prepare", json!({"opportunity_id": o, "cv_id": d["id"]})).await;

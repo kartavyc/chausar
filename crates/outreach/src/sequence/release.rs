@@ -33,6 +33,7 @@ pub fn withheld(
             files: !st.files.is_empty(),
             prepared: version.as_deref().map(|version| Drafted {
                 sequence: &s.id,
+                connection_id: &s.connection_id,
                 version,
                 revised_at: st.revised_at,
             }),

@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the careers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Assign a connected email account to this candidate before using it for employer emails.":
+    "नियोक्ताओं को ईमेल भेजने से पहले इस उम्मीदवार को एक जुड़ा हुआ ईमेल खाता सौंपें।",
+  "The open draft uses a different mailbox. Stop it before preparing a replacement.":
+    "खुला मसौदा किसी दूसरे मेलबॉक्स का इस्तेमाल करता है। नया मसौदा बनाने से पहले इसे रोकें।",
   "The job posting changed after this application was prepared.":
     "आवेदन तैयार होने के बाद नौकरी का विज्ञापन बदल गया।",
   "This job is no longer open for applications.": "इस नौकरी के लिए अब आवेदन नहीं लिए जा रहे हैं।",
@@ -303,7 +307,6 @@ export const hi: Words = {
   "Say whether an uncertain application arrived": "बताएँ कि अनिश्चित आवेदन पहुँचा या नहीं",
   "Say which candidate a reply is about": "बताएँ कि जवाब किस उम्मीदवार के बारे में है",
   "Say which candidate an unknown sender is": "बताएँ कि अनजान भेजने वाला कौन सा उम्मीदवार है",
-  "Say which email account is the candidate's.": "बताइए कि उम्मीदवार का ईमेल खाता कौन सा है।",
   "Say which service looks after people after a copy was put back":
     "प्रति वापस लाने के बाद बताएँ कि लोगों को कौन सी सेवा संभालती है",
   "Say who a candidate's next step is waiting on": "बताएँ कि उम्मीदवार का अगला कदम किसके इंतज़ार में है",

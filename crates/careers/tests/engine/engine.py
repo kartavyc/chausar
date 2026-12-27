@@ -268,3 +268,10 @@ class Walk:
         urllib.request.urlopen(step["url"], timeout=30).read()
         self.until("the mailbox to connect", lambda: self.ok("connections.get", id=con)["state"] == "ready")
         return con
+
+    def assign_mailbox(self, connection, reference):
+        def projected():
+            result = self.call("objects.query", type="candidate", where=[{"field": "label", "op": "eq", "value": reference}])
+            return (result.get("ok", {}).get("rows") or [None])[0]
+        candidate = self.until("the candidate's projected record", projected)
+        self.ok("connections.belongs", id=connection, to={"type": "candidate", "id": candidate["id"]})

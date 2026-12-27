@@ -8,7 +8,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select, Textarea } from "@/kit";
 import { openPanel } from "@/shell/panel";
-import { useCan, useOwner } from "@/shell/role";
+import { useCan, useMay, useOwner } from "@/shell/role";
 import { TOPICS } from "./words";
 
 const MAILBOXES = ["gmail", "outlook", "mail"];
@@ -25,11 +25,17 @@ export function ApproachDialog({
 }) {
   const roles = useOp("careers.shortlist", { candidate_id: c.id, all: false }, { topics: TOPICS });
   const accounts = useOp("connections.list", {}, { topics: ["connections"] });
+  const owner = useOwner();
+  const mayAssign = useMay("connections.belongs");
   const [role, setRole] = useState<string | null>(null);
   const [account, setAccount] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [mails, setMails] = useState([blank]);
+  const assign = useAction("connections.belongs", {
+    quiet: true,
+    onSuccess: () => void accounts.refetch(),
+  });
   const start = useAction("careers.approach_start", {
     quiet: true,
     onSuccess: (seq) => {
@@ -39,17 +45,14 @@ export function ApproachDialog({
   });
 
   const chosen = roles.data?.filter((o) => o.state === "accepted" || o.state === "working") ?? [];
-  // A mailbox that belongs to somebody else is never offered.
-  const mailboxes = (accounts.data ?? []).filter(
-    (a) =>
-      MAILBOXES.includes(a.connector) &&
-      a.state === "ready" &&
-      !a.orphaned &&
-      (!a.belongs_to || a.belongs_to.id === record),
+  const connected = (accounts.data ?? []).filter(
+    (a) => MAILBOXES.includes(a.connector) && a.state === "ready" && !a.orphaned && !!a.account?.email,
   );
-  const marked = mailboxes.filter((a) => record !== null && a.belongs_to?.id === record);
-  // Only a mailbox marked as theirs is picked in advance. Otherwise the owner says which it is.
-  const from = account ?? (marked.length === 1 ? marked[0]!.id : null);
+  const marked = connected.filter((a) => a.belongs_to?.type === "candidate" && a.belongs_to.id === record);
+  const unassigned = owner && mayAssign && record ? connected.filter((a) => !a.belongs_to) : [];
+  const mailboxes = [...marked, ...unassigned];
+  const selected = account ? mailboxes.find((a) => a.id === account) : marked.length === 1 ? marked[0] : null;
+  const from = selected?.belongs_to ? selected.id : null;
   const at = role ?? (chosen.length === 1 ? chosen[0]!.id : null);
   const missing =
     roles.data && !chosen.length
@@ -59,9 +62,11 @@ export function ApproachDialog({
         : !email.trim()
           ? t("Enter the employer contact’s email address.")
           : !from
-            ? accounts.data && !mailboxes.length
-              ? t("Connect their mailbox first, in Connections.")
-              : t("Choose which mailbox is theirs.")
+            ? selected
+              ? t("Assign this mailbox to the candidate first.")
+              : accounts.data && !mailboxes.length
+                ? t("The workspace owner needs to connect and assign their mailbox.")
+                : t("Choose which mailbox is theirs.")
             : (!mails[0]!.subject.trim() || mails.some((m) => !m.text.trim())) &&
               t("Write each email first.");
   const change = (i: number, part: Partial<typeof blank>) =>
@@ -117,17 +122,34 @@ export function ApproachDialog({
         </Field>
         <Field label={t("Send from")} hint={t("It must be their own mailbox.")}>
           <Select
-            value={from}
-            onChange={setAccount}
+            value={selected?.id ?? null}
+            disabled={assign.isPending}
+            onChange={(id) => {
+              assign.reset();
+              setAccount(id);
+            }}
             options={mailboxes.map((a) => {
               const address = a.account?.email ?? a.label;
               return {
                 value: a.id,
-                label: marked.includes(a) ? t("{address}, marked as theirs", { address }) : address,
+                label: a.belongs_to
+                  ? t("{address}, marked as theirs", { address })
+                  : t("{address}, unassigned", { address }),
               };
             })}
           />
         </Field>
+        {owner && mayAssign && record && selected && !selected.belongs_to && (
+          <div>
+            <Button
+              type="button"
+              busy={assign.isPending}
+              onClick={() => assign.mutate({ id: selected.id, to: { type: "candidate", id: record } })}
+            >
+              {t("Assign mailbox to {name}", { name: c.name })}
+            </Button>
+          </div>
+        )}
         {mails.map((m, i) => (
           <fieldset key={i} className="flex flex-col gap-3">
             <legend className="mb-2 font-semibold">{t("Email {n}", { n: i + 1 })}</legend>
@@ -157,6 +179,7 @@ export function ApproachDialog({
         </div>
         {roles.error && <ErrorNote error={roles.error} />}
         {accounts.error && <ErrorNote error={accounts.error} />}
+        {assign.error && <ErrorNote error={assign.error} />}
         {start.error && <ErrorNote error={start.error} />}
       </form>
     </Dialog>

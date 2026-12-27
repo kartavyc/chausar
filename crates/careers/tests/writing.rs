@@ -15,7 +15,9 @@ async fn desk() -> (World, Post) {
     (w, post)
 }
 async fn approach(w: &World, o: &str, to: &str) -> Value {
-    w.ok("careers.approach_start", start(o, to)).await
+    let mut input = start(o, to);
+    input["connection_id"] = Value::Null;
+    w.ok("careers.approach_start", input).await
 }
 fn start(o: &str, to: &str) -> Value {
     json!({"opportunity_id": o, "name": "Ravi Menon", "email": to, "connection_id": "con_one", "emails": [
@@ -36,6 +38,12 @@ async fn pass(w: &World, ms: i64) {
 async fn writing(w: &World, name: &str, phone: &str) -> (Ready, String) {
     let p = w.ready(name, phone).await;
     let o = w.chosen(&p, "Orbit Labs").await;
+    let id = if w.one::<i64>("SELECT count(*) FROM connections WHERE connector='gmail'") == 0 {
+        "con_one".into()
+    } else {
+        format!("con_{o}")
+    };
+    w.bind_mailbox(&o, &id);
     (p, o)
 }
 
@@ -159,9 +167,14 @@ async fn ac_034_a_blocked_domain_is_blocked_for_every_candidate() {
     let (_, a) = writing(&w, "Pooja Nanda", "+447700900045").await;
     let q = w.ready("Nikhil Rao", "+447700900046").await;
     let b = w.chosen(&q, "Orbit Labs").await;
+    w.bind_mailbox(&b, "con_two");
     w.ok("suppression.add", json!({"value": "@orbitlabs.example", "reason": "They asked us not to write to anyone there.", "source": "Meera"})).await;
     for o in [&a, &b] {
-        let e = w.no("careers.approach_start", start(o, RAVI)).await;
+        let mut input = start(o, RAVI);
+        if o == &b {
+            input["connection_id"] = json!("con_two");
+        }
+        let e = w.no("careers.approach_start", input).await;
         assert!(!format!("{e:?}").contains("Meera"), "does not say who added it: {e:?}");
     }
     assert!(post.left(RAVI).is_empty());

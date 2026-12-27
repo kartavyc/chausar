@@ -69,6 +69,7 @@ def decide(cut, **more):
 
 def approach(con, ref, to, text):
     """Write to somebody for a candidate, and say yes to the first email."""
+    w.assign_mailbox(con, ref)
     s = w.ok("careers.approach_start", opportunity_id=role(ref), email=to, connection_id=con, emails=[{"subject": "Product Manager role", "text": f"Hello, I would like to talk about the Product Manager role.\n\n{text}"}, {"text": f"Hello, did you have a moment to look at my note?\n\n{text}"}])
     v = w.ok("outreach.get", id=s["id"])
     target = dict(sequence_id=s["id"], step=1, fingerprint=v["steps"][0]["fingerprint"])

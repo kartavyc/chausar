@@ -177,10 +177,21 @@ fn outreach(s: &mut Setup, op: &dyn Fn(&mut Setup, &'static str, Does)) {
     op(s, "outreach.rules", |_, _, _| Ok(json!({"purposes": [{"name": "outreach"}]})));
     op(s, "outreach.purpose_save", |_, _, i| Ok(i.clone()));
     op(s, "outreach.exclusions_save", |_, _, i| Ok(i.clone()));
-    op(s, "outreach.start", |o, _, i| {
+    op(s, "outreach.start", |o, c, i| {
+        let from = if let Some(id) = i["from"]["connection_id"].as_str() {
+            id.to_owned()
+        } else {
+            c.read(|db| {
+                Ok(db.query_row(
+                    "SELECT id FROM connections WHERE workspace_id=? AND belongs_id=?",
+                    [c.workspace()?, i["from"]["whose"]["id"].as_str().unwrap()],
+                    |r| r.get(0),
+                )?)
+            })?
+        };
         let mut all = o.sequences.lock().unwrap();
         let id = format!("seq_{}", all.len() + 1);
-        let v = json!({"id": id, "state": "waiting", "fingerprint": format!("print_{id}"), "input": i, "ended_by": null});
+        let v = json!({"id": id, "state": "waiting", "fingerprint": format!("print_{id}"), "input": i, "from": {"connection_id": from}, "ended_by": null});
         all.insert(id, v.clone());
         Ok(v)
     });
@@ -236,7 +247,7 @@ impl Module for Stand {
         "stand"
     }
     fn migrations(&self) -> Vec<chausar_kernel::Migration> {
-        if self.2.is_some() { chausar_connect::MIGRATIONS.to_vec() } else { vec![] }
+        chausar_connect::MIGRATIONS.to_vec()
     }
     fn register(&self, s: &mut Setup) {
         let op = |s: &mut Setup, name: &'static str, f: fn(&Others, &Ctx, &Value) -> Result<Value>| {
@@ -650,6 +661,30 @@ impl World {
         self.ok("careers.shortlist_answer", json!({"opportunity_id": o, "answer": "accept"})).await;
         self.calm().await;
         o
+    }
+    /// The stand-in signs in to a fictional mailbox and the fixture assigns it to the candidate.
+    pub fn bind_mailbox(&self, opportunity: &str, id: &str) {
+        let ws = self.c.workspace().unwrap();
+        self.c.write(|tx| {
+            let record: String = tx.query_row(
+                "SELECT r.id FROM objects r JOIN careers_opportunities o ON r.project_key=o.candidate_id AND r.workspace_id=o.workspace_id
+                 WHERE o.id=? AND r.type='candidate'",
+                [opportunity], |r| r.get(0),
+            )?;
+            let email = match id {
+                "con_one" => "one@mail.example".to_owned(),
+                "con_two" => "two@mail.example".to_owned(),
+                _ => format!("{id}@mail.example"),
+            };
+            let account = json!({"id":id,"email":email,"name":email}).to_string();
+            tx.execute(
+                "INSERT INTO connections(id,workspace_id,connector,label,method,state,account,scopes,config,created_at,updated_at,belongs_type,belongs_id)
+                 VALUES (?1,?2,'gmail',?3,'oauth','ready',?4,'[]','{}',?5,?5,'candidate',?6)
+                 ON CONFLICT(id) DO UPDATE SET belongs_id=excluded.belongs_id",
+                chausar_kernel::rusqlite::params![id, ws, email, account, tx.now, record],
+            )?;
+            Ok(())
+        }).unwrap();
     }
     pub async fn cv(&self, p: &Ready, opportunity: &str) -> Value {
         self.ok(

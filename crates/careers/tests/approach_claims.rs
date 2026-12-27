@@ -31,12 +31,14 @@ async fn only_one_candidate_claims_the_contact_in_each_workspace() {
     let post = Post::default();
     let mut w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
     let first = opportunity(&w, "Asha Nair", "+447700900152").await;
+    w.bind_mailbox(&first, "con_one");
     let second = opportunity(&w, "Nikhil Rao", "+447700900153").await;
 
     let other = w.ok("workspaces.create", json!({"name": "Another desk", "kind": "business"})).await;
     let other_ctx = w.k.ctx(Actor::Owner, other["id"].as_str());
     let original_ctx = std::mem::replace(&mut w.c, other_ctx.clone());
     let elsewhere = opportunity(&w, "Meera Paul", "+447700900154").await;
+    w.bind_mailbox(&elsewhere, "con_elsewhere");
     w.c = original_ctx;
 
     // Outreach has committed the draft, but its account lookup to show the result hasn't returned.
@@ -49,7 +51,9 @@ async fn only_one_candidate_claims_the_contact_in_each_workspace() {
     let mut second_call =
         Box::pin(w.c.call("careers.approach_start", start(&second, " Recruiter@OrbitLabs.Example. ")));
     assert!(poll_once(second_call.as_mut()).await.is_pending());
-    let mut other_call = Box::pin(other_ctx.call("careers.approach_start", start(&elsewhere, TO)));
+    let mut other_input = start(&elsewhere, TO);
+    other_input["connection_id"] = json!("con_elsewhere");
+    let mut other_call = Box::pin(other_ctx.call("careers.approach_start", other_input));
     let Poll::Ready(other_sequence) = poll_once(other_call.as_mut()).await else {
         panic!("the other workspace should be able to prepare its own draft");
     };
@@ -92,6 +96,7 @@ async fn retry_recovers_a_draft_interrupted_after_outreach_created_it() {
     let post = Post::default();
     let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
     let id = opportunity(&w, "Asha Nair", "+447700900155").await;
+    w.bind_mailbox(&id, "con_one");
     let input = start(&id, TO);
 
     let release = post.hold_accounts_after(1);
@@ -108,4 +113,58 @@ async fn retry_recovers_a_draft_interrupted_after_outreach_created_it() {
     assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 1);
     assert_eq!(w.one::<String>("SELECT sequence_id FROM careers_outreach"), draft);
     assert!(post.left(TO).is_empty());
+}
+
+#[tokio::test]
+async fn only_a_fully_stopped_draft_without_an_attempt_can_be_replaced() {
+    let post = Post::default();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let role = opportunity(&w, "Asha Nair", "+447700900156").await;
+    w.bind_mailbox(&role, "con_one");
+    let original = w.ok("careers.approach_start", start(&role, TO)).await;
+    let id = original["id"].as_str().unwrap();
+
+    // A Careers stop request can be recorded while Outreach has yet to carry it out.
+    w.c.write(|tx| {
+        tx.execute(
+            "UPDATE careers_outreach SET ended_at=?1 WHERE sequence_id=?2",
+            chausar_kernel::rusqlite::params![tx.now, id],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let blocked = w.no("careers.approach_start", start(&role, "recruiter+team@orbitlabs.example")).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+
+    assert_eq!(w.ok("outreach.stop", json!({"id": id})).await["steps"][0]["state"], "cancelled");
+    let replacement = w.ok("careers.approach_start", start(&role, " Recruiter@OrbitLabs.Example. ")).await;
+    assert_ne!(original["id"], replacement["id"]);
+    assert_eq!(replacement["steps"][0]["state"], "draft");
+    assert!(post.left(TO).is_empty());
+
+    // Stop allows a message already in flight to settle. An ambiguous send remains disqualifying.
+    let id = replacement["id"].as_str().unwrap();
+    let step = replacement["steps"][0]["id"].as_str().unwrap();
+    w.c.write(|tx| {
+        tx.execute(
+            "UPDATE outreach_steps SET state='sending', sending_at=?1 WHERE id=?2",
+            chausar_kernel::rusqlite::params![tx.now, step],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(w.ok("outreach.stop", json!({"id": id})).await["steps"][0]["state"], "sending");
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+    // Even after a person settles an uncertain send as unsent, it was already attempted.
+    w.c.write(|tx| {
+        tx.execute("UPDATE outreach_steps SET state='uncertain' WHERE id=?", [step])?;
+        Ok(())
+    })
+    .unwrap();
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+    w.ok("outreach.settle", json!({"id": id, "step": step, "sent": false})).await;
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
 }
