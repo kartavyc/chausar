@@ -1,9 +1,8 @@
+import { testPort } from "./loopback";
 import type { Conversation, Pairing, PlanOption, PlanSaved } from "../../src/contracts";
 import { research, turns, words } from "./earning";
 import { story } from "./earning-story";
 import { expect, test } from "./fixtures";
-
-const port = Number(process.env.CHAUSAR_E2E_PORT ?? 4810) + 70;
 
 test("return to an earning conversation, compare buyers, review the plan and see the real result", async ({
   page,
@@ -11,7 +10,7 @@ test("return to an earning conversation, compare buyers, review the plan and see
 }, info) => {
   test.setTimeout(120_000);
   const ws = await app.workspace("Neighbourhood studio");
-  const pages = await research(port + info.workerIndex);
+  const pages = await research(testPort(70 + info.workerIndex));
   const before = app.ai.turns;
   app.ai.turns = [...before, ...turns("en", pages.url)];
   try {
@@ -143,7 +142,7 @@ test("the saved choice reopens its details and a draft uses the correct workspac
 }, info) => {
   test.setTimeout(90_000);
   const ws = await app.workspace("New customers");
-  const pages = await research(port + info.workerIndex);
+  const pages = await research(testPort(70 + info.workerIndex));
   const before = app.ai.turns;
   app.ai.turns = [...before, ...turns("en", pages.url)];
   const choice = page.getByRole("region", { name: "Your earning plan" });

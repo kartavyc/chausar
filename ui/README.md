@@ -13,6 +13,8 @@ npm run check                              # types, lint, format, unit tests
 npm run e2e                                # real engine, real browser, screenshots
 ```
 
+Parallel browser tests ask the OS for free local ports by default. To debug a service at a known address, set `CHAUSAR_E2E_PORT` to the start of an unused range and reserve at least 80 ports for a four-worker run. An engine restart reuses the test window’s original address. A new process must announce its own address in its temporary home before the test contacts it.
+
 Browser tests and pictures (`tests/e2e`, `tests/look`) start every engine with its own empty
 `CHAUSAR_HOME` and `CODEX_HOME` (`tests/e2e/engine.ts`) and answer with the stand-in AI in
 `tests/e2e/ai.ts`. Keep it that way: nothing in a test may reach a real AI account.

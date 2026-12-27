@@ -5,6 +5,7 @@
  *
  *   SHOTS=../docs/verification/providers/screens npx playwright test tests/e2e/ai-programs.spec.ts
  */
+import { testPort } from "./loopback";
 import {
   chmodSync,
   existsSync,
@@ -23,7 +24,6 @@ import { startEngine } from "./engine";
 
 const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
 const shots = process.env.SHOTS;
-const PORT = Number(process.env.CHAUSAR_E2E_PORT ?? 4810) + 60;
 
 /** One program for all three, told apart by its name. It writes down every start. */
 const standIn = (log: string) => `#!${process.execPath}
@@ -163,7 +163,7 @@ for (const language of ["en", "hi"] as const)
         }
         writeFileSync(join(bare, "bin", "codex"), codexStandIn(log));
         chmodSync(join(bare, "bin", "codex"), 0o755);
-        const app = await startEngine(PORT + info.workerIndex, {
+        const app = await startEngine(testPort(60 + info.workerIndex), {
           ui,
           env: { HOME: bare, PATH: "/usr/bin:/bin", CODEX_HOME: join(bare, "codex") },
         });

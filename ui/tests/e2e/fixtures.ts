@@ -5,8 +5,9 @@
  *
  *   npm run build && cargo build -p chausar-cli && npm run e2e
  */
+import { testPort } from "./loopback";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Page, test as base, expect } from "@playwright/test";
@@ -24,15 +25,22 @@ export type Stage = World & {
 };
 type Connected = { id: string; base_url?: string | null; connected: boolean };
 
-/** Where this run's engines and stand-in AIs listen. Others may be running the tests on this computer too. */
-const PORTS = Number(process.env.CHAUSAR_E2E_PORT ?? 4810);
-
 async function stage(slot: number): Promise<Stage> {
   if (!existsSync(join(ui, "index.html"))) throw new Error("Build the app first: npm run build");
   const bare = mkdtempSync(join(tmpdir(), "chausar-bare-"));
   mkdirSync(join(bare, "bin"));
-  const world = await startEngine(PORTS + slot, { ui, env: { HOME: bare, PATH: "/usr/bin:/bin" } });
-  const ai = new StandInAi(PORTS + 40 + slot);
+  const discard = () => rmSync(bare, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  const world = await startEngine(testPort(slot), { ui, env: { HOME: bare, PATH: "/usr/bin:/bin" } }).catch(
+    (e) => {
+      discard();
+      throw e;
+    },
+  );
+  const stop = () => {
+    world.stop();
+    discard();
+  };
+  const ai = new StandInAi(testPort(40 + slot));
   try {
     await ai.start();
     // Connecting and switching off again leaves the address and no key.
@@ -42,11 +50,12 @@ async function stage(slot: number): Promise<Stage> {
   } catch (e) {
     // Otherwise the engine lives on and keeps the port from the next run.
     await ai.stop();
-    world.stop();
+    stop();
     throw e;
   }
   return {
     ...world,
+    stop,
     ai,
     async workspace(name, with_) {
       const w = (await world.call("workspaces.create", { name, kind: "business" })) as { id: string };
@@ -111,18 +120,24 @@ export const test = base.extend<{ fresh: Stage; app: Stage }, { shared: Stage }>
   // oxlint-disable-next-line no-empty-pattern
   fresh: async ({}, give, info) => {
     const s = await stage(20 + info.workerIndex);
-    await give(s);
-    await s.ai.stop();
-    s.stop();
+    try {
+      await give(s);
+    } finally {
+      await s.ai.stop();
+      s.stop();
+    }
   },
   shared: [
     // oxlint-disable-next-line no-empty-pattern
     async ({}, give, info) => {
       const s = await stage(info.workerIndex);
-      await s.call("providers.connect", { id: "openai", key: KEYS.good });
-      await give(s);
-      await s.ai.stop();
-      s.stop();
+      try {
+        await s.call("providers.connect", { id: "openai", key: KEYS.good });
+        await give(s);
+      } finally {
+        await s.ai.stop();
+        s.stop();
+      }
     },
     { scope: "worker" },
   ],

@@ -7,6 +7,7 @@
  * only. The AI's words are scripted (`earning.ts`) and its two pages are on this computer; everything
  * else is the real engine.
  */
+import { testPort } from "./loopback";
 import AxeBuilder from "@axe-core/playwright";
 import { research, turns } from "./earning";
 import { keyboard, mouse, pastTheEdge, story } from "./earning-story";
@@ -16,7 +17,6 @@ const sizes = [
   { language: "en", width: 1440, height: 900, scheme: "light" },
   { language: "hi", width: 390, height: 844, scheme: "dark" },
 ] as const;
-const PORT = Number(process.env.CHAUSAR_E2E_PORT ?? 4810) + 70;
 
 test.use({ actionTimeout: 10_000 });
 for (const s of sizes)
@@ -26,7 +26,7 @@ for (const s of sizes)
       app,
     }, info) => {
       test.setTimeout(180_000);
-      const pages = await research(PORT + info.workerIndex);
+      const pages = await research(testPort(70 + info.workerIndex));
       const before = app.ai.turns;
       app.ai.turns = [...before, ...turns(s.language, pages.url)];
       try {

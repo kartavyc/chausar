@@ -1,3 +1,4 @@
+import { testPort } from "./loopback";
 import type { Page } from "@playwright/test";
 import type { Pairing, PlanWeek } from "../../src/contracts";
 import { research, turns, words } from "./earning";
@@ -29,7 +30,7 @@ test("owner and teammate log real weekly work, correct it and catch stale forms"
   browser,
 }, info) => {
   test.setTimeout(120000);
-  const pages = await research(Number(process.env.CHAUSAR_E2E_PORT ?? 4810) + 70 + info.workerIndex);
+  const pages = await research(testPort(70 + info.workerIndex));
   const before = app.ai.turns;
   const ws = await app.workspace("Local hiring progress");
   app.ai.turns = [...before, ...turns("en", pages.url)];

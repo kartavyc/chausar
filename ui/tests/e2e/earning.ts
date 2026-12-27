@@ -5,6 +5,7 @@
  * everything that checks, works out, keeps, makes and starts is the real engine.
  */
 import { type Server, createServer } from "node:http";
+import { listenLocal } from "./loopback";
 import type { Answer, Turn } from "./ai";
 
 export type Language = "en" | "hi";
@@ -59,7 +60,7 @@ export async function research(port: number): Promise<{ url: string; stop(): Pro
     r.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
     r.end(page ? `<!doctype html><title>${page.title}</title><h1>${page.title}</h1><p>${page.text}</p>` : "");
   });
-  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  port = await listenLocal(server, port);
   return {
     url: `http://127.0.0.1:${port}`,
     stop: () => {

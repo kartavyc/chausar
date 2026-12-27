@@ -4,6 +4,7 @@
  * slow answer, a tool call, and going away in the middle of a sentence.
  */
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
+import { listenLocal } from "./loopback";
 
 export const KEYS = { good: "good-test-key", noCredit: "no-credit-test-key", wrong: "wrong-test-key" };
 type Tool = { name: string; input: Record<string, unknown> };
@@ -306,13 +307,13 @@ export class StandInAi {
   turns: Turn[] = [];
   /** Every request, when a test asks to keep them. */
   asked: Body[] | null = null;
-  constructor(readonly port: number) {}
+  constructor(public port: number) {}
   get url() {
     return `http://127.0.0.1:${this.port}/v1`;
   }
   async start() {
     const server = createServer((q, r) => void this.handle(q, r));
-    await new Promise<void>((done) => server.listen(this.port, "127.0.0.1", done));
+    this.port = await listenLocal(server, this.port);
     this.server = server;
   }
   /** Gone at once, also in the middle of a sentence. */

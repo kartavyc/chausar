@@ -36,7 +36,7 @@ export async function startEngine(
   const home = mkdtempSync(join(tmpdir(), "chausar-ui-"));
   // Never the owner's own Codex: every run there shows in their Codex app (AGENTS.md, limits).
   const codex = mkdtempSync(join(tmpdir(), "chausar-codex-"));
-  const url = `http://127.0.0.1:${port}`;
+  let url = "";
   let child: ChildProcess | null = null;
   // SIGKILL requests termination. Until the process actually exits it may
   // answer /health or keep the next engine from taking the same home.
@@ -44,6 +44,7 @@ export async function startEngine(
   const start = async () => {
     if (child) throw new Error("Stop the test engine before restarting it");
     await exited;
+    url = "";
     const args = ["serve", "--addr", `127.0.0.1:${port}`, ...(opts.ui ? ["--ui", opts.ui] : [])];
     const proc = spawn(engineBinary(), args, {
       env: { ...process.env, CHAUSAR_HOME: home, CODEX_HOME: codex, RUST_LOG: "error", ...opts.env },
@@ -59,10 +60,26 @@ export async function startEngine(
       if (failure) throw failure;
       if (proc.exitCode !== null || proc.signalCode !== null)
         throw new Error(`Test engine exited before startup (${proc.signalCode ?? proc.exitCode})`);
+      // Trust only this child's announcement. A failed launch must not
+      // connect to a different process already listening on the same port.
+      const path = join(home, "engine.json");
+      if (!url && existsSync(path)) {
+        const info = JSON.parse(readFileSync(path, "utf8"));
+        if (info.pid === proc.pid) {
+          const selected = Number(/^127\.0\.0\.1:(\d+)$/.exec(info.addr)?.[1]);
+          if (!selected || selected > 65535 || (port && port !== selected))
+            throw new Error("Unexpected test engine address");
+          // Reuse the port on restart so pages can reconnect.
+          port = selected;
+          url = "http://127.0.0.1:" + port;
+        }
+      }
       if (
-        await fetch(`${url}/health`, { headers: { connection: "close" }, signal: AbortSignal.timeout(1000) })
+        url &&
+        existsSync(join(home, "owner.token")) &&
+        (await fetch(`${url}/health`, { headers: { connection: "close" }, signal: AbortSignal.timeout(1000) })
           .then(async (r) => r.ok && (await r.json()).ok === true)
-          .catch(() => false)
+          .catch(() => false))
       )
         return;
       await new Promise((r) => setTimeout(r, 50));
@@ -74,8 +91,21 @@ export async function startEngine(
     child?.kill("SIGKILL");
     child = null;
   };
-  await start();
-  const token = readFileSync(join(home, "owner.token"), "utf8").trim();
+  const clean = () => {
+    kill();
+    for (const dir of [home, codex])
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  };
+  let token: string;
+  try {
+    await start();
+    token = readFileSync(join(home, "owner.token"), "utf8").trim();
+  } catch (e) {
+    kill();
+    await exited;
+    clean();
+    throw e;
+  }
   return {
     url,
     token,
@@ -89,11 +119,7 @@ export async function startEngine(
       if (!Array.isArray(workspaces))
         throw new Error("The restarted test engine did not recognize its owner");
     },
-    stop() {
-      kill();
-      // Its Chrome ends with it and writes a last word into its profile first.
-      rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    },
+    stop: clean,
   };
 }
 export { seedKernel };
