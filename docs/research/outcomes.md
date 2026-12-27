@@ -31,6 +31,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
+| Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
 | Agents → Computers | Switch with number keys. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 4 | numbered.png |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |

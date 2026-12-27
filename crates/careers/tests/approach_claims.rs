@@ -47,7 +47,7 @@ async fn only_one_candidate_claims_the_contact_in_each_workspace() {
     assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_outreach"), 0);
 
     let mut second_call =
-        Box::pin(w.c.call("careers.approach_start", start(&second, " Recruiter@OrbitLabs.Example ")));
+        Box::pin(w.c.call("careers.approach_start", start(&second, " Recruiter@OrbitLabs.Example. ")));
     assert!(poll_once(second_call.as_mut()).await.is_pending());
     let mut other_call = Box::pin(other_ctx.call("careers.approach_start", start(&elsewhere, TO)));
     let Poll::Ready(other_sequence) = poll_once(other_call.as_mut()).await else {
@@ -65,6 +65,22 @@ async fn only_one_candidate_claims_the_contact_in_each_workspace() {
     assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 2, "no extra draft");
     assert!(post.left(TO).is_empty());
 
+    // Older releases stored the supplied spelling, including the final dot.
+    w.c.write(|tx| {
+        tx.execute(
+            "UPDATE careers_outreach SET recipient=recipient||'.' WHERE sequence_id=?1",
+            [winner["id"].as_str().unwrap()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    for (role, reason) in [(&first, "already_contacted"), (&second, "claimed")] {
+        for spelling in [TO, "recruiter+team@orbitlabs.example"] {
+            let blocked = w.c.call("careers.approach_start", start(role, spelling)).await.unwrap_err();
+            assert_eq!(blocked.data.unwrap()["block"], reason);
+        }
+    }
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 2);
     w.approve_email(&winner["id"], 1).await;
     w.later(HOUR).await;
     assert_eq!(post.left(TO).len(), 1);

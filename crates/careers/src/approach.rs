@@ -6,7 +6,8 @@
 use crate::db::{all, opt, todo};
 use crate::guard::{self, Block};
 use crate::machines::*;
-use crate::{access, flags, lint, messages, opportunities, out, stages, text, time};
+use crate::{access, flags, lint, messages, opportunities, out, stages, time};
+use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{
     Actor, Code, Ctx, DAY, Error, Event, Kernel, Ms, Op, Result, Setup, Subscriber, Tx, new_id,
@@ -26,12 +27,34 @@ const CLAIM: Ms = 14 * DAY;
 type ClaimLocks = Mutex<HashMap<(String, String), Arc<AsyncMutex<()>>>>;
 
 /// Every reason this candidate may not write to this address.
-fn blocks(c: &Connection, ws: &str, o: &opportunities::Opportunity, to: &str, now: Ms) -> Result<Vec<Block>> {
-    let mut out: Vec<Block> = guard::sending(c, &o.candidate_id, to, Some(&o.company))?.into_iter().collect();
-    if opt(c, "SELECT 1 FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2 AND recipient=?3 UNION SELECT 1 FROM careers_outreach WHERE workspace_id=?1 AND candidate_id=?2 AND recipient=?3", [ws, &o.candidate_id, to], |_| Ok(()))?.is_some() {
+fn blocks(
+    c: &Connection,
+    ws: &str,
+    o: &opportunities::Opportunity,
+    to: &Address,
+    now: Ms,
+) -> Result<Vec<Block>> {
+    let mut out: Vec<Block> =
+        guard::sending(c, &o.candidate_id, &to.text(), Some(&o.company))?.into_iter().collect();
+    // Old drafts and imported sends may keep a different spelling. Compare the same
+    // mailbox key Outreach uses for first contact, without rewriting the address sent.
+    let key = to.key();
+    let matches = |raw: &String| Address::parse(raw, Some("email")).is_ok_and(|a| a.key() == key);
+    let previous = crate::db::strings(
+        c,
+        "SELECT recipient FROM careers_sends WHERE workspace_id=?1 AND candidate_id=?2
+         UNION SELECT recipient FROM careers_outreach WHERE workspace_id=?1 AND candidate_id=?2",
+        [ws, &o.candidate_id],
+    )?;
+    if previous.iter().any(matches) {
         out.push(Block::new("already_contacted", "This candidate has already written to this person."));
     }
-    if opt(c, "SELECT 1 FROM careers_outreach WHERE workspace_id=? AND candidate_id!=? AND recipient=? AND ended_at IS NULL AND created_at>?", params![ws, o.candidate_id, to, now - CLAIM], |_| Ok(()))?.is_some() {
+    let active = crate::db::strings(
+        c,
+        "SELECT DISTINCT recipient FROM careers_outreach WHERE workspace_id=? AND candidate_id!=? AND ended_at IS NULL AND created_at>?",
+        params![ws, o.candidate_id, now - CLAIM],
+    )?;
+    if active.iter().any(matches) {
         out.push(Block::new("claimed", "Someone else we help is writing to this person now."));
     }
     Ok(out)
@@ -113,8 +136,8 @@ pub struct Prepared {
 
 async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     let ws = c.workspace()?.to_string();
-    let to =
-        text::email(&i.email).ok_or_else(|| Error::invalid("That email address does not look right."))?;
+    let address = Address::parse(&i.email, Some("email"))?;
+    let to = address.text();
     if i.emails.is_empty() || i.emails.len() > MAX_STEPS {
         return Err(Error::invalid("Write one to three emails."));
     }
@@ -123,7 +146,7 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     let contact = {
         let mut claims = claims.lock().unwrap_or_else(|p| p.into_inner());
         claims.retain(|_, lock| Arc::strong_count(lock) > 1);
-        claims.entry((ws.clone(), to.clone())).or_default().clone()
+        claims.entry((ws.clone(), address.key())).or_default().clone()
     };
     let _claim = contact.lock().await;
     let now = c.k.now();
@@ -132,7 +155,7 @@ async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
         let o = opportunities::get(db, &i.opportunity_id)?;
         crate::conflicts::clear_of(db, &o.id)?;
         let w = crate::candidates::get(db, &o.candidate_id)?;
-        let b = blocks(db, &ws, &o, &to, now)?;
+        let b = blocks(db, &ws, &o, &address, now)?;
         Ok((o, w, b))
     })?;
     if let Some(b) = stop.into_iter().next() {
