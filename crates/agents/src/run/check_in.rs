@@ -37,7 +37,7 @@ pub(super) fn unavailable() -> Error {
         .recovery("Check access in AI settings or change the AI for this check-in.")
 }
 
-fn choice(pick: &CheckInChoice) -> Result<Choice> {
+pub(super) fn choice(pick: &CheckInChoice) -> Result<Choice> {
     if pick.provider_id.trim().is_empty() || pick.model.trim().is_empty() {
         return Err(unavailable());
     }

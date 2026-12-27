@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Claim an AI sign-in notice": "AI के साइन-इन की सूचना दिखाने के लिए लें",
   "This step needs a separate approval.": "इस कदम के लिए अलग से मंज़ूरी चाहिए।",
   "Check the request and its outcome before settling this finding.":
     "यह मामला निपटाने से पहले अनुरोध और उसका नतीजा जाँचें।",

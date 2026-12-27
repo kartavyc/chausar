@@ -2,6 +2,10 @@ import type { NoticeLine } from "@/contracts";
 
 // Even the refreshed server response can only select these specific screens.
 export function destination(n: Pick<NoticeLine, "path" | "kind" | "key">): string | undefined {
+  if (n.kind === "ai_sign_in") {
+    const id = /^\/settings\/ai\?provider=([a-zA-Z0-9_-]+)$/.exec(n.path)?.[1];
+    return id && n.key === "ai-sign-in:" + id ? n.path : undefined;
+  }
   if (n.path === "/") return "/";
   if (n.kind === "assigned") return "/work?focus=mine";
   if (n.kind === "needs_you") {

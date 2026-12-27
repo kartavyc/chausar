@@ -491,10 +491,7 @@ pub fn lead(tx: &Tx, ws: &str) -> Result<Agent> {
     lead_for(tx, ws, None)
 }
 fn lead_for(tx: &Tx, ws: &str, device: Option<&str>) -> Result<Agent> {
-    let id: Option<String> = tx
-        .query_row("SELECT id FROM agents WHERE workspace_id=? AND lead=1", [ws], |r| r.get(0))
-        .optional()?;
-    if let Some(id) = id {
+    if let Some(id) = lead_id(tx, ws)? {
         return get_for(tx, &id, device);
     }
     let a = create(
@@ -513,6 +510,12 @@ fn lead_for(tx: &Tx, ws: &str, device: Option<&str>) -> Result<Agent> {
     )?;
     tx.execute("UPDATE agents SET pinned=1 WHERE id=?", [&a.id])?;
     get(tx, &a.id)
+}
+
+pub(crate) fn lead_id(db: &Connection, ws: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row("SELECT id FROM agents WHERE workspace_id=? AND lead=1", [ws], |r| r.get(0))
+        .optional()?)
 }
 
 /// What an actor may do without asking. Work passed between agents keeps the tightest level of

@@ -92,7 +92,26 @@ pub struct Health {
     pub models: Vec<ModelInfo>,
     pub capabilities: Option<Capabilities>,
     pub limits: Vec<Limit>,
+    /// The expiry of the subscription sign-in itself, from non-secret local status.
+    pub sign_in_expiry: Option<SignInExpiry>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInExpiry {
+    pub signed_in_at: Ms,
+    pub expires_at: Ms,
+}
+
+impl SignInExpiry {
+    pub(crate) fn is_current(self, now: Ms) -> bool {
+        self.signed_in_at > 0
+            && self.signed_in_at <= now
+            && self.expires_at > now
+            && self.expires_at <= 253_402_300_799_999
+    }
+}
+
 impl Health {
     pub fn new(found: Found) -> Self {
         Self {
@@ -104,6 +123,7 @@ impl Health {
             models: vec![],
             capabilities: None,
             limits: vec![],
+            sign_in_expiry: None,
         }
     }
     pub fn because(mut self, reason: impl Into<String>, fix: Fix) -> Self {

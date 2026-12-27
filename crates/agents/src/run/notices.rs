@@ -74,6 +74,7 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(super::sign_in_notices::NOTICES));
     s.ops.add(
         Op::read("runs.notices", "Check for agent work updates").ui_only(),
         |c: Ctx, _: Empty| async move { list(&c) },

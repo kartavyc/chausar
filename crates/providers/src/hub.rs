@@ -141,6 +141,40 @@ impl ProviderHub {
         Ok(resolved)
     }
 
+    /// Read the provider's sign-in warning for this local selection without starting its runtime.
+    pub fn sign_in_warning(
+        &self,
+        db: &Connection,
+        workspace: &str,
+        want: &Choice,
+        now: chausar_kernel::Ms,
+    ) -> Result<Option<(chausar_kernel::check_in::ModelSignInNotice, chausar_kernel::Ms)>> {
+        if !self.managed {
+            return Ok(None);
+        }
+        let p = match self.resolve_in(db, workspace, want) {
+            Ok(r) => store::get(db, &r.provider_id)?,
+            Err(e) if e.code == Code::Internal => return Err(e),
+            Err(_) => return Ok(None),
+        };
+        Ok(crate::manage::sign_in_expiry::warning(db, &p, now)?.map(|w| {
+            (
+                chausar_kernel::check_in::ModelSignInNotice {
+                    provider_id: p.id,
+                    provider_name: p.name,
+                    revision: w.revision,
+                    from: w.from,
+                },
+                w.expires_at,
+            )
+        }))
+    }
+
+    /// The caller has rechecked the currently affected routine in this transaction.
+    pub fn claim_sign_in_warning(&self, tx: &chausar_kernel::Tx, id: &str, revision: &str) -> Result<bool> {
+        crate::manage::sign_in_expiry::claim(tx, id, revision)
+    }
+
     pub fn review_available(&self, db: &Connection, r: &Resolved, now: chausar_kernel::Ms) -> Result<bool> {
         if !self.managed {
             return Ok(true);

@@ -15,6 +15,12 @@ import { prefs, toast, useStore } from "@/kit";
 import { browserNotice, canNotify, useMuted } from "./notice-delivery";
 import { clickFor, useOpenNotice } from "./notice-open";
 
+declare module "@/contracts" {
+  interface Ops {
+    "notices.claim": { input: NoticeId; output: WasShown | null };
+  }
+}
+
 const EVERY = 30_000;
 
 export function NoticesPoll() {
@@ -49,6 +55,8 @@ export function NoticesPoll() {
             "agents",
             "runs",
             "messages",
+            "providers",
+            "routines",
           ],
         },
       })),
@@ -82,18 +90,20 @@ export function NoticesPoll() {
     let disposed = false;
     for (const now of all) {
       for (const n of now.list) {
-        const tag = `${now.workspace_id}:${n.key}`;
+        const signIn = n.kind === "ai_sign_in";
+        const tag = signIn ? `${n.key}:${n.things[0]}` : `${now.workspace_id}:${n.key}`;
         open.add(tag);
         const things = n.things.map((t) => `${now.workspace_id}:${t}`);
         const news = things.some((t) => !seen.has(t));
         // What was already open when this was opened is on Home, not news.
-        if (!news || (first && n.kind !== "briefing")) {
+        if (!news || (first && n.kind !== "briefing" && !signIn)) {
           for (const t of things) seen.add(t);
           continue;
         }
         if (now.quiet || muted) continue;
         // A background device that cannot show the briefing must leave it for another screen.
         if (n.kind === "briefing" && !allowed && !document.hasFocus()) continue;
+        if (signIn && (!on || (!allowed && !document.hasFocus()))) continue;
         for (const t of things) seen.add(t);
         const several = all.length > 1 && now.workspace_id !== here;
         const title = several ? `${n.title} · ${now.workspace}` : n.title;
@@ -105,6 +115,14 @@ export function NoticesPoll() {
         if (n.kind === "briefing") {
           void engine.call("briefings.notice_shown", { id: n.key }, { workspace: now.workspace_id }).then(
             (r) => r.shown && show(),
+            () => seen.delete(things[0] ?? ""),
+          );
+        } else if (signIn) {
+          void engine.call("notices.claim", { id: n.things[0] ?? "" }, { workspace: now.workspace_id }).then(
+            (r) => {
+              if (!r) seen.delete(things[0] ?? "");
+              else if (r.shown && prefs.get().desktopNotices) show();
+            },
             () => seen.delete(things[0] ?? ""),
           );
         } else show();

@@ -23,6 +23,7 @@ pub fn register(s: &mut chausar_kernel::Setup) {
     tick::register(s);
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
+    s.provide(std::sync::Arc::new(ai::SCHEDULED));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
     s.provide(std::sync::Arc::new(watch::WATCH));
 }

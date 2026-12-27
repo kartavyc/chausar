@@ -20,6 +20,7 @@ mod paid_media;
 pub(crate) mod removed;
 mod reopen;
 mod review;
+mod sign_in_notices;
 pub use review::FinishReview;
 mod routine_follow;
 pub use routine_follow::{RoutineFollow, RoutineFollowed};

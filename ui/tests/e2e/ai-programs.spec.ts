@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import type { NoticeLine, NoticesNow } from "../../src/contracts";
 import { startEngine } from "./engine";
 
 const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
@@ -75,7 +76,12 @@ process.stdin.on("data", (d) => {
       continue;
     }
     if (m.method === "initialize") ok({ protocolVersion: 1, agentCapabilities: { auth: { status: {} } }, authMethods: [], agentInfo: { name, version: "0.0.1" } });
-    else if (m.method === "auth/status") ok({ state: signed() ? "authenticated" : "unauthenticated" });
+    else if (m.method === "auth/status") {
+      const status = { state: signed() ? "authenticated" : "unauthenticated" };
+      const signIn = path.join(log, name + ".subscription");
+      if (fs.existsSync(signIn)) status._meta = { "chausar.dev/subscriptionSignIn": JSON.parse(fs.readFileSync(signIn, "utf8")) };
+      ok(status);
+    }
     else if (m.method === "session/new" && !signed()) say({ id: m.id, error: { code: -32000, message: "Authentication required" } });
     else if (m.method === "session/new") ok({ sessionId: "s1", modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }, { id: "plan", name: "Plan" }] } });
     else if (m.method === "session/prompt") reach((fine) => {
@@ -372,3 +378,109 @@ for (const language of ["en", "hi"] as const)
           rmSync(bare, { recursive: true, force: true });
         }
       });
+
+test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale click", async ({ page }) => {
+  test.setTimeout(60_000);
+  const bare = mkdtempSync(join(tmpdir(), "chausar-sign-in-"));
+  const bin = join(bare, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "hermes"), standIn(bare), { mode: 0o755 });
+  const now = Date.now();
+  writeFileSync(
+    join(bare, "hermes.subscription"),
+    JSON.stringify({ signedInAt: now - 86_400_000, expiresAt: now + 86_400_000 }),
+  );
+  const app = await startEngine(0, { ui, env: { HOME: bare, PATH: "/usr/bin:/bin" } }).catch((error) => {
+    rmSync(bare, { recursive: true, force: true });
+    throw error;
+  });
+  try {
+    const ws = (
+      (await app.call("workspaces.create", { name: "Garden", kind: "business", language: "hi" })) as {
+        id: string;
+      }
+    ).id;
+    await app.call("providers.connect", { id: "hermes", agreed: true }, ws);
+    await app.call("providers.allow_work", { id: "hermes", allowed: true }, ws);
+    await app.call("providers.set_default", { id: "hermes" }, ws);
+    const routine = (await app.call(
+      "routines.save",
+      { title: "Check the nursery", schedule: { every: "3d" }, do: { prompt: "Count saplings" } },
+      ws,
+    )) as { id: string };
+    const warnings = async () =>
+      ((await app.call("notices.list", { language: "hi" }, ws)) as NoticesNow).list.filter(
+        (n) => n.kind === "ai_sign_in",
+      );
+    const [notice] = await warnings();
+    expect(notice).toMatchObject({
+      title: "AI का साइन-इन जल्द खत्म होगा",
+      path: "/settings/ai?provider=hermes",
+    });
+    expect(notice!.body).toContain("Hermes");
+    await page.addInitScript(
+      ({ host, ws }) => {
+        localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: ws }));
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" }));
+        let click: unknown;
+        let listener: (() => void) | undefined;
+        Object.assign(window, {
+          __TAURI__: {
+            event: {
+              listen: async (event: string, fn: () => void) => {
+                if (event === "notice-clicked") listener = fn;
+                return () => {
+                  if (listener === fn) listener = undefined;
+                };
+              },
+            },
+            core: {
+              invoke: async (name: string) => {
+                if (name !== "take_notice") throw Error("unsupported");
+                const pending = click;
+                click = undefined;
+                return pending;
+              },
+            },
+          },
+          noticeReady: () => !!listener,
+          clickNotice: (target: unknown) => {
+            window.__CHAUSAR__ = JSON.parse(localStorage.getItem("chausar.servers")!).servers[0];
+            click = target;
+            listener?.();
+          },
+        });
+      },
+      { host: new URL(app.url).host, ws },
+    );
+    await page.goto(`${app.url}/#token=${app.token}`);
+    await page.waitForFunction(() => (window as unknown as { noticeReady: () => boolean }).noticeReady());
+    const click = (line: NoticeLine) =>
+      page.evaluate(
+        ({ ws, line }) =>
+          (window as unknown as { clickNotice: (target: unknown) => void }).clickNotice({
+            workspace_id: ws,
+            key: line.key,
+            kind: line.kind,
+            revision: line.things[0],
+            at: line.at,
+          }),
+        { ws, line },
+      );
+    await click(notice!);
+    await expect(page).toHaveURL(/\/settings\/ai\?provider=hermes$/);
+    const row = page.getByRole("listitem", { name: "Hermes" });
+    await expect(row).toBeFocused();
+    await expect(row.getByRole("button", { name: /फिर साइन इन करें/ })).toBeVisible();
+    await app.call("routines.pause", { id: routine.id }, ws);
+    expect(await warnings()).toEqual([]);
+    await page.goto(`${app.url}/routines`);
+    await page.waitForFunction(() => (window as unknown as { noticeReady: () => boolean }).noticeReady());
+    await click(notice!);
+    await expect(page).toHaveURL(/\/routines$/);
+    await expect(page.getByText("यह अपडेट अब उपलब्ध नहीं है। मौजूदा काम होम पर देखें।")).toBeVisible();
+  } finally {
+    app.stop();
+    rmSync(bare, { recursive: true, force: true });
+  }
+});

@@ -6,13 +6,47 @@ use crate::manage::TEST;
 use crate::private::only_ours;
 use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Result, new_id};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// Where the owner signs in to a program that gets a home of its own. A new one each time: what an
 /// earlier run left behind must not be started by the owner, who has no sandbox around them.
 const ENTRANCE: &str = "sign-in";
+
+/// Opt-in metadata from the program's local account status. The program may
+/// report it only for a subscription sign-in, never for individual tokens or
+/// rate limits. Neither account labels nor free-form values are used here.
+fn subscription_expiry(status: &Value) -> Option<SignInExpiry> {
+    if status["state"] != "authenticated" {
+        return None;
+    }
+    let metadata = &status["_meta"]["chausar.dev/subscriptionSignIn"];
+    Some(SignInExpiry {
+        signed_in_at: metadata["signedInAt"].as_i64()?,
+        expires_at: metadata["expiresAt"].as_i64()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_subscription_metadata_for_an_authenticated_sign_in_counts() {
+        let mut status = json!({"state":"authenticated","expiresAt":700,"resetAt":800});
+        assert!(subscription_expiry(&status).is_none());
+        status["_meta"] = json!({"chausar.dev/subscriptionSignIn":{"signedInAt":100,"expiresAt":"700"}});
+        assert!(subscription_expiry(&status).is_none());
+        status["_meta"]["chausar.dev/subscriptionSignIn"]["expiresAt"] = json!(700);
+        let stamp = subscription_expiry(&status).unwrap();
+        assert!(stamp.is_current(100));
+        assert!(!stamp.is_current(99));
+        assert!(!stamp.is_current(700));
+        status["state"] = json!("unauthenticated");
+        assert!(subscription_expiry(&status).is_none());
+    }
+}
 
 impl Acp {
     fn not_installed(&self) -> Health {
@@ -85,7 +119,10 @@ impl Backend for Acp {
                 }
                 // The protocol says this does not mean the sign-in still works.
                 Some("authenticated") => {
-                    why = format!("{} is signed in, but not tried yet.", self.about.name)
+                    why = format!("{} is signed in, but not tried yet.", self.about.name);
+                    if self.about.sign_in.is_some() {
+                        h.sign_in_expiry = subscription_expiry(&v);
+                    }
                 }
                 _ => {}
             }

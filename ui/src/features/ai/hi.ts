@@ -246,4 +246,5 @@ export const hi = {
   "You get a code to type on the sign-in page, in any browser. Chausar finishes signing in on the computer it runs on.":
     "आपको एक कोड मिलेगा, उसे किसी भी ब्राउज़र में साइन-इन पेज पर लिखें। साइन-इन उसी कंप्यूटर पर पूरा होता है जिस पर Chausar चलता है।",
   "Choose which AI does the work first.": "पहले चुनें कि काम कौन-सा AI करेगा।",
+  "Sign in again": "फिर साइन इन करें",
 };

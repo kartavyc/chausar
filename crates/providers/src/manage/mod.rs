@@ -9,6 +9,7 @@ mod rediscover;
 pub(crate) mod roster;
 mod selection;
 mod service;
+pub(crate) mod sign_in_expiry;
 pub(crate) mod store;
 pub(crate) mod usage;
 mod why;
@@ -92,6 +93,7 @@ impl Module for Providers {
         crate::started::keep_in(&k.home().dir("programs")?.join("started"));
         let desk = Desk { hub: self.hub.clone(), roster: self.roster.clone() };
         k.db().write(|tx| {
+            sign_in_expiry::recheck(tx)?;
             for l in self.roster.iter() {
                 store::ensure(tx, &l.id, &l.name, l.kind, &store::Reach::default())?;
             }

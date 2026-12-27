@@ -326,6 +326,10 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: notices::NoticesAsk| async move { notices::now(&c, i).await },
     );
     o.add(
+        Op::write("notices.claim", "Claim an AI sign-in notice").ui_only(),
+        |c: Ctx, i: NoticeId| async move { Ok(notices::claim(&c, &i.id)?.map(|shown| WasShown { shown })) },
+    );
+    o.add(
         Op::read("briefings.settings", "When the daily briefing comes")
             .facts_in(crate::says::of("briefings.settings"))
             .ui_only(),

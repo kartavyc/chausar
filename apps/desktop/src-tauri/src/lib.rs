@@ -276,7 +276,7 @@ fn damaged(app: &AppHandle, detail: String) {
 /// the person when something new needs them.
 /// Shows what is new in `notices.list` of every workspace. What was already open when the app
 /// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
-/// briefing is shown only by whichever screen or device marks it shown first.
+/// briefing or subscription warning is shown only by the device that claims it first.
 fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
     let Some(Value::Array(spaces)) = e.call("workspaces.list", json!({})) else { return };
     let preferences = notify::current(app);
@@ -297,14 +297,15 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
                 .filter_map(|t| t.as_str().map(|t| format!("{ws}:{t}")))
                 .collect();
             let briefing = n["kind"] == "briefing";
-            if things.iter().all(|t| told.contains(t)) || (first && !briefing) {
+            let sign_in = n["kind"] == "ai_sign_in";
+            if things.iter().all(|t| told.contains(t)) || (first && !briefing && !sign_in) {
                 told.extend(things);
                 continue;
             }
             // Disabled notices should not build up. While muted, wait until it ends.
             // A device that will not display a briefing must not claim it from another.
             if !preferences.enabled {
-                if !briefing {
+                if !briefing && !sign_in {
                     told.extend(things);
                 }
                 continue;
@@ -319,6 +320,15 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
                     .is_some_and(|m| m["shown"] == true);
                 told.extend(things);
                 if !mine {
+                    continue;
+                }
+            } else if sign_in {
+                let Some(id) = n["things"].get(0).and_then(Value::as_str) else { continue };
+                let Some(claim) = e.call_in("notices.claim", json!({ "id": id }), Some(ws)) else { continue };
+                if !claim.is_null() {
+                    told.extend(things);
+                }
+                if claim["shown"] != true {
                     continue;
                 }
             } else {

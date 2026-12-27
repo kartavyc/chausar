@@ -4,6 +4,41 @@ use crate::{Actor, Kernel, Result, rusqlite::Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// Engine-owned provider metadata kept in installation settings.
+pub const SIGN_IN_EXPIRY_PREFIX: &str = "providers.sign_in_expiry:";
+
+pub struct ScheduledAgent {
+    pub id: String,
+    pub agent_id: Option<String>,
+    pub conversation_id: Option<String>,
+    pub choice: Option<CheckInChoice>,
+    pub next_at: crate::Ms,
+    pub ends_at: Option<crate::Ms>,
+    pub once: bool,
+}
+
+/// Workflows supplies scheduled agent calls whose routines can still start.
+pub struct ScheduledAgents {
+    pub list: fn(&Connection, &str, crate::Ms) -> Result<Vec<ScheduledAgent>>,
+    /// The first scheduled occurrence at or after this time, for a repeating routine.
+    pub next: fn(&Connection, &str, &str, crate::Ms) -> Result<Option<crate::Ms>>,
+}
+
+pub struct ModelSignInNotice {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub revision: String,
+    pub from: crate::Ms,
+}
+
+/// Agents resolves the providers actually used by those routines. The claim
+/// rechecks the same selection under the writer lock before recording delivery.
+pub struct ModelSignInNotices {
+    pub list: fn(&Kernel, &Connection, &str, crate::Ms) -> Result<Vec<ModelSignInNotice>>,
+    /// None when it cannot be shown now, false when it was already shown.
+    pub claim: fn(&Kernel, &crate::Tx, &str, &str) -> Result<Option<bool>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckInChoice {

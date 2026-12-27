@@ -24,3 +24,22 @@ it("opens exactly the verified approval, website panel or chat", () => {
     expect(destination({ kind: "agent_done", key: "agent_done", path })).toBeUndefined();
   }
 });
+
+it("opens the current AI account in Settings from a desktop sign-in notice", () => {
+  const signIn = {
+    kind: "ai_sign_in",
+    key: "ai-sign-in:provider_17",
+    path: "/settings/ai?provider=provider_17",
+  };
+  expect(destination(signIn)).toBe(signIn.path);
+  for (const path of [
+    "/",
+    "/settings/ai?provider=provider_18",
+    "/settings/ai?provider=provider_17&provider=provider_18",
+    "/settings/ai?provider=%70rovider_17",
+    "//example.test/settings/ai?provider=provider_17",
+    "/settings/devices?provider=provider_17",
+  ]) {
+    expect(destination({ ...signIn, path })).toBeUndefined();
+  }
+});

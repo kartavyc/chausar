@@ -114,6 +114,7 @@ impl Desk {
     pub async fn forget(&self, c: &Ctx, id: &str) -> Result<()> {
         c.write(|tx| {
             c.k.vault().remove_prefix(tx, &roster::key_name(id))?;
+            super::sign_in_expiry::forget(tx, id)?;
             tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
             tx.execute("DELETE FROM providers WHERE id=?", [id])?;
             tx.emit(chausar_kernel::NewEvent {

@@ -7,7 +7,8 @@
 
 use super::{quiet_until, settings, waiting, workspace_words};
 use crate::util;
-use chausar_kernel::{Ctx, Ms, Result};
+use chausar_kernel::check_in::ModelSignInNotices;
+use chausar_kernel::{Actor, Ctx, Ms, Result};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub struct NoticesAsk {
 pub struct NoticeLine {
     /// What it is about, stable while it is open: the notice is tagged with it.
     pub key: String,
-    /// `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help` or `agent_done`.
+    /// `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done` or `ai_sign_in`.
     pub kind: String,
     pub title: String,
     pub body: String,
@@ -239,7 +240,49 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
             at,
         });
     }
+    if matches!(c.actor, Actor::Owner)
+        && let Some(source) = c.k.ext::<ModelSignInNotices>()
+    {
+        let now = c.k.now();
+        for n in c.read(|db| (source.list)(&c.k, db, &ws, now))? {
+            let name = n.provider_name;
+            let (title, body) = if hi {
+                (
+                    "AI का साइन-इन जल्द खत्म होगा",
+                    format!("अपने तय काम जारी रखने के लिए AI सेटिंग में {name} में फिर से साइन इन करें।"),
+                )
+            } else {
+                (
+                    "AI sign-in expires soon",
+                    format!("Sign in to {name} again in AI settings to keep your routines running."),
+                )
+            };
+            list.push(NoticeLine {
+                key: format!("ai-sign-in:{}", n.provider_id),
+                kind: "ai_sign_in".into(),
+                title: title.into(),
+                body,
+                path: format!("/settings/ai?provider={}", n.provider_id),
+                things: vec![n.revision],
+                at: n.from,
+            });
+        }
+    }
     Ok(NoticesNow { workspace_id: ws, workspace: name, quiet, list })
+}
+
+pub(super) fn claim(c: &Ctx, revision: &str) -> Result<Option<bool>> {
+    let ws = c.workspace()?;
+    if !matches!(c.actor, Actor::Owner) {
+        return Ok(None);
+    }
+    let Some(source) = c.k.ext::<ModelSignInNotices>() else { return Ok(None) };
+    c.write(|tx| {
+        if quiet_until(&util::place(tx, ws)?, &settings(tx, ws)?, tx.now).is_some() {
+            return Ok(None);
+        }
+        (source.claim)(&c.k, tx, ws, revision)
+    })
 }
 
 // Keep a burst to two notices at most, one for work which needs help and

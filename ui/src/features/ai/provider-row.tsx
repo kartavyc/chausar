@@ -1,5 +1,5 @@
 import { Ellipsis } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas } from "@/engine";
 import type { Limit } from "@/contracts";
 import { t, tn, locale } from "@/i18n";
@@ -16,6 +16,7 @@ import {
   type StateWords,
   Switch,
   confirm,
+  cx,
   percent,
   toast,
   toastError,
@@ -45,6 +46,7 @@ export function ProviderRow({
   p,
   main,
   plain,
+  renew,
   onReady,
 }: {
   p: Provider;
@@ -52,9 +54,18 @@ export function ProviderRow({
   plain?: boolean;
   /** This is the one the person most likely wants, so its button is the main one. */
   main?: boolean;
+  renew?: boolean;
   onReady?: (p: Provider) => void;
 }) {
   const may = useMayConnectAI();
+  const row = useRef<HTMLLIElement>(null);
+  const renewal = renew && may && p.connected && p.kind === "program";
+  useEffect(() => {
+    if (renewal) {
+      row.current?.focus({ preventScroll: true });
+      row.current?.scrollIntoView({ block: "center" });
+    }
+  }, [renewal]);
   const local = useHas("providers.choose_local") && isModelServer(p);
   const [selecting, select] = useState(false);
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
@@ -135,7 +146,7 @@ export function ProviderRow({
       toastError(asError(e));
     }
   };
-  const next = nextFor(p);
+  const next = renewal ? "sign_in" : nextFor(p);
   const act = async (n: Next) => {
     if (local && p.models.length && (n === "test" || n === "model")) return select(true);
     if (n === "use") return connect(p);
@@ -223,6 +234,12 @@ export function ProviderRow({
   return (
     <>
       <Row
+        ref={row}
+        tabIndex={renewal ? -1 : undefined}
+        aria-label={renewal ? p.name : undefined}
+        className={cx(
+          renewal && "rounded-lg bg-accent-soft ring-2 ring-accent ring-offset-4 ring-offset-surface",
+        )}
         stack
         lead={<Avatar name={p.name} size={32} />}
         title={p.name}
@@ -263,11 +280,15 @@ export function ProviderRow({
               !asking &&
               !restricted && (
                 <Button
-                  kind={main ? "primary" : "plain"}
+                  kind={main || renewal ? "primary" : "plain"}
                   busy={detect.isPending}
                   onClick={() => void act(next)}
                 >
-                  {server && next === "key" ? t("Edit server") : nextWords(next)}
+                  {renewal
+                    ? t("Sign in again")
+                    : server && next === "key"
+                      ? t("Edit server")
+                      : nextWords(next)}
                   <span className="sr-only">{p.name}</span>
                 </Button>
               )

@@ -22,9 +22,11 @@ export function Ai() {
   const may = useMayConnectAI();
   const usage = useHas("usage.summary");
   const setup = useAccountSetup();
-  const target = usePlace().query.get("show");
+  const { query: parameters } = usePlace();
+  const target = parameters.get("show");
+  const renew = parameters.get("provider");
   // A jump to a preference should not start discovery of local programs.
-  const { query, list, looking } = useProviders(!!may && !target);
+  const { query, list, looking } = useProviders(!!may && !target && !renew);
   const [account, requestAccount] = useState(false);
   const pc = useComputer();
   const [more, setMore] = useState(false);
@@ -44,7 +46,7 @@ export function Ai() {
       <Section title={title}>
         <List>
           {some.map((p) => (
-            <ProviderRow key={p.id} p={p} plain={plain} />
+            <ProviderRow key={p.id} p={p} plain={plain} renew={!!may && p.connected && p.id === renew} />
           ))}
         </List>
       </Section>

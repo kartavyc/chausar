@@ -277,6 +277,7 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     if before.disabled {
         return Ok(before);
     }
+    super::sign_in_expiry::observe(tx, &before, h, how)?;
     let now_as = h.account.as_deref().map(mark);
     let other = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
     // Signed out, and it never says who it is: whoever signs in next may be someone else.
@@ -389,6 +390,9 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
         return Ok(());
     };
     let Some(why) = explain(&p, e) else { return Ok(()) };
+    if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {
+        super::sign_in_expiry::suspend(tx, id)?;
+    }
     tx.execute(
         "UPDATE providers SET reason=?, fix=?, spent=MAX(spent,?) WHERE id=?",
         params![why.reason, serde_json::to_string(&why.fix)?, e.code == Code::BudgetExceeded, id],
@@ -398,6 +402,7 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
 }
 /// Another key or address: nothing known about the old one counts.
 pub fn start_over(tx: &Tx, id: &str) -> Result<()> {
+    super::sign_in_expiry::forget(tx, id)?;
     tx.execute(
         "UPDATE providers SET answered_at=NULL, known_as=NULL, spent=0, reason=NULL, fix=NULL WHERE id=?",
         [id],
@@ -422,6 +427,7 @@ pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
 /// The owner says it may not be used any more.
 pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
     let p = get(tx, id)?;
+    super::sign_in_expiry::forget(tx, id)?;
     if p.reach.key_id.is_some() || p.reach.replaces.is_some() {
         set_reach(tx, id, &Reach { key_id: None, replaces: None, ..p.reach.clone() })?;
     }
