@@ -276,7 +276,7 @@ impl JobHandler for Publish {
                 "SELECT message_id FROM room_digest_updates
                  WHERE conversation_id=? AND sender_id=? AND due_at=? AND workspace_id=? ORDER BY message_id LIMIT ?",
             )?;
-            let ids: Vec<String> = q.query_map(params![window.room, window.sender, window.at, ws, BATCH + 1], |r| r.get(0))?
+            let ids: Vec<String> = q.query_map(params![window.room, window.sender, window.at, ws, BATCH as i64 + 1], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
             if ids.is_empty() {
                 return Outcome::done();
@@ -315,7 +315,7 @@ fn entries(c: &Ctx, id: &str) -> Result<Vec<DigestEntry>> {
              WHERE u.digest_id=? AND u.workspace_id=?2 AND m.workspace_id=?2
                AND u.conversation_id=?3 AND m.conversation_id=?3 ORDER BY m.seq LIMIT ?4",
         )?;
-        Ok(q.query_map(params![id, ws, digest.conversation_id, BATCH], |r| {
+        Ok(q.query_map(params![id, ws, digest.conversation_id, BATCH as i64], |r| {
             let mut excerpt: String = r.get(1)?;
             if r.get(2)? {
                 excerpt.push('…');
