@@ -1,6 +1,6 @@
 # From the sign-up form to the last letter
 
-Scenario `the-story` (tests/the-story.yaml), 92 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
+Scenario `the-story` (tests/the-story.yaml), 101 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
 
 Who wrote what: the letters come from the playbook's own templates, filled in by code from the records. The assistant writes three things in them: why a job may fit and what may be missing, the note to an employer, and the lines of a CV and its letter. Here no model wrote those either: they are scripted in the scenario file, as is what each reply was taken to mean. They show what code lets through, not how well a model writes. Every approval and every choice was made by the scenario in place of the owner; that is a test, not the owner's yes.
 
@@ -162,7 +162,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 35: the workflow desk-round ran
 - Released by: step 36: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 1f0cf54b.pdf (1 KB), Cover letter v1 81454425.pdf (1 KB)
+- Attached: CV v1 07026660.pdf (1 KB), Cover letter v1 b7de5456.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -191,7 +191,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - Purpose: service
 - Prepared by: step 38: the workflow desk-round ran
 - Released by: step 39: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
-- Attached: CV v1 1f0cf54b.pdf (1 KB), Cover letter v1 81454425.pdf (1 KB)
+- Attached: CV v1 07026660.pdf (1 KB), Cover letter v1 b7de5456.pdf (1 KB)
 
 > Hello Nisha Rao,
 >
@@ -212,7 +212,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 
 ---
 
-## 8. May this go to Orbit Labs in your name?
+## 8. May this go to Orbit Labs in your name? [question code]
 
 - Story date: 2026-12-17 10:40
 - To: nisha@rao-family.example
@@ -220,12 +220,14 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - About: js_client Nisha Rao
 - Purpose: service
 - Prepared by: step 46: the workflow write-to-employer ran
-- Released by: step 47: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Released by: step 51: the scenario approved the waiting texts to nisha@rao-family.example for this test
 
-> Hello Nisha Rao,
+> May we send the email below on your behalf? If you agree, reply directly to this question with only ‘Yes’.
 >
-> You chose the job at Orbit Labs. We found somebody there who may read a short note, Dev Menon. This is the whole of it:
+> From: con_nisha@sandbox.invalid, Nisha Rao's mailbox
+> To: Dev Menon <dev@orbitlabs.example>
 >
+> Email 1
 > Subject: Product Manager, Payments: my application
 >
 > Hello Dev Menon,
@@ -235,24 +237,18 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 > Would a short conversation make sense?
 >
 > Nisha Rao
->
-> It would leave from your own mailbox, once, and the answer would come to you. If you are happy with every word, answer "yes". If not, tell us what to change. If you would rather not write to them at all, say so, and nothing is sent.
->
-> Regards,
-> Farah Iqbal
-> Kaveri Careers Desk
 
 ---
 
 ## 9. Product Manager, Payments: my application
 
-- Story date: 2026-12-17 10:50
+- Story date: 2026-12-17 11:50
 - To: dev@orbitlabs.example
 - From: con_nisha, which belongs to Nisha Rao
 - About: candidate Nisha Rao
 - Purpose: job_application
-- Prepared by: step 48: nisha@rao-family.example wrote back
-- Released by: step 49: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 46: the workflow write-to-employer ran
+- Released by: step 57: the scenario approved the waiting texts to dev@orbitlabs.example for this test
 
 > Hello Dev Menon,
 >
@@ -271,8 +267,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 52: dev@orbitlabs.example wrote back
-- Released by: step 55: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 61: dev@orbitlabs.example wrote back
+- Released by: step 64: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -295,8 +291,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 57: the workflow desk-round ran
-- Released by: step 58: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 66: the workflow desk-round ran
+- Released by: step 67: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -321,8 +317,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 61: the workflow desk-round ran
-- Released by: step 62: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 70: the workflow desk-round ran
+- Released by: step 71: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -350,8 +346,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 64: the workflow weekly-report ran
-- Released by: step 65: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 73: the workflow weekly-report ran
+- Released by: step 74: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -391,8 +387,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 72: the workflow say-the-fee ran
-- Released by: step 73: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 81: the workflow say-the-fee ran
+- Released by: step 82: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -417,8 +413,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 78: the workflow desk-round ran
-- Released by: step 79: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 87: the workflow desk-round ran
+- Released by: step 88: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
@@ -436,8 +432,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: service
-- Prepared by: step 81: the workflow bill-agreed-fees ran
-- Released by: step 82: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 90: the workflow bill-agreed-fees ran
+- Released by: step 91: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 - Attached: Invoice INV-2026-27-0001.pdf (1 KB)
 
 > Hello Nisha Rao,
@@ -463,8 +459,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Nisha Rao
 - Purpose: reply
-- Prepared by: step 87: the scenario chose "stop" at client-replies's step stop in place of the owner (a test choice, not the owner's)
-- Released by: step 89: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 96: the scenario chose "stop" at client-replies's step stop in place of the owner (a test choice, not the owner's)
+- Released by: step 98: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Nisha Rao,
 >
