@@ -101,6 +101,8 @@ pub struct LiveTab {
     pub last_net: AtomicI64,
     /// How many live views are open on this tab.
     pub watching: AtomicUsize,
+    /// Changes only when control changes hands. A spectator may come and go during a press.
+    pub(crate) control_generation: AtomicUsize,
     /// Changes on any viewer or control handoff, even when the count returns to the same value.
     pub(crate) view_generation: AtomicUsize,
     /// The tab this one was opened from.
@@ -137,6 +139,10 @@ pub struct Change {
     pub value: Option<String>,
 }
 impl LiveTab {
+    pub(crate) fn control_changed(&self) {
+        self.control_generation.fetch_add(1, Ordering::SeqCst);
+        self.view_generation.fetch_add(1, Ordering::SeqCst);
+    }
     pub fn address(&self) -> String {
         lock(&self.url).clone()
     }
@@ -511,6 +517,7 @@ impl Hub {
             inflight: Mutex::default(),
             last_net: AtomicI64::new(0),
             watching: AtomicUsize::new(0),
+            control_generation: AtomicUsize::new(0),
             view_generation: AtomicUsize::new(0),
             opener,
             url: Mutex::default(),

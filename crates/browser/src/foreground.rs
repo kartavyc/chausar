@@ -63,7 +63,7 @@ pub(crate) async fn dispatch<'a>(
 fn end(k: &Kernel, t: &LiveTab, lease: &mut Option<Lease>) {
     *lease = None;
     t.refs.lock().unwrap_or_else(|p| p.into_inner()).invalidate();
-    t.view_generation.fetch_add(1, Ordering::SeqCst);
+    t.control_changed();
     t.person.store(false, Ordering::SeqCst);
     k.signal(Some(&t.workspace_id), &t.id, "control", json!({"by":"agent"}));
 }
@@ -169,7 +169,7 @@ async fn foreground(c: Ctx, i: ForegroundInput) -> Result<ForegroundView> {
         let id = new_id("view");
         *guard = Some(Lease { id: id.clone(), document: document.into(), until: Instant::now() + IDLE });
         t.person.store(true, Ordering::SeqCst);
-        t.view_generation.fetch_add(1, Ordering::SeqCst);
+        t.control_changed();
         t.refs.lock().unwrap_or_else(|p| p.into_inner()).invalidate();
         expire(c.k.clone(), &t, id);
         c.k.signal(Some(ws), &i.tab, "control", json!({"by":"foreground"}));

@@ -1,6 +1,6 @@
 use super::*;
 use chausar_kernel::testkit;
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 
 const USE: &str = "browser.foreground";
 const URL: &str = "http://127.0.0.1:8000/form";
@@ -8,6 +8,8 @@ const URL: &str = "http://127.0.0.1:8000/form";
 #[derive(Default)]
 struct Form {
     loader: AtomicUsize,
+    capturing: Notify,
+    finish: Notify,
     replace_on_press: AtomicBool,
     replace_on_capture: AtomicBool,
     input: Mutex<Vec<(usize, String)>>,
@@ -23,6 +25,11 @@ impl Cdp for Form {
                 return Ok(json!({"frameTree":{"frame":{
                     "id":"target","loaderId":loader.to_string(),"url":URL
                 }}}));
+            }
+            "Page.captureScreenshot" if params["format"] == "png" => {
+                self.capturing.notify_one();
+                self.finish.notified().await;
+                return Ok(json!({"data":"cGljdHVyZQ=="}));
             }
             "Page.captureScreenshot" => {
                 if self.replace_on_capture.swap(false, Ordering::SeqCst) {
@@ -50,7 +57,11 @@ impl Cdp for Form {
 }
 
 async fn watched() -> (Kernel, Arc<Form>, Arc<LiveTab>, Value) {
-    let k = testkit::kernel(vec![Box::new(crate::BrowserModule)]).await;
+    let k = testkit::kernel(vec![
+        Box::new(crate::BrowserModule),
+        Box::new(chausar_files::FilesModule::default()),
+    ])
+    .await;
     let ws = testkit::first_workspace(&k);
     let c = testkit::owner(&k);
     let profile = c.call("browser.profile_create", json!({"name":"Sample"})).await.unwrap();
@@ -183,4 +194,34 @@ async fn explicit_takeover_also_checks_the_displayed_document_when_supplied() {
     assert_eq!(c.call("browser.input", press).await.unwrap_err().code, Code::Conflict);
     assert!(lock(&page.input).is_empty());
     assert!(t.with_owner());
+}
+
+#[tokio::test]
+async fn annotation_blocks_takeover_during_capture_and_rechecks_access_before_saving() {
+    let (k, page, tab, _) = watched().await;
+    let owner = testkit::owner(&k);
+    let agent = testkit::agent(&k, "sample");
+    let grant =
+        |agents: Value| owner.call("browser.profile_agents", json!({"id":tab.profile_id,"agents":agents}));
+    grant(json!(["sample"])).await.unwrap();
+    let annotate =
+        agent.call("browser.annotate", json!({"tab":"one","note":"Check here","rect":[2,3,10,12]}));
+    tokio::pin!(annotate);
+    tokio::select! {
+        r = &mut annotate => panic!("annotation ended before capture: {r:?}"),
+        () = page.capturing.notified() => {}
+    }
+    let take = owner.call("browser.take", json!({"tab":"one"}));
+    tokio::pin!(take);
+    assert!(futures::poll!(&mut take).is_pending());
+    assert_eq!(load(&k, &tab.workspace_id, "one").unwrap().state, crate::model::TabState::Agent);
+    // A profile grant can be withdrawn independently of the tab lock.
+    grant(json!([])).await.unwrap();
+    page.finish.notify_one();
+    assert_eq!(annotate.await.unwrap_err().code, Code::Conflict);
+    assert_eq!(take.await.unwrap()["state"], "person");
+    assert_eq!(owner.call("browser.annotations", json!({"tab":"one"})).await.unwrap(), json!([]));
+    let files: i64 =
+        k.db().read(|db| Ok(db.query_row("SELECT count(*) FROM files", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(files, 0);
 }
