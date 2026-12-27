@@ -46,16 +46,14 @@ async function askAndEdit(page: Page, app: Stage, ws: string) {
   await page.getByRole("textbox").first().fill(request);
   await page.keyboard.press("Enter");
   const card = page.getByRole("article", { name: /Generate a video/ });
-  const pay = card.getByRole("button", { name: /^Pay/ });
-  await expect(pay).toHaveText(/0\.35/);
-  const before = await pay.textContent();
+  const pay = card.getByRole("button", { name: "Approve order", exact: true });
+  await expect(card.getByText(/^Estimated .*0\.35/)).toBeVisible();
   await card.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Edit first" }).click();
   await card.getByLabel("Prompt").fill("A bright photo of rose garlands");
   await card.getByLabel("Seconds").fill("10");
-  // The button says what the changed request costs, never the old price.
-  await expect(pay).toHaveText(/0\.70/);
-  expect(await pay.textContent()).not.toBe(before);
+  await expect(card.getByText(/^Estimated .*0\.70/)).toBeVisible();
+  await expect(card.getByText(/^Estimated .*0\.35/)).toHaveCount(0);
   return { card, pay };
 }
 const list = (app: Stage, ws: string) => app.call("approvals.list", {}, ws) as Promise<Approval[]>;
@@ -68,8 +66,8 @@ async function answered(app: Stage, ws: string): Promise<Approval> {
 
 test("an edited spending request sends the edit", async ({ page, app }) => {
   const ws = await app.workspace("Rose Flowers", { fal: true });
-  const { pay } = await askAndEdit(page, app, ws);
-  const said = (await pay.textContent()) ?? "";
+  const { card, pay } = await askAndEdit(page, app, ws);
+  const said = (await card.getByText(/^Estimated /).textContent()) ?? "";
   await pay.click();
   const a = await answered(app, ws);
   expect(a.effect).toBe("spend");
@@ -114,8 +112,8 @@ test("what changed after the yes is not done, and can be asked again", async ({ 
   await page.getByRole("textbox").first().fill("Make an advert for the garlands");
   await page.keyboard.press("Enter");
   const cards = page.getByRole("article", { name: /Generate a picture/ });
-  const pay = cards.getByRole("button", { name: /^Pay/ });
-  await expect(pay).toHaveText(/0\.07/);
+  const pay = cards.getByRole("button", { name: "Approve order", exact: true });
+  await expect(cards.getByText(/^Estimated .*0\.07/)).toBeVisible();
   // The price changes after the yes, before the doing. The engine now records what it read when the
   // yes is given, so the change is made at that moment: a trigger rewrites the price of the approved
   // request, as a shop changing its price would.
@@ -142,7 +140,7 @@ test("what changed after the yes is not done, and can be asked again", async ({ 
   await cards.getByRole("button", { name: "Ask again" }).click();
   // The agent asks with today's price, as a new request that waits for a new answer.
   await expect(cards).toHaveCount(2);
-  await expect(pay).toHaveText(/0\.07/);
+  await expect(cards.getByText(/^Estimated .*0\.07/)).toBeVisible();
   const all = await list(app, ws);
   expect(all.map((a) => a.state).sort()).toEqual(["failed", "pending"]);
 });
@@ -156,19 +154,19 @@ test("an invalid quantity blocks payment and explains how to fix it before the o
   await page.getByRole("textbox").first().fill("Make an advert for the flowers");
   await page.keyboard.press("Enter");
   const card = page.getByRole("article", { name: /Generate a picture/ });
-  const pay = card.getByRole("button", { name: /^Pay/ });
-  await expect(pay).toHaveText(/0\.07/);
+  const pay = card.getByRole("button", { name: "Approve order", exact: true });
+  await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
   await card.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Edit first" }).click();
   await card.getByLabel("Prompt").fill("A photo of flowers in a vase");
   await card.getByLabel("Count").fill("6");
   await expect(card.getByRole("alert")).toContainText("Set the quantity to one.");
   await expect(pay).toBeDisabled();
-  await expect(pay).not.toHaveText(/\d/);
+  await expect(card.getByText(/^Estimated /)).toHaveCount(0);
   expect(await list(app, ws)).toMatchObject([{ state: "pending", input: { count: 1 } }]);
   await card.getByLabel("Count").fill("1");
   await expect(card.getByRole("alert")).toBeHidden();
   await expect(pay).toBeEnabled();
-  await expect(pay).toHaveText(/0\.07/);
+  await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
   await expect(card.getByLabel("Prompt")).toHaveValue("A photo of flowers in a vase");
 });

@@ -19,6 +19,9 @@ const SHORT = ["subject", "title", "to", "cc", "bcc", "recipient", "name"];
 /** How many of something. The usual thing to change when it costs money. */
 const COUNT = ["count", "quantity", "seconds"];
 
+export const isPaidGeneration = (a: Pick<Approval, "tool" | "effect">) =>
+  a.tool === "content.generate" && a.effect === "spend";
+
 const record = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
@@ -63,8 +66,10 @@ export function Payload({
     return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
   return (
     <div className="flex flex-col gap-2">
-      {price && !a.summary.includes(price) && <p className="text-lg font-semibold">{price}</p>}
-      {a.effect === "spend" && !price && !looking && (
+      {!isPaidGeneration(a) && price && !a.summary.includes(price) && (
+        <p className="text-lg font-semibold">{price}</p>
+      )}
+      {!isPaidGeneration(a) && a.effect === "spend" && !price && !looking && (
         <p className="flex items-center gap-1.5 font-medium">
           <StateIcon tone="needs" /> {t("Chausar cannot see the amount")}
         </p>

@@ -42,6 +42,7 @@ import {
   cx,
   toast,
 } from "@/kit";
+import { Logo } from "@/kit/logo";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { ReplyTint } from "@/features/agents/reply-tint";
@@ -186,6 +187,8 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                   </span>
                 ) : human ? (
                   <Avatar name={from || "?"} color={identityColour(from || "?")} size={28} />
+                ) : m.sender.kind === "chausar" ? (
+                  <Logo size={28} />
                 ) : (
                   <Face agent={agent} />
                 ))}

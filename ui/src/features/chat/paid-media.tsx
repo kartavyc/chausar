@@ -50,6 +50,19 @@ export function cost(m: PaidMedia): string {
   return t("Cost not known");
 }
 
+/** The engine's two sentences for what a provider reported are not in its sentence list, so `said`
+ * cannot put them into Hindi. */
+function reason(why: string): string {
+  switch (why) {
+    case "The provider stopped this generation. Check the original account for details.":
+      return t("The provider stopped this generation. Check the original account for details.");
+    case "The provider finished but sent nothing back.":
+      return t("The provider finished but sent nothing back.");
+    default:
+      return said(why);
+  }
+}
+
 /** One line for a downloaded chat. */
 export const paidWords = (m: PaidMedia) =>
   [
@@ -58,7 +71,7 @@ export const paidWords = (m: PaidMedia) =>
     m.provider,
     t(stages[m.stage]?.[1] ?? m.stage),
     cost(m),
-    m.why && said(m.why),
+    m.why && reason(m.why),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -84,7 +97,7 @@ export function PaidMediaRow({ media, open }: { media: PaidMedia; open?: () => v
           {t("Open in Content")}
         </Button>
       )}
-      {media.why && <p className="w-full text-sm text-fg2 wrap-anywhere">{said(media.why)}</p>}
+      {media.why && <p className="w-full text-sm text-fg2 wrap-anywhere">{reason(media.why)}</p>}
     </section>
   );
 }

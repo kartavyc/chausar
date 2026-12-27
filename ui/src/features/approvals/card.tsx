@@ -32,7 +32,7 @@ import { Link } from "@/shell/router";
 import { Face, useWho } from "@/features/agents/use-agents";
 import { useWideAsk } from "@/features/permissions/grant";
 import { Destination, useNotConnected } from "./destination";
-import { EditWords, Payload, Rest, asRecord, canEdit, unchanged } from "./payload";
+import { EditWords, Payload, Rest, asRecord, canEdit, isPaidGeneration, unchanged } from "./payload";
 import { Again, changedAfterYes } from "./again";
 import { keepAnswered } from "./waiting";
 import { type OnScreen, READ_MS, answerOf, firstOnScreen, isEdited, onScreen, readYet } from "./answer";
@@ -59,7 +59,13 @@ const past: Partial<Record<Effect, string>> = {
 type Standing = StateWords[string];
 /** How it went, once answered. A yes is only "done" when the result is in. */
 function standing(a: Approval, receipt: Receipt | undefined): Standing {
-  const completed = a.tool === "mail.move" ? "Emails moved" : (past[a.effect] ?? "Done");
+  // A yes to a generation only places the order. What was charged, if anything, is known later or never.
+  const completed =
+    a.tool === "mail.move"
+      ? "Emails moved"
+      : isPaidGeneration(a)
+        ? "Order approved"
+        : (past[a.effect] ?? "Done");
   if (a.state === "pending") return ["working", "Doing it now"];
   if (a.state === "failed" && unsure(a)) {
     if (receipt?.state === "confirmed") return ["done", completed];
@@ -86,6 +92,7 @@ const toPerson: Partial<Record<Effect, string>> = {
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
   if (a.tool === "mail.move") return t("Move emails");
+  if (isPaidGeneration(a)) return t("Approve order");
   const verbs: Partial<Record<Effect, string>> = {
     send: "Send it",
     publish: "Publish it",
@@ -320,6 +327,15 @@ export function ApprovalCard({
       </header>
       <div className={cx("mt-3 empty:hidden narrow:pl-0", !said && "pl-11")}>
         {open && <Place approval={now} />}
+        {open && isPaidGeneration(now) && (!edited || fresh) && (
+          <p className="mb-2 text-sm font-medium">
+            {facts.amount
+              ? t("Estimated {amount}", {
+                  amount: money(facts.amount, { exact: true }) + " " + facts.amount.currency,
+                })
+              : t("The price is not known before it is made.")}
+          </p>
+        )}
         {!open ? null : mode === "edit" ? (
           <div className="flex flex-col gap-3">
             <EditWords input={input} onChange={setInput} />

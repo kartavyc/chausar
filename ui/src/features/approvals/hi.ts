@@ -3,6 +3,8 @@ export const hi = {
   ...batchHi,
   "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
   "Move emails": "ईमेल ले जाएँ",
+  "Approve order": "ऑर्डर मंज़ूर करें",
+  "Order approved": "ऑर्डर मंज़ूर हुआ",
   Cc: "प्रतिलिपि (Cc)",
   Bcc: "गुप्त प्रतिलिपि (Bcc)",
   "Gmail draft": "Gmail का मसौदा",

@@ -59,4 +59,7 @@ it("puts a failure and its reason in a downloaded chat, and in Hindi on the scre
   const html = renderToStaticMarkup(<PaidMediaRow media={failed} open={() => {}} />);
   for (const words of ["काम नहीं हुआ", "असल शुल्क पता नहीं है", "कॉन्टेंट में खोलें"]) expect(html).toContain(words);
   expect(html).toContain("A shop front at dusk");
+  expect(html).toContain("सेवा ने इसे बनाना रोक दिया");
+  const empty = { ...failed, why: "The provider finished but sent nothing back." };
+  expect(paidWords(empty)).toContain("कुछ वापस नहीं भेजा");
 });
