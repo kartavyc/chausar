@@ -229,3 +229,99 @@ async fn posting_does_not_refresh_the_cap_on_agents_answering_each_other() {
     assert_eq!(d.ok("runs.list", json!({})).await.as_array().unwrap().len(), 8);
     assert_eq!(d.brain.seen().len(), 8);
 }
+
+const CATCH: &str = "conversations.catch_up";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catch_up_is_a_private_snapshot_scoped_to_the_reader_and_linked_screens() {
+    let d = desk(Scripted::new([answer("The timetable is ready.")])).await;
+    let ws = testkit::first_workspace(&d.k);
+    d.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces,task_keys)
+            VALUES('Tablet','Tablet','member','tablet',0,?,?)",
+                params_for_tablet(&ws),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let i = draft(&d).await;
+    let id = text(&i, "conversation_id");
+    let chat = json!({"id":id});
+    let mina = person(&d, "Mina");
+    let hari = person(&d, "Hari");
+    let tablet = person(&d, "Tablet");
+    let sent = mina.call(POST, i.clone()).await.unwrap();
+    assert_eq!(tablet.call(CATCH, chat.clone()).await.unwrap()["total"], 0);
+    let reply = hari.call(POST, i.clone()).await.unwrap();
+    let original = mina.call(CATCH, chat.clone()).await.unwrap();
+    assert_eq!(original["points"][0]["id"], reply["id"]);
+    assert_eq!(original["points"][0]["team_post"], true);
+    assert_eq!(original["points"][0]["sender"], reply["sender"]);
+    assert_eq!(original["total"], 1);
+    assert_eq!(original, tablet.call(CATCH, chat.clone()).await.unwrap());
+    assert!(!original.to_string().contains("teamdraft42"));
+    assert_eq!(hari.call(CATCH, chat.clone()).await.unwrap()["points"][0]["id"], sent["id"]);
+    assert_eq!(d.ok(CATCH, chat.clone()).await["total"], 2);
+    assert_eq!(person(&d, "View").call(CATCH, chat.clone()).await.unwrap()["total"], 2);
+    assert!(d.brain.seen().is_empty());
+    let run = text(&d.say(&id, "Prepare the timetable").await, "run_id");
+    d.until(&run, "done").await;
+    tablet
+        .call("conversations.read", json!({"id":id,"message_id":reply["id"],"advance_only":true}))
+        .await
+        .unwrap();
+    let updated = mina.call(CATCH, chat.clone()).await.unwrap();
+    assert_eq!(updated["total"], 2);
+    assert_eq!(updated["points"][0]["sender"]["kind"], "owner");
+    assert_eq!(updated["points"][1]["sender"]["kind"], "agent");
+    assert!(!updated.to_string().contains("timetable"));
+    assert_eq!(hari.call(CATCH, chat.clone()).await.unwrap()["total"], 3);
+    assert_eq!(d.ok(CATCH, chat.clone()).await["total"], 3);
+    assert!(testkit::agent(&d.k, "Asha").call(CATCH, chat.clone()).await.is_err());
+    let other = d.ok("workspaces.create", json!({"kind":"personal","name":"Other"})).await;
+    assert!(d.k.ctx(Actor::Owner, other["id"].as_str()).call(CATCH, chat.clone()).await.is_err());
+    assert!(d.call(CATCH, json!({"id":d.chat().await})).await.is_err());
+    d.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE devices SET revoked_at=1 WHERE id='Mina'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(mina.call(CATCH, chat.clone()).await.is_err());
+    d.ok("conversations.archive", chat.clone()).await;
+    assert!(d.call(CATCH, chat).await.is_err());
+}
+
+fn params_for_tablet(ws: &str) -> [String; 2] {
+    [json!([ws]).to_string(), json!({"rooms":{(ws):"Mina"}}).to_string()]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catch_up_uses_message_order_and_bounds_a_long_backlog() {
+    let d = desk(Scripted::echo()).await;
+    let i = draft(&d).await;
+    let chat = json!({"id":i["conversation_id"]});
+    let ws = testkit::first_workspace(&d.k);
+    let id = text(&i, "conversation_id");
+    d.k.db()
+        .write(|tx| {
+            for n in 0..208 {
+                tx.execute(
+                "INSERT INTO messages(id,workspace_id,conversation_id,sender,state,text,created_at,updated_at)
+                    VALUES(?,?,?,'person','complete','Details',1,1)",[&format!("msg_{n}"),&ws,&id])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    d.ok("conversations.read", json!({"id":id,"message_id":"msg_4"})).await;
+    let before = d.ok(CATCH, chat.clone()).await;
+    assert_eq!(before["total"], 203);
+    assert_eq!(before["points"].as_array().unwrap().len(), 200);
+    assert_eq!(before["points"][0]["id"], "msg_5");
+    assert_eq!(before["points"][199]["id"], "msg_204");
+    assert_eq!(d.ok("conversations.get", chat.clone()).await["unread"], 203);
+    d.ok("messages.remove", json!({"id":"msg_5"})).await;
+    assert_eq!(d.ok(CATCH, chat).await["points"][0]["id"], "msg_6");
+}

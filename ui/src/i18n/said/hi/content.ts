@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Adjust the caption boundaries first, or keep the current caption times.":
+    "पहले कैप्शन का शुरू और खत्म होने का समय बदलें या मौजूदा समय रहने दें।",
+  "Review a timeline edit": "टाइमलाइन में बदलाव जाँचें",
+  "Review the caption changes before saving this edit.": "इस बदलाव को सहेजने से पहले कैप्शन में हुए बदलाव जाँचें।",
+  "This change crosses a caption or overlaps another clip.":
+    "इस बदलाव से कैप्शन बीच में कटता है या दो क्लिप एक ही समय पर आती हैं।",
+  "Wait for the clip length before moving its captions.": "कैप्शन खिसकाने से पहले क्लिप की अवधि पता चलने दें।",
   "Choose a regular file matching the model's published size.": "मॉडल के लिए बताए गए आकार की सामान्य फ़ाइल चुनें।",
   "Check the original provider account. The request will not be repeated.":
     "सेवा का वही खाता जाँचें। अनुरोध दोबारा नहीं भेजा जाएगा।",

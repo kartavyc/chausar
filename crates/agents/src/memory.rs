@@ -170,13 +170,23 @@ fn quoted(c: &Connection, conversation: &str, quote: &str) -> Result<Option<Stri
     if want.len() < 4 {
         return Ok(None);
     }
+    // Search only authored text. The searchable transcript also contains filenames
+    // and excerpts from web pages, which cannot speak for the owner.
     let mut q = c.prepare_cached(&format!(
-        "SELECT id, text FROM messages WHERE conversation_id=? AND sender='owner'
-         AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT 400"
+        "SELECT recent.id, json_extract(p.body,'$.text') FROM (
+             SELECT id,seq FROM messages WHERE conversation_id=? AND sender='owner'
+             AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT 400
+         ) recent JOIN message_parts p ON p.message_id=recent.id
+         WHERE json_extract(p.body,'$.type')='text' ORDER BY recent.seq DESC, p.idx"
     ))?;
     for r in q.query_map([conversation], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
         let (id, text) = r?;
-        if format!(" {} ", words(&text).join(" ")).contains(&format!(" {want} ")) {
+        // A selected quote is not a statement by the owner. Never join the words
+        // before and after it into evidence for a sentence they did not write.
+        if chausar_kernel::quotation::blocks(&text)
+            .into_iter()
+            .any(|b| !b.quoted && format!(" {} ", words(b.text).join(" ")).contains(&format!(" {want} ")))
+        {
             return Ok(Some(id));
         }
     }

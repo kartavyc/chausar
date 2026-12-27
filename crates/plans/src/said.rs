@@ -43,6 +43,27 @@ fn owners_words(m: &Value) -> Vec<String> {
     parts.iter().filter(answered).filter_map(|p| text(p, "answer")).collect()
 }
 
+// Search intact passages so an earlier quoted match cannot hide the owner's
+// subsequent statement. Places still refer to the original flattened message.
+fn owner_evidence(text: &str, quote: &str) -> Option<Place> {
+    let mut start = 0;
+    for block in chausar_kernel::quotation::blocks(text) {
+        if !block.quoted
+            && let Some(mut place) = words::find(block.text, quote)
+        {
+            if start > 0 {
+                let before = words::flat(&text[..start]);
+                let offset = before.chars().count() as u32 + u32::from(!before.is_empty());
+                place.from += offset;
+                place.to += offset;
+            }
+            return Some(place);
+        }
+        start += block.text.len();
+    }
+    None
+}
+
 /// The quote in the owner's own words: in the message named, or anywhere in this conversation, the
 /// newest first.
 pub async fn by_owner(
@@ -52,7 +73,7 @@ pub async fn by_owner(
     quote: &str,
 ) -> Result<Option<Said>> {
     let found = |m: &Value| -> Option<Said> {
-        let place = owners_words(m).iter().find_map(|w| words::find(w, quote))?;
+        let place = owners_words(m).iter().find_map(|w| owner_evidence(w, quote))?;
         Some(Said {
             message_id: m["id"].as_str()?.into(),
             conversation_id: m["conversation_id"].as_str()?.into(),

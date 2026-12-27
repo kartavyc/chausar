@@ -182,7 +182,13 @@ async fn attach(c: &Ctx, ids: &[String], expected: Option<&[AttachmentRevision]>
 
 /// Agents named with @ in the text, in the order they are named. `@everyone` is all of them.
 pub fn mentions(text: &str, team: &[(String, String)]) -> Vec<String> {
-    let lower = text.to_lowercase();
+    let lower = chausar_kernel::quotation::blocks(text)
+        .into_iter()
+        .filter(|b| !b.quoted)
+        .map(|b| b.text)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .to_lowercase();
     let mut by_length: Vec<&(String, String)> = team.iter().collect();
     by_length.sort_by_key(|(_, n)| std::cmp::Reverse(n.len()));
     let mut out: Vec<String> = vec![];

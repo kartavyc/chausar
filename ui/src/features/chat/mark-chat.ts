@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Mail, MailOpen } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Conversation } from "@/contracts";
+import type { Conversation, Sender } from "@/contracts";
 import { useCall, useHasAll, useWorkspace, asError } from "@/engine";
 import { readCountsChanged } from "@/engine/read-counts";
+import { usePeople } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { toast, toastError } from "@/kit";
 import { useCan } from "@/shell/role";
@@ -20,6 +21,13 @@ export function useChatMark() {
     can("conversations.read") &&
     can("messages.list") &&
     can("conversations.get");
+  const { me, mine, list, error } = usePeople();
+  const incoming = (chat: Conversation, from?: Sender | null) => {
+    if (from?.kind === "agent" || from?.kind === "chausar") return true;
+    if (chat.kind !== "group" || !me || !from || mine(from)) return false;
+    if (from.kind === "owner" || me.role === "owner") return true;
+    return !error && !!list && !list.some((p) => p.device_id === from.device_id && "linked" in p && p.linked);
+  };
   const working = useRef(false);
   const [busy, set] = useState(false);
   async function mark(chat: Conversation) {
@@ -44,7 +52,7 @@ export function useChatMark() {
         last.workspace_id !== workspace ||
         last.created_at > chat.last_at ||
         last.state === "writing" ||
-        (unread && last.sender.kind !== "agent" && last.sender.kind !== "chausar")
+        (unread && !incoming(current, last.sender))
       ) {
         toast(t("The latest reply changed. Check the chat again."));
         return;
@@ -59,11 +67,7 @@ export function useChatMark() {
     }
   }
   return (chat: Conversation) => {
-    if (
-      !allowed ||
-      chat.workspace_id !== workspace ||
-      (!chat.unread && chat.preview_sender?.kind !== "agent" && chat.preview_sender?.kind !== "chausar")
-    )
+    if (!allowed || chat.workspace_id !== workspace || (!chat.unread && !incoming(chat, chat.preview_sender)))
       return;
     return {
       label: chat.unread ? t("Mark as read") : t("Mark as unread"),

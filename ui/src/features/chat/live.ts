@@ -279,12 +279,16 @@ export function useTranscript(conversation: string) {
 
   /** Load back to a message, for search results, replies and pins. */
   const reach = useCallback(
-    async (id: string): Promise<boolean> => {
-      for (let i = 0; i < 50 && !store.has(id) && !store.complete; i++) {
+    async (id: string, signal?: AbortSignal): Promise<boolean> => {
+      for (let i = 0; i < 50 && !signal?.aborted && !store.has(id) && !store.complete; i++) {
         const first = store.list[0];
         if (!first) break;
         store.older(
-          await call("messages.list", { conversation_id: conversation, before: first.id, limit: 100 }),
+          await call(
+            "messages.list",
+            { conversation_id: conversation, before: first.id, limit: 100 },
+            signal,
+          ),
           100,
         );
       }

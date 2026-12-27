@@ -51,6 +51,7 @@ test("two members can talk without starting an agent and keep separate drafts wh
   page,
   browser,
 }, info) => {
+  app.ai.asked = [];
   const { ws, id, messages, runs, a } = await group(app);
   const mina = await connect(app, ws, "Mina");
   const hari = await connect(app, ws, "Hari");
@@ -88,15 +89,18 @@ test("two members can talk without starting an agent and keep separate drafts wh
     ]);
     expect(await runs()).toHaveLength(0);
     expect(app.ai.seen).toHaveLength(0);
+    expect(app.ai.asked).toHaveLength(0);
     await teamText(page).fill("I’ll bring the pens.");
     await page.screenshot({ path: info.outputPath("team-post.png"), animations: "disabled" });
     await ask(page).click();
     await expect(editor(page)).toHaveValue("Please count the workshop seats");
     await editor(page).press("Enter");
     await expect.poll(runs).toMatchObject([{ agent_id: a }]);
-    await expect.poll(() => app.ai.seen.length).toBeGreaterThan(0);
-    expect(JSON.stringify(app.ai.seen)).not.toContain("sign-in sheets");
-    expect(JSON.stringify(app.ai.seen)).not.toContain("room opens");
+    await expect.poll(() => JSON.stringify(app.ai.asked)).toContain("Please count the workshop seats");
+    const requests = JSON.stringify(app.ai.asked);
+    expect(requests).not.toContain("sign-in sheets");
+    expect(requests).not.toContain("room opens");
+    expect(requests).not.toContain("bring the pens");
     await post(page).click();
     await expect(teamText(page)).toHaveValue("I’ll bring the pens.");
   } finally {

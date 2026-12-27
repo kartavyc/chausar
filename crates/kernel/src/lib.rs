@@ -19,6 +19,7 @@ pub mod money;
 pub mod op;
 pub mod people;
 pub mod policy;
+pub mod quotation;
 pub mod schema_ts;
 mod shape;
 pub mod shown;

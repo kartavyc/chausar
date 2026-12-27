@@ -1,3 +1,4 @@
+import { catchUpHi } from "./catch-up-hi";
 import { teamPostHi } from "./team-post-hi";
 import { jobsHi } from "./jobs-hi";
 import { uploadHi } from "./upload-hi";
@@ -23,6 +24,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...catchUpHi,
   ...teamPostHi,
   ...jobsHi,
   "Review the reply": "जवाब जाँचें",

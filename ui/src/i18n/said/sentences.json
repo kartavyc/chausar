@@ -1065,6 +1065,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Adjust the caption boundaries first, or keep the current caption times.",
+      "crate": "content"
+    },
+    {
       "text": "After the owner said yes, what it is about changed, so nothing was done.",
       "crate": "kernel"
     },
@@ -4667,6 +4671,10 @@
     {
       "text": "Find free time",
       "crate": "connect"
+    },
+    {
+      "text": "Find new messages in a group chat",
+      "crate": "agents"
     },
     {
       "text": "Find out why a run stopped",
@@ -10261,6 +10269,10 @@
       "crate": "content"
     },
     {
+      "text": "Review a timeline edit",
+      "crate": "content"
+    },
+    {
       "text": "Review a website for publication",
       "crate": "content"
     },
@@ -10303,6 +10315,10 @@
     {
       "text": "Review sharing history",
       "crate": "market"
+    },
+    {
+      "text": "Review the caption changes before saving this edit.",
+      "crate": "content"
     },
     {
       "text": "Review this agent before copying check-ins.",
@@ -15865,6 +15881,10 @@
       "crate": "careers"
     },
     {
+      "text": "This change crosses a caption or overlaps another clip.",
+      "crate": "content"
+    },
+    {
       "text": "This changed after you agreed: {d}. Nothing was started.",
       "crate": "files"
     },
@@ -17467,6 +17487,10 @@
     {
       "text": "Wait for the answer, then look at it again.",
       "crate": "social"
+    },
+    {
+      "text": "Wait for the clip length before moving its captions.",
+      "crate": "content"
     },
     {
       "text": "Wait for the current task to finish or check Computer control in Settings.",

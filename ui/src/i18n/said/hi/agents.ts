@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Find new messages in a group chat": "ग्रुप चैट में नए संदेश ढूँढें",
   "Post to the team without asking an agent": "एजेंट से पूछे बिना टीम को संदेश भेजें",
   "The team or chat changed. Review it before posting.": "टीम या चैट बदल गई है। भेजने से पहले जाँचें।",
   "Keep a team post within 4,000 characters.": "टीम के लिए संदेश 4,000 अक्षरों तक रखें।",

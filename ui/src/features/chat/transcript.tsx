@@ -12,18 +12,20 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Conversation, Message } from "@/engine";
+import { asError, type Conversation, type Message } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Waiting, Spinner, dayLabel, daysBetween } from "@/kit";
+import { Button, ErrorNote, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { type useTranscript, writtenAgain } from "./live";
 import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./reading";
 import { useLessonHints } from "./correction";
 import { useSendItem } from "./send-item";
+import { CatchUpBar, useCatchUp } from "./catch-up";
 import { MessageRow } from "./message";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
+  (a.parts[0]?.type === "team_post") === (b.parts[0]?.type === "team_post") &&
   (a.sender.kind !== "person" || b.sender.kind !== "person" || a.sender.device_id === b.sender.device_id) &&
   (a.sender.kind !== "agent" || b.sender.kind !== "agent" || a.sender.agent_id === b.sender.agent_id);
 
@@ -94,28 +96,45 @@ export function TranscriptView({
   });
   const [away, setAway] = useState(Boolean(position));
   useKeepPlace(store, beside, box, v, messages.length > 0, Boolean(position));
-  const newest = messages.at(-1)?.id;
-  useReadThrough(
-    conversation.id,
-    conversation.unread && latest.data?.[0]?.id === newest ? newest : undefined,
-    end,
+  const newest = messages.at(-1);
+  const { hold, batch, dismiss, seek, interrupt, failed } = useCatchUp(
+    conversation,
+    data,
     box,
+    v,
+    Boolean(position),
+    jump,
   );
+  const mayAdvance =
+    !hold && !!data.reader && newest && newest.state !== "writing" && latest.data?.[0]?.id === newest.id;
+  useReadThrough(conversation.id, conversation.unread && mayAdvance ? newest.id : undefined, end, box);
 
   const goTo = useCallback(
     async (id: string) => {
-      if (!(await reach(id))) return;
+      const signal = seek();
+      const loaded = await reach(id, signal).catch((error) => {
+        if (!signal.aborted) toastError(asError(error));
+        return false;
+      });
+      if (signal.aborted) return;
+      if (!loaded) return dismiss();
       // The index is read after the older pages have been drawn.
       requestAnimationFrame(() => {
+        if (signal.aborted) return;
         const i = store.getList().findIndex((m) => m.id === id);
         if (i >= 0) v.scrollToIndex(i, { align: "center" });
+        dismiss();
         setFound(id);
         setTimeout(() => setFound(null), 1600);
       });
     },
-    [reach, store, v],
+    [reach, store, v, dismiss, seek],
   );
-  useImperativeHandle(ref, () => ({ goTo, toEnd: () => v.scrollToEnd() }), [goTo, v]);
+  const latestMessage = useCallback(() => {
+    dismiss();
+    v.scrollToEnd();
+  }, [dismiss, v]);
+  useImperativeHandle(ref, () => ({ goTo, toEnd: latestMessage }), [goTo, latestMessage]);
 
   const items = v.getVirtualItems();
   // A kept first row does not mean the reader is near the top.
@@ -136,15 +155,24 @@ export function TranscriptView({
     if (!latest.data) return <Waiting className="mx-auto w-full max-w-[47rem] px-6 py-8" />;
   }
   return (
-    <div className="relative min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {failed}
+      {batch && <CatchUpBar batch={batch} index={index} v={v} dismiss={dismiss} />}
       <div
         ref={box}
+        onWheelCapture={interrupt}
+        onTouchStartCapture={interrupt}
+        onPointerDownCapture={interrupt}
+        onKeyDownCapture={interrupt}
         tabIndex={0}
         role="log"
         aria-label={t("Conversation")}
         aria-live="off"
-        className="h-full overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
-        onScroll={() => setAway(!v.isAtEnd(80))}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
+        onScroll={() => {
+          setAway(!v.isAtEnd(80));
+          if (batch && v.isAtEnd(1)) dismiss();
+        }}
       >
         {older.busy && (
           <p className="absolute inset-x-0 top-2 z-10 flex justify-center text-mute">
@@ -176,6 +204,7 @@ export function TranscriptView({
                 <ReplyMessage key={space?.reader} value={m.id}>
                   <MessageRow
                     message={m}
+                    group={conversation.kind === "group"}
                     onShare={
                       share && shareable
                         ? (preview) =>
@@ -214,12 +243,15 @@ export function TranscriptView({
         {foot}
       </div>
       {dialog}
-      {away && (
+      {away && !failed && (
         <Button
           size="sm"
           icon={ArrowDown}
           className="anim-rise absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lift"
-          onClick={() => v.scrollToEnd({ behavior: "smooth" })}
+          onClick={() => {
+            dismiss();
+            v.scrollToEnd({ behavior: "smooth" });
+          }}
         >
           {t("Latest")}
         </Button>

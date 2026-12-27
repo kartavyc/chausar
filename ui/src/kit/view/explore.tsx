@@ -1,5 +1,5 @@
-import { ChartNoAxesColumn, Download, Quote, Table2 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { ChartNoAxesColumn, Columns2, Download, Quote, Table2 } from "lucide-react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { t, tn } from "@/i18n";
 import { Button } from "../button";
 import { Chart } from "../chart";
@@ -7,6 +7,8 @@ import { money } from "../format";
 import { SearchField, Segmented, Select } from "../field";
 import { Table, type Sorting } from "../table";
 import { csv, show } from "./cells";
+import { Compare } from "./compare";
+import type { DataRow as Row } from "./comparison";
 import { isMoney, type View } from "./spec";
 
 /** Indices always refer to the original visible data, independent of a local sort. */
@@ -23,7 +25,6 @@ export type Explore = {
 };
 type Data = Extract<View, { type: "table" | "chart" }>;
 type Shape = "bar" | "line" | "area";
-type Row = { id: string; cells: unknown[]; text: string[] };
 
 function read(v: Data, unit?: string) {
   const chart = v.type === "chart";
@@ -87,6 +88,8 @@ export function DataView({ v, explore }: { v: Data; explore: Explore }) {
   const [focus, setFocus] = useState("all");
   const [search, filter] = useState("");
   const [selected, select] = useState(new Set<string>());
+  const [comparison, compare] = useState<string>();
+  const opener = useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useState<Sorting>();
   const query = search.trim().toLowerCase();
   const visible = useMemo(
@@ -112,6 +115,28 @@ export function DataView({ v, explore }: { v: Data; explore: Explore }) {
       ? t("{shown} of {total} rows", { shown: visible.length, total: rows.length })
       : tn(rows.length, "1 row", "{n} rows");
 
+  // A replacement reply may reuse row indices. Never transfer priorities or quote a new
+  // set of values in the middle of a comparison.
+  const source = () => JSON.stringify([title, fields, chosen.map((r) => [r.id, r.cells])]);
+  if (comparison !== undefined) {
+    if (source() !== comparison) {
+      compare(undefined);
+      select(new Set());
+    } else {
+      return (
+        <Compare
+          title={title}
+          headers={headers}
+          rows={chosen}
+          quote={quote}
+          onBack={() => {
+            compare(undefined);
+            requestAnimationFrame(() => opener.current?.focus());
+          }}
+        />
+      );
+    }
+  }
   if (!rows.length) return <p className="text-sm text-fg2">{t("This table has no data rows.")}</p>;
 
   return (
@@ -228,6 +253,17 @@ export function DataView({ v, explore }: { v: Data; explore: Explore }) {
         )}
         {visible.length > 0 && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            {selected.size > 1 && chosen.length > 1 && (
+              <Button
+                ref={opener}
+                size="sm"
+                icon={Columns2}
+                why={chosen.length > 6 && t("Select up to 6 rows to compare")}
+                onClick={() => compare(source())}
+              >
+                {t("Compare selected")}
+              </Button>
+            )}
             {(selected.size > 0 || query || column !== undefined) &&
               chosen.length > 0 &&
               explore.pin?.({

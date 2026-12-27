@@ -1641,6 +1641,14 @@ export type Capability = {
   fix_input?: unknown;
 };
 
+export type CaptionChange = {
+  /** Position in the original captions, starting at one. */
+  line: number;
+  before: Cue;
+  /** Missing when the entire line is being removed. */
+  after?: Cue | null;
+};
+
 export type CaptionFormat = "srt" | "vtt";
 
 export type CaptionLook = "outline" | "boxed" | "bold" | "brand";
@@ -1657,6 +1665,7 @@ export type CaptionStyle = {
 };
 
 export type CaptionsExport = {
+  expected_version?: number | null;
   project_id: string;
   format: CaptionFormat;
 };
@@ -1667,6 +1676,7 @@ export type CaptionsFile = {
 };
 
 export type CaptionsImport = {
+  expected_version?: number | null;
   project_id: string;
   /** An SRT or VTT file in the library. */
   asset_id?: string | null;
@@ -4840,6 +4850,13 @@ export type GroupBy = {
   field: string;
   /** For dates and times, counted in the workspace's time zone. Weeks start on Monday. */
   bucket?: Bucket | null;
+};
+
+export type GroupCatchUp = {
+  /** Includes messages beyond the bounded navigation list. */
+  total: number;
+  /** Oldest first, starting at the reader's own first unseen message. */
+  points: UnreadPoint[];
 };
 
 export type GstinCheck = {
@@ -14143,6 +14160,17 @@ export type TimelineEdit = {
   /** The version you edited; leave out to apply to the latest. */
   version?: number | null;
   edits: Edit[];
+  /** Opt in to moving captions with clips on this track. Requires version and a preview before saving. */
+  caption_track?: string | null;
+  /** The result reviewed through content.timeline_preview. */
+  expected_review?: string | null;
+};
+
+export type TimelinePreview = {
+  version: number;
+  changes: CaptionChange[];
+  /** Includes the known source durations, edits and resulting captions. */
+  review: string;
 };
 
 export type Timing = "earlier" | "standard" | "later";
@@ -14433,6 +14461,13 @@ export type Unplaced = {
   said: string[];
   maybe: MaybeAbout[];
   at: number;
+};
+
+export type UnreadPoint = {
+  id: string;
+  sender: Sender;
+  at: number;
+  team_post: boolean;
 };
 
 export type Unreadable = {
@@ -16923,6 +16958,8 @@ export interface Ops {
   "content.thumbnail": { input: ById; output: Thumbnail };
   /** Edit a video's timeline (write) */
   "content.timeline_edit": { input: TimelineEdit; output: ContentProject };
+  /** Review a timeline edit (read) */
+  "content.timeline_preview": { input: TimelineEdit; output: TimelinePreview };
   /** Add a model or tool from a file (write) */
   "content.tool_add_file": { input: ToolAddFile; output: string };
   /** Download a model or tool (fetch) */
@@ -16943,6 +16980,8 @@ export interface Ops {
   "conversations.archive": { input: ById; output: Conversation };
   /** Branch a conversation (write) */
   "conversations.branch": { input: ConversationBranch; output: Conversation };
+  /** Find new messages in a group chat (read) */
+  "conversations.catch_up": { input: ById; output: GroupCatchUp };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Make room in a long conversation (write) */

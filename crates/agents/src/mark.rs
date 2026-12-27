@@ -87,10 +87,26 @@ fn teammate(who: &Sender, name: &str) -> String {
         false => format!("{name}, not known to you"),
     }
 }
+/// Mark only the quoted slices on the way to a model. Stored text, search and export
+/// must remain as written. Preserve each boundary, including a question after the quote.
+pub(crate) fn owner_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for block in chausar_kernel::quotation::blocks(text) {
+        if block.quoted {
+            let body = block.text.trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
+            out.push_str(&untrusted("quoted text", body));
+            out.push_str(&block.text[body.len()..]);
+        } else {
+            out.push_str(block.text);
+        }
+    }
+    out
+}
+
 /// Someone's words as an agent hears them.
 pub fn said(c: &Connection, who: &Sender, text: &str) -> String {
     match who {
-        Sender::Owner => text.to_string(),
+        Sender::Owner => owner_text(text),
         Sender::Person { .. } => format!(
             "Someone at a paired device, who is not the owner, says:\n{}",
             untrusted("a person at a paired device", text)

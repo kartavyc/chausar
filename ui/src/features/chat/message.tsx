@@ -67,6 +67,7 @@ const QUICK = ["👍", "❤️", "🎉", "👀", "🙏"];
 export type MessageProps = {
   lesson?: LessonHint;
   mine: boolean;
+  group: boolean;
   self?: string | null;
   message: Message;
   store: Transcript;
@@ -160,6 +161,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 editing ? "w-full" : "max-w-[85%] text-read",
               )}
             >
+              {teamPost && <p className="mb-0.5 text-xs font-medium text-fg2">{t("Team post")}</p>}
               {body}
               {lesson && lesson.proposed.length > 0 && <SuggestedSkill ids={lesson.proposed} />}
             </div>
@@ -184,9 +186,13 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   {first && <span className="font-semibold">{name}</span>}
                   {first && <Time at={m.created_at} className="text-xs text-mute" />}
-                  {first && m.sender.kind === "person" && (
+                  {first && human && p.group ? (
+                    <span className="text-xs text-fg2">
+                      {teamPost ? t("Team post") : t("Asked an agent")}
+                    </span>
+                  ) : first && m.sender.kind === "person" ? (
                     <span className="text-xs text-mute">{t("Teammate")}</span>
-                  )}
+                  ) : null}
                   {source && (
                     <span
                       className="max-w-full truncate rounded-md border border-line bg-surface px-1.5 py-px text-xs text-mute"

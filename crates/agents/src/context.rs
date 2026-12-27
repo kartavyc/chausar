@@ -276,6 +276,23 @@ fn left(c: &Connection, run: &Run) -> Result<Option<String>> {
     Ok(Some(format!("Limits for this work: {}.{tail}", out.join(", "))))
 }
 
+// Mark only the owner's text. Other parts, such as a browser excerpt, carry their
+// own boundaries and cannot open nested ones through Markdown.
+fn for_model(c: &Connection, m: &Message) -> String {
+    if m.sender != Sender::Owner {
+        let text = plain(&m.parts);
+        return if text.is_empty() { text } else { said(c, &m.sender, &text) };
+    }
+    m.parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Text { text } => Some(crate::mark::owner_text(text)),
+            _ => part.plain(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// Everything new for this turn, and the past for a runtime that does not remember it.
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
@@ -305,11 +322,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let mut oldest = cut.saturating_add(1);
     for m in recent.iter().rev().take(400) {
         let mine = m.sender.agent_id() == Some(&a.id);
-        let text = plain(&m.parts);
+        let text = if mine { plain(&m.parts) } else { for_model(c, m) };
         if text.is_empty() {
             continue;
         }
-        let text = if mine || m.sender == Sender::Owner { text } else { said(c, &m.sender, &text) };
         let cost = tokens(&text);
         if cost > room {
             dropped = true;
@@ -425,7 +441,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         // Its own words are here only when another model said them, before a switch.
         meanwhile.push(match &m.sender {
             Sender::Agent { agent_id } if *agent_id == a.id => format!("You said:\n{}", note("you", &t)),
-            Sender::Owner => format!("The owner: {t}"),
+            Sender::Owner => format!("The owner: {}", for_model(c, &m)),
             who => said(c, who, &t),
         });
     }
@@ -444,7 +460,12 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
             .filter(|_| i.kind == kind::MESSAGE)
             .and_then(|id| asked.iter().find(|m| m.id == id));
         let Some(m) = m else {
-            blocks.push(format!("[From Chausar] {}", i.text));
+            if i.kind == kind::MESSAGE && i.reference.is_some() {
+                // Never present the raw fallback copy as a system instruction.
+                blocks.push(untrusted("earlier message", &i.text));
+            } else {
+                blocks.push(format!("[From Chausar] {}", i.text));
+            }
             continue;
         };
         if let Some(q) = m.reply_to.as_deref().and_then(|r| message::get(c, r).ok()) {
@@ -467,10 +488,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
                 }))
             }));
         }
-        let body = plain(&m.parts);
+        let body = for_model(c, m);
         blocks.push(match (&m.sender, conv.kind) {
             (Sender::Owner, ConversationKind::Group) => format!("The owner: {body}"),
-            (who, _) => said(c, who, &body),
+            _ => body,
         });
     }
     if run.kind == RunKind::Ask && run.output_schema.is_some() {

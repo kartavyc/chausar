@@ -7,14 +7,17 @@ import { Captions as CaptionIcon } from "lucide-react";
 import { CaptionEditor, type CaptionSession } from "./caption-editor";
 import { MAX_LINES, stamp } from "./word-sequence";
 import { useState, useRef } from "react";
-import type { Asset, CaptionFormat, Clip, Edit, ContentProject } from "@/contracts";
+import type { CaptionFormat, Clip, ContentProject } from "@/contracts";
 import { useAction, useOp, useWorkspace, useCurrentServer } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, ErrorNote, Field, Input, Section, Segmented, Textarea, toast } from "@/kit";
+import { Button, Checkbox, ErrorNote, Field, Section, Textarea, toast } from "@/kit";
 import { useCan } from "@/shell/role";
-import { Thumb, TOPICS, Waveform } from "./common";
+import { TOPICS } from "./common";
 import { EffectEditor, EffectTools, type Effect } from "./video-effects";
 import { DraftPlayer } from "./video-draft";
+import { ClipTools } from "./clip-edit";
+import { ClipFinder, ClipStrip } from "./clip-finder";
+import { useClipHistory } from "./clip-history";
 import { AddClip } from "./video-setup";
 import { type Timeline, type Track, TRACK, secs, useMedia, finish, length } from "./video-time";
 export { VideoForm } from "./video-setup";
@@ -59,30 +62,15 @@ function Volume({ tr, p }: { tr: Track; p: ContentProject }) {
     </div>
   );
 }
-function ClipStrip({ clip, asset, number }: { clip: Clip; asset?: Asset; number: number }) {
-  const sound = asset?.kind === "audio";
-  const peaks = asset?.meta.waveform;
-  const duration = asset?.duration_ms;
-  const from = clip.in_ms ?? 0;
-  const segment =
-    sound && peaks && duration
-      ? peaks.slice(
-          Math.floor((peaks.length * from) / duration),
-          Math.ceil((peaks.length * (clip.out_ms ?? duration)) / duration),
-        )
-      : undefined;
-  return (
-    <>
-      {!sound && asset?.meta.thumb && <Thumb asset={asset} small />}
-      <span className="flex min-w-0 flex-1 flex-col justify-center">
-        <span className="truncate font-medium">{clip.text ?? asset?.name ?? number}</span>
-        {segment?.length ? <Waveform peaks={segment} compact /> : null}
-      </span>
-    </>
-  );
+export default function VideoBody({ p }: { p: ContentProject }) {
+  const server = useCurrentServer().id;
+  const ws = useWorkspace().id;
+  const me = useOp("people.me", {}).data;
+  const scope = JSON.stringify([server, ws, me?.role, me?.device_id, p.id]);
+  return <VideoSession key={scope} p={p} scope={scope} />;
 }
 
-export default function VideoBody({ p }: { p: ContentProject }) {
+function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
   const tl = p.body as Timeline;
   const can = useCan();
   const [adding, setAdding] = useState(false);
@@ -97,7 +85,6 @@ export default function VideoBody({ p }: { p: ContentProject }) {
   const brands = useOp("content.brands", {}, { topics: TOPICS });
   const kit = p.brand_id ? brands.data?.find((b) => b.id === p.brand_id) : brands.data?.[0];
   const me = useOp("people.me", {}).data;
-  const scope = [useCurrentServer().id, useWorkspace().id, me?.role, me?.device_id, p.id].join("/");
   // Wait for project_get to catch up after a save before offering another
   // edit. Otherwise the next dialog may be based on the previous revision.
   const [saved, setSaved] = useState<{ scope: string; version: number }>();
@@ -105,7 +92,19 @@ export default function VideoBody({ p }: { p: ContentProject }) {
   const [effect, setEffect] = useState<Effect | null>(null);
   const key = [scope, p.version, kit?.id, kit?.version, can("content.video_preview")].join("/");
   const [chosen, setChosen] = useState<string | null>(null);
+  const [selectedVersion, selectedOn] = useState(p.version);
   const clip = clips.find((c) => c.id === chosen);
+  const toolRef = useRef<HTMLFormElement>(null);
+  function select(c: Clip | null, cursor?: number) {
+    setChosen(c?.id ?? null);
+    selectedOn(p.version);
+    if (c) seek.current?.(cursor ?? c.start_ms ?? 0);
+  }
+  const history = useClipHistory(p, (version, clear) => {
+    if (clear) setChosen(null);
+    selectedOn(version);
+    setSaved({ scope, version });
+  });
   const [caption, show] = useState<CaptionSession>();
   const cues = tl.captions?.cues ?? [];
   const knownLength = clips.every(
@@ -183,6 +182,7 @@ export default function VideoBody({ p }: { p: ContentProject }) {
             setSaved({ scope, version });
             setEffect(null);
             setChosen(id);
+            selectedOn(version);
             setAt(cursor);
           }}
         />
@@ -198,6 +198,18 @@ export default function VideoBody({ p }: { p: ContentProject }) {
           )
         }
       >
+        {history.controls}
+        <ClipFinder
+          timeline={tl}
+          media={media}
+          select={(clip, at) => {
+            select(clip, at);
+            requestAnimationFrame(() => {
+              toolRef.current?.focus({ preventScroll: true });
+              toolRef.current?.scrollIntoView({ block: "nearest" });
+            });
+          }}
+        />
         {adding && <AddClip p={p} tl={tl} media={media} onClose={() => setAdding(false)} />}
         <div className="flex flex-col gap-3">
           {tl.tracks.map(
@@ -216,13 +228,21 @@ export default function VideoBody({ p }: { p: ContentProject }) {
                       ) && <Volume p={p} tr={tr} key={tr.id + ":" + tr.volume} />}
                   </div>
                   <ol
-                    className="relative h-14 rounded-md border border-line bg-inner"
+                    className="relative h-14 overflow-hidden rounded-md border border-line bg-inner"
                     aria-label={tr.name || t(TRACK[tr.kind])}
                   >
                     {tr.clips.map((c, n) => {
                       const left = ((c.start_ms ?? 0) / total) * 100;
                       const width = (length(c, media) / total) * 100;
                       const on = chosen === c.id;
+                      const tiny = width < 6;
+                      const asset = media.get(c.asset_id ?? "");
+                      const caption =
+                        asset?.kind === "video" && !tiny
+                          ? cues.find((q) => q.start_ms >= (c.start_ms ?? 0) && q.start_ms < finish(c, media))
+                              ?.text
+                          : undefined;
+                      const compact = on ? "bg-selected" : n % 2 ? "bg-accent-line" : "bg-accent/65";
                       return (
                         <li
                           key={c.id ?? n}
@@ -232,19 +252,27 @@ export default function VideoBody({ p }: { p: ContentProject }) {
                           <button
                             type="button"
                             aria-pressed={on}
-                            aria-label={t("Clip {n}, from {from} to {to}", {
-                              n: n + 1,
-                              from: secs(c.start_ms ?? 0),
-                              to: secs(finish(c, media)),
-                            })}
-                            title={c.text ?? media.get(c.asset_id ?? "")?.name}
-                            className={`flex h-full w-full items-center gap-2 overflow-hidden rounded-md border px-1 text-left text-xs hover:border-accent ${on ? "border-fg bg-fg text-bg" : ["voiceover", "music", "audio"].includes(tr.kind) ? "border-line-strong bg-accent-soft text-accent-text" : "border-line-strong bg-surface text-fg"}`}
-                            onClick={() => {
-                              setChosen(on ? null : (c.id ?? null));
-                              seek.current?.(c.start_ms ?? 0);
-                            }}
+                            aria-label={[
+                              t("Clip {n}, from {from} to {to}", {
+                                n: n + 1,
+                                from: tiny ? stamp(c.start_ms ?? 0) : secs(c.start_ms ?? 0),
+                                to: tiny ? stamp(finish(c, media)) : secs(finish(c, media)),
+                              }),
+                              c.text ?? asset?.name,
+                              caption,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            title={[c.text ?? asset?.name, caption].filter(Boolean).join(" · ")}
+                            className={
+                              tiny
+                                ? "block size-full hover:bg-accent focus-visible:outline-offset-[-2px] " +
+                                  compact
+                                : `flex h-full w-full items-center gap-2 overflow-hidden rounded-md border px-1 text-left text-xs hover:border-accent ${on ? "border-fg bg-fg text-bg" : ["voiceover", "music", "audio"].includes(tr.kind) ? "border-line-strong bg-accent-soft text-accent-text" : "border-line-strong bg-surface text-fg"}`
+                            }
+                            onClick={() => select(on && selectedVersion === p.version ? null : c)}
                           >
-                            <ClipStrip clip={c} asset={media.get(c.asset_id ?? "")} number={n + 1} />
+                            {!tiny && <ClipStrip clip={c} asset={asset} caption={caption} number={n + 1} />}
                           </button>
                         </li>
                       );
@@ -252,7 +280,7 @@ export default function VideoBody({ p }: { p: ContentProject }) {
                     <li
                       aria-hidden
                       className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-link"
-                      style={{ left: (at / total) * 100 + "%" }}
+                      style={{ left: "min(" + (at / total) * 100 + "%, calc(100% - 2px))" }}
                     />
                   </ol>
                 </div>
@@ -260,8 +288,26 @@ export default function VideoBody({ p }: { p: ContentProject }) {
           )}
           <p className="nums text-xs text-mute">{t("{length} in all", { length: secs(total) })}</p>
         </div>
-        {clip ? (
-          <ClipTools key={key + clip.id} p={p} c={clip} media={media} onGone={() => setChosen(null)} />
+        {history.error}
+        {chosen && selectedVersion !== p.version ? (
+          <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <p>{t("The video changed. Check the latest clip before editing.")}</p>
+            <Button size="sm" onClick={() => select(clip ?? null)}>
+              {clip ? t("Show latest clip") : t("Dismiss")}
+            </Button>
+          </div>
+        ) : clip ? (
+          <ClipTools
+            key={JSON.stringify([p.version, clip.id])}
+            scope={scope}
+            ref={toolRef}
+            at={at}
+            p={p}
+            c={clip}
+            media={media}
+            busy={history.busy || !!pending}
+            change={history.change}
+          />
         ) : (
           <p className="mt-3 text-sm text-fg2">{t("Choose a clip to change it.")}</p>
         )}
@@ -271,142 +317,25 @@ export default function VideoBody({ p }: { p: ContentProject }) {
   );
 }
 
-type Tool = "trim" | "split" | "speed" | "move";
-
-function ClipTools({
-  p,
-  c,
-  media,
-  onGone,
-}: {
-  p: ContentProject;
-  c: Clip;
-  media: Map<string, Asset>;
-  onGone: () => void;
-}) {
-  const can = useCan();
-  const [tool, setTool] = useState<Tool>("trim");
-  const [value, setValue] = useState("");
-  const edit = useAction("content.timeline_edit", {
-    quiet: true,
-    onSuccess: (_, input) => {
-      if (input.edits.some((x) => x.edit === "delete")) onGone();
-      setValue("");
-      toast({ title: t("Saved as a new version"), tone: "done" });
-    },
-  });
-  if (!can("content.timeline_edit") || !c.id) return null;
-  const id = c.id;
-  const n = Number(value);
-  const ms = Math.round(n * 1000);
-  const run = (e: Edit) => edit.mutate({ project_id: p.id, version: p.version, edits: [e] });
-  const step: Edit | null =
-    !value || !Number.isFinite(n) || n < 0 || (n === 0 && tool !== "move")
-      ? null
-      : tool === "trim"
-        ? c.asset_id && !c.duration_ms
-          ? { edit: "trim", clip_id: id, out_ms: (c.in_ms ?? 0) + Math.round(ms * (c.speed ?? 1)) }
-          : { edit: "trim", clip_id: id, duration_ms: ms }
-        : tool === "split"
-          ? { edit: "split", clip_id: id, at_ms: (c.start_ms ?? 0) + ms }
-          : tool === "speed"
-            ? { edit: "speed", clip_id: id, speed: n }
-            : { edit: "move", clip_id: id, start_ms: ms };
-  const label: Record<Tool, string> = {
-    trim: "New length, in seconds",
-    split: "Split this many seconds in",
-    speed: "Speed, 1 is as it is",
-    move: "Start at, in seconds",
-  };
-  return (
-    <form
-      className="mt-4 flex max-w-xl flex-col gap-3"
-      aria-label={t("Change the clip")}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (step) run(step);
-      }}
-    >
-      <p className="text-sm">
-        {t("This clip runs {length}, from {from}.", {
-          length: secs(length(c, media)),
-          from: secs(c.start_ms ?? 0),
-        })}
-      </p>
-      <Segmented
-        label={t("Change")}
-        value={tool}
-        onChange={(v) => {
-          setTool(v as Tool);
-          setValue("");
-        }}
-        options={[
-          { value: "trim", label: t("Length") },
-          { value: "split", label: t("Split") },
-          ...(!c.duration_ms ? [{ value: "speed", label: t("Speed") }] : []),
-          { value: "move", label: t("Move") },
-        ]}
-      />
-      <Field label={t(label[tool])}>
-        <Input
-          type="number"
-          step={tool === "speed" ? 0.05 : 0.1}
-          min={tool === "speed" ? 0.25 : tool === "move" ? 0 : 0.1}
-          max={tool === "speed" ? 4 : tool === "split" ? (length(c, media) - 1) / 1000 : undefined}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </Field>
-      {edit.error && <ErrorNote error={edit.error} />}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" kind="primary" busy={edit.isPending} why={!step && t("Give a number first")}>
-          {t("Apply")}
-        </Button>
-        <Button
-          kind="danger"
-          busy={edit.isPending}
-          onClick={() => {
-            const edits: Edit[] = [{ edit: "delete", clip_id: id, ripple: false }];
-            // Close the actual gap, including any overlap from a crossfade.
-            const track = (p.body as Timeline).tracks.find((tr) => tr.clips.includes(c));
-            const later =
-              track?.kind === "text" || track?.kind === "overlay"
-                ? []
-                : (track?.clips.filter((x) => x !== c && (x.start_ms ?? 0) >= (c.start_ms ?? 0)) ?? []);
-            const shift = Math.min(
-              length(c, media),
-              ...later.map((x) => (x.start_ms ?? 0) - (c.start_ms ?? 0)),
-            );
-            for (const next of later)
-              if (next.id && shift > 0)
-                edits.push({ edit: "move", clip_id: next.id, start_ms: (next.start_ms ?? 0) - shift });
-            if (later[0]?.id && later[0].transition && !c.start_ms)
-              edits.push({ edit: "transition", clip_id: later[0].id, transition: null });
-            edit.mutate({ project_id: p.id, version: p.version, edits });
-          }}
-        >
-          {t("Take the clip out")}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 function Captions({ p, tl, edit }: { p: ContentProject; tl: Timeline; edit?: (index?: number) => void }) {
   const can = useCan();
   const [text, setText] = useState("");
-  const [burn, setBurn] = useState(true);
+  const [sourceVersion, base] = useState(p.version);
+  const stale = !!text && sourceVersion !== p.version;
+  const [draw, setBurn] = useState<boolean>();
+  const burn = draw ?? (tl.captions ? !!tl.captions.burn_in : true);
   const [file, setFile] = useState<{ text: string; name: string; version: number } | null>(null);
   const bring = useAction("content.captions_import", {
     quiet: true,
     onSuccess: () => {
       setText("");
+      setBurn(undefined);
       toast({ title: t("Captions added"), tone: "done" });
     },
   });
   const give = useAction("content.captions_export", {
     quiet: true,
-    onSuccess: (r) => setFile({ text: r.text, name: r.asset.name, version: p.version }),
+    onSuccess: (r, input) => setFile({ text: r.text, name: r.asset.name, version: input.expected_version! }),
   });
   const cues = tl.captions?.cues ?? [];
   return (
@@ -458,7 +387,7 @@ function Captions({ p, tl, edit }: { p: ContentProject; tl: Timeline; edit?: (in
                   key={f}
                   size="sm"
                   busy={give.isPending}
-                  onClick={() => give.mutate({ project_id: p.id, format: f })}
+                  onClick={() => give.mutate({ project_id: p.id, expected_version: p.version, format: f })}
                 >
                   {t("As an {kind} file", { kind: f.toUpperCase() })}
                 </Button>
@@ -481,19 +410,57 @@ function Captions({ p, tl, edit }: { p: ContentProject; tl: Timeline; edit?: (in
           aria-label={t("Add captions")}
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) bring.mutate({ project_id: p.id, text, burn_in: burn });
+            if (!stale && !bring.isPending && text.trim())
+              bring.mutate({ project_id: p.id, expected_version: sourceVersion, text, burn_in: burn });
           }}
         >
           <Field
             label={t("Captions as SRT or VTT")}
             hint={t("Bringing in new captions replaces the ones there.")}
           >
-            <Textarea value={text} rows={5} onChange={(e) => setText(e.target.value)} />
+            <Textarea
+              value={text}
+              rows={5}
+              disabled={bring.isPending}
+              onChange={(e) => {
+                if (!text) {
+                  base(p.version);
+                  setBurn(burn);
+                }
+                setText(e.target.value);
+              }}
+            />
           </Field>
-          <Checkbox label={t("Draw them into the picture")} checked={burn} onChange={setBurn} />
-          {bring.error && <ErrorNote error={bring.error} />}
+          <Checkbox
+            label={t("Draw them into the picture")}
+            checked={burn}
+            disabled={bring.isPending}
+            onChange={setBurn}
+          />
+          {stale && (
+            <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+              <p>
+                {t("Version {n} has changed. Your pasted captions are still here.", { n: sourceVersion })}
+              </p>
+              <Button
+                size="sm"
+                onClick={() => {
+                  base(p.version);
+                  bring.reset();
+                }}
+              >
+                {t("Use these captions on version {n}", { n: p.version })}
+              </Button>
+            </div>
+          )}
+          {!stale && bring.error && <ErrorNote error={bring.error} />}
           <div>
-            <Button type="submit" busy={bring.isPending} why={!text.trim() && t("Paste the captions first")}>
+            <Button
+              type="submit"
+              busy={bring.isPending}
+              disabled={stale}
+              why={!text.trim() && t("Paste the captions first")}
+            >
               {t("Add the captions")}
             </Button>
           </div>

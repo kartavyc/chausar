@@ -135,12 +135,9 @@ function One({
   switch (p.type) {
     case "team_post":
       return (
-        <div>
-          <p className="mb-0.5 text-xs font-medium text-fg2">{t("Team post")}</p>
-          <p dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
-            {p.text}
-          </p>
-        </div>
+        <p dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
+          {p.text}
+        </p>
       );
     case "imported_turn":
       return (

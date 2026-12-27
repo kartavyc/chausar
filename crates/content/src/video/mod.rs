@@ -5,6 +5,7 @@ mod draft;
 pub mod graph;
 mod proposed;
 pub mod render_job;
+mod retime;
 pub mod timeline;
 
 use crate::assets::{self, AssetKind, NewAsset};
@@ -19,7 +20,7 @@ use timeline::{Clip, Edit, Frame, Lengths, Motion, Timeline, Track, TrackKind};
 
 async fn lengths(ctx: &Ctx, t: &Timeline) -> Result<Lengths> {
     let ws = ctx.workspace()?.to_string();
-    let ids: Vec<String> =
+    let ids: std::collections::BTreeSet<String> =
         t.tracks.iter().flat_map(|tr| tr.clips.iter()).filter_map(|c| c.asset_id.clone()).collect();
     ctx.read(|c| {
         Ok(ids
@@ -70,10 +71,15 @@ pub struct TimelineEdit {
     /// The version you edited; leave out to apply to the latest.
     pub version: Option<i64>,
     pub edits: Vec<Edit>,
+    /// Opt in to moving captions with clips on this track. Requires version and a preview before saving.
+    pub caption_track: Option<String>,
+    /// The result reviewed through content.timeline_preview.
+    pub expected_review: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct CaptionsImport {
+    pub expected_version: Option<i64>,
     pub project_id: String,
     /// An SRT or VTT file in the library.
     pub asset_id: Option<String>,
@@ -93,6 +99,7 @@ pub enum CaptionFormat {
 }
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct CaptionsExport {
+    pub expected_version: Option<i64>,
     pub project_id: String,
     pub format: CaptionFormat,
 }
@@ -242,19 +249,37 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
+        Op::read("content.timeline_preview", "Review a timeline edit")
+            .describe("Review timing changes and caption removals on the current saved video. Pass the review back as expected_review to save this exact change."),
+        |c: Ctx, i: TimelineEdit| async move {
+            let ws = c.workspace()?;
+            let p = c.read(|db| video_project(db, ws, &i.project_id))?;
+            if i.version != Some(p.version) {
+                return Err(Error::conflict("The project changed. Review the latest version first."));
+            }
+            let mut t = Timeline::parse(&p.body)?;
+            let l = lengths(&c, &t).await?;
+            let preview = retime::apply(&mut t, &i, &l, p.version)?;
+            c.read(|db| video_project(db, ws, &p.id)?.expect_version(Some(p.version)))?;
+            Ok(preview)
+        },
+    );
+    o.add(
         Op::write("content.timeline_edit", "Edit a video's timeline").describe(
             "Apply edits to a video: split, trim, move (optionally to another track), speed, volume, delete (with ripple), add a clip, set a transition (crossfade, fade_black, slide_left, slide_up) or snap to the nearest edge. Saved as a new version.",
         ),
         |c: Ctx, i: TimelineEdit| async move {
             let ws = c.workspace()?.to_string();
             let p = c.read(|db| video_project(db, &ws, &i.project_id))?;
+            p.expect_version(i.version)?;
+            if i.caption_track.is_some() && i.expected_review.is_none() {
+                return Err(Error::invalid("Review the caption changes before saving this edit."));
+            }
             let mut t = Timeline::parse(&p.body)?;
             let l = lengths(&c, &t).await?;
-            for e in &i.edits {
-                timeline::apply(&mut t, e, &l)?;
-            }
+            retime::apply(&mut t, &i, &l, p.version)?;
             let note = format!("{} edit{}", i.edits.len(), if i.edits.len() == 1 { "" } else { "s" });
-            c.write(|tx| projects::save(tx, &ws, ProjectSave { id: Some(p.id.clone()), kind: None, title: None, body: serde_json::to_value(&t)?, version: i.version, brand_id: None, parent_id: None, note: Some(note) }))
+            c.write(|tx| projects::save(tx, &ws, ProjectSave { id: Some(p.id.clone()), kind: None, title: None, body: serde_json::to_value(&t)?, version: Some(p.version), brand_id: None, parent_id: None, note: Some(note) }))
         },
     );
     o.add(
@@ -262,6 +287,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: CaptionsImport| async move {
             let ws = c.workspace()?.to_string();
             let p = c.read(|db| video_project(db, &ws, &i.project_id))?;
+            p.expect_version(i.expected_version)?;
             let text = match (&i.text, &i.asset_id) {
                 (Some(t), _) => t.clone(),
                 (None, Some(a)) => String::from_utf8(assets::bytes(&c, a)?.1).map_err(|_| Error::invalid("That caption file is not text."))?,
@@ -271,7 +297,7 @@ pub fn register(s: &mut Setup) {
             let mut t = Timeline::parse(&p.body)?;
             let old = t.captions.take().unwrap_or_default();
             t.captions = Some(Captions { language: i.language.clone().or(old.language), cues, style: i.style.clone().unwrap_or(old.style), burn_in: i.burn_in.unwrap_or(old.burn_in) });
-            c.write(|tx| projects::save(tx, &ws, ProjectSave { id: Some(p.id.clone()), kind: None, title: None, body: serde_json::to_value(&t)?, version: None, brand_id: None, parent_id: None, note: Some("Captions added".into()) }))
+            c.write(|tx| projects::save(tx, &ws, ProjectSave { id: Some(p.id.clone()), kind: None, title: None, body: serde_json::to_value(&t)?, version: Some(p.version), brand_id: None, parent_id: None, note: Some("Captions added".into()) }))
         },
     );
     o.add(
@@ -280,6 +306,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: CaptionsExport| async move {
             let ws = c.workspace()?.to_string();
             let p = c.read(|db| video_project(db, &ws, &i.project_id))?;
+            p.expect_version(i.expected_version)?;
             let t = Timeline::parse(&p.body)?;
             let cues = t
                 .captions
@@ -290,12 +317,10 @@ pub fn register(s: &mut Setup) {
                 CaptionFormat::Srt => (captions::to_srt(&cues), "srt", "application/x-subrip"),
                 CaptionFormat::Vtt => (captions::to_vtt(&cues), "vtt", "text/vtt"),
             };
-            let asset = assets::save_made(
-                &c.k,
-                &ws,
-                &c.actor.to_string(),
-                text.as_bytes(),
-                NewAsset {
+            let asset = c.write(|tx| {
+                video_project(tx, &ws, &p.id)?.expect_version(Some(p.version))?;
+                let hash = crate::store::put(&c.k, text.as_bytes())?;
+                let (asset, _) = assets::record(tx, &ws, &hash, text.len() as i64, NewAsset {
                     name: format!("{}.{ext}", p.title),
                     mime: mime.into(),
                     kind: Some(AssetKind::Document),
@@ -307,8 +332,12 @@ pub fn register(s: &mut Setup) {
                         ..Default::default()
                     },
                     ..Default::default()
-                },
-            )?;
+                })?;
+                if asset.state != assets::AssetState::Active {
+                    return Err(Error::conflict("This file already exists in Content. Check the original asset and restore it if archived."));
+                }
+                Ok(asset)
+            })?;
             Ok(CaptionsFile { text, asset })
         },
     );
