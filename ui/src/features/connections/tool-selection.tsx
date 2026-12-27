@@ -46,7 +46,9 @@ export function ToolSelection({ s, disabled, refresh }: Props) {
           <p className="text-fg2">
             {s.selection
               ? t("Only the tools you chose can be used. New tools stay blocked until you choose them.")
-              : t("Every tool this server lists can be used, including tools it adds later.")}
+              : s.offered
+                ? t("This workspace can use the tools included in the offer.")
+                : t("Every tool this server lists can be used, including tools it adds later.")}
           </p>
           {s.selection && <p>{t("{n} chosen, {blocked} blocked", { n: rows.length - blocked, blocked })}</p>}
           {missing > 0 && (
@@ -155,15 +157,19 @@ function EditSelection({
             disabled={busy || disabled}
             onClick={async () => {
               const yes = await confirm({
-                title: t("Allow every tool from {name}?", { name: s.title }),
-                about: t("This removes your list. Tools the server adds later can be used too."),
-                action: t("Allow every tool"),
+                title: s.offered
+                  ? t("Allow every tool in the offer from {name}?", { name: s.title })
+                  : t("Allow every tool from {name}?", { name: s.title }),
+                about: s.offered
+                  ? t("This allows every tool in the offer.")
+                  : t("This removes your list. Tools the server adds later can be used too."),
+                action: s.offered ? t("Allow offered tools") : t("Allow every tool"),
                 danger: true,
               });
               if (yes) onOfferAll(seen);
             }}
           >
-            {t("Allow every tool")}
+            {s.offered ? t("Allow offered tools") : t("Allow every tool")}
           </Button>
         )}
         <Button size="sm" kind="ghost" disabled={busy} onClick={onCancel}>

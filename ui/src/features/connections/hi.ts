@@ -3,6 +3,7 @@ import { googleHi } from "./google-hi";
 import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
 import { selectionHi } from "./selection-hi";
+import { offersHi } from "./offers-hi";
 
 export const hi = {
   "Check the GitHub account and permissions before approving access for {name}.":
@@ -322,5 +323,6 @@ export const hi = {
   ...resourcesHi,
   ...accessHi,
   ...selectionHi,
+  ...offersHi,
   ...googleHi,
 };

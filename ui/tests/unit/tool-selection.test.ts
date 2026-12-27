@@ -70,3 +70,15 @@ it("shows new and changed tools as blocked, and keeps chosen ones the server lef
   ]);
   expect(selectionToSave(s, new Set())).toEqual([]);
 });
+
+it("offers no way to select a tool outside a workspace offer", () => {
+  const s = server({
+    offered: { current: true, assigned: true },
+    tools: [tool("lookup")],
+    not_offered: [tool("private")],
+  });
+  expect(brief(s)).toEqual([["lookup", true, false, true]]);
+  expect(selectionToSave(s, new Set(["lookup", "private"]))).toEqual([
+    { name: "lookup", definition: "lookup-1" },
+  ]);
+});

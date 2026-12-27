@@ -1,6 +1,7 @@
 //! What would start in a workspace that arrived asleep. Accounts need signing in again (their keys
 //! stay with the engine they were made on). Programs on this computer that agents may run are
-//! switched off unless the owner keeps them, and so are messages someone else queued to send.
+//! switched off unless the owner keeps them, and so are messages someone else queued to send and
+//! servers set up from an offer. One whose offer is not here (any more) is off whatever is kept.
 //! Follow-ups go on as shown; a file brings no queued work, so switching on lines them up again.
 
 use crate::inbox::ops::FOLLOW_UP_JOB;
@@ -41,12 +42,22 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
         ));
     }
     let mut q = c.prepare(
-        "SELECT id, title, json_extract(transport,'$.kind') FROM mcp_servers WHERE workspace_id=? AND state<>'removed' AND enabled=1 ORDER BY title",
+        "SELECT id, title, json_extract(transport,'$.kind'), offer_id IS NOT NULL FROM mcp_servers WHERE workspace_id=? AND state<>'removed' AND enabled=1 ORDER BY title",
     )?;
+    let cut_off = crate::mcp::offers::cut_off(c, ws)?;
     for r in q.query_map([ws], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+            r.get::<_, bool>(3)?,
+        ))
     })? {
-        let (id, title, kind) = r?;
+        let (id, title, kind, offered) = r?;
+        // It cannot start, so it is not among what would.
+        if cut_off.contains(&id) {
+            continue;
+        }
         if kind.as_deref() == Some("stdio") {
             out.push(w(
                 format!("connect:program:{id}"),
@@ -63,7 +74,7 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
                 title,
                 "A tool on the internet that agents may use.",
                 None,
-                Otherwise::AsShown,
+                if offered { Otherwise::Off } else { Otherwise::AsShown },
             ));
         }
     }
@@ -111,6 +122,15 @@ pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
         q.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     for id in programs.iter().filter(|id| !keep.keeps(&format!("connect:program:{id}"))) {
+        tx.execute("UPDATE mcp_servers SET enabled=0, updated_at=? WHERE id=?", params![tx.now, id])?;
+    }
+    let cut_off = crate::mcp::offers::cut_off(tx, ws)?;
+    let offered: Vec<String> = {
+        let mut q = tx.prepare("SELECT id FROM mcp_servers WHERE workspace_id=? AND state<>'removed' AND enabled=1 AND offer_id IS NOT NULL AND json_extract(transport,'$.kind')<>'stdio'")?;
+        q.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    let off = offered.iter().filter(|id| !keep.keeps(&format!("connect:tool:{id}"))).chain(&cut_off);
+    for id in off {
         tx.execute("UPDATE mcp_servers SET enabled=0, updated_at=? WHERE id=?", params![tx.now, id])?;
     }
     let queued: Vec<String> = {

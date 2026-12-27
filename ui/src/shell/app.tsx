@@ -1,3 +1,4 @@
+import { ManageOffers } from "@/features/connections/offer-management";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -37,6 +38,7 @@ import { ConnectScreen } from "./connect";
 import { Stranger } from "./stranger";
 import { features, screenFor } from "./features";
 import { KeysDialog } from "./keys-dialog";
+import { useOwner } from "./role";
 import { ui, useNarrow } from "./layout";
 import { Guard, PanelSlot, openPanel } from "./panel";
 import { Link, go, usePlace } from "./router";
@@ -80,6 +82,7 @@ function Gate({ server }: { server: Server }) {
   const status = useStatus();
   const workspaces = useOp("workspaces.list", {});
   const operations = useOperations();
+  const owner = useOwner();
   const [chosen] = useChosenWorkspace();
   if (status.state === "denied")
     return (
@@ -100,9 +103,13 @@ function Gate({ server }: { server: Server }) {
       <main className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 px-6 text-center">
         <Logo size={36} />
         <h1 className="font-medium">{t("No workspaces available")}</h1>
-        <p className="text-fg2">
-          {t("Ask the owner to share a workspace with this device, then try again.")}
-        </p>
+        {owner === true ? (
+          <ManageOffers />
+        ) : owner === false ? (
+          <p className="text-fg2">
+            {t("Ask the owner to share a workspace with this device, then try again.")}
+          </p>
+        ) : null}
         <Button busy={workspaces.isFetching} onClick={() => void workspaces.refetch()}>
           {t("Try now")}
         </Button>

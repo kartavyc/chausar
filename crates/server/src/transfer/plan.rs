@@ -270,6 +270,9 @@ pub const FATES: &[(&str, Fate)] = &[
         },
     ),
     ("market_submissions", THIS_COMPUTER),
+    // A server set up from an offer travels, but stays cut off where the offer was never made.
+    ("mcp_offer_workspaces", THIS_COMPUTER),
+    ("mcp_offers", THIS_COMPUTER),
     ("mcp_servers", Power("transport: a program or address agents may use as a tool", Asleep)),
     ("memories", Data),
     ("memory_uses", Data),

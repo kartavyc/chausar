@@ -58,6 +58,7 @@ fn add_account(ctx: &Ctx, i: McpAddAccount) -> Result<McpServer> {
     let Transport::Http { url, .. } = base.transport else {
         return Err(Error::invalid("Only a remote tool server can have another account."));
     };
+    base.ensure_offered()?;
     if base.account_of.is_some() {
         return Err(Error::invalid("Add the account to the original tool server."));
     }
@@ -79,7 +80,7 @@ fn add_account(ctx: &Ctx, i: McpAddAccount) -> Result<McpServer> {
         transport: Transport::Http { url, headers },
         origin: Some(format!("account:{}", i.id)),
     };
-    insert_as(ctx, entry, true, Some(&i.id))?
+    insert_as(ctx, entry, true, super::Source::Account(&i.id))?
         .ok_or_else(|| Error::conflict("An account already uses that label. Choose another."))
 }
 

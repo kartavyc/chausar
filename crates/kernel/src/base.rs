@@ -156,11 +156,17 @@ fn check_place(currency: &str, timezone: &str, language: &str) -> Result<()> {
 /// must be usable before the first asynchronous subscriber catches up.
 pub struct WorkspaceLead(pub fn(&crate::db::Tx, &str) -> Result<()>);
 
+/// Prepare any engine-wide tool server offers for a newly created workspace.
+pub struct WorkspaceOffers(pub fn(&crate::db::Tx, &str) -> Result<()>);
+
 /// Used by both single and team setup, in the transaction creating the rooms.
 pub fn create_ready_workspace(k: &Kernel, tx: &crate::db::Tx, w: WorkspaceCreate) -> Result<Workspace> {
     let result = create_workspace(tx, w)?;
     if let Some(lead) = k.ext::<WorkspaceLead>() {
         (lead.0)(tx, &result.id)?;
+    }
+    if let Some(offers) = k.ext::<WorkspaceOffers>() {
+        (offers.0)(tx, &result.id)?;
     }
     Ok(result)
 }

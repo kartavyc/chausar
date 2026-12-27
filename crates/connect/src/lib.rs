@@ -72,6 +72,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "connect", version: 18, sql: include_str!("sql/018_booking_checks.sql") },
     Migration { module: "connect", version: 19, sql: include_str!("sql/019_reply_watches.sql") },
     Migration { module: "connect", version: 20, sql: include_str!("sql/020_mcp_selection.sql") },
+    Migration { module: "connect", version: 21, sql: include_str!("sql/021_mcp_offers.sql") },
 ];
 
 pub struct Connect {
@@ -122,6 +123,7 @@ impl Module for Connect {
         inbox::register(s);
         phone::register(s);
         calendar::register(s);
+        s.provide(Arc::new(chausar_kernel::base::WorkspaceOffers(mcp::offers::new_workspace)));
         s.subscribe("connect.belongs", &["objects"], belongs::Watch);
     }
     fn also_known(

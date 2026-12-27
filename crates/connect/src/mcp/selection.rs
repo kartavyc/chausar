@@ -53,10 +53,19 @@ impl McpSelection {
 
 impl McpServer {
     pub(super) fn chosen(&self, t: &McpTool) -> bool {
-        self.selection.as_ref().is_none_or(|chosen| chosen.has(&t.name, &t.definition))
+        self.offered.as_ref().is_none_or(|o| o.tool(t).is_some())
+            && self.selection.as_ref().is_none_or(|chosen| chosen.has(&t.name, &t.definition))
     }
     /// `tool` is the full name, `mcp.<server>.<tool>`.
     pub(super) fn ensure_chosen(&self, tool: &str) -> Result<()> {
+        if let Some(t) = self.not_offered.iter().find(|t| t.tool == tool) {
+            self.ensure_offered()?;
+            return Err(Error::new(
+                Code::Denied,
+                format!("{} is not part of what the owner offered from {}.", t.name, self.title),
+            )
+            .recovery("The owner can make a new offer that includes it, in Connections."));
+        }
         match self.withheld.iter().find(|t| t.tool == tool) {
             Some(t) => Err(Error::new(
                 Code::Denied,

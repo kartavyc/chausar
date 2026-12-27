@@ -47,8 +47,11 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
     let server = ctx.read(|db| {
         Ok(db
             .query_row(
-                "SELECT * FROM mcp_servers WHERE workspace_id=? AND name=? AND state='ready'
-             AND enabled=1 AND tools<>'[]' AND json_extract(tools,'$[0].model_checked') IS NOT 1",
+                &format!(
+                    "{} WHERE workspace_id=? AND name=? AND state='ready' AND enabled=1 AND tools<>'[]'
+                     AND json_extract(tools,'$[0].model_checked') IS NOT 1",
+                    offers::SERVERS
+                ),
                 params![ws, namespace],
                 |r| load_row(r, true),
             )
@@ -90,6 +93,7 @@ impl Watch {
         let _ = self.db.write(|tx| {
             let mut s = get(tx, &self.workspace, &self.id)?;
             s.tools.append(&mut s.withheld);
+            s.tools.append(&mut s.not_offered);
             if s.name == self.namespace && !s.tools.is_empty() {
                 tx.execute(
                     "UPDATE mcp_servers SET tools=? WHERE id=?",

@@ -29,6 +29,7 @@ import { serverState, serverWords } from "./servers";
 import { effectWords } from "./words";
 import { ToolAccess } from "./access";
 import { ToolSelection } from "./tool-selection";
+import { OfferServer } from "./workspace-offers";
 import { ServerAccounts, tokenAccount } from "./server-accounts";
 import { ServerLibrary, Output } from "./resources";
 
@@ -135,7 +136,9 @@ function Detail({
     remove.isPending ||
     signIn.isPending ||
     out.isPending;
-  const available = s.enabled && !s.asking && !pending;
+  const allowed = !s.offered || s.offered.current;
+  const active = s.enabled && allowed;
+  const available = active && !s.asking && !pending;
   const answer = async (asking: McpAsking, give: boolean) => {
     if (
       !give &&
@@ -166,6 +169,11 @@ function Detail({
             <StateLabel state={serverState(s)} words={serverWords} />
           )}
           {s.signed_in && <Status tone="done">{t("Signed in")}</Status>}
+          {s.offered && !allowed && !s.offered.assigned && (
+            <p className="text-fg2">
+              {t("The owner took this offer back or it is unavailable on this engine.")}
+            </p>
+          )}
         </div>
         {s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
           <p className="mt-2 wrap-anywhere text-fail">{said(s.last_error.split("\n")[0] ?? "")}</p>
@@ -205,13 +213,14 @@ function Detail({
       {owner && (
         <div className="flex flex-col gap-4">
           <Switch
-            checked={s.enabled}
-            disabled={pending}
+            checked={active}
+            disabled={pending || s.offered?.assigned === false}
             onChange={(enabled) => sw.mutate({ id: s.id, enabled })}
             label={t("On")}
             hint={t("When it is off, nothing starts it and agents do not see its tools.")}
           />
           <div className="flex flex-wrap gap-1.5">
+            <OfferServer server={s} disabled={pending || waiting || !!s.asking || !allowed} />
             <Button
               size="sm"
               disabled={!available || waiting || !!needsLogin}
@@ -258,7 +267,7 @@ function Detail({
               {t("Remove")}
             </Button>
           </div>
-          {device && !s.signed_in && s.enabled && !s.asking && (
+          {device && !s.signed_in && active && !s.asking && (
             <GitHubDevice server={s} disabled={pending} refresh={refresh} />
           )}
           {waiting && (
@@ -282,7 +291,7 @@ function Detail({
           {signIn.error && !needsApp && <Note tone="trouble">{said(signIn.error.message)}</Note>}
         </div>
       )}
-      {browser && !device && owner && s.enabled && !s.asking && !waiting && (needsApp || registering) && (
+      {browser && !device && owner && active && !s.asking && !waiting && (needsApp || registering) && (
         <Registered
           s={s}
           intro={needsApp}
@@ -292,7 +301,7 @@ function Detail({
           }}
         />
       )}
-      {browser && !device && owner && s.enabled && !s.asking && !waiting && !needsApp && !registering && (
+      {browser && !device && owner && active && !s.asking && !waiting && !needsApp && !registering && (
         <div>
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => setRegistering(true)}>
             {t("Use an app I registered")}
@@ -305,14 +314,17 @@ function Detail({
           s={s}
           servers={servers}
           refresh={refresh}
-          disabled={pending || waiting || !!s.asking}
+          disabled={pending || waiting || !!s.asking || !allowed}
         />
       )}
-      {!needsLogin && s.enabled && !s.asking && s.state === "ready" && !waiting && !pending && (
+      {!s.offered && !needsLogin && active && !s.asking && s.state === "ready" && !waiting && !pending && (
         <ServerLibrary id={s.id} />
       )}
-      {owner && !needsLogin && (
-        <ToolSelection s={s} disabled={pending || waiting || !!s.asking} refresh={refresh} />
+      {owner && !needsLogin && allowed && (
+        <ToolSelection s={s} disabled={pending || waiting || !!s.asking || !allowed} refresh={refresh} />
+      )}
+      {s.offered && (s.not_offered?.length ?? 0) > 0 && allowed && (
+        <p className="text-fg2">{t("The offer limits this workspace to the listed tools.")}</p>
       )}
       <Section title={t("Its tools")}>
         {needsLogin ? (

@@ -2,7 +2,7 @@ import { ImportPlugin } from "@/features/connections/import-plugin";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { McpServer, McpServerState } from "@/contracts";
-import { useAction, useHas, useOp } from "@/engine";
+import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -21,9 +21,12 @@ import {
 import { openPanel } from "@/shell/panel";
 import { Directory, ImportServers, type Destination } from "./directory";
 import { useOwner } from "@/shell/role";
+import { ManageOffers } from "./offer-management";
+import { OfferedHere } from "./workspace-offers";
 
 /** What a server is doing, in the words the rest of Connections uses. */
-export function serverState(s: Pick<McpServer, "enabled" | "state">): string {
+export function serverState(s: Pick<McpServer, "enabled" | "state" | "offered">): string {
+  if (s.offered && !s.offered.assigned) return "offer_withdrawn";
   if (!s.enabled) return "switched_off";
   const m: Record<McpServerState, string> = {
     added: "not_tried",
@@ -35,12 +38,14 @@ export function serverState(s: Pick<McpServer, "enabled" | "state">): string {
 }
 export const serverWords: StateWords = {
   switched_off: ["quiet", "Switched off"],
+  offer_withdrawn: ["needs", "Offer withdrawn"],
   not_tried: ["quiet", "Not tried yet"],
 };
 
 /** Tool servers (MCP): programs and services that give agents more tools. */
 export function Servers({ filter = "", expanded = false }: { filter?: string; expanded?: boolean }) {
   const has = useHas("mcp.list");
+  const workspace = useWorkspace();
   const owner = useOwner();
   const [adding, setAdding] = useState<Destination | null>(null);
   const [browse, setBrowse] = useState(false);
@@ -53,6 +58,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
       <Button size="sm" onClick={() => setBrowse(true)}>
         {t("Browse MCP servers")}
       </Button>
+      <ManageOffers />
       <ImportPlugin />
       {canImport && (
         <Button size="sm" onClick={() => setImporting(true)}>
@@ -105,6 +111,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
           </List>
         )}
       </Load>
+      {owner && <OfferedHere key={workspace.id} filter={filter} />}
       {browse && (
         <Directory
           servers={list.data ?? []}

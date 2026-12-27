@@ -11,6 +11,8 @@ pub(crate) mod choice;
 pub(crate) mod email;
 mod forms;
 mod memory;
+mod offer_ops;
+pub(crate) mod offers;
 mod plugin;
 pub(crate) mod selection;
 
@@ -108,6 +110,12 @@ pub struct McpServer {
     /// Listed by the server but not on the owner's `selection`: never offered and never called.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withheld: Vec<McpTool>,
+    /// Set when the owner set it up here from an offer. It can never do more than that offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offered: Option<offers::McpOffered>,
+    /// Listed by the server but not part of the offer: nobody can use or choose these here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_offered: Vec<McpTool>,
     /// The owner's list of tools, shared by all accounts of one server. None: everything it lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<selection::McpSelection>,
@@ -140,6 +148,7 @@ impl McpTool {
 
 impl McpServer {
     pub(crate) fn ensure_enabled(&self) -> Result<()> {
+        self.ensure_offered()?;
         if self.enabled {
             return Ok(());
         }
@@ -148,6 +157,7 @@ impl McpServer {
     }
     fn available(&self) -> bool {
         self.enabled
+            && self.offered.as_ref().is_none_or(|o| o.current)
             && self.state == McpServerState::Ready
             && self.asking.is_none()
             && (self.account_of.is_none() || self.signed_in || self.account_key())
@@ -159,16 +169,20 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<McpServer> {
 }
 fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
     let effects: BTreeMap<String, Effect> = json_col(r, "effects")?;
+    let offered = offers::read(r)?;
     let mut tools = catalog::read(r, compare)?;
     for t in &mut tools {
-        match effects.get(&t.name) {
-            Some(e) => (t.effect, t.classified) = (*e, true),
+        t.definition = selection::definition(t);
+        let strict = || offered.as_ref().and_then(|o| o.tool(t)).and_then(|o| o.effect);
+        match effects.get(&t.name).copied().or_else(strict) {
+            Some(e) => (t.effect, t.classified) = (e, true),
             None => (t.effect, t.classified) = (Effect::Send, false),
         }
-        t.definition = selection::definition(t);
     }
     let selection = selection::read(r)?;
     // Comparing needs everything the server listed. Everyone else gets only what was chosen.
+    let (tools, not_offered): (Vec<_>, Vec<_>) =
+        tools.into_iter().partition(|t| compare || offered.as_ref().is_none_or(|o| o.tool(t).is_some()));
     let (tools, withheld) = tools
         .into_iter()
         .partition(|t| compare || selection.as_ref().is_none_or(|chosen| chosen.has(&t.name, &t.definition)));
@@ -184,6 +198,8 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
         state: enum_col(r, "state")?,
         tools,
         withheld,
+        offered,
+        not_offered,
         selection,
         last_error: r.get("last_error")?,
         enabled: r.get::<_, i64>("enabled")? != 0,
@@ -200,7 +216,7 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
 }
 pub fn get(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<McpServer> {
     c.query_row(
-        "SELECT * FROM mcp_servers WHERE id=? AND workspace_id=? AND state<>'removed'",
+        &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
         params![id, ws],
         load,
     )
@@ -208,9 +224,10 @@ pub fn get(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<McpServer> {
     .ok_or_else(|| Error::not_found("MCP server", id))
 }
 pub fn list(c: &rusqlite::Connection, ws: &str) -> Result<Vec<McpServer>> {
-    let mut q = c.prepare_cached(
-        "SELECT * FROM mcp_servers WHERE workspace_id=? AND state<>'removed' ORDER BY name",
-    )?;
+    let mut q = c.prepare_cached(&format!(
+        "{} WHERE workspace_id=? AND state<>'removed' ORDER BY name",
+        offers::SERVERS
+    ))?;
     Ok(q.query_map([ws], load)?.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -283,10 +300,24 @@ pub fn add(ctx: &Ctx, i: McpAdd) -> Result<McpServer> {
 
 /// Imports are idempotent even if two windows import the same file concurrently.
 pub(crate) fn insert(ctx: &Ctx, i: McpAdd, only_new: bool) -> Result<Option<McpServer>> {
-    insert_as(ctx, i, only_new, None)
+    insert_as(ctx, i, only_new, Source::Owner)
 }
 
-fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, parent: Option<&str>) -> Result<Option<McpServer>> {
+/// What a new server is made from, and so what it may never go beyond.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Owner,
+    /// Another account of this server.
+    Account(&'a str),
+    /// An offer to this workspace, and the grant the owner saw.
+    Offer {
+        id: &'a str,
+        grant: &'a str,
+    },
+}
+
+fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, from: Source<'_>) -> Result<Option<McpServer>> {
+    let parent = if let Source::Account(id) = from { Some(id) } else { None };
     let ws = ctx.workspace()?.to_string();
     let base = if parent.is_some() { accounts::namespace() } else { slug(&i.name) };
     let id = new_id("mcp");
@@ -329,6 +360,10 @@ fn insert_as(ctx: &Ctx, i: McpAdd, only_new: bool, parent: Option<&str>) -> Resu
         )?;
         if let Some(parent) = parent {
             selection::inherit(tx, parent, &id)?;
+            offers::inherit(tx, &get(tx, &ws, parent)?, &id)?;
+        }
+        if let Source::Offer { id: offer, grant } = from {
+            offers::bind(tx, &ws, &id, offer, grant)?;
         }
         crate::mcp_place::on_add(ctx, tx, &id, &stored, &secrets)?;
         tx.emit(NewEvent::new(&ws, "mcp_servers", "created", &id, json!({ "name": name })))?;
@@ -767,7 +802,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
         }
         let current = tx
             .query_row(
-                "SELECT * FROM mcp_servers WHERE id=? AND workspace_id=? AND state<>'removed'",
+                &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
                 params![id, ws],
                 |r| load_row(r, true),
             )
@@ -970,6 +1005,7 @@ pub fn register(s: &mut Setup) {
     crate::mcp_oauth::device::register(s);
     forms::register(s);
     memory::register(s);
+    offer_ops::register(s);
     selection::register(s);
     s.machine::<McpServerMachine>();
     let o = &mut s.ops;
@@ -1025,7 +1061,13 @@ pub fn register(s: &mut Setup) {
     );
     o.add(Op::read("mcp.list", "List MCP servers"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?;
-        c.read(|db| list(db, ws))
+        let mut servers = c.read(|db| list(db, ws))?;
+        if !matches!(c.actor, chausar_kernel::Actor::Owner) {
+            for server in &mut servers {
+                server.not_offered.clear();
+            }
+        }
+        Ok::<_, Error>(servers)
     });
     o.add(
         Op::new(Effect::Act, "mcp.test", "Start or check an MCP server")
@@ -1050,8 +1092,11 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: McpSwitch| async move {
             let ws = c.workspace()?.to_string();
             let h = hub(&c)?;
-            c.read(|db| get(db, &ws, &i.id))?;
             let server = c.write(|tx| {
+                let s = get(tx, &ws, &i.id)?;
+                if i.enabled {
+                    offers::renew(&c, tx, &s)?;
+                }
                 tx.execute(
                     "UPDATE mcp_servers SET enabled=?, updated_at=? WHERE id=?",
                     params![i.enabled as i64, tx.now, i.id],
@@ -1176,6 +1221,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
             let r = client.list_all_resources().await.map_err(|e| service_error(&s.title, e))?;
@@ -1188,6 +1234,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: McpResourceRead| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
             let r = client
@@ -1202,6 +1249,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
             let r = client.list_all_prompts().await.map_err(|e| service_error(&s.title, e))?;
@@ -1214,6 +1262,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: McpPromptGet| async move {
             let ws = c.workspace()?.to_string();
             let s = c.read(|db| get(db, &ws, &i.id))?;
+            s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
             let mut p = GetPromptRequestParams::new(i.name);

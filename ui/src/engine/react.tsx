@@ -143,8 +143,14 @@ export function WorkspaceProvider({ workspace, children }: { workspace: Workspac
   return <WorkspaceScope workspace={workspace}>{children}</WorkspaceScope>;
 }
 /** Target reads and edits at a specific workspace without switching the current window or
- * the default for future ones. Only use inside an already authorised workspace picker. */
-export function WorkspaceScope({ workspace, children }: { workspace: Workspace; children: ReactNode }) {
+ * the default for future ones. Pass null for operations that belong to the engine. */
+export function WorkspaceScope({
+  workspace,
+  children,
+}: {
+  workspace: Workspace | null;
+  children: ReactNode;
+}) {
   return <WorkspaceContext value={workspace}>{children}</WorkspaceContext>;
 }
 /** The open workspace. Its currency, time zone and language decide how things are shown. */

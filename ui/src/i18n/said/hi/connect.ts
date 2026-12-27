@@ -2,6 +2,36 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose at least one tool to offer.": "प्रस्ताव में शामिल करने के लिए कम से कम एक टूल चुनें।",
+  "Choose more workspaces for that offer instead.": "उसी प्रस्ताव के लिए और कार्यस्थान चुनें।",
+  "Choose the original tool server to make an offer.": "प्रस्ताव बनाने के लिए मूल टूल सर्वर चुनें।",
+  "Choose which workspaces have an offer": "चुनें कि प्रस्ताव किन कार्यस्थानों को मिले",
+  "Choose workspaces other than the one this server is in.": "सर्वर के अपने कार्यस्थान से अलग कार्यस्थान चुनें।",
+  "Enter this workspace's own value for {name}.": "{name} के लिए इसी कार्यस्थान का मान डालें।",
+  "List tool servers offered to this workspace": "इस कार्यस्थान को प्रस्तावित टूल सर्वर दिखाएँ",
+  "List tool servers offered to workspaces": "कार्यस्थानों को प्रस्तावित टूल सर्वर दिखाएँ",
+  "Offer a tool server to workspaces": "कार्यस्थानों को टूल सर्वर का प्रस्ताव दें",
+  "One of these workspaces is archived or gone.": "इनमें से एक कार्यस्थान संग्रह में है या अब उपलब्ध नहीं है।",
+  "Only the owner can offer tool servers to workspaces.":
+    "सिर्फ़ मालिक कार्यस्थानों को टूल सर्वर का प्रस्ताव दे सकता है।",
+  "Remove an offer": "प्रस्ताव हटाएँ",
+  "Set up an offered tool server here": "प्रस्तावित टूल सर्वर यहाँ सेट अप करें",
+  "That tool server offer no longer exists.": "टूल सर्वर का वह प्रस्ताव अब उपलब्ध नहीं है।",
+  "The owner can make a new offer that includes it, in Connections.":
+    "मालिक कनेक्शन में नया प्रस्ताव बनाकर इसे शामिल कर सकता है।",
+  "The owner can offer it to this workspace again, or remove it in Connections.":
+    "मालिक इसे इस कार्यस्थान को फिर प्रस्तावित कर सकता है या कनेक्शन में हटा सकता है।",
+  "This offer covers only the tools listed in it.": "इस प्रस्ताव में सिर्फ़ उसकी सूची के टूल शामिल हैं।",
+  "This offer does not ask for one of these values.": "इस प्रस्ताव में इनमें से एक मान की ज़रूरत नहीं है।",
+  "This tool server came from an offer itself.": "यह टूल सर्वर खुद एक प्रस्ताव से सेट अप हुआ था।",
+  "This tool server is no longer offered to this workspace.": "यह टूल सर्वर अब इस कार्यस्थान को प्रस्तावित नहीं है।",
+  "This workspace already has this tool server.": "इस कार्यस्थान में यह टूल सर्वर पहले से मौजूद है।",
+  "Who has this offer changed in another window.":
+    "यह प्रस्ताव किन कार्यस्थानों को मिला है, इसकी सूची दूसरी विंडो में बदल गई।",
+  "{name} is not part of what the owner offered from {title}.":
+    "मालिक ने {title} से जो टूल प्रस्तावित किए, उनमें {name} शामिल नहीं है।",
+  "{title} is no longer offered to this workspace.": "{title} अब इस कार्यस्थान को प्रस्तावित नहीं है।",
+
   "Request a GitHub device code": "GitHub का डिवाइस कोड माँगें",
   "Check GitHub device sign-in": "GitHub पर डिवाइस से साइन इन की स्थिति जाँचें",
   "Cancel GitHub device sign-in": "GitHub पर डिवाइस से साइन इन रद्द करें",
