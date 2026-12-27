@@ -261,6 +261,26 @@ it("only the view that remembered the grant revokes it on leaving", async () => 
   });
 });
 
+it("stops a pending fix when this device's location permission is withdrawn", async () => {
+  const { status, answers } = location();
+  const permission = Object.assign(new EventTarget(), { state: "granted" });
+  vi.stubGlobal("navigator", { geolocation: device, permissions: { query: async () => permission } });
+  const view = await mount(useConsent);
+  await act(() => {
+    void view.get().answer("remember");
+  });
+  await act(fix);
+  status.request = "next";
+  await signal("location");
+  expect(device.getCurrentPosition).toHaveBeenCalledTimes(2);
+  await act(() => {
+    permission.state = "denied";
+    permission.dispatchEvent(new Event("change"));
+  });
+  await act(fix);
+  expect(answers).toEqual(["remember", "revoke"]);
+});
+
 const picture = (id: string) => ({ document: id, data: id, width: 1280, height: 800 });
 
 /** The real live tab, its stream and its input, over a document that can lose focus. */

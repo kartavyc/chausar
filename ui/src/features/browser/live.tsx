@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Globe, Hand, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Money, Tab } from "@/contracts";
+import type { CheckoutReview, Tab } from "@/contracts";
 import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, IconButton, Input, Load, money, StateLabel, type StateWords, Status, toast } from "@/kit";
@@ -27,9 +27,6 @@ const words: StateWords = {
   closed: ["done", "Closed"],
 };
 
-type CheckoutReview = { merchant?: string; site?: string; total?: Money; changed: boolean };
-type LiveTabInfo = Tab & { checkout?: CheckoutReview };
-
 /** A tab as it looks right now, with the controls to drive it yourself. */
 export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   const tab = useOp("browser.tab", { tab: id }, { topics: ["browser_tabs", "browser_profiles"] });
@@ -49,7 +46,7 @@ export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   );
 }
 
-function Live({ tab, compact }: { tab: LiveTabInfo; compact?: boolean }) {
+function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const { frame, failed, retry, pause } = useLiveFrame(tab);
   const profiles = useTabProfiles();
   const profile = profiles.get(tab.profile_id);
@@ -155,7 +152,7 @@ function Live({ tab, compact }: { tab: LiveTabInfo; compact?: boolean }) {
       {live && checkout && <CheckoutNotice review={checkout} mine={mine} />}
       {live && !checkout && (
         <>
-          {frame && <LocationRequest tab={tab} />}
+          {frame?.document && <LocationRequest tab={tab} documentId={frame.document} />}
           <SiteLine tab={tab} />
           <AgentChanged tab={tab.id} />
           <Held profile={tab.profile_id} site={tab.site} />

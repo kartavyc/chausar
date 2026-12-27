@@ -19,8 +19,9 @@ export const hi = {
     "जगह साझा होने की पुष्टि नहीं हो पाई। इस डिवाइस की अनुमति और पेज जाँचें।",
   "Location sharing is on for this page for up to five minutes. Leaving the page ends it.":
     "इस पेज के साथ ज़्यादा से ज़्यादा पाँच मिनट तक आपकी जगह साझा होगी। पेज छोड़ने पर यह बंद हो जाएगी।",
-  "Share this device’s location with this page? The site may keep it.":
-    "इस पेज को इस डिवाइस की जगह बताएँ? साइट इसे सहेज सकती है।",
+  "Share this device’s location with this page?": "इस पेज को इस डिवाइस की जगह बताएँ?",
+  "The reading goes through the connected server to this page. The site may keep it.":
+    "इस डिवाइस की जगह जुड़े हुए सर्वर के ज़रिए इस पेज तक जाएगी। साइट इसे सहेज सकती है।",
   "Share once": "एक बार साझा करें",
   "Share for five minutes": "पाँच मिनट के लिए साझा करें",
   "Don’t share": "साझा न करें",

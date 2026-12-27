@@ -3,11 +3,28 @@ use chausar_browser::{
     hub::{Hub, LiveTab},
     page::eval,
 };
-use chausar_kernel::MINUTE;
+use chausar_kernel::{Actor, MINUTE, Role};
 use std::sync::Arc;
 
 const STATUS: &str = "browser.location";
 const ANSWER: &str = "browser.location_answer";
+
+#[tokio::test]
+async fn only_owners_can_see_or_answer_location_requests() {
+    let k = testkit::kernel(vec![Box::new(BrowserModule)]).await;
+    let ws = testkit::first_workspace(&k);
+    let input = json!({"tab":"local","origin":"http://127.0.0.1:8000","choice":"deny","request":"sample"});
+    for role in [Role::Member, Role::Viewer] {
+        let c = k
+            .ctx(Actor::Person { device_id: "sample".into(), role }, Some(&ws))
+            .with_device(Some("sample"), true)
+            .with_remote_origin(true);
+        assert_eq!(c.call(STATUS, json!({"tab":"local"})).await.unwrap_err().code, Code::Denied);
+        assert_eq!(c.call(ANSWER, input.clone()).await.unwrap_err().code, Code::Denied);
+    }
+    let no_device = testkit::owner(&k).with_remote_origin(true);
+    assert_eq!(no_device.call(ANSWER, input).await.unwrap_err().code, Code::Denied);
+}
 
 async fn status(c: &Ctx, t: &LiveTab) -> Value {
     c.call(STATUS, json!({"tab":t.id})).await.unwrap()
@@ -44,6 +61,12 @@ async fn exact_device_site_and_callback_only_with_no_location_log() {
     let host = testkit::owner(&k);
     let device = host.clone().with_device(Some("phone"), true).with_remote_origin(true);
     let unprotected = host.clone().with_device(Some("phone"), false).with_remote_origin(true);
+    let else_ws =
+        host.call("workspaces.create", json!({"name":"Another workplace","kind":"business"})).await.unwrap();
+    let else_device = k
+        .ctx(Actor::Owner, Some(else_ws["id"].as_str().unwrap()))
+        .with_device(Some("phone"), true)
+        .with_remote_origin(true);
     assert!(
         host.call(
             "browser.site_permission",
@@ -58,6 +81,8 @@ async fn exact_device_site_and_callback_only_with_no_location_log() {
     assert!(device.call(ANSWER, once).await.is_err());
     assert!(status(&device, &b).await["request"].is_null());
     assert!(unprotected.call(ANSWER, answer.clone()).await.is_err());
+    assert!(else_device.call(STATUS, json!({"tab":a.id})).await.is_err());
+    assert!(else_device.call(ANSWER, answer.clone()).await.is_err());
     for (key, value) in [
         ("position", Value::Null),
         ("tab", json!(b.id)),
@@ -143,7 +168,7 @@ async fn reload_navigation_expiry_and_cancellation_discard_location_answers() {
     fresh["choice"] = json!("remember");
     c.call(ANSWER, fresh).await.unwrap();
     let before = request(&c, &a, &base).await;
-    eval(&a, "history.pushState({},'', '/new');true").await.unwrap();
+    eval(&a, "history.pushState({},'', location.href);true").await.unwrap();
     assert!(c.call(ANSWER, before).await.is_err());
     assert!(status(&c, &a).await["grant"].is_null());
     let same_doc = request(&c, &a, &base).await;

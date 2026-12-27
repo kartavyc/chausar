@@ -9,11 +9,24 @@
   const uuid = crypto.randomUUID.bind(crypto);
   const now = Date.now.bind(Date);
   const later = window.setTimeout.bind(window);
+  const nav = window.navigation;
+  const entry = () => nav?.currentEntry?.id;
+  let visit = uuid();
+  let visitUrl = location.href, visitEntry = entry();
   let pending, next = 0;
+  const tell = (callback = "") => report(visit + ":" + callback);
+  const samePage = () => visitUrl === location.href && visitEntry === entry();
+  function leave() {
+    pending = undefined;
+    visit = uuid();
+    visitUrl = location.href;
+    visitEntry = entry();
+    tell();
+  }
   function finish(item, code, coords) {
     if (pending !== item) return false;
     pending = undefined;
-    report("-" + item.id);
+    tell("-" + item.id);
     if (code) item.fail?.({code, message: code === 3 ? "Timeout" : "Permission denied",
                            PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3});
     else item.ok({coords: {altitude: null, altitudeAccuracy: null, heading: null,
@@ -23,18 +36,15 @@
   function ask(ok, fail, options) {
     if (typeof ok !== "function") throw new TypeError("Expected a callback");
     const number = ++next;
-    if (pending && pending.url !== location.href) {
-      report("-" + pending.id);
-      pending = undefined;
-    }
+    if (!samePage()) leave();
     if (pending) {
       later(() => fail?.({code: 2, message: "Position unavailable"}), 0);
       return number;
     }
     const timeout = Math.min(60000, Math.max(0, options?.timeout ?? 60000));
-    const item = {id: uuid(), number, ok, fail, url: location.href, until: now() + timeout};
+    const item = {id: uuid(), number, ok, fail, until: now() + timeout};
     pending = item;
-    report(item.id);
+    tell(item.id);
     later(() => finish(item, 3), timeout);
     return number;
   }
@@ -44,15 +54,16 @@
     watchPosition: {value: ask},
     clearWatch: {value(number) {
       if (pending?.number === number) {
-        report("-" + pending.id);
+        tell("-" + pending.id);
         pending = undefined;
       }
     }},
   });
-  Object.defineProperty(window, "__chausarLocationAnswer", {value(id, origin, coords) {
-    if (!pending || pending.id !== id || pending.url !== location.href ||
+  Object.defineProperty(window, "__chausarLocationAnswer", {value(expectedVisit, id, origin, coords) {
+    if (visit !== expectedVisit || !pending || pending.id !== id || !samePage() ||
         location.origin !== origin || now() >= pending.until) return false;
     return finish(pending, coords ? 0 : 1, coords);
   }});
-  addEventListener("pagehide", () => { pending = undefined; });
+  nav?.addEventListener("currententrychange", leave);
+  addEventListener("pagehide", leave);
 })();

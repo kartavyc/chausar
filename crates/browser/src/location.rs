@@ -31,8 +31,29 @@ struct Grant {
 #[derive(Default)]
 pub(crate) struct Location {
     document: Option<Document>,
+    visit: Option<String>,
+    generation: Arc<()>,
     request: Option<Request>,
     grant: Option<Grant>,
+}
+
+impl Location {
+    fn clear(&mut self) {
+        self.generation = Arc::new(());
+        self.request = None;
+        self.grant = None;
+    }
+
+    fn grant(&self, c: &Ctx, agent: Option<&str>) -> Option<&str> {
+        self.grant
+            .as_ref()
+            .filter(|g| {
+                c.k.now() < g.expires
+                    && g.agent.as_deref() == agent
+                    && g.device.as_deref() == c.protected_device()
+            })
+            .map(|g| g.id.as_str())
+    }
 }
 
 fn state(t: &LiveTab) -> MutexGuard<'_, Location> {
@@ -40,9 +61,7 @@ fn state(t: &LiveTab) -> MutexGuard<'_, Location> {
 }
 
 pub(crate) fn clear(t: &LiveTab) {
-    let mut s = state(t);
-    s.request = None;
-    s.grant = None;
+    state(t).clear();
 }
 
 pub(crate) async fn install(t: &LiveTab) -> Result<()> {
@@ -96,21 +115,34 @@ pub(crate) fn event(k: &Kernel, t: &LiveTab, method: &str, p: &Value) {
             if !s.document.as_ref().is_some_and(|d| p["executionContextId"] == d.id) {
                 return;
             }
-            let Some(value) = p["payload"].as_str() else { return };
-            if let Some(id) = value.strip_prefix('-') {
-                if s.request.as_ref().is_some_and(|r| r.callback == id) {
-                    s.request = None;
-                }
-            } else if uuid::Uuid::try_parse(value).is_ok()
-                && s.request.as_ref().is_none_or(|r| k.now() >= r.expires)
-            {
-                s.request = Some(Request {
-                    id: new_id("location"),
-                    callback: value.into(),
-                    expires: k.now() + MINUTE,
-                });
-            } else {
+            let Some((visit, callback)) = p["payload"].as_str().and_then(|v| v.split_once(':')) else {
                 return;
+            };
+            if uuid::Uuid::try_parse(visit).is_err() {
+                return;
+            }
+            if let Some(id) = callback.strip_prefix('-') {
+                if s.visit.as_deref() != Some(visit) || s.request.as_ref().is_none_or(|r| r.callback != id) {
+                    return;
+                }
+                s.request = None;
+            } else {
+                if !callback.is_empty() && uuid::Uuid::try_parse(callback).is_err() {
+                    return;
+                }
+                // The bridge also marks visits when Chrome keeps the execution context. A new
+                // request carries the marker even if the navigation event never reached us.
+                if s.visit.as_deref() != Some(visit) {
+                    s.clear();
+                    s.visit = Some(visit.into());
+                }
+                if !callback.is_empty() && s.request.as_ref().is_none_or(|r| k.now() >= r.expires) {
+                    s.request = Some(Request {
+                        id: new_id("location"),
+                        callback: callback.into(),
+                        expires: k.now() + MINUTE,
+                    });
+                }
             }
             k.signal(Some(&t.workspace_id), &t.id, "location", json!({}));
         }
@@ -164,7 +196,11 @@ fn live(c: &Ctx, tab: &str) -> Result<(Arc<LiveTab>, Option<String>)> {
         return Err(Error::new(Code::Denied, "Only the owner on a secure connection can share location."));
     }
     let row = check_turn(c, tab)?;
-    let t = Hub::of(&c.k)?.live(tab).filter(|t| t.profile_id == row.profile_id).ok_or_else(stale)?;
+    let workspace = c.workspace()?;
+    let t = Hub::of(&c.k)?
+        .live(tab)
+        .filter(|t| t.workspace_id == workspace && t.profile_id == row.profile_id)
+        .ok_or_else(stale)?;
     Ok((t, row.agent_id))
 }
 
@@ -173,11 +209,7 @@ fn status(c: &Ctx, t: &LiveTab, agent: &Option<String>) -> LocationStatus {
     let Some(doc) = s.document.as_ref() else { return LocationStatus::default() };
     let now = c.k.now();
     let request = s.request.as_ref().filter(|r| now < r.expires).map(|r| r.id.clone());
-    let grant = s
-        .grant
-        .as_ref()
-        .filter(|g| now < g.expires && &g.agent == agent && g.device.as_deref() == c.protected_device())
-        .map(|g| g.id.clone());
+    let grant = s.grant(c, agent.as_deref()).map(str::to_string);
     LocationStatus { origin: Some(doc.origin.clone()), request, grant }
 }
 
@@ -185,14 +217,21 @@ async fn answer(c: Ctx, i: LocationAnswer) -> Result<LocationStatus> {
     use LocationChoice::*;
     let (t, agent) = live(&c, &i.tab)?;
     let _guard = t.control.lock().await;
-    if agent != i.agent_id || status(&c, &t, &agent).origin.as_ref() != Some(&i.origin) {
+    if agent != i.agent_id {
         return Err(stale());
     }
     if matches!(i.choice, Revoke) {
-        if i.grant.is_none() || status(&c, &t, &agent).grant != i.grant {
-            return Err(stale());
+        c.before_acting()?;
+        {
+            let mut s = state(&t);
+            if !s.document.as_ref().is_some_and(|d| d.origin == i.origin)
+                || i.grant.is_none()
+                || s.grant(&c, agent.as_deref()) != i.grant.as_deref()
+            {
+                return Err(stale());
+            }
+            s.grant = None;
         }
-        state(&t).grant = None;
         c.k.signal(Some(&t.workspace_id), &i.tab, "location", json!({}));
         return Ok(status(&c, &t, &agent));
     }
@@ -209,49 +248,49 @@ async fn answer(c: Ctx, i: LocationAnswer) -> Result<LocationStatus> {
     }
     let (frame, _, url) = crate::reader::frame(&t).await.map_err(|_| stale())?;
     let (current, owner) = live(&c, &i.tab)?;
-    let view = status(&c, &t, &owner);
     if frame != t.target
         || !Arc::ptr_eq(&t, &current)
         || agent != owner
         || origin(&url).as_ref() != Some(&i.origin)
-        || view.origin.as_ref() != Some(&i.origin)
-        || (matches!(i.choice, Reuse) && (i.grant.is_none() || i.grant != view.grant))
     {
         return Err(stale());
     }
     c.before_acting()?;
-    let document = t.refs.lock().unwrap_or_else(|p| p.into_inner()).document.clone();
-    let (unique, callback) = {
+    let (unique, visit, callback, generation) = {
         let mut s = state(&t);
-        let unique = s.document.as_ref().ok_or_else(stale)?.unique.clone();
+        let d = s.document.as_ref().filter(|d| d.origin == i.origin).ok_or_else(stale)?;
+        if matches!(i.choice, Reuse)
+            && (i.grant.is_none() || s.grant(&c, agent.as_deref()) != i.grant.as_deref())
+        {
+            return Err(stale());
+        }
         let r = s
             .request
             .as_ref()
             .filter(|r| Some(&r.id) == i.request.as_ref() && c.k.now() < r.expires)
             .ok_or_else(stale)?;
-        let callback = r.callback.clone();
+        let target =
+            (d.unique.clone(), s.visit.clone().ok_or_else(stale)?, r.callback.clone(), s.generation.clone());
         s.request = None;
         if !matches!(i.choice, Reuse) {
             s.grant = None;
         }
-        (unique, callback)
+        target
     };
     // Even if navigation wins the race after the frame check, Chrome cannot
     // run this in a replacement document. Never surface protocol error details.
     let reply = t.cdp.call(Some(&t.session), "Runtime.callFunctionOn", json!({
         "uniqueContextId": unique,
-        "functionDeclaration": "function(id, origin, coords) { return this.__chausarLocationAnswer(id, origin, coords); }",
-        "arguments": [{"value":callback}, {"value":i.origin}, {"value":i.position}],
+        "functionDeclaration": "function(visit, id, origin, coords) { return this.__chausarLocationAnswer(visit, id, origin, coords); }",
+        "arguments": [{"value":visit}, {"value":callback}, {"value":i.origin}, {"value":i.position}],
         "returnByValue": true, "silent":true, "timeout":2500
     })).await.map_err(|_| stale())?;
     if reply["result"]["value"] != true {
         return Err(stale());
     }
-    if matches!(i.choice, Remember)
-        && Arc::ptr_eq(&document, &t.refs.lock().unwrap_or_else(|p| p.into_inner()).document)
-    {
+    if matches!(i.choice, Remember) {
         let mut s = state(&t);
-        if s.document.as_ref().is_some_and(|d| d.unique == unique) {
+        if Arc::ptr_eq(&generation, &s.generation) {
             s.grant = Some(Grant {
                 id: new_id("grant"),
                 agent: agent.clone(),
