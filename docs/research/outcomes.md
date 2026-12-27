@@ -74,6 +74,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. | chat-team-post | 3 | team-post.png team-change.png team-post-hi.png |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
+| Settings → AI sign-in | Explain which programs need a local check. Open the matching sign-in warning in Hindi, then reject a stale notice. | ai-programs | 9 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 4 | folder.png hi.png |
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
@@ -135,7 +136,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
 | Chat → Separate discussions | Change the lead and readers of a group, remove an agent, check drafts and reopen only discussions that were open when the group closed. Set the work limit and continue a held handoff in Hindi. | chat-discussions | 5 | |
-| Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 3 | suggestion.png |
+| Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 4 | suggestion.png |
 | Chat → Scheduled research | Handle a missing skill, schedule a report and change AI after restart. Check the exact cited revision against a conflicting later edit. | scheduled-research | 1 | scheduled.png report.png missing-skill.png answer.png provenance.png |
 | Chat → Resume a team | Interrupt one specialist, restore only the unfinished work and have a separate reviewer check the delivered bytes against their sources. | chat-team-recovery | 2 | together.png blocked.png delivery.png replies-hi.png |
 | Chat → Invite to a meeting | Review a link without sending. Cancel a waiting guest, visit again and keep each visit’s transcript and private notes separate. | chat-meeting-invite | 2 | |
