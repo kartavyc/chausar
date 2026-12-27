@@ -72,6 +72,7 @@ const MakePost = lazy(() => import("@/features/content/from-reply"));
 const QUICK = ["👍", "❤️", "🎉", "👀", "🙏"];
 
 export type MessageProps = {
+  canChat: boolean;
   lesson?: LessonHint;
   mine: boolean;
   group: boolean;
@@ -136,7 +137,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const last = parts.at(-1);
   const firstTry = again && last?.type === "text" ? last : undefined;
   const body =
-    editing && mine ? (
+    editing && mine && p.canChat ? (
       <EditMessage message={m} onClose={() => setEditing(false)} />
     ) : (
       <PosterOrigin
@@ -239,7 +240,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             </div>
           </div>
         )}
-        {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} />}
+        {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} canChat={p.canChat} />}
         {!writing && !editing && (
           <Bar mine={mine} edited={m.edited_at} id={m.id}>
             <CopyMessage text={textOf(parts)} />
@@ -382,9 +383,20 @@ function Quoted({ m, onGoTo }: { m: Message; onGoTo: (id: string) => void }) {
   );
 }
 
-function Reactions({ message: m, mine, self }: { message: Message; mine: boolean; self?: string | null }) {
+function Reactions({
+  message: m,
+  mine,
+  self,
+  canChat,
+}: {
+  message: Message;
+  mine: boolean;
+  self?: string | null;
+  canChat: boolean;
+}) {
   const react = useAction("messages.react");
-  const may = useMay("messages.react");
+  const mayReact = useMay("messages.react");
+  const may = canChat && mayReact;
   const { byId } = useAgents();
   const { list } = usePeople();
   const name = (id: string) => {
@@ -469,7 +481,18 @@ function EditMessage({ message: m, onClose }: { message: Message; onClose: () =>
 }
 
 function useMessageMenu(
-  { message: m, store, onFollow, onShare, onForward, onBackdrop, onClearBackdrop, agent, mine }: MessageProps,
+  {
+    message: m,
+    store,
+    onFollow,
+    onShare,
+    onForward,
+    onBackdrop,
+    onClearBackdrop,
+    agent,
+    mine,
+    canChat,
+  }: MessageProps,
   menuButton: React.RefObject<HTMLButtonElement | null>,
   onEdit: () => void,
   onPost?: () => void,
@@ -486,19 +509,21 @@ function useMessageMenu(
   const text = () => textOf(store.partsOf(m.id));
   const images = onBackdrop ? backdropImages(m) : [];
   return [
-    can("messages.react") && {
-      label: t("React"),
-      icon: SmilePlus,
-      items: QUICK.map((emoji) => ({
-        label: emoji,
-        onSelect: () => react.mutate({ id: m.id, emoji }),
-      })),
-    },
-    can("messages.pin") && {
-      label: m.pinned ? t("Unpin") : t("Pin"),
-      icon: m.pinned ? PinOff : Pin,
-      onSelect: () => pin.mutate({ id: m.id, pinned: !m.pinned }),
-    },
+    canChat &&
+      can("messages.react") && {
+        label: t("React"),
+        icon: SmilePlus,
+        items: QUICK.map((emoji) => ({
+          label: emoji,
+          onSelect: () => react.mutate({ id: m.id, emoji }),
+        })),
+      },
+    canChat &&
+      can("messages.pin") && {
+        label: m.pinned ? t("Unpin") : t("Pin"),
+        icon: m.pinned ? PinOff : Pin,
+        onSelect: () => pin.mutate({ id: m.id, pinned: !m.pinned }),
+      },
     canSpeak &&
       reader && {
         label: reading ? t("Stop reading") : t("Read aloud"),
@@ -513,7 +538,8 @@ function useMessageMenu(
                 m.sender.kind === "agent" ? voices.local(m.sender.agent_id) : undefined,
               ),
       },
-    onShare &&
+    canChat &&
+      onShare &&
       m.state === "complete" &&
       m.sender.kind !== "chausar" &&
       (m.sender.kind !== "agent" || (agent?.state === "active" && !agent.hidden)) &&
@@ -522,7 +548,8 @@ function useMessageMenu(
         icon: SendHorizontal,
         onSelect: () => onShare(text().slice(0, 240)),
       },
-    onForward &&
+    canChat &&
+      onForward &&
       Boolean(forwardWords(m)) && {
         label: t("Forward to channel"),
         icon: Forward,
@@ -544,6 +571,7 @@ function useMessageMenu(
     onClearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: onClearBackdrop },
     onPost && { label: t("Use in a post"), icon: ImagePlus, onSelect: onPost },
     mine &&
+      canChat &&
       can("messages.edit") &&
       !m.parts.some((p) => p.type === "team_post") && { label: t("Edit"), icon: Pencil, onSelect: onEdit },
     "separator",
@@ -557,11 +585,12 @@ function useMessageMenu(
         icon: CalendarClock,
         onSelect: () => onFollow(text()),
       },
-    can("conversations.branch") && {
-      label: t("Continue separately from here"),
-      icon: GitBranch,
-      onSelect: () => branch.mutate({ id: m.conversation_id, message_id: m.id }),
-    },
+    canChat &&
+      can("conversations.branch") && {
+        label: t("Continue separately from here"),
+        icon: GitBranch,
+        onSelect: () => branch.mutate({ id: m.conversation_id, message_id: m.id }),
+      },
     Boolean(m.run_id) && {
       label: t("How this was made"),
       icon: Info,

@@ -26,7 +26,7 @@ import {
   StateLabel,
   full,
 } from "@/kit";
-import { useOwner } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AgentDefaults } from "./defaults";
 import { SharedGuidance } from "./guidance";
@@ -38,7 +38,6 @@ import { StopAllButton } from "./stop-all";
 import { Face, useAgents } from "./use-agents";
 import { about } from "./words";
 import { agentName } from "./names";
-import { useCan } from "@/shell/role";
 
 /** The team: who there is, what each is for, and what each is doing now. */
 export default function Team() {
@@ -71,10 +70,11 @@ function CurrentTeam() {
   const hidden = (query.data ?? []).filter((a) => a.hidden && a.state !== "archived");
   const arrange = useAction("agents.arrange");
   const canArrange = useCan()("agents.arrange");
+  const access = useAgentAccess();
   // The list as the engine orders it, apart from groups: moving swaps two neighbours of one group.
   const order = team.map((a) => a.id);
   const move = (a: Agent, by: -1 | 1) => {
-    if (!canArrange || a.lead) return;
+    if (!canArrange || !access(order, "manage") || a.lead) return;
     const mates = team.filter(
       (x) => (x.folder ?? "") === (a.folder ?? "") && x.pinned === a.pinned && !x.lead,
     );
@@ -199,6 +199,7 @@ function Member({
   const paused = a.state === "paused";
   // Anyone working here may pause one; setting it going again is the owner's, and a viewer looks.
   const can = useCan();
+  const access = useAgentAccess();
   const { openAgent } = controls;
   const [show, setShow] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
@@ -257,7 +258,7 @@ function Member({
           <>
             {/* Keep the menu trigger visible so dialogs can always return focus to it. */}
             <div className="hidden items-center gap-1.5 group-focus-within/row:flex group-hover/row:flex touch:flex">
-              {visible && controls.allowChat && (
+              {visible && controls.allowChat(a.id) && (
                 <Button size="sm" icon={MessageSquare} onClick={() => go(`/chat/new?with=${a.id}`)}>
                   {t("Message")}
                 </Button>
@@ -270,7 +271,7 @@ function Member({
                   onClick={() => openAgent(a.id)}
                 />
               )}
-              {visible && can(paused ? "agents.resume" : "agents.pause") && (
+              {visible && access([a.id], "manage") && can(paused ? "agents.resume" : "agents.pause") && (
                 <IconButton
                   size="sm"
                   className="narrow:hidden"

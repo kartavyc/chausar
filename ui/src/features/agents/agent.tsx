@@ -49,7 +49,7 @@ export default function AgentScreen({ params }: ScreenProps) {
   const [tab, setTab] = useQueryValue("tab");
   const now = (tab ?? "about") as Tab;
   const up = { to: "/agents", label: t("Agents") };
-  const a = q.data;
+  const a = q.error ? undefined : q.data;
   const dir = agentRoot(a, id, useWorkspace().id);
   const hasFiles = useHas("files.list");
   const browse = useAgentOwner() && hasFiles && !q.error && dir;
@@ -70,7 +70,7 @@ export default function AgentScreen({ params }: ScreenProps) {
       actions={
         <>
           {a.state !== "active" && <StateLabel state={a.state} />}
-          {!a.hidden && controls.allowChat && a.state !== "archived" && (
+          {!a.hidden && controls.allowChat(a.id) && a.state !== "archived" && (
             <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
               {t("Message")}
             </Button>

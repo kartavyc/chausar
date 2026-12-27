@@ -26,7 +26,7 @@ import { works } from "@/features/ai/ask";
 import { backupRoute, useSwitchSettings } from "@/features/ai/backups";
 import { ModelPick } from "@/features/ai/model-pick";
 import { useProviders } from "@/features/ai/use-providers";
-import { useMay, useOwner } from "@/shell/role";
+import { useAgentAccess, useMay, useOwner } from "@/shell/role";
 import { agentName } from "./names";
 import { Appearance } from "./portrait";
 import { ProfileField } from "./profile-field";
@@ -58,7 +58,9 @@ export function Details({ a: given }: { a: Agent }) {
     update.data.updated_at >= given.updated_at
       ? update.data
       : given;
-  const looks = useMay("agents.update");
+  const access = useAgentAccess();
+  const mayUpdate = useMay("agents.update");
+  const looks = mayUpdate && access([a.id], "manage");
   // Everything past how it looks (hiding, folders, another AI, notices) is the owner's to change.
   const owner = useOwner() === true;
   const save = (change: AgentUpdate) =>

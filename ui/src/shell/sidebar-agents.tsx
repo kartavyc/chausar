@@ -162,13 +162,11 @@ function WorkspaceAgents({
   const canReadRuns = useHas("runs.list") && can("runs.list");
   const canReadTabs = useHasAll(["browser.tabs", "activity.states", "runs.calls"]) && !!owner && canReadRuns;
   const canReadChats = useHas("conversations.list") && can("conversations.list");
-  const canStartChat =
-    useHasAll(["conversations.create", "messages.send"]) &&
-    can("conversations.create") &&
-    can("messages.send");
+  const hasChat = useHasAll(["conversations.create", "messages.send"]);
   const canOpenProfile = useHas("agents.get") && can("agents.get");
 
   const controls = useAgentActions();
+  const canStartChat = (agent: Agent) => hasChat && controls.allowChat(agent.id);
   const [publishing, publish] = useState<string>();
   const shareOps = ["market.share_preview", "market.submit", "market.submissions"] as const;
   const canShare = useHasAll(shareOps) && owner && shareOps.every(can);
@@ -240,7 +238,7 @@ function WorkspaceAgents({
   async function openAgentChat(agent: Agent, latestOnly = false) {
     if (controllerRef.current) return;
     if (!canReadChats) {
-      if (canStartChat) navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`);
+      if (canStartChat(agent)) navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`);
       else if (canOpenProfile) navigate(`/agents/${encodeURIComponent(agent.id)}`);
       return;
     }
@@ -272,7 +270,7 @@ function WorkspaceAgents({
         ui.set((v) => ({ ...v, nav: false }));
       } else if (target) {
         navigate(`/chat/${encodeURIComponent(target.id)}`);
-      } else if (canStartChat) {
+      } else if (canStartChat(agent)) {
         navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`);
       } else {
         navigate(`/chat?agent=${encodeURIComponent(agent.id)}`);
@@ -301,7 +299,7 @@ function WorkspaceAgents({
       disabled: openingId !== null,
       onSelect: () => void openAgentChat(agent, true),
     },
-    canStartChat && {
+    canStartChat(agent) && {
       label: t("New conversation"),
       icon: MessageSquarePlus,
       onSelect: () => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`),

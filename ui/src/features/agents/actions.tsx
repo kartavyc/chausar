@@ -24,7 +24,7 @@ import type { Notify } from "@/contracts";
 import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
-import { useCan, useOwner } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
 import { agentName } from "./names";
@@ -38,6 +38,7 @@ type Panel = { agent: Agent; view: "history" | "group" | "copy"; returnTo: RefOb
 
 export function useAgentActions(detail = false) {
   const can = useCan();
+  const access = useAgentAccess();
   const owner = useOwner() === true;
   const workspace = useWorkspace().id;
   const [panel, show] = useState<Panel>();
@@ -61,8 +62,9 @@ export function useAgentActions(detail = false) {
     useOperations().data?.get("agents.update")?.input_schema as
       { properties?: Record<string, unknown> } | undefined
   )?.properties;
-  const mayUpdate = can("agents.update");
-  const allowChat = can("messages.send") && can("conversations.create");
+  const mayUpdate = (id: string) => can("agents.update") && access([id], "manage");
+  const allowChat = (id: string) =>
+    can("messages.send") && can("conversations.create") && access([id], "chat");
   function actions(
     a: Agent,
     returnTo: () => RefObject<HTMLElement | null>,
@@ -72,7 +74,8 @@ export function useAgentActions(detail = false) {
     const move = sidebar ? undefined : from;
     const id = a.id;
     const present = a.state !== "archived";
-    const change = present && mayUpdate;
+    const change = present && mayUpdate(id);
+    const manages = access([id], "manage");
     const talk = present && !a.hidden;
     const admin = change && owner;
     const notified = a.notify ?? "needs_you";
@@ -118,7 +121,8 @@ export function useAgentActions(detail = false) {
       },
       !a.lead &&
         (present
-          ? can("agents.archive") && {
+          ? manages &&
+            can("agents.archive") && {
               label: a.run_id ? t("Archive and stop work") : t("Archive"),
               icon: Archive,
               onSelect: () => {
@@ -175,7 +179,7 @@ export function useAgentActions(detail = false) {
       },
       !sidebar &&
         talk &&
-        allowChat && {
+        allowChat(id) && {
           label: t("New chat"),
           icon: MessageSquarePlus,
           onSelect: () => go("/chat/new?with=" + encodeURIComponent(id)),
@@ -203,6 +207,7 @@ export function useAgentActions(detail = false) {
             onSelect: () => resume.mutate({ id }),
           }
         : present &&
+          manages &&
           can("agents.pause") && {
             label: t("Pause"),
             icon: CirclePause,
@@ -237,7 +242,7 @@ export function useAgentActions(detail = false) {
         <AgentHistory key={id} {...panel} close={close} />
       ) : panel.view === "copy" && mayCopy ? (
         <CopyAgent key={JSON.stringify([server.id, workspace, id])} {...panel} close={close} />
-      ) : panel.view === "group" && mayUpdate ? (
+      ) : panel.view === "group" && mayUpdate(id) ? (
         <Group key={id} {...panel} close={close} />
       ) : null),
   };

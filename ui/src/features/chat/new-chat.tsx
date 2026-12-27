@@ -14,7 +14,7 @@ import { useDesktopDrop } from "./desktop-drop";
 import { useStartChat } from "./send";
 import { agentName } from "@/features/agents/names";
 import { LookOnly } from "@/shell/look-only";
-import { useMay } from "@/shell/role";
+import { useAgentAccess, useMay } from "@/shell/role";
 import { TeamButton } from "./team";
 import { ImportChat } from "./history-import";
 import { Audience } from "./audience";
@@ -31,7 +31,22 @@ function ComposeTo() {
   const draft = useDraftText(area);
   const key = useDraftKey(area);
   const setDraft = useOfferDraft(area);
-  const writes = useMay("conversations.create");
+  const mayCreate = useMay("conversations.create");
+  const maySend = useMay("messages.send");
+  const access = useAgentAccess();
+  const canStart = mayCreate && maySend;
+  const recipients = canStart ? team.filter((a) => access([a.id], "chat")) : [];
+  const chosen = picked.length
+    ? picked.flatMap((id) => team.find((a) => a.id === id) ?? [])
+    : lead
+      ? [lead]
+      : [];
+  const writes =
+    canStart &&
+    access(
+      chosen.map((a) => a.id),
+      "chat",
+    );
   // Older links can suggest words but never displace an existing draft or pick up its files.
   useEffect(() => {
     if (!text || !writes || !query.data) return;
@@ -39,13 +54,8 @@ function ComposeTo() {
     setText(null);
   }, [text, setText, setDraft, writes, query.data]);
   const start = useStartChat();
-  const chosen = picked.length
-    ? picked.flatMap((id) => team.find((a) => a.id === id) ?? [])
-    : lead
-      ? [lead]
-      : [];
   const toggle = (id: string) => {
-    const now = new Set(chosen.map((a) => a.id));
+    const now = new Set(chosen.filter((a) => recipients.includes(a)).map((a) => a.id));
     if (now.has(id)) now.delete(id);
     else now.add(id);
     // Choosing a teammate means instead of the lead, unless the lead was chosen on purpose.
@@ -62,7 +72,7 @@ function ComposeTo() {
   if (!query.data)
     return query.error ? <ErrorNote error={query.error} onRetry={() => void query.refetch()} /> : <Waiting />;
   if (picked.length && chosen.length !== picked.length)
-    return writes ? <ReviewRecipients key={key} draftKey={key} /> : <LookOnly />;
+    return canStart ? <ReviewRecipients key={key} draftKey={key} /> : <LookOnly />;
   return (
     <div
       data-drop-zone={writes ? zone : undefined}
@@ -102,7 +112,7 @@ function ComposeTo() {
                   ? t("Message {name} or @mention another agent", { name: agentName(chosen[0]) })
                   : t("Message everyone here")
             }
-            team={team}
+            team={recipients}
             autoFocus
             onSend={(d) =>
               start(
@@ -132,10 +142,10 @@ function ComposeTo() {
               }}
             />
           ))}
-        {team.length > 1 && (
+        {(recipients.length > 1 || (recipients.length === 1 && !chosen.includes(recipients[0]!))) && (
           <div role="group" aria-label={t("Who it is for")} className="mt-4 flex flex-wrap gap-1.5">
             <TeamButton />
-            {team.map((a) => {
+            {recipients.map((a) => {
               const on = chosen.includes(a);
               return (
                 <button
@@ -165,6 +175,7 @@ function ComposeTo() {
 // original intact and offer only the displayed words for a separate review.
 function ReviewRecipients({ draftKey }: { draftKey: string }) {
   const { team, lead, setPicked } = useNewChat();
+  const access = useAgentAccess();
   const [review, setReview] = useState(false);
   const { text, files } = useStore(draftStore(draftKey));
   return (
@@ -195,7 +206,7 @@ function ReviewRecipients({ draftKey }: { draftKey: string }) {
           </p>
           <div className="flex flex-wrap gap-2">
             {team
-              .filter((agent) => agent.state === "active")
+              .filter((agent) => agent.state === "active" && access([agent.id], "chat"))
               .map((agent) => (
                 <ReviewWith
                   key={agent.id}

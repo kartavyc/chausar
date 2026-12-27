@@ -7,7 +7,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, IconButton, Select, Sheet, Textarea, prefs, useStore } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { useNarrow } from "@/shell/layout";
-import { useMay } from "@/shell/role";
+import { useConversationAccess, useMay } from "@/shell/role";
 import { useDraftKey } from "./drafts";
 
 type Session = {
@@ -28,6 +28,7 @@ export const sideNotice = () =>
 export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
   const call = useCall();
   const may = useMay("conversations.side_question");
+  const access = useConversationAccess(chat);
   const has = useHas("conversations.side_question");
   const asleep = useAsleep();
   const ws = useWorkspace();
@@ -44,6 +45,7 @@ export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
     online &&
     chat.state === "open" &&
     may &&
+    access("chat") &&
     has &&
     choices.length > 0;
   const scope = JSON.stringify([

@@ -44,7 +44,7 @@ import { downloadChat } from "./record";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
-import { useCan } from "@/shell/role";
+import { useCan, useConversationAccess } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
@@ -98,8 +98,13 @@ export function ConversationMenu({
   const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
   // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const access = useConversationAccess(c);
+  const chats = access("chat");
+  const manages = access("manage");
+  const edits = chats && can("conversations.update");
   const mayStartSide =
     !asleep &&
+    chats &&
     create &&
     can("conversations.create") &&
     can("conversations.get") &&
@@ -132,8 +137,8 @@ export function ConversationMenu({
       onSelect: showUsage,
     };
   const items: MenuItem[] = [
-    can("conversations.update") && { label: t("Rename"), icon: Pencil, onSelect: () => setRenaming(true) },
-    can("conversations.update") && {
+    edits && { label: t("Rename"), icon: Pencil, onSelect: () => setRenaming(true) },
+    edits && {
       label: c.pinned ? t("Unpin") : t("Pin"),
       icon: c.pinned ? PinOff : Pin,
       onSelect: () => update.mutate({ id, pinned: !c.pinned }),
@@ -159,7 +164,7 @@ export function ConversationMenu({
         onSelect: () => openPanel("agent-terminal", agent.id),
       },
     can("messages.list") &&
-      can("conversations.update") && {
+      edits && {
         label: downloading ? t("Preparing conversation") : t("Download conversation"),
         hint: t("Messages and file names as Markdown"),
         disabled: downloading,
@@ -201,11 +206,12 @@ export function ConversationMenu({
       icon: MessageSquarePlus,
       onSelect: () => startSide(id),
     },
-    can("conversations.branch") && {
-      label: t("Continue separately from here"),
-      icon: GitBranch,
-      onSelect: () => branch.mutate({ id }),
-    },
+    chats &&
+      can("conversations.branch") && {
+        label: t("Continue separately from here"),
+        icon: GitBranch,
+        onSelect: () => branch.mutate({ id }),
+      },
     review &&
       !!agent && {
         label: t("Review for learning"),
@@ -216,25 +222,29 @@ export function ConversationMenu({
     clearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: clearBackdrop },
     "separator",
     c.state === "paused"
-      ? can("conversations.resume") && {
+      ? manages &&
+        can("conversations.resume") && {
           label: t("Resume"),
           icon: CirclePlay,
           onSelect: () => resume.mutate({ id }),
         }
       : c.state === "open" &&
+        manages &&
         can("conversations.pause") && {
           label: t("Pause"),
           icon: CirclePause,
           onSelect: () => pause.mutate({ id }),
         },
     c.state === "archived"
-      ? c.channel_state !== "archived" &&
+      ? manages &&
+        c.channel_state !== "archived" &&
         can("conversations.restore") && {
           label: t("Open it again"),
           icon: ArchiveRestore,
           onSelect: () => restore.mutate({ id }),
         }
-      : can("conversations.archive") && {
+      : manages &&
+        can("conversations.archive") && {
           label: c.active.length ? t("Archive and stop current replies") : t("Archive"),
           icon: Archive,
           onSelect: () => archive.mutate({ id }),

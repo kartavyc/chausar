@@ -1,8 +1,8 @@
-import type { Role } from "@/contracts";
+import type { Conversation, Role } from "@/contracts";
 import { type OpName, useOp } from "@/engine";
+import type { AgentAccessLevel, AgentAssignments } from "@/engine/ops";
 
-/** `people.me`. `may` and `workspaces` are typed here until contracts.ts carries them. */
-type Me = { role: Role; may?: string[]; workspaces?: string[] };
+type Me = { role: Role; may?: string[]; workspaces?: string[]; agents?: AgentAssignments };
 
 function useMe(): Me | undefined {
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
@@ -40,4 +40,27 @@ export function useMay(op: OpName): boolean {
 export function useCan(): (op: string) => boolean {
   const me = useMe();
   return (op) => may(me, op);
+}
+
+/** The device role also needs to allow the operation. Check each agent it will touch. */
+export function useAgentAccess() {
+  const me = useMe();
+  return (ids: readonly string[], need: "view" | "chat" | "manage"): boolean => {
+    if (!me) return false;
+    const agents = me.agents;
+    if (!agents) return true;
+    return ids.length > 0 && ids.every((id) => allows(agents[id] ?? "none", need));
+  };
+}
+
+const levels = { none: 0, view: 1, chat: 2, manage: 3 };
+const allows = (have: AgentAccessLevel, need: AgentAccessLevel) => levels[have] >= levels[need];
+
+/** The engine also counts the agents who previously participated in this chat. */
+export function useConversationAccess(chat?: Conversation & { agent_access?: AgentAccessLevel }) {
+  const access = useAgentAccess();
+  return (need: "chat" | "manage") =>
+    chat !== undefined &&
+    access(chat.agent_ids, need) &&
+    (chat.agent_access === undefined || allows(chat.agent_access, need));
 }

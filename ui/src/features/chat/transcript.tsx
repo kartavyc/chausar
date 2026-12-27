@@ -41,6 +41,7 @@ export function TranscriptView({
   beside,
   jump,
   find,
+  canChat,
   onReply,
   onFollow,
   foot,
@@ -50,6 +51,7 @@ export function TranscriptView({
   conversation: Conversation;
   beside: boolean;
   jump: boolean;
+  canChat: boolean;
   find?: ChatFind;
   onReply?: (m: Message) => void;
   onFollow?: (prompt: string) => void;
@@ -263,6 +265,7 @@ export function TranscriptView({
                     agent={m.sender.kind === "agent" ? byId.get(m.sender.agent_id) : undefined}
                     from={actor(m.sender)}
                     first={first}
+                    canChat={canChat}
                     again={again.has(m.id)}
                     quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
                     onReply={onReply}

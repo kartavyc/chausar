@@ -13,7 +13,7 @@ type Actions = {
   activeChat?: string;
   asleep: boolean;
   openingId: string | null;
-  canStartChat: boolean;
+  canStartChat: (agent: Agent) => boolean;
   menuFor: (a: Agent, ref: RefObject<HTMLElement | null>) => MenuItem[];
   onOpen: (e: Entry) => void;
   onNewChat: (a: Agent) => void;
@@ -377,7 +377,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
             !row.open && "opacity-0 group-hover/agent:opacity-100 group-focus-within/agent:opacity-100",
           )}
         >
-          {agent && actions.canStartChat && (
+          {agent && actions.canStartChat(agent) && (
             <Tip text={t("New chat")} side="top">
               <button
                 type="button"

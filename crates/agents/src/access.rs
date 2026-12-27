@@ -143,7 +143,7 @@ impl Subscriber for DeviceChanged {
     }
 }
 
-fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
+pub(crate) fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
     // Who has a seat, in a discussion through its channel; who ever wrote here, also after leaving;
     // and the same for the chat it was taken from or sits beside.
     let mut q = c.prepare_cached(

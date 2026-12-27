@@ -16,8 +16,8 @@ export function ChangeDeviceAgents({
 }) {
   const here = useWorkspace();
   const rooms = workspaces.filter((room) => device.workspaces?.includes(room.id) ?? true);
-  const [selected, select] = useState(rooms.find((room) => room.id === here.id)?.id ?? rooms[0]?.id);
-  const room = rooms.find((room) => room.id === selected);
+  const [selected, select] = useState<string>();
+  const room = rooms.find((room) => room.id === (selected ?? here.id)) ?? rooms[0];
   if (!room) {
     return (
       <Dialog open onOpenChange={(open) => !open && close()} title={t("Agents it can use")} width="sm">

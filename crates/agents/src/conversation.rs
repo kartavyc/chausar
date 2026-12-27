@@ -5,6 +5,7 @@ use crate::message;
 use crate::run::RunState;
 use crate::types::*;
 use chausar_kernel::kernel::{ChatReader, ChatReaders};
+use chausar_kernel::people::agents::{AgentLevel, Tie};
 use chausar_kernel::{
     ById, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str, new_id,
 };
@@ -100,6 +101,9 @@ pub struct Conversation {
     pub routine_run_id: Option<String>,
     pub state: ConversationState,
     pub agent_ids: Vec<String>,
+    /// The paired device's effective level in this chat, including past participants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_access: Option<AgentLevel>,
     /// The conversation this one branched from or sits beside.
     pub parent_id: Option<String>,
     /// A separate discussion with live membership and settings, no shared history.
@@ -186,6 +190,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         channel_quiet: r.get("quiet")?,
         channel_id,
         agent_ids,
+        agent_access: None,
         active,
         preview: brief(&preview, 140),
         preview_sender,
@@ -600,7 +605,17 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("conversations.get", "Look at one conversation"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| in_workspace_for(db, &ws, &i.id, reader(&c, db)?.as_ref()))
+        let scope = c.k.agent_scope(&c.actor, Some(&ws))?;
+        c.read(|db| {
+            let mut chat = in_workspace_for(db, &ws, &i.id, reader(&c, db)?.as_ref())?;
+            if let Some(scope) = scope {
+                chat.agent_access = Some(match crate::access::conversation(db, &i.id)? {
+                    Some(Tie::Agents(agents)) => scope.least(&agents),
+                    _ => AgentLevel::None,
+                });
+            }
+            Ok(chat)
+        })
     });
     o.add(
         Op::write("conversations.update", "Change a conversation"),

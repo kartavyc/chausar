@@ -13,7 +13,7 @@ import { Button, ErrorNote, Tip, cost, count, cx, toast, useShortcut } from "@/k
 import { useAgents } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
 import { LookOnly } from "@/shell/look-only";
-import { useMay } from "@/shell/role";
+import { useConversationAccess, useMay } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { ChatModel } from "./chat-model";
 import { sendDraft } from "./send";
@@ -54,7 +54,10 @@ export function ConversationView({
   const steps = useRunStep(c.id);
   const call = useCall();
   const stop = useAction("runs.stop", { quiet: true });
-  const writable = useMay("messages.send");
+  const access = useConversationAccess(c);
+  const mayWrite = useMay("messages.send");
+  const chats = access("chat");
+  const writable = mayWrite && chats;
   const writer = useDraftWriter(c.id, writable && c.state !== "archived");
   const writes = writer.owns;
   const mayStop = useMay("runs.stop");
@@ -69,7 +72,7 @@ export function ConversationView({
   const composer = useRef<ComposerHandle>(null);
   const here = c.agent_ids.flatMap((id) => byId.get(id) ?? []);
   const only = here.length === 1 ? here[0] : undefined;
-  const canStop = mayStop && c.active.length > 0;
+  const canStop = mayStop && chats && c.active.length > 0;
   const working = !asleep && c.state === "open" && c.active.some((r) => r.state === "working");
   // A slow request only ties up the work it names. A newer reply can still be stopped.
   const pending = stop.isPending ? stop.variables.expected_run_ids : null;
@@ -146,7 +149,8 @@ export function ConversationView({
                 jump={Boolean(goTo)}
                 find={find}
                 data={data}
-                onReply={mode.active ? undefined : onReply}
+                canChat={chats}
+                onReply={!writable || mode.active ? undefined : onReply}
                 ref={view}
                 onFollow={
                   c.state === "open" && writes && !asleep

@@ -24,7 +24,7 @@ import {
 } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan, useConversationAccess } from "@/shell/role";
 import { go } from "@/shell/router";
 import { progress, progressLabel } from "./progress";
 
@@ -32,8 +32,10 @@ import { progress, progressLabel } from "./progress";
 export function TeamButton({ conversation: c }: { conversation?: Conversation }) {
   const [show, setShow] = useState<"team" | "task" | null>(null);
   const can = useCan();
+  const access = useAgentAccess();
   const { team } = useAgents();
-  if (!c && (!can("conversations.create") || team.length < 2)) return null;
+  if (!c && (!can("conversations.create") || team.filter((a) => access([a.id], "chat")).length < 2))
+    return null;
   if (c?.kind === "work" || c?.kind === "side") return null;
   const close = () => setShow(null);
   return (
@@ -60,23 +62,29 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
 
 function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newTask: () => void }) {
   const can = useCan();
+  const access = useAgentAccess();
+  const chatAccess = useConversationAccess(c);
   const { team, lead, byId, query } = useAgents();
   const [name, setName] = useState("");
-  const [original] = useState(c?.agent_ids ?? (lead ? [lead.id] : []));
+  const [original] = useState(c?.agent_ids ?? (lead && access([lead.id], "chat") ? [lead.id] : []));
   const [ids, setIds] = useState(original);
   const starting = useAction("conversations.create", { quiet: true });
   const saving = useAction("conversations.update", { quiet: true });
   const busy = starting.isPending || saving.isPending;
-  const members = Array.from(new Set([...ids, ...team.map((a) => a.id)]));
+  const members = Array.from(
+    new Set([...ids, ...team.filter((a) => access([a.id], "chat")).map((a) => a.id)]),
+  );
   const changed = ids.join() !== original.join();
   const stale = Boolean(c && original.join() !== c.agent_ids.join());
   const waiting = Boolean(c && c.queued > 0);
-  const editable = !c || (!c.channel_id && can("conversations.update") && c.state !== "archived");
+  const editable =
+    !c || (!c.channel_id && can("conversations.update") && chatAccess("chat") && c.state !== "archived");
   const disabled = !editable || busy || stale || waiting;
   const valid =
     !disabled &&
     ids.length > 0 &&
     ids.length <= 12 &&
+    access(ids, "chat") &&
     !c?.active.some((r) => !ids.includes(r.agent_id)) &&
     (c ? changed : ids.length >= 2 && name.trim().length > 0);
   const submit = () => {
