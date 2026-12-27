@@ -36,6 +36,9 @@ export function useClipHistory(p: ContentProject, committed: (version: number, c
         ),
     });
   }
+  function record(saved: ContentProject, fromVersion: number) {
+    finish(saved, [...(live?.past ?? []), fromVersion], [], true);
+  }
   function back(undo: boolean) {
     if (!live || busy) return;
     const { past, future } = live;
@@ -69,5 +72,5 @@ export function useClipHistory(p: ContentProject, committed: (version: number, c
     </div>
   );
   const error = restore.error ?? edit.error;
-  return { busy, change, controls, error: error && <ErrorNote error={error} /> };
+  return { busy, change, record, controls, error: error && <ErrorNote error={error} /> };
 }

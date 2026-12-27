@@ -1,6 +1,7 @@
 import { photoHi } from "./photo-hi";
 import { studioContextHi } from "./studio-context-hi";
 import { captionHi } from "./caption-hi";
+import { pauseCutHi } from "./pause-cut-hi";
 import { linkReviewHi } from "./link-review-hi";
 import { linkAnalysisHi } from "./link-analysis-hi";
 import { wordCutHi } from "./word-cut-hi";
@@ -34,6 +35,7 @@ export const hi = {
   ...photoHi,
   ...studioContextHi,
   ...captionHi,
+  ...pauseCutHi,
   "Notes stay in this review until you download them.": "डाउनलोड करने तक नोट सिर्फ़ इसी समीक्षा में रहेंगे।",
   "Compare cuts": "दो वीडियो की तुलना",
   Compare: "तुलना करें",

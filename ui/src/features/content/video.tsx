@@ -3,8 +3,10 @@
  * moved and taken out, and captions brought in, shown and given back as a file. Frames and files are
  * drawn by the engine with FFmpeg.
  */
-import { Captions as CaptionIcon } from "lucide-react";
+import { Captions as CaptionIcon, Scissors } from "lucide-react";
 import { CaptionEditor, type CaptionSession } from "./caption-editor";
+import { speechTracks, validCuesForPauses } from "./pause-cut";
+import { PauseCutDialog, type PauseCutSession } from "./pause-editor";
 import { MAX_LINES, stamp } from "./word-sequence";
 import { useState, useRef } from "react";
 import type { CaptionFormat, Clip, ContentProject } from "@/contracts";
@@ -106,6 +108,7 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
     setSaved({ scope, version });
   });
   const [caption, show] = useState<CaptionSession>();
+  const [pauseCut, setPauseCut] = useState<PauseCutSession>();
   const cues = tl.captions?.cues ?? [];
   const knownLength = clips.every(
     (c) => !c.asset_id || c.duration_ms != null || c.out_ms != null || !!media.get(c.asset_id)?.duration_ms,
@@ -120,6 +123,21 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
     can("content.captions_import") &&
     can("content.frame") &&
     cues.length <= MAX_LINES;
+  const trimPauses =
+    knownLength &&
+    !pending &&
+    !!me &&
+    me.role !== "viewer" &&
+    p.state !== "archived" &&
+    can("content.project_save") &&
+    can("content.timeline_edit") &&
+    can("content.frame") &&
+    speechTracks(tl).length > 0;
+  const pauseWhy = !cues.length
+    ? t("Add captions first to find long pauses.")
+    : !validCuesForPauses(cues)
+      ? t("Fix overlapping captions first.")
+      : undefined;
   function correct(row?: number) {
     const next = cues.findIndex((q) => q.end_ms > at);
     const index = row ?? (next >= 0 ? next : Math.max(0, cues.length - 1));
@@ -171,6 +189,22 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
           }}
         />
       )}
+      {pauseCut && pauseCut.scope === scope && trimPauses && (
+        <PauseCutDialog
+          key={pauseCut.key}
+          session={pauseCut}
+          media={media}
+          stale={pauseCut.key !== key}
+          muted={muted}
+          mute={mute}
+          close={() => setPauseCut(undefined)}
+          saved={(result, fromVersion, cursor) => {
+            history.record(result, fromVersion);
+            setPauseCut(undefined);
+            setAt(cursor);
+          }}
+        />
+      )}
       {effect && effect.scope === scope && can("content.timeline_edit") && can("content.frame") && (
         <EffectEditor
           p={p}
@@ -192,9 +226,24 @@ function VideoSession({ p, scope }: { p: ContentProject; scope: string }) {
         title={t("Timeline")}
         aside={
           can("content.timeline_edit") && (
-            <Button size="sm" onClick={() => setAdding(true)}>
-              {t("Add a clip")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {trimPauses && (
+                <Button
+                  size="sm"
+                  icon={Scissors}
+                  why={pauseWhy}
+                  onClick={() => {
+                    seek.current?.(at);
+                    setPauseCut({ project: p, scope, key, at, total });
+                  }}
+                >
+                  {t("Trim pauses")}
+                </Button>
+              )}
+              <Button size="sm" onClick={() => setAdding(true)}>
+                {t("Add a clip")}
+              </Button>
+            </div>
           )
         }
       >
