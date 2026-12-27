@@ -72,14 +72,20 @@ for (const language of ["en", "hi"] as const) {
     } finally {
       release.resolve();
     }
-    const original = page.getByRole("link", { name: w.original });
+    // The sidebar also previews the last reply of each chat. Count only the
+    // messages actually posted to the parent conversation.
+    const history = page.getByRole("log").filter({ has: page.getByRole("link", { name: w.original }) });
+    const original = history.getByRole("link", { name: w.original });
     await expect(original).toBeVisible();
-    await expect(page.getByText("The order needs twenty envelopes.")).toHaveCount(1);
-    await expect(page.getByText("Private draft")).toHaveCount(0);
-    await expect(page.getByText("Private reply.")).toHaveCount(0);
-    await expect(page.getByText("Work to return")).toHaveCount(0);
+    await expect(history.getByText("The order needs twenty envelopes.")).toHaveCount(1);
+    await expect(history.getByText("Private draft")).toHaveCount(0);
+    await expect(history.getByText("Private reply.")).toHaveCount(0);
+    await expect(history.getByText("Work to return")).toHaveCount(0);
     await page.reload();
     await expect(original).toHaveCount(1);
+    const posted = (await app.call("messages.list", { conversation_id: main.id }, ws)) as unknown[];
+    expect(posted).toHaveLength(1);
+    expect(JSON.stringify(posted)).not.toMatch(/Private draft|Private reply|Work to return/);
     expect(app.ai.asked).toHaveLength(2);
     await original.click();
     await expect(page).toHaveURL(new RegExp(`/chat/${side.id}\\?message=msg_`));

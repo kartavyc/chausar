@@ -33,29 +33,29 @@ export function SearchDialog() {
   // The desk is keyed to the active workspace and login.
   useLayoutEffect(() => close, []);
   if (op && !allowed) setOp(null);
+  // Only one modal should own Escape and focus. Unmount the search layer
+  // immediately when a command opens a review instead of animating both.
+  if (allowed && op) return <OperationDialog op={op} onClose={() => setOp(null)} />;
   return (
-    <>
-      <D.Root open={initial !== false} onOpenChange={(o) => !o && close()}>
-        <D.Portal>
-          <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
-          <D.Content
-            aria-describedby={undefined}
-            onCloseAutoFocus={(e) => {
-              if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
-                e.preventDefault();
-            }}
-            className={cx(
-              panelLook,
-              "anim-sheet fixed left-1/2 top-[14vh] z-40 w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden [--sheet-x:0] [--sheet-y:8px] narrow:top-3",
-            )}
-          >
-            <D.Title className="sr-only">{t("Search")}</D.Title>
-            <Palette start={(initial || "").trim()} close={close} onOperation={setOp} />
-          </D.Content>
-        </D.Portal>
-      </D.Root>
-      {allowed && op && <OperationDialog op={op} onClose={() => setOp(null)} />}
-    </>
+    <D.Root open={initial !== false} onOpenChange={(o) => !o && close()}>
+      <D.Portal>
+        <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
+        <D.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={(e) => {
+            if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
+              e.preventDefault();
+          }}
+          className={cx(
+            panelLook,
+            "anim-sheet fixed left-1/2 top-[14vh] z-40 w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden [--sheet-x:0] [--sheet-y:8px] narrow:top-3",
+          )}
+        >
+          <D.Title className="sr-only">{t("Search")}</D.Title>
+          <Palette start={(initial || "").trim()} close={close} onOperation={setOp} />
+        </D.Content>
+      </D.Portal>
+    </D.Root>
   );
 }
 

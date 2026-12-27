@@ -101,6 +101,8 @@ test("desktop command search opens agents, channels, files, routines, pages and 
   await field.press("Enter");
   const review = page.getByRole("dialog", { name: "Back up now" });
   await expect(review.getByRole("button", { name: "Run", exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(review.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
   await page.getByRole("button", { name: "Workspace: Production desk" }).click();
