@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Workspace, Conversation, Dashboard, ChatJobs } from "../../src/contracts";
+import type { Workspace, Conversation, Dashboard, ChatJobs, Message } from "../../src/contracts";
 import { expect, test, KEYS, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
@@ -218,7 +218,7 @@ test("both members can ask Chausar in the team room and get separate answers in 
   await expect(codes).toHaveCount(2);
   const members = await Promise.all(
     (await codes.allTextContents()).map(async (code) => {
-      const { token } = (await redeem(fresh, code)).ok!;
+      const { token, name } = (await redeem(fresh, code)).ok!;
       const call = caller(fresh.url, token);
       const work = (await call("workspaces.list")) as Workspace[];
       async function room(kind: Workspace["kind"]) {
@@ -236,7 +236,7 @@ test("both members can ask Chausar in the team room and get separate answers in 
         await box.fill(message);
         await box.press("Enter");
       };
-      return { tab, ask, personal, team, call, shared: work.find((w) => w.kind === "business")!.id };
+      return { tab, ask, name, personal, team, call, shared: work.find((w) => w.kind === "business")!.id };
     }),
   );
   try {
@@ -244,12 +244,19 @@ test("both members can ask Chausar in the team room and get separate answers in 
     expect(first!.team).toBe(second!.team);
     expect(first!.personal).not.toBe(second!.personal);
     const answers = (tab: Page) => tab.getByRole("article").filter({ hasText: "Here is a short answer." });
+    const questions = ["Check our outline", "What should we review next?"];
     for (const [i, member] of members.entries()) {
-      const message = ["Check our outline", "What should we review next?"][i]!;
-      await member.ask(message);
-      for (const { tab } of members) {
-        await expect(tab.getByRole("article").filter({ hasText: message })).toHaveCount(1);
+      const question = questions[i]!;
+      await member.ask(question);
+      for (const reader of members) {
+        const { tab } = reader;
+        const author = reader === member ? "You said" : `${member.name} said`;
+        const original = tab
+          .getByRole("article", { name: author, exact: true })
+          .filter({ has: tab.getByText(question, { exact: true }) });
+        await expect(original).toHaveCount(1);
         await expect(answers(tab)).toHaveCount(i + 1, { timeout: 15000 });
+        await expect(answers(tab).getByRole("button", { name: question, exact: true })).toHaveCount(1);
       }
     }
     await first!.tab.screenshot({ path: info.outputPath("two-members.png") });
@@ -275,8 +282,10 @@ test("both members can ask Chausar in the team room and get separate answers in 
     for (const [i, { tab, call, shared, team }] of members.entries()) {
       const outside = members[1 - i]!.personal;
       await expect(call("messages.list", { conversation_id: outside }, shared)).rejects.toThrow();
-      const room = await call("messages.list", { conversation_id: team }, shared);
-      expect(JSON.stringify(room)).toContain("Check our outline");
+      const room = (await call("messages.list", { conversation_id: team }, shared)) as Message[];
+      expect(room.filter((m) => m.sender.kind === "person").map((m) => m.parts)).toMatchObject(
+        questions.toReversed().map((text) => [{ type: "text", text }]),
+      );
       expect(JSON.stringify(room)).not.toContain("Personal question number");
       await tab.reload();
       await expect(answers(tab)).toHaveCount(1);
