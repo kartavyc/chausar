@@ -67,10 +67,6 @@ export default function CalendarScreen() {
       width="full"
       actions={
         <div className="flex flex-wrap gap-2">
-          {owner && hasReminders && (
-            <Button onClick={() => setReminders("1")}>{t("Private meeting reminders")}</Button>
-          )}
-          {pickAttendance && <Button onClick={() => setAttendance(true)}>{t("Meeting attendance")}</Button>}
           <Button onClick={() => setFinding(true)}>{t("Find free time")}</Button>
           <Button kind="primary" onClick={() => setBooking({})}>
             {t("Book time")}
@@ -78,38 +74,44 @@ export default function CalendarScreen() {
         </div>
       }
       tools={
-        <div className="flex items-center gap-2">
-          <Segmented
-            label={t("Show")}
-            value={shown}
-            onChange={(v) => setView(v === "week" ? null : v)}
-            options={[
-              { value: "week", label: t("Week") },
-              { value: "agenda", label: t("Agenda") },
-            ]}
-          />
-          {shown === "week" && (
-            <>
-              <IconButton
-                icon={ChevronLeft}
-                size="sm"
-                kind="plain"
-                label={t("Previous week")}
-                onClick={() => setAt(String(from - 7 * DAY))}
-              />
-              <Button size="sm" onClick={() => setAt(null)}>
-                {t("This week")}
-              </Button>
-              <IconButton
-                icon={ChevronRight}
-                size="sm"
-                kind="plain"
-                label={t("Next week")}
-                onClick={() => setAt(String(from + 7 * DAY))}
-              />
-            </>
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label={t("Show")}
+              value={shown}
+              onChange={(v) => setView(v === "week" ? null : v)}
+              options={[
+                { value: "week", label: t("Week") },
+                { value: "agenda", label: t("Agenda") },
+              ]}
+            />
+            {shown === "week" && (
+              <>
+                <IconButton
+                  icon={ChevronLeft}
+                  size="sm"
+                  kind="plain"
+                  label={t("Previous week")}
+                  onClick={() => setAt(String(from - 7 * DAY))}
+                />
+                <Button size="sm" onClick={() => setAt(null)}>
+                  {t("This week")}
+                </Button>
+                <IconButton
+                  icon={ChevronRight}
+                  size="sm"
+                  kind="plain"
+                  label={t("Next week")}
+                  onClick={() => setAt(String(from + 7 * DAY))}
+                />
+              </>
+            )}
+          </div>
+          {owner && hasReminders && (
+            <Button onClick={() => setReminders("1")}>{t("Private meeting reminders")}</Button>
           )}
-        </div>
+          {pickAttendance && <Button onClick={() => setAttendance(true)}>{t("Meeting attendance")}</Button>}
+        </>
       }
     >
       <Load query={events}>
