@@ -8493,6 +8493,10 @@
       "crate": "content"
     },
     {
+      "text": "Model client",
+      "crate": "agents"
+    },
+    {
       "text": "Money",
       "crate": "business"
     },
@@ -13217,6 +13221,10 @@
       "crate": "connect"
     },
     {
+      "text": "Send redacted administrative audit events from this point onward to one monitoring endpoint.",
+      "crate": "server"
+    },
+    {
       "text": "Send replies to this chat from its model client.",
       "crate": "agents"
     },
@@ -16013,6 +16021,10 @@
       "crate": "server"
     },
     {
+      "text": "The audit receiver did not confirm delivery.",
+      "crate": "server"
+    },
+    {
       "text": "The automation is no longer available.",
       "crate": "agents"
     },
@@ -16682,6 +16694,10 @@
     },
     {
       "text": "The message, channel or access changed. Check them before forwarding.",
+      "crate": "agents"
+    },
+    {
+      "text": "The model client disconnected.",
       "crate": "agents"
     },
     {

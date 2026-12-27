@@ -16,6 +16,9 @@ use tokio::sync::Mutex;
 #[cfg(test)]
 mod tests;
 
+const FORWARDING_DESCRIPTION: &str =
+    "Send redacted administrative audit events from this point onward to one monitoring endpoint.";
+const DELIVERY_UNCONFIRMED: &str = "The audit receiver did not confirm delivery.";
 const ENABLE: &str = "audit.forwarding_enable";
 const DISABLE: &str = "audit.forwarding_disable";
 const STATUS: &str = "audit.forwarding_status";
@@ -146,9 +149,7 @@ pub(super) fn register(s: &mut Setup) {
     s.job(JOB, Forward(gate.clone()));
     let enable = gate.clone();
     s.ops.add(
-        Op::new(Effect::Admin, ENABLE, "Turn on audit forwarding")
-            .describe("Send redacted administrative audit events from this point onward to one monitoring endpoint.")
-            .ui_only(),
+        Op::new(Effect::Admin, ENABLE, "Turn on audit forwarding").describe(FORWARDING_DESCRIPTION).ui_only(),
         move |c: Ctx, i: Enable| {
             let gate = enable.clone();
             async move {
@@ -397,6 +398,6 @@ async fn post(c: &Ctx, seq: i64, url: &Url, id: &str, body: Vec<u8>) -> Dispatch
         // A receiver must use non-2xx only for rejected events. Response bodies never enter Chausar.
         Ok(_) => Dispatch::Rejected(rejected()),
         Err(e) if e.is_connect() => Dispatch::Rejected(rejected()),
-        Err(_) => Dispatch::Unknown("The audit receiver did not confirm delivery.".into()),
+        Err(_) => Dispatch::Unknown(DELIVERY_UNCONFIRMED.into()),
     }
 }

@@ -28,6 +28,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(ModelClientWork { stop, owns_event }));
 }
 
+const CLIENT_TITLE: &str = "Model client";
 const DISCONNECTED: &str = "The model client disconnected.";
 
 pub(crate) fn recover(k: &Kernel) -> Result<()> {
@@ -129,7 +130,7 @@ pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<Message
                 tx,
                 ws,
                 conversation::New {
-                    title: "Model client".into(),
+                    title: CLIENT_TITLE.into(),
                     kind: ConversationKind::Direct,
                     agent_ids: std::slice::from_ref(agent),
                     about: None,
@@ -147,7 +148,7 @@ pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<Message
                 ..NewMessage::new(ws, &chat, &sender, vec![Part::text(text)])
             },
         )?;
-        let mut run = flow::NewRun::new(&chat, agent, RunKind::Chat, "Model client", &c.actor).input(
+        let mut run = flow::NewRun::new(&chat, agent, RunKind::Chat, CLIENT_TITLE, &c.actor).input(
             kind::MESSAGE,
             Some(message_id.clone()),
             "",
