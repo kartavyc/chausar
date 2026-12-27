@@ -7,7 +7,7 @@ use super::{Ended, SequenceState};
 use crate::address::{Address, Family, family};
 use crate::outside::Account;
 use crate::preflight::{Block, BlockKind};
-use crate::{About, Sender, calendar, consent, settings};
+use crate::{About, Basis, Sender, calendar, consent, settings};
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Error, NewEvent, Result, Tx, enum_str, new_id};
 use schemars::JsonSchema;
@@ -29,7 +29,7 @@ pub struct OutreachStart {
     /// Required for purposes within an existing relationship, such as a payment reminder: the
     /// invoice, order or booking behind it, or `{type: "message", id}` for something they wrote.
     #[serde(default)]
-    pub basis: Option<About>,
+    pub basis: Option<Basis>,
     /// What replies may mean for you, such as `promise` or `dispute`. A usual list applies otherwise.
     #[serde(default)]
     pub intents: Vec<Intent>,
@@ -112,6 +112,17 @@ pub fn start(
     super::edit::check_times(i.steps.iter().filter_map(|s| s.at))?;
     calendar::zone(tx, ws, i.timezone.as_deref())?;
     let kind = settings::purpose(tx, ws, &purpose)?;
+    if let Some(required) = i.basis.as_ref().and_then(|b| b.requires.as_ref())
+        && (kind.unasked
+            || !email
+            || purpose != "service"
+            || i.about.as_ref().is_none_or(|about| about.kind != "js_client")
+            || required.record.kind != "application"
+            || required.record.id.is_empty()
+            || required.version.is_empty())
+    {
+        return Err(Error::invalid("An application can only be required for an email to a candidate file."));
+    }
     let basis =
         if kind.unasked { None } else { Some(grounds(tx, ws, &kind, i.basis.as_ref(), &who, basis_exists)?) };
     // Somebody who may never be written to gets no sequence, not even the open one we would return.
@@ -127,7 +138,11 @@ pub fn start(
     if let Some(open) = earlier(tx, ws, &first_key, &who, &purpose, kind.unasked)? {
         // The same words again are a repeated call. Other words are another message, and whoever
         // asked for it must hear that it was not made.
-        if i.if_open == IfOpen::Refuse && !same_words(&store::steps(tx, &open)?, &i.steps) {
+        if i.if_open == IfOpen::Refuse
+            && (!same_words(&store::steps(tx, &open)?, &i.steps)
+                || store::get(tx, &open)?.basis.and_then(|b| b.requires)
+                    != basis.as_ref().and_then(|b| b.requires.clone()))
+        {
             return Err(Error::conflict(
                 "A message to them about this is still open, so this one was not made.",
             )
@@ -183,18 +198,18 @@ fn grounds(
     tx: &Tx,
     ws: &str,
     p: &settings::Purpose,
-    basis: Option<&About>,
+    basis: Option<&Basis>,
     who: &Address,
     exists: bool,
-) -> Result<About> {
+) -> Result<Basis> {
     let Some(b) = basis else {
         return Err(Error::invalid(format!("{}: say what this rests on.", p.title))
             .recovery("Pass basis with the invoice, order or booking, or {type: \"message\", id} for something they wrote. For someone you have no business with yet, use the purpose outreach."));
     };
-    let real = if b.kind == "message" {
+    let real = if b.record.kind == "message" {
         tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM outreach_replies WHERE workspace_id=? AND id=? AND match_key=?)",
-            params![ws, b.id, who.key()],
+            params![ws, b.record.id, who.key()],
             |r| r.get(0),
         )?
     } else {

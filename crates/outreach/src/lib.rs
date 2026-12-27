@@ -45,6 +45,25 @@ pub struct About {
     pub id: String,
 }
 
+/// The existing record that gives a message its basis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "OutreachBasis")]
+pub struct Basis {
+    #[serde(flatten)]
+    pub record: About,
+    /// An exact version of work the message depends on, checked by the module that owns it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires: Option<RecordVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "OutreachRecordVersion")]
+pub struct RecordVersion {
+    #[serde(flatten)]
+    pub record: About,
+    pub version: String,
+}
+
 /// The connected account a message goes out from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "SendingAccount")]

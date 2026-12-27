@@ -40,7 +40,7 @@ pub struct Seq {
     pub first_key: String,
     pub purpose: String,
     pub unasked: bool,
-    pub basis: Option<About>,
+    pub basis: Option<crate::Basis>,
     pub intents: Vec<Intent>,
     pub ended_by: Option<Ended>,
     pub approval: ApprovalMode,
@@ -354,6 +354,19 @@ pub fn digest(v: &Value) -> String {
 /// the text. Change any of it and the approval no longer fits.
 pub fn fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {
     let content = content_fingerprint(s, st, sender);
+    if let Some(required) = s.basis.as_ref().and_then(|b| b.requires.as_ref()) {
+        return digest(&json!([
+            6,
+            s.id,
+            st.id,
+            st.revision,
+            st.n,
+            st.after_days,
+            st.working_days,
+            content,
+            required
+        ]));
+    }
     if versioned(s) {
         digest(&json!([5, s.id, st.id, st.revision, st.n, st.after_days, st.working_days, content]))
     } else {
@@ -371,6 +384,7 @@ pub fn versioned(s: &Seq) -> bool {
 /// Give the delivery guard the exact step for job-search service emails, including older drafts.
 pub fn checks_draft(s: &Seq) -> bool {
     versioned(s)
+        || s.basis.as_ref().is_some_and(|b| b.requires.is_some())
         || (crate::address::family(&s.channel) == crate::address::Family::Email
             && s.about.as_ref().is_some_and(|a| a.kind == "js_client"))
 }
@@ -538,7 +552,7 @@ pub struct Sequence {
     pub about: Option<About>,
     pub purpose: String,
     /// What the message rests on, for purposes within an existing relationship.
-    pub basis: Option<About>,
+    pub basis: Option<crate::Basis>,
     pub ended_by: Option<Ended>,
     /// `outreach.start` found this one open and started nothing new.
     #[serde(default)]

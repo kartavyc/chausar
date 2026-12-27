@@ -23,6 +23,7 @@ pub mod filter;
 pub mod flags;
 pub mod forget;
 pub mod guard;
+mod handoff_email;
 pub mod heard;
 pub mod import;
 pub mod inbound;
@@ -282,6 +283,9 @@ impl Module for Careers {
         }
         if let Some(review) = review_email::withheld(c, ws, m)? {
             return Ok(Some(review));
+        }
+        if let Some(handoff) = handoff_email::withheld(c, ws, m)? {
+            return Ok(Some(handoff));
         }
         approach_consent::withheld(c, ws, m)
     }

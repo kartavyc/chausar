@@ -246,12 +246,26 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let pin = crate::access::scope(&c)?;
             // Leave preparation intact during review, so a clean recheck brings it back once.
-            let rows: Vec<Todo> = c.read(|db| all(db, "SELECT * FROM careers_todos t WHERE workspace_id=? AND state='open'
-                AND (t.kind!='interview_prep' OR NOT EXISTS (SELECT 1 FROM careers_interviews i
-                  WHERE i.candidate_id=t.candidate_id AND i.state='confirmed' AND i.calendar_review IS NOT NULL
-                  AND t.key IN ('prep:'||i.id, 'interview_prep:'||i.id)))
-                ORDER BY (t.kind='interview_review') DESC, created_at LIMIT 300", [&ws], todo_row))?;
-            Ok(rows.into_iter().filter(|t| pin.allows(t.candidate_id.as_deref())).collect::<Vec<_>>())
+            c.read(|db| {
+                let rows: Vec<(Todo, String)> = all(db, "SELECT * FROM careers_todos t WHERE workspace_id=? AND state='open'
+                    AND (t.kind!='interview_prep' OR NOT EXISTS (SELECT 1 FROM careers_interviews i
+                      WHERE i.candidate_id=t.candidate_id AND i.state='confirmed' AND i.calendar_review IS NOT NULL
+                      AND t.key IN ('prep:'||i.id, 'interview_prep:'||i.id)))
+                    ORDER BY (t.kind='interview_review') DESC, created_at LIMIT 300", [&ws], |r| {
+                    Ok((todo_row(r)?, r.get("key")?))
+                })?;
+                let mut todos = Vec::new();
+                for (mut t, key) in rows.into_iter().filter(|(t, _)| pin.allows(t.candidate_id.as_deref())) {
+                    if t.kind == "apply_yourself" {
+                        let Some(candidate) = t.candidate_id.as_deref() else { continue };
+                        let Some(a) = crate::due::handoff(db, candidate, &key)? else { continue };
+                        t.data["application_id"] = json!(a.id);
+                        t.data["fingerprint"] = json!(a.fingerprint);
+                    }
+                    todos.push(t);
+                }
+                Ok(todos)
+            })
         },
     );
     s.ops.add(

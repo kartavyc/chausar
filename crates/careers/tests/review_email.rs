@@ -148,16 +148,8 @@ async fn replacing_the_document_blocks_a_queued_pack_and_the_last_inbox_check() 
     let approved = w.ok("outreach.approve", approval(&draft)).await;
     assert_eq!(approved["steps"][0]["state"], "approved", "{approved}");
     let saved = read_client(&w, &client).await;
-    let step_id = approved["steps"][0]["id"].as_str().unwrap();
-    let sending = |state: &str| {
-        w.c.write(|tx| {
-            tx.execute("UPDATE outreach_steps SET state=? WHERE id=?", [state, step_id])?;
-            Ok(())
-        })
-        .unwrap();
-    };
     // The fixture uses the final dispatch guard directly so the check runs after preflight.
-    sending("sending");
+    step_state(&w, &approved, "sending");
     last_look(&w, &client, &approved).unwrap();
     let changed = w.ok("careers.document_draft", json!({
         "candidate_id": p.id, "opportunity_id": opportunity, "kind": "cv",
@@ -170,7 +162,7 @@ async fn replacing_the_document_blocks_a_queued_pack_and_the_last_inbox_check() 
     assert_eq!(read_client(&w, &client).await["fields"], saved["fields"]);
     let blocked = last_look(&w, &client, &approved).unwrap_err();
     assert_eq!((blocked.code, blocked.message.as_str()), (Code::NotAllowedNow, STALE));
-    sending("approved");
+    step_state(&w, &approved, "approved");
     w.later(30 * MINUTE).await;
     assert!(post.left(TO).is_empty());
     let held = w.ok("outreach.get", json!({"id": draft["id"]})).await;
@@ -185,5 +177,95 @@ async fn replacing_the_document_blocks_a_queued_pack_and_the_last_inbox_check() 
     assert_eq!(fresh["steps"][0]["state"], "draft");
     assert_ne!(fresh["steps"][0]["files"][0]["sha256"], draft["steps"][0]["files"][0]["sha256"]);
     assert_ne!(fresh["steps"][0]["fingerprint"], draft["steps"][0]["fingerprint"]);
+    w.k.shutdown().await;
+}
+
+fn step_state(w: &World, sequence: &Value, state: &str) {
+    let id = sequence["steps"][0]["id"].as_str().unwrap();
+    w.c.write(|tx| {
+        tx.execute("UPDATE outreach_steps SET state=? WHERE id=?", [state, id])?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_back_an_application_holds_its_approved_handoff_email() {
+    let (w, post) = desk().await;
+    let candidate = w.ready("Aya Test", "+447700900199").await;
+    let opportunity = w.chosen(&candidate, "Orbit Labs").await;
+    let client = client(&w, &candidate.id).await;
+    let cv = w.cv(&candidate, &opportunity).await;
+    w.ok("careers.document_file", json!({"id": cv["id"]})).await;
+    let app = w
+        .ok(
+            "careers.application_prepare",
+            json!({
+                "opportunity_id": opportunity, "cv_id": cv["id"]
+            }),
+        )
+        .await;
+    let yes = w.says(&candidate.id, "Yes").await;
+    let handed = w
+        .ok(
+            "careers.application_approve",
+            json!({
+                "id": app["id"], "fingerprint": app["fingerprint"], "statement_id": yes, "quote": "Yes"
+            }),
+        )
+        .await;
+    assert_eq!(handed["state"], "handed_over");
+    w.calm().await;
+    let todos = w.todos("apply_yourself").await;
+    let [todo] = todos.as_slice() else { panic!("{todos:?}") };
+    assert_eq!(todo["data"]["application_id"], app["id"]);
+    assert_eq!(todo["data"]["fingerprint"], app["fingerprint"]);
+
+    let mut input = json!({
+        "recipient": {"address": TO, "channel": "email"},
+        "from": {"connection_id": "con_one"},
+        "about": {"type": "js_client", "id": client["id"]},
+        "basis": {"type": "js_client", "id": client["id"]},
+        "approval": "each",
+        "purpose": "service",
+        "steps": [{
+            "subject": "Ready to send: Product Manager at Orbit Labs",
+            "text": "The papers you said yes to are attached. Please send the application yourself.",
+            "files": [handed["pack"]["cv"]["file_id"]]
+        }]
+    });
+    const WITHDRAWN: &str = "This application changed after it was shown.";
+    // Old desk drafts with application files and no binding must also be held.
+    assert_eq!(w.no("outreach.start", input.clone()).await.message, WITHDRAWN);
+    input["basis"]["requires"] =
+        json!({"type": "application", "id": "app_other", "version": todo["data"]["fingerprint"]});
+    assert_eq!(w.no("outreach.start", input.clone()).await.message, WITHDRAWN);
+    input["basis"]["requires"]["id"] = todo["data"]["application_id"].clone();
+    input["basis"]["requires"]["version"] = json!("old");
+    assert_eq!(w.no("outreach.start", input.clone()).await.message, WITHDRAWN);
+    input["basis"]["requires"]["version"] = todo["data"]["fingerprint"].clone();
+    let draft = w.ok("outreach.start", input).await;
+    assert_eq!(draft["basis"]["requires"]["version"], app["fingerprint"]);
+    w.ok("careers.todo_finish", json!({"id": todo["id"], "note": "The letter is prepared."})).await;
+    let approved = w.ok("outreach.approve", approval(&draft)).await;
+    assert_eq!(approved["steps"][0]["state"], "approved", "{approved}");
+    assert!(post.left(TO).is_empty());
+
+    // Use the real inbox guard with a synthetic in-flight state to cover a withdrawal
+    // after the sequence has already passed its check.
+    step_state(&w, &approved, "sending");
+    last_look(&w, &client, &approved).unwrap();
+    let withdrawn =
+        w.ok("careers.application_withdraw", json!({"id": app["id"], "why": "Take it back"})).await;
+    assert_eq!(withdrawn["state"], "withdrawn");
+    let error = last_look(&w, &client, &approved).unwrap_err();
+    assert_eq!((error.code, error.message.as_str()), (Code::NotAllowedNow, WITHDRAWN));
+
+    // Restore the approved queue state so the worker also checks the withdrawal after the delay.
+    step_state(&w, &approved, "approved");
+    w.later(30 * MINUTE).await;
+    assert!(post.left(TO).is_empty());
+    let held = w.ok("outreach.get", json!({"id": draft["id"]})).await;
+    assert_eq!(held["reason"], WITHDRAWN, "{held}");
     w.k.shutdown().await;
 }

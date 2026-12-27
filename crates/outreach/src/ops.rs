@@ -173,7 +173,9 @@ async fn start(c: &Ctx, mut i: begin::OutreachStart) -> Result<Sequence> {
         return Err(Error::new(Code::NotAllowedNow, why).recovery("Nothing was written to them."));
     }
     let basis = match &i.basis {
-        Some(b) if b.kind != "message" => outside::record_exists(c, &b.kind, &b.id).await?,
+        Some(b) if b.record.kind != "message" => {
+            outside::record_exists(c, &b.record.kind, &b.record.id).await?
+        }
         _ => false,
     };
     // What a template says, from the account that holds it, before anybody reads or approves anything.

@@ -85,7 +85,7 @@ impl Review {
     }
 }
 
-fn matches_files(files: &Value, expected: &[(String, String)]) -> bool {
+pub(crate) fn matches_files(files: &Value, expected: &[(String, String)]) -> bool {
     files.as_array().is_some_and(|files| {
         files
             .iter()

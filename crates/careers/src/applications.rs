@@ -153,7 +153,40 @@ pub(crate) fn pack_for_review(
     else {
         return Ok(None);
     };
+    pack_files(db, &vacancy::inspect(db, a)?, false)
+}
+
+/// An email handing the papers to the candidate can go only while they would still get
+/// this exact approved pack on their page.
+pub(crate) fn pack_for_handoff(
+    db: &Connection,
+    ws: &str,
+    candidate: &str,
+    id: &str,
+    fingerprint: &str,
+) -> Result<Option<Vec<(String, String)>>> {
+    let Some(a) = opt(
+        db,
+        "SELECT * FROM careers_applications
+         WHERE workspace_id=? AND candidate_id=? AND id=? AND state='handed_over'
+           AND route='candidate_applies' AND fingerprint=?4 AND approved=?4",
+        [ws, candidate, id, fingerprint],
+        row,
+    )?
+    else {
+        return Ok(None);
+    };
     let a = vacancy::inspect(db, a)?;
+    if let Err(e) = vacancy::require(db, &a) {
+        return match e.code {
+            Code::Conflict | Code::NotAllowedNow => Ok(None),
+            _ => Err(e),
+        };
+    }
+    pack_files(db, &a, true)
+}
+
+fn pack_files(db: &Connection, a: &Application, approved: bool) -> Result<Option<Vec<(String, String)>>> {
     if a.vacancy_problem.is_some() || a.pack.cv.is_none() {
         return Ok(None);
     }
@@ -165,10 +198,10 @@ pub(crate) fn pack_for_review(
             Err(e) if e.code == Code::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
-        if d.candidate_id != candidate
+        if d.candidate_id != a.candidate_id
             || d.opportunity_id.as_deref() != Some(&a.opportunity_id)
             || d.kind != kind
-            || !matches!(d.state, DocumentState::Ready | DocumentState::Approved)
+            || !(d.state == DocumentState::Approved || !approved && d.state == DocumentState::Ready)
             || d.version != attached.version
             || d.fingerprint != attached.fingerprint
             || d.file_id != attached.file_id
@@ -435,8 +468,9 @@ pub fn approve(
             ws,
             &a.candidate_id,
             "apply_yourself",
-            json!({"title": a.pack.title, "company": a.pack.company, "link": a.pack.link}),
-            &format!("apply_yourself:{id}:{}", &fingerprint[..12]),
+            json!({"title": a.pack.title, "company": a.pack.company, "link": a.pack.link,
+                   "application_id": id, "fingerprint": fingerprint}),
+            &format!("apply_yourself:{id}:{fingerprint}"),
             caller,
         )?;
     }

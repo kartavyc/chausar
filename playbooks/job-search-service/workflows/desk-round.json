@@ -629,26 +629,14 @@
     }
    },
    {
-    "id": "sent_apps",
+    "id": "sent_app",
     "kind": "tool",
     "title": "The papers they said yes to",
     "config": {
-     "tool": "careers.applications",
+     "tool": "careers.application",
      "input": {
-      "candidate_id": "{{ item.candidate_id }}"
+      "id": "{{ item.data.application_id }}"
      }
-    },
-    "position": {
-     "x": 480,
-     "y": 640
-    }
-   },
-   {
-    "id": "sent_app",
-    "kind": "transform",
-    "title": "This application",
-    "config": {
-     "value": "{{ (nodes.sent_apps.output | selectattr('state', 'eq', 'handed_over') | selectattr('pack.company', 'eq', item.data.company) | selectattr('pack.title', 'eq', item.data.title) | first) }}"
     },
     "position": {
      "x": 720,
@@ -703,16 +691,18 @@
        {
         "subject": "{{ nodes.apply_text.output.subject }}",
         "text": "{{ nodes.apply_text.output.body }}",
-        "files": [
-         "{{ nodes.sent_app.output.pack.cv.file_id }}",
-         "{{ nodes.sent_app.output.pack.letter.file_id }}"
-        ]
+        "files": "{{ [nodes.sent_app.output.pack.cv.file_id, nodes.sent_app.output.pack.letter.file_id | default(none)] | reject('none') | list }}"
        }
       ],
       "approval": "each",
       "basis": {
        "type": "js_client",
-       "id": "{{ nodes.file.output.rows.0.id }}"
+       "id": "{{ nodes.file.output.rows.0.id }}",
+       "requires": {
+        "type": "application",
+        "id": "{{ item.data.application_id }}",
+        "version": "{{ item.data.fingerprint }}"
+       }
       }
      }
     },
@@ -1910,12 +1900,8 @@
    },
    {
     "from": "plain",
-    "to": "sent_apps",
+    "to": "sent_app",
     "port": "apply_yourself"
-   },
-   {
-    "from": "sent_apps",
-    "to": "sent_app"
    },
    {
     "from": "apply_text",

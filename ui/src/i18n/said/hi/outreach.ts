@@ -11,6 +11,8 @@ export const hi: Words = {
   "Add or change a purpose": "कोई मकसद जोड़ें या बदलें",
   "Agreement is always to something in particular.": "सहमति हमेशा किसी खास चीज़ के लिए होती है।",
   "Allow contact again": "फिर से संपर्क की अनुमति दें",
+  "An application can only be required for an email to a candidate file.":
+    "किसी आवेदन को केवल उम्मीदवार की फ़ाइल के लिए भेजे जाने वाले ईमेल की शर्त बनाया जा सकता है।",
   "Approve between 1 and 200 messages at a time.": "एक बार में 1 से 200 संदेश मंज़ूर करें।",
   "Approve messages": "संदेश मंज़ूर करें",
   "Approve several messages": "कई संदेश मंज़ूर करें",

@@ -53,12 +53,10 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
             .is_some()
                 && !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
         }
-        "application_ready" | "submit" | "apply_yourself" => {
-            let expected = match kind {
-                "application_ready" => ApplicationState::Ready,
-                "submit" => ApplicationState::Approved,
-                _ => ApplicationState::HandedOver,
-            };
+        "apply_yourself" => handoff(c, who, key)?.is_some(),
+        "application_ready" | "submit" => {
+            let expected =
+                if kind == "submit" { ApplicationState::Approved } else { ApplicationState::Ready };
             crate::applications::find(c, about)?.is_some_and(|a| {
                 let version =
                     if kind == "submit" { Some(a.fingerprint.as_str()) } else { a.fingerprint.get(..12) };
@@ -73,6 +71,24 @@ pub fn wanted(c: &Connection, who: &str, kind: &str, key: &str, since: i64) -> R
         },
     })
 }
+/// A handoff to-do keeps the application ID and its version in its key. Rows from older
+/// desk rounds have the first twelve characters, which can name only the current pack.
+pub(super) fn handoff(
+    c: &Connection,
+    who: &str,
+    key: &str,
+) -> Result<Option<crate::applications::Application>> {
+    let Some((id, version)) = key.strip_prefix("apply_yourself:").and_then(|key| key.split_once(':')) else {
+        return Ok(None);
+    };
+    Ok(crate::applications::find(c, id)?.filter(|a| {
+        a.candidate_id == who
+            && a.state == ApplicationState::HandedOver
+            && a.vacancy_problem.is_none()
+            && (a.fingerprint == version || a.fingerprint.get(..12) == Some(version))
+    }))
+}
+
 /// The record a key is about.
 pub fn about(key: &str) -> &str {
     key.split(':').nth(1).unwrap_or_default()
