@@ -39,6 +39,7 @@ import { ApprovalById } from "@/features/approvals/by-id";
 import { Attached, drawn } from "./attached";
 import { Plan, type Step, Steps } from "./steps";
 import { ToolTable } from "./tool-table";
+import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 
 type Block =
@@ -257,8 +258,9 @@ function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }
   );
 }
 
-/** Something only the person knows. Choices when there are some, and always room for other words. */
+/** A question can also be answered by the agent that requested delegated work. */
 function Question({ part: q }: { part: QuestionPart }) {
+  const { actor } = useWho();
   const options = q.options ?? [];
   const answer = useAction("messages.answer");
   // A plan is put by the engine itself, and only the owner's yes starts the work.
@@ -301,7 +303,12 @@ function Question({ part: q }: { part: QuestionPart }) {
         <p className="font-semibold">{q.text}</p>
       )}
       {done !== null ? (
-        <p className="mt-1 text-fg2">{plan ? t(done) : done}</p>
+        <p className="mt-1 text-fg2">
+          {q.answered_by?.kind === "agent" && (
+            <span className="font-medium">{actor(q.answered_by, { asking: true })} · </span>
+          )}
+          {plan ? t(done) : done}
+        </p>
       ) : q.gone ? (
         // Taken back by the engine: another plan came, or none is needed. It answers no yes now.
         <p className="mt-1 text-fg2">{said(q.gone)}</p>

@@ -240,6 +240,12 @@ export const hi: Words = {
   "Add an agent to this conversation.": "इस बातचीत में एजेंट जोड़ें।",
   "Agent templates": "एजेंट के साँचे",
   "An agent can have up to 32 extra folders.": "एक एजेंट के पास ज़्यादा से ज़्यादा 32 अतिरिक्त फ़ोल्डर हो सकते हैं।",
+  Answer: "जवाब",
+  Question: "सवाल",
+  Teammate: "साथी",
+  "Answer a teammate's question": "साथी के सवाल का जवाब दें",
+  "Only the agent that asked for this work can answer here.":
+    "यहाँ सिर्फ़ वही एजेंट जवाब दे सकता है जिसने यह काम सौंपा था।",
   "Answer an agent's question": "एजेंट के सवाल का जवाब दें",
   "Arrange agents": "एजेंट व्यवस्थित करें",
   "Ask an agent one thing": "किसी एजेंट से एक बात पूछें",

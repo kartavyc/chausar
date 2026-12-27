@@ -4,21 +4,22 @@
 
 use crate::agent::{self, AgentState};
 use crate::conversation::{self, ConversationKind};
-use crate::mark::{self, note};
+use crate::mark;
 use crate::message;
 use crate::plan;
 use crate::run::flow::{self, NewRun};
-use crate::run::live::{self, Live};
+use crate::run::live::Live;
 use crate::run::waits::{self, WaitKind, kind};
-use crate::run::{self, Run, RunKind, RunState};
+use crate::run::{self, Run, RunKind};
 use crate::toolbox;
 use crate::types::*;
 use crate::view::Show;
-use chausar_kernel::{Actor, Code, Ctx, DONE, Error, MINUTE, Ms, NewEvent, Op, Result, Setup, new_id};
+use chausar_kernel::{Actor, Code, Ctx, Error, MINUTE, Ms, Op, Result, Setup, new_id};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+
+pub(crate) mod question;
 
 /// What to do next, in words a model can act on.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -66,6 +67,9 @@ pub struct OutputRead {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MessageAsk {
     pub question: String,
+    /// Keep the question with people, even on delegated work.
+    #[serde(default)]
+    pub person_only: bool,
     /// Answers to choose from, best first.
     #[serde(default)]
     pub options: Vec<String>,
@@ -153,57 +157,6 @@ fn pass_on(c: &Ctx, i: AgentMessage) -> Result<Told> {
     })
 }
 
-fn answer(c: &Ctx, i: MessageAnswer) -> Result<()> {
-    if plan::is_one(&i.id) {
-        return plan::answer(c, &i);
-    }
-    let ws = c.workspace()?.to_string();
-    let answer = needed(&i.answer, "Write an answer.")?;
-    let key = format!("question:{}", i.id);
-    let (conv, message, index, part) = c.write(|tx| {
-        let found: Option<(String, u32, String, String)> = tx
-            .query_row(
-                "SELECT p.message_id, p.idx, p.body, m.conversation_id FROM run_waits w JOIN messages m ON m.run_id=w.run_id JOIN message_parts p ON p.message_id=m.id
-                 WHERE w.key=?1 AND w.workspace_id=?2 AND p.item=?3",
-                params![key, ws, i.id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        let (message, index, body, conv) = found.ok_or_else(|| Error::not_found("question", &i.id))?;
-        let mut part: Part = serde_json::from_str(&body)?;
-        let asked = match &mut part {
-            Part::Question { text, answer: slot, answered_by, .. } => {
-                if slot.is_some() {
-                    return Err(Error::conflict("That question is already answered."));
-                }
-                *slot = Some(answer.clone());
-                *answered_by = Some(Sender::of(&c.actor));
-                text.clone()
-            }
-            _ => return Err(Error::not_found("question", &i.id)),
-        };
-        message::set_part(tx, &message, index, &part)?;
-        message::index(tx, &message)?;
-        let who = Sender::of(&c.actor);
-        let heard = match who {
-            Sender::Owner => format!("The owner answers: {answer}"),
-            _ => mark::said(tx, &who, &answer),
-        };
-        let text = format!("You asked:\n{}\n{heard}", note("you", &brief(&asked, 400)));
-        if waits::met(tx, &key, kind::NEWS, &text)? == 0 {
-            // Nobody waits for it any more; it still belongs in the run's next turn if there is one.
-            let run: Option<String> = tx.query_row("SELECT run_id FROM messages WHERE id=?", [&message], |r| r.get(0))?;
-            if let Some(r) = run {
-                waits::tell(tx, &r, kind::NEWS, None, &text)?;
-            }
-        }
-        tx.emit(NewEvent::new(&ws, "messages", "updated", &message, json!({ "conversation_id": conv })))?;
-        Ok((conv, message, index, part))
-    })?;
-    live::signal_part(&c.k, &ws, &conv, &message, index, &part);
-    Ok(())
-}
-
 pub(crate) fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
@@ -270,33 +223,7 @@ pub(crate) fn register(s: &mut Setup) {
             Ok(told("Shown to the owner. No need to repeat it in words."))
         },
     );
-    o.add(
-        Op::read("messages.ask", "Ask the owner a question").describe("Only for something the owner alone can decide or know. Offer options when you can, best first. Carry on with anything that does not depend on it, then end your turn; you continue when they answer."),
-        |c: Ctx, i: MessageAsk| async move {
-            let run = run::current(&c)?;
-            let text = needed(&i.question, "Write the question.")?;
-            if i.options.len() > 8 {
-                return Err(Error::invalid("Offer up to 8 options."));
-            }
-            let id = new_id("qst");
-            c.write(|tx| {
-                if run::get(tx, &run.id)?.state != RunState::Working {
-                    return Err(Error::new(Code::Cancelled, "This work was stopped."));
-                }
-                waits::on(tx, &run, WaitKind::Owner, &format!("question:{id}"), &brief(&text, 140), None)
-            })?;
-            show(&c, &run, Some(&id), Part::Question { id: id.clone(), text: text.clone(), options: i.options, multiple: i.multiple, answer: None, answered_by: None, gone: None })?;
-            c.write(|tx| tx.emit(NewEvent::new(&run.workspace_id, "messages", "question", &id, json!({ "conversation_id": run.conversation_id, "run_id": run.id, "agent_id": run.agent_id, "text": brief(&text, 200) }))))?;
-            Ok(told("Asked. Carry on with anything that does not depend on the answer, then end your turn. You will be told what they say."))
-        },
-    );
-    o.add(
-        Op::write("messages.answer", "Answer an agent's question").ui_only().for_team(),
-        |c: Ctx, i: MessageAnswer| async move {
-            answer(&c, i)?;
-            Ok(DONE)
-        },
-    );
+    question::register(o);
     o.add(
         Op::write("agents.message", "Message a teammate").describe("Tell or ask another agent something. Set wait when you need the reply. For a piece of work with a result, use tasks.delegate."),
         |c: Ctx, i: AgentMessage| async move {

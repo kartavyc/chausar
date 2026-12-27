@@ -7357,6 +7357,8 @@ export type MessageAnswer = {
 
 export type MessageAsk = {
   question: string;
+  /** Keep the question with people, even on delegated work. */
+  person_only?: boolean;
   /** Answers to choose from, best first. */
   options?: string[];
   /** More than one may be chosen. */
@@ -17887,6 +17889,8 @@ export interface Ops {
   "memory.why": { input: ById; output: MemoryWhy };
   /** Answer an agent's question (write) */
   "messages.answer": { input: MessageAnswer; output: Done };
+  /** Answer a teammate's question (write) */
+  "messages.answer_teammate": { input: MessageAnswer; output: Done };
   /** Ask the owner a question (read) */
   "messages.ask": { input: MessageAsk; output: Told };
   /** Edit a message (write) */

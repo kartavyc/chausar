@@ -187,7 +187,7 @@ pub enum Part {
         kind: CardKind,
         id: String,
     },
-    /// The agent needs an answer only the owner has. Answer with `messages.answer`.
+    /// A question for a person or the agent that requested the work.
     Question {
         id: String,
         text: String,

@@ -93,6 +93,15 @@ impl Writer {
         i.message = Some(id.clone());
         Ok(id)
     }
+    fn next_message(&self, i: &mut Inner, item: &str) -> Result<String> {
+        if self.live.saw(&self.run, item)
+            && let Some(id) = i.message.take()
+        {
+            // Someone spoke in the middle. What comes next belongs below their words.
+            self.write(|tx| message::close(tx, &id, MessageEvent::Finish, None))?;
+        }
+        self.message(i)
+    }
     fn put(&self, i: &mut Inner, item: &str, part: Part) -> Result<()> {
         if let Some(s) = i.slots.get_mut(item) {
             self.write(|tx| message::set_part(tx, &s.message, s.index, &part))?;
@@ -100,13 +109,7 @@ impl Writer {
             (s.part, s.saved) = (part, Instant::now());
             return Ok(());
         }
-        if self.live.saw(&self.run, item)
-            && let Some(id) = i.message.take()
-        {
-            // Someone spoke in the middle. What comes next belongs below their words.
-            self.write(|tx| message::close(tx, &id, MessageEvent::Finish, None))?;
-        }
-        let message = self.message(i)?;
+        let message = self.next_message(i, item)?;
         let index = self.write(|tx| message::append(tx, &message, Some(item), &part))?;
         signal_part(&self.k, &self.workspace, &self.conversation, &message, index, &part);
         i.slots.insert(item.into(), Slot { message, index, part, saved: Instant::now() });
@@ -121,6 +124,28 @@ impl Writer {
     pub fn add(&self, item: Option<&str>, part: Part) -> Result<()> {
         let key = item.map_or_else(|| chausar_kernel::new_id("part"), str::to_string);
         self.put(&mut self.lock(), &key, part)
+    }
+    /// A question is immutable here. Only the answer operation can change the saved card.
+    /// Commit the card and its waits together, before telling any screen about it.
+    pub(crate) fn question(
+        &self,
+        c: &chausar_kernel::Ctx,
+        id: &str,
+        part: &Part,
+        open: impl FnOnce(&Tx) -> Result<()>,
+    ) -> Result<()> {
+        let mut inner = self.lock();
+        let message = self.next_message(&mut inner, id)?;
+        let index = c.write(|tx| {
+            if !super::holds(tx, &self.run, self.turn)? {
+                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            let index = message::append(tx, &message, Some(id), part)?;
+            open(tx)?;
+            Ok(index)
+        })?;
+        signal_part(&self.k, &self.workspace, &self.conversation, &message, index, part);
+        Ok(())
     }
     /// A tool step. The runtime announces it and the call itself arrives by another road, in either
     /// order; `key` (see `toolbox::call_key`) joins the two.

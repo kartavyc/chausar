@@ -168,6 +168,16 @@ pub fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Task> {
     if t.workspace_id == ws { Ok(t) } else { Err(Error::not_found("task", id)) }
 }
 
+/// A live question belongs to one attempt, on the team the task still belongs to.
+pub(crate) fn still_delegated(db: &Connection, id: &str, child: &Run, parent: &str) -> Result<bool> {
+    let t = in_workspace(db, &child.workspace_id, id)?;
+    Ok(t.run_id.as_ref() == Some(&child.id)
+        && t.agent_id.as_ref() == Some(&child.agent_id)
+        && t.parent_run_id.as_deref() == Some(parent)
+        && matches!(t.state, TaskState::Working | TaskState::Stuck)
+        && routing::on_team(db, &t.workspace_id, t.about.as_ref(), t.agent_id.as_deref())?)
+}
+
 fn link(tx: &Tx, ws: &str, id: &str, needs: &[String]) -> Result<()> {
     tx.execute("DELETE FROM task_links WHERE task_id=?", [id])?;
     for n in needs {

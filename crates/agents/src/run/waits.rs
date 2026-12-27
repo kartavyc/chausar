@@ -46,6 +46,8 @@ pub enum WaitKind {
 /// Kinds of input a run can be given. Stored as text because it is also what the agent reads.
 pub mod kind {
     pub const MESSAGE: &str = "message";
+    /// A pointer to an open question, never a message that resets the unattended turn limit.
+    pub const QUESTION: &str = "teammate_question";
     pub const NEWS: &str = "news";
     /// A task that went well. Several are delivered together.
     pub const TASK_DONE: &str = "task_done";
@@ -164,6 +166,9 @@ pub fn drop_all(tx: &Tx, run: &str, kinds: &[WaitKind]) -> Result<()> {
     for w in open(tx, run)?.iter().filter(|w| kinds.is_empty() || kinds.contains(&w.kind) && !plans(w)) {
         tx.advance::<WaitMachine>(&w.id, WaitEvent::Drop, None)?;
         crate::plan::dropped(tx, run, &w.key)?;
+        if w.kind == WaitKind::Owner {
+            crate::own::question::withdraw(tx, run, &w.key)?;
+        }
     }
     Ok(())
 }
@@ -186,6 +191,19 @@ pub fn on_approval(tx: &Tx, a: &Approval) -> Result<()> {
     let Ok(run) = super::get(tx, run_id) else { return Ok(()) };
     if !run.state.is_open() {
         return withdraw(tx, run_id, "The work has ended");
+    }
+    // The person may have answered between the call's preflight and policy asking.
+    if a.tool == crate::own::question::ANSWER && a.state == ApprovalState::Pending {
+        let key = format!("question:{}", a.input["id"].as_str().unwrap_or_default());
+        let stale: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM approvals WHERE id=? AND state='pending')
+             AND NOT EXISTS(SELECT 1 FROM run_waits WHERE workspace_id=? AND key=? AND state='open')",
+            params![a.id, a.workspace_id, key],
+            |r| r.get(0),
+        )?;
+        if stale {
+            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Withdraw, None)?;
+        }
     }
     let key = format!("approval:{}", a.id);
     if !heard(tx, run_id, &key)? {

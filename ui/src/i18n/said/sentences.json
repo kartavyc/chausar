@@ -1381,12 +1381,20 @@
       "crate": "business"
     },
     {
+      "text": "Answer",
+      "crate": "agents"
+    },
+    {
       "text": "Answer a question",
       "crate": "workflows"
     },
     {
       "text": "Answer a request",
       "crate": "kernel"
+    },
+    {
+      "text": "Answer a teammate's question",
+      "crate": "agents"
     },
     {
       "text": "Answer a tool question",
@@ -8509,6 +8517,10 @@
       "crate": "computer"
     },
     {
+      "text": "Only the agent that asked for this work can answer here.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the agent that made this table or the workspace owner can change its fields.",
       "crate": "business"
     },
@@ -9739,6 +9751,10 @@
     {
       "text": "Quantity must be between 1 and 10,000.",
       "crate": "business"
+    },
+    {
+      "text": "Question",
+      "crate": "agents"
     },
     {
       "text": "Questions the business's assistants asked the owner that mention you",
@@ -12831,6 +12847,10 @@
     {
       "text": "Tax is to be added, but no answer gives its rate.",
       "crate": "market"
+    },
+    {
+      "text": "Teammate",
+      "crate": "agents"
     },
     {
       "text": "Tell a working agent something",

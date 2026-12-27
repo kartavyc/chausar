@@ -309,6 +309,24 @@ fn for_model(c: &Connection, m: &Message) -> String {
         .join("\n\n")
 }
 
+// A question lives on the asking agent's own message, even when a teammate answered.
+// History must preserve the same boundary as the original answer delivered to the run.
+fn own_history(c: &Connection, parts: &[Part]) -> String {
+    parts
+        .iter()
+        .filter_map(|part| match part {
+            Part::Question {
+                text,
+                answer: Some(answer),
+                answered_by: Some(who @ Sender::Agent { .. }),
+                ..
+            } => Some(format!("{text}\nAnswer: {}", said(c, who, answer))),
+            _ => part.plain(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 /// Everything new for this turn, and the past for a runtime that does not remember it.
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
@@ -339,7 +357,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let mut oldest = cut.saturating_add(1);
     for m in recent.iter().rev().take(400) {
         let mine = m.sender.agent_id() == Some(&a.id);
-        let text = if mine { plain(&m.parts) } else { for_model(c, m) };
+        let text = if mine { own_history(c, &m.parts) } else { for_model(c, m) };
         if text.is_empty() {
             continue;
         }

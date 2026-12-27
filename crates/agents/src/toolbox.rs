@@ -78,6 +78,7 @@ const OWN: &[&str] =
     &["runs.plan", "runs.report", "runs.wait", "view.show", "messages.ask", "market.suggest"];
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
+    crate::own::question::ANSWER,
     "files.list",
     "files.read",
     "files.write",

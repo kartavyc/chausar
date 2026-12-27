@@ -324,9 +324,19 @@ fn open(tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<(Run, Age
     } else {
         Session { id: now.id.filter(|_| s.id.is_some()), ..Session::default() }
     };
+    let mut inputs = context::undelivered(tx, &run.id)?;
+    if inputs.iter().any(|i| i.kind == kind::QUESTION) {
+        crate::own::question::deliver(tx, run, &mut inputs)?;
+        // A person can answer or withdraw a question between the wake and this turn.
+        // Don't spend another turn while the delegated work is still outstanding.
+        if waits::teammates(tx, &run.id)? && !waits::news(tx, &run.id)? {
+            tx.advance::<RunMachine>(&run.id, RunEvent::Wait, None)?;
+            flow::next(tx, &run.conversation_id)?;
+            return Ok(None);
+        }
+    }
     tx.execute("UPDATE runs SET turn=turn+1, turn_open=1, updated_at=? WHERE id=?", params![tx.now, run.id])?;
     let run = get(tx, &run.id)?;
-    let mut inputs = context::undelivered(tx, &run.id)?;
     if inputs.is_empty() {
         inputs.push(context::Told {
             id: 0,
