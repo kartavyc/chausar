@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ThreadView } from "@/contracts";
+import type { ThreadView, WhatsAppReview } from "@/contracts";
 import { asError, type EngineError, useCall, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Facts, Textarea } from "@/kit";
@@ -7,30 +7,12 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { Suggest } from "./suggest";
 
-type LinkedReplyInput = { thread_id: string; reply_revision: string; text: string };
-type LinkedReplyReview = {
-  thread_id: string;
-  reply_revision: string;
-  text: string;
-  from: string;
-  to: string;
-  review: string;
-};
-
-// Keep the two calls typed while the generated registry is updated separately.
-declare module "@/contracts" {
-  interface Ops {
-    "inbox.whatsapp_review": { input: LinkedReplyInput; output: LinkedReplyReview };
-    "inbox.whatsapp_reply": { input: LinkedReplyReview; output: InboxMessage };
-  }
-}
-
 export function WhatsAppReply({ view, refresh }: { view: ThreadView; refresh: () => void }) {
   const owner = useOwner();
   const online = useStatus().state === "online";
   const call = useCall();
   const [text, edit] = useState("");
-  const [reviewed, show] = useState<LinkedReplyReview>();
+  const [reviewed, show] = useState<WhatsAppReview>();
   const [error, fail] = useState<EngineError>();
   const [busy, wait] = useState(false);
   const receipt = error?.get("receipt_id");

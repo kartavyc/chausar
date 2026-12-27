@@ -6,7 +6,7 @@ import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Field, Select, Waiting, bytes, toast } from "@/kit";
 import { Picture } from "@/kit/view";
 import { useMay } from "@/shell/role";
-import { type ForwardReview, forwardedAttachments } from "./forward-contract";
+import type { ForwardReview } from "@/contracts";
 
 export function canForward(m: Message) {
   return (
@@ -16,7 +16,7 @@ export function canForward(m: Message) {
     m.parts.some(
       (p) =>
         (p.type === "file" && p.version != null && p.sha256 && p.excluded_at == null) ||
-        (p.type === "team_post" && (p.text.trim() || forwardedAttachments(p).length)) ||
+        (p.type === "team_post" && (p.text.trim() || p.attachments?.length)) ||
         (p.type === "text" && p.text.replace(/<!--[\s\S]*?(?:-->|$)/g, "").trim()),
     )
   );

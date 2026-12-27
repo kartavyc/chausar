@@ -47,7 +47,6 @@ import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
-import { forwardedAttachments } from "./forward-contract";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -168,7 +167,7 @@ function One({
 }) {
   switch (p.type) {
     case "team_post": {
-      const files: FilePart[] = forwardedAttachments(p).map((file) => ({ ...file, type: "file" }));
+      const files: FilePart[] = (p.attachments ?? []).map((file) => ({ ...file, type: "file" }));
       return (
         <>
           {p.text && (

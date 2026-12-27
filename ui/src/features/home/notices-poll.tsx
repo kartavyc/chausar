@@ -15,12 +15,6 @@ import { prefs, toast, useStore } from "@/kit";
 import { browserNotice, canNotify, useMuted } from "./notice-delivery";
 import { clickFor, useOpenNotice } from "./notice-open";
 
-declare module "@/contracts" {
-  interface Ops {
-    "notices.claim": { input: NoticeId; output: WasShown | null };
-  }
-}
-
 const EVERY = 30_000;
 
 export function NoticesPoll() {
