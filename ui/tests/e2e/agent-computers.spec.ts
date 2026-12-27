@@ -1,6 +1,13 @@
+import type { Locator } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { computers, desktopComputers, linkComputer } from "./computers";
 import { caller } from "./seed";
+
+function railComputer(rail: Locator, name: string, unread: string) {
+  return rail
+    .getByRole("button", { name, exact: true })
+    .or(rail.getByRole("button", { name: `${name}, ${unread}`, exact: true }));
+}
 
 test("a selected member starts exactly one new chat on the chosen computer without touching local work", async ({
   app,
@@ -185,14 +192,37 @@ test("the desktop rail stays in place and shows unread activity for the linked l
   const chat = (await fresh.call("conversations.create", { agent_ids: [remoteAgent.id] }, there)) as {
     id: string;
   };
-  await fresh.call("messages.send", { conversation_id: chat.id, text: "Read the fictional brief" }, there);
+  const { run_id } = (await fresh.call(
+    "messages.send",
+    { conversation_id: chat.id, text: "Read the fictional brief" },
+    there,
+  )) as { run_id: string };
+  await expect
+    .poll(async () => ((await fresh.call("runs.get", { id: run_id }, there)) as { state: string }).state)
+    .toBe("done");
+  await fresh.call("conversations.read", { id: chat.id }, there);
+
+  // The local rail also counts unread chats in workspaces that aren't open in this window.
+  const other = await app.workspace("Local archive");
+  const imported = (await app.call(
+    "conversations.import",
+    {
+      title: "Archived design brief",
+      source: "codex",
+      agent_ids: [],
+      turns: [{ speaker: "assistant", text: "The fictional designs are ready for review." }],
+    },
+    other,
+  )) as { id: string };
+  await app.call("conversations.read", { id: imported.id, unread: true }, other);
 
   await page.goto("http://tauri.localhost/chat/new");
   const rail = page.getByRole("navigation", { name: "Computers", exact: true });
-  const local = rail.getByRole("button", { name: "This computer", exact: true });
-  const linked = rail.getByRole("button", { name: new RegExp(`^${host}`) });
+  const local = railComputer(rail, "This computer", "unread messages");
+  const linked = railComputer(rail, host, "unread messages");
   const draft = page.locator("textarea[data-message]").last();
   await draft.fill("Keep this draft here");
+  await expect(local).toHaveAccessibleName("This computer, unread messages", { timeout: 15000 });
   await expect(local).toHaveAttribute("aria-pressed", "true");
   await expect(linked).toHaveAccessibleName(`${host}, unread messages`, { timeout: 15000 });
   await expect(linked).toHaveAttribute("aria-pressed", "false");
@@ -209,6 +239,7 @@ test("the desktop rail stays in place and shows unread activity for the linked l
 
   await caller(link.url, link.token)("conversations.read", { id: chat.id }, there);
   await expect(linked).toHaveAccessibleName(host, { timeout: 15000 });
+  await expect(local).toHaveAccessibleName("This computer, unread messages");
   await page.goBack();
   await expect(draft).toHaveValue("Keep this draft here");
   await expect(page.getByRole("button", { name: /All computers/ })).toBeVisible();
@@ -229,9 +260,9 @@ test("reordering linked computers in Hindi updates the rail, chooser and keyboar
   });
   await page.goto("http://tauri.localhost/agents");
   const rail = page.getByRole("navigation", { name: "कंप्यूटर", exact: true });
-  const first = rail.getByRole("button", { name: "यह कंप्यूटर", exact: true });
-  const linked = rail.getByRole("button", { name: host, exact: true });
-  const last = rail.getByRole("button", { name: third.id, exact: true });
+  const first = railComputer(rail, "यह कंप्यूटर", "बिना पढ़े संदेश");
+  const linked = railComputer(rail, host, "बिना पढ़े संदेश");
+  const last = railComputer(rail, third.id, "बिना पढ़े संदेश");
   await expect(rail.getByRole("button")).toHaveText(["1", "2", "3"]);
   await expect(linked).toHaveAttribute("aria-keyshortcuts", "Control+Shift+2 Alt+ArrowUp Alt+ArrowDown");
   await linked.press("Alt+ArrowUp");
