@@ -427,8 +427,6 @@ export const hi: Words = {
     "{company} के इंटरव्यू के लिए कैलेंडर नहीं बदला गया: {message}",
   "The candidate approved the email to {company}. Open it in outreach and approve it to send.":
     "उम्मीदवार ने {company} को जाने वाला ईमेल मंज़ूर किया। भेजने के लिए इसे आउटरीच में खोलें और मंज़ूर करें।",
-  "Ask them to reply “Yes” to this version. Record their whole reply. If anything changes, ask again.":
-    "उनसे इस संस्करण के लिए ‘हाँ’ में जवाब देने को कहें। उनका पूरा जवाब दर्ज करें। अगर कुछ बदले, तो फिर से पूछें।",
   "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.":
     "नियोक्ता को फ़ाइलों के साथ भेजे जाने वाले ईमेल मंज़ूर नहीं किए जा सकते। ईमेल बिना फ़ाइलों के तैयार करें और उम्मीदवार से फिर पूछें।",
   "The candidate asked to stop": "उम्मीदवार ने रुकने को कहा",

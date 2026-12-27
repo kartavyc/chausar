@@ -792,6 +792,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
         *names.entry(t.name.to_string()).or_insert(0) += 1;
     }
     let mut seen = std::collections::HashSet::new();
+    let mut incompatible_routing = false;
     let mut tools: Vec<McpTool> = tools
         .into_iter()
         .filter_map(|t| {
@@ -802,10 +803,11 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 n += 1;
                 short = format!("{}_{n}", slug(&t.name));
             }
-            if names.get(t.name.as_ref()) != Some(&1)
-                || !catalog::model_tool(&v)
-                || !routing::offered(s, v.get("inputSchema"))
-            {
+            if names.get(t.name.as_ref()) != Some(&1) || !catalog::model_tool(&v) {
+                return None;
+            }
+            if !routing::offered(s, v.get("inputSchema")) {
+                incompatible_routing = true;
                 return None;
             }
             let ann = v.get("annotations");
@@ -830,6 +832,16 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
             })
         })
         .collect();
+    if incompatible_routing && tools.is_empty() {
+        let err = if matches!(s.transport, Transport::Http { legacy_sse: true, .. }) {
+            Error::invalid("Use Streamable HTTP for tools that require routing headers.")
+        } else {
+            Error::invalid("This tool declares invalid routing headers.")
+        };
+        record_failure(ctx, id, &err.message, &[]);
+        hub.mcp.stop(id).await;
+        return Err(err);
+    }
     // A response from an older connection cannot replace what a newer one discovered.
     let mut running = hub.mcp.running.lock().await;
     let active = running

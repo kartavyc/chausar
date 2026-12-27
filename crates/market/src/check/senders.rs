@@ -121,7 +121,7 @@ struct Said {
 }
 
 /// The module. `connections` are the mailboxes the playbook's fixtures name.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Senders {
     state: Arc<Mutex<State>>,
     // Reuse the schema and privacy hooks without registering or starting any connector.

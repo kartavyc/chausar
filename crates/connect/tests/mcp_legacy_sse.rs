@@ -33,6 +33,7 @@ struct Peer {
     get_redirect: Option<String>,
     redirect: Option<String>,
     fail_list: bool,
+    routing_only: bool,
     streams: Mutex<HashMap<usize, mpsc::UnboundedSender<Bytes>>>,
 }
 
@@ -82,6 +83,10 @@ async fn post_message(
             peer.cancel_seen.notify_one();
             return StatusCode::ACCEPTED.into_response();
         }
+        "tools/list" if peer.routing_only => json!({"tools":[{
+            "name":"lookup","inputSchema":{"type":"object","required":["region"],
+            "properties":{"region":{"type":"string","x-mcp-header":"Region"}}}
+        }]}),
         "tools/list" if peer.fail_list => {
             emit(
                 &peer,
@@ -289,5 +294,16 @@ async fn cross_origin_posts_redirects_and_unsafe_error_details_are_refused() {
     assert_eq!(failure.code, Code::AuthRequired);
     assert_eq!(failure.data.unwrap()["mcp_server"], unauthenticated["id"]);
     assert!(!failure.message.contains(PRIVATE));
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_legacy_server_with_only_routed_tools_has_an_actionable_error() {
+    let k = common::kernel(None).await;
+    let owner = testkit::owner(&k);
+    let peer = Arc::new(Peer { routing_only: true, ..Peer::default() });
+    let server = add(&owner, &serve(peer).await, true).await;
+    let error = check(&owner, &server).await.unwrap_err();
+    assert!(error.message.contains("Streamable HTTP"), "{error:?}");
     k.shutdown().await;
 }
