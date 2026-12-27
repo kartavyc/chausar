@@ -15,8 +15,9 @@ pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
 mod notices;
-pub(crate) mod removed;
+pub(crate) mod outside;
 mod paid_media;
+pub(crate) mod removed;
 mod reopen;
 mod review;
 pub use review::FinishReview;
@@ -344,6 +345,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<waits::WaitMachine>();
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));
     waits::register(s);
+    outside::register(s);
     helpers::register(s);
     routine_wake::register(s);
     routine_follow::register(s);

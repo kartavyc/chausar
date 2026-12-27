@@ -4,11 +4,23 @@ import { Button, cx } from "@/kit";
 import { useOwner } from "@/shell/role";
 
 /** An action nobody can vouch for. Only the person can look and say, and it is never repeated until then. */
-export function Settle({ receipt, className }: { receipt: string; className?: string }) {
+export function Settle({
+  receipt,
+  attempt,
+  className,
+}: {
+  receipt: string;
+  /** Which try is on the screen. The engine refuses an answer about an earlier one. */
+  attempt: number;
+  className?: string;
+}) {
   const settle = useAction("receipts.settle");
   // Saying what happened is the owner's (`receipts.settle`); others only learn that it waits.
   const owner = useOwner();
-  const say = (happened: boolean) => settle.mutate({ id: receipt, happened });
+  const say = (happened: boolean) => {
+    const read = { id: receipt, happened, attempt };
+    settle.mutate(read);
+  };
   return (
     <div className={cx("rounded-lg bg-wait-soft p-3.5", className)}>
       <p className="font-medium">{t("Did this happen?")}</p>

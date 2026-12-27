@@ -93,6 +93,39 @@ pub fn of_run(c: &rusqlite::Connection, run_id: &str) -> Result<Vec<Receipt>> {
     Ok(q.query_map([run_id], load)?.collect::<rusqlite::Result<_>>()?)
 }
 
+/// One attempt at an outside action, made by one tool call.
+#[derive(Debug, Clone)]
+pub struct Attempt {
+    pub receipt: Receipt,
+    /// Which of the receipt's attempts it was.
+    pub number: u32,
+}
+impl Attempt {
+    /// What became of this attempt. A later one only starts once this one is known not to have
+    /// happened, so its outcome is never taken for this one's.
+    pub fn state(&self) -> ReceiptState {
+        if self.receipt.attempts > self.number { ReceiptState::NotDone } else { self.receipt.state }
+    }
+}
+/// What one tool call of one run set going outside, oldest first. Only what was written down when
+/// it left counts: never a receipt that merely looks like it.
+pub fn of_call(c: &rusqlite::Connection, ws: &str, run_id: &str, call_id: &str) -> Result<Vec<Attempt>> {
+    let mut q = c.prepare_cached(
+        "SELECT r.*, a.attempt AS call_attempt FROM receipt_calls a JOIN receipts r ON r.id=a.receipt_id
+         WHERE a.call_id=?1 AND a.run_id=?2 AND a.workspace_id=?3 AND r.workspace_id=?3 ORDER BY a.at, a.rowid",
+    )?;
+    let rows = q.query_map([call_id, run_id, ws], |r| {
+        Ok(Attempt { receipt: load(r)?, number: r.get("call_attempt")? })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+/// The runs and tool calls that made an attempt at this action.
+pub fn callers(c: &rusqlite::Connection, id: &str) -> Result<Vec<(String, String)>> {
+    let mut q =
+        c.prepare_cached("SELECT run_id, call_id FROM receipt_calls WHERE receipt_id=? ORDER BY at, rowid")?;
+    Ok(q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+}
+
 /// What an adapter reports about a dispatch.
 pub enum Dispatch {
     /// Accepted, with whatever proves it (message id, payment link id).
@@ -152,6 +185,7 @@ impl Ctx {
                         self.hold_first(tx)?;
                         tx.execute("UPDATE receipts SET attempts=attempts+1, request=?, summary=?, error=NULL WHERE id=?", params![request.to_string(), summary, r.id])?;
                         tx.advance::<ReceiptMachine>(&r.id, ReceiptEvent::TryAgain, None)?;
+                        self.remember_call(tx, &r.id, r.attempts + 1)?;
                         Ok(Ok(r.id))
                     }
                 },
@@ -162,6 +196,7 @@ impl Ctx {
                         "INSERT INTO receipts(id,workspace_id,tool,key,summary,request,state,attempts,run_id,step,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending',1,?,?,?,?)",
                         params![id, ws, tool, key, summary, request.to_string(), self.actor.run_id(), self.actor.step(), tx.now, tx.now],
                     )?;
+                    self.remember_call(tx, &id, 1)?;
                     tx.emit(NewEvent { workspace_id: ws.clone(), topic: "receipts".into(), kind: "created".into(), entity_id: id.clone(), data: serde_json::json!({"tool": tool, "summary": summary}) })?;
                     Ok(Ok(id))
                 }
@@ -215,6 +250,23 @@ impl Ctx {
             Dispatch::Rejected(e) => Err(e),
             Dispatch::Unknown(_) => Err(uncertain(&receipt)),
         }
+    }
+}
+
+impl Ctx {
+    /// Written with the intent, before anything leaves, so a crash cannot part a call from its receipt.
+    fn remember_call(&self, tx: &Tx, receipt: &str, attempt: u32) -> Result<()> {
+        let (Some(call), Some(run), Some(ws)) =
+            (self.tool_call(), self.actor.agent_id().and(self.actor.run_id()), self.workspace_opt())
+        else {
+            return Ok(());
+        };
+        tx.execute(
+            "INSERT INTO receipt_calls(call_id,receipt_id,attempt,run_id,workspace_id,at) VALUES(?,?,?,?,?,?)
+             ON CONFLICT(call_id,receipt_id) DO UPDATE SET attempt=excluded.attempt",
+            params![call, receipt, attempt, run, ws, tx.now],
+        )?;
+        Ok(())
     }
 }
 

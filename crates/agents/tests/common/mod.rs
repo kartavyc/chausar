@@ -2,11 +2,11 @@
 #![allow(dead_code)]
 use chausar_agents::Agents;
 use chausar_kernel::testkit::{self, START};
-use chausar_kernel::{Clock, Ctx, Effect, Error, Facts, Home, Kernel, Module, Op, Result, Setup};
+use chausar_kernel::{Clock, Ctx, Dispatch, Effect, Error, Facts, Home, Kernel, Module, Op, Result, Setup};
 use chausar_providers::ProviderHub;
 use chausar_providers::testkit::Scripted;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,10 @@ pub struct Note {
 pub struct World {
     pub sent: AtomicUsize,
     pub noted: AtomicUsize,
+    /// How often `fixture.post` reached the other side.
+    pub posted: AtomicUsize,
+    /// Whether the other side answers it. Until then it acts and says nothing.
+    pub answers: AtomicBool,
     /// What `fixture.page` gives back.
     pub page: Mutex<String>,
 }
@@ -59,6 +63,21 @@ impl Module for Fixture {
                 }
             },
         );
+        let w = self.0.clone();
+        s.ops.add(Op::new(Effect::Send, "fixture.post", "Post a note"), move |c: Ctx, i: Note| {
+            let w = w.clone();
+            async move {
+                let key = format!("post:{}:{}", i.to, i.text);
+                let sent = c.external("fixture.post", &key, "Post a note", json!({ "to": i.to }), || async {
+                    let n = w.posted.fetch_add(1, Ordering::SeqCst) + 1;
+                    while !w.answers.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    Dispatch::Confirmed(json!({ "reference": format!("ref-{n}") }))
+                });
+                Ok(json!({ "answer": sent.await?.response }))
+            }
+        });
         let w = self.0.clone();
         let find = Op::read("fixture.find", "Find, count and add up records").facts(|v| Facts {
             summary: v["what"].as_str().map(|w| format!("Look through {w}")),

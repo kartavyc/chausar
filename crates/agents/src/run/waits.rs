@@ -163,9 +163,10 @@ pub fn met(tx: &Tx, key: &str, input_kind: &str, text: &str) -> Result<usize> {
 }
 /// Stop waiting, for the kinds given, or for everything when `kinds` is empty. A plan stays with the
 /// owner whatever else they say: only its own question, another plan or the end settles it (`plan`).
+/// So does the question whether something happened outside (`outside`).
 pub fn drop_all(tx: &Tx, run: &str, kinds: &[WaitKind]) -> Result<()> {
-    let plans = |w: &Wait| crate::plan::asked_by(&w.key).is_some();
-    for w in open(tx, run)?.iter().filter(|w| kinds.is_empty() || kinds.contains(&w.kind) && !plans(w)) {
+    let stays = |w: &Wait| crate::plan::asked_by(&w.key).is_some() || super::outside::asked_by(&w.key);
+    for w in open(tx, run)?.iter().filter(|w| kinds.is_empty() || kinds.contains(&w.kind) && !stays(w)) {
         tx.advance::<WaitMachine>(&w.id, WaitEvent::Drop, None)?;
         crate::plan::dropped(tx, run, &w.key)?;
         if w.kind == WaitKind::Owner {
@@ -214,7 +215,7 @@ pub fn on_approval(tx: &Tx, a: &Approval) -> Result<()> {
     }
     Ok(())
 }
-fn heard(c: &Connection, run: &str, key: &str) -> Result<bool> {
+pub(super) fn heard(c: &Connection, run: &str, key: &str) -> Result<bool> {
     Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM run_inputs WHERE run_id=? AND ref=?)", [run, key], |r| {
         r.get(0)
     })?)

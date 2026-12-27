@@ -8,16 +8,18 @@ import { lazy, Suspense, type ReactNode } from "react";
 import type { CardKind, Dashboard, Object as Record_, Task, WorkflowView } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, StateLabel, Time, cx } from "@/kit";
 import { show } from "@/kit/view";
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
+import { Settle } from "@/features/activity/settle";
 import { shape } from "@/features/dashboards/shape";
 import { kindNames, workflowWords } from "@/features/workflows/words";
 import { taskWords } from "@/features/work/words";
 
 /** The kinds drawn here. The others are a button that opens them. */
-export const drawn: CardKind[] = ["dashboard", "workflow", "asset", "object", "task"];
+export const drawn: CardKind[] = ["dashboard", "workflow", "asset", "object", "task", "receipt"];
 
 const thing: Record<string, string> = {
   dashboard: "dashboard",
@@ -25,6 +27,7 @@ const thing: Record<string, string> = {
   asset: "picture or video",
   object: "record",
   task: "task",
+  receipt: "outside action",
 };
 
 type Q = { isPending: boolean; error: { code?: string } | null };
@@ -103,6 +106,8 @@ export function Attached({ kind, id }: { kind: CardKind; id: string }) {
       return <RecordCard id={id} />;
     case "task":
       return <TaskCard id={id} />;
+    case "receipt":
+      return <ReceiptCard id={id} />;
     default:
       return null;
   }
@@ -258,6 +263,22 @@ function mainFields(
     .filter(([k]) => o.fields[k] !== undefined && o.fields[k] !== null && o.fields[k] !== "")
     .slice(0, 4)
     .map(([k, title]) => [title, show(o.fields[k])] as const);
+}
+
+/** Something done outside. While nobody knows whether it happened, the owner says so right here. */
+function ReceiptCard({ id }: { id: string }) {
+  const r = useOp("receipts.get", { id });
+  if (!r.data) return <Unready q={r} kind="receipt" />;
+  return (
+    <Frame
+      kind="receipt"
+      open={canOpen("receipt") ? () => openPanel("receipt", id) : undefined}
+      title={said(r.data.summary)}
+      state={<StateLabel state={r.data.state} />}
+    >
+      {r.data.state === "uncertain" && <Settle receipt={id} attempt={r.data.attempts} />}
+    </Frame>
+  );
 }
 
 function TaskCard({ id }: { id: string }) {

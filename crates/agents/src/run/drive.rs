@@ -1,6 +1,7 @@
 //! Moves a run forward until it has to wait or has ended, and picks everything up after a restart.
 
 use super::live::{self, Live};
+use super::outside::{self, Ending};
 use super::waits::{self, kind};
 use super::{Run, RunEvent, RunMachine, RunState, flow, get, goal, many, turn, write};
 use crate::agent::{self, AgentState};
@@ -212,18 +213,36 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
     let unseen = crate::plan::unseen(tx, run)?;
     if !calls.is_empty() || !said.is_empty() {
         let mut t = format!("{why} Continue where you left off; what you were asked is repeated here.");
-        let list = |state: &[CallState]| -> Vec<String> {
-            calls
+        let endings =
+            calls.iter().map(|c| Ok((c, outside::ending(tx, run, c)?))).collect::<Result<Vec<_>>>()?;
+        let list = |wanted: &dyn Fn(CallState, Ending) -> bool| -> Vec<String> {
+            endings
                 .iter()
-                .filter(|c| state.contains(&c.state))
-                .map(|c| format!("- {} {}", c.name, brief(&c.input.to_string(), 160)))
+                .filter(|(c, e)| wanted(c.state, *e))
+                .map(|(c, _)| format!("- {} {}", c.name, brief(&c.input.to_string(), 160)))
                 .collect()
         };
-        let done = list(&[CallState::Done, CallState::Asked]);
+        let done = list(&|s, e| {
+            matches!(s, CallState::Done | CallState::Asked) || matches!(e, Ending::Happened | Ending::Partly)
+        });
         if !done.is_empty() {
             t += &format!("\nAlready finished, do not repeat:\n{}", note("you", &done.join("\n")));
         }
-        let lost = list(&[CallState::Lost]);
+        let open = list(&|_, e| e == Ending::Open);
+        if !open.is_empty() {
+            t += &format!(
+                "\nCut off after it was sent, and nobody knows whether it happened. The owner has been asked. Do not do it again or another way. Carry on with what does not depend on it, then end your turn; you will be told:\n{}",
+                note("you", &open.join("\n"))
+            );
+        }
+        let not = list(&|s, e| s == CallState::Lost && e == Ending::DidNot);
+        if !not.is_empty() {
+            t += &format!(
+                "\nCut off before it happened. Do it if it is still wanted:\n{}",
+                note("you", &not.join("\n"))
+            );
+        }
+        let lost = list(&|s, e| s == CallState::Lost && e == Ending::Unrecorded);
         if !lost.is_empty() {
             t += &format!(
                 "\nCut off in the middle. Check whether these happened before doing them again:\n{}",

@@ -6,6 +6,7 @@ use crate::mark::untrusted;
 use crate::only::{fits, within};
 use crate::plan;
 use crate::redact;
+use crate::run::outside::{self, Ending};
 use crate::run::waits::{self, WaitKind};
 use crate::run::write::Writer;
 use crate::run::{self, Run, RunState};
@@ -20,7 +21,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 mod calls;
-pub use calls::{call_key, calls, lose_open, lose_turn, output, settle_asked};
+pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output, settle_asked};
 use calls::{in_words, load_call};
 
 chausar_kernel::machine! {
@@ -297,13 +298,33 @@ impl Toolbox {
             if !live {
                 return Ok(Ready::Refused(Error::new(Code::Cancelled, "This work was stopped.")));
             }
-            let old = tx
+            let mut old = tx
                 .query_row(
                     "SELECT * FROM run_calls WHERE run_id=? AND digest=? AND replay=1 ORDER BY created_at DESC LIMIT 1",
                     params![self.run_id, digest],
                     load_call,
                 )
                 .optional()?;
+            if effect.leaves_chausar() {
+                let run = run::get(tx, &self.run_id)?;
+                // Its receipts say more than the call does, also for one that is safe to repeat.
+                if let Some(o) = &old {
+                    match outside::ending(tx, &run, o)? {
+                        Ending::Happened | Ending::Partly => {
+                            return Ok(Ready::Known(o.id.clone(), outside::answer(&self.ctx, tx, &run, o)?));
+                        }
+                        // Settled as not done, so this is the first time it would happen.
+                        Ending::DidNot => {
+                            tx.execute("UPDATE run_calls SET replay=0 WHERE id=?", [&o.id])?;
+                            old = None;
+                        }
+                        Ending::Open | Ending::Unrecorded => {}
+                    }
+                }
+                if let Some(e) = outside::hold(tx, &run, &spec.name, &spec.title)? {
+                    return Ok(Ready::Refused(e));
+                }
+            }
             if let Some(o) = old.filter(|_| effect > Effect::Fetch && !repeats) {
                 match o.state {
                     // Said and done before the restart: the same answer, not the same act.
@@ -563,7 +584,7 @@ impl ToolHost for Toolbox {
             Ready::Known(id, v) => return self.say(&id, &spec, Ok(v)),
             Ready::Refused(e) => return Err(e),
         };
-        let r = self.ctx.call(&name, input).await;
+        let r = self.ctx.clone().with_tool_call(&id).call(&name, input).await;
         self.finish(&id, &r)?;
         self.say(&id, &spec, r)
     }

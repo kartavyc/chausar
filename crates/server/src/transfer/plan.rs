@@ -333,6 +333,13 @@ pub const FATES: &[(&str, Fate)] = &[
     ),
     ("queued_messages", Power("state: messages waiting for an agent, which it answers by itself", Asleep)),
     (
+        "receipt_calls",
+        Dropped {
+            why: "Records of what was sent from here. A move between your own engines takes them, so nothing is sent twice.",
+            moves: true,
+        },
+    ),
+    (
         "receipts",
         Dropped {
             why: "Records of what was sent from here. A move between your own engines takes them, so nothing is sent twice.",

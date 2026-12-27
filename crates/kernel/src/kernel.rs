@@ -653,6 +653,7 @@ impl Kernel {
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
             yes: None,
+            call: None,
             asked: Default::default(),
             held: Default::default(),
         }
@@ -685,6 +686,8 @@ pub struct Ctx {
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
+    /// The agent's tool call this is done for, kept with every receipt it leads to.
+    call: Option<String>,
     /// Set when the operation running asks for the caller's workspace (see `people`).
     asked: Arc<std::sync::atomic::AtomicBool>,
     /// Set once the records an approved call was tied to were found unchanged inside its first
@@ -782,6 +785,14 @@ impl Ctx {
     pub fn with_cancel(mut self, t: CancellationToken) -> Self {
         self.cancel = t;
         self
+    }
+    /// Set by the agents module to the call it has written down, never from an operation's input.
+    pub fn with_tool_call(mut self, id: &str) -> Self {
+        self.call = Some(id.into());
+        self
+    }
+    pub(crate) fn tool_call(&self) -> Option<&str> {
+        self.call.as_deref()
     }
     pub fn with_actor(mut self, a: Actor) -> Self {
         self.actor = a;

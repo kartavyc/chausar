@@ -28,7 +28,7 @@ export default function ReceiptPanel({ id }: PanelProps) {
                   {t("Check application status")}
                 </Button>
               ) : (
-                <Settle receipt={id} />
+                <Settle receipt={id} attempt={r.attempts} />
               ))}
             <Facts
               rows={[

@@ -60,6 +60,8 @@ function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }
   const question = wait.key.replace(/^question:/, "");
   // A yes to a plan is given where the whole plan can be read.
   const plan = question.startsWith("pln");
+  // Whether something happened is said on its card in the chat, never in words here.
+  const inChat = plan || wait.key.startsWith("receipt:");
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (text.trim()) answer.mutate({ id: question, answer: text.trim() });
@@ -74,7 +76,7 @@ function Held({ need: { run, wait } }: { need: Extract<Need, { kind: "wait" }> }
           <span aria-hidden>·</span>
           <Time at={wait.created_at} />
         </p>
-        {plan ? (
+        {inChat ? (
           <Button kind="primary" className="mt-3" asChild>
             <Link to={`/chat/${run.conversation_id}`}>{t("See the conversation")}</Link>
           </Button>

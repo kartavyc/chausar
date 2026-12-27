@@ -641,6 +641,7 @@ export const hi = {
   "No preview yet.": "अभी झलक नहीं है।",
   "Make again": "फिर से बनाएँ",
   "picture or video": "तस्वीर या वीडियो",
+  "outside action": "बाहर किया गया काम",
   "Picture or video": "तस्वीर या वीडियो",
   "and {n} more steps": "और {n} क़दम",
   dashboard: "डैशबोर्ड",

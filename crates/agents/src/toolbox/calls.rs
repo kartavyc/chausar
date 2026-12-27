@@ -3,7 +3,7 @@
 use super::{CallEvent, CallMachine, CallState, SHOWN, as_text, cut};
 use crate::mark::untrusted;
 use crate::redact;
-use crate::run::RunCall;
+use crate::run::{RunCall, outside};
 use chausar_kernel::approval::{Approval, ApprovalState};
 use chausar_kernel::{Error, Result, Tx, enum_col, json_col};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -99,6 +99,15 @@ pub fn lose_open(tx: &Tx, run: &str, why: &str) -> Result<()> {
     }
     Ok(())
 }
+/// A call that broke off, or failed in a turn that did, if this one is.
+pub fn cut_off(c: &Connection, run: &str, id: &str) -> Result<Option<RunCall>> {
+    Ok(c.prepare_cached(
+        "SELECT * FROM run_calls WHERE run_id=? AND id=? AND (state='lost' OR state='failed' AND replay=1)",
+    )?
+    .query_row([run, id], load_call)
+    .optional()?)
+}
+/// The turn broke off. What its calls had set going outside is asked about in the conversation.
 pub fn lose_turn(tx: &Tx, run: &str, turn: u32) -> Result<Vec<RunCall>> {
     let mut q =
         tx.prepare_cached("SELECT * FROM run_calls WHERE run_id=? AND turn=? ORDER BY created_at, id")?;
@@ -112,5 +121,10 @@ pub fn lose_turn(tx: &Tx, run: &str, turn: u32) -> Result<Vec<RunCall>> {
     )?;
     let mut q =
         tx.prepare_cached("SELECT * FROM run_calls WHERE run_id=? AND turn=? ORDER BY created_at, id")?;
-    Ok(q.query_map(params![run, turn], load_call)?.collect::<rusqlite::Result<_>>()?)
+    let all: Vec<RunCall> = q.query_map(params![run, turn], load_call)?.collect::<rusqlite::Result<_>>()?;
+    let run = crate::run::get(tx, run)?;
+    for c in &all {
+        outside::ask(tx, &run, c)?;
+    }
+    Ok(all)
 }

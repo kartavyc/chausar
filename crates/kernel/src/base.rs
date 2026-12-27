@@ -44,6 +44,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     },
     // Workspaces held asleep, and events kept for subscribers until they wake (`hold`).
     Migration { module: "kernel", version: 6, sql: crate::hold::MIGRATION },
+    // Which tool call made which attempt at an outside action (`external::of_call`).
+    Migration {
+        module: "kernel",
+        version: 7,
+        sql: "CREATE TABLE receipt_calls(call_id TEXT NOT NULL, receipt_id TEXT NOT NULL REFERENCES receipts(id) ON DELETE CASCADE, attempt INTEGER NOT NULL, run_id TEXT NOT NULL, workspace_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(call_id, receipt_id)) STRICT; CREATE INDEX receipt_calls_receipt ON receipt_calls(receipt_id);",
+    },
 ];
 
 crate::machine! {
@@ -262,6 +268,10 @@ pub struct ReceiptSettle {
     pub happened: bool,
     #[serde(default)]
     pub note: Option<String>,
+    /// `attempts` of the receipt as the person read it. An answer about an earlier attempt is
+    /// refused, never taken for the one that is open now.
+    #[serde(default)]
+    pub attempt: Option<u32>,
 }
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct ActivityQuery {
@@ -680,10 +690,14 @@ pub(crate) fn register(s: &mut Setup) {
         Op::write("receipts.settle", "Settle an uncertain action").ui_only(),
         |c: Ctx, i: ReceiptSettle| async move {
             let r: Receipt = c.write(|tx| {
-                // A connector that requires provider proof owns reconciliation, even for the owner.
-                let receipt = external::get(tx, &i.id)?;
-                if receipt.key.starts_with("verified:") {
+                let now = external::get(tx, &i.id)?;
+                here(&c, now.workspace_id.as_deref(), "receipt", &i.id)?;
+                // Only the connector may reconcile actions which require provider proof.
+                if now.key.starts_with("verified:") {
                     return Err(Error::conflict("Only the connected service can confirm this receipt."));
+                }
+                if i.attempt.is_some_and(|read| read != now.attempts) {
+                    return Err(crate::shown::changed_since(&[], None));
                 }
                 external::settle(tx, &i.id, i.happened, i.note.as_deref())
             })?;
