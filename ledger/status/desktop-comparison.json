@@ -203,9 +203,9 @@
       },
       {
         "id": "OB-agents-034",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/engine/tests/private_follow_ups.rs",
-        "note": "Private chats can list and change a selected reminder. Recheck a queued approval result if the chat gains a teammate before delivery. Verify that a snoozed suggestion returns to Home on the next day."
+        "note": "In the owner’s direct chat, the primary agent lists permitted reminders across agents and others see their own. Completion, dismissal and local snooze require approval. Overnight snooze returns the reminder once. Stale pages, changed membership, restarts and old approval notes cannot carry a list into another turn. Completing a reminder leaves the source record open."
       },
       {
         "id": "OB-agents-035",
@@ -383,9 +383,9 @@
       },
       {
         "id": "OB-messaging-029",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-attention.spec.ts",
-        "note": "Reselecting an agent prioritizes unseen decisions. Check that the visible chat overrides an old filter and that unread replies in mixed or reassigned threads belong to the selected agent."
+        "note": "Reselecting an agent prefers an unseen question, approval or browser handoff before the newest unread reply. Visible panes, reader-specific reply authors and saved filters are checked separately. Latest chat remains explicit. Lookup covers up to 1,000 conversations and 500 runs."
       },
       {
         "id": "OB-messaging-030",
@@ -1319,9 +1319,9 @@
       },
       {
         "id": "OB-workflows-013",
-        "status": "partial",
-        "file": "crates/workflows/src/engine/store.rs",
-        "note": "A step stores a wait reason and an optional deadline. Check that a provider hold inside a separate agent task appears in both workflow inspection and agent availability, without suggesting the same work be started again."
+        "status": "tested",
+        "file": "crates/engine/tests/workflow_agent_waits.rs",
+        "note": "An authorized agent inspecting a workflow or the team can see the wait on a linked task and a confirmed provider reset when known. Local retry times stay separate. Checks cover paused agents, sign-in, restricted readers and unrelated delegations using a scripted local provider."
       },
       {
         "id": "OB-dashboards-001",
