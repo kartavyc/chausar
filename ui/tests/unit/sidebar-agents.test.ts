@@ -181,6 +181,47 @@ describe("agent chat selection without access to browser or run details", () => 
     expect((await pickAgentChat(reader, chats, { ...selection, main: "main" }))?.id).toBe("group");
   });
 
+  it("switches to the latest chat even if the selected agent has a stale active filter", async () => {
+    const latest = makeChat({ id: "newest", title: "Newer work", last_at: 500 });
+    const question = makeChat({
+      id: "pending",
+      title: "Waiting",
+      unread: 1,
+      unread_from_agent: selection.agent,
+      active: [{ id: "run", agent_id: selection.agent, state: "waiting", turn: 1, waiting_for: ["Answer"] }],
+    });
+    expect(
+      await pickAgentChat(reader, [question, latest], {
+        ...selection,
+        main: "another-agents-chat",
+        active: selection.agent,
+        canReadRuns: true,
+      }),
+    ).toBe(latest);
+  });
+
+  it("keeps a read decision behind an unread reply when another teammate wrote to the group", async () => {
+    const reply = makeChat({ id: "reply", title: "Reply", unread: 1, unread_from_agent: selection.agent });
+    const group = makeChat({
+      id: "pending",
+      title: "Waiting",
+      kind: "group",
+      agent_ids: [selection.agent, "agt_2"],
+      unread: 1,
+      last_at: 300,
+      preview_sender: { kind: "agent", agent_id: "agt_2" },
+      active: [{ id: "run", agent_id: selection.agent, state: "waiting", turn: 1, waiting_for: ["Answer"] }],
+    });
+    const main = makeChat({ id: "main", title: "Here", last_at: 500 });
+    expect(
+      await pickAgentChat(reader, [reply, group, main], {
+        ...selection,
+        main: main.id,
+        canReadRuns: true,
+      }),
+    ).toBe(reply);
+  });
+
   it("skips unread messages from the previous agent in a reassigned side chat", async () => {
     const chats = [
       makeChat({ id: "main", title: "Here", last_at: 500 }),

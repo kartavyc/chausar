@@ -81,15 +81,19 @@ export async function pickAgentChat(engine: Reader, list: Conversation[], select
   const chats = agentConversations(list, workspace, agent);
   const current = chats.find((c) => c.id === main);
   // The list filter can survive a switch to a different agent's chat.
+  // A selected agent's filtered list excludes other agents' direct chats.
+  if (main && main !== "new" && !current) return chats[0];
   const selected = current?.agent_ids.length === 1 ? current.agent_ids[0] : active;
   if (selected !== agent) return chats[0];
 
-  const unread = chats.filter((c) => c.id !== main && c.id !== beside && c.unread > 0);
+  // A different author's unread reply cannot make a previously read question unseen.
+  const unread = chats.filter(
+    (c) => c.id !== main && c.id !== beside && c.unread > 0 && c.unread_from_agent === agent,
+  );
   const latest = chats.find((c) => c.id !== beside);
   if (!latest && chats.length) return null; // The only chat is already beside the work.
   if (!unread.length) return latest;
-  // The latest preview can hide an earlier reply, and participants can change.
-  const reply = current && unread.find((c) => c.unread_from_agent === agent);
+  const reply = current && unread[0];
   if (unread.length === 1 && reply) return reply;
   const waiting = unread.some((c) => c.active.some((r) => r.agent_id === agent && r.state === "waiting"));
   const [runs, handoffs] = await Promise.all([
