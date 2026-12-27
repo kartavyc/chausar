@@ -187,7 +187,7 @@ impl Codex {
         if let Some(s) = live.as_ref().filter(|s| !s.peer.is_gone()) {
             return Ok(s.clone());
         }
-        paths::load(false).await;
+        paths::load().await;
         let launch = self.launch().await?.ok_or_else(|| fault::not_installed(ID, NAME))?;
         crate::private::only_ours(self.home())?;
         let s = Server::start(&launch, self.changed.clone()).await?;

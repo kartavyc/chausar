@@ -150,7 +150,7 @@ impl Claude {
         if let Some(p) = &self.program {
             return Ok(p.clone());
         }
-        paths::load(false).await;
+        paths::load().await;
         paths::find("claude").map(|p| Launch::new(p, &[])).ok_or_else(|| fault::not_installed(ID, NAME))
     }
 

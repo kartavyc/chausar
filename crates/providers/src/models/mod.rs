@@ -353,7 +353,7 @@ impl Backend for Api {
     async fn glance(&self) -> Health {
         let check = Fix::new(FixKind::CheckAgain, format!("Check {}", self.name));
         if self.official() && self.kind.key_page().is_none() {
-            paths::load(false).await;
+            paths::load().await;
             if !self.installed() {
                 return self.not_running();
             }
@@ -407,7 +407,7 @@ impl Backend for Api {
                     && own
                     && matches!(self.kind, Kind::Ollama | Kind::LmStudio) =>
             {
-                paths::load(false).await;
+                paths::load().await;
                 self.not_running()
             }
             // A bare server without a model list can still answer. Only trying it tells.

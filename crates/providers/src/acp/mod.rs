@@ -128,7 +128,7 @@ impl Acp {
         if let Some(l) = &self.fixed {
             return Some(l.clone());
         }
-        paths::load(false).await;
+        paths::load().await;
         let program = self.about.binaries.iter().find_map(|b| paths::find(b))?;
         let mut l = Launch::new(program, &[]);
         l.args.clone_from(&self.about.args);

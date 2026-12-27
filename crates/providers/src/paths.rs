@@ -5,24 +5,40 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-static SHELL_PATH: OnceLock<Mutex<Option<OsString>>> = OnceLock::new();
+static SHELL_PATH: Mutex<Option<OsString>> = Mutex::new(None);
+static LOADING: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
 const MARK: &str = "__chausar_path__";
+const SCAN: Duration = Duration::from_secs(2);
 
-/// Ask the login shell for its PATH. Slow the first time (shell start-up files run), then cached
-/// until `refresh`.
-pub async fn load(refresh: bool) {
-    let cell = SHELL_PATH.get_or_init(Mutex::default);
-    if !refresh && cell.lock().unwrap_or_else(|p| p.into_inner()).is_some() {
+/// All the programs in the first scan need the same login shell. Cache a failed
+/// attempt too: the engine's own PATH and the usual folders still work.
+pub async fn load() {
+    // A running program can use the last result during a refresh.
+    if SHELL_PATH.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
+        load_path(false, SCAN).await;
+    }
+}
+
+/// A specific recheck after installation can wait for a slower shell profile.
+pub async fn refresh(single: bool) {
+    load_path(true, if single { Duration::from_secs(8) } else { SCAN }).await;
+}
+
+async fn load_path(refresh: bool, limit: Duration) {
+    let requested = Instant::now();
+    let mut last = LOADING.lock().await;
+    if last.is_some_and(|done| !refresh || done >= requested) {
         return;
     }
-    let found = shell_path().await;
-    let mut slot = cell.lock().unwrap_or_else(|p| p.into_inner());
+    let found = tokio::time::timeout(limit, shell_path()).await.ok().flatten();
+    let mut slot = SHELL_PATH.lock().unwrap_or_else(|p| p.into_inner());
     if found.is_some() || slot.is_none() {
         *slot = Some(found.unwrap_or_default());
     }
+    *last = Some(Instant::now());
 }
 
 #[cfg(unix)]
@@ -44,7 +60,7 @@ async fn shell_path() -> Option<OsString> {
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    let out = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await.ok()?.ok()?;
+    let out = cmd.output().await.ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let path = text.split(MARK).nth(1)?.trim();
     (!path.is_empty()).then(|| path.into())
@@ -125,7 +141,7 @@ fn numbers(p: &Path) -> Vec<u64> {
 
 /// Everywhere worth looking, best first: the engine's own PATH, the login shell's, usual places.
 pub fn search() -> Vec<PathBuf> {
-    let shell = SHELL_PATH.get().and_then(|c| c.lock().unwrap_or_else(|p| p.into_inner()).clone());
+    let shell = SHELL_PATH.lock().unwrap_or_else(|p| p.into_inner()).clone();
     let mut seen = BTreeSet::new();
     let own = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&own)
@@ -184,7 +200,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_usual_places_are_searched_without_a_shell() {
-        load(false).await;
+        load().await;
         let dirs = search();
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
         assert!(dirs.iter().all(|d| d.is_absolute()));

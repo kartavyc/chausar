@@ -194,21 +194,35 @@ impl Desk {
 
     /// Everything, or only one, side by side.
     async fn detect(&self, k: &Kernel, only: Option<&str>) -> Result<()> {
-        crate::paths::load(true).await; // something may just have been installed
         let all = k.db().read(store::list)?;
         if let Some(id) = only.filter(|id| !all.iter().any(|p| p.id == *id)) {
             return Err(Error::not_found("provider", id));
         }
-        let wanted = all.iter().filter(|p| only.is_none_or(|id| p.id == id));
-        let on = wanted.filter(|p| !p.disabled && self.hub.entry(&p.id).is_some());
-        let how = |p: &Provider| match self.must_agree(p) {
-            Some(_) => Look::Glance,
-            None => Look::Check,
+        let wanted =
+            |p: &Provider| only.is_none_or(|id| p.id == id) && !p.disabled && self.hub.entry(&p.id).is_some();
+        let scan = |list: Vec<Provider>, keys: bool| async move {
+            let on = list.iter().filter(|p| (p.kind == ProviderKind::Api) == keys && wanted(p));
+            let checks = on.map(|p| {
+                let how = if self.must_agree(p).is_some() { Look::Glance } else { Look::Check };
+                self.look(k, &p.id, how)
+            });
+            for r in futures::future::join_all(checks).await {
+                r?;
+            }
+            Ok(())
         };
-        for r in futures::future::join_all(on.map(|p| self.look(k, &p.id, how(p)))).await {
-            r?;
+
+        // Key checks need no shell. Re-read the other providers after the search:
+        // someone may have disconnected one while the login shell was starting.
+        if !all.iter().any(|p| p.kind != ProviderKind::Api && wanted(p)) {
+            return scan(all, true).await;
         }
-        Ok(())
+        let programs = async {
+            crate::paths::refresh(only.is_some()).await;
+            scan(k.db().read(store::list)?, false).await
+        };
+        let (keys, others) = tokio::join!(scan(all, true), programs);
+        keys.and(others)
     }
     /// What the owner has to agree to before anything of this provider is started.
     fn must_agree(&self, p: &Provider) -> Option<String> {

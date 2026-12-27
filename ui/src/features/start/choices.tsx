@@ -11,16 +11,18 @@ import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
 export function Choices({ onReady }: { onReady?: () => void }) {
-  const { query, list, looking, look } = useProviders(true);
+  const { error, list, looking, look } = useProviders(true);
   const [more, setMore] = useState(false);
   const busy = Object.values(useAsking()).some(Boolean);
   const pc = useComputer();
   const here = list.filter((p) => p.kind !== "api" && p.state !== "not_installed");
-  const keys = list.filter((p) => p.kind === "api");
-  const absent = list.filter((p) => p.kind !== "api" && p.state === "not_installed");
-  // Keep the engine's order. With nothing installed, lead with the two common plans.
-  const none = !here.length && !looking && !query.error;
-  const offered = none ? absent.slice(0, 2) : [];
+  // New rows begin as not_installed with no action. Offer real setup steps as
+  // they arrive, even if another provider has yet to answer.
+  const keys = list.filter((p) => p.kind === "api" && p.state !== "not_installed");
+  const absent = list.filter(
+    (p) => p.kind !== "api" && p.state === "not_installed" && p.fix?.kind === "install",
+  );
+  const offered = here.length ? [] : absent.slice(0, 2);
   const rest = absent.slice(offered.length);
   const plans = offered.every((p) => p.kind === "program");
   const rows = (some: Provider[], { main = false, plain = false } = {}) => (
@@ -38,15 +40,15 @@ export function Choices({ onReady }: { onReady?: () => void }) {
   );
   return (
     <div className="flex flex-col gap-5">
-      {query.error ? (
-        <ErrorNote error={query.error} onRetry={look} />
+      {error ? (
+        <ErrorNote error={error} onRetry={look} />
       ) : (
         <p className="flex items-center gap-2 text-fg2" role="status">
-          {looking && !here.length ? (
+          {looking ? (
             <>
               <Spinner /> {pc.looking}
             </>
-          ) : none ? (
+          ) : !here.length ? (
             pc.none
           ) : (
             t("Use one you already have, or add a key. You can change it at any time.")
@@ -71,7 +73,7 @@ export function Choices({ onReady }: { onReady?: () => void }) {
           {rows(keys, { plain: true })}
         </Section>
       )}
-      {rest.length > 0 && !looking && (
+      {rest.length > 0 && (
         <div>
           <Button
             kind="ghost"

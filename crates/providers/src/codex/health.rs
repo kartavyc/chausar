@@ -78,7 +78,7 @@ impl Backend for Codex {
                 Ok(None) => {}
             }
         }
-        crate::paths::load(false).await;
+        crate::paths::load().await;
         if self.program.is_some() || super::system().is_some() { h } else { not_installed() }
     }
     async fn check(&self) -> Health {
