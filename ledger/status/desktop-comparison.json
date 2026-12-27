@@ -36,8 +36,8 @@
       {
         "id": "OB-agents-006",
         "status": "partial",
-        "file": "crates/agents/src/bundle.rs",
-        "note": "A copy keeps settings and skill choices but does not copy routines."
+        "file": "ui/tests/e2e/agent-copy.spec.ts",
+        "note": "Copy settings and skills and choose recurring owner prompts to copy as paused check-ins. Prompts are reviewed again if the source changes. History and account grants stay behind. Named browser access must be granted to the copy."
       },
       {
         "id": "OB-agents-007",
@@ -581,9 +581,9 @@
       },
       {
         "id": "OB-browser-004",
-        "status": "partial",
-        "file": "ui/tests/e2e/browser-selection.spec.ts",
-        "note": "Owner settings manage separate named, shared and individual profiles. Live tabs show the profile, with colour or a shared icon, and open its access settings. Renaming keeps the page live. Temporary tabs require a local owner on Mac or Unix. Windows and selecting a persistent default per agent still need work."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-browser-default.spec.ts",
+        "note": "Choose Shared, a separate browser for one agent or a named sign-in. The live toolbar shows the active profile, and owner settings manage profiles and temporary private tabs. A revoked profile blocks new tabs instead of falling back to another account."
       },
       {
         "id": "OB-browser-005",
@@ -737,9 +737,9 @@
       },
       {
         "id": "OB-marketplace-003",
-        "status": "partial",
-        "file": "ui/tests/e2e/market-sets.spec.ts",
-        "note": "40 individual skills and 11 sets. Review the instructions, choose a subset and recover from conflicts without replacing your own work. OpenBot’s larger coding bundle and automatic copies into provider folders are absent."
+        "status": "tested",
+        "file": "ui/tests/e2e/market-set-draft.spec.ts",
+        "note": "40 individual skills in 11 sets. Install a subset without replacing edits, then review and send a first task with every chosen skill and exact version. Changed versions and missing access stop the draft before it creates a chat."
       },
       {
         "id": "OB-marketplace-004",
@@ -1079,9 +1079,9 @@
       },
       {
         "id": "OB-dashboards-002",
-        "status": "partial",
-        "file": "crates/dashboards/src/doc.rs",
-        "note": "Dashboards use checked widgets and can export a page. Agents cannot supply arbitrary HTML or Markdown tabs."
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-reports.spec.ts",
+        "note": "Agent-authored Markdown and static HTML reports have separate tabs. Unsupported content is refused with a reason. Unchanged pages keep their selection, the owner can restore a prior version, and reports appear in presentations and exports. Scripts, forms, external media, links and arbitrary styling are excluded."
       },
       {
         "id": "OB-dashboards-003",
@@ -1242,8 +1242,8 @@
       {
         "id": "OB-memory-002",
         "status": "partial",
-        "file": "crates/agents/src/learn.rs",
-        "note": "Learning starts after ten quiet minutes. Turn thresholds and a review on closing a thread are absent."
+        "file": "ui/tests/e2e/learning-timing.spec.ts",
+        "note": "Review after 10, 20 or 40 completed turns, after 10, 15, 30 or 60 quiet minutes, on archive if enabled, or by hand. Review runs without tools. There is no dedicated lower-cost model choice or review triggered by erasure."
       },
       {
         "id": "OB-memory-003",
@@ -2090,7 +2090,7 @@
         "name": "Live dashboard and snapshot links",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-history.spec.ts",
-        "note": "Live pages and expiring protected copies are available. Compare two saved dates in matching groups and units. Tests used a local server only.",
+        "note": "Live pages, expiring protected copies, comparisons by matching group and unit, plus Markdown and static HTML report tabs with history, presentation and export. Tests used local data. Hosted sharing remains unverified.",
         "upstream": [
           "packages/adapters/src/pages/page-revision.ts"
         ]
