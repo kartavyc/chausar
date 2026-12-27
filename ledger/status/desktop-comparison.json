@@ -47,9 +47,9 @@
       },
       {
         "id": "OB-agents-008",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/agents/tests/sessions.rs",
-        "note": "Desktop checks exercise history, new chats and agent removal. Local engine checks stop active work, catch late sessions and retry only owned file removal after restart. Shared and unrelated chats survive."
+        "note": "Stopping work and retrying failed deletion across restart passed in local engine checks. Keeping the transcript while resetting active context, completing compaction and deleting active work through the desktop still need verification."
       },
       {
         "id": "OB-agents-009",
@@ -191,9 +191,9 @@
       },
       {
         "id": "OB-agents-032",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/agents/tests/sessions.rs",
-        "note": "Local provider doubles cover removal, archive-only replies, retained copies, failure and late sessions. Local Codex and Claude fixtures verify the archive report and scoped file handling. Real accounts were not touched."
+        "note": "Removal tests cover provider deletion, archive-only replies and retained copies. Clearing history while retaining a group channel is separate from removing the conversation and remains open."
       },
       {
         "id": "OB-agents-033",
@@ -427,7 +427,7 @@
         "id": "OB-workspace-004",
         "status": "partial",
         "file": "ui/tests/e2e/agent-computers.spec.ts",
-        "note": "Seven local checks exercise the persistent rail, unread badges, changing linked computers and reordering in Hindi. Clearing one badge preserves the other. Actual remote delivery remains unverified."
+        "note": "Seven checks cover unread badges, switching and reordering across two local computers. A settings check inside the linked computer is still missing."
       },
       {
         "id": "OB-workspace-005",
@@ -683,9 +683,9 @@
       },
       {
         "id": "OB-providers-022",
-        "status": "tested",
+        "status": "partial",
         "file": "crates/agents/tests/new_program.rs",
-        "note": "A chat agent rechecked the requested program without starting it. Isolated discovery tests found a newly installed program and an updated version of a program previously too old."
+        "note": "Explicit agent recheck finds a newly installed or updated local fixture without launching it. Automatic rediscovery from a model request or model listing remains open."
       },
       {
         "id": "OB-providers-023",
@@ -841,7 +841,7 @@
         "id": "OB-browser-022",
         "status": "partial",
         "file": "crates/browser/tests/browser/location.rs",
-        "note": "Scripted readings in local Chromium check owner-only consent, device, tab, origin, page visit, reload, expiry and cancellation. A different device cannot reuse a decision. Real hardware location and cross-device prompts remain unverified."
+        "note": "Scripted local coordinates cover owner consent, tab visit, expiry and cancellation. Reuse across tabs within one selected origin and agent or conversation, and requests from a joined client, remain unverified."
       },
       {
         "id": "OB-computer_use-001",
@@ -1435,7 +1435,7 @@
         "id": "OB-automation-005",
         "status": "partial",
         "file": "ui/tests/e2e/routine-week.spec.ts",
-        "note": "A week groups schedules and runs, with device and workspace time. Settings groups routines across workspaces. External calendar subscriptions need separate checks."
+        "note": "Week navigation, quick creation, timezone display and combined schedule lookup are covered. Moving or retaining existing schedules when device timezone changes and a count of requests per week need checks."
       },
       {
         "id": "OB-automation-006",
@@ -3103,7 +3103,7 @@
         "name": "Moderate plugin submissions for a shared directory",
         "status": "partial",
         "file": "crates/market/tests/catalogue/community.rs",
-        "note": "Review and resubmission of shared directory releases are implemented. Local and cross-workspace tests are pending. Hosted publication remains unverified.",
+        "note": "Catalogue and desktop moderation tests including Hindi review passed with local data. No hosted directory was used.",
         "upstream": [
           "apps/api/src/integrations/plugin-submissions.ts",
           "apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx"
@@ -3467,9 +3467,9 @@
         "id": "RZ-122",
         "area": "Agent work",
         "name": "Deliver selected conversation turns to a memory service and purge them on clear",
-        "status": "missing",
-        "file": "crates/connect/src/mcp/memory.rs",
-        "note": "The local lookup sends no chat. No matching opt-in turn delivery, retry queue or provider cleanup tied to the original conversation was found.",
+        "status": "partial",
+        "file": "crates/agents/tests/memory_service.rs",
+        "note": "Reviewed delivery and purge to a local memory service are implemented. Four tests passed. Selecting a native agent reply failed because a query read the wrong list of participants. The correction needs retesting.",
         "upstream": [
           "packages/adapters/src/memory/conversation-submission.ts",
           "packages/adapters/src/memory/conversation-memory-cleanup.ts",
@@ -4030,7 +4030,7 @@
         "name": "Create and clean up disposable development sandboxes",
         "status": "partial",
         "file": "crates/computer/src/sandbox/tests.rs",
-        "note": "An optional Podman backend provisions and retires disposable development sandboxes. Isolated lifecycle fixtures await the central run. No real container was provisioned.",
+        "note": "Eight offline sandbox tests cover approval, scope, capacity, expiry and recovery of uncertain starts. No actual container environment has been provisioned.",
         "upstream": [
           "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-service.ts",
           "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-cleanup.ts"
