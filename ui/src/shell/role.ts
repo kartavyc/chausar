@@ -7,6 +7,14 @@ function useMe(): Me | undefined {
   return online && !me.error ? me.data : undefined;
 }
 
+/** Keep an existing local edit mounted through an engine restart. Never authorize
+ * an operation from this hint. The engine checks every write after reconnect. */
+export function useHostDraft(): boolean {
+  const status = useStatus();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  return status.state === "connecting" && !me.error && me.data?.host_owner === true;
+}
+
 /** What the person at this device may do (`people.me`). Undefined until the engine answers. */
 export function useRole(): Role | undefined {
   return useMe()?.role;

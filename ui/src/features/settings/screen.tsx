@@ -5,7 +5,7 @@ import { List, Page, Row, Waiting, cx } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
 import { useNarrow } from "@/shell/layout";
 import { Link, usePlace } from "@/shell/router";
-import { useOwner } from "@/shell/role";
+import { useHostDraft, useOwner } from "@/shell/role";
 import { Account } from "@/features/account/account";
 import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
@@ -90,9 +90,13 @@ export default function SettingsScreen({ params }: ScreenProps) {
   const narrow = useNarrow();
   const { data: ops } = useOperations();
   const owner = useOwner();
+  const keepSetup = useHostDraft() && params.section === "devices";
   const here = useMemo(
-    () => parts.filter((p) => (!p.needs || ops?.has(p.needs)) && (!p.owner || owner)),
-    [ops, owner],
+    () =>
+      parts.filter(
+        (p) => (!p.needs || ops?.has(p.needs)) && (!p.owner || owner || (keepSetup && p.id === "devices")),
+      ),
+    [ops, owner, keepSetup],
   );
   const { ready, rows } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");

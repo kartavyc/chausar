@@ -23,7 +23,7 @@ import { go, useQueryValue } from "@/shell/router";
 import type { ScreenProps } from "@/shell/feature";
 import { type PaletteDrag, StepList, StepPopover } from "./add-step";
 import { ChooseWay, EditingHelp, type Insertion } from "./insert";
-import { useMay } from "@/shell/role";
+import { useHostDraft, useMay } from "@/shell/role";
 import { AskSide } from "./ask-side";
 import { Canvas } from "./canvas";
 import { useFile } from "./file";
@@ -84,7 +84,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [side, setSide] = useState<SideName | null>(null);
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const mayEdit = useMay("workflows.save");
+  const localDraft = useHostDraft();
+  const mayEdit = useMay("workflows.save") || localDraft;
   const [drag, setDrag] = useState<PaletteDrag | null>(null);
   const [route, askRoute] = useState<Insertion>();
   const [help, showHelp] = useState(false);

@@ -83,7 +83,15 @@ export function EngineProvider({ server, children }: { server: Server; children:
       if (!online) {
         // The engine also closes the socket when it changes a device's access. Clear the old
         // permissions now so they cannot reappear after the next hello, before people.me answers.
-        void client.resetQueries({ queryKey: ["people.me"] });
+        // The unpaired host can keep local drafts open. A paired owner can be
+        // downgraded just like any other device, and must lose its cached role.
+        void client.resetQueries({
+          queryKey: ["people.me"],
+          predicate: (query) => {
+            const me = query.state.data;
+            return !(me && typeof me === "object" && "host_owner" in me && me.host_owner === true);
+          },
+        });
         return;
       }
       if (hadConnection) {
