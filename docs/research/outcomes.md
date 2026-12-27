@@ -7,6 +7,7 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Home → Review work | Filter by money and open the finding. Switch workspace and try as a paired reader. Refresh must read saved findings without launching AI. | home-work-review | 2 | desktop.png phone.png |
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |
+| Chat → Pinned messages | Open the oldest of 101 pins, unpin it and reload. Keep other chats separate. | find-here | 2 | oldest-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |

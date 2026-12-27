@@ -596,6 +596,7 @@ export const hi = {
   "Words to find": "खोजने के शब्द",
   "Nothing here says that.": "यहाँ ऐसा कुछ नहीं कहा गया।",
   "Pinned messages": "पिन किए संदेश",
+  "Show older pins": "पहले पिन किए संदेश दिखाएँ",
   "Nothing pinned here. Pin a message from its menu.": "यहाँ कुछ पिन नहीं है। किसी संदेश के मेन्यू से उसे पिन करें।",
   "A file or a picture": "कोई फ़ाइल या तस्वीर",
   "Before it was edited": "बदलने से पहले",

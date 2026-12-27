@@ -1,11 +1,11 @@
 /** Finding things inside one conversation: words that were said, and the messages kept pinned. */
 import { useCommands } from "@/shell/commands";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Pin, Search } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Conversation } from "@/engine";
-import { useOp } from "@/engine";
+import { type Conversation, asError, opQuery, useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Dialog, IconButton, SearchField, Time, Waiting } from "@/kit";
+import { Button, Dialog, ErrorNote, IconButton, SearchField, Time, Waiting } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { Link } from "@/shell/router";
 import { Marked } from "./conversation-list";
@@ -75,40 +75,77 @@ export function FindHere({ conversation: c }: { conversation: Conversation }) {
 export function PinnedHere({ conversation: c }: { conversation: Conversation }) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  const who = useWho();
-  const pinned = useOp(
-    "messages.list",
-    { conversation_id: c.id, pinned: true, limit: 100 },
-    { enabled: open, topics: ["messages"] },
-  );
   return (
     <>
       <IconButton ref={opener} icon={Pin} label={t("Pinned messages")} onClick={() => setOpen(true)} />
       <Dialog open={open} onOpenChange={setOpen} title={t("Pinned messages")} returnTo={opener}>
-        <div className="max-h-[60vh] overflow-y-auto">
-          {!pinned.data ? (
-            <Waiting />
-          ) : !pinned.data.length ? (
-            <p className="py-2 text-mute">{t("Nothing pinned here. Pin a message from its menu.")}</p>
-          ) : (
-            <ul className="flex flex-col gap-px">
-              {pinned.data.map((m) => (
-                <li key={m.id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
-                  <Link
-                    to={to(c, m.id)}
-                    onClick={() => setOpen(false)}
-                    className="flex gap-2 text-sm text-mute after:absolute after:inset-0"
-                  >
-                    <span className="min-w-0 truncate">{who.actor(m.sender)}</span>
-                    <Time at={m.created_at} className="ml-auto shrink-0" />
-                  </Link>
-                  <p className="line-clamp-3 wrap-anywhere">{textOf(m.parts) || t("A file or a picture")}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {open && <Pins conversation={c} close={() => setOpen(false)} />}
       </Dialog>
     </>
+  );
+}
+
+function Pins({ conversation: c, close }: { conversation: Conversation; close: () => void }) {
+  const who = useWho();
+  const engine = useEngine();
+  const ws = useWorkspace().id;
+  const size = 100;
+  const list = (before: string | null) =>
+    opQuery(engine, ws, "messages.list", { conversation_id: c.id, pinned: true, limit: size + 1, before }, [
+      "messages",
+      "privacy",
+    ]);
+  const pins = useInfiniteQuery({
+    queryKey: ["pinned-messages", ws, c.id],
+    meta: list(null).meta,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const rows = await list(pageParam).queryFn({ signal });
+      return { entries: rows.slice(0, size), before: rows.length > size ? rows[size - 1]?.id : undefined };
+    },
+    getNextPageParam: (page) => page.before,
+    gcTime: 0,
+    enabled: c.workspace_id === ws,
+  });
+  const entries = pins.data?.pages.flatMap((page) => page.entries) ?? [];
+  return (
+    <div className="max-h-[60vh] overflow-y-auto">
+      {pins.isPending ? (
+        <Waiting />
+      ) : pins.isError && !pins.isFetchNextPageError ? null : !entries.length ? (
+        <p className="py-2 text-mute">{t("Nothing pinned here. Pin a message from its menu.")}</p>
+      ) : (
+        <ul className="flex flex-col gap-px">
+          {entries.map((m) => (
+            <li key={m.id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
+              <Link
+                to={to(c, m.id)}
+                onClick={close}
+                className="flex gap-2 text-sm text-mute after:absolute after:inset-0"
+              >
+                <span className="min-w-0 truncate">{who.actor(m.sender)}</span>
+                <Time at={m.created_at} className="ml-auto shrink-0" />
+              </Link>
+              <p className="line-clamp-3 wrap-anywhere">{textOf(m.parts) || t("A file or a picture")}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pins.error ? (
+        <ErrorNote
+          error={asError(pins.error)}
+          onRetry={() => void (pins.isFetchNextPageError ? pins.fetchNextPage() : pins.refetch())}
+        />
+      ) : pins.hasNextPage ? (
+        <Button
+          size="sm"
+          busy={pins.isFetchingNextPage}
+          disabled={pins.isFetching}
+          onClick={() => void pins.fetchNextPage()}
+        >
+          {t("Show older pins")}
+        </Button>
+      ) : null}
+    </div>
   );
 }
