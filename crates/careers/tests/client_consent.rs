@@ -1,5 +1,6 @@
 //! The desk's email evidence is checked by Careers even when a mutation is called directly.
 
+#[allow(dead_code)]
 #[path = "common/apply.rs"]
 mod apply;
 mod common;

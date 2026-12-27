@@ -52,9 +52,10 @@ async fn saved_integrations_stop_even_with_a_live_process_and_recover() {
     assert!(local.call(GET, json!({})).await.unwrap().is_null());
     assert_eq!(personal.call(GET, json!({})).await.unwrap(), change(&id, true));
 
-    let dir = tempfile::tempdir().unwrap();
-    let listing = dir.path().join("listing.json");
-    let log = dir.path().join("calls.log");
+    let dir = k.home().root().join("test-fixtures");
+    std::fs::create_dir(&dir).unwrap();
+    let listing = dir.join("listing.json");
+    let log = dir.join("calls.log");
     std::fs::write(&log, "").unwrap();
     std::fs::write(
         &listing,
@@ -66,7 +67,7 @@ async fn saved_integrations_stop_even_with_a_live_process_and_recover() {
     )
     .unwrap();
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../connect/tests/fixtures/mcp_shelf.py");
-    let settings = dir.path().join("settings.json");
+    let settings = dir.join("settings.json");
     // The API helper also imports a stdio server with the legacy import:file origin.
     std::fs::write(
         &settings,
@@ -166,6 +167,7 @@ async fn saved_integrations_stop_even_with_a_live_process_and_recover() {
     let restored = personal.call("mcp.list", json!({})).await.unwrap()[0].clone();
     assert_eq!(restored, saved);
     k.shutdown().await;
+    std::fs::remove_dir_all(k.home().root()).unwrap();
 }
 
 #[tokio::test]
@@ -203,4 +205,5 @@ async fn only_a_current_owner_can_change_the_policy() {
     refused(&owner, SET, change(&id, true)).await;
     assert_eq!(k.ctx(Actor::Owner, Some(&ws)).call(GET, json!({})).await.unwrap(), change(&id, false));
     k.shutdown().await;
+    std::fs::remove_dir_all(k.home().root()).unwrap();
 }
