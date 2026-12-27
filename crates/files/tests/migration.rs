@@ -1,9 +1,11 @@
 //! Upgrading the search index: a home made before Indic vowel signs counted as part of words keeps
 //! everything it had indexed, and Hindi search then finds whole words.
 
-use chausar_files::FilesModule;
+use chausar_files::{FilesModule, Store};
 use chausar_kernel::{Clock, Kernel, Migration, Module, Result, Setup, testkit};
+use rusqlite::params;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// The files module as it shipped before the second migration.
 #[derive(Default)]
@@ -19,9 +21,34 @@ impl Module for FirstRelease {
     fn register(&self, s: &mut Setup) {
         self.0.register(s)
     }
-    async fn start(&self, k: &Kernel) -> Result<()> {
-        self.0.start(k).await
+}
+
+// Seed the shipped layout directly. The current writer uses upload receipts,
+// which did not exist in version 1. Never run today's file watcher while seeding.
+fn seed_v1(k: &Kernel, id: &str, path: &str, body: &str) -> Result<()> {
+    let ws = testkit::first_workspace(k);
+    let store = Store::new(k.clone());
+    let sha = hex::encode(Sha256::digest(body.as_bytes()));
+    let disk = store.ws_dir(&ws)?.join(path);
+    let blob = store.blob_path(&sha)?;
+    for file in [&blob, &disk] {
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        std::fs::write(file, body)?;
     }
+    let name = path.rsplit('/').next().unwrap();
+    k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO files(id,workspace_id,path,key,name,mime,size,sha256,version,state,by,mtime,created_at,updated_at)
+             VALUES(?1,?2,?3,?4,?5,'text/plain',?6,?7,1,'live','owner',?8,?8,?8)",
+            params![id, ws, path, path.to_lowercase(), name, body.len() as i64, sha, k.now()],
+        )?;
+        tx.execute(
+            "INSERT INTO file_versions(file_id,version,sha256,size,path,by,at) VALUES(?,1,?,?,?,'owner',?)",
+            params![id,sha,body.len() as i64,path,k.now()],
+        )?;
+        tx.execute("INSERT INTO files_fts(file_id,workspace_id,path,body) VALUES(?,?,?,?)", params![id,ws,path,body])?;
+        Ok(())
+    })
 }
 
 async fn call(k: &Kernel, op: &str, input: Value) -> Value {
@@ -55,10 +82,14 @@ async fn upgrade_keeps_the_index_and_fixes_hindi_words() {
             .unwrap()
     };
     assert_eq!(version(&k), 1);
-    call(&k, "files.write", json!({"path": "ग्राहक/आशा ट्रेडर्स.txt", "text": "सोमवार को आशा ट्रेडर्स से मिलना।"}))
-        .await;
-    call(&k, "files.write", json!({"path": "Notes/brief.txt", "text": "Wedding photography in Pune"})).await;
-    call(&k, "files.write", json!({"path": "आशा.md", "text": "नमस्ते दुनिया"})).await;
+    let files = [
+        ("original_1", "ग्राहक/आशा ट्रेडर्स.txt", "सोमवार को आशा ट्रेडर्स से मिलना।"),
+        ("original_2", "Notes/brief.txt", "Wedding photography in Pune"),
+        ("original_3", "आशा.md", "नमस्ते दुनिया"),
+    ];
+    for (id, path, body) in files {
+        seed_v1(&k, id, path, body).unwrap();
+    }
     let before = indexed(&k);
     assert_eq!(before.len(), 3);
     // The old tokenizer cuts the vowel sign off, which is what the upgrade fixes.
@@ -70,7 +101,23 @@ async fn upgrade_keeps_the_index_and_fixes_hindi_words() {
     // The same home with the current module.
     let k = testkit::open(home, clock, vec![Box::new(FilesModule::default())]);
     k.start().await.unwrap();
-    assert_eq!(version(&k), 4);
+    assert_eq!(version(&k), 5);
+    let store = Store::new(k.clone());
+    let ws = testkit::first_workspace(&k);
+    for (id, path, body) in files {
+        let file = store.get(&ws, id).unwrap();
+        assert_eq!(file.path, path);
+        assert_eq!(store.read_bytes(&ws, &file, Some(1), 4096).unwrap(), body.as_bytes());
+    }
+    let receipts = k
+        .db()
+        .read(|db| {
+            Ok(db.query_row("SELECT count(*) FROM files WHERE upload_key IS NOT NULL", [], |r| {
+                r.get::<_, i64>(0)
+            })?)
+        })
+        .unwrap();
+    assert_eq!(receipts, 0, "old files must not claim a new upload receipt");
     assert_eq!(indexed(&k), before, "nothing indexed before is lost");
 
     let hits = call(&k, "files.search", json!({"query": "आशा"})).await;
