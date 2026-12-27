@@ -4,7 +4,7 @@ import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
 import { selectionHi } from "./selection-hi";
 import { offersHi } from "./offers-hi";
-import { outlookHi } from "./outlook-hi";
+import { mailFoldersHi } from "./mail-folders-hi";
 
 export const hi = {
   "Microsoft Teams has not been checked with a live account.":
@@ -56,7 +56,7 @@ export const hi = {
   "Receive direct text and send replies as the bot.": "निजी चैट के संदेश पाएँ और बॉट से जवाब भेजें।",
   "Receive direct text": "निजी चैट के संदेश पाएँ",
   "Review and send a direct text reply": "निजी चैट का जवाब जाँचें और भेजें",
-  ...outlookHi,
+  ...mailFoldersHi,
   "Check the GitHub account and permissions before approving access for {name}.":
     "{name} के लिए अनुमति देने से पहले GitHub खाता और अनुमतियाँ जाँचें।",
   "Enter this code only on that page. It is valid for {n} seconds. Keep this panel open.":

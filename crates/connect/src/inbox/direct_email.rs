@@ -137,12 +137,13 @@ pub fn reply(
         {
             return Ok(None);
         }
-        // A copied incoming message can have a different provider UID and a new local id.
+        // A copy can have its own local record or a second provider UID on this record.
         let duplicate: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id
-             WHERE m.workspace_id=? AND t.workspace_id=m.workspace_id AND t.connection_id=?
-             AND m.direction='in' AND m.id<>? AND json_extract(m.meta,'$.message_id')=?)",
-            params![ws, account, message_id, rfc_id],
+             WHERE m.workspace_id=?1 AND t.workspace_id=m.workspace_id AND t.connection_id=?2
+             AND m.direction='in' AND m.id<>?3 AND json_extract(m.meta,'$.message_id')=?4
+             UNION ALL SELECT 1 FROM inbox_seen s WHERE s.workspace_id=?1 AND s.message_id=?3 AND s.external_id<>?5)",
+            params![ws, account, message_id, rfc_id, external_id],
             |r| r.get(0),
         )?;
         Ok((!duplicate).then_some(DirectReply { rfc_id: rfc_id.into(), original, answer, received_at }))

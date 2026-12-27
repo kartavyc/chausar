@@ -1,6 +1,6 @@
 import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
-import { OutlookFolders } from "./outlook-folders";
+import { MailFolders } from "./mail-folders";
 import { TeamsSync } from "./teams-sync";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectorCard, Money, ConnectStep } from "@/contracts";
@@ -109,7 +109,9 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
       )}
       {owner && route && !required && <BrowserConnect route={route} />}
       {owner && c.id === "gmail" && !required && <GmailSync card={c} setup={() => setSigning("start")} />}
-      {owner && c.id === "outlook" && !required && <OutlookFolders />}
+      {owner && (c.id === "outlook" || c.id === "mail") && !required && (
+        <MailFolders connector={c.id} />
+      )}
       {owner && c.id === "teams" && !required && <TeamsSync />}
       {owner && page && (
         <div className="flex flex-col items-start gap-2">

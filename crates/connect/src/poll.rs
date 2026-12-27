@@ -3,7 +3,7 @@
 //! in the same transaction that files the messages, so a crash neither loses nor repeats any.
 
 mod gmail;
-mod outlook_folders;
+mod mail_folders;
 pub(crate) mod teams;
 
 use crate::connection::{self, Connection};
@@ -30,7 +30,7 @@ pub fn enqueue(tx: &Tx, c: &Connection) -> Result<()> {
             .lane(format!("poll:{}", c.id))
             .attempts(8),
     )?;
-    outlook_folders::resume(tx, c)
+    mail_folders::resume(tx, c)
 }
 
 /// After a restart, make sure every working connection is being polled.
@@ -174,11 +174,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
         if current.connector == crate::adapters::teams::ID {
             crate::mcp::restrictions::require_personal(tx, ws)?;
         }
-        let filed = if current.connector == "outlook" {
-            outlook_folders::file(tx, &current, &batch.items)?
-        } else {
-            ingest::file_poll(tx, &current, &batch.items)?
-        };
+        let filed = ingest::file_poll(tx, &current, &batch.items)?;
         if let Some(cur) = batch.cursor.as_ref() {
             connection::set_cursor(tx, &row.id, cur)?;
         }
@@ -212,7 +208,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
 
 pub fn register(s: &mut Setup) {
     gmail::register(s);
-    outlook_folders::register(s);
+    mail_folders::register(s);
     teams::register(s);
     s.job(POLL_JOB, Poller);
 }

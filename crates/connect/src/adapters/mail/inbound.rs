@@ -104,6 +104,35 @@ fn literal(line: &[u8]) -> Option<usize> {
     Some(std::str::from_utf8(digits).ok()?.parse().unwrap_or(usize::MAX))
 }
 
+// A mailbox list can have literal names. Bound the reply before keeping them in memory.
+pub(super) async fn list(m: &mut Imap) -> Result<Lines> {
+    m.n += 1;
+    let tag = format!("a{} ", m.n);
+    m.l.write("IMAP", false, format!("{tag}LIST \"\" \"*\"\r\n").as_bytes()).await?;
+    let mut reader =
+        Reader { l: &mut m.l, left: 2 * 1024 * 1024, keep: 4096, data: vec![], over: false, tail: vec![] };
+    let mut rows = vec![];
+    let invalid = || net("IMAP", false, "the folder list could not be read");
+    loop {
+        let (reply, over) = reader.answer().await?;
+        if over {
+            return Err(invalid());
+        }
+        if let Some(status) = reply.strip_prefix(tag.as_bytes()) {
+            return if status.get(..3).is_some_and(|s| s.eq_ignore_ascii_case(b"OK ")) {
+                Ok(rows)
+            } else {
+                Err(invalid())
+            };
+        }
+        let end = reply.iter().position(|b| *b == b'\n').ok_or_else(invalid)? + 1;
+        let line = std::str::from_utf8(&reply[..end]).map_err(|_| invalid())?.trim_end_matches(['\r', '\n']);
+        let name =
+            literal(&reply[..end]).and_then(|len| reply.get(end..end.checked_add(len)?)).map(<[u8]>::to_vec);
+        rows.push((line.to_owned(), name));
+    }
+}
+
 struct Fetched {
     rows: Vec<Row>,
     /// Some answer was too long or could not be understood.
@@ -134,12 +163,16 @@ impl Fetched {
         if rows.next().is_some() || row.unique("UID").is_none() || row.unique("BODY[]").is_none() {
             return None;
         }
-        let Item::Text(raw) = row.unique("INTERNALDATE")? else { return None };
-        let date = std::str::from_utf8(raw).ok()?;
-        chrono::DateTime::parse_from_str(date.trim_start(), "%e-%b-%Y %H:%M:%S %z")
-            .ok()
-            .map(|at| at.timestamp_millis())
+        internal_date(row)
     }
+}
+
+fn internal_date(row: &Row) -> Option<i64> {
+    let Item::Text(raw) = row.unique("INTERNALDATE")? else { return None };
+    let date = std::str::from_utf8(raw).ok()?;
+    chrono::DateTime::parse_from_str(date.trim_start(), "%e-%b-%Y %H:%M:%S %z")
+        .ok()
+        .map(|at| at.timestamp_millis())
 }
 
 /// `UID FETCH`, keeping up to `keep` bytes of each answer. A refusal is an answer too.
@@ -177,7 +210,23 @@ pub(super) async fn read(
     to: u64,
     ours: &str,
 ) -> Result<Vec<Inbound>> {
-    let list = fetch(m, &format!("{from}:{to}"), "UID RFC822.SIZE", AROUND).await?;
+    read_range(m, validity, from..=to, ours, None).await
+}
+
+pub(super) struct SelectedFolder<'a> {
+    pub key: &'a str,
+    pub enrolled_at: i64,
+}
+
+pub(super) async fn read_range(
+    m: &mut Imap,
+    validity: u64,
+    range: std::ops::RangeInclusive<u64>,
+    ours: &str,
+    folder: Option<SelectedFolder<'_>>,
+) -> Result<Vec<Inbound>> {
+    let items = if folder.is_some() { "UID RFC822.SIZE FLAGS INTERNALDATE" } else { "UID RFC822.SIZE" };
+    let list = fetch(m, &format!("{}:{}", range.start(), range.end()), items, AROUND).await?;
     if let Some(e) = list.refused {
         return Err(e);
     }
@@ -186,7 +235,22 @@ pub(super) async fn read(
     }
     let mut sizes: BTreeMap<u64, Option<u64>> = BTreeMap::new();
     for row in &list.rows {
-        if let Some(uid) = row.number("UID").filter(|u| (from..=to).contains(u)) {
+        if let Some(uid) = row.number("UID").filter(|u| range.contains(u)) {
+            if let Some(folder) = &folder {
+                // UIDNEXT establishes the starting point. INTERNALDATE also keeps an older
+                // message copied or moved into a watched folder from looking newly delivered.
+                let invalid = || net("IMAP", false, "new folder messages have incomplete metadata");
+                let at = internal_date(row).ok_or_else(invalid)?;
+                let Some(Item::List(flags)) = row.unique("FLAGS") else { return Err(invalid()) };
+                if at < folder.enrolled_at.div_euclid(1000) * 1000
+                    || flags.iter().any(|flag| {
+                        matches!(flag, Item::Atom(word)
+                        if word.eq_ignore_ascii_case("\\Draft") || word.eq_ignore_ascii_case("\\Deleted"))
+                    })
+                {
+                    continue;
+                }
+            }
             let size = sizes.entry(uid).or_default();
             *size = size.or(row.number("RFC822.SIZE"));
         }
@@ -206,7 +270,10 @@ pub(super) async fn read(
         }
         together += size;
     }
-    let id = |uid: u64| format!("{validity}:{uid}");
+    let id = |uid: u64| match &folder {
+        Some(folder) => format!("folder:{}:{validity}:{uid}", folder.key),
+        None => format!("{validity}:{uid}"),
+    };
     let mut found: BTreeMap<u64, Option<Inbound>> = BTreeMap::new();
     for group in groups {
         let uids = group.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
@@ -217,12 +284,18 @@ pub(super) async fn read(
             if let Some(raw) = got.bytes(uid, "BODY[]").filter(|raw| raw.len() <= WHOLE) {
                 // A partial or ambiguous FETCH still belongs in the inbox, but
                 // only a complete body and the server's timestamp may clear a watch.
-                let reply = if validity != 0 && sizes[&uid] == Some(raw.len() as u64) {
+                let complete = sizes[&uid] == Some(raw.len() as u64);
+                let reply = if folder.is_none() && validity != 0 && complete {
                     got.inbox_date(uid).map_or(email::ReminderSource::None, email::ReminderSource::ImapInbox)
                 } else {
                     email::ReminderSource::None
                 };
-                found.insert(uid, email::read_message(raw, id(uid), None, ours, reply));
+                let mut item = email::read_message(raw, id(uid), None, ours, reply);
+                if complete && let Some(msg) = &mut item {
+                    use sha2::Digest;
+                    msg.meta["imap_message_hash"] = json!(hex::encode(sha2::Sha256::digest(raw)));
+                }
+                found.insert(uid, item);
             }
         }
     }

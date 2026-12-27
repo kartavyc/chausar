@@ -87,7 +87,10 @@ impl Graph {
                                 .to_string(),
                             );
                         }
-                        4 => vec![message("inbox-only", "id-quotes", NEW)],
+                        4 => vec![
+                            message("inbox-only", "id-quotes", NEW),
+                            message("copied-inbox", "id-quotes", NEW),
+                        ],
                         5 => {
                             self.entered.notify_one();
                             self.release.notified().await;
@@ -103,13 +106,14 @@ impl Graph {
                 assert!(headers.contains(r#"prefer: IdType="ImmutableId""#));
                 let id = path.split('/').nth(4).unwrap();
                 assert_ne!(id, "historical", "enrollment fetched old message content");
+                let content_id = if id == "copied-inbox" { "inbox-only" } else { id };
                 let automatic =
                     if id == "robot" { "Auto-Submitted: no\r\naUtO-sUbMiTtEd: auto-replied\r\n" } else { "" };
                 // A message can claim a sender's authentication status in MIME. This must stay unverified.
                 return (
                     200,
                     format!(
-                        "From: Pat <pat@shop.test>\r\nTo: desk@shop.test\r\nSubject: Quote\r\nMessage-ID: <{id}@shop.test>\r\nAuthentication-Results: attacker.test; dmarc=pass header.from=shop.test\r\n{automatic}\r\n{id}\r\n"
+                        "From: Pat <pat@shop.test>\r\nTo: desk@shop.test\r\nSubject: Quote\r\nMessage-ID: <{content_id}@shop.test>\r\nAuthentication-Results: attacker.test; dmarc=pass header.from=shop.test\r\n{automatic}\r\n{content_id}\r\n"
                     ),
                 );
             }
@@ -252,8 +256,12 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
     c.call(CHOOSE, selection.clone()).await.unwrap();
     c.call(CHOOSE, choose("id-archive", true)).await.unwrap();
     testkit::eventually("all historical pages checked", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE cursor LIKE '%cursor=0' AND checked_at IS NOT NULL") == 2
-    }).await;
+        count(
+            &c,
+            "SELECT count(*) FROM mail_folder_sync WHERE cursor LIKE '%cursor=0' AND checked_at IS NOT NULL",
+        ) == 2
+    })
+    .await;
     let prior = c.call(STATUS, account()).await.unwrap();
     assert_eq!(
         c.call(CHOOSE, selection.clone()).await.unwrap(),
@@ -299,12 +307,12 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
     *graph.phase.lock().unwrap() = 2;
     k.clock().advance(5_000);
     testkit::eventually("a bad continuation is shown as delayed", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE delayed=1 AND cursor LIKE '%cursor=1'") == 1
+        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE delayed=1 AND cursor LIKE '%cursor=1'") == 1
     })
     .await;
     assert!(!graph.calls.lock().unwrap().iter().any(|url| url.contains("private")));
     testkit::eventually("the other selected folder checked independently", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE folder_id='id-archive' AND delayed=0 AND cursor LIKE '%cursor=2'") == 1
+        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE folder_id='id-archive' AND delayed=0 AND cursor LIKE '%cursor=2'") == 1
     }).await;
 
     // The Inbox advances independently. A move in either direction keeps the same immutable ID.
@@ -318,10 +326,18 @@ async fn owner_enrolls_real_folders_and_mail_can_start_a_workflow_only_on_its_fi
     *graph.phase.lock().unwrap() = 4;
     k.clock().advance(300_000);
     testkit::eventually("the selected cursor resumed", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE folder_id='id-quotes' AND delayed=0 AND cursor LIKE '%cursor=4'") == 1
+        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE folder_id='id-quotes' AND delayed=0 AND cursor LIKE '%cursor=4'") == 1
     })
     .await;
     assert_eq!(count(&c, "SELECT count(*) FROM inbox_messages WHERE external_id='inbox-only'"), 1);
+    assert_eq!(count(&c, "SELECT count(*) FROM inbox_messages WHERE external_id='copied-inbox'"), 0);
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM inbox_seen WHERE external_id='copied-inbox' AND message_id IS NOT NULL"
+        ),
+        1
+    );
     assert_eq!(count(&c, "SELECT count(*) FROM workflow_runs"), 1);
 
     *graph.phase.lock().unwrap() = 5;
@@ -347,14 +363,14 @@ async fn outlook_rechecks_the_provider_account_before_reading_a_selected_folder(
     let c = testkit::owner(&k);
     c.call(CHOOSE, choose("id-archive", true)).await.unwrap();
     testkit::eventually("the Archive checkpoint", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE cursor LIKE '%cursor=0'") == 1
+        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE cursor LIKE '%cursor=0'") == 1
     })
     .await;
     let before = graph.calls.lock().unwrap().iter().filter(|p| p.contains("/id-archive/messages")).count();
     *graph.phase.lock().unwrap() = 6;
     k.clock().advance(5_000);
     testkit::eventually("account mismatch delays the selected folder", || {
-        count(&c, "SELECT count(*) FROM outlook_folder_sync WHERE delayed=1 AND cursor LIKE '%cursor=0'") == 1
+        count(&c, "SELECT count(*) FROM mail_folder_sync WHERE delayed=1 AND cursor LIKE '%cursor=0'") == 1
     })
     .await;
     assert_eq!(

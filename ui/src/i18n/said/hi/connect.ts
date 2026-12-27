@@ -73,6 +73,14 @@ export const hi: Words = {
   "Choose a connected Outlook account in this workspace.": "इस कार्यस्थान में जुड़ा हुआ Outlook खाता चुनें।",
   "Choose a folder from this Outlook account.": "इस Outlook खाते का कोई फ़ोल्डर चुनें।",
   "Choose up to 12 additional Outlook folders for this account.": "इस खाते के लिए Outlook के 12 और फ़ोल्डर तक चुनें।",
+  "Choose whether to check an IMAP folder for new mail":
+    "चुनें कि IMAP फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
+  "List folders in one IMAP account": "एक IMAP खाते के फ़ोल्डर दिखाएँ",
+  "Read selected IMAP folders": "चुने गए IMAP फ़ोल्डर देखें",
+  "Only the owner can choose IMAP folders.": "सिर्फ़ मालिक IMAP फ़ोल्डर चुन सकते हैं।",
+  "Choose a connected IMAP account in this workspace.": "इस कार्यस्थान में जुड़ा हुआ IMAP खाता चुनें।",
+  "Choose a folder from this IMAP account.": "इस IMAP खाते का कोई फ़ोल्डर चुनें।",
+  "Choose up to 12 additional IMAP folders for this account.": "इस खाते के लिए IMAP के 12 और फ़ोल्डर तक चुनें।",
   "Personal integrations are switched off for this team.": "इस टीम के निजी इंटीग्रेशन बंद हैं।",
   "The owner can allow personal integrations in Settings.": "मालिक सेटिंग में निजी इंटीग्रेशन की अनुमति दे सकते हैं।",
   "Refresh the calendar list or reconnect the calendar account.":

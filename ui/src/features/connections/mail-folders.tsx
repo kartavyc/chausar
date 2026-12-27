@@ -4,38 +4,56 @@ import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Section, Select } from "@/kit";
 
-export function OutlookFolders() {
-  const supported = useHasAll([
-    "connections.outlook_folders",
-    "connections.outlook_folder_status",
-    "connections.outlook_choose_folder",
-  ]);
-  const accounts = useOp("connections.list", { connector: "outlook" }, { enabled: supported });
+const operations = {
+  outlook: {
+    list: "connections.outlook_folders",
+    status: "connections.outlook_folder_status",
+    choose: "connections.outlook_choose_folder",
+  },
+  mail: {
+    list: "connections.mail_folders",
+    status: "connections.mail_folder_status",
+    choose: "connections.mail_choose_folder",
+  },
+} as const;
+
+type Connector = keyof typeof operations;
+
+export function MailFolders({ connector }: { connector: Connector }) {
+  const ops = operations[connector];
+  const supported = useHasAll([ops.list, ops.status, ops.choose]);
+  const accounts = useOp("connections.list", { connector }, { enabled: supported });
   const workspace = useWorkspace();
   const rows = accounts.data?.filter((a) => a.account?.id && !a.orphaned) ?? [];
   if (!supported || rows.length === 0) return null;
   return (
-    <Section title={t("Outlook folder sync")}>
+    <Section title={connector === "outlook" ? t("Outlook folder sync") : t("IMAP folder sync")}>
       <p className="text-sm text-fg2">
         {t(
-          "Choose additional folders to bring new mail into {workspace}. People with Inbox access can read it, and matching workflows can start. Mail already received stays in Outlook.",
+          "Choose additional folders to bring new mail into {workspace}. People with Inbox access can read it, and matching workflows can start. The first check records where to start.",
           { workspace: workspace.name },
         )}
       </p>
       {rows.map((account) => (
-        <Mailbox key={JSON.stringify([account.id, account.account?.id])} account={account} />
+        <Mailbox key={JSON.stringify([account.id, account.account?.id])} account={account} ops={ops} />
       ))}
     </Section>
   );
 }
 
-function Mailbox({ account }: { account: Connection }) {
+function Mailbox({
+  account,
+  ops,
+}: {
+  account: Connection;
+  ops: (typeof operations)[Connector];
+}) {
   const [folder, setFolder] = useState("");
   const input = { connection_id: account.id, account_id: account.account?.id ?? "" };
   const ready = account.state === "ready" || account.state === "needs_attention";
-  const selected = useOp("connections.outlook_folder_status", input);
-  const discover = useAction("connections.outlook_folders");
-  const change = useAction("connections.outlook_choose_folder", {
+  const selected = useOp(ops.status, input);
+  const discover = useAction(ops.list);
+  const change = useAction(ops.choose, {
     onSuccess: () => {
       setFolder("");
       void selected.refetch();
@@ -85,17 +103,17 @@ function Mailbox({ account }: { account: Connection }) {
       {ready && (
         <>
           <Button size="sm" busy={discover.isPending} onClick={() => discover.mutate(input)}>
-            {t("Load Outlook folders")}
+            {t("Load folders")}
           </Button>
           {available && available.length === 0 && (
-            <p className="text-sm text-mute">{t("No additional Outlook folders are available.")}</p>
+            <p className="text-sm text-mute">{t("No additional folders are available.")}</p>
           )}
           {available && available.length > 0 && (
             <div className="flex flex-wrap items-end gap-2">
-              <Field label={t("Additional Outlook folder")}>
+              <Field label={t("Additional folder")}>
                 <Select
-                  label={t("Additional Outlook folder")}
-                  placeholder={t("Choose an Outlook folder")}
+                  label={t("Additional folder")}
+                  placeholder={t("Choose a folder")}
                   options={available.map((row) => ({
                     value: row.id,
                     label: row.path.join(" / ") || row.name,

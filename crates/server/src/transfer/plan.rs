@@ -293,6 +293,7 @@ pub const FATES: &[(&str, Fate)] = &[
             moves: true,
         },
     ),
+    ("mail_folder_sync", THIS_COMPUTER),
     ("market_bills", Data),
     (
         "market_identity",
@@ -349,7 +350,6 @@ pub const FATES: &[(&str, Fate)] = &[
     ("objects_import_lines", Data),
     ("objects_imports", Data),
     ("objects_layouts", Data),
-    ("outlook_folder_sync", THIS_COMPUTER),
     ("outreach_breakers", Data),
     ("outreach_exclusions", Data),
     ("outreach_firsts", Data),

@@ -170,12 +170,13 @@ function FolderChoice({
 }) {
   const gmail = account?.connector === "gmail";
   const outlook = account?.connector === "outlook";
+  const imap = account?.connector === "mail";
   const owner = useOwner();
-  const canChooseOutlook = useHas("connections.outlook_choose_folder");
+  const canChoose = useHas(imap ? "connections.mail_choose_folder" : "connections.outlook_choose_folder");
   const watched = useOp(
-    "connections.outlook_folder_status",
+    imap ? "connections.mail_folder_status" : "connections.outlook_folder_status",
     { connection_id: account?.id ?? "", account_id: account?.account?.id ?? "" },
-    { enabled: outlook },
+    { enabled: outlook || imap },
   );
   const load = useAction("tools.call");
   const result = load.data as Labels | undefined;
@@ -194,8 +195,8 @@ function FolderChoice({
   }
   const current = typeof folder === "string" && folder ? "id:" + folder : "missing";
   const known = options.some((o) => o.value === current);
-  const loadingOutlook = outlook && canChooseOutlook && watched.isPending && !!folder;
-  const unavailable = folder !== undefined && !known && !loadingOutlook && (!gmail || !!result || !folder);
+  const loadingFolders = (outlook || imap) && canChoose && watched.isPending && !!folder;
+  const unavailable = folder !== undefined && !known && !loadingFolders && (!gmail || !!result || !folder);
   if (!known && folder !== undefined)
     options.push({
       value: "missing",
@@ -214,8 +215,8 @@ function FolderChoice({
             ? t("Choose one email account to filter by folder or Gmail label.")
             : gmail
               ? t("Only new Inbox mail with the selected label starts this workflow.")
-              : outlook && canChooseOutlook
-                ? t("Choose Inbox or an Outlook folder the owner has selected for sync.")
+              : (outlook || imap) && canChoose
+                ? t("Choose Inbox or a folder the owner has selected for sync.")
                 : t("This account checks only Inbox for new mail.")
         }
       >
@@ -242,9 +243,9 @@ function FolderChoice({
           {t("Load Gmail labels")}
         </Button>
       )}
-      {outlook && canChooseOutlook && owner && (
-        <Button size="sm" onClick={() => openPanel("connector", "outlook")}>
-          {t("Manage Outlook folder sync")}
+      {(outlook || imap) && canChoose && owner && (
+        <Button size="sm" onClick={() => openPanel("connector", imap ? "mail" : "outlook")}>
+          {t("Manage folder sync")}
         </Button>
       )}
       {unavailable && (

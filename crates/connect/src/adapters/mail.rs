@@ -7,6 +7,7 @@ use super::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+pub(crate) mod folders;
 mod inbound;
 pub(crate) mod move_inbox;
 mod structure;

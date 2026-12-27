@@ -13,6 +13,8 @@ use chausar_kernel::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod mail_copies;
+
 pub const RESOLVE_JOB: &str = "inbox.resolve";
 pub const CONSENT_JOB: &str = "inbox.consent";
 
@@ -70,6 +72,16 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             continue;
         }
         if it.ours {
+            continue;
+        }
+        if let Some(previous) =
+            mailbox.as_deref().map(|key| mail_copies::previous(tx, c, it, key)).transpose()?.flatten()
+        {
+            tx.execute(
+                "UPDATE inbox_seen SET message_id=? WHERE workspace_id=? AND source=? AND external_id=?",
+                params![previous, ws, src, it.external_id],
+            )?;
+            out.duplicates += 1;
             continue;
         }
         let (person_id, identity_id, new_person) =

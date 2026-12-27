@@ -1,10 +1,10 @@
-//! Owner-selected Outlook folders have their own cursors and jobs. The Inbox
+//! Owner-selected mail folders have their own cursors and jobs. The Inbox
 //! cursor can make progress when a selected folder is unavailable.
 
-use crate::adapters::graph::folders::{self, Folder};
+use crate::adapters::{email, graph::folders as outlook, mail::folders as imap};
 use crate::connection::{self, Connection};
-use crate::connector::{Conn, Inbound};
-use crate::inbox::ingest::{self, Filed};
+use crate::connector::{Conn, Inbound, MailFolder};
+use crate::inbox::ingest;
 use chausar_kernel::rusqlite::{Connection as Db, OptionalExtension, params};
 use chausar_kernel::{
     Actor, Code, Ctx, Effect, Error, JobCtx, JobHandler, Ms, NewEvent, NewJob, Op, Outcome, Result, SECOND,
@@ -14,8 +14,50 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-const JOB: &str = "connect.outlook_folder";
+// Keep existing jobs and their dedupe keys across upgrades.
+const OUTLOOK_JOB: &str = "connect.outlook_folder";
+const IMAP_JOB: &str = "connect.imap_folder";
 const MAX_SELECTED: i64 = 12;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Provider {
+    Outlook,
+    Imap,
+}
+
+impl Provider {
+    fn of(row: &Connection) -> Option<Self> {
+        match row.connector.as_str() {
+            "outlook" => Some(Self::Outlook),
+            "mail" => Some(Self::Imap),
+            _ => None,
+        }
+    }
+
+    async fn list(self, c: &Conn) -> Result<Vec<MailFolder>> {
+        match self {
+            Self::Outlook => outlook::list(c).await,
+            Self::Imap => imap::list(c).await,
+        }
+    }
+
+    async fn poll(self, c: &Conn, saved: &Checkpoint) -> Result<FolderPage> {
+        match self {
+            Self::Outlook => {
+                let page =
+                    outlook::poll(c, &saved.folder_id, saved.enrolled_at, saved.cursor.as_deref()).await?;
+                Ok(FolderPage { cursor: page.link, more: page.more, messages: page.messages })
+            }
+            Self::Imap => {
+                let cursor = saved.cursor.as_deref().map(serde_json::from_str).transpose()?;
+                let (cursor, more, messages) =
+                    imap::poll(c, &saved.folder_id, &saved.binding, saved.enrolled_at, cursor.as_ref())
+                        .await?;
+                Ok(FolderPage { cursor: serde_json::to_string(&cursor)?, more, messages })
+            }
+        }
+    }
+}
 
 #[derive(Deserialize, JsonSchema)]
 struct Mailbox {
@@ -40,6 +82,12 @@ struct Selected {
     delayed: bool,
 }
 
+struct FolderPage {
+    cursor: String,
+    more: bool,
+    messages: Vec<Inbound>,
+}
+
 struct Checkpoint {
     binding: String,
     folder_id: String,
@@ -50,6 +98,9 @@ struct Checkpoint {
 }
 
 fn binding(c: &Conn) -> String {
+    if Provider::of(&c.row) == Some(Provider::Imap) {
+        return email::binding(&c.row);
+    }
     let who = c.row.account.as_ref();
     crate::content_hash(&json!([
         c.base(),
@@ -59,7 +110,7 @@ fn binding(c: &Conn) -> String {
 }
 
 fn usable(c: &Connection) -> bool {
-    c.connector == "outlook" && connection::works(c) && !c.orphaned
+    Provider::of(c).is_some() && connection::works(c) && !c.orphaned
 }
 
 fn same_connection(now: &Connection, before: &Connection) -> bool {
@@ -74,28 +125,39 @@ fn same_connection(now: &Connection, before: &Connection) -> bool {
             == before.belongs_to.as_ref().map(|a| (&a.type_, &a.id))
 }
 
-fn owner(ctx: &Ctx) -> Result<()> {
+fn owner(ctx: &Ctx, provider: Provider) -> Result<()> {
     if !matches!(ctx.actor, Actor::Owner) {
-        return Err(Error::new(Code::Denied, "Only the owner can choose Outlook folders."));
+        let message = match provider {
+            Provider::Outlook => "Only the owner can choose Outlook folders.",
+            Provider::Imap => "Only the owner can choose IMAP folders.",
+        };
+        return Err(Error::new(Code::Denied, message));
     }
     Ok(())
 }
 
-fn mailbox(ctx: &Ctx, id: &str, account: &str) -> Result<Conn> {
+fn mailbox(ctx: &Ctx, provider: Provider, id: &str, account: &str) -> Result<Conn> {
     let ws = ctx.workspace()?;
     let row = ctx.read(|db| connection::get(db, ws, id))?;
-    if row.connector != "outlook"
+    if Provider::of(&row) != Some(provider)
         || account.is_empty()
         || row.account.as_ref().is_none_or(|a| a.id != account)
     {
-        return Err(Error::conflict("Check the original Outlook account."));
+        return Err(Error::conflict(match provider {
+            Provider::Outlook => "Check the original Outlook account.",
+            Provider::Imap => "Check the original email account.",
+        }));
     }
     super::hub(ctx)?.conn(ctx, row)
 }
 
-fn require_ready(c: &Conn) -> Result<()> {
+fn require_ready(c: &Conn, provider: Provider) -> Result<()> {
     if !usable(&c.row) {
-        return Err(Error::new(Code::NotAllowedNow, "Choose a connected Outlook account in this workspace."));
+        let message = match provider {
+            Provider::Outlook => "Choose a connected Outlook account in this workspace.",
+            Provider::Imap => "Choose a connected IMAP account in this workspace.",
+        };
+        return Err(Error::new(Code::NotAllowedNow, message));
     }
     Ok(())
 }
@@ -110,7 +172,7 @@ fn verify(db: &Db, c: &Conn) -> Result<()> {
 
 fn selected(db: &Db, c: &Conn) -> Result<Vec<Selected>> {
     let mut query = db.prepare(
-        "SELECT folder_id, name, path, checked_at, delayed FROM outlook_folder_sync
+        "SELECT folder_id, name, path, checked_at, delayed FROM mail_folder_sync
          WHERE connection_id=? AND binding=? ORDER BY path, folder_id",
     )?;
     let rows = query.query_map(params![c.row.id, binding(c)], |r| {
@@ -127,14 +189,17 @@ fn selected(db: &Db, c: &Conn) -> Result<Vec<Selected>> {
 }
 
 fn announce(tx: &Tx, c: &Connection) -> Result<()> {
-    tx.emit(NewEvent::new(&c.workspace_id, "connections", "outlook_folders_changed", &c.id, json!({})))?;
+    let event = if c.connector == "outlook" { "outlook_folders_changed" } else { "mail_folders_changed" };
+    tx.emit(NewEvent::new(&c.workspace_id, "connections", event, &c.id, json!({})))?;
     Ok(())
 }
 
 fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
+    let (kind, key) =
+        if c.connector == "outlook" { (OUTLOOK_JOB, "outlook-folder") } else { (IMAP_JOB, "imap-folder") };
     tx.enqueue(
-        NewJob::new(&c.workspace_id, JOB, json!({"id":selection_id,"connection_id":c.id}))
-            .dedupe(format!("outlook-folder:{selection_id}"))
+        NewJob::new(&c.workspace_id, kind, json!({"id":selection_id,"connection_id":c.id}))
+            .dedupe(format!("{key}:{selection_id}"))
             .lane(format!("poll:{}", c.id))
             .attempts(8),
     )?;
@@ -143,7 +208,7 @@ fn enqueue(tx: &Tx, c: &Connection, selection_id: &str) -> Result<()> {
 
 pub(super) fn resume(tx: &Tx, c: &Connection) -> Result<()> {
     if usable(c) {
-        let mut q = tx.prepare("SELECT id FROM outlook_folder_sync WHERE connection_id=?")?;
+        let mut q = tx.prepare("SELECT id FROM mail_folder_sync WHERE connection_id=?")?;
         for id in q.query_map([&c.id], |r| r.get::<_, String>(0))? {
             enqueue(tx, c, &id?)?;
         }
@@ -151,19 +216,20 @@ pub(super) fn resume(tx: &Tx, c: &Connection) -> Result<()> {
     Ok(())
 }
 
-async fn choose(ctx: &Ctx, input: Choose) -> Result<Vec<Selected>> {
-    owner(ctx)?;
-    let c = mailbox(ctx, &input.connection_id, &input.account_id)?;
+async fn choose(ctx: &Ctx, provider: Provider, input: Choose) -> Result<Vec<Selected>> {
+    owner(ctx, provider)?;
+    let c = mailbox(ctx, provider, &input.connection_id, &input.account_id)?;
     let binding = binding(&c);
     let folder = if input.enabled {
-        require_ready(&c)?;
-        Some(
-            folders::list(&c)
-                .await?
-                .into_iter()
-                .find(|folder| folder.id == input.folder_id)
-                .ok_or_else(|| Error::invalid("Choose a folder from this Outlook account."))?,
-        )
+        require_ready(&c, provider)?;
+        Some(provider.list(&c).await?.into_iter().find(|folder| folder.id == input.folder_id).ok_or_else(
+            || {
+                Error::invalid(match provider {
+                    Provider::Outlook => "Choose a folder from this Outlook account.",
+                    Provider::Imap => "Choose a folder from this IMAP account.",
+                })
+            },
+        )?)
     } else {
         None
     };
@@ -172,7 +238,7 @@ async fn choose(ctx: &Ctx, input: Choose) -> Result<Vec<Selected>> {
         if let Some(folder) = folder {
             let prior: Option<String> = tx
                 .query_row(
-                    "SELECT id FROM outlook_folder_sync WHERE connection_id=? AND binding=? AND folder_id=?",
+                    "SELECT id FROM mail_folder_sync WHERE connection_id=? AND binding=? AND folder_id=?",
                     params![c.row.id, binding, folder.id],
                     |r| r.get(0),
                 )
@@ -181,16 +247,19 @@ async fn choose(ctx: &Ctx, input: Choose) -> Result<Vec<Selected>> {
                 enqueue(tx, &c.row, &id)?;
             } else {
                 let count: i64 = tx.query_row(
-                    "SELECT count(*) FROM outlook_folder_sync WHERE connection_id=? AND binding=?",
+                    "SELECT count(*) FROM mail_folder_sync WHERE connection_id=? AND binding=?",
                     params![c.row.id, binding],
                     |r| r.get(0),
                 )?;
                 if count >= MAX_SELECTED {
-                    return Err(Error::invalid("Choose up to 12 additional Outlook folders for this account."));
+                    return Err(Error::invalid(match provider {
+                        Provider::Outlook => "Choose up to 12 additional Outlook folders for this account.",
+                        Provider::Imap => "Choose up to 12 additional IMAP folders for this account.",
+                    }));
                 }
                 let id = new_id("folder");
                 tx.execute(
-                    "INSERT INTO outlook_folder_sync(id,workspace_id,connection_id,binding,folder_id,name,path,enrolled_at)
+                    "INSERT INTO mail_folder_sync(id,workspace_id,connection_id,binding,folder_id,name,path,enrolled_at)
                      VALUES(?,?,?,?,?,?,?,?)",
                     params![id, c.row.workspace_id, c.row.id, binding, folder.id, folder.name, json!(folder.path).to_string(), tx.now],
                 )?;
@@ -198,7 +267,7 @@ async fn choose(ctx: &Ctx, input: Choose) -> Result<Vec<Selected>> {
                 announce(tx, &c.row)?;
             }
         } else if tx.execute(
-            "DELETE FROM outlook_folder_sync WHERE connection_id=? AND binding=? AND folder_id=?",
+            "DELETE FROM mail_folder_sync WHERE connection_id=? AND binding=? AND folder_id=?",
             params![c.row.id, binding, input.folder_id],
         )? > 0 {
             announce(tx, &c.row)?;
@@ -210,7 +279,7 @@ async fn choose(ctx: &Ctx, input: Choose) -> Result<Vec<Selected>> {
 fn checkpoint(db: &Db, id: &str, c: &Connection) -> Result<Option<Checkpoint>> {
     Ok(db
         .query_row(
-            "SELECT binding,folder_id,enrolled_at,cursor,checked_at,delayed FROM outlook_folder_sync
+            "SELECT binding,folder_id,enrolled_at,cursor,checked_at,delayed FROM mail_folder_sync
          WHERE id=? AND workspace_id=? AND connection_id=?",
             params![id, c.workspace_id, c.id],
             |r| {
@@ -225,43 +294,6 @@ fn checkpoint(db: &Db, id: &str, c: &Connection) -> Result<Option<Checkpoint>> {
             },
         )
         .optional()?)
-}
-
-pub(super) fn file(tx: &Tx, c: &Connection, items: &[Inbound]) -> Result<Filed> {
-    let source = ingest::source(c);
-    for message in items.iter().filter(|it| it.meta["outlook_immutable"] == true) {
-        let Some(rfc_id) = message.meta["message_id"].as_str() else { continue };
-        // Old Inbox cursors used move-sensitive Graph IDs. Reuse a legacy
-        // delivery only when the polled message agrees with its saved copy.
-        tx.execute(
-            "INSERT OR IGNORE INTO inbox_seen(workspace_id, source, external_id, at, message_id)
-             SELECT m.workspace_id, ?, ?, ?, m.id FROM inbox_messages m
-             JOIN inbox_threads t ON t.id=m.thread_id
-             JOIN inbox_seen s ON s.workspace_id=m.workspace_id AND s.source=? AND s.external_id=m.external_id
-                              AND s.message_id=m.id
-             WHERE t.workspace_id=? AND t.channel='outlook' AND t.external_thread=?
-               AND m.direction='in' AND m.sent_at=? AND m.subject IS ? AND m.text=?
-               AND json_extract(m.meta,'$.message_id')=?
-               AND json_extract(m.meta,'$.approval_mailbox') IS NOT NULL
-               AND json_extract(m.meta,'$.outlook_immutable') IS NULL
-               AND EXISTS(SELECT 1 FROM inbox_identities i WHERE i.id=m.identity_id AND i.address=?)
-             LIMIT 1",
-            params![
-                source,
-                message.external_id,
-                tx.now,
-                source,
-                c.workspace_id,
-                message.thread,
-                message.sent_at,
-                message.subject,
-                message.text,
-                rfc_id,
-                message.from
-            ],
-        )?;
-    }
-    ingest::file_poll(tx, c, items)
 }
 
 #[derive(Deserialize)]
@@ -281,12 +313,14 @@ impl JobHandler for Poll {
             let saved = checkpoint(db, &p.id, &row)?;
             Ok((row, saved))
         })?;
-        let Some(saved) = saved.filter(|_| usable(&row)) else { return Outcome::done() };
+        let Some((provider, saved)) = Provider::of(&row).zip(saved).filter(|_| usable(&row)) else {
+            return Outcome::done();
+        };
         let c = super::hub(&job)?.conn(&job, row)?;
         if binding(&c) != saved.binding {
             return Outcome::done();
         }
-        let result = folders::poll(&c, &saved.folder_id, saved.enrolled_at, saved.cursor.as_deref()).await;
+        let result = provider.poll(&c, &saved).await;
         job.write(|tx| {
             let current = connection::get(tx, ws, &p.connection_id)?;
             let Some(live) = checkpoint(tx, &p.id, &current)? else { return Outcome::done() };
@@ -299,9 +333,9 @@ impl JobHandler for Poll {
                 Err(e) => {
                     // Graph uses 410 for an expired delta. Retry from a fresh delta,
                     // keeping both the enrollment boundary and the account's seen IDs.
-                    let reset = e.code == Code::NotFound && saved.cursor.is_some();
+                    let reset = provider == Provider::Outlook && e.code == Code::NotFound && saved.cursor.is_some();
                     tx.execute(
-                        "UPDATE outlook_folder_sync SET delayed=1,cursor=CASE WHEN ? THEN NULL ELSE cursor END WHERE id=?",
+                        "UPDATE mail_folder_sync SET delayed=1,cursor=CASE WHEN ? THEN NULL ELSE cursor END WHERE id=?",
                         params![reset, p.id],
                     )?;
                     if !saved.delayed {
@@ -311,11 +345,11 @@ impl JobHandler for Poll {
                     return Ok(Outcome::Again { at: tx.now + retry.unwrap_or(300).clamp(5, 86400) * SECOND });
                 }
             };
-            file(tx, &current, &page.messages)?;
+            ingest::file_poll(tx, &current, &page.messages)?;
             tx.execute(
-                "UPDATE outlook_folder_sync SET cursor=?,checked_at=CASE WHEN ? THEN checked_at ELSE ? END,
+                "UPDATE mail_folder_sync SET cursor=?,checked_at=CASE WHEN ? THEN checked_at ELSE ? END,
                  delayed=CASE WHEN ? THEN delayed ELSE 0 END WHERE id=?",
-                params![page.link, page.more, tx.now, page.more, p.id],
+                params![page.cursor, page.more, tx.now, page.more, p.id],
             )?;
             if !page.more && (saved.checked_at.is_none() || saved.delayed) {
                 announce(tx, &current)?;
@@ -331,36 +365,48 @@ impl JobHandler for Poll {
 }
 
 pub(super) fn register(s: &mut Setup) {
-    s.ops.add(
-        Op::new(Effect::Fetch, "connections.outlook_folders", "List folders in one Outlook account")
-            .ui_only(),
-        |ctx: Ctx, i: Mailbox| async move {
-            owner(&ctx)?;
-            let c = mailbox(&ctx, &i.connection_id, &i.account_id)?;
-            require_ready(&c)?;
-            let found: Vec<Folder> = folders::list(&c).await?;
+    for (provider, list, status, choose_op) in [
+        (
+            Provider::Outlook,
+            Op::new(Effect::Fetch, "connections.outlook_folders", "List folders in one Outlook account"),
+            Op::read("connections.outlook_folder_status", "Read selected Outlook folders"),
+            Op::new(
+                Effect::Admin,
+                "connections.outlook_choose_folder",
+                "Choose whether to check an Outlook folder for new mail",
+            ),
+        ),
+        (
+            Provider::Imap,
+            Op::new(Effect::Fetch, "connections.mail_folders", "List folders in one IMAP account"),
+            Op::read("connections.mail_folder_status", "Read selected IMAP folders"),
+            Op::new(
+                Effect::Admin,
+                "connections.mail_choose_folder",
+                "Choose whether to check an IMAP folder for new mail",
+            ),
+        ),
+    ] {
+        s.ops.add(list.ui_only(), move |ctx: Ctx, i: Mailbox| async move {
+            owner(&ctx, provider)?;
+            let c = mailbox(&ctx, provider, &i.connection_id, &i.account_id)?;
+            require_ready(&c, provider)?;
+            let found = provider.list(&c).await?;
             ctx.read(|db| verify(db, &c))?;
             Ok(found)
-        },
-    );
-    s.ops.add(
-        Op::read("connections.outlook_folder_status", "Read selected Outlook folders").ui_only(),
-        |ctx: Ctx, i: Mailbox| async move {
-            let c = mailbox(&ctx, &i.connection_id, &i.account_id)?;
+        });
+        s.ops.add(status.ui_only(), move |ctx: Ctx, i: Mailbox| async move {
+            let c = mailbox(&ctx, provider, &i.connection_id, &i.account_id)?;
             ctx.read(|db| {
                 verify(db, &c)?;
                 selected(db, &c)
             })
-        },
-    );
-    s.ops.add(
-        Op::new(
-            Effect::Admin,
-            "connections.outlook_choose_folder",
-            "Choose whether to check an Outlook folder for new mail",
-        )
-        .ui_only(),
-        |ctx: Ctx, i: Choose| async move { choose(&ctx, i).await },
-    );
-    s.job(JOB, Poll);
+        });
+        s.ops.add(
+            choose_op.ui_only(),
+            move |ctx: Ctx, i: Choose| async move { choose(&ctx, provider, i).await },
+        );
+    }
+    s.job(OUTLOOK_JOB, Poll);
+    s.job(IMAP_JOB, Poll);
 }

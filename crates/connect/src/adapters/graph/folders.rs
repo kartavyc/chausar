@@ -1,20 +1,13 @@
 //! Find real Outlook folders and read their independent delta streams.
 
 use super::{get, me, mime, *};
-use serde::Serialize;
+use crate::connector::MailFolder;
 use std::collections::{HashSet, VecDeque};
 use url::Url;
 
 const NON_ARRIVAL: &[&str] = &["sentitems", "drafts", "deleteditems", "junkemail", "outbox"];
 const MAX_FOLDER_PAGES: usize = 100;
 pub(super) const IMMUTABLE: &str = r#"IdType="ImmutableId""#;
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub(crate) struct Folder {
-    pub id: String,
-    pub name: String,
-    pub path: Vec<String>,
-}
 
 fn invalid_response() -> Error {
     Error::unavailable("Outlook did not return a usable folder response. Try again shortly.")
@@ -92,7 +85,7 @@ pub(crate) async fn check_account(c: &Conn) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn list(c: &Conn) -> Result<Vec<Folder>> {
+pub(crate) async fn list(c: &Conn) -> Result<Vec<MailFolder>> {
     check_account(c).await?;
     let mut excluded = HashSet::new();
     let mut inbox = String::new();
@@ -137,7 +130,7 @@ pub(crate) async fn list(c: &Conn) -> Result<Vec<Folder>> {
                 let mut path = ancestor.clone();
                 path.push(name.to_owned());
                 if id != inbox {
-                    result.push(Folder { id: id.to_owned(), name: name.to_owned(), path: path.clone() });
+                    result.push(MailFolder { id: id.to_owned(), name: name.to_owned(), path: path.clone() });
                 }
                 if folder["childFolderCount"].as_u64().ok_or_else(invalid_response)? > 0 {
                     pending.push_back((self::endpoint(c, &["me", "mailFolders", id, "childFolders"])?, path));

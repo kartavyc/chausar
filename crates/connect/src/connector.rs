@@ -75,6 +75,14 @@ pub struct Batch {
     pub more: bool,
 }
 
+/// One provider folder eligible for new-mail checks.
+#[derive(Debug, Serialize, JsonSchema)]
+pub(crate) struct MailFolder {
+    pub id: String,
+    pub name: String,
+    pub path: Vec<String>,
+}
+
 #[async_trait::async_trait]
 pub trait Connector: Send + Sync {
     fn manifest(&self) -> &Manifest;
