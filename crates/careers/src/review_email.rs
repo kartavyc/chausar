@@ -4,7 +4,7 @@
 use crate::db::{need, opt};
 use crate::{access, applications, evidence};
 use chausar_kernel::address::Address;
-use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Code, Ctx, Error, Op, Releasing, Result, Setup, Withheld};
 use schemars::JsonSchema;
 use serde::Deserialize;

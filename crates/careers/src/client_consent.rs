@@ -110,7 +110,21 @@ pub(crate) fn reply(
     if !exact {
         return Err(missing());
     }
-    Ok(Proof { message_id: reply.answer.id, text: reply.answer.text, at: reply.received_at })
+    // The provider matched this address in the same transaction. A later change
+    // to the desk contact must not let the old invitation approve new work.
+    let email = crate::candidates::get(tx, candidate)?.email.ok_or_else(missing)?;
+    let address = chausar_kernel::address::Address::parse(&email, Some("email"))?;
+    if crate::service_email::for_candidate(tx, ws, candidate)?
+        .is_some_and(|current| current.address != address || current.at > reply.original.sent_at)
+    {
+        return Err(missing());
+    }
+    Ok(Proof {
+        message_id: reply.answer.id,
+        text: reply.answer.text,
+        at: reply.received_at,
+        email: Some(address),
+    })
 }
 
 /// The answer belongs to this one version, even if the inbox message was kept under two kinds.
