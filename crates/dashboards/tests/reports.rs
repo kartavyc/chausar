@@ -1,0 +1,133 @@
+//! Report sources stay out of listings and ordinary edits. Only the server-rendered
+//! static page, with exactly the reviewed revision, can enter exported HTML.
+use chausar_dashboards::Dashboards;
+use chausar_kernel::{
+    Code, Ctx, Kernel,
+    testkit::{self, agent, owner},
+};
+use serde_json::{Value, json};
+
+async fn ok(c: &Ctx, name: &str, input: Value) -> Value {
+    c.call(name, input).await.unwrap_or_else(|e| panic!("{name}: {e:?}"))
+}
+async fn start() -> (Kernel, Ctx, Value) {
+    let k = testkit::kernel(vec![Box::new(Dashboards)]).await;
+    let c = owner(&k);
+    let board = ok(
+        &c,
+        "dashboards.save",
+        json!({"title":"Weekly results","pages":[{"title":"Summary","widgets":[
+            {"title":"Latest","kind":"text","options":{"text":"Monday"}}
+        ]}]}),
+    )
+    .await;
+    (k, c, board["id"].clone())
+}
+fn add(id: &Value) -> Value {
+    json!({"id":id,"version":1,"title":"Findings","format":"markdown","body":"## What changed\n\nA purple sample."})
+}
+
+#[tokio::test]
+async fn only_the_owner_and_the_writer_can_edit_with_the_version_they_saw() {
+    let (k, c, id) = start().await;
+    let a = agent(&k, "one");
+    let b = agent(&k, "two");
+    let saved = ok(&a, "dashboards.report_save", add(&id)).await;
+    let page = &saved["pages"][1];
+    let w = &page["widgets"][0];
+    assert_eq!(w["options"]["author"], "agent:one");
+    let data = ok(&c, "dashboards.data", json!({"id":id,"page":page["id"]})).await;
+    let result = &data[w["id"].as_str().unwrap()];
+    assert_eq!(result["version"], 2);
+    assert!(result["html"].as_str().unwrap().contains("A purple sample."));
+    let edit = json!({"id":id,"page":page["id"],"version":2,"title":"New results","format":"html","body":"<p>Checked</p>"});
+    let del = json!({"id":id,"version":2,"page":page["id"]});
+    assert!(b.call("dashboards.report_save", edit.clone()).await.is_err());
+    assert!(b.call("dashboards.report_remove", del.clone()).await.is_err());
+    ok(&c, "dashboards.hold", json!({"id":id,"take":true})).await;
+    assert_eq!(a.call("dashboards.report_save", edit.clone()).await.unwrap_err().code, Code::NotAllowedNow);
+    let revised = ok(&c, "dashboards.report_save", edit.clone()).await;
+    assert_eq!(revised["pages"][1]["widgets"][0]["id"], w["id"]);
+    assert_eq!(revised["pages"][1]["widgets"][0]["options"]["author"], "agent:one");
+    assert_eq!(c.call("dashboards.report_save", edit).await.unwrap_err().code, Code::Conflict);
+    assert!(c.call("dashboards.report_remove", del).await.is_err());
+    let removed = ok(&c, "dashboards.report_remove", json!({"id":id,"version":3,"page":page["id"]})).await;
+    assert_eq!(removed["version"], 4);
+    assert_eq!(removed["pages"].as_array().unwrap().len(), 1);
+    assert!(b.call("dashboards.restore", json!({"id":id,"version":2})).await.is_err());
+    let recovered = ok(&c, "dashboards.restore", json!({"id":id,"version":2,"current":4})).await;
+    assert_eq!(recovered["pages"][1], *page);
+}
+
+#[tokio::test]
+async fn layout_changes_do_not_copy_rewrite_or_erase_sources() {
+    let (k, c, id) = start().await;
+    let a = agent(&k, "one");
+    let saved = ok(&c, "dashboards.report_save", add(&id)).await;
+    let list = ok(&c, "dashboards.list", json!({})).await;
+    assert!(list[0]["pages"][1]["widgets"][0]["options"].get("body").is_none());
+    assert!(!list.to_string().contains("purple sample"));
+    let general = json!({"id":id,"version":2,"title":"Renamed","pages":list[0]["pages"]});
+    let updated = ok(&c, "dashboards.save", general).await;
+    assert_eq!(saved["pages"], updated["pages"]);
+    assert!(a.call("dashboards.archive", json!({"id":id})).await.is_err());
+    for key in ["format", "body", "author"] {
+        let mut pages = updated["pages"].clone();
+        pages[1]["widgets"][0]["options"][key] = json!("changed");
+        assert!(
+            c.call("dashboards.save", json!({"id":id,"version":3,"title":"Replace","pages":pages}))
+                .await
+                .is_err()
+        );
+    }
+    assert!(
+        c.call("dashboards.save", json!({"id":id,"title":"Old client","pages":[{"title":"Another"}]}))
+            .await
+            .is_err()
+    );
+    assert!(c.call("dashboards.save", json!({"title":"Copy","pages":updated["pages"]})).await.is_err());
+    assert!(a.call("dashboards.restore", json!({"id":id,"version":1})).await.is_err());
+    assert!(c.call("dashboards.restore", json!({"id":id,"version":1,"current":2})).await.is_err());
+    assert_eq!(ok(&c, "dashboards.get", json!({"id":id})).await["version"], 3);
+    let prior = ok(&c, "dashboards.restore", json!({"id":id,"version":1,"current":3})).await;
+    assert_eq!(prior["pages"].as_array().unwrap().len(), 1);
+    assert!(a.call("dashboards.restore", json!({"id":id,"version":2})).await.is_err());
+    let back = ok(&c, "dashboards.restore", json!({"id":id,"version":2,"current":4})).await;
+    assert_eq!(saved["pages"], back["pages"]);
+    assert_eq!(back["version"], 5);
+}
+
+#[tokio::test]
+async fn preview_does_not_save_and_export_rebuilds_inert_markup() {
+    let (_k, c, id) = start().await;
+    for body in ["<script>1</script>", "<iframe src='https://example.test'></iframe>", "<form><input></form>"]
+    {
+        let mut input = add(&id);
+        input["format"] = json!("html");
+        input["body"] = json!(body);
+        assert!(c.call("dashboards.report_save", input).await.is_err());
+        assert!(c.call("dashboards.report_preview", json!({"body":body,"format":"html"})).await.is_err());
+    }
+    let doc =
+        "<h2 style='display:none'>Actual results</h2><p onclick='alter()'>Three meetings &amp; one lead</p>";
+    let preview = ok(&c, "dashboards.report_preview", json!({"format":"html","body":doc})).await;
+    assert!(preview["html"].as_str().unwrap().contains("Actual results"));
+    assert_eq!(ok(&c, "dashboards.get", json!({"id":id})).await["version"], 1);
+    let before = ok(&c, "dashboards.publish_preview", json!({"id":id})).await;
+    ok(
+        &c,
+        "dashboards.report_save",
+        json!({"id":id,"version":1,"title":"Summary of work","format":"html","body":doc}),
+    )
+    .await;
+    let after = ok(&c, "dashboards.publish_preview", json!({"id":id})).await;
+    assert_ne!(before["content"], after["content"]);
+    let report = ok(&c, "dashboards.export", json!({"id":id})).await;
+    for page in [&report, &after, &preview] {
+        let html = page["html"].as_str().unwrap();
+        assert!(html.contains("<h2>Actual results</h2>") && html.contains("Three meetings &amp; one lead"));
+        assert!(
+            !html.contains("alter()") && !html.contains("onclick") && !html.contains("style='display:none'")
+        );
+    }
+}

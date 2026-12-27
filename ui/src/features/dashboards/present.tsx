@@ -1,3 +1,5 @@
+import { reportOf } from "./report-data";
+import { ReportView } from "./report-view";
 import { useBoardData } from "./board-data";
 import { ArrowLeft, ArrowRight, Maximize2, MessageCircleQuestion, RefreshCw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -94,7 +96,7 @@ export function Show({
             {live && (
               <p className="truncate text-sm text-fg2">{t("Live · {name}", { name: liveWorkspace })}</p>
             )}
-            {data.dataUpdatedAt > 0 && (
+            {data.dataUpdatedAt > 0 && !reportOf(page) && (
               <p className="text-sm text-mute">
                 {t("Figures last checked")} <Time clock at={data.dataUpdatedAt} />
               </p>
@@ -130,20 +132,23 @@ export function Show({
         </header>
         <div key={page.id} className="min-h-0 flex-1 overflow-auto p-6 narrow:p-3">
           {data.error && <ErrorNote error={data.error} onRetry={() => void data.refetch()} />}
-          {!data.error && (
-            <div className="grid grid-cols-12 gap-4 [grid-auto-rows:5rem] narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
-              {(page.widgets ?? []).map((w) => (
-                <Widget
-                  key={w.id}
-                  d={d}
-                  w={w}
-                  presenting
-                  data={data.data?.[w.id ?? ""]}
-                  loading={data.isPending}
-                />
-              ))}
-            </div>
-          )}
+          {!data.error &&
+            (reportOf(page) ? (
+              <ReportView d={d} page={page} data={data.data} presenting />
+            ) : (
+              <div className="grid grid-cols-12 gap-4 [grid-auto-rows:5rem] narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
+                {(page.widgets ?? []).map((w) => (
+                  <Widget
+                    key={w.id}
+                    d={d}
+                    w={w}
+                    presenting
+                    data={data.data?.[w.id ?? ""]}
+                    loading={data.isPending}
+                  />
+                ))}
+              </div>
+            ))}
         </div>
       </div>
     </dialog>

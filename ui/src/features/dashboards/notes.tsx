@@ -1,3 +1,5 @@
+import { useOwner } from "@/shell/role";
+import { cardPage, hasReports } from "./report-data";
 /** Around a dashboard: earlier versions, comments, and the numbers being watched. */
 import { useState } from "react";
 import type { Dashboard } from "@/contracts";
@@ -17,6 +19,7 @@ export function who(actor: string): string {
 
 export function Versions({ d, close }: { d: Dashboard; close: () => void }) {
   const list = useOp("dashboards.versions", { id: d.id }, { topics: ["dashboards"] });
+  const owner = useOwner();
   const may = useMay("dashboards.restore");
   const restore = useAction("dashboards.restore", { onSuccess: close });
   return (
@@ -24,7 +27,11 @@ export function Versions({ d, close }: { d: Dashboard; close: () => void }) {
       open
       onOpenChange={(o) => !o && close()}
       title={t("Earlier versions")}
-      about={t("Going back makes a new version. Nothing is lost.")}
+      about={
+        !owner && hasReports(d)
+          ? t("You can go back only if the reports in both versions match.")
+          : t("Going back makes a new version. Nothing is lost.")
+      }
       actions={<Button onClick={close}>{t("Close")}</Button>}
     >
       <Load query={list} empty={<p className="text-mute">{t("Nothing yet")}</p>}>
@@ -59,7 +66,7 @@ export function Versions({ d, close }: { d: Dashboard; close: () => void }) {
                             action: t("Go back"),
                           })
                         )
-                          restore.mutate({ id: d.id, version: v.version });
+                          restore.mutate({ id: d.id, version: v.version, current: d.version });
                       }}
                     >
                       {t("Go back to this")}
@@ -83,7 +90,7 @@ export function Comments({ d, close, widget }: { d: Dashboard; close: () => void
   const titleOf = (id?: string | null) =>
     d.pages.flatMap((p) => p.widgets ?? []).find((w) => w?.id === id)?.title ?? null;
   const [reviewing, review] = useState(false);
-  const canReview = useReview();
+  const canReview = useReview() && d.pages.some(cardPage);
   if (reviewing && canReview)
     return <ReviewBoard d={d} widget={widget} close={() => review(false)} saved={close} />;
   const shown = (list.data ?? []).filter((c) => !widget || c.widget_id === widget);

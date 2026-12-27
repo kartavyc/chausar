@@ -10,6 +10,8 @@ mod history;
 pub mod measures;
 mod records;
 pub mod render;
+mod report_html;
+mod reports;
 pub mod says;
 mod sharing;
 pub use sharing::LinkProtection;
@@ -62,6 +64,9 @@ pub struct DataIn {
 pub struct Restore {
     pub id: String,
     pub version: u32,
+    /// Version on screen when the user picked the older one.
+    #[serde(default)]
+    pub current: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Hold {
@@ -144,6 +149,10 @@ pub async fn data(c: &Ctx, d: &Dashboard, page: Option<&str>) -> Result<Map<Stri
     for p in d.pages.iter().filter(|p| page.is_none_or(|x| x == p.id)) {
         for w in &p.widgets {
             let v = match doc::run(c, w).await {
+                Ok(mut v) if w.kind == "report" => {
+                    v["version"] = json!(d.version);
+                    v
+                }
                 Ok(v) => v,
                 Err(e) => json!({"error": e.message}),
             };
@@ -353,11 +362,16 @@ impl Module for Dashboards {
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
+        reports::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {
                 let ws = c.workspace()?.to_string();
-                c.read(|db| store::list(db, c.k.now(), &ws))
+                let mut rows = c.read(|db| store::list(db, c.k.now(), &ws))?;
+                for row in &mut rows {
+                    reports::strip_sources(row);
+                }
+                Ok(rows)
             },
         );
         o.add(
@@ -373,7 +387,7 @@ impl Module for Dashboards {
             |c: Ctx, i: Save| async move {
                 let ws = c.workspace()?.to_string();
                 let prior = match (i.id.as_deref(),i.version) {
-                    (Some(id),Some(version)) if i.pages.iter().flat_map(|p| &p.widgets).any(|w|chat::pinned(w) || w.kind=="records") => {
+                    (Some(id),Some(version)) if i.pages.iter().flat_map(|p| &p.widgets).any(|w|chat::pinned(w) || w.kind=="records" || w.kind=="report") => {
                         let saved = c.read(|db|store::get(db,c.k.now(),&ws,id))?;
                         if saved.version!=version {
                             return Err(Error::conflict("Someone changed this dashboard since you opened it.")
@@ -383,7 +397,11 @@ impl Module for Dashboards {
                     }
                     _=>vec![],
                 };
-                let d = check_changes(&c, Doc { title: i.title, pages: i.pages },&prior).await?;
+                let mut pages=i.pages;
+                if pages.iter().any(reports::is_report) {
+                    reports::preserve(&mut pages, &prior, i.version.is_some())?;
+                }
+                let d = check_changes(&c, Doc { title: i.title, pages },&prior).await?;
                 c.write(|tx| store::save(tx, &ws, i.id.as_deref(), &d, i.version, i.note.as_deref()))
             },
         );
@@ -412,15 +430,35 @@ impl Module for Dashboards {
                 .facts_in(says::of("dashboards.restore")),
             |c: Ctx, i: Restore| async move {
                 let ws = c.workspace()?.to_string();
-                let d = c.read(|db| store::version_doc(db, &ws, &i.id, i.version))?;
+                let (d, current) = c.read(|db| {
+                    Ok((
+                        store::version_doc(db, &ws, &i.id, i.version)?,
+                        store::get(db, c.k.now(), &ws, &i.id)?.version,
+                    ))
+                })?;
+                if i.current.is_some_and(|v| v != current) {
+                    return Err(Error::conflict("Someone changed this dashboard since you opened it.")
+                        .data(json!({"version":current})));
+                }
                 let d = check(&c, d).await?;
                 c.write(|tx| {
+                    // The source is a saved version from this workspace, never caller-supplied pages.
+                    if matches!(c.actor, chausar_kernel::Actor::Owner) {
+                        return store::save_report(
+                            tx,
+                            &ws,
+                            &i.id,
+                            &d,
+                            current,
+                            &format!("Restored version {}", i.version),
+                        );
+                    }
                     store::save(
                         tx,
                         &ws,
                         Some(&i.id),
                         &d,
-                        None,
+                        Some(current),
                         Some(&format!("Restored version {}", i.version)),
                     )
                 })

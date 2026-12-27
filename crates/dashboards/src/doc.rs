@@ -130,6 +130,9 @@ pub fn normalise(d: &mut Doc) -> Result<()> {
     page_ids(&mut d.pages);
     let mut ids = std::collections::HashSet::new();
     for p in &mut d.pages {
+        if crate::reports::is_report(p) && (p.widgets.len() != 1 || p.widgets[0].query.is_some()) {
+            return Err(Error::invalid("Keep each report on its own page."));
+        }
         if p.widgets.len() > 40 {
             return Err(Error::invalid("At most 40 widgets on a page."));
         }
@@ -137,7 +140,7 @@ pub fn normalise(d: &mut Doc) -> Result<()> {
         let mut pins = std::collections::HashSet::new();
         let mut taken: Vec<Layout> = Vec::new();
         for (wi, w) in p.widgets.iter_mut().enumerate() {
-            if !KINDS.contains(&w.kind.as_str()) {
+            if w.kind != "report" && !KINDS.contains(&w.kind.as_str()) {
                 return Err(Error::invalid(format!("\"{}\" is not a kind of widget.", w.kind))
                     .recovery(format!("Use one of: {}.", KINDS.join(", "))));
             }
@@ -197,6 +200,10 @@ fn fit(taken: &[Layout], from: u32, w: u32, h: u32) -> Layout {
 
 /// Run one widget as the caller.
 pub async fn run(c: &Ctx, w: &Widget) -> Result<Value> {
+    if w.kind == "report" {
+        let (format, body) = crate::reports::parts(w)?;
+        return Ok(json!({"html":crate::report_html::document(format,body)?}));
+    }
     if w.kind == "records" {
         return crate::records::read(c, w).await;
     }

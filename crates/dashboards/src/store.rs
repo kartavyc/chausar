@@ -92,6 +92,37 @@ pub fn save(
     version: Option<u32>,
     note: Option<&str>,
 ) -> Result<Dashboard> {
+    let pages = if let Some(id) = id { Some(get(tx, tx.now, ws, id)?) } else { None };
+    let mut checked = doc.clone();
+    crate::reports::preserve(
+        &mut checked.pages,
+        pages.as_ref().map_or(&[], |d| d.pages.as_slice()),
+        version.is_some(),
+    )?;
+    persist(tx, ws, id, &checked, version, note)
+}
+
+/// Only for a checked report edit or the owner restoring a stored version.
+/// The version check in persist holds even after a lengthy preview.
+pub(super) fn save_report(
+    tx: &Tx,
+    ws: &str,
+    id: &str,
+    doc: &Doc,
+    version: u32,
+    note: &str,
+) -> Result<Dashboard> {
+    persist(tx, ws, Some(id), doc, Some(version), Some(note))
+}
+
+fn persist(
+    tx: &Tx,
+    ws: &str,
+    id: Option<&str>,
+    doc: &Doc,
+    version: Option<u32>,
+    note: Option<&str>,
+) -> Result<Dashboard> {
     let actor = tx.actor().to_string();
     let body = serde_json::to_string(doc)?;
     let id = match id {
@@ -179,7 +210,10 @@ pub fn version_doc(c: &Connection, ws: &str, id: &str, v: u32) -> Result<Doc> {
 }
 
 pub fn archive(tx: &Tx, ws: &str, id: &str) -> Result<()> {
-    get(tx, tx.now, ws, id)?;
+    let d = get(tx, tx.now, ws, id)?;
+    if tx.actor() != "owner" && d.pages.iter().any(crate::reports::is_report) {
+        return Err(Error::new(Code::Denied, "Only the owner can remove a dashboard with reports."));
+    }
     tx.execute("UPDATE dashboards SET archived_at=?, updated_at=? WHERE id=?", params![tx.now, tx.now, id])?;
     tx.execute(
         "UPDATE dashboard_shares SET revoked_at=? WHERE dashboard_id=? AND revoked_at IS NULL",

@@ -1,0 +1,44 @@
+export const reportHi = {
+  "Report page": "रिपोर्ट पेज",
+  "Agent report": "एजेंट की रिपोर्ट",
+  "Workspace report": "कार्यस्थान की रिपोर्ट",
+  "Reconnect to read this report.": "यह रिपोर्ट पढ़ने के लिए फिर से जुड़ें।",
+  "This report is unavailable or has changed. Refresh the dashboard.":
+    "यह रिपोर्ट उपलब्ध नहीं है या बदल गई है। डैशबोर्ड फिर से लोड करें।",
+  "Add report": "रिपोर्ट जोड़ें",
+  "Edit report": "रिपोर्ट बदलें",
+  "Remove report": "रिपोर्ट हटाएँ",
+  "Remove {name}?": "{name} हटाएँ?",
+  "This removes the report from the dashboard. Copies already downloaded or shared by link stay as they are.":
+    "डैशबोर्ड से रिपोर्ट हट जाएगी। पहले से डाउनलोड या लिंक से साझा की गई प्रतियाँ वैसी ही रहेंगी।",
+  "Discard report changes?": "रिपोर्ट के बदलाव छोड़ें?",
+  "Your edits have not been saved.": "आपके बदलाव सहेजे नहीं गए हैं।",
+  "Report saved": "रिपोर्ट सहेजी गई",
+  "Anyone who can open this dashboard can read the report. New downloads and shared snapshots include it.":
+    "डैशबोर्ड खोल सकने वाला हर व्यक्ति यह रिपोर्ट पढ़ सकता है। अब से डाउनलोड और साझा होने वाली प्रतियों में यह शामिल होगी।",
+  "Save report": "रिपोर्ट सहेजें",
+  "Preview report": "रिपोर्ट का पूर्वावलोकन देखें",
+  "The dashboard changed. Copy your source before closing, then reopen the latest version.":
+    "डैशबोर्ड बदल गया है। बंद करने से पहले अपना मूल पाठ कॉपी करें, फिर नया संस्करण खोलें।",
+  "Reconnect to preview or save.": "पूर्वावलोकन देखने या सहेजने के लिए फिर से जुड़ें।",
+  "Report preview": "रिपोर्ट का पूर्वावलोकन",
+  "Existing snapshot links will keep the previous copy.": "पहले से साझा किए गए लिंक पर पुरानी प्रति ही दिखेगी।",
+  "Report title": "रिपोर्ट का शीर्षक",
+  "Report format": "रिपोर्ट का प्रारूप",
+  "Use at most 120 characters for the title.": "शीर्षक में अधिकतम 120 अक्षर रखें।",
+  "Report source": "रिपोर्ट का मूल पाठ",
+  "Use headings, lists and tables. Leave out links, images, styles and scripts.":
+    "शीर्षक, सूचियाँ और तालिकाएँ इस्तेमाल करें। लिंक, तस्वीरें, शैलियाँ और स्क्रिप्ट न डालें।",
+  "<h2>Highlights</h2>": "<h2>मुख्य बातें</h2>",
+  "## Highlights": "## मुख्य बातें",
+  "Keep the report under 64 KB.": "रिपोर्ट 64 KB से छोटी रखें।",
+  "This snapshot includes every report page. Updating or removing a report will not change existing copies.":
+    "इस प्रति में हर रिपोर्ट पेज शामिल है। रिपोर्ट बदलने या हटाने से पहले से साझा की गई प्रतियाँ नहीं बदलेंगी।",
+  "You can go back only if the reports in both versions match.":
+    "दोनों संस्करणों की रिपोर्ट एक जैसी होने पर ही आप पीछे जा सकते हैं।",
+  "Report pages cannot be copied here.": "यहाँ रिपोर्ट पेज की प्रतियाँ नहीं बनाई जा सकतीं।",
+  "Another edit was saved. Close this editor and reopen the dashboard before rearranging reports.":
+    "एक और बदलाव सहेजा गया है। रिपोर्ट का क्रम बदलने से पहले यह संपादक बंद करके डैशबोर्ड दोबारा खोलें।",
+  "You can move this page here. To change its title or text, open the page and choose Edit report.":
+    "यहाँ इस पेज की जगह बदल सकते हैं। शीर्षक या पाठ बदलने के लिए पेज खोलें और रिपोर्ट बदलें चुनें।",
+};

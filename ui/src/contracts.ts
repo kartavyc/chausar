@@ -10965,6 +10965,30 @@ export type Report3 = {
   text: string;
 };
 
+export type ReportPreview = {
+  html: string;
+};
+
+export type ReportPreviewIn = {
+  format: string;
+  body: string;
+};
+
+export type ReportRemove = {
+  id: string;
+  version: number;
+  page: string;
+};
+
+export type ReportSave = {
+  id: string;
+  version: number;
+  page?: string | null;
+  title: string;
+  format: string;
+  body: string;
+};
+
 export type Request = {
   id: string;
 };
@@ -11034,6 +11058,8 @@ export type RestartActivity = {
 export type Restore = {
   id: string;
   version: number;
+  /** Version on screen when the user picked the older one. */
+  current?: number | null;
 };
 
 export type RestoreIn = {
@@ -16722,6 +16748,12 @@ export interface Ops {
   "dashboards.publish": { input: Publish; output: Published };
   /** See what publishing would share (read) */
   "dashboards.publish_preview": { input: PreviewRequest; output: PublishPreview };
+  /** Preview a report page (read) */
+  "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
+  /** Remove a report page (delete) */
+  "dashboards.report_remove": { input: ReportRemove; output: Dashboard };
+  /** Save a report page (write) */
+  "dashboards.report_save": { input: ReportSave; output: Dashboard };
   /** Restore an earlier dashboard version (write) */
   "dashboards.restore": { input: Restore; output: Dashboard };
   /** Save a dashboard (write) */

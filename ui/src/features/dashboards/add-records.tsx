@@ -1,3 +1,4 @@
+import { cardPage, firstCardPage, reportOf } from "./report-data";
 import { Pin } from "lucide-react";
 import { useState } from "react";
 import type { Dashboard, Page, Query, TypeDef, Widget } from "@/contracts";
@@ -73,7 +74,8 @@ function Picker({
   const boards = useOp("dashboards.list", {});
   const save = useAction("dashboards.save", { quiet: true });
   const changed = target && boards.data?.find((b) => b.id === target.id)?.version !== target.version;
-  const existing = target?.pages[Number(page)];
+  const selectedPage = target?.pages[Number(page)];
+  const existing = reportOf(selectedPage) ? undefined : selectedPage;
   const fields = all.filter((f) => columns.includes(f.key));
   const editable = actions(kind, fields);
   const ready = !!(
@@ -226,13 +228,16 @@ function Picker({
                   <Select
                     value={target?.id ?? "new"}
                     onChange={(id) => {
-                      choose(boards.data.find((b) => b.id === id));
-                      setPage("0");
+                      const board = boards.data.find((b) => b.id === id);
+                      choose(board);
+                      setPage(firstCardPage(board));
                       save.reset();
                     }}
                     options={[
                       { value: "new", label: t("New dashboard") },
-                      ...boards.data.map((d) => ({ value: d.id, label: d.title })),
+                      ...boards.data
+                        .filter((d) => d.pages.some(cardPage))
+                        .map((d) => ({ value: d.id, label: d.title })),
                     ]}
                   />
                 </Field>
@@ -243,7 +248,11 @@ function Picker({
                     <Select
                       value={page}
                       onChange={setPage}
-                      options={target.pages.map((p, i) => ({ value: String(i), label: p.title }))}
+                      options={target.pages.map((p, i) => ({
+                        value: String(i),
+                        label: p.title,
+                        disabled: !!reportOf(p),
+                      }))}
                     />
                   </Field>
                 )
@@ -268,8 +277,9 @@ function Picker({
                   onClick={async () => {
                     const latest = await boards.refetch();
                     if (!latest.error) {
-                      choose(latest.data?.find((d) => d.id === target?.id));
-                      setPage("0");
+                      const board = latest.data?.find((d) => d.id === target?.id);
+                      choose(board);
+                      setPage(firstCardPage(board));
                       save.reset();
                     }
                   }}

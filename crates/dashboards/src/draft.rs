@@ -122,6 +122,7 @@ pub async fn draft(c: &Ctx, i: DraftIn) -> Result<Drafted> {
             .as_ref()
             .map(|d| {
                 let mut layout = Doc { title: d.title.clone(), pages: d.pages.clone() };
+                layout.pages.retain(|p| !crate::reports::is_report(p));
                 private_queries(&mut layout, &current, false);
                 format!("Current dashboard to change:\n{}", json!(layout))
             })
@@ -162,6 +163,13 @@ pub async fn draft(c: &Ctx, i: DraftIn) -> Result<Drafted> {
         if d.pages.is_empty() {
             return Err(Error::invalid("None of the drafted widgets worked, so nothing was saved.")
                 .detail(problems.join("\n")));
+        }
+    }
+    // Report source never enters a layout prompt, even on repair. Reinsert
+    // untouched pages locally, preserving their position where possible.
+    if let Some(board) = &current {
+        for (n, page) in board.pages.iter().enumerate().filter(|(_, p)| crate::reports::is_report(p)) {
+            d.pages.insert(n.min(d.pages.len()), page.clone());
         }
     }
     let d = check(c, d).await?;

@@ -1,3 +1,4 @@
+import { reportOf } from "./report-data";
 import { useQuery } from "@tanstack/react-query";
 import type { Dashboard, Page } from "@/contracts";
 import { opQuery, useEngine, useHas, useStatus, useWorkspace, type EngineError } from "@/engine";
@@ -8,7 +9,7 @@ import { isPin } from "./pinned";
 export function useBoardData(d: Dashboard, page: Page | undefined, live = false) {
   const online = useStatus().state === "online";
   const has = useHas("dashboards.data");
-  const privateRows = page?.widgets?.some((w) => w.kind === "records");
+  const privateRows = !!reportOf(page) || page?.widgets?.some((w) => w.kind === "records");
   const options = opQuery(
     useEngine(),
     useWorkspace().id,

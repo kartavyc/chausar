@@ -981,6 +981,10 @@
       "crate": "server"
     },
     {
+      "text": "Add another page before removing the last report.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Add at least one photo to a room.",
       "crate": "content"
     },
@@ -1023,6 +1027,10 @@
     {
       "text": "Add sandbox mailboxes",
       "crate": "market"
+    },
+    {
+      "text": "Add some text to the report body.",
+      "crate": "dashboards"
     },
     {
       "text": "Add the account to the original tool server.",
@@ -2665,6 +2673,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the report for missing or mismatched HTML tags.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check the required fields and limits. Leave out any private details.",
       "crate": "connect"
     },
@@ -2767,6 +2779,10 @@
     {
       "text": "Choose English or Hindi.",
       "crate": "kernel"
+    },
+    {
+      "text": "Choose HTML or Markdown for the report.",
+      "crate": "dashboards"
     },
     {
       "text": "Choose Send again to release this message after Stop.",
@@ -3785,12 +3801,20 @@
       "crate": "business"
     },
     {
+      "text": "Current report",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Current text",
+      "crate": "dashboards"
+    },
+    {
       "text": "Customer",
       "crate": "business"
     },
     {
       "text": "Dashboard",
-      "crate": "market"
+      "crate": "dashboards"
     },
     {
       "text": "Dashboard templates",
@@ -4353,6 +4377,10 @@
       "crate": "agents"
     },
     {
+      "text": "Everyone in this workspace",
+      "crate": "dashboards"
+    },
+    {
       "text": "Everything Chausar holds in this workspace about you: your records with every change made to them, records linked to you, messages with you, and what is left out on purpose and why.",
       "crate": "business"
     },
@@ -4715,6 +4743,10 @@
     {
       "text": "Form fields",
       "crate": "browser"
+    },
+    {
+      "text": "Format",
+      "crate": "dashboards"
     },
     {
       "text": "Found from the speech",
@@ -5131,6 +5163,10 @@
     {
       "text": "Give the record's own id as the key.",
       "crate": "business"
+    },
+    {
+      "text": "Give the report a title of up to 120 characters.",
+      "crate": "dashboards"
     },
     {
       "text": "Give the routine a name.",
@@ -6081,6 +6117,14 @@
       "crate": "content"
     },
     {
+      "text": "Keep each report on its own page.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Keep each report under 64 KB or split it across pages.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Keep holding a request",
       "crate": "browser"
     },
@@ -6091,6 +6135,10 @@
     {
       "text": "Keep passwords, codes and keys out of reply facts.",
       "crate": "connect"
+    },
+    {
+      "text": "Keep report pages unchanged. Open the report to edit or remove it.",
+      "crate": "dashboards"
     },
     {
       "text": "Keep something a candidate said",
@@ -7317,6 +7365,10 @@
       "crate": "business"
     },
     {
+      "text": "New text",
+      "crate": "dashboards"
+    },
+    {
       "text": "New, starts off",
       "crate": "market"
     },
@@ -8185,6 +8237,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can remove a dashboard with reports.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Only the owner can request this from a direct chat.",
       "crate": "workflows"
     },
@@ -8271,6 +8327,10 @@
     {
       "text": "Only the owner on this computer can use the Mac key field.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner or the agent that wrote this report can change it.",
+      "crate": "dashboards"
     },
     {
       "text": "Only the owner's own devices send speech to OpenAI.",
@@ -8979,6 +9039,10 @@
     {
       "text": "Preview a playbook",
       "crate": "market"
+    },
+    {
+      "text": "Preview a report page",
+      "crate": "dashboards"
     },
     {
       "text": "Preview it again and agree to what it shows now.",
@@ -9793,6 +9857,10 @@
       "crate": "browser"
     },
     {
+      "text": "Remove a report page",
+      "crate": "dashboards"
+    },
+    {
       "text": "Remove a routine",
       "crate": "workflows"
     },
@@ -9885,6 +9953,10 @@
       "crate": "connect"
     },
     {
+      "text": "Remove unreadable characters from the report.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Remove what outreach holds about records",
       "crate": "outreach"
     },
@@ -9951,6 +10023,10 @@
     {
       "text": "Reply colour",
       "crate": "agents"
+    },
+    {
+      "text": "Report title",
+      "crate": "dashboards"
     },
     {
       "text": "Reports in",
@@ -10246,6 +10322,10 @@
     },
     {
       "text": "Save a dashboard",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Save a report page",
       "crate": "dashboards"
     },
     {
@@ -11607,6 +11687,10 @@
     {
       "text": "Split the video and caption each part.",
       "crate": "content"
+    },
+    {
+      "text": "Split this report into smaller sections with fewer nested lists or tables.",
+      "crate": "dashboards"
     },
     {
       "text": "Start a conversation",
@@ -16745,6 +16829,10 @@
       "crate": "computer"
     },
     {
+      "text": "Use Markdown without embedded HTML, or choose HTML for the whole report.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Use a chat title of up to 120 characters on one line.",
       "crate": "agents"
     },
@@ -16957,6 +17045,10 @@
       "crate": "connect"
     },
     {
+      "text": "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Use the address your network administrator gave you. A local proxy on this computer can also use HTTP.",
       "crate": "browser"
     },
@@ -17051,6 +17143,10 @@
     {
       "text": "View a private tab",
       "crate": "browser"
+    },
+    {
+      "text": "Visible to",
+      "crate": "dashboards"
     },
     {
       "text": "Visitors' enquiries go to {b}/f/<site's key>. Keep this Chausar reachable there.",

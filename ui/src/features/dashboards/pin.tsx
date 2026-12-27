@@ -1,3 +1,4 @@
+import { cardPage, firstCardPage, reportOf } from "./report-data";
 import { Pin } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ChatSelection as Selection, Dashboard, Page, Widget } from "@/contracts";
@@ -167,7 +168,8 @@ function Picker({
       ? result.view
       : null;
   const save = useAction("dashboards.save", { quiet: true });
-  const existing = target?.pages[Number(page)];
+  const selectedPage = target?.pages[Number(page)];
+  const existing = reportOf(selectedPage) ? undefined : selectedPage;
   const duplicate = existing?.widgets?.some((w) => {
     if (!isPin(w)) return false;
     const old = (w.query as { input: Source & { path?: number[]; selection?: Selection } }).input;
@@ -181,8 +183,9 @@ function Picker({
   const changed =
     target && boards.data && boards.data.find((d) => d.id === target.id)?.version !== target.version;
   const choose = (id: string) => {
-    setTarget(boards.data?.find((d) => d.id === id));
-    setPage("0");
+    const board = boards.data?.find((d) => d.id === id);
+    setTarget(board);
+    setPage(firstCardPage(board));
     save.reset();
   };
   const show = (d: Dashboard, index: number) => {
@@ -357,7 +360,9 @@ function Picker({
                     value={target?.id ?? "new"}
                     options={[
                       { value: "new", label: t("New dashboard") },
-                      ...boards.data.map((d) => ({ value: d.id, label: t(d.title) })),
+                      ...boards.data
+                        .filter((d) => d.pages.some(cardPage))
+                        .map((d) => ({ value: d.id, label: t(d.title) })),
                     ]}
                     onChange={choose}
                   />
@@ -368,7 +373,11 @@ function Picker({
                   <Field label={t("Page")}>
                     <Select
                       value={page}
-                      options={target.pages.map((p, i) => ({ value: String(i), label: t(p.title) }))}
+                      options={target.pages.map((p, i) => ({
+                        value: String(i),
+                        label: t(p.title),
+                        disabled: !!reportOf(p),
+                      }))}
                       onChange={setPage}
                     />
                   </Field>
@@ -389,8 +398,9 @@ function Picker({
                 onClick={async () => {
                   const next = await boards.refetch();
                   if (next.error) return;
-                  setTarget(next.data?.find((d) => d.id === target?.id));
-                  setPage("0");
+                  const board = next.data?.find((d) => d.id === target?.id);
+                  setTarget(board);
+                  setPage(firstCardPage(board));
                   save.reset();
                 }}
               >

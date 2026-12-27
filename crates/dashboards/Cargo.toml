@@ -18,8 +18,10 @@ chausar-server.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 hex.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rusqlite.workspace = true
 schemars.workspace = true
+scraper = "0.29"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

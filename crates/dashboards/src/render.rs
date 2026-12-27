@@ -338,6 +338,13 @@ pub fn report(doc: &Doc, data: &Map<String, Value>, workspace: &str, when: &str)
         if doc.pages.len() > 1 || p.title != doc.title {
             pages += &format!("<h2>{}</h2>", esc(&p.title));
         }
+        if crate::reports::is_report(p) {
+            // Rebuild from the reviewed source. The live data map is not a trusted source of markup.
+            let fragment = crate::reports::parts(&p.widgets[0])
+                .and_then(|(format, body)| crate::report_html::fragment(format, body));
+            pages += &fragment.unwrap_or_else(|e| format!("<p>{}</p>", esc(&e.message)));
+            continue;
+        }
         pages += "<div class=grid>";
         for w in &p.widgets {
             pages += &widget(w, data.get(&w.id));
@@ -350,6 +357,7 @@ pub fn report(doc: &Doc, data: &Map<String, Value>, workspace: &str, when: &str)
 <title>{title}</title><style>
 :root{{--ink:#16181b;--page:#fbfbfa;--muted:#5d6166;--line:#e4e4e1;--jade:#2fb67c}}
 @media (prefers-color-scheme:dark){{:root{{--ink:#ededeb;--page:#0b0d0e;--muted:#a3a7ab;--line:#26292c}}}}
+.report-body{{max-width:100%;overflow-wrap:anywhere;line-height:1.65}}.report-body>*{{max-width:74ch}}.report-body .report-scroll{{max-width:none;overflow:auto}}.report-body pre{{white-space:pre-wrap}}.report-body blockquote{{border-left:3px solid var(--jade);margin-left:0;padding-left:1em}}
 body{{font:14px/1.5 Geist,system-ui,sans-serif;color:var(--ink);background:var(--page);max-width:1100px;margin:32px auto;padding:0 20px}}
 h1{{font-size:24px;margin:0}}h2{{font-size:17px;margin:28px 0 8px}}h3{{font-size:14px;margin:0 0 8px;font-weight:600}}.muted,small{{color:var(--muted)}}
 .grid{{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;margin-top:18px}}.w{{border:1px solid var(--line);border-radius:12px;padding:18px;overflow:auto}}.w p{{overflow-wrap:anywhere}}h1,h2,h3{{overflow-wrap:anywhere;letter-spacing:-.02em}}

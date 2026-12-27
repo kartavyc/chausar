@@ -335,7 +335,6 @@ export const hi: Words = {
     "{to} WhatsApp नंबर नहीं है। इसे देश के कोड के साथ लिखें, जैसे +919800000000।",
   "Allows without asking you": "आपसे पूछे बिना होने देता है",
   Changes: "बदलाव",
-  Dashboard: "डैशबोर्ड",
   "Name the installation and the new version.": "इंस्टॉलेशन और नया संस्करण बताएँ।",
   Needs: "चाहिए",
   "Nothing changes in what it made.": "इसने जो बनाया, उसमें कुछ नहीं बदलता।",

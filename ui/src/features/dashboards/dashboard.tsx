@@ -1,15 +1,19 @@
 import { useSendItem } from "../chat/send-item";
+import { reportOf } from "./report-data";
+import { ReportView } from "./report-view";
+import { ReportActions, ReportEditor, type ReportDraft, useReportAccess } from "./report-editor";
 import { SwitchDashboard } from "./library";
 import { SavedNumbers } from "./history";
 import { Arrange } from "./arrange";
 import { useBoardData } from "./board-data";
 import { liveTables, privateTableNote } from "./records";
-import { RefreshCw, MoreHorizontal } from "lucide-react";
+import { RefreshCw, MoreHorizontal, FilePlus2 } from "lucide-react";
 import { useState } from "react";
 import type { Dashboard } from "@/contracts";
 import { useAction, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
+  Button,
   ErrorNote,
   IconButton,
   Load,
@@ -59,7 +63,9 @@ function Regular({ id }: { id: string }) {
 }
 
 function tracksFigures(d: Dashboard) {
-  return d.pages.some((p) => p.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text"));
+  return d.pages.some((p) =>
+    p.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text" && w.kind !== "report"),
+  );
 }
 
 function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
@@ -69,10 +75,22 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
   const can = useCan();
   const [chosen, setPage] = useQueryValue("page");
   const page = d.pages.find((p) => p.id === chosen) ?? d.pages[0];
+  const report = reportOf(page);
+  const [draft, edit] = useState<ReportDraft>();
+  const rights = useReportAccess();
+  const online = useStatus().state === "online";
+  const saved = (id: string) => {
+    edit(undefined);
+    refresh();
+    setPage(id);
+  };
+  const add = rights.edit && online && d.pages.length < 20;
   const fixed = page?.widgets?.length && page.widgets.every(isPin);
   const [history, showHistory] = useState(false);
   const dynamic = tracksFigures(d);
-  const canAsk = page?.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text");
+  const canAsk = page?.widgets?.some(
+    (w) => !isPin(w) && w.kind !== "records" && w.kind !== "text" && w.kind !== "report",
+  );
   const data = useBoardData(d, page);
   const pageOptions = d.pages.map((p) => ({ value: p.id ?? "", label: t(p.title) }));
   const arrange = (
@@ -97,7 +115,10 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
             icon={RefreshCw}
             label={t("Refresh dashboard")}
             disabled={data.isFetching}
-            onClick={() => void data.refetch()}
+            onClick={() => {
+              refresh();
+              void data.refetch();
+            }}
           />
           {page && canAsk && (
             <Question
@@ -114,14 +135,14 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         </>
       }
       tools={
-        (switchable || d.pages.length > 1) && (
+        (switchable || d.pages.length > 1 || add) && (
           <>
             {switchable && <SwitchDashboard current={d.id} boards={boards} />}
             {d.pages.length > 1 ? (
               narrow || d.pages.length > 4 || d.pages.some((p) => p.title.length > 22) ? (
                 <Select
                   label={t("Page")}
-                  className="max-w-full"
+                  className="min-w-28 flex-1 max-w-xs"
                   value={page?.id ?? ""}
                   onChange={(v) => setPage(v, true)}
                   options={pageOptions}
@@ -135,10 +156,18 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
                 />
               )
             ) : undefined}
+            {add && (
+              <Button kind="ghost" size="sm" icon={FilePlus2} onClick={() => edit({ base: d })}>
+                {t("Add report")}
+              </Button>
+            )}
           </>
         )
       }
     >
+      {draft && rights.edit && (
+        <ReportEditor draft={draft} current={d} close={() => edit(undefined)} done={saved} />
+      )}
       {history && can("dashboards.snapshots") && (
         <SavedNumbers d={d} canSave={dynamic} close={() => showHistory(false)} refresh={refresh} />
       )}
@@ -155,7 +184,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           )}
         </div>
       )}
-      {data.dataUpdatedAt > 0 && !fixed && !!page?.widgets?.length && (
+      {data.dataUpdatedAt > 0 && !report && !fixed && !!page?.widgets?.length && (
         <p className="mb-3 text-sm text-mute">
           {t("Figures last checked")} <Time clock at={data.dataUpdatedAt} />{" "}
           {dynamic && can("dashboards.snapshots") && (
@@ -170,21 +199,31 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           {hasPins(d) && <> · {t("Chat figures stay fixed and are left out of saved history.")}</>}
         </p>
       )}
-      {liveTables(d) && <p className="mb-3 text-sm text-mute">{privateTableNote()}</p>}
-      <div className="grid grid-cols-12 gap-4 bg-bg [grid-auto-rows:5rem] fullscreen:overflow-auto fullscreen:p-6 narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
-        {(page?.widgets ?? []).map((w) => (
-          <Widget
-            key={JSON.stringify([d.id, page?.id, w.id])}
-            d={d}
-            w={w}
-            data={data.error ? undefined : data.data?.[w.id ?? ""]}
-            loading={data.isPending}
-          />
-        ))}
-      </div>
-      <p className="mt-6 text-sm text-mute">
-        {t("Version {n}, changed", { n: d.version })} <Time at={d.updated_at} />
-      </p>
+      {!report && liveTables(d) && <p className="mb-3 text-sm text-mute">{privateTableNote()}</p>}
+      {report && page ? (
+        !data.error && (
+          <ReportView key={page.id} d={d} page={page} data={data.data}>
+            <ReportActions d={d} page={page} edit={() => edit({ base: d, page })} done={saved} />
+          </ReportView>
+        )
+      ) : (
+        <>
+          <div className="grid grid-cols-12 gap-4 bg-bg [grid-auto-rows:5rem] fullscreen:overflow-auto fullscreen:p-6 narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
+            {(page?.widgets ?? []).map((w) => (
+              <Widget
+                key={JSON.stringify([d.id, page?.id, w.id])}
+                d={d}
+                w={w}
+                data={data.error ? undefined : data.data?.[w.id ?? ""]}
+                loading={data.isPending}
+              />
+            ))}
+          </div>
+          <p className="mt-6 text-sm text-mute">
+            {t("Version {n}, changed", { n: d.version })} <Time at={d.updated_at} />
+          </p>
+        </>
+      )}
     </Page>
   );
 }
@@ -239,11 +278,12 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
                   preview: t(page.title) + " · " + t("Version {n}", { n: d.version }),
                 }),
             },
-          canReview && {
-            label: t("Suggest edits"),
-            hint: t("Choose what to share and review each change"),
-            onSelect: () => setDoing("suggest"),
-          },
+          canReview &&
+            !reportOf(page) && {
+              label: t("Suggest edits"),
+              hint: t("Choose what to share and review each change"),
+              onSelect: () => setDoing("suggest"),
+            },
           can("dashboards.draft") && {
             label: t("Change it in words"),
             hint: t("Rework and save the whole dashboard"),

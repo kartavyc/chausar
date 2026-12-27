@@ -1,9 +1,11 @@
+import { reportHi } from "./report-hi";
 import { historyHi } from "./history-hi";
 import { watchHi } from "./watch-hi";
 import { reviewHi } from "./review-hi";
 import { arrangeHi } from "./arrange-hi";
 import { yearHi } from "./year-hi";
 export const hi = {
+  ...reportHi,
   "Saved dashboards": "सेव किए डैशबोर्ड",
   "Switch dashboard": "डैशबोर्ड बदलें",
   "Search dashboard titles": "डैशबोर्ड के शीर्षक खोजें",

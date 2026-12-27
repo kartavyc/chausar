@@ -1,3 +1,4 @@
+import { hasReports, reportOf } from "./report-data";
 import {
   ArrowLeft,
   ArrowRight,
@@ -73,6 +74,7 @@ function Editor({
   const page = s.pages[s.page]!;
   const cards = page.widgets ?? [];
   const active = cards[s.card];
+  const report = reportOf(page);
   const save = useAction("dashboards.save", { quiet: true });
   const changed = base.version !== current.version || save.error?.code === "conflict";
   const update: Edit = (draft, field) => {
@@ -106,13 +108,16 @@ function Editor({
     );
   const title = s.title.trim();
   const invalidPage = s.pages.find((p) => !p.title.trim() || p.widgets?.some((w) => !w.title.trim()));
-  const why = !past.length
-    ? t("Make a change first")
-    : !title || new TextEncoder().encode(title).length > 200
-      ? t("Use a shorter, nonempty dashboard name.")
-      : invalidPage
-        ? t("Check the page and card names on {page}.", { page: label(invalidPage.title) })
-        : undefined;
+  const cannotCopy = changed && hasReports(base);
+  const why = cannotCopy
+    ? t("Report pages cannot be copied here.")
+    : !past.length
+      ? t("Make a change first")
+      : !title || new TextEncoder().encode(title).length > 200
+        ? t("Use a shorter, nonempty dashboard name.")
+        : invalidPage
+          ? t("Check the page and card names on {page}.", { page: label(invalidPage.title) })
+          : undefined;
   const commit = () => {
     if (save.isPending || why) return;
     save.mutate(
@@ -176,9 +181,13 @@ function Editor({
       <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-3 text-sm">
         {changed && (
           <p role="alert" className="rounded-md bg-inner p-3">
-            {t(
-              "Another edit was saved. Your draft is still here. Save a separate dashboard in this workspace to keep both. Comments, alerts and shared links stay with the original.",
-            )}
+            {cannotCopy
+              ? t(
+                  "Another edit was saved. Close this editor and reopen the dashboard before rearranging reports.",
+                )
+              : t(
+                  "Another edit was saved. Your draft is still here. Save a separate dashboard in this workspace to keep both. Comments, alerts and shared links stay with the original.",
+                )}
           </p>
         )}
         {save.error && save.error.code !== "conflict" && <ErrorNote error={save.error} />}
@@ -187,7 +196,7 @@ function Editor({
             <Input value={s.title} onChange={(e) => update({ ...s, title: e.target.value }, "title")} />
           </Field>
           <Field label={t("Page name")}>
-            <Input value={page.title} onChange={(e) => pageName(e.target.value)} />
+            <Input disabled={!!report} value={page.title} onChange={(e) => pageName(e.target.value)} />
           </Field>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -222,30 +231,38 @@ function Editor({
           <Button size="sm" icon={Plus} disabled={s.pages.length >= 20} onClick={addPage}>
             {t("Add page")}
           </Button>
-          <Button size="sm" icon={FileText} disabled={cards.length >= 40} onClick={create}>
+          <Button size="sm" icon={FileText} disabled={!!report || cards.length >= 40} onClick={create}>
             {t("Add note")}
           </Button>
         </div>
-        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 narrow:grid-cols-1">
-          <div className="min-w-0">
-            <LayoutMap
-              cards={cards}
-              selected={s.card}
-              select={(i) => select(s.page, i)}
-              move={(i, j) => update(reorder(s, i, j))}
-            />
-            <p className="mt-2 text-xs text-mute">
-              {cards.length === 1
-                ? t("Adjust the card size or add a note.")
-                : cards.length
-                  ? t(
-                      "Choose a card to edit. Drag cards or use the arrows to reorder. Phones show cards in this order.",
-                    )
-                  : t("Add a note or move a card here from another page.")}
-            </p>
+        {report ? (
+          <p className="rounded-lg bg-inner p-3 text-sm">
+            {t(
+              "You can move this page here. To change its title or text, open the page and choose Edit report.",
+            )}
+          </p>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-4 narrow:grid-cols-1">
+            <div className="min-w-0">
+              <LayoutMap
+                cards={cards}
+                selected={s.card}
+                select={(i) => select(s.page, i)}
+                move={(i, j) => update(reorder(s, i, j))}
+              />
+              <p className="mt-2 text-xs text-mute">
+                {cards.length === 1
+                  ? t("Adjust the card size or add a note.")
+                  : cards.length
+                    ? t(
+                        "Choose a card to edit. Drag cards or use the arrows to reorder. Phones show cards in this order.",
+                      )
+                    : t("Add a note or move a card here from another page.")}
+              </p>
+            </div>
+            {active && <Inspector key={active.id} s={s} w={active} update={update} choices={choices} />}
           </div>
-          {active && <Inspector key={active.id} s={s} w={active} update={update} choices={choices} />}
-        </div>
+        )}
       </fieldset>
     </Dialog>
   );
@@ -417,7 +434,10 @@ function Inspector({
         <Field label={t("Move to page")}>
           <Select
             value={String(s.page)}
-            options={choices.map((c, i) => ({ ...c, disabled: (s.pages[i]?.widgets?.length ?? 0) >= 40 }))}
+            options={choices.map((c, i) => ({
+              ...c,
+              disabled: !!reportOf(s.pages[i]) || (s.pages[i]?.widgets?.length ?? 0) >= 40,
+            }))}
             onChange={(v) => update(toPage(s, Number(v)))}
           />
         </Field>

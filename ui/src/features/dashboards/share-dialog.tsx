@@ -1,3 +1,4 @@
+import { hasReports } from "./report-data";
 import { liveTables, privateTableNote } from "./records";
 import { useEffect, useState } from "react";
 import { Check, Copy, LockKeyhole } from "lucide-react";
@@ -176,6 +177,13 @@ export function ShareDialog({ d, onClose }: { d: Dashboard; onClose: () => void 
           </Field>
         )}
         {liveTables(d) && <p className="text-sm text-fg2">{privateTableNote()}</p>}
+        {hasReports(d) && (
+          <p className="text-sm text-fg2">
+            {t(
+              "This snapshot includes every report page. Updating or removing a report will not change existing copies.",
+            )}
+          </p>
+        )}
         {hasPins(d) && (
           <p className="rounded-lg bg-bg p-3 text-sm">
             {t(

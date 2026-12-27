@@ -2,6 +2,25 @@ import type { Words } from "../../said-match";
 
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
+  Dashboard: "डैशबोर्ड",
+  "Add another page before removing the last report.": "आखिरी रिपोर्ट हटाने से पहले एक और पेज जोड़ें।",
+  "Current report": "मौजूदा रिपोर्ट",
+  "Current text": "मौजूदा पाठ",
+  "Everyone in this workspace": "इस कार्यक्षेत्र के सभी लोग",
+  Format: "प्रारूप",
+  "Give the report a title of up to 120 characters.": "रिपोर्ट का शीर्षक 120 अक्षरों तक रखें।",
+  "Keep each report on its own page.": "हर रिपोर्ट अलग पेज पर रखें।",
+  "Keep report pages unchanged. Open the report to edit or remove it.":
+    "रिपोर्ट के पेज जैसे हैं वैसे रहने दें। बदलाव करने या हटाने के लिए रिपोर्ट खोलें।",
+  "New text": "नया पाठ",
+  "Only the owner can remove a dashboard with reports.": "रिपोर्ट वाला डैशबोर्ड सिर्फ़ मालिक हटा सकता है।",
+  "Only the owner or the agent that wrote this report can change it.":
+    "सिर्फ़ मालिक या रिपोर्ट लिखने वाला एजेंट ही इसे बदल सकता है।",
+  "Preview a report page": "रिपोर्ट पेज का पूर्वावलोकन देखें",
+  "Remove a report page": "रिपोर्ट का पेज हटाएँ",
+  "Report title": "रिपोर्ट का शीर्षक",
+  "Save a report page": "रिपोर्ट का पेज सहेजें",
+  "Visible to": "इन्हें दिखेगा",
   "Choose a visible checkbox or choice field on your own record type.":
     "अपने बनाए रिकॉर्ड प्रकार का कोई दिख रहा चेकबॉक्स या विकल्प वाला फ़ील्ड चुनें।",
   "Choose up to two saved dates to compare.": "तुलना के लिए सेव की गई दो तारीखों तक चुनें।",
@@ -131,4 +150,16 @@ export const hi: Words = {
   "Who can read it": "इसे कौन पढ़ सकता है",
   "{open} links to this dashboard are open now. They stay open.":
     "इस डैशबोर्ड के {open} लिंक अभी खुले हैं। वे खुले रहते हैं।",
+  "Split this report into smaller sections with fewer nested lists or tables.":
+    "रिपोर्ट को छोटे हिस्सों में बाँटें। एक सूची या तालिका के अंदर बहुत सारी सूचियाँ या तालिकाएँ न रखें।",
+  "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.":
+    "सादा पाठ, शीर्षक, सूचियाँ और तालिकाएँ रखें। लिंक, मीडिया, स्टाइल, फ़ॉर्म और स्क्रिप्ट हटाएँ।",
+  "Add some text to the report body.": "रिपोर्ट में कुछ लिखें।",
+  "Keep each report under 64 KB or split it across pages.": "हर रिपोर्ट 64 KB से छोटी रखें या उसे कई पन्नों में बाँटें।",
+  "Remove unreadable characters from the report.": "रिपोर्ट से ऐसे अक्षर हटाएँ जिन्हें पढ़ा नहीं जा सकता।",
+  "Choose HTML or Markdown for the report.": "रिपोर्ट के लिए HTML या Markdown चुनें।",
+  "Check the report for missing or mismatched HTML tags.":
+    "देखें कि रिपोर्ट में कोई HTML टैग छूटा तो नहीं या ग़लत टैग से बंद तो नहीं हुआ है।",
+  "Use Markdown without embedded HTML, or choose HTML for the whole report.":
+    "Markdown में HTML न डालें या पूरी रिपोर्ट के लिए HTML चुनें।",
 };

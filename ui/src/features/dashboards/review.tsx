@@ -1,3 +1,4 @@
+import { cardPage, reportOf } from "./report-data";
 import { useEffect, useRef, useState } from "react";
 import type { Comment, Dashboard } from "@/contracts";
 import { asError, type EngineError, useCall, useHas, useOp } from "@/engine";
@@ -35,12 +36,12 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
   // Keep a snapshot of everything the person approved sharing. A changing
   // query must never put different content behind the same checkboxes.
   const [base] = useState(d);
-  const [index, show] = useState(() =>
-    Math.max(
-      0,
-      base.pages.findIndex((p) => (widget ? p.widgets?.some((w) => w.id === widget) : p.id === initial)),
-    ),
-  );
+  const [index, show] = useState(() => {
+    const requested = base.pages.findIndex(
+      (p) => cardPage(p) && (widget ? p.widgets?.some((w) => w.id === widget) : p.id === initial),
+    );
+    return requested >= 0 ? requested : base.pages.findIndex(cardPage);
+  });
   const page = base.pages[index];
   const [ids, select] = useState(new Set<string>(widget ? [widget] : []));
   const [chosen, include] = useState<Comment[]>([]);
@@ -204,7 +205,11 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
               <Field label={t("Page")}>
                 <Select
                   value={String(index)}
-                  options={base.pages.map((p, i) => ({ value: String(i), label: t(p.title) }))}
+                  options={base.pages.map((p, i) => ({
+                    value: String(i),
+                    label: t(p.title),
+                    disabled: !!reportOf(p),
+                  }))}
                   onChange={(value) => {
                     show(Number(value));
                     select(new Set());
