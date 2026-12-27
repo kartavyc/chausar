@@ -7,7 +7,9 @@ use super::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+mod inbound;
 pub(crate) mod move_inbox;
+mod structure;
 
 pub struct Mail(Manifest);
 
@@ -598,23 +600,12 @@ impl Connector for Mail {
         let mut high = last;
         if next_uid > last + 1 {
             let upto = (last + 50).min(next_uid - 1);
-            let r = m.cmd(&format!("UID FETCH {}:{} (UID BODY.PEEK[])", last + 1, upto)).await?;
-            for (line, body) in r {
-                let uid =
-                    line.split("UID ").nth(1).and_then(|s| s.split([' ', ')']).next()?.parse::<u64>().ok());
-                if let (Some(uid), Some(body)) = (uid, body) {
-                    if uid <= last {
-                        continue;
-                    }
-                    high = high.max(uid);
-                    if let Some(mut msg) = email::read(&body, format!("{validity}:{uid}"), None, &k.address) {
-                        // This UID was fetched from EXAMINE INBOX above.
-                        msg.meta["folder_ids"] = json!(["INBOX"]);
-                        items.push(msg);
-                    }
-                }
+            items = inbound::read(&mut m, validity, last + 1, upto, &k.address).await?;
+            for msg in &mut items {
+                // These UIDs were fetched from EXAMINE INBOX above.
+                msg.meta["folder_ids"] = json!(["INBOX"]);
             }
-            high = high.max(upto);
+            high = upto;
         }
         m.logout().await;
         Ok(Some(Batch {

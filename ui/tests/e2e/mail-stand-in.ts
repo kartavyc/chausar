@@ -102,11 +102,16 @@ export async function standInMail(): Promise<StandInMail> {
         const hit = folder !== "INBOX" && sent.some((m) => m.data.includes(id));
         out += hit ? "* SEARCH 1\r\n" : "* SEARCH\r\n";
       } else if (cmd.startsWith("UID FETCH ")) {
-        const [a, b] = (cmd.split(" ")[2] ?? "1:1").split(":");
-        const last = b === "*" ? inbox.length : Number(b);
-        for (let uid = Number(a); uid <= Math.min(last, inbox.length); uid++) {
+        const wanted = (cmd.split(" ")[2] ?? "1").split(",").flatMap((part) => {
+          const [a, b = a] = part.split(":");
+          const last = b === "*" ? inbox.length : Number(b);
+          return inbox.map((_, i) => i + 1).filter((uid) => uid >= Number(a) && uid <= last);
+        });
+        for (const uid of wanted) {
           const m = inbox[uid - 1]!;
-          out += `* ${uid} FETCH (UID ${uid} BODY[] {${Buffer.byteLength(m)}}\r\n${m})\r\n`;
+          if (cmd.includes("RFC822.SIZE"))
+            out += `* ${uid} FETCH (UID ${uid} RFC822.SIZE ${Buffer.byteLength(m)})\r\n`;
+          else out += `* ${uid} FETCH (UID ${uid} BODY[] {${Buffer.byteLength(m)}}\r\n${m})\r\n`;
         }
       }
       s.write(`${out}${tag} OK done\r\n`);

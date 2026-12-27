@@ -125,7 +125,7 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
             json!({
                 "direction":m.direction,
                 "text":m.text.chars().take(2000).collect::<String>(),
-                "truncated":m.text.chars().nth(2000).is_some(),
+                "truncated":m.text.chars().nth(2000).is_some() || m.meta["body_incomplete"] == true,
                 "files_omitted":!m.attachments.is_empty(),
             })
         })

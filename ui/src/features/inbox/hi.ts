@@ -249,6 +249,8 @@ export const hi = {
   "With {agent}": "{agent} को सौंपा",
   Files: "फ़ाइलें",
   "Attachment · {file}": "संलग्न फ़ाइल · {file}",
+  "Some of this email's text may be missing here. Open it in your mailbox to read all of it.":
+    "हो सकता है कि इस ईमेल का कुछ हिस्सा यहाँ न दिख रहा हो। पूरा पढ़ने के लिए इसे अपने मेलबॉक्स में खोलें।",
   "This reply was based on an earlier conversation. Read the latest messages before continuing.":
     "यह जवाब पिछली बातचीत पर आधारित था। आगे बढ़ने से पहले नए संदेश पढ़ें।",
   "I reviewed the changes": "मैंने बदलाव देख लिए हैं",

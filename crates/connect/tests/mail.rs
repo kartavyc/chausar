@@ -80,6 +80,33 @@ async fn smtp(b: Arc<Box_>) -> u16 {
     port
 }
 
+/// What the server says about one message in INBOX. A message with `X-Large` is only its headers here:
+/// it has a text, a file and another text, and there is nothing to give to whoever asks for the file.
+fn fetched(uid: usize, m: &str, items: &str) -> String {
+    let large = m.contains("X-Large:");
+    let section =
+        |name: &str, s: &str| format!("* {uid} FETCH (UID {uid} BODY[{name}]<0> {{{}}}\r\n{s})\r\n", s.len());
+    let item = items.trim_matches(['(', ')']).trim_start_matches("UID ");
+    match item.split("<0.").next().unwrap() {
+        "RFC822.SIZE" => {
+            let size = if large { 9_000_000 } else { m.len() };
+            format!("* {uid} FETCH (UID {uid} RFC822.SIZE {size})\r\n")
+        }
+        "BODY.PEEK[]" if !large => section("", m),
+        "BODY.PEEK[HEADER]" => section("HEADER", m),
+        "BODYSTRUCTURE" => format!(
+            "* {uid} FETCH (UID {uid} BODYSTRUCTURE ((\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"7bit\" 16 1 NIL NIL NIL)(\"application\" \"pdf\" NIL NIL NIL \"base64\" 8000000 NIL (\"attachment\" (\"filename\" \"plan.pdf\")) NIL)(\"text\" \"plain\" (\"charset\" \"utf-8\") NIL NIL \"7bit\" 15 1 NIL NIL NIL) \"mixed\" (\"boundary\" \"b\") NIL NIL))\r\n"
+        ),
+        "BODY.PEEK[1]" => section("1", "Before the plan."),
+        // The second one lost its last part on the server.
+        "BODY.PEEK[3]" if m.contains("X-Large: lost") => {
+            format!("* {uid} FETCH (UID {uid} BODY[3]<0> NIL)\r\n")
+        }
+        "BODY.PEEK[3]" => section("3", "After the plan."),
+        other => panic!("{other} was asked for"),
+    }
+}
+
 async fn imap(b: Arc<Box_>) -> u16 {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
@@ -176,15 +203,14 @@ async fn imap(b: Arc<Box_>) -> u16 {
                             out.push_str(&fetch);
                         }
                     } else if let Some(range) = cmd.strip_prefix("UID FETCH ") {
-                        let (from, to) = range.split(' ').next().unwrap().split_once(':').unwrap();
-                        let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+                        let (uids, items) = range.split_once(' ').unwrap();
+                        let uids: Vec<usize> = match uids.split_once(':') {
+                            Some((a, b)) => (a.parse().unwrap()..=b.parse().unwrap()).collect(),
+                            None => uids.split(',').map(|u| u.parse().unwrap()).collect(),
+                        };
                         let inbox = b.inbox.lock().unwrap().clone();
-                        for uid in from..=to.min(inbox.len()) {
-                            let m = &inbox[uid - 1];
-                            out.push_str(&format!(
-                                "* {uid} FETCH (UID {uid} BODY[] {{{}}}\r\n{m})\r\n",
-                                m.len()
-                            ));
+                        for uid in uids.into_iter().filter(|u| *u <= inbox.len()) {
+                            out.push_str(&fetched(uid, &inbox[uid - 1], items));
                         }
                     }
                     out.push_str(&format!("{tag} OK done\r\n"));
@@ -359,6 +385,58 @@ async fn imap_and_smtp_read_reply_and_never_send_twice() {
         Err(e) => json!(format!("{:?}", e.code)),
     };
     assert!(state == "needs_attention" || state == "AuthRequired", "{state}");
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_email_is_filed_with_its_words_and_without_its_files() {
+    let b = Arc::new(Box_::default());
+    let (sp, ip) = (smtp(b.clone()).await, imap(b.clone()).await);
+    let k = kernel(Some(Outreach::default())).await;
+    let ctx = testkit::owner(&k);
+    let values = json!({ "address": "shop@example.test", "imap_host": "127.0.0.1", "imap_port": ip.to_string(), "smtp_host": "127.0.0.1", "smtp_port": sp.to_string(), "password": "app-pass" });
+    connect(&ctx, "mail", values, json!({ "plain": true, "poll_seconds": 5 })).await;
+    testkit::eventually("first poll", || {
+        k.db()
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT cursor IS NOT NULL FROM connections WHERE connector='mail'",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    for kind in ["whole", "lost"] {
+        b.inbox.lock().unwrap().push(format!("From: Meera <meera@example.test>\r\nTo: shop@example.test\r\nSubject: Plan {kind}\r\nMessage-ID: <{kind}@example.test>\r\nDate: Mon, 05 Jan 2026 04:00:00 +0000\r\nX-Large: {kind}\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n"));
+    }
+    let mut threads = json!([]);
+    for _ in 0..40 {
+        k.clock().advance(6_000);
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        threads = ctx.call("inbox.threads", json!({ "channel": "mail" })).await.unwrap();
+        if threads.as_array().unwrap().len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(threads.as_array().unwrap().len(), 2, "{threads}");
+    for t in threads.as_array().unwrap() {
+        let view = ctx.call("inbox.thread", json!({ "id": t["id"] })).await.unwrap();
+        let m = &view["messages"][0];
+        let (text, incomplete) = if m["subject"] == "Plan lost" {
+            ("Before the plan.", json!(true))
+        } else {
+            ("Before the plan.\n\nAfter the plan.", json!(null))
+        };
+        assert_eq!(m["text"], text);
+        assert_eq!(m["meta"]["body_incomplete"], incomplete, "{m}");
+        assert_eq!(m["meta"]["folder_ids"], json!(["INBOX"]));
+        assert_eq!(
+            m["attachments"],
+            json!([{ "name": "plan.pdf", "mime": "application/pdf", "size": 8_000_000 }])
+        );
+    }
     k.shutdown().await;
 }
 

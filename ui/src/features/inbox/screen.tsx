@@ -35,6 +35,7 @@ import { Assign, CustomerName, PersonTools } from "./people";
 import { Follow } from "./follow";
 import { CheckSent, mailChannel, repeatsPendingEmail } from "./check-sent";
 import { SavedDraft } from "./saved-draft";
+import { Incomplete } from "./incomplete";
 import { Attach, FileList, useSelection, selections, type Picked } from "./files";
 import { SavedReplies } from "./library";
 import { GmailEntry } from "./gmail";
@@ -514,6 +515,7 @@ function Bubble({
             {t("Attachment · {file}", { file: file.name })}
           </p>
         ))}
+        <Incomplete m={m} />
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
