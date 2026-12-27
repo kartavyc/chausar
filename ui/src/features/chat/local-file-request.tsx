@@ -1,32 +1,23 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cleanText } from "@/features/agents/names";
-import { asError, type QuestionPart, useCall, useCurrentServer, useOp, useWorkspace } from "@/engine";
+import {
+  asError,
+  type Input,
+  type Output,
+  type QuestionPart,
+  useCall,
+  useCurrentServer,
+  useOp,
+  useWorkspace,
+} from "@/engine";
 import { locale, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, bytes, toast, toastError } from "@/kit";
 import { usePlace } from "@/shell/router";
 import { useMay, useRole } from "@/shell/role";
 
-type LocalFileRequestRef = { id: string; conversation_id: string; message_id: string };
-type LocalFileReview = {
-  file_name: string;
-  agent: string;
-  conversation: string;
-  reason: string;
-  expires_at: number;
-  remaining_ms: number;
-  max_bytes: number;
-};
-
-declare module "@/contracts" {
-  interface Ops {
-    "messages.local_file_request": { input: LocalFileRequestRef; output: LocalFileReview };
-    "messages.answer_local_file": {
-      input: { request: LocalFileRequestRef; file?: { name: string; bytes_hex: string } };
-      output: { ok: boolean };
-    };
-  }
-}
+type LocalFileRequestRef = Input<"messages.local_file_request">;
+type LocalFileReview = Output<"messages.local_file_request">;
 
 export function LocalFileRequest({
   part,

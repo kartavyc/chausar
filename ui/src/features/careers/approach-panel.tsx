@@ -15,22 +15,6 @@ import { isOver, useCandidateRecord } from "./record";
 import { useTheirWords } from "./their-words";
 import { TOPICS, first } from "./words";
 
-type EmployerApprovalQuestionInput = {
-  sequence_id: string;
-  step: number | null;
-  fingerprint: string;
-  language: "en" | "hi";
-  direct: boolean;
-};
-type EmployerApprovalQuestion = { id: string; subject: string; text: string; code: string | null };
-
-declare module "@/contracts" {
-  interface Ops {
-    "careers.approach_question": { input: EmployerApprovalQuestionInput; output: EmployerApprovalQuestion };
-  }
-}
-
-/** `id` is the candidate's id and the sequence's, with a slash between. */
 export default function ApproachPanel({ id }: PanelProps) {
   const [candidate = "", sequence = ""] = id.split("/");
   const person = useOp("careers.candidate", { id: candidate }, { topics: TOPICS });

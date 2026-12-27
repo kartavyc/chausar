@@ -1,67 +1,13 @@
 import { useState } from "react";
-import type { CalendarEvent, Connection, Done as AttendanceDone } from "@/contracts";
-import { useAction, useCall, useOp } from "@/engine";
+import type { AttendanceReview, CalendarEvent, Connection } from "@/contracts";
+import { type Input, type Output, useAction, useCall, useOp } from "@/engine";
 import { useRequest } from "@/features/chat/meeting-request";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, List, Load, Row, Section, Select, Time } from "@/kit";
 
-type AttendanceScope = "calendar" | "series" | "event";
-type AttendanceChoice = "inherit" | "attend" | "skip";
-type AttendanceFinding =
-  | "scheduled"
-  | "cancelled"
-  | "changed"
-  | "unavailable"
-  | "revoked"
-  | "too_late"
-  | "already_requested"
-  | "requested"
-  | "unconfirmed";
-type AttendanceSelection = { calendar_id: string; event_id?: string };
-type AttendanceChoices = Record<AttendanceScope, AttendanceChoice> & {
-  effective: AttendanceChoice;
-  from: AttendanceScope | null;
-  seen: string;
-};
-type AttendanceSettings = {
-  choices: AttendanceChoices;
-  repeats: boolean;
-  eligible: boolean;
-  finding: AttendanceFinding | null;
-};
-type AttendanceReviewInput = { event_id: string; connection_id: string };
-type AttendanceReview = {
-  review: string;
-  region: string;
-  title: string;
-  start_at: number;
-  end_at: number;
-  attendees: string[];
-  link: string;
-};
-type AttendanceAuthorization = {
-  meeting: AttendanceReviewInput;
-  review: string;
-  notice_given: boolean;
-  everyone_agreed: boolean;
-  approve_invite: boolean;
-  confirm_cost: boolean;
-};
-type AttendanceHistory = { event_id: string; title: string; start_at: number; finding: AttendanceFinding };
-
-// Keep the operations typed until the engine's generated registry is updated.
-declare module "@/contracts" {
-  interface Ops {
-    "calendar.attendance_settings": { input: AttendanceSelection; output: AttendanceSettings };
-    "calendar.attendance_history": { input: Record<string, never>; output: AttendanceHistory[] };
-    "calendar.attendance_rule": {
-      input: AttendanceSelection & { scope: AttendanceScope; choice: AttendanceChoice; seen: string };
-      output: AttendanceChoices;
-    };
-    "calendar.attendance_review": { input: AttendanceReviewInput; output: AttendanceReview };
-    "calendar.attendance_authorize": { input: AttendanceAuthorization; output: AttendanceDone };
-  }
-}
+type AttendanceScope = Input<"calendar.attendance_rule">["scope"];
+type AttendanceChoice = Input<"calendar.attendance_rule">["choice"];
+type AttendanceFinding = Output<"calendar.attendance_history">[number]["finding"];
 
 const topics = ["calendar", "cal_events", "connections", "receipts"];
 
