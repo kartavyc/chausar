@@ -183,11 +183,18 @@ test("scroll beyond 200, reach Latest and mark a teammate’s post unread while 
 test("slow metadata never clears unread or overrides the reader’s own scroll", async ({ app, page }) => {
   const { ws, id, read } = await room(app, 40);
   let release: (() => void) | undefined;
+  let received = false;
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
+    let held: string | number | undefined;
+    server.onMessage((raw) => {
+      if (held !== undefined && JSON.parse(raw.toString()).id === held) received = true;
+      socket.send(raw);
+    });
     socket.onMessage((raw) => {
       const req = JSON.parse(raw.toString());
       if (req.op === "conversations.catch_up") {
+        held = req.id;
         release = () => server.send(raw);
         return;
       }
@@ -205,11 +212,28 @@ test("slow metadata never clears unread or overrides the reader’s own scroll",
   await log.hover();
   await page.mouse.wheel(0, -700);
   await expect.poll(behind).toBeGreaterThan(400);
-  const saved = await behind();
+  // Virtual rows can change the estimated total height while the same text
+  // stays put. Compare the actual message under the reader's eyes.
+  const saved = await log.evaluate(async (el) => {
+    await document.fonts.ready;
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    const bounds = el.getBoundingClientRect();
+    const middle = (bounds.top + bounds.bottom) / 2;
+    const row = Array.from(el.querySelectorAll<HTMLElement>("[data-index]")).find((item) => {
+      const { top, bottom } = item.getBoundingClientRect();
+      return top <= middle && bottom > middle;
+    });
+    if (!row) throw new Error("The middle of the conversation is blank");
+    return { index: row.dataset.index, top: row.getBoundingClientRect().top };
+  });
   release?.();
+  await expect.poll(() => received).toBe(true);
   await page.waitForTimeout(350);
   await expect(scrub(page)).toHaveCount(0);
-  expect(Math.abs((await behind()) - saved)).toBeLessThan(2);
+  const same = log.locator(`[data-index="${saved.index}"]`);
+  await expect(same).toBeInViewport();
+  const top = await same.evaluate((row) => row.getBoundingClientRect().top);
+  expect(Math.abs(top - saved.top)).toBeLessThan(2);
   expect(await read()).toBe(40);
   expect(app.ai.seen).toHaveLength(0);
 });
