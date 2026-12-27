@@ -151,7 +151,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 | Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
 | Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 9 | |
-| Careers → Employer outreach | Find the right candidate’s earlier approaches and review an email before approving its delivery to the local mailbox. Refuse stale wording and attached files. | careers-employer-emails | 2 | |
+| Careers → Employer outreach | Find the right candidate’s earlier approaches and review an email before approving its delivery to the local mailbox. Check the exact approved drafts, including a later step or a complete sequence. Reject stale wording and attachments on the selected drafts. | careers-employer-emails | 5 | |
 | Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
 | Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
 | Chat → Interrupted action | Lose the service response, restart twice and resolve the exact attempt in the original conversation. Check both decisions and count deliveries. | chat-lost-action | 2 | asked.png settled.png |
@@ -166,6 +166,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Work record | Follow each assignment to its saved tool status, review and delivered file revision. Verify access, Hindi navigation and reopening after restart. | run-record | 1 | |
 | Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 2 | |
 | Chat → Forward and set backdrop | Review recipients before forwarding. Change access and membership before confirmation. Pin an image version locally, switch conversations and remove the file. | chat-message-menu | 4 | |
+| Settings → Paired agent access | Give a paired device view, chat and management access to different agents. Check the owner's view and reload after granting, narrowing and removing access. | device-agent-access | 1 | |
 
 ## Repeat locally
 
