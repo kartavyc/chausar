@@ -12,6 +12,7 @@ pub mod devices;
 pub mod guard;
 pub mod headers;
 pub mod moving;
+mod protocol;
 pub mod pwa;
 pub mod resources;
 pub mod servers;
@@ -375,6 +376,12 @@ enum Incoming {
     /// First message on every socket.
     Hello {
         token: String,
+        #[serde(default)]
+        protocol: Option<Value>,
+    },
+    Probe {
+        id: u64,
+        probe: bool,
     },
     Subscribe {
         id: u64,
@@ -416,20 +423,27 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let hello = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
     let admitted = match hello {
         Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Incoming>(&t) {
-            Ok(Incoming::Hello { token }) => app.gate.admit(&app.k, &token),
+            Ok(Incoming::Hello { token, protocol }) => {
+                app.gate.admit(&app.k, &token).map(|who| (who, protocol))
+            }
             _ => None,
         },
         _ => None,
     };
-    let Some(Admitted { actor, device }) = admitted else {
+    let Some((Admitted { actor, device }, offer)) = admitted else {
         let e = Error::new(Code::AuthRequired, "This device is not connected to Chausar.");
         let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
         return;
     };
+    let agreed = match protocol::select(offer, app.k.db().last_seq().unwrap_or(0)) {
+        Ok(agreed) => agreed,
+        Err(e) => {
+            let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
+            return;
+        }
+    };
     let (tx, mut rx) = mpsc::channel::<Value>(1024);
-    let _ = tx
-        .send(json!({ "hello": { "version": chausar_kernel::VERSION, "seq": app.k.db().last_seq().unwrap_or(0) } }))
-        .await;
+    let _ = tx.send(json!({ "hello": agreed.hello })).await;
     // A paired device's sockets close the moment it is revoked, or its role or workspaces change.
     let sessions = app.k.ext::<devices::Sessions>();
     let session = match (&device, &sessions) {
@@ -502,6 +516,16 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
                 if let Some(h) = calls.lock().unwrap_or_else(|p| p.into_inner()).remove(&cancel) {
                     h.abort();
                 }
+            }
+            Ok(Incoming::Probe { id, probe }) => {
+                let answer = if probe && agreed.probe {
+                    json!({ "id": id, "ok": true })
+                } else {
+                    let error =
+                        Error::invalid("This connection does not support a separate connection check.");
+                    json!({ "id": id, "error": error })
+                };
+                let _ = tx.send(answer).await;
             }
             Ok(Incoming::Subscribe { id, subscribe }) => {
                 if let Some(f) = feed.take() {

@@ -602,3 +602,56 @@ mod chrome;
 
 #[path = "devices/history.rs"]
 mod history;
+
+#[tokio::test]
+async fn compatible_peers_negotiate_before_any_calls_and_keep_the_legacy_shape() {
+    let (k, url, owner) = engine().await;
+    let endpoint = format!("{}/rpc", url.replace("http", "ws"));
+    for (offer, revision, probe) in [
+        (Value::Null, 0, false),
+        (json!({"min":1,"max":1,"features":["probe"]}), 1, false),
+        (json!({"min":1,"max":9,"features":["new","probe","probe"]}), 2, true),
+        (json!({"min":2,"max":2}), 2, false),
+    ] {
+        let (mut ws, _) = tokio_tungstenite::connect_async(&endpoint).await.unwrap();
+        let mut auth = json!({"token":owner});
+        if !offer.is_null() {
+            auth["protocol"] = offer;
+        }
+        ws.send(Message::Text(auth.to_string().into())).await.unwrap();
+        let greeting: Value =
+            serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        let hello = &greeting["hello"];
+        if revision == 0 {
+            assert!(hello.get("protocol").is_none());
+            assert!(hello["version"].is_string() && hello["seq"].is_number());
+        } else {
+            assert_eq!(hello["protocol"]["revision"], revision);
+            assert_eq!(hello["protocol"]["features"], if probe { json!(["probe"]) } else { json!([]) });
+        }
+        for frame in [json!({"id":1,"probe":true}), json!({"id":2,"op":"origin.check","input":{}})] {
+            ws.send(Message::Text(frame.to_string().into())).await.unwrap();
+            let reply: Value =
+                serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            assert_eq!(reply["id"], frame["id"]);
+            if frame["id"] == 1 {
+                assert_eq!(reply["ok"] == true, probe);
+            } else {
+                assert_eq!(reply["ok"]["paired"], false);
+            }
+        }
+    }
+    for (token, min, max, code) in
+        [(&owner[..], 3, 4, "conflict"), (&owner[..], 2, 1, "conflict"), ("invalid", 3, 4, "auth_required")]
+    {
+        let (mut ws, _) = tokio_tungstenite::connect_async(&endpoint).await.unwrap();
+        let frame = json!({"token":token,"protocol":{"min":min,"max":max}});
+        ws.send(Message::Text(frame.to_string().into())).await.unwrap();
+        let reply: Value =
+            serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert!(reply.get("hello").is_none());
+        assert_eq!(reply["error"]["code"], code);
+        assert_eq!(reply["error"]["data"]["reason"] == "protocol", code == "conflict");
+    }
+    k.shutdown().await;
+}

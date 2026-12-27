@@ -79,7 +79,10 @@ function Gate({ server }: { server: Server }) {
   const workspaces = useOp("workspaces.list", {});
   const operations = useOperations();
   const [chosen] = useChosenWorkspace();
-  if (status.state === "denied") return <ConnectScreen denied={{ ...server, message: status.message }} />;
+  if (status.state === "denied")
+    return (
+      <ConnectScreen denied={{ ...server, message: status.message, incompatible: status.incompatible }} />
+    );
   const active = workspaces.data?.filter((w) => w.state === "active");
   const workspace = active?.find((w) => w.id === chosen) ?? active?.[0];
   if (workspace)

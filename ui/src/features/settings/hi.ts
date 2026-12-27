@@ -2,6 +2,8 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "These versions of Chausar cannot connect. Update the app and server.":
+    "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
   "Access history": "ऐक्सेस का इतिहास",
   "Device joined": "डिवाइस जुड़ा",
   "Role changed": "भूमिका बदली",

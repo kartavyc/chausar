@@ -11,8 +11,8 @@ export type Status =
   /** First connection, or coming back after a drop. `since` is when we last had the engine. */
   | { state: "connecting"; since: number | null; attempt: number; nextAt?: number }
   | { state: "online"; version: string }
-  /** The engine answered and does not know this device. */
-  | { state: "denied"; message: string };
+  /** The engine refused this login or could not agree on a wire version. */
+  | { state: "denied"; message: string; incompatible?: boolean };
 export type Signal = { workspace_id?: string; channel: string; kind: string; data: unknown };
 export type CallOptions = {
   workspace?: string | null;
@@ -45,11 +45,18 @@ export class EngineError extends Error implements EngineErrorShape {
   }
 }
 
+const offer = { min: 1, max: 2, features: ["probe"] };
+type Welcome = {
+  version: string;
+  seq: number;
+  protocol?: { revision: number; features: string[] };
+};
+
 type Frame = {
   id?: number;
   ok?: unknown;
   error?: ConstructorParameters<typeof EngineError>[0];
-  hello?: { version: string; seq: number };
+  hello?: Welcome;
   event?: Event;
   signal?: Signal;
 };
@@ -79,6 +86,7 @@ export class Engine {
   private handshake: ReturnType<typeof setTimeout> | undefined;
   private resubscribe: ReturnType<typeof setTimeout> | undefined;
   private closed = true;
+  private probe = false;
   private listeners = new Set<() => void>();
   private eventListeners = new Set<(e: Event) => void>();
   private resetListeners = new Set<() => void>();
@@ -166,7 +174,12 @@ export class Engine {
         p.sent = true;
       } else if (this.status.state === "denied") {
         this.pending.delete(id);
-        reject(new EngineError({ code: "auth_required", message: this.status.message }));
+        reject(
+          new EngineError({
+            code: this.status.incompatible ? "conflict" : "auth_required",
+            message: this.status.message,
+          }),
+        );
       }
     });
   }
@@ -225,7 +238,7 @@ export class Engine {
     // Some networks accept a socket without returning the authenticated hello.
     this.handshake = setTimeout(() => this.expire(ws), HELLO_TIMEOUT);
     ws.onopen = () => {
-      if (this.socket === ws) ws.send(JSON.stringify({ token: this.link.token }));
+      if (this.socket === ws) ws.send(JSON.stringify({ token: this.link.token, protocol: offer }));
     };
     ws.onmessage = (m) => {
       if (this.socket === ws) this.receive(JSON.parse(m.data as string) as Frame);
@@ -290,18 +303,41 @@ export class Engine {
     } else if (f.hello) {
       this.welcome(f.hello);
     } else if (f.error && this.status.state !== "online") {
-      clearTimeout(this.handshake);
-      const message = f.error.message;
-      const ws = this.socket;
-      this.socket = null;
-      ws?.close();
-      this.setStatus({ state: "denied", message });
-      for (const p of this.pending.values()) p.reject(new EngineError({ code: "auth_required", message }));
-      this.pending.clear();
+      const error = new EngineError(f.error);
+      this.refused(error.message, error.code === "conflict" && error.get("reason") === "protocol");
     }
   }
 
-  private welcome(hello: { version: string; seq: number }) {
+  private refused(message: string, incompatible = false) {
+    clearTimeout(this.handshake);
+    const ws = this.socket;
+    this.socket = null;
+    ws?.close();
+    if (incompatible) message = t("These versions of Chausar cannot connect. Update the app and server.");
+    this.setStatus({ state: "denied", message, incompatible });
+    for (const p of this.pending.values())
+      p.reject(new EngineError({ code: incompatible ? "conflict" : "auth_required", message }));
+    this.pending.clear();
+  }
+
+  private welcome(hello: Welcome) {
+    if (this.status.state !== "connecting") return;
+    // A host that predates negotiation ignores the offer. New hosts must
+    // explicitly select an offered revision before any pending read is sent.
+    const choice = hello.protocol;
+    if (
+      choice !== undefined &&
+      (!choice ||
+        !Number.isInteger(choice.revision) ||
+        choice.revision < offer.min ||
+        choice.revision > offer.max ||
+        !Array.isArray(choice.features) ||
+        !choice.features.every((f) => typeof f === "string"))
+    ) {
+      this.refused("", true);
+      return;
+    }
+    this.probe = choice?.revision === 2 && choice.features.includes("probe");
     clearTimeout(this.handshake);
     // A lower sequence means a different or restored database at the same address.
     if (this.lastSeq !== null && hello.seq < this.lastSeq) {
@@ -323,14 +359,18 @@ export class Engine {
     clearTimeout(this.resubscribe);
     this.resubscribe = setTimeout(() => void this.subscribeNow().catch(() => {}), wait);
   }
-  /** Also serves as a ping: the engine answers it at once. */
-  private subscribeNow(): Promise<unknown> {
+  /** Older peers acknowledge a subscription in place of a separate connection check. */
+  private subscribeNow(checkOnly = false): Promise<unknown> {
     if (this.status.state !== "online") return Promise.resolve();
     const id = this.nextId++;
-    const frame = JSON.stringify({
-      id,
-      subscribe: { from: this.lastSeq, channels: [...this.channels.keys()] },
-    });
+    const frame = JSON.stringify(
+      checkOnly
+        ? { id, probe: true }
+        : {
+            id,
+            subscribe: { from: this.lastSeq, channels: [...this.channels.keys()] },
+          },
+    );
     this.send(frame);
     return new Promise((resolve, reject) =>
       this.pending.set(id, { frame, repeatable: false, sent: true, resolve, reject }),
@@ -348,12 +388,12 @@ export class Engine {
   async checkConnection(): Promise<number | null> {
     const ws = this.socket;
     if (!ws || this.status.state !== "online") return null;
-    // This ping subscribes to the current channels too. Do not immediately replace it.
-    clearTimeout(this.resubscribe);
+    // A dedicated probe must leave any pending change to the live feed intact.
+    if (!this.probe) clearTimeout(this.resubscribe);
     const start = performance.now();
     const dead = setTimeout(() => this.expire(ws), PING_TIMEOUT);
     try {
-      await this.subscribeNow();
+      await this.subscribeNow(this.probe);
       return ws === this.socket ? Math.max(1, Math.round(performance.now() - start)) : null;
     } catch {
       return null;

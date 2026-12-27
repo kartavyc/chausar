@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "These versions of Chausar cannot connect. Update the app and server.":
+    "चौसर के ये संस्करण आपस में जुड़ नहीं सकते। ऐप और सर्वर को अपडेट करें।",
+  "This connection does not support a separate connection check.": "इस कनेक्शन की अलग से जाँच नहीं हो सकती।",
   "Change access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच बदलें",
   "Check access to signed-in Chrome": "साइन इन किए हुए Chrome की पहुँच जाँचें",
   "Chrome access changed. Check the setting on this computer and try again.":

@@ -158,7 +158,9 @@ function Computer({ current, busy, pending }: { current?: string } & Busy) {
   if (status.state === "denied")
     return (
       <p role="alert" className="p-3 text-sm">
-        {t("This device no longer has access. Check the invitation on that computer.")}
+        {status.incompatible
+          ? status.message
+          : t("This device no longer has access. Check the invitation on that computer.")}
       </p>
     );
   if (status.state === "connecting")

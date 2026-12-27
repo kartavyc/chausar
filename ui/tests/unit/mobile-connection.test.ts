@@ -5,6 +5,7 @@ import { Engine } from "@/engine/client";
 class Socket {
   static OPEN = 1;
   readyState = 1;
+  onopen?: () => void;
   onmessage?: (m: { data: string }) => void;
   onclose?: () => void;
   sent: string[] = [];
@@ -99,3 +100,45 @@ it("detects a silent connection after sleep and reconnects without stale timers"
   expect(engine.status.state).toBe("online");
   expect(sockets).toHaveLength(2);
 });
+
+it("negotiates the optional probe and keeps the first event subscription after wake", async () => {
+  const first = sockets[0]!;
+  first.onopen?.();
+  expect(JSON.parse(first.sent.shift()!).protocol).toEqual({ min: 1, max: 2, features: ["probe"] });
+  first.receive({
+    hello: { version: "test", seq: 7, protocol: { revision: 2, features: ["probe", "future"] } },
+  });
+  const result = engine.checkConnection();
+  expect(JSON.parse(first.sent[0]!)).toMatchObject({ probe: true });
+  first.receive({ id: JSON.parse(first.sent[0]!).id, ok: true });
+  expect(await result).toBeGreaterThan(0);
+  vi.advanceTimersByTime(2);
+  expect(JSON.parse(first.sent[1]!)).toMatchObject({ subscribe: { from: 7 } });
+  first.close();
+  engine.retryNow();
+  const older = sockets[1]!;
+  older.greet();
+  const fallback = engine.checkConnection();
+  expect(JSON.parse(older.sent[0]!)).toHaveProperty("subscribe");
+  older.receive({ id: JSON.parse(older.sent[0]!).id, ok: true });
+  expect(await fallback).toBeGreaterThan(0);
+});
+
+it.each([
+  { hello: { version: "test", seq: 1, protocol: { revision: 3, features: ["probe"] } } },
+  { hello: { version: "test", seq: 1, protocol: { revision: 2, features: "probe" } } },
+  { error: { code: "conflict", message: "incompatible", data: { reason: "protocol" } } },
+])(
+  "stops incompatible connections without sending waiting reads or invalidating credentials",
+  async (frame) => {
+    const read = engine.call("workspaces.list", {}, { repeatable: true });
+    const first = sockets[0]!;
+    first.receive(frame);
+    await expect(read).rejects.toMatchObject({ code: "conflict" });
+    expect(first.sent).toHaveLength(0);
+    expect(engine.status).toMatchObject({ state: "denied", incompatible: true });
+    window.dispatchEvent(new Event("pageshow"));
+    vi.advanceTimersByTime(15000);
+    expect(sockets).toHaveLength(1);
+  },
+);
