@@ -12,6 +12,7 @@ mod handoffs;
 mod history;
 pub(crate) mod mcp_events;
 mod tick;
+pub(crate) mod timezone;
 mod watch;
 pub mod week;
 

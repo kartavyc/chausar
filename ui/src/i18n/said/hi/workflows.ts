@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Move reviewed schedules to another time zone": "समीक्षा किए गए कामों का समय क्षेत्र बदलें",
+  "The schedules changed while you were reviewing them.": "आपकी समीक्षा के दौरान तय समय बदल गए।",
+  "Review the latest times before moving the schedules.": "समय क्षेत्र बदलने से पहले नए समय की समीक्षा करें।",
   "A data connection does not fit these steps.": "डेटा वाली एक लाइन इन कदमों के साथ काम नहीं करती।",
   "Choose a matching data type and path, or remove the line.": "मेल खाने वाला डेटा और रास्ता चुनें या लाइन हटाएँ।",
   'Changed the data type of the line to "{target}".': '"{target}" तक जाने वाली लाइन में डेटा की किस्म बदली।',

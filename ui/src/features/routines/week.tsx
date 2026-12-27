@@ -9,6 +9,7 @@ import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { downloadSchedule } from "./calendar";
 import { EditRoutine } from "./edit";
+import { ScheduleTimezone, useScheduleClock } from "./timezone";
 import { dayReader, proposedTime, shift, weekOf } from "./week-days";
 import { TOPICS, outcomes } from "./words";
 
@@ -20,7 +21,8 @@ const count = (n: number) => tn(n, "1 event", "{n} events");
 
 export function Week() {
   const workspace = useWorkspace();
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const owner = useOwner();
+  const { local, change, scope } = useScheduleClock(owner);
   const [device, setDevice] = useState(false);
   const zone = device ? local : workspace.timezone;
   const read = useMemo(() => dayReader(zone), [zone]);
@@ -31,11 +33,10 @@ export function Week() {
   const { days, from } = weekOf(day);
   const q = useOp(
     "routines.week",
-    { from, days: 7, calendar_timezone: zone },
-    { topics: [...TOPICS, "workflows"], every: 60_000 },
+    { from, days: 7, calendar_timezone: zone, device_timezone_change: change },
+    { enabled: owner !== undefined, topics: [...TOPICS, "workflows", "workspaces"], every: 60_000 },
   );
   const [start, setStart] = useState<WorkflowSchedule>();
-  const owner = useOwner();
   const slots = useMemo(() => {
     const map = new Map<number, WeekEntry[]>();
     for (const entry of q.data?.entries ?? []) {
@@ -75,6 +76,15 @@ export function Week() {
             </Button>
           )}
       </div>
+      {change && q.data?.timezone_review && (
+        <ScheduleTimezone
+          key={scope + change.to}
+          scope={scope}
+          change={change}
+          review={q.data.timezone_review}
+          refresh={() => void q.refetch()}
+        />
+      )}
       <div role="group" aria-label={t("Choose a day")} className="grid grid-cols-7 gap-1 @min-[46rem]:gap-2">
         {days.map((d, i) => {
           const list = slots.get(d) ?? [];

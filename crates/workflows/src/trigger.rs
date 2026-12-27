@@ -144,6 +144,16 @@ fn line_up(tx: &Tx, ws: &str, id: &str, next: Option<Ms>) -> Result<()> {
     }
     Ok(())
 }
+/// Move just this live start. Old jobs check next_at before starting work.
+pub(crate) fn move_clock(tx: &Tx, ws: &str, id: &str, zone: &str, next: Ms) -> Result<()> {
+    tx.execute(
+        "UPDATE workflow_triggers SET config=json_set(config,'$.schedule.timezone',?1)
+         WHERE workspace_id=?2 AND id=?3",
+        params![zone, ws, id],
+    )?;
+    line_up(tx, ws, id, Some(next))
+}
+
 /// The workspace moved to another time zone, so "9 in the morning" is another moment now.
 pub fn retime(tx: &Tx, ws: &str) -> Result<()> {
     let tz = base::workspace(tx, ws)?.timezone;

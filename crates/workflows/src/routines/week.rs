@@ -1,6 +1,6 @@
 //! Everything that runs by itself, on one calendar.
 
-use super::{LogOutcome, list};
+use super::{LogOutcome, list, timezone};
 use crate::def::TriggerConfig;
 use crate::library;
 use crate::machines::RoutineState;
@@ -22,6 +22,8 @@ pub struct WeekQuery {
     /// calendar days in this zone. Scheduling still uses the original zone.
     #[serde(default)]
     pub calendar_timezone: Option<String>,
+    #[serde(default)]
+    pub device_timezone_change: Option<timezone::DeviceTimezoneChange>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WeekView {
@@ -29,6 +31,8 @@ pub struct WeekView {
     pub entries: Vec<WeekEntry>,
     /// Runs too often to draw each time: shown as a line of its own.
     pub frequent: Vec<WeekFrequent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone_review: Option<timezone::TimezoneReview>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WeekEntry {
@@ -138,12 +142,21 @@ pub fn week(c: &Connection, ws: &str, q: &WeekQuery, now: Ms) -> Result<WeekView
         timezone: q.calendar_timezone.clone().unwrap_or_else(|| tz.clone()),
         entries: vec![],
         frequent: vec![],
+        timezone_review: None,
     };
+    let mut clock = q
+        .device_timezone_change
+        .as_ref()
+        .map(|change| timezone::Review::new(c, ws, &tz, change, now))
+        .transpose()?;
     let mut logs = c.prepare_cached(
         "SELECT due_at, outcome, run_id, count(*) OVER() FROM routine_log
          WHERE routine_id=?1 AND due_at>=?2 AND due_at<?3 ORDER BY id DESC LIMIT ?4",
     )?;
     for r in list(c, ws, false)? {
+        if let Some(clock) = &mut clock {
+            clock.routine(&r)?;
+        }
         let past = history(&mut logs, &r.id, &range)?;
         let alive = matches!(r.state, RoutineState::Active | RoutineState::Failing);
         let bounded = Window { to: r.body.ends_at.map_or(range.to, |end| end.min(range.to)), ..range };
@@ -190,6 +203,9 @@ pub fn week(c: &Connection, ws: &str, q: &WeekQuery, now: Ms) -> Result<WeekView
     for w in library::list(c, ws, false)? {
         for t in trigger::of_workflow(c, &w.id)? {
             let TriggerConfig::Schedule { schedule, .. } = &t.config else { continue };
+            if let Some(clock) = &mut clock {
+                clock.workflow(&w, &t)?;
+            }
             let past = history(&mut fires, &t.id, &range)?;
             let (times, n) =
                 range.future(schedule, &tz, t.anchor, if t.enabled { t.next_at } else { None })?;
@@ -217,6 +233,7 @@ pub fn week(c: &Connection, ws: &str, q: &WeekQuery, now: Ms) -> Result<WeekView
             out.entries.extend(times.into_iter().map(|at| entry(at, None, None)));
         }
     }
+    out.timezone_review = clock.map(timezone::Review::finish).transpose()?;
     out.entries.sort_by_key(|e| e.at);
     Ok(out)
 }

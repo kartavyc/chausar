@@ -311,6 +311,38 @@ pub fn publish(tx: &Tx, w: &Workflow, version: u32, agreed: bool, read: bool) ->
     crate::trigger::install(tx, w, &plan)?;
     get_row(tx, &w.id)
 }
+/// A clock move changes just the live definition. Keep the authority of both
+/// versions and leave any unpublished work at the top of its version history.
+pub(crate) fn move_schedule_version(tx: &Tx, w: &Workflow, def: &Definition) -> Result<()> {
+    let live = w.live_version.ok_or_else(|| Error::internal("missing live workflow version"))?;
+    let next = w.version + 1;
+    let hash = store::keep(tx, def)?;
+    let hands = hands_of(tx, &w.id, live)?;
+    add_version(tx, &w.id, next, &hash, None, &hands)?;
+    let newest = if w.version == live {
+        next
+    } else {
+        tx.execute(
+            "INSERT INTO workflow_versions(workflow_id,version,hash,note,by,created_at,updated_at,hands)
+             SELECT workflow_id,?3,hash,note,by,created_at,updated_at,hands FROM workflow_versions
+             WHERE workflow_id=?1 AND version=?2",
+            params![w.id, w.version, next + 1],
+        )?;
+        next + 1
+    };
+    tx.execute(
+        "UPDATE workflows SET version=?, live_version=?, revision=revision+1, updated_at=? WHERE id=?",
+        params![newest, next, tx.now, w.id],
+    )?;
+    tx.emit(NewEvent::new(
+        &w.workspace_id,
+        "workflows",
+        "updated",
+        &w.id,
+        serde_json::json!({"version": newest}),
+    ))?;
+    Ok(())
+}
 /// Runs already going finish; nothing new starts.
 pub fn pause(tx: &Tx, w: &Workflow, how: WorkflowEvent) -> Result<Workflow> {
     tx.advance::<WorkflowMachine>(&w.id, how, None)?;

@@ -99,21 +99,52 @@ pub fn moment(text: &str, tz: Tz) -> Result<Ms> {
     if let Ok(d) = DateTime::parse_from_rfc3339(t) {
         return Ok(d.timestamp_millis());
     }
-    for f in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"] {
-        if let Ok(d) = NaiveDateTime::parse_from_str(t, f) {
-            return Ok(resolve(d, tz).timestamp_millis());
-        }
-    }
-    if let Ok(d) = chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d") {
-        return Ok(resolve(d.and_time(chrono::NaiveTime::MIN), tz).timestamp_millis());
+    if let Some(wall) = wall_time(t) {
+        return Ok(resolve(wall, tz).timestamp_millis());
     }
     Err(Error::invalid(format!("\"{t}\" is not a date and time."))
         .recovery("Write it like 2026-03-01T09:00."))
 }
 
+fn wall_time(text: &str) -> Option<NaiveDateTime> {
+    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"] {
+        if let Ok(wall) = NaiveDateTime::parse_from_str(text, format) {
+            return Some(wall);
+        }
+    }
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().map(|day| day.and_time(chrono::NaiveTime::MIN))
+}
+
+fn same_clock(left: Tz, right: Tz) -> bool {
+    // Device runtimes can report these names for the default and UTC clocks.
+    let name = |zone: Tz| match zone.name() {
+        "Asia/Calcutta" => "Asia/Kolkata",
+        "Etc/UTC" | "Etc/GMT" | "GMT" => "UTC",
+        other => other,
+    };
+    name(left) == name(right)
+}
+
+/// A slot already handled must not run again at the same wall time in another zone.
+pub(crate) fn after_move(now: Ms, last: Option<Ms>, from: Tz, to: Tz) -> Result<Ms> {
+    let Some(last) = last else { return Ok(now) };
+    let same_wall = resolve(at(last, from)?.naive_local(), to).timestamp_millis();
+    Ok(now.max(last).max(same_wall))
+}
+
 impl Schedule {
     pub fn zone(&self, workspace: &str) -> Result<Tz> {
         zone(self.timezone.as_deref().unwrap_or(workspace))
+    }
+    pub(crate) fn move_clock(&self, workspace: &str, from: Tz, to: Tz) -> Result<Option<Self>> {
+        // Intervals keep their rhythm. A one-off with an offset names a fixed moment.
+        if same_clock(from, to)
+            || !same_clock(self.zone(workspace)?, from)
+            || !(self.cron.is_some() || self.at.as_ref().is_some_and(|a| wall_time(a.trim()).is_some()))
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self { timezone: Some(to.name().into()), ..self.clone() }))
     }
     fn cron(text: &str) -> Result<Cron> {
         let bad = |why: String| {

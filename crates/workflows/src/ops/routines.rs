@@ -398,7 +398,10 @@ pub fn register(s: &mut Setup) {
             }) as Result<Vec<Log>>
         },
     );
-    o.add(Op::read("routines.week", "Show what runs by itself on a calendar").describe("Routines and scheduled workflows between `from` and `from` plus `days`, past ones with what happened."), |c: Ctx, i: week::WeekQuery| async move {
+    o.add(Op::read("routines.week", "Show what runs by itself on a calendar").describe("Routines and scheduled workflows between `from` and `from` plus `days`, past ones with what happened."), |c: Ctx, mut i: week::WeekQuery| async move {
+        if !hands::is_owner(&c.actor) {
+            i.device_timezone_change = None;
+        }
         let ws = c.workspace()?.to_string();
         let now = c.k.now();
         c.read(|db| week::week(db, &ws, &i, now))
@@ -408,5 +411,6 @@ pub fn register(s: &mut Setup) {
             .describe("A schedule in words, with its next five times."),
         |c: Ctx, i: RoutinePreview| async move { preview(&c, i) },
     );
+    routines::timezone::register(s);
     s.ops.export::<LogOutcome>();
 }
