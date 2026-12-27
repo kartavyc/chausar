@@ -22,6 +22,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |
 | Chat → Exclude a photo | Keep the original visible and exclude one image from future requests. Check what reaches the next request and what a second member can change. | chat-exclude-image | 2 | |
+| Chat → Preview files | Preview the sent revision of images, video, Markdown, code, inert HTML and PDF text. Try to load external content, swap workspaces or download the wrong version. | chat-file-previews | 4 | |
 | Chat → Deliver a file | Verify the exact revision and prior versions. Cancel a reply before it can deliver its file. | chat-deliverable | 3 | handover.png history.png original.png |
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
@@ -111,9 +112,10 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
-| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Select one direct chat, explicitly import its incoming text and check that unlinking ends access. Uses a local bridge stand-in. | whatsapp-device | 1 | |
+| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Check reply context, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 2 | |
-| Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. | customer-brief | 2 | customer-brief.png |
+| Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
+| Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.

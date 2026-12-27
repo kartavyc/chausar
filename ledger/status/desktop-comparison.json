@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "ui/src/features/customers/screen.tsx",
-        "note": "Customers are searchable by state and open detailed records. The combined lead, plan, payment and source view is incomplete."
+        "file": "ui/tests/e2e/customer-records.spec.ts",
+        "note": "Owners can follow explicit links to lead sources, tags, contracts, recurring bills and actual payment records. Tests distinguish same-name customers, reversed payments and viewer access. This does not cover every agent edit or subscription lifecycle."
       },
       {
         "id": "OB-workspace-015",
@@ -1021,7 +1021,7 @@
         "id": "OB-communications-004",
         "status": "partial",
         "file": "ui/tests/e2e/whatsapp-device.spec.ts",
-        "note": "The owner can pair with a separate local WAHA bridge by QR, choose a direct chat and import incoming text received since linking. The fixture checks expiry, cancellation and unlinking. Group messages, media, passkeys and outgoing replies are unsupported."
+        "note": "QR pairing uses a separate local WAHA bridge. Choose a direct chat for incoming texts since linking. Including sent texts needs consent again on each import. Tested with a local bridge stand-in, including expiry, cancellation and unlinking. No live phone, groups, media or outbound sends."
       },
       {
         "id": "OB-communications-005",
@@ -1121,9 +1121,9 @@
       },
       {
         "id": "OB-communications-021",
-        "status": "missing",
-        "file": "crates/connect/tests/whatsapp_device.rs",
-        "note": "A linked phone imports selected incoming texts only. It cannot yet attribute an unquoted reply after the owner takes over or resolve a quote to an earlier agent post."
+        "status": "partial",
+        "file": "crates/connect/tests/whatsapp_device/replies.rs",
+        "note": "With consent, a direct thread links a reliably quoted response to its earlier text and an unquoted response to an unambiguous preceding sent text. Sent texts are read-only context. The linked account does not identify a human versus an agent. Live handoff needs verification."
       },
       {
         "id": "OB-communications-022",
@@ -1368,8 +1368,8 @@
       {
         "id": "OB-files-001",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-results.spec.ts",
-        "note": "Files and results can be searched per conversation. Tests cover pinned revisions, older results, summaries and returning to the same search. Preview formats differ."
+        "file": "ui/tests/e2e/chat-file-previews.spec.ts",
+        "note": "Open Files and results in a conversation. Preview images, video with speed controls, PDF text, Markdown, code and inert HTML. Downloads keep the original filename and revision. Scanned PDFs and layout previews remain unavailable. Complex Markdown falls back to plain text."
       },
       {
         "id": "OB-files-002",
