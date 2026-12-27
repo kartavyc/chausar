@@ -1,0 +1,294 @@
+{
+  "id": "build-handover",
+  "title": "Build a private register handover",
+  "summary": "Build one scope-filtered register snapshot with its source inventory and separately identified unresolved dates. It remains in the workspace for owner review.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": { "x": 0, "y": 0 }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Open the engagement to hand over",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.engagement_id }}"
+          }
+        },
+        "position": { "x": 0, "y": 150 }
+      },
+      {
+        "id": "authorised",
+        "kind": "condition",
+        "title": "Is there a signed scope and an open record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.type }}",
+              "op": "eq",
+              "to": "cot_engagement"
+            },
+            {
+              "value": "{{ nodes.engagement.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.engagement.output.fields.scope_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.engagement.output.fields.email }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 300 }
+      },
+      {
+        "id": "contracts",
+        "kind": "tool",
+        "title": "Read only contracts assigned to this engagement",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cot_contract",
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ trigger.engagement_id }}"
+              }
+            ],
+            "sort": [
+              {
+                "field": "title",
+                "dir": "asc"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": { "x": 0, "y": 450 }
+      },
+      {
+        "id": "obligations",
+        "kind": "tool",
+        "title": "Read only obligation rows assigned to this engagement",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cot_obligation",
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ trigger.engagement_id }}"
+              }
+            ],
+            "sort": [
+              {
+                "field": "title",
+                "dir": "asc"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": { "x": 240, "y": 0 }
+      },
+      {
+        "id": "assemble",
+        "kind": "code",
+        "title": "Reconcile the source index with the dated register",
+        "config": {
+          "code": "const {engagement, contracts, obligations, revision, today} = input;\nif (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/.test(revision)) {\n  throw new Error('Give this snapshot a short revision label using only letters, numbers, hyphens and underscores.');\n}\nif (contracts.rows.length !== contracts.total || obligations.rows.length !== obligations.total) {\n  throw new Error('The portfolio exceeds the register snapshot limit. Reconcile it manually before approving a handover.');\n}\nconst states = {\n  cleared: 'Cleared dates',\n  missed: 'Past dates without completion evidence',\n  held: 'Dates on hold',\n  draft: 'Unverified drafts',\n  completed: 'Actions with completion evidence',\n  superseded: 'Superseded rows',\n  withdrawn: 'Withdrawn rows'\n};\nconst clean = (s) => String(s ?? '').replace(/[\\r\\n\\t]+/g, ' ').replace(/[<>&\\\\`*_[\\]|]/g, c => '\\\\' + c).trim();\nconst byId = Object.fromEntries(contracts.rows.map(c => [c.id, c]));\nconst used = new Set();\nconst groups = Object.fromEntries(Object.keys(states).map(s => [s, []]));\nconst lines = [\n  '# Contract register snapshot',\n  '',\n  clean(engagement.title) + ' | Revision ' + revision + ' | ' + today,\n  '',\n  'This snapshot lists the agreements indexed for this engagement and their recorded obligations. Held or draft dates require review. Questions about legal effect go to the client’s designated reviewer.',\n  '',\n  '## Agreement inventory'\n];\nfor (const row of obligations.rows) {\n  const f = row.fields;\n  if (!byId[f.contract] || !groups[row.state]) {\n    throw new Error('An obligation refers to a contract outside this engagement or an unknown stage. Reconcile its links before building a snapshot.');\n  }\n  used.add(f.contract);\n  const dateLabel = ['draft', 'held', 'superseded', 'withdrawn'].includes(row.state)\n    ? 'previously recorded date' : 'reviewed deadline';\n  const details = [\n    clean(byId[f.contract].title),\n    clean(f.obligation_kind),\n    f.due_on ? dateLabel + ' ' + clean(f.due_on) : 'no reviewed date',\n    f.action_owner ? 'responsible person ' + clean(f.action_owner) : 'responsible person pending',\n    f.clause_ref && f.page_no && f.clause_label\n      ? 'source ' + clean(f.clause_ref) + ', PDF page ' + clean(f.page_no) + ', ' + clean(f.clause_label)\n      : 'verified source pending',\n    f.alternate_on && 'competing date ' + clean(f.alternate_on),\n    f.hold_ref && 'review history ' + clean(f.hold_ref),\n    f.completed_on && 'action evidenced on ' + clean(f.completed_on),\n    f.completion_ref && 'evidence ' + clean(f.completion_ref)\n  ].filter(Boolean);\n  groups[row.state].push('- ' + clean(row.title) + ' — ' + details.map(part => part.replace(/[.!?]+$/, '')).join('. ') + '.');\n}\nfor (const contract of contracts.rows) {\n  const f = contract.fields;\n  const note = f.amendment_index ? ' Indexed amendments and gaps include ' + clean(f.amendment_index) + '.' : '';\n  const coverage = used.has(contract.id) ? '' : ' No obligation rows are recorded.';\n  lines.push('- ' + clean(contract.title) + ' — ' + clean(f.original_ref) + '.' + note + coverage);\n}\nif (!contracts.total) lines.push('No executed contracts are indexed.');\nconst counts = Object.fromEntries(Object.entries(groups).map(([state, rows]) => [state, rows.length]));\nfor (const [state, label] of Object.entries(states)) {\n  lines.push('', '## ' + label + ' (' + counts[state] + ')', '', ...groups[state]);\n  if (!counts[state]) lines.push('None recorded.');\n}\nreturn {\n  path: 'contract-registers/' + engagement.id + '/' + revision + '.md',\n  text: lines.join('\\n') + '\\n',\n  counts,\n  contracts: contracts.total,\n  obligations: obligations.total,\n  without_rows: contracts.total - used.size\n};\n",
+          "input": {
+            "engagement": "{{ nodes.engagement.output }}",
+            "contracts": "{{ nodes.contracts.output }}",
+            "obligations": "{{ nodes.obligations.output }}",
+            "revision": "{{ trigger.revision }}",
+            "today": "{{ now[:10] }}"
+          }
+        },
+        "position": { "x": 240, "y": 150 },
+        "on_error": "branch"
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Save a private register snapshot for {{ nodes.engagement.output.title }}? Check the scope and each unresolved item before sharing this file.",
+          "choices": [
+            {
+              "id": "save",
+              "label": "Save in workspace Files"
+            },
+            {
+              "id": "defer",
+              "label": "Leave without saving"
+            }
+          ],
+          "details": "{{ nodes.assemble.output.result.text }}"
+        },
+        "position": { "x": 240, "y": 300 }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the approved snapshot under a new revision",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.assemble.output.result.path }}",
+            "text": "{{ nodes.assemble.output.result.text }}",
+            "expect_version": 0,
+            "note": "Owner-approved contract register snapshot. Verify recipient before sharing."
+          }
+        },
+        "position": { "x": 240, "y": 450 },
+        "on_error": "branch"
+      },
+      {
+        "id": "problem",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "This snapshot was refused. Check scope links and whether this revision label already exists. Save with a new label only after checking the prior file.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 0 }
+      },
+      {
+        "id": "source_problem",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "{{ nodes.assemble.output.error.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 150 }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The snapshot was saved in workspace Files",
+        "config": {
+          "result": {
+            "file": "{{ nodes.save.output.path }}",
+            "revision": "{{ trigger.revision }}",
+            "counts": "{{ nodes.assemble.output.result.counts }}",
+            "contracts": "{{ nodes.assemble.output.result.contracts }}",
+            "obligations": "{{ nodes.assemble.output.result.obligations }}",
+            "without_rows": "{{ nodes.assemble.output.result.without_rows }}"
+          }
+        },
+        "position": { "x": 480, "y": 300 }
+      },
+      {
+        "id": "left",
+        "kind": "end",
+        "title": "Nothing shared or saved",
+        "config": {},
+        "position": { "x": 480, "y": 450 }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "authorised"
+      },
+      {
+        "from": "authorised",
+        "to": "contracts",
+        "port": "yes"
+      },
+      {
+        "from": "authorised",
+        "to": "left",
+        "port": "no"
+      },
+      {
+        "from": "contracts",
+        "to": "obligations"
+      },
+      {
+        "from": "obligations",
+        "to": "assemble"
+      },
+      {
+        "from": "assemble",
+        "to": "review"
+      },
+      {
+        "from": "assemble",
+        "to": "source_problem",
+        "port": "error"
+      },
+      {
+        "from": "source_problem",
+        "to": "left"
+      },
+      {
+        "from": "review",
+        "to": "save",
+        "port": "save"
+      },
+      {
+        "from": "review",
+        "to": "left",
+        "port": "defer"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      },
+      {
+        "from": "save",
+        "to": "problem",
+        "port": "error"
+      },
+      {
+        "from": "problem",
+        "to": "left"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "engagement_id",
+        "label": "Engagement to hand over",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "revision",
+        "label": "New revision label, for example v1",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

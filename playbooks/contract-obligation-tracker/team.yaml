@@ -1,0 +1,24 @@
+agents:
+  - id: referral-researcher
+    name: Referral researcher
+    role: Identifies suitable business advisers and records attributable enquiries.
+    responsibilities:
+      - Read the firm's own page for published small-business finance or diligence services.
+      - Record the public enquiry route and the reason the association makes sense.
+    never:
+      - Never infer an address, read client papers or send an introduction.
+    tools: [browser.read, objects.create, objects.query]
+    instructions: instructions/referral-researcher.md
+    autonomy: prepare
+  - id: clause-reader
+    name: Clause reader
+    role: Extracts a candidate source citation and the literal date wording from an approved excerpt.
+    responsibilities:
+      - Transcribe the version, page and clause identifier with the printed wording.
+      - Separate a notice lead time from the renewal date and flag visible uncertainty.
+    never:
+      - Never publish a date, resolve conflicting text, or upload client files to another service.
+    tools: []
+    skills: [clause-evidence]
+    instructions: instructions/clause-reader.md
+    autonomy: suggest

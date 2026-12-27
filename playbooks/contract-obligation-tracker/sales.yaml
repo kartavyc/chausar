@@ -1,0 +1,97 @@
+channels:
+  - id: finance-advisers
+    title: Finance advisers with small-business clients
+    why: Finance handovers and diligence show which clients depend on a single person's contract calendar.
+    steps:
+      - The weekly search records firms with relevant services and an attributable business enquiry route.
+      - Read the personalised introduction in Outreach and approve it only if the published source supports it.
+    limits:
+      - Use only a published business enquiries address and send one introduction.
+      - Honour refusals and obtain permission before accepting a named referral.
+    needs: [mail]
+    messages: [referral-intro]
+  - id: owner-network
+    title: Warm owner introductions
+    why: A known business owner can show how a recent renewal reached the finance team.
+    steps:
+      - Ask a known owner or trade-group host to introduce whoever manages signed contracts.
+      - Offer the fictional register or a five-contract pilot for a documented scope.
+    limits:
+      - The owner handles introductions in the agreed channel and takes no client files through a public group.
+    messages: [proposal]
+research:
+  - id: adviser-fit
+    step: Find services that would expose a client to disorganised notice dates.
+    source: The adviser's public services and contact pages.
+    fills: [cot_referral.firm, cot_referral.email, cot_referral.source_page, cot_referral.reason]
+    rule: Use exact published addresses and cite the page that supports the reason.
+    tools: [browser.read]
+  - id: source-access
+    step: Ask whether the buyer has authority to share the readable signed originals and amendments.
+    source: The buyer's written answer through the introduction.
+    fills: [cot_referral.confirmed_route, cot_referral.readable_copies]
+    rule: Leave answers unknown until the buyer confirms both the route and document availability.
+  - id: buying-moment
+    step: Confirm the renewal or finance handover trigger and distinguish tracking from legal advice.
+    source: Consented scoping call or client reply.
+    fills: [cot_referral.immediate_trigger, cot_referral.advice_only]
+    rule: Decline an advisory request before collecting copies.
+qualification:
+  type: cot_referral
+  rules:
+    - {id: route, when: "fields.confirmed_route == true", points: 3, reason: The route reaches someone who owns the register.}
+    - {id: copies, when: "fields.readable_copies == true", points: 3, reason: The desk can compare the signed sources.}
+    - {id: urgency, when: "fields.immediate_trigger == true", points: 2, reason: The buyer has a dated decision or handover.}
+  disqualify:
+    - {id: advice, when: "fields.advice_only == true", reason: The buyer needs their own legal adviser.}
+  tiers:
+    - {id: ready, min: 6, action: Scope the authorised register pilot.}
+    - {id: clarify, min: 3, action: Confirm the remaining intake evidence.}
+    - {id: wait, min: 0, action: Keep the opportunity dormant.}
+process:
+  - id: identify
+    state: cot_referral.found
+    goal: Verify the published route before drafting an introduction.
+    actions: [Review the firm's services and published enquiry mailbox.]
+    owner: referral-researcher
+    messages: [referral-intro]
+    exit: One suitable introduction is prepared or the owner declines.
+  - id: scope
+    state: cot_referral.approached
+    goal: Hear from the prospective buyer and confirm document access and ownership.
+    actions: [Record their response and qualification evidence in the prospect record.]
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: Qualify on evidence or close the referral.
+  - id: confirm
+    state: cot_referral.qualified
+    goal: Agree the written scope and fee with the buyer.
+    actions: [Share the scoped proposal and ask for written acceptance and access authority.]
+    owner: owner
+    messages: [proposal, intake]
+    exit: Open an engagement only after acceptance.
+onboarding:
+  type: cot_engagement
+  message: intake
+  form:
+    - {field: portfolio, label: What should we call this portfolio?, sample: Paper Kite Printworks, missing: Name this portfolio.}
+    - {field: contact_name, label: Who is authorised to receive reminders?, sample: Riya Sethi, missing: Name the internal contact., sensitive: true}
+    - {field: email, label: Which internal email may receive the reminders?, sample: riya@paper-kite.example, valid: "contains(value, '@')", missing: Give the approved address., sensitive: true}
+    - {field: scope_ref, label: What is the signed scope and file sharing reference?, sample: PK-SCOPE-01, missing: Cite the written authorisation., sensitive: true}
+    - {field: counsel_ref, label: Who will review legal questions privately?, sample: Internal counsel via procurement, missing: Name the legal review route., sensitive: true}
+    - {field: monitor_through, label: When does our agreed monitoring end?, sample: "2027-03-31", missing: Give the last day covered by the scope.}
+  required:
+    - {id: executed-papers, what: Readable executed contracts and signed amendments with any previous notice., why: An unsigned or partial copy cannot support a tracked deadline., how: Grant access through the authorised client folder and inventory at handover., until: Leave affected rows unapproved.}
+    - {id: scope-evidence, what: Written permission to inspect and track the contract actions and a designated internal owner., why: Contract files and notices can be confidential., how: Record the permission and agree any redaction before making an extract., until: The engagement stays in intake.}
+retention:
+  - id: quarterly-source-refresh
+    type: cot_engagement
+    when: "state == 'monitoring'"
+    every: month
+    action: Check whether a quarterly source refresh is due, then reconcile the signed amendment index and upcoming notice decisions with the client, then quote a separate refresh or end monitoring.
+upsell:
+  - id: adjacent-inventory
+    type: cot_engagement
+    when: "state == 'ended' and not empty(fields.handover_ref)"
+    action: Offer a separate insurance certificate evidence inventory if the client found coverage evidence gaps. Scope it before collecting files.

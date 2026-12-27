@@ -1,0 +1,187 @@
+{
+  "id": "draft-register-invoice",
+  "title": "Draft the accepted register fee",
+  "summary": "Draft the fixed fee for one accepted register. The owner checks and issues it in Money and approves any covering correspondence.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": { "x": 0, "y": 0 }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read the engagement and handover receipt",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.engagement_id }}"
+          }
+        },
+        "position": { "x": 0, "y": 150 }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is the handover documented and linked to the billed customer?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.type }}",
+              "op": "eq",
+              "to": "cot_engagement"
+            },
+            {
+              "value": "{{ nodes.engagement.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.engagement.output.state }}",
+              "op": "in",
+              "to": [
+                "monitoring",
+                "ended"
+              ]
+            },
+            {
+              "value": "{{ nodes.engagement.output.fields.customer }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.engagement.output.fields.handover_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 300 }
+      },
+      {
+        "id": "choose",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Draft the agreed fixed fee for {{ nodes.engagement.output.title }} against handover reference {{ nodes.engagement.output.fields.handover_ref }}?",
+          "choices": [
+            {
+              "id": "draft",
+              "label": "Draft in Money"
+            },
+            {
+              "id": "defer",
+              "label": "Hold"
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 450 }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the one-time fee",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.engagement_id }}",
+            "period": "{{ trigger.billing_month }}",
+            "rule": "setup-invoice"
+          }
+        },
+        "position": { "x": 240, "y": 0 },
+        "on_error": "branch"
+      },
+      {
+        "id": "problem",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Compare the handover reference and billing month with the client account in Money before trying again.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 240, "y": 150 }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the draft in Money before issue",
+        "config": {},
+        "position": { "x": 240, "y": 300 }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "No new draft was requested",
+        "config": {},
+        "position": { "x": 240, "y": 450 }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "choose",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "choose",
+        "to": "bill",
+        "port": "draft"
+      },
+      {
+        "from": "choose",
+        "to": "hold",
+        "port": "defer"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      },
+      {
+        "from": "bill",
+        "to": "problem",
+        "port": "error"
+      },
+      {
+        "from": "problem",
+        "to": "hold"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "engagement_id",
+        "label": "Accepted engagement",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "billing_month",
+        "label": "Completed handover month in YYYY-MM",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

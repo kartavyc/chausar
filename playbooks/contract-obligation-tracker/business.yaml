@@ -1,0 +1,70 @@
+customer:
+  who: Finance and operations leads at small Indian firms with leases, supplier maintenance agreements and customer contracts.
+  size: Start with a small portfolio or a renewal rescue for one business unit. Use the pilot to size the longer register.
+  where: Owner networks and finance advisers who serve businesses with several premises, equipment contracts or long supplier arrangements.
+  buyer: The finance lead or owner who can name the contract owners and authorise access to the executed copies.
+  signals:
+    - A supplier invoice revealed an automatic renewal nobody had budgeted for.
+    - The person who kept notice deadlines left and nobody knows which signed amendments are current.
+    - A diligence request exposed that the operations calendar and the signed documents disagree.
+  not_for:
+    - Anyone seeking an opinion on enforceability, termination rights, remedy, or the handling of a live dispute.
+    - Work without permission to inspect documents, reliable copies, or a named business owner for each obligation.
+problem:
+  statement: A renewal date in a calendar can conceal the earlier deadline for a notice. Different copies can point to different dates for the same action.
+  cost: The buyer can lose time to compare copies and lose an opportunity to make a renewal decision before the notice window closes.
+  alternatives:
+    - A shared spreadsheet and calendar, maintained by staff who must still find and reconcile each signed change themselves.
+    - Contract management software such as Zoho Contracts, with pricing and implementation scope to confirm separately.
+outcome:
+  statement: An attributable register of obligations, dates held pending evidence, renewal decisions due, and past dates without completion evidence.
+  measured_by: [verified, held, missed, completed, superseded]
+offer:
+  name: Contract obligations and renewal notice register
+  summary: Trace contract actions to source clauses, bring forward renewal decisions and keep a visible queue for evidence and legal review.
+  deliverables:
+    - {what: A register with signed source references, responsible people and checked operational deadlines., by: [inventory, review]}
+    - {what: Approval-held renewal decision reminders and an exception queue for passed dates., by: [monitor]}
+    - {what: A record of disagreements, amendments and completion evidence., by: [triage, review]}
+  includes:
+    - {what: A handover review of the register and the outstanding decisions before billing., by: [handover, setup-invoice]}
+  excludes:
+    - Legal interpretation, deciding which conflicting text controls, negotiating obligations, or delivering a contractual notice.
+    - OCR and extraction without human verification, holiday or business-day arithmetic, and calendar account updates.
+  cycle: Daily review of cleared dates during the agreed monitoring period, with a signed change and evidence review at each refresh.
+  pilot: Read five executed agreements to measure effort and show sample cited rows before quoting the full register.
+pricing:
+  model: Fixed price for an agreed set of signed documents, initial register and a stated monitoring period. Quote each later refresh separately.
+  components:
+    - {id: setup, label: Contract register and agreed monitoring, kind: fixed, price: setup_fee, when: Bill once after written acceptance of the register handover.}
+  guidance:
+    - Size work by readable pages, obligation lines and signed amendments before quoting.
+    - Keep any advocate engagement and charges separate from the desk's fee.
+economics:
+  assumptions:
+    - {id: papers, label: Contracts reviewed, value: 15, unit: contracts, source: estimate, note: Replace with the signed pilot inventory count.}
+    - {id: initial_minutes, label: Initial review time, value: 15, unit: minutes per contract, source: estimate, note: Time locating sources and verifying each of five pilot contracts.}
+    - {id: followup_minutes, label: Monitoring review time, value: 90, unit: minutes per engagement, source: estimate, note: Track approval review and changes across the first three monitoring periods.}
+    - {id: hour_value, label: Owner hourly value, value: 700, unit: INR per hour, source: estimate, note: Substitute the owner's alternative hourly earnings.}
+  formulas:
+    - {id: review_hours, label: Hands-on time, unit: hours, expr: "(a.papers * a.initial_minutes + a.followup_minutes) / 60"}
+    - {id: desk_cost, label: Review labour cost, unit: INR, expr: "f.review_hours * a.hour_value"}
+    - {id: desk_margin, label: Fee less review labour, unit: INR, expr: "params.setup_fee - f.desk_cost"}
+  sensitivity:
+    - Compare thin and amendment-heavy portfolios separately. The estimate excludes advocate time and external document preparation.
+check_before_relying:
+  - The source research did not establish local demand or prices for a managed abstraction service. Test willingness to pay and actual review minutes with local pilots.
+  - The UK law firm article illustrates an operating problem. Any question about a particular agreement's legal effect or confidentiality terms goes to the client's own counsel.
+limits:
+  - id: legal-review
+    kind: professional
+    rule: The desk records factual extracts and dates. A human legal reviewer addresses conflicting terms, business-day rules, disputed performance and notice validity.
+    handling: Put the row on hold, preserve both sources, and accept a dated direction from the client's named reviewer before resuming.
+    sources: [sprintlaw, ironclad]
+    enforced_by: [ready_to_clear, safe_words]
+  - id: date-evidence
+    kind: ethics
+    rule: Distinguish a pending renewal decision from missing evidence after the recorded date.
+    handling: Remind on the reviewed notice deadline with its clause and use the missed queue for checking evidence after the date.
+    sources: [ironclad, reminder-cases]
+    enforced_by: [renewal_ready, may_mark_missed]

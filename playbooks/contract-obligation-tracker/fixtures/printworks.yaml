@@ -1,0 +1,42 @@
+note: Fictional entities, signed-copy references and non-deliverable example addresses.
+records:
+  - ref: adviser
+    type: cot_referral
+    fields:
+      firm: Grove Ledger Advisory
+      email: enquiries@grove-ledger.example
+      source_page: https://grove-ledger.example/services/handover
+      reason: the page on your work helping independent workshops through finance handovers
+      confirmed_route: true
+      readable_copies: true
+      immediate_trigger: true
+      advice_only: false
+  - ref: paper-desk
+    type: cot_engagement
+    state: monitoring
+    fields:
+      portfolio: Paper Kite Printworks
+      contact_name: Riya Sethi
+      email: riya@paper-kite.example
+      scope_ref: PK-SCOPE-01
+      counsel_ref: Letter from designated counsel held in the client folder
+      monitor_through: "2027-03-31"
+      handover_ref: PK-HANDOVER-01
+  - ref: folder
+    type: cot_contract
+    fields:
+      contract_label: Finishing line maintenance PK-17
+      engagement: paper-desk
+      parties: Paper Kite Printworks and Quillstar Maintenance
+      original_ref: PK-17 signed v1.pdf
+      effective_on: "2026-02-01"
+      amendment_index: A1 signed v2 is filed separately
+  - ref: renewal
+    type: cot_obligation
+    fields: {action_label: PK-17 maintenance renewal 2027, contract: folder, engagement: paper-desk, obligation_kind: renewal}
+  - ref: replacement
+    type: cot_obligation
+    fields: {action_label: PK-17 maintenance renewal 2027, contract: folder, engagement: paper-desk, obligation_kind: renewal, replaces: renewal}
+  - ref: certificate
+    type: cot_obligation
+    fields: {action_label: PK-17 machine insurance certificate 2026, contract: folder, engagement: paper-desk, obligation_kind: insurance}

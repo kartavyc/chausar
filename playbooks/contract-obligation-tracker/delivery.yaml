@@ -1,0 +1,117 @@
+steps:
+  - id: inventory
+    title: Reconcile executed versions and create draft rows
+    owner: owner
+    consumes: [client document index, executed documents, signed scope]
+    produces: [cot_contract.contract_label, cot_contract.engagement, cot_contract.parties, cot_contract.original_ref, cot_contract.effective_on, cot_contract.amendment_index, cot_obligation.action_label, cot_obligation.contract, cot_obligation.engagement, cot_obligation.obligation_kind, cot_obligation.replaces]
+    how: Index files in the approved client folder by signed filename and revision. Compare counterparties, execution date and document identity before entering a new contract. Start one draft per action and occurrence and link any successor to the row it replaces.
+    if_fails: Enter missing or illegible pages in the amendment index, keep affected rows out of monitoring, and ask the contact for the precise pages or a readable copy.
+  - id: extract
+    title: Prepare a candidate clause extract
+    owner: clause-reader
+    consumes: [owner-authorised excerpt and signed version label]
+    produces: [literal extract and open source questions for human comparison]
+    workflow: extract-clause#extract
+    approval: true
+    how: Ask the owner to confirm that the client permits model processing of this exact excerpt. Record the citation, short wording and unresolved question for comparison with the signed original.
+    if_fails: Set the excerpt aside and have the owner read the signed source manually. Unclear wording stays unapproved.
+  - id: review
+    title: Clear the source and administrative date
+    owner: owner
+    consumes: [approved draft, signed clause, named action owner, written date approval]
+    produces: [cot_obligation.clause_ref, cot_obligation.page_no, cot_obligation.clause_label, cot_obligation.anchor_on, cot_obligation.notice_days, cot_obligation.due_on, cot_obligation.action_owner, cot_obligation.review_ref, cot_obligation.legal_ref, cot_obligation.replacement_id]
+    workflow: review-obligation#approve
+    checks: [ready_to_clear]
+    approval: true
+    how: Compare the printed clause with all signed amendments. Supply the literal calendar-day lead for renewals, or the printed fixed date for another action. Review the computed date and approve against the client’s written reference.
+    if_fails: Leave the row out of clearance. When the source or convention requires interpretation, ask the client's designated legal reviewer for dated written direction.
+  - id: triage
+    title: Capture disagreement, amendment or completion
+    owner: owner
+    consumes: [new signed amendment, competing claim or completion evidence]
+    produces: [cot_obligation.hold_ref, cot_obligation.alternate_on, cot_obligation.completion_ref, cot_obligation.completed_on]
+    workflow: record-obligation-event#classify
+    how: Put the row on hold for a conflicting claim, changed source or missing page. Keep the old approved date and cite the competing evidence. For closure, compare the actual date and reference against the action and ask the client if it does not match.
+    if_fails: Reopen the current row and reconcile outstanding evidence or the linked successor. Leave a visible hold while counsel or the client answers.
+  - id: monitor
+    title: Monitor cleared deadlines and prepare internal renewal alerts
+    owner: owner
+    consumes: [cleared obligation, active scope, designated internal recipient]
+    produces: [Outreach approval and delivery receipts, missed-evidence queue]
+    workflow: watch-obligations#queue
+    checks: [renewal_ready, may_mark_missed, safe_words]
+    approval: true
+    how: Use the daily run and review each timed note in Outreach. Compare the cited deadline to the signed copy and check the recipient. Check the missed queue each morning and ask for evidence before classifying an action as actually late.
+    if_fails: Review an omitted window, a refused account or an uncertain receipt in Outreach. Check the underlying file and speak to the internal owner when appropriate. An uncertain delivery stays unrepeated.
+  - id: handover
+    title: Reconcile the accepted register and establish the billable handover
+    owner: owner
+    consumes: [register, source index, missed queue, client confirmation]
+    produces: [private versioned register snapshot, cot_engagement.handover_ref, cot_engagement.customer]
+    workflow: build-handover#save
+    approval: true
+    how: Run the handover workflow for the engagement, review the generated private snapshot, and go through it with the contact. Reconcile each signed contract in the source index with the obligation rows or the reason it lacks rows. Keep excluded and disputed entries visible and record written acceptance in the engagement.
+    if_fails: Leave the handover reference blank and resolve the difference before drafting a fee. The owner uses the agreed secure delivery route for the register.
+checks:
+  - id: ready_to_clear
+    title: The record has an actionable source and approved date
+    applies_to: cot_obligation
+    kind: rule
+    rule: "not empty(fields.clause_ref) and fields.page_no > 0 and not empty(fields.clause_label) and not empty(fields.anchor_on) and not empty(fields.due_on) and not empty(fields.action_owner) and not empty(fields.review_ref) and (state != 'held' or not empty(fields.legal_ref)) and (empty(fields.replaces) or not empty(fields.legal_ref))"
+    severity: block
+    fail: Check the file and page, exact clause, action owner, date, and applicable approval references.
+  - id: renewal_ready
+    title: Renewal has a positive calendar lead and an upcoming reviewed notice date
+    applies_to: cot_obligation
+    kind: rule
+    rule: "state == 'cleared' and fields.obligation_kind == 'renewal' and not empty(fields.due_on) and days_until(fields.due_on) > 0 and days_until(fields.due_on) <= 90 and fields.notice_days > 0 and not empty(fields.clause_ref) and fields.page_no > 0 and not empty(fields.clause_label) and not empty(fields.review_ref) and not empty(fields.action_owner) and empty(fields.completion_ref)"
+    severity: block
+    fail: No timed renewal alert is due for this row.
+  - id: may_mark_missed
+    title: A cleared deadline passed without completion evidence
+    applies_to: cot_obligation
+    kind: rule
+    rule: "state == 'cleared' and not empty(fields.due_on) and days_until(fields.due_on) < 0 and empty(fields.completion_ref)"
+    severity: block
+    fail: Keep the current stage until the cleared date passes without completion evidence.
+  - id: safe_words
+    title: Alerts cite the reviewed source and refer notice questions to counsel
+    applies_to: message
+    kind: rule
+    rule: "not empty(fields.clause_ref) and contains(text, fields.clause_ref) and contains(text, fields.clause_label) and contains(text, 'legal reviewer') and not any_of(lower(text), ['breach confirmed', 'you are in breach', 'you can terminate', 'the clause is unenforceable'])"
+    severity: block
+    fail: Remove any legal conclusion and check the source and legal review wording.
+evidence:
+  - {id: dated-source, what: "Signed version and page, printed clause, client approval reference and calendar calculation.", proves: The origin of the tracked deadline and who agreed it., kind: record, required_for: [review, monitor]}
+  - {id: competing-source, what: "Prior approval plus competing date and reference or the linked signed successor.", proves: Why a deadline left monitoring and what replaced it., kind: record, required_for: [triage]}
+  - {id: outcome-receipt, what: "Actual date and client-supplied acknowledgment or completion reference.", proves: Why the desk closed the obligation and when the client reported performance., kind: record, required_for: [triage, handover]}
+exceptions:
+  - id: contested-date
+    when: Two dates or contradictory clauses are found.
+    handled_by: owner
+    action: Keep both sources and send the question privately to the client's named legal reviewer after the client agrees. Record the direction in a new review.
+    raise_after_hours: 24
+    detect: {type: cot_obligation, state: held}
+  - id: missed-evidence
+    when: The recorded date passed while the row was cleared and no completion reference was held.
+    handled_by: owner
+    action: Ask the responsible person for the actual action date and proof. If evidence confirms the action was missed, the client and counsel decide what to do.
+    raise_after_hours: 24
+    detect: {type: cot_obligation, state: missed}
+  - id: amendment
+    when: An executed amendment could change an obligation.
+    handled_by: owner
+    action: Hold the earlier version and link a draft successor. Compare the exact replacement clause, then get the cited legal direction and client approval before clearing the successor.
+  - id: missing-scan
+    when: The signed version, execution page or clause page is unavailable.
+    handled_by: owner
+    action: Record the specific missing page in the contract index and request an authorised copy. Keep the affected item in draft or held until resolved.
+  - id: old-mail
+    when: An approval refers to a changed source, date or recipient, or the scheduled time is missed.
+    handled_by: owner
+    action: Check Outreach's condition and timing result. Use the dashboard and approved client channel to agree how to surface a missed reminder without resending an uncertain delivery.
+first_delivery:
+  - Confirm written sharing permission, the approved source folder and the client's designated recipient, counsel and action owners.
+  - Count distinct executed agreements and every amendment. Reconcile each family to the intake index before any operational date is approved.
+  - Independently recompute the first renewal deadline from the displayed renewal date and literal calendar-day lead. Verify the first timed approval and test the procedure for a disputed date.
+  - Review the accepted register and open questions with the client. Track the minutes spent checking sources and approvals to update the pricing estimates.

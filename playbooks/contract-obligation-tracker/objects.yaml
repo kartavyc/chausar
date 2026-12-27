@@ -1,0 +1,115 @@
+types:
+  - name: cot_referral
+    title: Contract register referral
+    plural: Contract register referrals
+    icon: users
+    description: A consented introduction or a relevant public business enquiry route.
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: email, title: Business enquiries email, kind: email, sensitive: true}
+      - {name: source_page, title: Published enquiries page, kind: url}
+      - {name: reason, title: How we found the firm, kind: text}
+      - {name: confirmed_route, title: An adviser can introduce the contract owner, kind: boolean}
+      - {name: readable_copies, title: Client has shareable signed copies, kind: boolean}
+      - {name: immediate_trigger, title: Renewal or handover imminent, kind: boolean}
+      - {name: advice_only, title: The request needs legal advice, kind: boolean}
+    states:
+      states:
+        - {name: found, explain: A prospective referrer to verify.}
+        - {name: approached, explain: One introduction was prepared for review.}
+        - {name: qualified, explain: A named buyer meets the intake conditions.}
+        - {name: accepted, explain: The buyer accepted the scope in writing., final: true}
+        - {name: declined, explain: The opportunity ended., final: true}
+      transitions:
+        - {from: found, event: prepare, to: approached, by: [owner, system]}
+        - {from: found, event: decline, to: declined, by: [owner]}
+        - {from: approached, event: qualify, to: qualified, guard: "fields.confirmed_route == true and fields.readable_copies == true and fields.advice_only != true", by: [owner]}
+        - {from: approached, event: decline, to: declined, by: [owner]}
+        - {from: qualified, event: accept, to: accepted, by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+  - name: cot_engagement
+    title: Contract register engagement
+    plural: Contract register engagements
+    icon: briefcase
+    description: An authorised portfolio with one named recipient and a documented handover.
+    title_field: portfolio
+    fields:
+      - {name: portfolio, title: Portfolio label, kind: text, required: true}
+      - {name: contact_name, title: Designated internal recipient, kind: text, sensitive: true}
+      - {name: email, title: Designated internal email, kind: email, sensitive: true}
+      - {name: scope_ref, title: Signed scope and sharing authority reference, kind: text, sensitive: true}
+      - {name: counsel_ref, title: Client’s designated legal reviewer or referral route, kind: text, sensitive: true}
+      - {name: monitor_through, title: Last day of monitoring, kind: date}
+      - {name: customer, title: Bill to, kind: relation, to: organisation}
+      - {name: handover_ref, title: Written register acceptance reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: Waiting for sharing authority and a named recipient.}
+        - {name: monitoring, explain: The agreed portfolio can receive reviewed reminders.}
+        - {name: ended, explain: The monitoring period ended., final: true}
+      transitions:
+        - {from: intake, event: start, to: monitoring, guard: "not empty(fields.contact_name) and not empty(fields.email) and not empty(fields.scope_ref) and not empty(fields.counsel_ref) and not empty(fields.monitor_through) and days_until(fields.monitor_through) >= 0", by: [owner]}
+        - {from: intake, event: close, to: ended, by: [owner]}
+        - {from: monitoring, event: close, to: ended, by: [owner]}
+  - name: cot_contract
+    title: Executed contract
+    plural: Executed contracts
+    icon: file
+    description: The signed original and its amendments, held in the client's authorised folder.
+    title_field: contract_label
+    fields:
+      - {name: contract_label, title: Contract label, kind: text, required: true}
+      - {name: engagement, title: Engagement, kind: relation, to: cot_engagement, required: true}
+      - {name: parties, title: Parties as signed, kind: text, required: true, sensitive: true}
+      - {name: original_ref, title: Executed original file and revision, kind: text, required: true, sensitive: true}
+      - {name: effective_on, title: Effective date as read, kind: date}
+      - {name: amendment_index, title: Signed amendments and missing versions, kind: long_text, sensitive: true}
+  - name: cot_obligation
+    title: Contract obligation
+    plural: Contract obligations
+    icon: calendar
+    description: One occurrence of a renewal notice decision or an operational commitment, with an approved source, current state and audit history.
+    title_field: action_label
+    fields:
+      - {name: action_label, title: Action, kind: text, required: true}
+      - {name: contract, title: Contract, kind: relation, to: cot_contract, required: true}
+      - {name: engagement, title: Engagement, kind: relation, to: cot_engagement, required: true}
+      - {name: action_owner, title: Internal person responsible, kind: text, sensitive: true}
+      - {name: obligation_kind, title: Kind of action, kind: select, options: [renewal, payment, delivery, insurance, reporting, other], required: true}
+      - {name: clause_ref, title: Signed filename and version, kind: text}
+      - {name: page_no, title: PDF page number, kind: integer}
+      - {name: clause_label, title: Section or clause identifier, kind: text}
+      - {name: anchor_on, title: Express date or renewal date, kind: date}
+      - {name: notice_days, title: Express calendar days before renewal, kind: integer}
+      - {name: due_on, title: Reviewed operational deadline, kind: date}
+      - {name: days_left, title: Calendar days to reviewed deadline, kind: computed, expr: "days_until(fields.due_on)"}
+      - {name: review_ref, title: Unique dated client approval and revision reference, kind: text, sensitive: true}
+      - {name: alternate_on, title: Competing date, kind: date}
+      - {name: hold_ref, title: Competing source or reason for review, kind: long_text, sensitive: true}
+      - {name: legal_ref, title: Dated direction from named legal reviewer, kind: text, sensitive: true}
+      - {name: completion_ref, title: Client evidence of completion, kind: text, sensitive: true}
+      - {name: completed_on, title: Actual completion date, kind: date}
+      - {name: replaces, title: Earlier row this signed revision replaces, kind: relation, to: cot_obligation}
+      - {name: replacement_id, title: Approved successor row key, kind: text}
+    states:
+      states:
+        - {name: draft, explain: Source candidate awaiting human verification.}
+        - {name: cleared, explain: A person compared the exact source and approved the administrative date.}
+        - {name: held, explain: "A conflict, missing source, or unresolved legal question stops reminders."}
+        - {name: missed, explain: The recorded date passed without completion evidence.}
+        - {name: completed, explain: Completion evidence was received from the client., final: true}
+        - {name: superseded, explain: A signed revision replaced this dated row. The old record is retained., final: true}
+        - {name: withdrawn, explain: The candidate was excluded after review., final: true}
+      transitions:
+        - {from: draft, event: clear, to: cleared, guard: "not empty(fields.due_on) and not empty(fields.review_ref) and not empty(fields.clause_ref) and fields.page_no > 0", by: [owner, system]}
+        - {from: held, event: clear, to: cleared, guard: "not empty(fields.due_on) and not empty(fields.review_ref) and not empty(fields.legal_ref)", by: [owner, system]}
+        - {from: draft, event: hold, to: held, by: [owner, system]}
+        - {from: cleared, event: hold, to: held, by: [owner, system]}
+        - {from: missed, event: hold, to: held, by: [owner, system]}
+        - {from: cleared, event: lapse, to: missed, guard: "days_until(fields.due_on) < 0 and empty(fields.completion_ref)", by: [system]}
+        - {from: missed, event: complete, to: completed, guard: "not empty(fields.completion_ref) and not empty(fields.completed_on)", by: [owner, system]}
+        - {from: cleared, event: complete, to: completed, guard: "not empty(fields.completion_ref) and not empty(fields.completed_on)", by: [owner, system]}
+        - {from: held, event: replace, to: superseded, guard: "not empty(fields.replacement_id)", by: [owner, system]}
+        - {from: draft, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: held, event: withdraw, to: withdrawn, by: [owner]}

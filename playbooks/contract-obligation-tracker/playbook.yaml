@@ -1,0 +1,72 @@
+format: 1
+id: contract-obligation-tracker
+version: 1.0.0
+title: Contract obligation tracker
+summary: Keep a clause-cited register of contract actions and bring renewal decisions forward to their notice deadlines. Route conflicts and passed dates to the people responsible.
+category: professional-services
+tags: [contracts, obligations, amendments, renewal-notices]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: calendar
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: desk_name, question: What name signs the desk's letters?, kind: text, sample: Span Register Desk, shareable: false}
+  - {id: city, question: Where should the referral search start?, kind: text, sample: Pune}
+  - {id: desk_mailbox, question: Which mailbox owned by the desk should write to clients and advisers?, kind: connection, sample: con_contract_desk, shareable: false}
+  - {id: setup_fee, question: What fixed fee did you set for the agreed register and monitoring scope?, kind: money, sample: "8500"}
+  - {id: due_days, question: How many days do clients have to pay the invoice?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which GST treatment has your accountant confirmed?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What GST rate has your accountant confirmed when applicable?, kind: percent, required: false, sample: "18"}
+permissions:
+  - id: public-referral-research
+    title: Read public adviser pages and enter possible referral contacts
+    why: The researcher records an attributable business enquiry route for the owner to review.
+    rule: allow
+    tools: [browser.read, objects.create]
+    agents: [referral-researcher]
+    count_per_day: 15
+  - id: no-direct-mail
+    title: Agents cannot send mail directly
+    why: A person reviews the specific description and recipient in Outreach.
+    rule: deny
+    tools: [inbox.send]
+    agents: [referral-researcher, clause-reader]
+  - id: invoice-approval
+    title: Ask the owner before issuing an invoice
+    why: The owner confirms that the fee and billing details match the accepted scope.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: ironclad
+    title: Auditing supplier auto-renewals
+    publisher: Ironclad
+    url: https://ironcladapp.com/resources/articles/auditing-supplier-auto-renewals
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A supplier renewal audit tracks the required notice date separately from the renewal date.
+  - id: reminder-cases
+    title: Real-world failures from missed contract renewals
+    publisher: Expiration Reminder
+    url: https://www.expirationreminder.com/blog/real-world-failures-missed-contract-renewals
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Unverified vendor case examples illustrate questions to ask about missed notice periods and gaps in evidence.
+  - id: sprintlaw
+    title: Managing business contract, lease and policy expiry dates
+    publisher: Sprintlaw UK
+    url: https://www.sprintlaw.co.uk/articles/managing-business-contract-lease-and-policy-expiry-dates-in-the-uk/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The research summary describes operational dependence on a single inbox or employee. It cannot establish a legal conclusion for an Indian agreement.
+  - id: zoho
+    title: Zoho Contracts pricing
+    publisher: Zoho
+    url: https://www.zoho.com/contracts/pricing.html
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Contract lifecycle software is a subscription alternative. The research note's reported INR pricing needs confirmation before a comparison.
+changes: ["1.0.0. Add the contract obligations and renewal notice desk."]

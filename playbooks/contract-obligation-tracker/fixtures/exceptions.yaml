@@ -1,0 +1,30 @@
+note: A separate fictional portfolio with an incomplete signed copy and two candidate duplicates.
+records:
+  - ref: glass-desk
+    type: cot_engagement
+    state: monitoring
+    fields:
+      portfolio: Prism Jar Fabrication
+      contact_name: Neel Mehta
+      email: neel@prism-jar.example
+      scope_ref: PJ-SCOPE-01
+      counsel_ref: Counsel via the client sponsor
+      monitor_through: "2027-12-31"
+  - ref: glass-contract
+    type: cot_contract
+    fields:
+      contract_label: Compressor service PJ-6
+      engagement: glass-desk
+      parties: Prism Jar Fabrication and Bay Valve Repair
+      original_ref: PJ-6 signed bundle.pdf
+      effective_on: "2026-09-01"
+      amendment_index: Signature page present. Renewal clause page missing.
+  - ref: missing
+    type: cot_obligation
+    fields: {action_label: PJ-6 compressor renewal 2027, contract: glass-contract, engagement: glass-desk, obligation_kind: renewal}
+  - ref: duplicate-one
+    type: cot_obligation
+    fields: {action_label: PJ-6 calibration report January 2027, contract: glass-contract, engagement: glass-desk, obligation_kind: reporting}
+  - ref: duplicate-two
+    type: cot_obligation
+    fields: {action_label: PJ-6 calibration report January 2027, contract: glass-contract, engagement: glass-desk, obligation_kind: reporting}

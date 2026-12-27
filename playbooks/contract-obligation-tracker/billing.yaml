@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: setup-invoice
+    title: Accepted obligation register fee
+    every: once
+    for: {type: cot_engagement, bill_to: customer, if: "in(state, ['monitoring', 'ended']) and not empty(fields.handover_ref)"}
+    components: [setup]
+    message: invoice-note
+terms: Draft one fixed invoice against the recorded written acceptance. The owner reviews and issues it in Money.
+late:
+  - Check that the client received the issued invoice and follow up in the agreed client thread if appropriate.
+disputes: Compare the issued invoice with the signed scope and the accepted register. The owner makes any correction in Money after checking with the client.
+tax: Confirm applicable GST treatment and complete invoice details with the desk's accountant before issue.

@@ -1,0 +1,19 @@
+id: repeated-obligation
+title: Two candidates for the same signed action cannot be cleared until the owner reconciles them
+kind: duplicate
+fixtures: [fixtures/exceptions.yaml]
+steps:
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:duplicate-one", source_file: PJ-6 signed bundle.pdf, page_no: 5, clause_label: § 7, anchor_on: "2027-01-20", action_owner: Neel Mehta, review_ref: PJ-REVIEW-05}
+      choices: {bad_input: noted}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:duplicate-one"}, expect: {output: {state: draft}}}
+  - call: {op: objects.move, input: {id: "$fixture:duplicate-two", event: withdraw}, expect: {output: {state: withdrawn}}}
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:duplicate-one", source_file: PJ-6 signed bundle.pdf, page_no: 5, clause_label: § 7, anchor_on: "2027-01-20", action_owner: Neel Mehta, review_ref: PJ-REVIEW-05}
+      choices: {approve: confirmed}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:duplicate-one"}, expect: {output: {state: cleared, fields: {due_on: "2027-01-20"}}}}
+  - sent: {expect: 0}

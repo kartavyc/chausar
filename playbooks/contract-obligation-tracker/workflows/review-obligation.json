@@ -1,0 +1,551 @@
+{
+  "id": "review-obligation",
+  "title": "Approve a clause-cited obligation",
+  "summary": "Confirm a literal calendar-day deadline or a dated commitment. Replace a prior obligation only after the approved successor is reserved on the held predecessor.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": { "x": 0, "y": 0 }
+      },
+      {
+        "id": "row",
+        "kind": "tool",
+        "title": "Open the obligation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.obligation_id }}"
+          }
+        },
+        "position": { "x": 0, "y": 150 }
+      },
+      {
+        "id": "contract",
+        "kind": "tool",
+        "title": "Open the signed contract index",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.row.output.fields.contract }}"
+          }
+        },
+        "position": { "x": 0, "y": 300 }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read sharing scope",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.row.output.fields.engagement }}"
+          }
+        },
+        "position": { "x": 0, "y": 450 }
+      },
+      {
+        "id": "same_action",
+        "kind": "tool",
+        "title": "Find rows for this contract action and occurrence",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cot_obligation",
+            "where": [
+              {
+                "field": "contract",
+                "op": "eq",
+                "value": "{{ nodes.row.output.fields.contract }}"
+              },
+              {
+                "field": "action_label",
+                "op": "eq",
+                "value": "{{ nodes.row.output.title }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": { "x": 240, "y": 0 }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Check scope and calculate the operative date",
+        "config": {
+          "code": "const {row, contract, engagement, candidate} = input;\nconst value = (s) => String(s ?? '').trim();\nconst day = (s) => {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(s)) return NaN;\n  const ms = Date.parse(s + 'T00:00:00Z');\n  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === s ? ms : NaN;\n};\nconst f = row.fields;\nconst needsCounsel = row.state === 'held' || Boolean(f.replaces);\nif (input.total > input.same.length || f.replacement_id || input.same.some(other =>\n    other.id !== row.id && other.id !== f.replaces && other.fields.replaces !== row.id\n    && (other.fields.replaces || null) === (f.replaces || null)\n    && !['superseded', 'withdrawn'].includes(other.state))) {\n  throw new Error('This contract action already has another active row or an approved successor. Reconcile the records before clearance.');\n}\nif (row.type !== 'cot_obligation' || row.archived || !['draft', 'held'].includes(row.state)\n    || contract.type !== 'cot_contract' || contract.archived || contract.fields.engagement !== engagement.id\n    || engagement.type !== 'cot_engagement' || engagement.archived || engagement.state !== 'monitoring'\n    || String(engagement.fields.monitor_through) < input.today) {\n  throw new Error('Use a draft or held row in an authorised engagement with its own executed contract.');\n}\nif (!value(candidate.source_file) || !value(candidate.clause_label) || !value(candidate.action_owner)\n    || !value(candidate.review_ref) || candidate.review_ref === f.review_ref || candidate.review_ref.length > 400\n    || !Number.isInteger(Number(candidate.page_no)) || Number(candidate.page_no) < 1) {\n  throw new Error('Give the signed file and version, positive PDF page, clause, action owner and a new written approval reference.');\n}\nif (needsCounsel && !value(candidate.legal_ref)) {\n  throw new Error('A held row or signed replacement needs a dated direction from the client’s named legal reviewer.');\n}\nconst anchor = value(candidate.anchor_on);\nconst renewal = f.obligation_kind === 'renewal';\nconst lead = value(candidate.notice_days);\nif (!Number.isFinite(day(anchor)) || (renewal && (!/^\\d+$/.test(lead) || Number(lead) < 1 || Number(lead) > 730))\n    || (!renewal && lead !== '')) {\n  throw new Error('Enter the printed date and, for a renewal, a literal whole number of calendar days. Route all other conventions to the legal reviewer.');\n}\nconst due = new Date(day(anchor) - (renewal ? Number(lead) : 0) * 86400000).toISOString().slice(0, 10);\nif (contract.fields.effective_on && due < contract.fields.effective_on) {\n  throw new Error('The computed deadline predates the contract’s recorded effective date.');\n}\nreturn {due, lead: renewal ? Number(lead) : 0, has_previous: Boolean(f.replaces)};\n",
+          "input": {
+            "row": "{{ nodes.row.output }}",
+            "contract": "{{ nodes.contract.output }}",
+            "engagement": "{{ nodes.engagement.output }}",
+            "today": "{{ now[:10] }}",
+            "same": "{{ nodes.same_action.output.rows }}",
+            "total": "{{ nodes.same_action.output.total }}",
+            "candidate": {
+              "source_file": "{{ trigger.source_file }}",
+              "page_no": "{{ trigger.page_no }}",
+              "clause_label": "{{ trigger.clause_label }}",
+              "anchor_on": "{{ trigger.anchor_on }}",
+              "notice_days": "{{ trigger.notice_days | default('', true) }}",
+              "action_owner": "{{ trigger.action_owner }}",
+              "review_ref": "{{ trigger.review_ref }}",
+              "legal_ref": "{{ trigger.legal_ref | default('', true) }}"
+            }
+          }
+        },
+        "position": { "x": 240, "y": 150 },
+        "on_error": "branch"
+      },
+      {
+        "id": "bad_input",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "{{ nodes.validate.output.error.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 240, "y": 300 }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Compare the signed file and all signed amendments. Clear {{ nodes.row.output.title }} from {{ trigger.source_file }}, PDF page {{ trigger.page_no }}, {{ trigger.clause_label }}, with {{ nodes.validate.output.result.due }} as the administrative deadline? Verify the client’s written agreement and any required legal direction.",
+          "choices": [
+            {
+              "id": "confirmed",
+              "label": "Confirm the cited date"
+            },
+            {
+              "id": "defer",
+              "label": "Leave for review"
+            }
+          ],
+          "details": "Client approval {{ trigger.review_ref }}. Legal direction {{ trigger.legal_ref | default('not required for this row', true) }}."
+        },
+        "position": { "x": 240, "y": 450 }
+      },
+      {
+        "id": "has_previous",
+        "kind": "condition",
+        "title": "Does this row replace a prior obligation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.validate.output.result.has_previous }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 0 }
+      },
+      {
+        "id": "previous",
+        "kind": "tool",
+        "title": "Read the predecessor",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.row.output.fields.replaces }}"
+          }
+        },
+        "position": { "x": 480, "y": 150 }
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Verify predecessor and its reserved successor",
+        "config": {
+          "code": "const {old, fresh} = input;\nif (old.id === fresh.id || old.type !== 'cot_obligation' || old.archived\n    || old.fields.contract !== fresh.fields.contract || old.fields.engagement !== fresh.fields.engagement\n    || old.fields.obligation_kind !== fresh.fields.obligation_kind || old.title !== fresh.title\n    || !['held', 'superseded'].includes(old.state)\n    || (old.fields.replacement_id && old.fields.replacement_id !== fresh.id)\n    || (old.state === 'superseded' && old.fields.replacement_id !== fresh.id)) {\n  throw new Error('The predecessor must belong to this contract and engagement, be on hold, and have no other successor.');\n}\nreturn {superseded: old.state === 'superseded'};\n",
+          "input": {
+            "old": "{{ nodes.previous.output }}",
+            "fresh": "{{ nodes.row.output }}"
+          }
+        },
+        "position": { "x": 480, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "bad_previous",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "{{ nodes.match.output.error.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 450 }
+      },
+      {
+        "id": "retired",
+        "kind": "condition",
+        "title": "Is this predecessor already marked superseded for this row?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.superseded }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 720, "y": 0 }
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Reserve this successor on the predecessor",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.previous.output.id }}",
+            "version": "{{ nodes.previous.output.version }}",
+            "fields": {
+              "replacement_id": "{{ nodes.row.output.id }}"
+            }
+          }
+        },
+        "position": { "x": 720, "y": 150 },
+        "on_error": "branch"
+      },
+      {
+        "id": "replace",
+        "kind": "tool",
+        "title": "Preserve the old row as superseded",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.previous.output.id }}",
+            "event": "replace"
+          }
+        },
+        "position": { "x": 720, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "store",
+        "kind": "tool",
+        "title": "Record the approved source and due date",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.row.output.id }}",
+            "version": "{{ nodes.row.output.version }}",
+            "fields": {
+              "clause_ref": "{{ trigger.source_file }}",
+              "page_no": "{{ trigger.page_no }}",
+              "clause_label": "{{ trigger.clause_label }}",
+              "anchor_on": "{{ trigger.anchor_on }}",
+              "notice_days": "{{ nodes.validate.output.result.lead }}",
+              "due_on": "{{ nodes.validate.output.result.due }}",
+              "action_owner": "{{ trigger.action_owner }}",
+              "review_ref": "{{ trigger.review_ref }}",
+              "legal_ref": "{{ trigger.legal_ref | default('', true) }}"
+            }
+          }
+        },
+        "position": { "x": 720, "y": 450 },
+        "on_error": "branch"
+      },
+      {
+        "id": "check",
+        "kind": "tool",
+        "title": "Check the approved record",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "ready_to_clear",
+            "record": "{{ nodes.row.output.id }}"
+          }
+        },
+        "position": { "x": 960, "y": 0 }
+      },
+      {
+        "id": "passed",
+        "kind": "condition",
+        "title": "Is all review evidence on the record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 960, "y": 150 }
+      },
+      {
+        "id": "clear",
+        "kind": "tool",
+        "title": "Clear the date for monitoring",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.row.output.id }}",
+            "event": "clear"
+          }
+        },
+        "position": { "x": 960, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "conflict",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "The record changed or could not be moved. Reopen both rows, check the reserved successor, and rerun with the current approval.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 960, "y": 450 }
+      },
+      {
+        "id": "bad_record",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Review evidence did not pass. The item remains outside clearance. Open the record and check the citation and approval.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 1200, "y": 0 }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The obligation is cleared",
+        "config": {},
+        "position": { "x": 1200, "y": 150 }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "No new deadline cleared",
+        "config": {},
+        "position": { "x": 1200, "y": 300 }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "row"
+      },
+      {
+        "from": "row",
+        "to": "contract"
+      },
+      {
+        "from": "contract",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "same_action"
+      },
+      {
+        "from": "same_action",
+        "to": "validate"
+      },
+      {
+        "from": "validate",
+        "to": "approve"
+      },
+      {
+        "from": "validate",
+        "to": "bad_input",
+        "port": "error"
+      },
+      {
+        "from": "bad_input",
+        "to": "held"
+      },
+      {
+        "from": "approve",
+        "to": "has_previous",
+        "port": "confirmed"
+      },
+      {
+        "from": "approve",
+        "to": "held",
+        "port": "defer"
+      },
+      {
+        "from": "has_previous",
+        "to": "previous",
+        "port": "yes"
+      },
+      {
+        "from": "has_previous",
+        "to": "store",
+        "port": "no"
+      },
+      {
+        "from": "previous",
+        "to": "match"
+      },
+      {
+        "from": "match",
+        "to": "retired"
+      },
+      {
+        "from": "match",
+        "to": "bad_previous",
+        "port": "error"
+      },
+      {
+        "from": "bad_previous",
+        "to": "held"
+      },
+      {
+        "from": "retired",
+        "to": "store",
+        "port": "yes"
+      },
+      {
+        "from": "retired",
+        "to": "reserve",
+        "port": "no"
+      },
+      {
+        "from": "reserve",
+        "to": "replace"
+      },
+      {
+        "from": "replace",
+        "to": "store"
+      },
+      {
+        "from": "store",
+        "to": "check"
+      },
+      {
+        "from": "check",
+        "to": "passed"
+      },
+      {
+        "from": "passed",
+        "to": "clear",
+        "port": "yes"
+      },
+      {
+        "from": "passed",
+        "to": "bad_record",
+        "port": "no"
+      },
+      {
+        "from": "bad_record",
+        "to": "held"
+      },
+      {
+        "from": "reserve",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "replace",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "store",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "clear",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "conflict",
+        "to": "held"
+      },
+      {
+        "from": "clear",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "obligation_id",
+        "label": "Draft or held obligation",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "source_file",
+        "label": "Signed file and revision label",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "page_no",
+        "label": "PDF page",
+        "kind": "integer",
+        "required": true
+      },
+      {
+        "id": "clause_label",
+        "label": "Printed clause identifier",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "anchor_on",
+        "label": "Printed renewal or obligation date",
+        "kind": "date",
+        "required": true
+      },
+      {
+        "id": "notice_days",
+        "label": "Explicit calendar days before renewal",
+        "kind": "integer",
+        "required": false
+      },
+      {
+        "id": "action_owner",
+        "label": "Person who owns the action",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "review_ref",
+        "label": "New written client approval and revision reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "legal_ref",
+        "label": "Dated direction from the named legal reviewer",
+        "kind": "text",
+        "required": false
+      }
+    ]
+  }
+}

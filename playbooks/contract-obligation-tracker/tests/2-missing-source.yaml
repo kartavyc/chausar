@@ -1,0 +1,18 @@
+id: missing-signed-page
+title: Missing sources stay held and a renewal cannot clear without dated legal direction
+kind: missing_information
+fixtures: [fixtures/exceptions.yaml]
+steps:
+  - form: {answers: {portfolio: Prism Jar Fabrication}, expect: {missing: [contact_name, email, scope_ref, counsel_ref, monitor_through]}}
+  - workflow:
+      id: record-obligation-event
+      input: {obligation_id: "$fixture:missing", event_kind: missing_source, evidence: "PJ-6 signed bundle.pdf skips PDF page 11 and the renewal clause."}
+      expect: {}
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:missing", source_file: PJ-6 unsigned correction.pdf, page_no: 1, clause_label: § 5, anchor_on: "2027-03-01", notice_days: 30, action_owner: Neel Mehta, review_ref: PJ-OPEN-QUESTION}
+      choices: {bad_input: noted}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:missing"}, expect: {output: {state: held, fields: {hold_ref: "missing_source | PJ-6 signed bundle.pdf skips PDF page 11 and the renewal clause."}}}}
+  - check: {id: renewal_ready, record: missing, expect: fail}
+  - call: {op: sandbox.outbox, input: {to: neel@prism-jar.example}, expect: {output: {count: 0}}}

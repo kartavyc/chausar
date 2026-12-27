@@ -1,0 +1,667 @@
+{
+  "id": "watch-obligations",
+  "title": "Review contract obligations each day",
+  "summary": "Mark dates passed without evidence and prepare distinct 90, 60, 30 and 7 day notice reminders for each cleared renewal while the engagement runs.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": { "x": 0, "y": 0 }
+      },
+      {
+        "id": "rows",
+        "kind": "tool",
+        "title": "Read cleared obligations",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cot_obligation",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "cleared"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": { "x": 0, "y": 150 }
+      },
+      {
+        "id": "bounded",
+        "kind": "condition",
+        "title": "Do all cleared obligations fit?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.rows.output.total }}",
+              "op": "lte",
+              "to": 1000
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 300 }
+      },
+      {
+        "id": "capacity",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "More than 1,000 obligations are cleared in this workspace. The scan stopped. Review the queue manually before continuing.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 450 }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each cleared obligation",
+        "config": {
+          "items": "{{ nodes.rows.output.rows }}",
+          "on_item_error": "continue"
+        },
+        "position": { "x": 240, "y": 0 }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read the current approved recipient",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.fields.engagement }}"
+          }
+        },
+        "position": { "x": 240, "y": 150 }
+      },
+      {
+        "id": "contract",
+        "kind": "tool",
+        "title": "Verify the contract belongs to the reminder recipient’s engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.fields.contract }}"
+          }
+        },
+        "position": { "x": 240, "y": 300 }
+      },
+      {
+        "id": "in_scope",
+        "kind": "condition",
+        "title": "Do the obligation and contract have the same engaged client?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.type }}",
+              "op": "eq",
+              "to": "cot_engagement"
+            },
+            {
+              "value": "{{ nodes.engagement.output.state }}",
+              "op": "eq",
+              "to": "monitoring"
+            },
+            {
+              "value": "{{ nodes.engagement.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.contract.output.type }}",
+              "op": "eq",
+              "to": "cot_contract"
+            },
+            {
+              "value": "{{ nodes.contract.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.contract.output.fields.engagement }}",
+              "op": "eq",
+              "to": "{{ nodes.engagement.output.id }}"
+            }
+          ]
+        },
+        "position": { "x": 240, "y": 450 }
+      },
+      {
+        "id": "active",
+        "kind": "condition",
+        "title": "Is the engagement still inside its monitoring term?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.fields.monitor_through }}",
+              "op": "gte",
+              "to": "{{ now[:10] }}"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 0 }
+      },
+      {
+        "id": "late",
+        "kind": "tool",
+        "title": "Did a reviewed date pass with no evidence?",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "may_mark_missed",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": { "x": 480, "y": 150 }
+      },
+      {
+        "id": "past",
+        "kind": "condition",
+        "title": "Did a deadline covered by the term pass without evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.late.output.pass }}",
+              "op": "is_true"
+            },
+            {
+              "value": "{{ item.fields.due_on }}",
+              "op": "lte",
+              "to": "{{ nodes.engagement.output.fields.monitor_through }}"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 300 }
+      },
+      {
+        "id": "lapse",
+        "kind": "tool",
+        "title": "Mark the passed date as missing evidence",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "lapse"
+          }
+        },
+        "position": { "x": 480, "y": 450 }
+      },
+      {
+        "id": "ready",
+        "kind": "tool",
+        "title": "Does the renewal have verified dates and a named recipient?",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "renewal_ready",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": { "x": 720, "y": 0 }
+      },
+      {
+        "id": "ready_yes",
+        "kind": "condition",
+        "title": "Is the renewal ready for notice reminders?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.ready.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 720, "y": 150 }
+      },
+      {
+        "id": "outreach",
+        "kind": "tool",
+        "title": "Read the latest notice sequence",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "cot_obligation",
+            "id": "{{ item.id }}",
+            "purpose": "service"
+          }
+        },
+        "position": { "x": 720, "y": 300 }
+      },
+      {
+        "id": "has_outreach",
+        "kind": "condition",
+        "title": "Is there an earlier notice sequence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.outreach.output.sequences | length }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": { "x": 720, "y": 450 }
+      },
+      {
+        "id": "latest",
+        "kind": "tool",
+        "title": "Read source conditions from the most recent sequence",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ nodes.outreach.output.sequences.0.id }}"
+          }
+        },
+        "position": { "x": 960, "y": 0 }
+      },
+      {
+        "id": "same",
+        "kind": "code",
+        "title": "Keep once-per-review sequence semantics",
+        "config": {
+          "code": "const {latest, row} = input;\nconst conditions = latest.steps[0]?.only_while ?? [];\nconst same = conditions.some(c => c.field === 'review_ref' && c.is === row.fields.review_ref);\nreturn {same, live: ['needs_approval', 'active', 'paused', 'attention'].includes(latest.state)};\n",
+          "input": {
+            "latest": "{{ nodes.latest.output }}",
+            "row": "{{ item }}"
+          }
+        },
+        "position": { "x": 960, "y": 150 }
+      },
+      {
+        "id": "same_review",
+        "kind": "condition",
+        "title": "Has this reviewed revision already been queued?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.result.same }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 960, "y": 300 }
+      },
+      {
+        "id": "old_open",
+        "kind": "condition",
+        "title": "Is the sequence for an older revision still open?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.result.live }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 960, "y": 450 }
+      },
+      {
+        "id": "retire",
+        "kind": "tool",
+        "title": "Stop pending reminders for the older reviewed revision",
+        "config": {
+          "tool": "outreach.stop",
+          "input": {
+            "id": "{{ nodes.latest.output.id }}",
+            "reason": "The approved contract citation or reviewed date was replaced."
+          }
+        },
+        "position": { "x": 1200, "y": 0 }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the approved notice wording",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "renewal-alert",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": { "x": 1200, "y": 150 }
+      },
+      {
+        "id": "words",
+        "kind": "tool",
+        "title": "Check deadline source and review boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "safe_words",
+            "record": "{{ item.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": { "x": 1200, "y": 300 }
+      },
+      {
+        "id": "words_ok",
+        "kind": "condition",
+        "title": "Can the wording be offered for approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 1200, "y": 450 }
+      },
+      {
+        "id": "schedule",
+        "kind": "code",
+        "title": "Build remaining reminder dates from the notice deadline",
+        "config": {
+          "code": "const {row, engagement, note, today, now} = input;\nconst date = (day) => Date.parse(day + 'T00:00:00Z');\nconst asDay = (ms) => new Date(ms).toISOString().slice(0, 10);\nconst cutoff = date(row.fields.due_on);\nconst through = engagement.fields.monitor_through;\nconst thisInstant = Date.parse(now);\nconst steps = [];\nconst daysLeft = Math.round((cutoff - date(today)) / 86400000);\nif (!Number.isFinite(daysLeft) || daysLeft < 1 || daysLeft > 90) return {steps};\nconst currentBand = [90, 60, 30, 7].filter(band => band >= daysLeft).pop();\nconst conditions = [\n  {id: row.id, field: 'state', is: 'cleared', words: 'The obligation is still cleared.'},\n  {id: row.id, field: 'review_ref', is: row.fields.review_ref, words: 'The approved citation and revision are unchanged.'},\n  {id: row.id, field: 'due_on', is: row.fields.due_on, words: 'The reviewed notice deadline is unchanged.'},\n  {id: engagement.id, field: 'state', is: 'monitoring', words: 'The engagement is still monitoring.'},\n  {id: engagement.id, field: 'email', is: engagement.fields.email, words: 'The authorised contact address is unchanged.'}\n];\nfor (const band of [90, 60, 30, 7]) {\n  if (band > currentBand) continue;\n  const day = band === currentBand ? today : asDay(cutoff - band * 86400000);\n  if (day > through || day >= row.fields.due_on) continue;\n  const at = Date.parse(day + 'T11:00:00+05:30');\n  if (Number.isFinite(thisInstant) && at <= thisInstant) continue;\n  const timing = band === currentBand && daysLeft < band\n    ? 'At 11:00 India time on the day the register catches up with this notice window.'\n    : 'At 11:00 India time, ' + band + ' calendar days before the notice deadline.';\n  steps.push({subject: note.subject, text: note.body, timing, at, only_while: conditions});\n}\nreturn {steps};\n",
+          "input": {
+            "row": "{{ item }}",
+            "engagement": "{{ nodes.engagement.output }}",
+            "note": "{{ nodes.render.output }}",
+            "today": "{{ now[:10] }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": { "x": 1440, "y": 0 }
+      },
+      {
+        "id": "has_steps",
+        "kind": "condition",
+        "title": "Are there alert times left in the agreed term?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.schedule.output.result.steps | length }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": { "x": 1440, "y": 150 }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Queue the timed notes for individual owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.engagement.output.fields.email }}",
+              "name": "{{ nodes.engagement.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "cot_obligation",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "service",
+            "basis": {
+              "type": "cot_engagement",
+              "id": "{{ nodes.engagement.output.id }}"
+            },
+            "steps": "{{ nodes.schedule.output.result.steps }}",
+            "approval": "each",
+            "timezone": "Asia/Kolkata"
+          }
+        },
+        "position": { "x": 1440, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "queue_issue",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Outreach could not prepare {{ item.title }}. Check the mailbox and contact permissions. Review uncertain or skipped reminders in Outreach before taking any action.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 1440, "y": 450 }
+      },
+      {
+        "id": "word_issue",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Check the source citation and legal-review language for {{ item.title }} before offering a reminder.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 1680, "y": 0 }
+      },
+      {
+        "id": "next",
+        "kind": "end",
+        "title": "Continue scanning the register",
+        "config": {},
+        "position": { "x": 1680, "y": 150 }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The review is finished",
+        "config": {},
+        "position": { "x": 1680, "y": 300 }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "rows"
+      },
+      {
+        "from": "rows",
+        "to": "bounded"
+      },
+      {
+        "from": "bounded",
+        "to": "each",
+        "port": "yes"
+      },
+      {
+        "from": "bounded",
+        "to": "capacity",
+        "port": "no"
+      },
+      {
+        "from": "capacity",
+        "to": "done"
+      },
+      {
+        "from": "each",
+        "to": "engagement",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "engagement",
+        "to": "contract"
+      },
+      {
+        "from": "contract",
+        "to": "in_scope"
+      },
+      {
+        "from": "in_scope",
+        "to": "late",
+        "port": "yes"
+      },
+      {
+        "from": "in_scope",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "late",
+        "to": "past"
+      },
+      {
+        "from": "past",
+        "to": "lapse",
+        "port": "yes"
+      },
+      {
+        "from": "past",
+        "to": "active",
+        "port": "no"
+      },
+      {
+        "from": "active",
+        "to": "ready",
+        "port": "yes"
+      },
+      {
+        "from": "active",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "lapse",
+        "to": "next"
+      },
+      {
+        "from": "ready",
+        "to": "ready_yes"
+      },
+      {
+        "from": "ready_yes",
+        "to": "outreach",
+        "port": "yes"
+      },
+      {
+        "from": "ready_yes",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "outreach",
+        "to": "has_outreach"
+      },
+      {
+        "from": "has_outreach",
+        "to": "latest",
+        "port": "yes"
+      },
+      {
+        "from": "has_outreach",
+        "to": "render",
+        "port": "no"
+      },
+      {
+        "from": "latest",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "same_review"
+      },
+      {
+        "from": "same_review",
+        "to": "next",
+        "port": "yes"
+      },
+      {
+        "from": "same_review",
+        "to": "old_open",
+        "port": "no"
+      },
+      {
+        "from": "old_open",
+        "to": "retire",
+        "port": "yes"
+      },
+      {
+        "from": "old_open",
+        "to": "render",
+        "port": "no"
+      },
+      {
+        "from": "retire",
+        "to": "render"
+      },
+      {
+        "from": "render",
+        "to": "words"
+      },
+      {
+        "from": "words",
+        "to": "words_ok"
+      },
+      {
+        "from": "words_ok",
+        "to": "schedule",
+        "port": "yes"
+      },
+      {
+        "from": "words_ok",
+        "to": "word_issue",
+        "port": "no"
+      },
+      {
+        "from": "word_issue",
+        "to": "next"
+      },
+      {
+        "from": "schedule",
+        "to": "has_steps"
+      },
+      {
+        "from": "has_steps",
+        "to": "queue",
+        "port": "yes"
+      },
+      {
+        "from": "has_steps",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "queue",
+        "to": "next"
+      },
+      {
+        "from": "queue",
+        "to": "queue_issue",
+        "port": "error"
+      },
+      {
+        "from": "queue_issue",
+        "to": "next"
+      }
+    ]
+  }
+}

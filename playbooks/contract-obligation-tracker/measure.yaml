@@ -1,0 +1,57 @@
+metrics:
+  - id: verified
+    title: Cleared obligations
+    definition: Rows in the active cleared state with a reviewed date.
+    query: {type: cot_obligation, where: [{field: state, op: eq, value: cleared}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: held
+    title: Obligations on hold
+    definition: Rows awaiting a usable source or direction on competing evidence.
+    query: {type: cot_obligation, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: missed
+    title: Past dates without evidence
+    definition: Rows marked missed after the reviewed date passed without completion evidence.
+    query: {type: cot_obligation, where: [{field: state, op: eq, value: missed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: completed
+    title: Completion evidenced
+    definition: Rows closed against a completion reference and actual date.
+    query: {type: cot_obligation, where: [{field: state, op: eq, value: completed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: superseded
+    title: Earlier rows retained after amendment
+    definition: Historical rows marked superseded and linked to a reserved successor key.
+    query: {type: cot_obligation, where: [{field: state, op: eq, value: superseded}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: contract-desk
+    title: Contract obligations
+    pages:
+      - id: activity
+        title: Decisions and evidence
+        widgets:
+          - {id: cleared, kind: stat, title: Cleared, metric: verified, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: held, kind: stat, title: Held, metric: held, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: missed, kind: stat, title: Evidence overdue, metric: missed, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: completed, kind: stat, title: Completion evidenced, metric: completed, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: due, kind: queue, title: Reviewed deadlines, query: {type: cot_obligation, where: [{field: state, op: eq, value: cleared}], sort: [{field: due_on, dir: asc}]}, layout: {x: 0, y: 2, w: 6, h: 4}}
+          - {id: exceptions, kind: queue, title: "Draft, held or missing evidence", query: {type: cot_obligation, where: [{field: state, op: in, value: [draft, held, missed]}]}, layout: {x: 6, y: 2, w: 6, h: 4}}
+improvement:
+  - id: notice-review
+    cadence: monthly
+    reads: [verified, missed, completed]
+    question: Which missed rows were late actions and which were late evidence? Where did an approval or source change delay the decision?
+    who: owner
+    may_change: [Use the findings to change the handover questions and the manual evidence follow-up.]
+  - id: source-review
+    cadence: quarterly
+    reads: [held, superseded]
+    question: Which type of amendment or ambiguous date required repeat review and how much time did the desk spend?
+    who: owner
+    may_change: [Adjust scope and estimates from observed source review time after discussing the next refresh with the client.]

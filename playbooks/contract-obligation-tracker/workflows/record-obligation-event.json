@@ -1,0 +1,368 @@
+{
+  "id": "record-obligation-event",
+  "title": "Record a disputed date, amendment or completion",
+  "summary": "Hold a row as soon as its date or source is in question, or close it against client evidence. A hold is recorded before any changed date can be used.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": { "x": 0, "y": 0 }
+      },
+      {
+        "id": "row",
+        "kind": "tool",
+        "title": "Read the obligation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.obligation_id }}"
+          }
+        },
+        "position": { "x": 0, "y": 150 }
+      },
+      {
+        "id": "classify",
+        "kind": "code",
+        "title": "Check event inputs",
+        "config": {
+          "code": "const {row, kind, evidence, alternate, completion, today} = input;\nconst f = row.fields;\nif (row.type !== 'cot_obligation' || row.archived || !String(evidence ?? '').trim()) {\n  throw new Error('Give an active obligation and the evidence reference or missing document.');\n}\nif (kind === 'complete') {\n  if (!['missed', 'cleared'].includes(row.state) || !completion || completion > today) {\n    throw new Error('Completion needs a cleared or missed row and the actual date on or before today.');\n  }\n  return {complete: true, already_held: false};\n}\nif (!['amendment', 'dispute', 'missing_source'].includes(kind)\n    || !['draft', 'cleared', 'missed', 'held'].includes(row.state)\n    || (kind === 'dispute' && (!alternate || alternate === f.due_on))) {\n  throw new Error('A date dispute needs a different dated claim and its evidence reference. A signed amendment or missing source can be recorded without another date.');\n}\nconst fields = {hold_ref: kind + ' | ' + evidence.trim()};\nif (alternate) fields.alternate_on = alternate;\nreturn {complete: false, already_held: row.state === 'held', fields};\n",
+          "input": {
+            "row": "{{ nodes.row.output }}",
+            "kind": "{{ trigger.event_kind }}",
+            "evidence": "{{ trigger.evidence }}",
+            "today": "{{ now[:10] }}",
+            "alternate": "{{ trigger.alternate_on | default('', true) }}",
+            "completion": "{{ trigger.completed_on | default('', true) }}"
+          }
+        },
+        "position": { "x": 0, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "which",
+        "kind": "condition",
+        "title": "Completion rather than a source hold?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.classify.output.result.complete }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 0, "y": 450 }
+      },
+      {
+        "id": "verify",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Record completion of {{ nodes.row.output.title }} on {{ trigger.completed_on }} from the client’s evidence {{ trigger.evidence }}?",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record completion"
+            },
+            {
+              "id": "defer",
+              "label": "Leave open"
+            }
+          ]
+        },
+        "position": { "x": 240, "y": 0 }
+      },
+      {
+        "id": "receipt",
+        "kind": "tool",
+        "title": "Save the completion evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.obligation_id }}",
+            "version": "{{ nodes.row.output.version }}",
+            "fields": {
+              "completion_ref": "{{ trigger.evidence }}",
+              "completed_on": "{{ trigger.completed_on }}"
+            }
+          }
+        },
+        "position": { "x": 240, "y": 150 },
+        "on_error": "branch"
+      },
+      {
+        "id": "complete",
+        "kind": "tool",
+        "title": "Close with a client evidence reference",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.obligation_id }}",
+            "event": "complete"
+          }
+        },
+        "position": { "x": 240, "y": 300 },
+        "on_error": "branch"
+      },
+      {
+        "id": "needs_hold",
+        "kind": "condition",
+        "title": "Is the obligation already held?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.classify.output.result.already_held }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": { "x": 240, "y": 450 }
+      },
+      {
+        "id": "hold",
+        "kind": "tool",
+        "title": "Stop dates and pending reminders",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.obligation_id }}",
+            "event": "hold"
+          }
+        },
+        "position": { "x": 480, "y": 0 },
+        "on_error": "branch"
+      },
+      {
+        "id": "held",
+        "kind": "tool",
+        "title": "Read the held revision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.obligation_id }}"
+          }
+        },
+        "position": { "x": 480, "y": 150 }
+      },
+      {
+        "id": "still_held",
+        "kind": "condition",
+        "title": "Is the row still held?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.held.output.state }}",
+              "op": "eq",
+              "to": "held"
+            }
+          ]
+        },
+        "position": { "x": 480, "y": 300 }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Record the competing evidence without replacing the approved date",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.obligation_id }}",
+            "version": "{{ nodes.held.output.version }}",
+            "fields": "{{ nodes.classify.output.result.fields }}"
+          }
+        },
+        "position": { "x": 480, "y": 450 },
+        "on_error": "branch"
+      },
+      {
+        "id": "invalid",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "{{ nodes.classify.output.error.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 720, "y": 0 }
+      },
+      {
+        "id": "changed",
+        "kind": "human",
+        "title": "Review with the owner",
+        "config": {
+          "question": "Open the latest revision. If completion evidence is already recorded, leave the evidence in place and reconcile the record state before retrying.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": { "x": 720, "y": 150 }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The event is recorded",
+        "config": {},
+        "position": { "x": 720, "y": 300 }
+      },
+      {
+        "id": "left",
+        "kind": "end",
+        "title": "No event completed",
+        "config": {},
+        "position": { "x": 720, "y": 450 }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "row"
+      },
+      {
+        "from": "row",
+        "to": "classify"
+      },
+      {
+        "from": "classify",
+        "to": "which"
+      },
+      {
+        "from": "which",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "which",
+        "to": "needs_hold",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "receipt",
+        "port": "record"
+      },
+      {
+        "from": "verify",
+        "to": "left",
+        "port": "defer"
+      },
+      {
+        "from": "receipt",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "done"
+      },
+      {
+        "from": "needs_hold",
+        "to": "held",
+        "port": "yes"
+      },
+      {
+        "from": "needs_hold",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "hold",
+        "to": "held"
+      },
+      {
+        "from": "held",
+        "to": "still_held"
+      },
+      {
+        "from": "still_held",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "still_held",
+        "to": "changed",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      },
+      {
+        "from": "classify",
+        "to": "invalid",
+        "port": "error"
+      },
+      {
+        "from": "invalid",
+        "to": "left"
+      },
+      {
+        "from": "receipt",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "complete",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "hold",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "note",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "changed",
+        "to": "left"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "obligation_id",
+        "label": "Obligation",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "event_kind",
+        "label": "Enter dispute, amendment, missing_source or complete",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "evidence",
+        "label": "Competing source reference, missing document, or completion evidence reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "alternate_on",
+        "label": "Competing date for a dispute",
+        "kind": "date",
+        "required": false
+      },
+      {
+        "id": "completed_on",
+        "label": "Actual completion date",
+        "kind": "date",
+        "required": false
+      }
+    ]
+  }
+}

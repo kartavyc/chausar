@@ -1,0 +1,11 @@
+routines:
+  - id: referral-scan
+    title: Find finance advisers for introductions
+    schedule: {weekly: tuesday, at: "09:00"}
+    do: {workflow: find-referrers}
+    why: A small batch gives the owner time to check the evidence behind each introduction.
+  - id: daily-contract-review
+    title: Review cleared renewal and obligation dates
+    schedule: {cron: "0 9 * * *"}
+    do: {workflow: watch-obligations}
+    why: The desk checks deadlines each calendar day and offers dated reminders for review before late morning India time.

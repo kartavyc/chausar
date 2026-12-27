@@ -1,0 +1,23 @@
+note: Fictional renewal with a competing signed document discovered just before a timed alert.
+records:
+  - ref: scope-hold
+    type: cot_engagement
+    state: monitoring
+    fields:
+      portfolio: Tern Laminates
+      contact_name: Isha Menon
+      email: isha@tern-laminates.example
+      scope_ref: TL-SCOPE-11
+      counsel_ref: Internal contracts counsel
+      monitor_through: "2027-05-31"
+  - ref: agreement-hold
+    type: cot_contract
+    fields:
+      contract_label: Tern oven maintenance TL-02
+      engagement: scope-hold
+      parties: Tern Laminates and Skylark Service
+      original_ref: TL-02 signed.pdf
+      effective_on: "2026-05-04"
+  - ref: alert-hold
+    type: cot_obligation
+    fields: {action_label: TL-02 oven maintenance renewal 2027, contract: agreement-hold, engagement: scope-hold, obligation_kind: renewal}

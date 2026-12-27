@@ -1,0 +1,78 @@
+id: paper-kite-story
+title: Cited renewal, changed agreement, missed certificate and written handover
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/printworks.yaml]
+steps:
+  - economics: {expect: {review_hours: 5.25, desk_cost: 3675, desk_margin: 4825}}
+  - qualify: {record: adviser, expect: {tier: ready, points: 8}}
+  - call: {op: sandbox.connect, input: {ids: [con_contract_desk]}, expect: {}}
+  - workflow: {id: find-referrers, answers: {research: {reviewed: true}}, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - render: {message: proposal, record: paper-desk, expect: {contains: ["fixed fee", "will invoice once you accept"]}}
+  - render: {message: intake, record: paper-desk, expect: {contains: ["signed originals", "every executed amendment"]}}
+  - check: {id: ready_to_clear, record: renewal, expect: fail}
+  - workflow:
+      id: extract-clause
+      input: {obligation_id: "$fixture:renewal", excerpt: 'PK-17 signed v1.pdf page 6 § 8.2. The agreement renews on 22 January 2027 unless notice is given 30 calendar days before that date.'}
+      choices: {allow: read}
+      answers:
+        extract: {citation: "PK-17 signed v1.pdf, PDF page 6, § 8.2", quotation: "unless notice is given 30 calendar days before that date", question: "Check the signed amendment index for later wording before approving."}
+      expect: {output: {output: {data: {citation: "PK-17 signed v1.pdf, PDF page 6, § 8.2", question: "Check the signed amendment index for later wording before approving."}}}}
+  - call: {op: objects.get, input: {id: "$fixture:renewal"}, expect: {output: {state: draft}}}
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:renewal", source_file: PK-17 signed v1.pdf, page_no: 6, clause_label: "§ 8.2", anchor_on: "2027-01-22", notice_days: 30, action_owner: Riya Sethi, review_ref: PK-APPROVAL-01}
+      choices: {approve: confirmed}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:renewal"}, expect: {output: {state: cleared, fields: {due_on: "2026-12-23", page_no: 6, notice_days: 30}}}}
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:certificate", source_file: PK-17 signed v1.pdf, page_no: 9, clause_label: "§ 13", anchor_on: "2026-12-15", action_owner: Riya Sethi, review_ref: PK-APPROVAL-02}
+      choices: {approve: confirmed}
+      expect: {}
+  - next_day: {days: 1}
+  - workflow: {id: watch-obligations, expect: {}}
+  - workflow: {id: watch-obligations, expect: {}}
+  - approve: {expect: 1}
+  - clock_to: {at: "11:05"}
+  - sent: {expect: 2}
+  - call: {op: sandbox.outbox, input: {to: riya@paper-kite.example, contains: "23 December 2026"}, expect: {output: {count: 1}}}
+  - call: {op: objects.get, input: {id: "$fixture:certificate"}, expect: {output: {state: missed}}}
+  - workflow:
+      id: record-obligation-event
+      input: {obligation_id: "$fixture:certificate", event_kind: complete, evidence: PK-CERT-417 receipt, completed_on: "2026-12-15"}
+      choices: {verify: record}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:certificate"}, expect: {output: {state: completed, fields: {completion_ref: PK-CERT-417 receipt, completed_on: "2026-12-15"}}}}
+  - workflow:
+      id: record-obligation-event
+      input: {obligation_id: "$fixture:renewal", event_kind: dispute, alternate_on: "2027-01-10", evidence: PK-17 A1 signed v2.pdf page 2 § 1 conflicts with PK-17 signed v1.pdf page 6 § 8.2}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:renewal"}, expect: {output: {state: held, fields: {due_on: "2026-12-23", alternate_on: "2027-01-10"}}}}
+  - check: {id: renewal_ready, record: renewal, expect: fail}
+  - workflow:
+      id: review-obligation
+      input: {obligation_id: "$fixture:replacement", source_file: PK-17 A1 signed v2.pdf, page_no: 2, clause_label: "§ 1", anchor_on: "2027-02-09", notice_days: 30, action_owner: Riya Sethi, review_ref: PK-APPROVAL-03, legal_ref: PK-COUNSEL-01 direction in client folder}
+      choices: {approve: confirmed}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:renewal"}, expect: {output: {state: superseded, fields: {due_on: "2026-12-23", alternate_on: "2027-01-10"}}}}
+  - call: {op: objects.get, input: {id: "$fixture:replacement"}, expect: {output: {state: cleared, fields: {due_on: "2027-01-10", page_no: 2, clause_label: "§ 1"}}}}
+  - next_day: {days: 17}
+  - workflow: {id: watch-obligations, expect: {}}
+  - approve: {expect: 1}
+  - clock_to: {at: "11:05"}
+  - sent: {expect: 3}
+  - call: {op: sandbox.outbox, input: {to: riya@paper-kite.example, contains: PK-17 A1 signed v2.pdf}, expect: {output: {count: 1}}}
+  - workflow:
+      id: build-handover
+      input: {engagement_id: "$fixture:paper-desk", revision: v1}
+      choices: {review: save}
+      expect: {output: {output: {revision: v1, contracts: 1, obligations: 3, without_rows: 0, counts: {cleared: 1, missed: 0, held: 0, draft: 0, completed: 1, superseded: 1, withdrawn: 0}}, steps: [{node_id: save, output: {sha256: 74e763c25458ae82a3b7a82221ad496b04e689196f1c85b9a2d2fbea64631e77}}]}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Paper Kite Printworks, address: "14 Fictional Industrial Road, Pune 411001"}}, expect: {output: {title: Paper Kite Printworks}}}
+  - call: {op: objects.update, input: {id: "$fixture:paper-desk", fields: {customer: "$record:organisation:Paper Kite Printworks"}}, expect: {output: {state: monitoring}}}
+  - render: {message: invoice-note, record: paper-desk, expect: {contains: ["issued invoice", "line items"]}}
+  - workflow: {id: draft-register-invoice, input: {engagement_id: "$fixture:paper-desk", billing_month: "2026-12"}, choices: {choose: draft}, expect: {output: {steps: [{node_id: bill, output: {installations: [{drafts: [{amount_minor: 850000, period: once}]}]}}]}}}
+  - workflow: {id: draft-register-invoice, input: {engagement_id: "$fixture:paper-desk", billing_month: "2026-12"}, choices: {choose: draft}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}

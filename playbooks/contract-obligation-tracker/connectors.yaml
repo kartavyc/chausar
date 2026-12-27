@@ -1,0 +1,13 @@
+connectors:
+  - id: mail
+    title: The desk’s own email account
+    tools: []
+    optional: true
+    why: The desk writes to its own prospects and the designated client recipient with a specific approval for each note.
+    manual: Use the local review queue and show the client their register through the agreed secure channel. Leave automated emails paused until the desk account is connected.
+  - id: web
+    title: Published adviser pages
+    tools: []
+    optional: true
+    why: Locate a real business enquiry route for a relevant finance adviser.
+    manual: The owner can enter a known, permissioned referral and cite its source. Keep client contracts away from the prospecting tool.
