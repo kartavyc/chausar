@@ -13,9 +13,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 mod idle;
 mod view;
@@ -40,30 +41,46 @@ pub struct NodeRef {
 pub struct Refs {
     pub by_ref: HashMap<String, NodeRef>,
     pub by_node: HashMap<(String, i64), String>,
-    next: u32,
     // A new document (even at the same address) or hand-back discards the old identities.
     pub(crate) document: Arc<()>,
+    location: Option<(String, u64)>,
+    pub(crate) delivered: Option<crate::snapshot_delta::Baseline>,
     pub(crate) picker_id: std::sync::OnceLock<String>,
     pub(crate) batch: Option<crate::batch::Stamp>,
     pub(crate) site_reset: Option<crate::site_reset::Stamp>,
 }
 impl Refs {
-    // A queued message may refer to a previous page. Do not recycle its numbers.
     pub(crate) fn invalidate(&mut self) {
-        *self = Self { next: self.next, ..Self::default() };
+        *self = Self::default();
+    }
+
+    pub(crate) fn observe(&mut self, loader: &str, url: &str) {
+        static ADDRESSES: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+        let address = ADDRESSES.hash_one(url);
+        if self.location.as_ref().is_some_and(|(previous, hash)| previous != loader || *hash != address) {
+            self.invalidate();
+        }
+        self.location = Some((loader.into(), address));
+    }
+
+    pub(crate) fn retain(&mut self, visible: &HashSet<String>) {
+        self.by_ref.retain(|r, _| visible.contains(r));
+        self.by_node.retain(|_, r| visible.contains(r));
     }
 
     /// The same element keeps the same ref for as long as the page keeps it.
     pub fn assign(&mut self, session: &str, backend: i64, role: &str, name: &str) -> String {
         if let Some(r) = self.by_node.get(&(session.to_string(), backend)) {
-            if let Some(n) = self.by_ref.get_mut(r) {
-                n.role = role.into();
-                n.name = name.into();
+            if self.by_ref.get(r).is_some_and(|node| node.role == role && node.name == name) {
+                return r.clone();
             }
-            return r.clone();
+            self.by_ref.remove(r);
         }
-        self.next += 1;
-        let r = format!("e{}", self.next);
+        // Refs are tab-local in use. Give each one a different number, including after a
+        // Chrome restart, so a ref pointed at the wrong tab cannot select another control.
+        static NEXT: LazyLock<AtomicU64> =
+            LazyLock::new(|| AtomicU64::new((uuid::Uuid::new_v4().as_u128() as u64) & ((1 << 40) - 1)));
+        let r = format!("e{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.by_node.insert((session.to_string(), backend), r.clone());
         self.by_ref.insert(
             r.clone(),
@@ -89,6 +106,7 @@ pub struct LiveTab {
     pub session: String,
     pub cdp: Arc<dyn Cdp>,
     pub refs: Mutex<Refs>,
+    pub(crate) snapshot_capture: tokio::sync::Mutex<()>,
     view_document: Mutex<view::ViewDocument>,
     view_capture: tokio::sync::Mutex<()>,
     pub(crate) location: Mutex<crate::location::Location>,
@@ -143,6 +161,7 @@ impl LiveTab {
     pub(crate) fn control_changed(&self) {
         self.control_generation.fetch_add(1, Ordering::SeqCst);
         self.view_generation.fetch_add(1, Ordering::SeqCst);
+        lock(&self.refs).delivered = None;
     }
     pub fn address(&self) -> String {
         lock(&self.url).clone()
@@ -232,6 +251,12 @@ impl Hub {
     }
     pub fn live(&self, tab: &str) -> Option<Arc<LiveTab>> {
         lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed()).cloned()
+    }
+
+    pub(crate) fn invalidate_profile_refs(&self, profile: &str) {
+        for tab in lock(&self.tabs).values().filter(|tab| tab.profile_id == profile) {
+            lock(&tab.refs).invalidate();
+        }
     }
 
     /// Other profiles, including a relaunched copy of this one, have a different connection.
@@ -518,6 +543,7 @@ impl Hub {
             session,
             cdp,
             refs: Mutex::default(),
+            snapshot_capture: tokio::sync::Mutex::default(),
             view_document: Mutex::default(),
             view_capture: tokio::sync::Mutex::default(),
             location: Default::default(),
@@ -807,7 +833,11 @@ async fn pump(
     loop {
         let ev: CdpEvent = match rx.recv().await {
             Ok(e) => e,
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                // A lost event could have been a navigation or frame detachment.
+                hub.invalidate_profile_refs(&profile);
+                continue;
+            }
             Err(_) => break,
         };
         if let Err(e) = handle(&k, &hub, &profile, &ws, &cdp, &downloads, &mut pending_downloads, ev).await {
@@ -959,7 +989,12 @@ async fn handle(
         "Target.detachedFromTarget" => {
             if let Some(s) = p["sessionId"].as_str() {
                 for t in lock(&hub.tabs).values() {
-                    lock(&t.frames).retain(|f| f.session != s);
+                    let mut frames = lock(&t.frames);
+                    let count = frames.len();
+                    frames.retain(|f| f.session != s);
+                    if frames.len() != count {
+                        lock(&t.refs).invalidate();
+                    }
                 }
                 if let Some(r) = lock(&hub.running).get(profile) {
                     lock(&r.from).remove(s);
@@ -968,25 +1003,33 @@ async fn handle(
         }
         "Page.navigatedWithinDocument" => {
             // A single-page app can keep the same nodes while showing another record.
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s))
-                && p["frameId"] == t.target
-            {
-                view::navigated(k, hub, &t, json!({}));
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, s)) {
+                if p["frameId"] == t.target {
+                    view::navigated(k, hub, &t, json!({}));
+                } else {
+                    lock(&t.refs).invalidate();
+                }
+            }
+        }
+        "Page.frameDetached" => {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, s)) {
+                lock(&t.refs).invalidate();
             }
         }
         "Page.frameNavigated" => {
             let f = &p["frame"];
             let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) else {
                 // A child frame session navigated: keep its address current.
-                if let Some(s) = ev.session.as_deref() {
-                    for t in lock(&hub.tabs).values() {
-                        for fr in lock(&t.frames)
-                            .iter_mut()
-                            .filter(|fr| fr.session == s && f["id"] == fr.target.as_str())
-                        {
-                            fr.url = f["url"].as_str().unwrap_or("").into();
-                        }
+                if let Some(s) = ev.session.as_deref()
+                    && let Some(t) = tab_of(hub, s)
+                {
+                    for fr in lock(&t.frames)
+                        .iter_mut()
+                        .filter(|fr| fr.session == s && f["id"] == fr.target.as_str())
+                    {
+                        fr.url = f["url"].as_str().unwrap_or("").into();
                     }
+                    lock(&t.refs).invalidate();
                 }
                 return Ok(());
             };
@@ -1006,6 +1049,8 @@ async fn handle(
                         Ok(())
                     })?;
                 }
+            } else {
+                lock(&t.refs).invalidate();
             }
         }
         "Page.javascriptDialogOpening" => {
@@ -1016,6 +1061,7 @@ async fn handle(
                 };
                 k.signal(Some(ws), &t.id, "dialog", json!(d));
                 *lock(&t.dialog) = Some(d);
+                lock(&t.refs).delivered = None;
             }
         }
         "Page.javascriptDialogClosed" => {
@@ -1217,3 +1263,6 @@ mod tests;
 
 #[cfg(test)]
 mod view_tests;
+
+#[cfg(test)]
+mod snapshot_tests;

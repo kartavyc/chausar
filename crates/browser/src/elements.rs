@@ -144,7 +144,7 @@ fn current(c: &Ctx, id: &str) -> Result<Arc<LiveTab>> {
 
 async fn elements(c: Ctx, i: PickIn) -> Result<BrowserElements> {
     let t = current(&c, &i.tab)?;
-    if i.preview.len() > 8 || i.preview.iter().any(|r| r.len() > 11) {
+    if i.preview.len() > 8 || i.preview.iter().any(|r| r.len() > 21) {
         return Err(unavailable());
     }
     let document = t.refs.lock().unwrap_or_else(|p| p.into_inner()).document.clone();

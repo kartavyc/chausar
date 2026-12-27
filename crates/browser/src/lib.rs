@@ -33,6 +33,7 @@ pub mod recordings;
 mod repeat;
 mod site_reset;
 pub mod sites;
+mod snapshot_delta;
 pub mod top;
 
 use chausar_kernel::{Kernel, Migration, Module, Result, Setup};

@@ -2,11 +2,12 @@
 //! real mouse and keyboard input, reading, screenshots, waiting.
 
 use crate::classify::Element;
-use crate::hub::{CHALLENGE_HOSTS, LiveTab, NodeRef};
+use crate::hub::{CHALLENGE_HOSTS, LiveTab, NodeRef, Refs};
 use chausar_kernel::{Code, Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,8 @@ pub struct Snapshot {
     pub truncated: bool,
     pub refs: usize,
     pub(crate) visible: HashSet<String>,
+    pub(crate) document: Arc<()>,
+    pub(crate) comparable: bool,
     /// Why the person is needed (a check for people on the page).
     pub person_needed: Option<String>,
 }
@@ -65,7 +68,7 @@ fn clip(s: &str, n: usize) -> String {
 
 /// One frame's accessibility tree, written as indented lines.
 fn render(
-    t: &LiveTab,
+    refs: &mut Refs,
     session: &str,
     nodes: &[Value],
     out: &mut String,
@@ -76,7 +79,6 @@ fn render(
     let by_id: HashMap<&str, &Value> =
         nodes.iter().filter_map(|n| n["nodeId"].as_str().map(|i| (i, n))).collect();
     let Some(root) = nodes.first() else { return (0, false) };
-    let mut refs = lock(&t.refs);
     let mut count = 0usize;
     let mut stack: Vec<(&Value, usize, String)> = vec![(root, 0, String::new())];
     const LABEL: &str = "\u{0}label";
@@ -168,22 +170,49 @@ fn render(
 /// Use exactly the same outline, cut-off and node identities as an agent's next snapshot.
 /// Do not issue a sequence stamp or collect links from the page while pointing.
 pub(crate) async fn picker_refs(t: &LiveTab, frame: &str, picked: &[i64]) -> Result<(HashSet<String>, bool)> {
+    let _capture = t.snapshot_capture.lock().await;
+    let document = lock(&t.refs).document.clone();
     let ax = t.cdp.call(Some(&t.session), "Accessibility.getFullAXTree", json!({"frameId":frame})).await?;
     let nodes = ax["nodes"].as_array().ok_or_else(crate::reader::unavailable)?;
     let mut visible = HashSet::new();
-    let (_, cut) = render(t, &t.session, nodes, &mut String::new(), picked, &mut visible);
+    let mut refs = current_refs(t, &document)?;
+    let (_, cut) = render(&mut refs, &t.session, nodes, &mut String::new(), picked, &mut visible);
     Ok((visible, cut))
 }
 
+fn current_refs<'a>(t: &'a LiveTab, document: &Arc<()>) -> Result<std::sync::MutexGuard<'a, Refs>> {
+    let refs = lock(&t.refs);
+    if !Arc::ptr_eq(document, &refs.document) {
+        return Err(crate::reader::unavailable());
+    }
+    Ok(refs)
+}
+
 pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
+    let _capture = t.snapshot_capture.lock().await;
+    capture_snapshot(t).await
+}
+
+// Keep the capture guard through delivery when a caller needs to issue a fresh snapshot_id.
+pub(crate) async fn capture_snapshot(t: &LiveTab) -> Result<Snapshot> {
+    let before = lock(&t.refs).document.clone();
+    let tree = t.cdp.call(Some(&t.session), "Page.getFrameTree", json!({})).await?;
+    let identity = crate::reader::frame_identity(&tree).ok();
+    let document = {
+        let mut refs = current_refs(t, &before)?;
+        if let Some((_, loader, address)) = &identity {
+            refs.observe(loader, address);
+        }
+        refs.document.clone()
+    };
     let (url, title) = location(t).await?;
     let mut out = String::new();
     let mut refs = 0;
     let mut visible = HashSet::new();
     let mut truncated = false;
+    let mut comparable = identity.as_ref().is_some_and(|(_, _, address)| address == &url);
     let mut frame_urls: Vec<String> = Vec::new();
     // Same-process frames are reached through the page; others through their own sessions.
-    let tree = t.cdp.call(Some(&t.session), "Page.getFrameTree", json!({})).await?;
     let mut frames: Vec<(String, String, bool)> = Vec::new();
     fn walk(f: &Value, out: &mut Vec<(String, String, bool)>, top: bool) {
         out.push((
@@ -200,17 +229,19 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
         let Ok(ax) =
             t.cdp.call(Some(&t.session), "Accessibility.getFullAXTree", json!({"frameId": fid})).await
         else {
+            comparable = false;
             continue;
         };
-        let nodes = ax["nodes"].as_array().cloned().unwrap_or_default();
-        if nodes.is_empty() {
+        let Some(nodes) = ax["nodes"].as_array().filter(|nodes| !nodes.is_empty()) else {
+            comparable = false;
             continue;
-        }
+        };
         if !top {
             let _ = writeln!(out, "\nframe {furl}:");
             frame_urls.push(furl.clone());
         }
-        let (n, cut) = render(t, &t.session, &nodes, &mut out, &[], &mut visible);
+        let (n, cut) =
+            render(&mut *current_refs(t, &document)?, &t.session, nodes, &mut out, &[], &mut visible);
         refs += n;
         truncated |= cut;
     }
@@ -229,19 +260,33 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
             for x in lock(&t.frames).iter_mut().filter(|x| x.session == f.session) {
                 x.url = f.url.clone();
             }
+        } else {
+            comparable = false;
         }
         frame_urls.push(f.url.clone());
         let Ok(ax) = t.cdp.call(Some(&f.session), "Accessibility.getFullAXTree", json!({})).await else {
+            comparable = false;
             continue;
         };
-        let nodes = ax["nodes"].as_array().cloned().unwrap_or_default();
+        let Some(nodes) = ax["nodes"].as_array().filter(|nodes| !nodes.is_empty()) else {
+            comparable = false;
+            continue;
+        };
         let _ = writeln!(out, "\nframe {}:", f.url);
-        let (n, cut) = render(t, &f.session, &nodes, &mut out, &[], &mut visible);
+        let (n, cut) =
+            render(&mut *current_refs(t, &document)?, &f.session, nodes, &mut out, &[], &mut visible);
         refs += n;
         truncated |= cut;
     }
+    if let Some(identity) = &identity
+        && &crate::reader::frame(t).await? != identity
+    {
+        current_refs(t, &document)?.invalidate();
+        return Err(crate::reader::unavailable());
+    }
+    current_refs(t, &document)?.retain(&visible);
     let person_needed = challenge(&frame_urls, &out);
-    Ok(Snapshot { text: out, url, title, truncated, refs, visible, person_needed })
+    Ok(Snapshot { text: out, url, title, truncated, refs, visible, document, comparable, person_needed })
 }
 
 /// Whether the page is asking for proof that a person is there.

@@ -41,6 +41,10 @@ pub(crate) fn unavailable() -> Error {
 // the loader. Never attribute text captured during a navigation to the previous site.
 pub(crate) async fn frame(t: &LiveTab) -> Result<(String, String, String)> {
     let tree = t.cdp.call(Some(&t.session), "Page.getFrameTree", json!({})).await?;
+    frame_identity(&tree)
+}
+
+pub(crate) fn frame_identity(tree: &Value) -> Result<(String, String, String)> {
     let frame = &tree["frameTree"]["frame"];
     let field =
         |name: &str| frame[name].as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(unavailable);

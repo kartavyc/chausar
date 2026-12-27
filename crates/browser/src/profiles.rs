@@ -160,6 +160,7 @@ pub fn register(s: &mut Setup) {
             if agents.len() > 200 || agents.iter().any(|a| a.trim().is_empty() || a.len() > 100) {
                 return Err(Error::invalid("That list of agents is not valid."));
             }
+            let hub = Hub::of(&c.k)?;
             c.write(|tx| {
                 tx.execute("DELETE FROM browser_profile_agents WHERE profile_id=?", [&i.id])?;
                 for a in &agents {
@@ -170,7 +171,9 @@ pub fn register(s: &mut Setup) {
                 }
                 tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({"agents": agents})))?;
                 Ok(DONE)
-            })
+            })?;
+            hub.invalidate_profile_refs(&i.id);
+            Ok(DONE)
         },
     );
 

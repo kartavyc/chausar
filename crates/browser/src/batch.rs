@@ -30,16 +30,12 @@ pub(crate) struct Stamp {
 pub(crate) fn issue(
     c: &Ctx,
     t: &LiveTab,
-    document: &Arc<()>,
+    refs: &mut Refs,
     url: &str,
-    visible: HashSet<String>,
+    visible: &HashSet<String>,
 ) -> Option<String> {
     let run = c.actor.run_id()?;
     if t.address() != url || t.with_owner() {
-        return None;
-    }
-    let mut refs = lock(&t.refs);
-    if !Arc::ptr_eq(document, &refs.document) {
         return None;
     }
     let id = new_id("view");
@@ -48,7 +44,7 @@ pub(crate) fn issue(
         actor: c.actor.to_string(),
         run: run.to_string(),
         address: url.to_string(),
-        visible,
+        visible: visible.clone(),
     });
     Some(id)
 }
