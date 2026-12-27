@@ -153,6 +153,71 @@ async fn sharing_a_selected_mailbox_requires_a_new_choice_without_widening_the_f
     b.k.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_message_trigger_uses_the_new_mailbox_only_after_rebinding() {
+    let b = bench().await;
+    let mailbox = json!({"connection_id":"{{ settings.params.desk_mailbox }}",
+        "account_id":"{{ settings.params.desk_account }}"});
+    let definition = json!({
+        "settings":{"values":{"playbook":"private-installation",
+            "params":{"desk_mailbox":"private-connection","desk_account":"private-address"}}},
+        "nodes":[node("arrived","trigger",json!({"on":"message","mailbox":mailbox})),
+            tool("put","shop.put",json!({"text":"{{ trigger.thread_id }}"}))],
+        "edges":lines("arrived>put")
+    });
+    let saved = b.op("workflows.save", json!({"title":"Letters","definition":definition})).await;
+    let file = b.op("workflows.export", json!({"id":saved["id"]})).await;
+    assert!(!file.to_string().contains("private-"));
+    let mut def = file["definition"].clone();
+    assert_eq!(def["nodes"][0]["config"]["mailbox"], mailbox);
+    let copy = b.op("workflows.import", file).await;
+    assert!(
+        copy["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["field"] == "mailbox" && p["severity"] == "error")
+    );
+    assert!(b.owner().call("workflows.publish", json!({"id":copy["id"]})).await.is_err());
+
+    def["settings"]["values"] = json!({"params":{"desk_mailbox":"email_one","desk_account":"chosen"}});
+    let changed =
+        b.op("workflows.save", json!({"id":copy["id"],"definition":def,"revision":copy["revision"]})).await;
+    b.op("workflows.publish", json!({"id":copy["id"],"hash":changed["hash"]})).await;
+    send(&b, "wrong", json!({"connection_id":"private-connection"}));
+    send(&b, "right", json!({}));
+    testkit::eventually("the selected mailbox", || !b.w.done().is_empty()).await;
+    assert_eq!(b.sql("SELECT json_extract(input,'$.thread_id') FROM workflow_runs"), ["right"]);
+    let saved = b.op("workflows.get", json!({"id":copy["id"]})).await;
+    assert_eq!(saved["definition"]["nodes"][0]["config"]["mailbox"], mailbox);
+    b.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn mixed_and_malformed_mailboxes_cannot_leak_or_become_all_accounts() {
+    let b = bench().await;
+    let reference = "{{ settings.incoming.box }}";
+    for (mailbox, kept) in [
+        (
+            json!({"connection_id":reference,"account_id":"private-address","label":"private-label"}),
+            reference,
+        ),
+        (json!({"connection_id":"{{ trigger.id }}","account_id":{"id":"private-address"}}), ""),
+        (json!("private-mailbox"), ""),
+    ] {
+        let mut def = json!({"nodes":[node("arrived","trigger",json!({"on":"message","mailbox":mailbox}))]});
+        if kept == reference {
+            def["settings"] = json!({"values":{"incoming":{"box":"private-connection"}}});
+        }
+        let saved = b.op("workflows.save", json!({"title":"Letters","definition":def})).await;
+        let file = b.op("workflows.export", json!({"id":saved["id"]})).await;
+        let exported = &file["definition"];
+        assert_eq!(exported["nodes"][0]["config"]["mailbox"], json!({"connection_id":kept,"account_id":""}));
+        assert!(!file.to_string().contains("private-"));
+    }
+    b.k.shutdown().await;
+}
+
 #[tokio::test]
 async fn sharing_a_step_clears_local_senders_and_the_settings_behind_them() {
     let b = bench().await;

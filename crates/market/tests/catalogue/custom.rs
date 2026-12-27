@@ -3,6 +3,8 @@
 //! code can catch them. The file comes in elsewhere like any package from a stranger, and the trip
 //! changes nothing that was promised to stay. Invented people only.
 
+mod parts;
+
 use crate::common::Desk;
 use chausar_kernel::{Actor, Ctx, Module, testkit};
 use chausar_market::Market;

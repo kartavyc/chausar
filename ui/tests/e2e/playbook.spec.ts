@@ -11,8 +11,11 @@ import type {
   Agent,
   Approval,
   Conversation,
+  MarketExportLook,
+  MarketExported,
   Policy,
   Preview3,
+  Skill,
   View2,
   WorkflowView,
 } from "../../src/contracts";
@@ -314,6 +317,13 @@ test("a customised playbook starts clean in a second workspace and sends only wi
   const newAddress = "desk@willow.example";
   const instruction = "Always end the daily summary with the oldest unpaid invoice.";
   const subject = "Please check this invoice list";
+  const skillPath = "skills/reminder-ladder/SKILL.md";
+  const extraStep = "Read the invoice history before summarising a reply.";
+  // These desks sign with their email address, also the mail connector's account ID.
+  const receiving = {
+    connection_id: "{{ settings.params.desk_mailbox }}",
+    account_id: "{{ settings.params.owner_name }}",
+  };
   const part = (book: View2, key: string) => {
     const id = book.items.find((item) => item.key === key)?.id;
     if (!id) throw new Error("Missing playbook part " + key);
@@ -330,7 +340,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
       path: about.path,
       answers: {
         business_name: "Juniper Desk",
-        owner_name: "Devika Desai",
+        owner_name: oldAddress,
         city: "Surat",
         desk_mailbox: oldId,
         monthly_fee: 4500,
@@ -346,6 +356,41 @@ test("a customised playbook starts clean in a second workspace and sends only wi
       ...setup,
       fingerprint: preview.fingerprint,
     })) as View2;
+    const skill = (await here("skills.get", { id: part(original, "skill:reminder-ladder") })) as Skill;
+    const proposal = skill.proposed!;
+    const removed = proposal.body.split("\n").find((line) => line.startsWith("After step 4 "))!;
+    expect(removed).toBeTruthy();
+    const shorter = proposal.body.replace(removed, "");
+    await here("skills.accept", { id: skill.id, version: proposal.version, body: shorter });
+    const book = { installation: original.installation };
+    const deletion = (await here("market.export_look", book)) as MarketExportLook;
+    expect(deletion.changed).toContainEqual(expect.objectContaining({ path: skillPath, lines: [] }));
+    const earlier = (await here("market.export", { ...book, seen: deletion.fingerprint })) as MarketExported;
+    expect(JSON.parse(earlier.text).files[skillPath]).not.toContain(removed);
+    const edited = shorter + "\n\n" + extraStep;
+    await here("skills.save", {
+      id: skill.id,
+      name: skill.name,
+      description: proposal.description,
+      body: edited,
+      files: proposal.files,
+    });
+
+    const reports = (await here("workflows.get", {
+      id: part(original, "workflow:weekly-report"),
+    })) as WorkflowView;
+    reports.definition.nodes!.push({
+      id: "requested",
+      title: "Weekly report requested",
+      kind: "trigger",
+      config: { on: "message", channel: "mail", subject: "Weekly report request", mailbox: receiving },
+    });
+    reports.definition.edges!.push({ from: "requested", to: "live" });
+    await here("workflows.save", {
+      id: reports.id,
+      definition: reports.definition,
+      revision: reports.revision,
+    });
     const agent = part(original, "agent:desk-lead");
     const workflow = part(original, "workflow:invoice-intake");
     const lead = (await here("agents.get", { id: agent })) as Agent;
@@ -402,6 +447,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     const review = source.getByRole("dialog", { name: "Check your download" });
     await expect(review.getByText("Your prices and settings")).toBeVisible({ timeout: 45_000 });
     await expect(review.getByText(instruction, { exact: false })).toBeVisible();
+    await expect(review.getByText(extraStep, { exact: false })).toBeVisible();
     await expect(review.getByText(subject, { exact: false })).toBeVisible();
     const [download] = await Promise.all([
       source.waitForEvent("download", { timeout: 45_000 }),
@@ -409,15 +455,23 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     ]);
     const file = await readFile(await download.path());
     const text = file.toString();
+    const { files } = JSON.parse(text) as { files: Record<string, string> };
+    expect(files[skillPath]).toContain(extraStep);
+    expect(files[skillPath]).not.toContain(removed);
+    const report = JSON.parse(files["workflows/weekly-report.json"]!) as Pick<WorkflowView, "definition">;
+    expect(report.definition.nodes?.find((node) => node.id === "requested")?.config?.mailbox).toEqual(
+      receiving,
+    );
     const privateValues = {
       workspace: first,
+      skill: skill.id,
       installation: original.installation,
       agent,
       workflow,
       mailbox: oldId,
       address: oldAddress,
       password: oldBox.values(oldAddress).password!,
-      owner: "Devika Desai",
+      business: "Juniper Desk",
       payment: "juniper@localbank",
       client: client.id,
       attachment: attachment.id,
@@ -455,7 +509,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     const business = start.getByLabel(/What is your follow-up business called/);
     await expect(business).toHaveValue("");
     await business.fill("Willow Desk");
-    await start.getByLabel(/What name do you sign/).fill("Nina Jha");
+    await start.getByLabel(/What name do you sign/).fill(newAddress);
     await start.getByLabel(/Which city or industrial area/).fill("Mumbai");
     await start.getByLabel(/charge a client each month/).fill("4100");
     await start.getByLabel(/years do you keep/).fill("7");
@@ -481,6 +535,17 @@ test("a customised playbook starts clean in a second workspace and sends only wi
       installation: installations[0]!.installation,
     })) as View2;
     expect(copy.state).toBe("installed");
+    const newSkill = { id: part(copy, "skill:reminder-ladder") };
+    await expect(there("skills.get", newSkill)).resolves.toMatchObject({ proposed: { body: edited } });
+    const reportCopy = (await there("workflows.get", {
+      id: part(copy, "workflow:weekly-report"),
+    })) as WorkflowView;
+    expect(reportCopy.definition.nodes?.find((node) => node.id === "requested")?.config?.mailbox).toEqual(
+      receiving,
+    );
+    expect(reportCopy.definition.settings?.values).toMatchObject({
+      params: { desk_mailbox: newId, owner_name: newAddress },
+    });
     const newLead = (await there("agents.get", { id: part(copy, "agent:desk-lead") })) as Agent;
     expect(newLead.instructions).toContain(instruction);
     const copied = (await there("workflows.get", {
@@ -503,6 +568,7 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     await there("outreach.limits_save", { undo_minutes: 0 });
     await done.getByRole("button", { name: "Turn it on" }).click();
     await expect(done.getByText("Running.")).toBeVisible();
+    await expect(there("skills.get", newSkill)).resolves.toMatchObject({ current: { body: edited } });
     await done.getByRole("button", { name: "Open it" }).click();
     await there("objects.create", {
       type: "od_client",
@@ -544,6 +610,11 @@ test("a customised playbook starts clean in a second workspace and sends only wi
     await expect(here("objects.get", { id: client.id })).resolves.toMatchObject({
       fields: { contact_name: "Saira Bedi" },
     });
+
+    await here("skills.remove", { id: skill.id });
+    await source.getByRole("button", { name: "Download playbook" }).click();
+    await expect(review.getByText(/That skill no longer exists/)).toBeVisible();
+    await expect(review.getByRole("button", { name: "Save as a file" })).toBeDisabled();
   } finally {
     await oldBox.stop();
     await newBox.stop();

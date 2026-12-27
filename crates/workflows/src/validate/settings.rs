@@ -38,7 +38,14 @@ pub(super) fn settings(c: &mut Check, i: usize) {
     let empty = |s: &str| s.trim().is_empty();
     match n.kind {
         Kind::Trigger => match config!(TriggerConfig) {
-            TriggerConfig::Message { .. } => {
+            TriggerConfig::Message { mailbox, .. } => {
+                if let Some(mut mailbox) = mailbox
+                    && !mailbox.connection_id.is_empty()
+                    && !mailbox.account_id.is_empty()
+                    && let Err(e) = crate::portable::bind_mailbox(&mut mailbox, &c.plan.def.settings.values)
+                {
+                    c.error(MissingInput, i, "mailbox", e.message, e.recovery.unwrap_or_default());
+                }
                 if let Err(e) = crate::portable::check_folder(&n.config) {
                     c.error(MissingInput, i, "folder_id", e.message, e.recovery.unwrap_or_default());
                 }

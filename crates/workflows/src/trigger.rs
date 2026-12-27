@@ -68,7 +68,10 @@ pub fn install(tx: &Tx, w: &Workflow, plan: &Plan) -> Result<()> {
     let mut kept = vec![];
     for i in plan.triggers() {
         let node = plan.node(i);
-        let Ok(config) = node.config::<TriggerConfig>() else { continue };
+        let Ok(mut config) = node.config::<TriggerConfig>() else { continue };
+        if let TriggerConfig::Message { mailbox: Some(mailbox), .. } = &mut config {
+            crate::portable::bind_mailbox(mailbox, &plan.def.settings.values)?;
+        }
         if matches!(config, TriggerConfig::Manual {}) {
             continue;
         }

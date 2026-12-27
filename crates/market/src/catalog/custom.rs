@@ -12,6 +12,7 @@
 //! line (`not_about`). What it cannot: a person named in other words, a record that is not in
 //! Chausar, a secret that looks like ordinary text. That is why every changed line is shown.
 
+use crate::install::run::{ItemStatus, Placed};
 use crate::store as installs;
 use chausar_kernel::{Ctx, Error, Result};
 use regex::Regex;
@@ -161,25 +162,36 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
     }
 
     // The parts the owner may have changed since: workflows, agent instructions, skills.
-    let items: Vec<crate::install::run::Placed> =
-        inst.items.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect();
+    let items: Vec<Placed> =
+        inst.items.into_iter().map(serde_json::from_value).collect::<serde_json::Result<_>>()?;
     let agents: BTreeMap<String, String> = items
         .iter()
         .filter(|p| p.item.key.starts_with("agent:"))
         .filter_map(|p| Some((p.id.clone()?, p.item.key["agent:".len()..].to_string())))
         .collect();
     for p in &items {
-        let Some(id) = p.id.as_deref() else { continue };
-        if p.status != crate::install::run::ItemStatus::Done {
+        let key = p.item.key.as_str();
+        // An update can already have recorded the missing part. Don't bring it back from a
+        // file the playbook still ships. A part dropped by the package itself has no such file.
+        if p.removed_by_owner
+            && (key
+                .strip_prefix("skill:")
+                .is_some_and(|n| files.contains_key(&format!("skills/{n}/SKILL.md")))
+                || key.strip_prefix("agent:").is_some_and(|n| agent_path(&files, n).is_some())
+                || key.strip_prefix("workflow:").is_some_and(|n| workflow_file(&files, n).is_some()))
+        {
+            return Err(unread_part());
+        }
+        if p.status != ItemStatus::Done {
             continue;
         }
-        let key = p.item.key.as_str();
+        let id = || p.id.as_deref().ok_or_else(unread_part);
         if let Some(name) = key.strip_prefix("workflow:") {
-            let Some((path, mut file)) = workflow_file(&files, name) else { continue };
+            let (path, mut file) = workflow_file(&files, name).ok_or_else(unread_part)?;
             // Use the workflow owner's portable definition. A failed read must not quietly
             // substitute the original file for the version the owner wanted to share.
             let was = file["definition"].clone();
-            let mut def = portable_workflow(c, id).await?;
+            let mut def = portable_workflow(c, id()?).await?;
             unbake(&mut def, &agents);
             if same(&def, &was) {
                 continue;
@@ -191,13 +203,13 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
             files.insert(path.clone(), text);
             changed.push(change(path, format!("Your workflow {}", p.item.title), lines));
         } else if let Some(name) = key.strip_prefix("agent:") {
-            let Ok(live) = c.call("agents.get", json!({"id": id})).await else { continue };
-            let now = live["instructions"].as_str().unwrap_or_default();
+            let live = c.call("agents.get", json!({"id": id()?})).await?;
+            let now = live["instructions"].as_str().ok_or_else(unread_part)?;
             let was = p.item.input["instructions"].as_str().unwrap_or_default();
             if now.trim() == was.trim() {
                 continue;
             }
-            let path = agent_path(&files, name).unwrap_or_else(|| format!("instructions/{name}.md"));
+            let path = agent_path(&files, name).ok_or_else(unread_part)?;
             let before = files.get(&path).cloned().unwrap_or_default();
             files.insert(path.clone(), now.to_string());
             changed.push(change(
@@ -206,24 +218,31 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
                 new_lines(&before, now),
             ));
         } else if let Some(name) = key.strip_prefix("skill:") {
-            let Ok(live) = c.call("skills.get", json!({"id": id})).await else { continue };
-            let now = live["body"].as_str().unwrap_or_default();
-            let path = format!("skills/{name}/SKILL.md");
-            let before = files.get(&path).cloned().unwrap_or_default();
-            let (head, body) = match before.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
-                Some((h, b)) => (format!("---\n{h}\n---\n"), b.to_string()),
-                None => (String::new(), before.clone()),
-            };
-            if now.trim() == body.trim()
-                || now.trim() == p.item.input["body"].as_str().unwrap_or_default().trim()
+            let id = id()?;
+            let live = c.call("skills.get", json!({"id": id})).await?;
+            // skills.get also accepts a name. Never substitute another skill for a removed one.
+            if live["id"] != id {
+                return Err(Error::not_found("skill", id));
+            }
+            // Until activation the original can still be waiting for acceptance. No other
+            // proposal is the owner's procedure, even if there is no accepted version.
+            if live["current"].is_null()
+                && live["state"] == "draft"
+                && crate::install::keep::as_brought(&live["proposed"], &p.item.input)
             {
                 continue;
             }
-            let text = format!("{head}{now}");
-            let lines = new_lines(&before, &text);
-            if lines.is_empty() {
+            let now = live["current"]["body"].as_str().ok_or_else(unread_part)?;
+            let path = format!("skills/{name}/SKILL.md");
+            let before = files.get(&path).ok_or_else(unread_part)?;
+            let (_, body, _) = crate::load::front_matter(before).ok_or_else(unread_part)?;
+            if now.trim() == body.trim() {
                 continue;
             }
+            let head = &before[..before.len() - body.len()];
+            let text = format!("{head}{now}");
+            // Removing or reordering lines changes the procedure without adding a new line.
+            let lines = new_lines(before, &text);
             files.insert(path.clone(), text);
             changed.push(change(path, format!("Your skill {}", p.item.title), lines));
         }
@@ -245,6 +264,10 @@ pub async fn customised(c: &Ctx, installation: &str) -> Result<Custom> {
         left_out,
         yours,
     })
+}
+
+fn unread_part() -> Error {
+    Error::invalid("This part could not be read, so it could not be checked.")
 }
 
 fn plain(v: &Value) -> String {

@@ -1,5 +1,6 @@
 //! Remove workspace bindings from the definition being shared, without changing the saved version.
-use crate::{def::Definition, expr};
+use crate::def::{Definition, InboxAccountFilter};
+use crate::{expr, fixed};
 use chausar_kernel::{Error, Result};
 use serde_json::{Map, Value, json};
 
@@ -28,9 +29,12 @@ pub(crate) fn clear_accounts(def: &mut Definition) {
         if node.config.get("on").and_then(Value::as_str) == Some("message")
             && let Some(mailbox) = node.config.get_mut("mailbox").filter(|m| !m.is_null())
         {
-            // Absence means *all* matching accounts. Keep a deliberately unbound selection
-            // instead. The editor offers an account picker and validation stops publication.
-            *mailbox = json!({"connection_id": "", "account_id": ""});
+            // Omission means all accounts. Keep both fields, even in a malformed draft.
+            // clear_fields below preserves fixed references and clears literal selections.
+            *mailbox = json!({
+                "connection_id": mailbox["connection_id"].as_str().unwrap_or_default(),
+                "account_id": mailbox["account_id"].as_str().unwrap_or_default(),
+            });
         }
         clear_fields(&mut node.config, &mut references);
     }
@@ -96,12 +100,28 @@ pub(crate) fn check_folder(fields: &Map<String, Value>) -> Result<()> {
     Ok(())
 }
 
+fn needs_account() -> Error {
+    Error::invalid("This step needs an account.").recovery("Choose an account in this workspace.")
+}
+
+/// Message starts match exact IDs before any step can run. Bind only fixed settings from
+/// this version when publishing, leaving the expressions in the saved definition.
+pub(crate) fn bind_mailbox(mailbox: &mut InboxAccountFilter, values: &Map<String, Value>) -> Result<()> {
+    for id in [&mut mailbox.connection_id, &mut mailbox.account_id] {
+        if expr::is_template(id) {
+            *id = fixed::written(id, values).ok_or_else(needs_account)?;
+        }
+        if id.trim().is_empty() {
+            return Err(needs_account());
+        }
+    }
+    Ok(())
+}
+
 /// Empty account choices are distinct from omitted, optional fields (which may select automatically).
 pub(crate) fn check_accounts(fields: &Map<String, Value>) -> Result<()> {
     if missing_account(fields) {
-        return Err(
-            Error::invalid("This step needs an account.").recovery("Choose an account in this workspace.")
-        );
+        return Err(needs_account());
     }
     Ok(())
 }

@@ -385,7 +385,7 @@ pub async fn skill_is_theirs(c: &Ctx, p: &super::run::Placed) -> bool {
         None => true,
     }
 }
-fn as_brought(v: &Value, i: &Value) -> bool {
+pub(crate) fn as_brought(v: &Value, i: &Value) -> bool {
     let text = |x: &Value, k: &str| x[k].as_str().unwrap_or_default().trim().to_string();
     let files = |x: &Value| x["files"].as_array().cloned().unwrap_or_default();
     v.is_object() && ["body", "description"].iter().all(|k| text(v, k) == text(i, k)) && files(v) == files(i)
