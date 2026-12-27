@@ -245,7 +245,7 @@ async fn reviewed_events_resume_with_the_cursor_and_recheck_access_before_starti
     clock.advance(MINUTE);
     testkit::eventually("poll is in flight", || service.polls.lock().unwrap().len() == 4).await;
     assert_eq!(service.polls.lock().unwrap()[3], "opaque-2");
-    call(&c, "mcp.switch", json!({"id":server["id"],"enabled":false})).await;
+    call(&c, "mcp.set_enabled", json!({"id":server["id"],"enabled":false})).await;
     service.release.notify_one();
     testkit::eventually("revoked poll settled without work", || counts(&k, id) == (5, 1)).await;
     let history = call(&c, "routines.history", json!({"id":id})).await;
@@ -255,7 +255,7 @@ async fn reviewed_events_resume_with_the_cursor_and_recheck_access_before_starti
     assert_eq!(progress["cursor"], "opaque-2");
 
     assert_eq!(call(&c, "routines.get", json!({"id":id})).await["state"], "paused");
-    call(&c, "mcp.switch", json!({"id":server["id"],"enabled":true})).await;
+    call(&c, "mcp.set_enabled", json!({"id":server["id"],"enabled":true})).await;
     assert_eq!(c.call("routines.resume", start).await.unwrap_err().code, Code::Conflict);
     assert_eq!(service.polls.lock().unwrap().len(), 4);
     k.shutdown().await;
