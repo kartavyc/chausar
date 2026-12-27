@@ -248,7 +248,8 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
                   }
                   meta={<Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>}
                   actions={
-                    canOpen && x.thread_id && (
+                    canOpen &&
+                    x.thread_id && (
                       <Link
                         className="text-sm text-link hover:underline"
                         to={`/chat/${encodeURIComponent(x.thread_id)}`}

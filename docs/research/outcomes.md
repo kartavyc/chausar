@@ -88,6 +88,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
 | Workflows → Check before running | Review permissions, find a missing tool and verify the check leaves the workflow unchanged. | workflow-preflight | 2 | permissions.png fix.png |
 | Routines → Run history | Follow a child question back to its scheduled occurrence. Recover from failure and check that the original request and owner are preserved. | routine-history | 2 | |
+| Routines → Open a conversation | Check that background work stays out of Chat until opened from run history. | routine-thread | 1 | |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
 | Connections → Named accounts | Inspect tools under separate logins to the same local service. Remove one and confirm the other remains. | mcp-accounts | 1 | named-tools.png |
