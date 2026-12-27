@@ -18,6 +18,7 @@ import type { RequestedTool } from "@/contracts";
 import { useComposerActions, type ComposerActions, type Shortcut } from "./suggest-actions";
 import { useAgentMentions } from "./agent-mentions";
 import { completionAt, type AgentMention } from "./composer-tokens";
+import { reviewedMention } from "./mention-review";
 
 type Option = Shortcut & { agent?: AgentMention; skill?: Skill; request?: RequestedTool; tab?: TabRef };
 export function useSuggest(
@@ -58,7 +59,7 @@ export function useSuggest(
     requestAnimationFrame(() => area.current?.focus());
   }
   const [selection, setSelection] = useState({ start: 0, end: 0 });
-  const [at, setAt] = useState(0);
+  const [highlighted, highlight] = useState<string>();
   const [closed, setClosed] = useState("");
   // Restore the insertion point in the same render. Waiting for an animation frame
   // can move the cursor behind the next keystroke when someone types quickly.
@@ -66,7 +67,7 @@ export function useSuggest(
   function place(value: string, position: number) {
     pending.current = { draft, text: value, position };
     setSelection({ start: position, end: position });
-    setAt(0);
+    highlight(undefined);
     setClosed("");
   }
   useLayoutEffect(() => {
@@ -110,13 +111,15 @@ export function useSuggest(
   if (mark === "@" && !skillMode) {
     const boundAgent = pin?.agent ?? tools.chosen?.agent_id ?? tabs.chosen?.agent;
     for (const a of agents.available) {
-      if ((boundAgent && a.id !== boundAgent) || !a.name.toLowerCase().includes(typed)) continue;
-      const label = agentName(a);
+      if (boundAgent && a.id !== boundAgent) continue;
+      const agent = reviewedMention(a);
+      if (![a.name, agent.label].some((name) => name.normalize().toLowerCase().includes(typed.normalize())))
+        continue;
       options.push({
-        key: a.id,
+        key: `agent-${a.id}`,
         insert: "",
-        agent: { id: a.id, label },
-        title: label,
+        agent,
+        title: agent.label,
         sub: a.role,
         lead: <Face agent={a} size={22} />,
       });
@@ -159,8 +162,22 @@ export function useSuggest(
   // Reserve space for shortcuts without taking Enter away from an existing person or skill.
   if (shortcuts.fileMode || tools.mode || tabs.mode) options.length = 0;
   options.splice(Math.min(1, options.length), 0, ...shortcuts.items, ...tools.items, ...tabs.items);
-  const shown = dismissed ? [] : options.slice(0, 8);
-  const active = Math.min(at, shown.length - 1);
+  const shown = dismissed || waiting ? [] : options.slice(0, 8);
+  const first = shown[0]?.key;
+  const active = shown.findIndex((option) => option.key === (highlighted ?? first));
+  // If an agent disappears while the list is open, Enter must not pick the row that moved up.
+  if (highlighted === undefined && first !== undefined) highlight(first);
+  const lost = !!found && !dismissed && !waiting && highlighted !== undefined && active === -1;
+  const listNotice =
+    lost && !shown.length
+      ? t("That choice is no longer available. Press Escape to close the list.")
+      : waiting
+        ? tabs.mode
+          ? t("Checking tabs…")
+          : tools.pending
+            ? t("Checking tools…")
+            : t("Looking for files…")
+        : undefined;
   useEffect(() => {
     if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId, typed]);
@@ -181,7 +198,7 @@ export function useSuggest(
     else if (o.agent) {
       const agent = o.agent;
       draft.set((d) =>
-        d.mentions?.some((mention) => mention.id === agent.id)
+        d.text !== text || d.mentions?.some((mention) => mention.id === agent.id)
           ? d
           : { ...d, text: next, mentions: [...(d.mentions ?? []), agent] },
       );
@@ -231,7 +248,7 @@ export function useSuggest(
                 el?.setSelectionRange(search.end, search.end);
                 setSelection({ start: search.end, end: search.end });
                 setClosed("");
-                setAt(0);
+                highlight(undefined);
               }}
             >
               {t("Resume search")}
@@ -297,7 +314,7 @@ export function useSuggest(
       // A browser can report selection again on keyup without a caret move.
       // Keep the keyboard highlight until the user changes the search or moves.
       const { selectionStart: start, selectionEnd: end, value } = e.currentTarget;
-      if (start !== selection.start || end !== selection.end || value !== text) setAt(0);
+      if (start !== selection.start || end !== selection.end || value !== text) highlight(undefined);
       if (start !== selection.start || end !== selection.end) setSelection({ start, end });
     },
     onKeyDown: (e: KeyboardEvent): boolean => {
@@ -308,12 +325,16 @@ export function useSuggest(
         e.stopPropagation();
         return true;
       }
-      if (!shown.length) return false;
+      if (!shown.length && !lost) return false;
       const move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-      if (move) setAt((active + move + shown.length) % shown.length);
-      else if (e.key === "Enter" || e.key === "Tab") {
+      if (move && shown.length) {
+        const index =
+          active === -1 ? (move === 1 ? 0 : shown.length - 1) : (active + move + shown.length) % shown.length;
+        highlight(shown[index]?.key);
+      } else if (e.key === "Enter" || e.key === "Tab") {
         const o = shown[active];
         if (o) choose(o);
+        else if (e.key === "Tab") return false;
       } else if (e.key === "Escape") setClosed(`${start}${mark}`);
       else return false;
       e.preventDefault();
@@ -322,18 +343,17 @@ export function useSuggest(
     },
     aria: shown.length
       ? ({
-          role: "combobox",
-          "aria-expanded": true,
+          "aria-autocomplete": "list",
           "aria-controls": listId,
-          "aria-activedescendant": `${listId}-${active}`,
+          "aria-activedescendant": active >= 0 ? `${listId}-${active}` : undefined,
         } as const)
       : {},
-    list: waiting ? (
+    list: listNotice ? (
       <div
         role="status"
         className="absolute bottom-full left-0 z-20 mb-1.5 rounded-lg border border-line bg-surface p-2 text-sm text-mute shadow-lift"
       >
-        {tabs.mode ? t("Checking tabs…") : tools.pending ? t("Checking tools…") : t("Looking for files…")}
+        {listNotice}
       </div>
     ) : (
       shown.length > 0 && (
@@ -362,7 +382,7 @@ export function useSuggest(
               tabIndex={-1}
               aria-selected={i === active}
               onPointerMove={(e) => {
-                if (e.pointerType === "mouse") setAt(i);
+                if (e.pointerType === "mouse") highlight(o.key);
               }}
               onPointerDown={(e) => {
                 if (e.pointerType === "mouse") e.preventDefault();

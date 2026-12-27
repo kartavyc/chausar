@@ -1,5 +1,6 @@
 /** Where the person writes. Used in every conversation and on Home. */
 import { focusList } from "./shortcuts";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, Paperclip, UsersRound, Square as StopIcon, X } from "lucide-react";
 import {
   type ClipboardEvent,
@@ -50,6 +51,7 @@ import { DraftTools } from "./draft-tools";
 import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
+import { reviewAgentMentions } from "./mention-review";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   computer?: Selection;
@@ -132,6 +134,7 @@ export function Composer({
   ref?: Ref<ComposerHandle>;
 }) {
   const call = useCall();
+  const queries = useQueryClient();
   const draftKey = useDraftKey(draftArea);
   const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
   // A shortcut opens its own question. Never merge it with an existing draft,
@@ -141,8 +144,8 @@ export function Composer({
   );
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
-  const { text: savedText, choice, replyTo } = draft;
-  const mentioned = draft.mentions?.map((a) => a.id) ?? [];
+  const { text: savedText, choice, replyTo, mentions: selectedMentions } = draft;
+  const mentioned = selectedMentions?.map((a) => a.id) ?? [];
   const roster = conversation?.agent_ids;
   useLayoutEffect(() => {
     if (roster && !draft.team && hasContents(draft))
@@ -411,7 +414,6 @@ export function Composer({
         text: element ? quoteElement(words, element.lines) : words,
         ...(tab && shareExcerpt && { browserExcerpt: { tab, signal } }),
         ...attached,
-        ...(mentioned.length > 0 && { explicitTo: true }),
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
         ...(tab
           ? { to: [tab.agent] }
@@ -422,6 +424,7 @@ export function Composer({
               : suggest.tool
                 ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
                 : { to }),
+        ...(mentioned.length > 0 && { to, explicitTo: true }),
         reply_to: replyTo,
         returnTo: withResult ? returnTo : undefined,
         ...(!conversationId && owner && choice ? { choice } : {}),
@@ -434,6 +437,13 @@ export function Composer({
           return;
         }
       } else {
+        if (selectedMentions?.length) {
+          await reviewAgentMentions(call, workspace.id, selectedMentions).catch((error: unknown) => {
+            void queries.invalidateQueries({ queryKey: ["agents.list", workspace.id] });
+            void queries.invalidateQueries({ queryKey: ["people.me", workspace.id] });
+            throw error;
+          });
+        }
         await onSend(draft);
       }
       removeSaved(draftSource, outgoing);

@@ -52,7 +52,7 @@ test("choose one account for this request, keep it through drafts and run the se
   const { server, calls, url, seen } = await namedAccounts();
   try {
     await app.call("providers.connect", { id: "openai", key: KEYS.good });
-    const { ws, team, request, sent, box, button } = await setup(app, page, url);
+    const { ws, team, chat, request, sent, box, button } = await setup(app, page, url);
     const question = "Find the most recent proposal";
     app.ai.turns.push({
       when: question,
@@ -79,11 +79,16 @@ test("choose one account for this request, keep it through drafts and run the se
     await list.getByRole("option", { name: /Notes · Team/ }).click();
     await expect(box).toHaveValue(question + " ");
     await expect(button("Remove requested tool")).toBeVisible();
+    await box.pressSequentially("@Chaus");
+    await page.getByRole("option", { name: /^Chausar\b/ }).click();
+    await expect(button("Remove mention of Chausar")).toBeVisible();
+    await expect(button("Remove requested tool")).toBeVisible();
     await button("Set aside").click();
     await page.reload();
     await button("Saved drafts (1)").click();
     await expect(page.getByRole("dialog")).toContainText("Notes · Team · lookup");
     await button("Open draft").click();
+    await expect(button("Remove mention of Chausar")).toBeVisible();
     await expect(button("Remove requested tool")).toBeVisible();
     await expect(button("Send")).toBeEnabled();
     expect(JSON.stringify(await page.evaluate(() => localStorage))).not.toContain("local-first");
@@ -94,6 +99,7 @@ test("choose one account for this request, keep it through drafts and run the se
     await button("Send").click();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]?.requested_tool).toEqual(request);
+    expect(sent[0]?.to).toEqual(chat.agent_ids);
     expect(sent[0]?.text).toBe(question);
     await expect.poll(() => calls).toEqual(["Bearer local-first"]);
     await expect(page.getByRole("article", { name: "Chausar said" }).last()).toContainText(

@@ -35,7 +35,7 @@ describe("Composer tokens", () => {
 
   it("keeps stored agent identities by ID even when labels overlap", () => {
     const first = { id: "a1", label: "Nila" };
-    const second = { id: "a2", label: "Nila" };
+    const second = { id: "a2", label: "Nila", name: "Nila" };
     expect(readMentions(undefined)).toBeUndefined();
     expect(readMentions([{ ...first, unrelated: true }, second])).toEqual([first, second]);
     expect(readMentions([first, first, { label: "Nila" }])).toEqual([
@@ -43,5 +43,15 @@ describe("Composer tokens", () => {
       { id: "", label: "" },
       { id: "", label: "" },
     ]);
+  });
+
+  it("keeps letters and combining marks in a Hindi picker query", () => {
+    const text = "जाँच करें @मीरा";
+    expect(completionAt(text, text.length, text.length)).toEqual({
+      mark: "@",
+      typed: "मीरा",
+      start: text.indexOf("@"),
+      end: text.length,
+    });
   });
 });

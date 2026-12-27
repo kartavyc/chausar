@@ -51,12 +51,14 @@ export function useCan(): (op: string) => boolean {
 /** The device role also needs to allow the operation. Check each agent it will touch. */
 export function useAgentAccess() {
   const me = useMe();
-  return (ids: readonly string[], need: "view" | "chat" | "manage"): boolean => {
-    if (!me) return false;
-    const agents = me.agents;
-    if (!agents) return true;
-    return ids.length > 0 && ids.every((id) => allows(agents[id] ?? "none", need));
-  };
+  return (ids: readonly string[], need: "view" | "chat" | "manage") => agentAccess(me, ids, need);
+}
+
+export function agentAccess(me: Me | undefined, ids: readonly string[], need: "view" | "chat" | "manage") {
+  if (!me) return false;
+  const agents = me.agents;
+  if (!agents) return true;
+  return ids.length > 0 && ids.every((id) => allows(agents[id] ?? "none", need));
 }
 
 const levels = { none: 0, view: 1, chat: 2, manage: 3 };

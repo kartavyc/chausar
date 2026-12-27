@@ -1,7 +1,15 @@
 export const suggestHi = {
   "Remove mention of {name}": "{name} का उल्लेख हटाएँ",
+  "Mentioned agents": "उल्लेख किए गए एजेंट",
   "A mentioned agent is unavailable here. Remove that mention to continue.":
     "जिस एजेंट का उल्लेख किया है, वह यहाँ उपलब्ध नहीं है। आगे बढ़ने के लिए वह उल्लेख हटाएँ।",
+  "You can no longer message this agent. Remove the mention to continue.":
+    "अब आप इस एजेंट को संदेश नहीं भेज सकते। आगे बढ़ने के लिए उल्लेख हटाएँ।",
+  "This agent is now named {name}. Review the mention before sending.":
+    "इस एजेंट का नाम अब {name} है। भेजने से पहले उल्लेख की जाँच करें।",
+  "Couldn’t check agent mentions. Try again.": "एजेंटों के उल्लेख की जाँच नहीं हो सकी। फिर से कोशिश करें।",
+  "That choice is no longer available. Press Escape to close the list.":
+    "वह विकल्प अब उपलब्ध नहीं है। सूची बंद करने के लिए Escape दबाएँ।",
   "Choose a skill or remove the unfinished search.": "कौशल चुनें या अधूरी खोज हटाएँ।",
   "Remove agent mentions before asking a side question.": "अलग से सवाल पूछने से पहले एजेंटों के उल्लेख हटाएँ।",
   "Choose a tool or remove the unfinished search.": "टूल चुनें या अधूरी खोज हटाएँ।",

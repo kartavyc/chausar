@@ -1,4 +1,4 @@
-export type AgentMention = { id: string; label: string };
+export type AgentMention = { id: string; label: string; name?: string };
 
 /** Keep invalid saved references visible and blocked until removed. */
 export function readMentions(value: unknown): AgentMention[] | undefined {
@@ -12,11 +12,12 @@ export function readMentions(value: unknown): AgentMention[] | undefined {
       !item.id ||
       typeof item.label !== "string" ||
       !item.label ||
+      (item.name !== undefined && typeof item.name !== "string") ||
       seen.has(item.id)
     )
       return invalid;
     seen.add(item.id);
-    return { id: item.id, label: item.label };
+    return { id: item.id, label: item.label, ...(item.name !== undefined && { name: item.name }) };
   });
 }
 
