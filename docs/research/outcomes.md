@@ -6,6 +6,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | --- | --- | --- | --- | --- |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
+| Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
 | Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |

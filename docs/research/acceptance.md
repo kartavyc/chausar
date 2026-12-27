@@ -4,7 +4,7 @@ Section 29 of the build brief asks for eleven complete journeys. The [desktop ch
 
 | Scenario | Local exercise | Checks | What remains to demonstrate |
 | --- | --- | --- | --- |
-| A. First use | Explore, connect a simulated provider, review a draft and select a first task. | first-start, provider-discovery, first-choice, home-recipient, check-ins | Use a fictional résumé, challenge an opportunity, revise the plan and launch the chosen operation from that same conversation. |
+| A. First use | Explore, connect a simulated provider, review a specialist suggestion and select a first task. | first-start, provider-discovery, specialists, first-choice, home-recipient, check-ins | Use a fictional résumé, challenge an opportunity, revise the plan and launch the chosen operation from that same conversation. |
 | B. General assistant | Set shared instructions, give a specialist a different style and change models. | agent-guidance, check-ins, check-in-ai, chat-model, side-chat | Schedule a research job, read its references in a saved report and ask a grounded follow-up after a restart and provider change. |
 | C. Autonomous team | Correct and stop individual agents, reassign work and inspect its file revision. | chat-team, chat-queue-steer, task-handoff, agent-finish, chat-deliverable | Block one dependency during a concurrent job and recover only that part. Verify the final artifact independently. |
 | D. Long-running work | Inspect background progress, find a stopped task and recover drafts. | chat-jobs, background, chat-drafts | Disconnect the desktop while a separate local worker continues. Reconnect and verify a completed external step reached the local test service exactly once. |

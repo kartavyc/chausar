@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -109,4 +110,60 @@ test("all eleven scenarios must exist and point to known checks", (t) => {
   assert.notEqual(list().status, 0);
   writeRows("ABCDEFGHIJJ");
   assert.notEqual(list().status, 0);
+});
+
+test("the shared links and build directive each retain their desktop checks", () => {
+  const guide = readFileSync(
+    new URL("../docs/research/feature-sources.md", import.meta.url),
+    "utf8",
+  );
+  // A valid but shortened table could otherwise drop an entire feature silently.
+  function verify(title, links) {
+    const section = guide.split("## " + title + "\n")[1]?.split("\n## ")[0];
+    assert.ok(section, title);
+    for (const link of links)
+      assert.ok(
+        section
+          .split("\n")
+          .some(
+            (row) =>
+              row.startsWith("| [") &&
+              row.includes("](https://" + link + ") |"),
+          ),
+        "Missing desktop check for " + link,
+      );
+  }
+  verify("Product links", [
+    "github.com/nightly-labs/openbot",
+    "open.bot/templates",
+    "x.com/0penBot/status/2127741915059589159",
+    "x.com/mardehaym/status/2130913771908694346",
+    "x.com/LangChain/status/2130360468778999901",
+    "x.com/HYhongyu8/status/2131232002020102507",
+    "hermesagent.com/marketplace",
+    "rerun.build",
+    "www.ether.dev/intro/",
+    "github.com/NVIDIA/auto-ontology",
+    "x.com/anandv2409/status/2122374256952741988",
+    "alexandria.firecrawl.dev/go/jobtools",
+    "tryatria.com",
+    "www.usebenson.com",
+    "docs.nvidia.com/noca/docs/overview",
+    "x.com/a_hafez12/status/2136872987408183405",
+    "x.com/rileybrown/status/2137069986057175453",
+    "x.com/mynameisyahia/status/2136600493916889221",
+    "x.com/omarships/status/2136969224690217046",
+    "x.com/0xcodez/status/2136936459206623630",
+    "x.com/searchforryan/status/2136773531077599253",
+    "x.com/spreadjam/status/2127504549909078019",
+    "github.com/esmworks/openrustbot",
+  ]);
+  verify("Additional links from the build directive", [
+    "github.com/openbot-hub/openbot",
+    "open.bot",
+    "github.com/NousResearch/hermes-agent",
+    "github.com/openai/codex",
+    "github.com/pingdotgg/t3code",
+    "github.com/n8n-io/n8n",
+  ]);
 });
