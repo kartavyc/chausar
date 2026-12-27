@@ -1104,19 +1104,18 @@ async fn chosen_agents_bound_lookup_control_and_existing_direct_file_links() {
         member.call("agents.update", json!({"id":shown,"name":"Renamed assistant"})).await.unwrap_err().code,
         Code::Denied
     );
+    // Managing the list is distinct from changing how the agent identifies itself
+    // to other agents, or what it is told. Those still need the owner's approval.
+    let pin = json!({"id":shown,"pinned":true});
+    assert_eq!(member.call("agents.update", pin.clone()).await.unwrap_err().code, Code::Denied);
     host.call("devices.set_agents", grant_to("manage")).await.unwrap();
-    assert_eq!(
-        member.call("agents.update", json!({"id":shown,"name":"Renamed assistant"})).await.unwrap()["name"],
-        "Renamed assistant"
-    );
-    assert_eq!(
-        member
-            .call("agents.update", json!({"id":shown,"personality":"Change the instructions"}))
-            .await
-            .unwrap_err()
-            .code,
-        Code::Denied
-    );
+    assert_eq!(member.call("agents.update", pin).await.unwrap()["pinned"], true);
+    for update in [
+        json!({"id":shown,"name":"Renamed assistant"}),
+        json!({"id":shown,"personality":"Change the instructions"}),
+    ] {
+        assert_eq!(member.call("agents.update", update).await.unwrap_err().code, Code::Denied);
+    }
 
     // Paused work must not inherit the owner's access when the owner releases it later.
     host.call("conversations.pause", json!({"id":chat["id"]})).await.unwrap();
