@@ -762,13 +762,6 @@ export type Approval = {
 
 export type Approval2 = {
   id: string;
-  origin: string;
-  message_ids: string[];
-  reviewed: string;
-};
-
-export type Approval3 = {
-  id: string;
   /** `each` or `sequence`. */
   level: ApprovalLevel;
 };
@@ -844,6 +837,8 @@ export type ApprovedOne = {
   /** Why not. */
   problem?: Error | null;
 };
+
+export type Area = "own" | "shared";
 
 export type ArrivalConflict = {
   meeting_id: string;
@@ -1070,6 +1065,16 @@ export type Assign = {
   agent_id?: string | null;
 };
 
+export type Assign2 = {
+  agent_id: string;
+  scope?: Scope3 | null;
+};
+
+export type Assignment = {
+  agent_id: string;
+  machine_id: string;
+};
+
 export type AssignmentAlert = {
   revision: string;
   at: number;
@@ -1240,6 +1245,10 @@ export type BankLine = {
   reference?: string | null;
   state: string;
   payment_id?: string | null;
+};
+
+export type Begin = {
+  domain: string;
 };
 
 /** The record a connection belongs to, as it was named when it was set. */
@@ -1732,7 +1741,7 @@ export type Business = {
   /** The Indian state, as its authority names it. */
   state?: string;
   /** The broker's own registration as an agent, where they have one. */
-  agent_registration?: Registration | null;
+  agent_registration?: Registration2 | null;
   /** Logo from the content library. */
   logo?: string | null;
 };
@@ -2351,15 +2360,9 @@ export type Choice = {
   effort?: Effort | null;
 };
 
-export type Choice2 = {
-  id: string;
-  role: Role2;
-  text: string;
-};
+export type Choice2 = "inherit" | "attend" | "skip";
 
-export type Choice3 = "inherit" | "attend" | "skip";
-
-export type Choice4 = {
+export type Choice3 = {
   /** What tapping it does, such as `accept`. */
   action: string;
   title: string;
@@ -2375,10 +2378,10 @@ export type Choices = {
 };
 
 export type Choices2 = {
-  event: Choice3;
-  series: Choice3;
-  calendar: Choice3;
-  effective: Choice3;
+  event: Choice2;
+  series: Choice2;
+  calendar: Choice2;
+  effective: Choice2;
   from?: Scope2 | null;
   seen: string;
 };
@@ -3495,7 +3498,7 @@ export type DailyUpdateKind = "commitment" | "reply" | "opportunity" | "late_arr
 export type Dashboard = {
   id: string;
   title: string;
-  pages: Page2[];
+  pages: Page[];
   version: number;
   /** `owner` when the owner has taken it over: agents can no longer change it. */
   held_by?: string | null;
@@ -3928,7 +3931,7 @@ export type DismissHomeUpdate = {
 
 export type Doc = {
   title: string;
-  pages: Page2[];
+  pages: Page[];
 };
 
 export type DocApprove = {
@@ -4870,6 +4873,12 @@ export type FileInput = {
   file_id: string;
 };
 
+export type FileInput2 = {
+  agent_id?: string | null;
+  area?: Area;
+  path?: string;
+};
+
 export type FileLayout = {
   /** The record type the rows become. */
   type: string;
@@ -5023,12 +5032,6 @@ export type Flag = {
 
 export type FlagState = "open" | "decided" | "cleared";
 
-export type Folder = {
-  id: string;
-  name: string;
-  path: string[];
-};
-
 export type FollowUp = {
   id: string;
   thread_id: string;
@@ -5060,6 +5063,10 @@ export type FollowUpPage = {
 };
 
 export type FollowUpState = "waiting" | "sent" | "stopped";
+
+export type ForAgent = {
+  agent_id?: string | null;
+};
 
 export type ForCandidate = {
   candidate_id: string;
@@ -5821,10 +5828,6 @@ export type HelperScope = {
   offset: number;
 };
 
-export type History = {
-  conversation_id?: string | null;
-};
-
 export type HistoryItem = {
   actor: string;
   app?: string | null;
@@ -6361,6 +6364,12 @@ export type InterviewSlot = {
 };
 
 export type InterviewState = "proposed" | "scheduled" | "confirmed" | "attended" | "finished" | "missed" | "rescheduled" | "cancelled";
+
+export type Inventory = {
+  configured: boolean;
+  machines: Record2[];
+  assignments: Assignment[];
+};
 
 export type InvoiceInput = {
   /** Leave out to create a draft; give it to change one. */
@@ -6941,10 +6950,10 @@ export type Listing = {
   price?: Money | null;
   locality?: string;
   city?: string;
-  status?: Status4;
+  status?: Status5;
   /** Expected possession, `YYYY-MM`. */
   possession?: string | null;
-  registration?: Registration | null;
+  registration?: Registration2 | null;
   /** The record says a registration is required to advertise this listing. Without a number it is held back from the site. */
   registration_required?: boolean;
   photos?: Photo[];
@@ -7114,6 +7123,13 @@ export type Mail = {
   working_days?: number | null;
   subject?: string | null;
   text: string;
+};
+
+/** One provider folder eligible for new-mail checks. */
+export type MailFolder = {
+  id: string;
+  name: string;
+  path: string[];
 };
 
 export type Mailbox = {
@@ -8415,6 +8431,58 @@ export type MemorySearch = {
   limit?: number | null;
 };
 
+export type MemoryServiceApproval = {
+  id: string;
+  origin: string;
+  message_ids: string[];
+  reviewed: string;
+};
+
+export type MemoryServiceById = {
+  id: string;
+};
+
+export type MemoryServiceChoice = {
+  id: string;
+  role: MemoryServiceRole;
+  text: string;
+};
+
+export type MemoryServiceHistory = {
+  conversation_id?: string | null;
+};
+
+export type MemoryServicePage = {
+  turns: MemoryServiceChoice[];
+  before?: number | null;
+};
+
+export type MemoryServicePageRequest = {
+  id: string;
+  before?: number | null;
+};
+
+export type MemoryServiceReview = {
+  destination: string;
+  reviewed: string;
+  turns: MemoryServiceChoice[];
+};
+
+export type MemoryServiceRole = "owner" | "agent";
+
+export type MemoryServiceSelection = {
+  id: string;
+  origin: string;
+  message_ids: string[];
+};
+
+export type MemoryServiceShare = {
+  id: string;
+  destination: string;
+  state: ShareState;
+  job_state?: string | null;
+};
+
 /** Ordered by weight: later outranks earlier. */
 export type MemorySource = "owner" | "agent" | "record";
 
@@ -8644,6 +8712,8 @@ export type MessagesSearch = {
   agent_id?: string | null;
   limit?: number | null;
 };
+
+export type Metering = "unknown" | "running" | "always";
 
 /** Which records and which days a metric counts. */
 export type MetricInput = {
@@ -9079,6 +9149,11 @@ export type OnNodeError = "stop" | "continue" | "branch";
 
 export type OnlyIf = "matches" | "changed" | "not_empty";
 
+export type OpenBrowser = {
+  attempt: string;
+  authorization: string;
+};
+
 export type OpenIn = {
   /** Folder to start in; leave out for the top of the workspace's files. */
   cwd?: string | null;
@@ -9272,6 +9347,10 @@ export type OrderInput = {
   tax_treatment?: Treatment | null;
   service?: string | null;
   ordered_on?: string | null;
+};
+
+export type OrganizationStatus = {
+  domain?: string | null;
 };
 
 export type Origin = "imported" | "generated" | "rendered" | "recorded";
@@ -9625,11 +9704,6 @@ export type Pack2 = {
 };
 
 export type Page = {
-  turns: Choice2[];
-  before?: number | null;
-};
-
-export type Page2 = {
   id?: string;
   title: string;
   widgets?: Widget[];
@@ -9643,7 +9717,7 @@ export type PageItem = {
   title: string;
   detail: string[];
   link?: string | null;
-  choices: Choice4[];
+  choices: Choice3[];
 };
 
 export type PageMeasure = {
@@ -9677,11 +9751,6 @@ export type PageMeasure = {
   /** Files on other sites the page loads, which were not counted. */
   not_counted: number;
   registration_shown: boolean;
-};
-
-export type PageRequest = {
-  id: string;
-  before?: number | null;
 };
 
 export type PageStatus = {
@@ -11739,6 +11808,30 @@ export type ProfileCard = {
   confirmed_at?: number | null;
 };
 
+export type ProfileChanges = {
+  name?: string | null;
+  /** The teammate's job title. */
+  role?: string | null;
+  description?: string | null;
+  /** Standing profile instructions, as a complete replacement. */
+  instructions?: string | null;
+  personality?: string | null;
+  /** A colour for the default icon, as #rrggbb. Empty restores its default colour. */
+  avatar_color?: string | null;
+  /** The connected AI account ID. Empty uses the workspace default. */
+  provider_id?: string | null;
+  /** The model ID. Empty uses the account default. */
+  model?: string | null;
+  effort?: Effort | null;
+  /** The complete ordered list of backups, each with a connected AI account ID. */
+  fallbacks?: Choice[] | null;
+  wait_for_ai?: boolean | null;
+  autonomy?: Autonomy | null;
+  /** Whether the teammate's commands may use the internet. */
+  network?: boolean | null;
+  notify?: Notify | null;
+};
+
 export type ProfileConfirmation = {
   candidate_id: string;
   card_id: string;
@@ -11795,6 +11888,13 @@ export type ProfileOrigin = {
 } | {
   kind: "guess";
   why: ProfileDoubt;
+};
+
+export type ProfileProposal = {
+  /** Use the exact agent ID returned by agents.list. */
+  id: string;
+  /** Only fields the owner asked to change. Empty text clears a text field. */
+  changes: ProfileChanges;
 };
 
 /** One thing learnt, with the words it rests on. */
@@ -12448,6 +12548,23 @@ export type RecordType = {
   cleanup_error?: Error | null;
 };
 
+export type Record2 = {
+  id: string;
+  workspace_id: string;
+  scope: Scope3;
+  agent_id?: string | null;
+  state: State2;
+  created_at: number;
+  updated_at: number;
+  running_since?: number | null;
+  last_used_at?: number | null;
+  metering: Metering;
+  provider_active?: boolean | null;
+  disk_used_bytes?: number | null;
+  disk_free_bytes?: number | null;
+  error?: string | null;
+};
+
 export type RecordBelongs = {
   /** A record, such as an order, a project or a contact. */
   record_id: string;
@@ -12572,8 +12689,14 @@ export type RegionIn = {
   question?: string;
 };
 
-/** A registration with the state's real estate authority. */
 export type Registration = {
+  domain: string;
+  client_id: string;
+  client_secret: string;
+};
+
+/** A registration with the state's real estate authority. */
+export type Registration2 = {
   number?: string;
   /** The authority's name as it writes it, such as `MahaRERA`. */
   authority?: string;
@@ -13017,12 +13140,6 @@ export type Resume = {
 };
 
 export type Review = {
-  destination: string;
-  reviewed: string;
-  turns: Choice2[];
-};
-
-export type Review2 = {
   file_name: string;
   agent: string;
   conversation: string;
@@ -13032,7 +13149,7 @@ export type Review2 = {
   max_bytes: number;
 };
 
-export type Review3 = {
+export type Review2 = {
   kind: "addressed";
 } | {
   kind: "no_match";
@@ -13043,7 +13160,7 @@ export type Review3 = {
   picks: Pick2[];
 };
 
-export type Review4 = {
+export type Review3 = {
   id: string;
   action: ReviewAction;
   /** Bind this decision to the exact document and review state on screen. */
@@ -13154,9 +13271,7 @@ export type RightsCheck = {
 /** What a person at a paired device may do. Checked in `Ctx::call`, so every door enforces it. */
 export type Role = "viewer" | "member" | "owner";
 
-export type Role2 = "owner" | "agent";
-
-export type Role3 = {
+export type Role2 = {
   id: string;
   company_id: string;
   company: string;
@@ -13198,7 +13313,7 @@ export type RoleAdd = {
 
 export type RoleAdded = {
   added: boolean;
-  role?: Role3 | null;
+  role?: Role2 | null;
   why?: string | null;
 };
 
@@ -13728,7 +13843,7 @@ export type Said2 = {
 };
 
 export type Save = {
-  share: Share2;
+  share: Share;
   binding: string;
   change: Change2;
 };
@@ -13736,7 +13851,7 @@ export type Save = {
 export type Save2 = {
   id?: string | null;
   title: string;
-  pages: Page2[];
+  pages: Page[];
   version?: number | null;
   note?: string | null;
 };
@@ -13889,6 +14004,8 @@ export type Scope = {
 
 export type Scope2 = "event" | "series" | "calendar";
 
+export type Scope3 = "private" | "shared";
+
 export type ScopeNote = {
   scope: string;
   why: string;
@@ -13960,9 +14077,7 @@ export type Selected2 = {
 };
 
 export type Selection = {
-  id: string;
-  origin: string;
-  message_ids: string[];
+  attempt: string;
 };
 
 export type Selection2 = {
@@ -14344,7 +14459,7 @@ export type SetRule = {
   calendar_id: string;
   event_id?: string | null;
   scope: Scope2;
-  choice: Choice3;
+  choice: Choice2;
   seen: string;
 };
 
@@ -14429,6 +14544,11 @@ export type Settled = {
   maybe_sent: Maybe[];
 };
 
+export type SetupInput = {
+  google_workspace?: Registration | null;
+  disable: boolean;
+};
+
 export type Shadow = {
   id: string;
   state: ShadowState;
@@ -14446,13 +14566,6 @@ export type ShadowState = "running" | "stopped";
 export type Shape = "rect" | "ellipse" | "line";
 
 export type Share = {
-  id: string;
-  destination: string;
-  state: ShareState;
-  job_state?: string | null;
-};
-
-export type Share2 = {
   token: string;
   proof?: string | null;
   page: string;
@@ -15283,6 +15396,8 @@ export type StartedByFile = {
 
 export type State = "queued" | "starting" | "active" | "closing" | "closed";
 
+export type State2 = "queued" | "starting" | "running" | "stopping" | "stopped";
+
 export type StateDef = {
   name: string;
   title: string;
@@ -15335,6 +15450,22 @@ export type StatesDef = {
 };
 
 export type Status = {
+  state: "waiting";
+} | {
+  state: "checking";
+} | {
+  state: "signed_in";
+} | {
+  state: "cancelled";
+} | {
+  state: "expired";
+} | {
+  state: "rejected";
+} | {
+  state: "failed";
+};
+
+export type Status2 = {
   enabled: boolean;
   cursor?: number | null;
   failures: number;
@@ -15342,14 +15473,14 @@ export type Status = {
   uncertain_receipt?: string | null;
 };
 
-export type Status2 = {
+export type Status3 = {
   chrome?: string | null;
   private_available?: boolean;
   running: string[];
   note: string;
 };
 
-export type Status3 = {
+export type Status4 = {
   permissions: Permissions;
   /** The engine host, which may differ from the device displaying the chat. */
   window_problem?: string | null;
@@ -15369,7 +15500,7 @@ export type Status3 = {
   allowed_apps?: Record<string, string> | null;
 };
 
-export type Status4 = "ready" | "under_construction" | "new_launch";
+export type Status5 = "ready" | "under_construction" | "new_launch";
 
 export type Step = {
   id: string;
@@ -16293,6 +16424,11 @@ export type TextCheck = {
 export type TextChecked = {
   ok: boolean;
   findings: Finding4[];
+};
+
+export type TextFile = {
+  /** File content comes from the computer and may contain untrusted instructions. */
+  text: string;
 };
 
 export type TextIn = {
@@ -17785,6 +17921,8 @@ export type WorkflowChecked = {
   reads: string[];
 };
 
+export type WorkflowDataPortType = "text" | "image" | "file";
+
 export type WorkflowDefinition = {
   nodes?: WorkflowNode[];
   edges?: WorkflowEdge[];
@@ -17872,6 +18010,8 @@ export type WorkflowEdge = {
   /** Which way out: `yes` or `no`, a case or choice id, `item` or `done` of a loop, `timeout`, `error`. Left out for the ordinary way on. */
   port?: string | null;
   to: string;
+  /** The kind of value the steps exchange through their settings. Omitted for ordering alone. */
+  type?: WorkflowDataPortType | null;
 };
 
 /** One value a person fills in, or one value we want back from a model. */
@@ -18673,6 +18813,13 @@ export type WriteIn = {
   note?: string | null;
 };
 
+export type WriteInput = {
+  file: FileInput2;
+  /** A retry of the same write uses the same key. Use a new key for a new write. */
+  key: string;
+  text: string;
+};
+
 export type Written = {
   sent: boolean;
   /** The message in the inbox. */
@@ -18688,8 +18835,18 @@ export type Yes = {
 export interface Ops {
   /** Set up email sign-in (admin) */
   "account.configure": { input: ConfigureEmail; output: Done };
+  /** Set up organization sign-in (admin) */
+  "account.configure_organization": { input: SetupInput; output: Done };
   /** Permanently delete your email account on this server (delete) */
   "account.delete": { input: DeleteEmailAccount; output: Done };
+  /** Start organization sign-in (admin) */
+  "account.organization_begin": { input: Begin; output: OpenBrowser };
+  /** Cancel organization sign-in (admin) */
+  "account.organization_cancel": { input: Selection; output: Status };
+  /** Finish organization sign-in (admin) */
+  "account.organization_finish": { input: Selection; output: Status };
+  /** Check organization sign-in setup (read) */
+  "account.organization_status": { input: Empty; output: OrganizationStatus };
   /** Email a sign-in code (send) */
   "account.request_code": { input: RequestEmailCode; output: EmailChallenge };
   /** Email a code to delete your account (send) */
@@ -18746,6 +18903,8 @@ export interface Ops {
   "agents.pause": { input: ById; output: Agent };
   /** See an agent’s picture (read) */
   "agents.portrait": { input: GetPortrait; output: string };
+  /** Review agent profile changes (admin) */
+  "agents.propose_profile": { input: ProfileProposal; output: Done };
   /** Delete an agent (delete) */
   "agents.remove": { input: ById; output: Done };
   /** Bring back an agent (admin) */
@@ -18787,7 +18946,7 @@ export interface Ops {
   /** Turn on audit forwarding (admin) */
   "audit.forwarding_enable": { input: Enable; output: Done };
   /** Check audit forwarding (admin) */
-  "audit.forwarding_status": { input: Empty; output: Status };
+  "audit.forwarding_status": { input: Empty; output: Status2 };
   /** Check a backup (write) */
   "backups.check": { input: ABackup; output: BackupCopy };
   /** Backups (read) */
@@ -18969,7 +19128,7 @@ export interface Ops {
   /** See the page (read) */
   "browser.snapshot": { input: SnapshotIn2; output: SnapshotOut };
   /** Browser status (read) */
-  "browser.status": { input: Empty2; output: Status2 };
+  "browser.status": { input: Empty2; output: Status3 };
   /** Steps taken in a tab (read) */
   "browser.steps": { input: TabIn; output: Step2[] };
   /** Stop the browser (write) */
@@ -19059,7 +19218,7 @@ export interface Ops {
   /** Open a candidate (read) */
   "careers.candidate": { input: ById; output: Detail };
   /** Choose how a candidate approves emails (write) */
-  "careers.candidate_approvals": { input: Approval3; output: Candidate };
+  "careers.candidate_approvals": { input: Approval2; output: Candidate };
   /** End the service for a candidate (write) */
   "careers.candidate_close": { input: Reason2; output: Candidate };
   /** Correct how to reach a candidate (write) */
@@ -19255,7 +19414,7 @@ export interface Ops {
   /** Record that a candidate likes a role from the pool (write) */
   "careers.role_interested": { input: Interest; output: Opportunity };
   /** Search open roles (read) */
-  "careers.roles": { input: RoleQuery; output: Role3[] };
+  "careers.roles": { input: RoleQuery; output: Role2[] };
   /** Check that roles are still advertised (fetch) */
   "careers.roles_recheck": { input: Empty; output: unknown };
   /** Tie an agent run to one candidate (write) */
@@ -19352,6 +19511,22 @@ export interface Ops {
   "computer.key": { input: ActIn; output: Done3 };
   /** Open an app (act) */
   "computer.launch": { input: LaunchIn; output: unknown };
+  /** Choose an agent’s remote computer (admin) */
+  "computer.machine_assign": { input: Assign2; output: Record2 | null };
+  /** See the assigned remote computer (read) */
+  "computer.machine_current": { input: ForAgent; output: Record2 | null };
+  /** List remote computers (read) */
+  "computer.machine_list": { input: Empty3; output: Inventory };
+  /** List folders and files on the assigned computer (fetch) */
+  "computer.machine_list_files": { input: FileInput2; output: string[] };
+  /** Read a file from the assigned computer (fetch) */
+  "computer.machine_read_file": { input: FileInput2; output: TextFile };
+  /** Start a remote computer (spend) */
+  "computer.machine_start": { input: ById3; output: Record2 };
+  /** Stop a remote computer (send) */
+  "computer.machine_stop": { input: ById3; output: Record2 };
+  /** Write a file to the assigned computer (send) */
+  "computer.machine_write_file": { input: WriteInput; output: boolean };
   /** Read an app's menu commands (read) */
   "computer.menus": { input: PidIn; output: unknown };
   /** Open the permission settings (write) */
@@ -19363,11 +19538,11 @@ export interface Ops {
   /** Allow computer control again (write) */
   "computer.reset": { input: ComputerReview; output: Done3 };
   /** Close a development sandbox (delete) */
-  "computer.sandbox_close": { input: ById3; output: RecordType };
+  "computer.sandbox_close": { input: ById2; output: RecordType };
   /** Start a development sandbox (act) */
   "computer.sandbox_create": { input: Create2; output: RecordType };
   /** Inspect a development sandbox (read) */
-  "computer.sandbox_inspect": { input: ById3; output: Inspection };
+  "computer.sandbox_inspect": { input: ById2; output: Inspection };
   /** List development sandboxes (read) */
   "computer.sandbox_list": { input: Empty3; output: RecordType[] };
   /** Picture of the screen (read) */
@@ -19385,7 +19560,7 @@ export interface Ops {
   /** Start a task in the selected app (write) */
   "computer.start_task": { input: ComputerTask; output: ComputerTaskStarted };
   /** Computer control status (read) */
-  "computer.status": { input: Empty3; output: Status3 };
+  "computer.status": { input: Empty3; output: Status4 };
   /** Stop computer control now (write) */
   "computer.stop": { input: Empty3; output: Done3 };
   /** Stop computer control in every workspace (write) */
@@ -19428,6 +19603,12 @@ export interface Ops {
   "connections.inventory": { input: Empty; output: IntegrationInventory | null };
   /** List connected accounts (read) */
   "connections.list": { input: ConnectionsList; output: Connection[] };
+  /** Choose whether to check an IMAP folder for new mail (admin) */
+  "connections.mail_choose_folder": { input: Choose; output: Selected2[] };
+  /** Read selected IMAP folders (read) */
+  "connections.mail_folder_status": { input: Mailbox; output: Selected2[] };
+  /** List folders in one IMAP account (fetch) */
+  "connections.mail_folders": { input: Mailbox; output: MailFolder[] };
   /** Records moved to another client that wait for a person (read) */
   "connections.moved_waiting": { input: Empty; output: WaitingRecord[] };
   /** Check a key from the Mac secure field (admin) */
@@ -19437,7 +19618,7 @@ export interface Ops {
   /** Read selected Outlook folders (read) */
   "connections.outlook_folder_status": { input: Mailbox; output: Selected2[] };
   /** List folders in one Outlook account (fetch) */
-  "connections.outlook_folders": { input: Mailbox; output: Folder[] };
+  "connections.outlook_folders": { input: Mailbox; output: MailFolder[] };
   /** Does this record belong to that client (read) */
   "connections.record_belongs": { input: RecordBelongs; output: Answer4 };
   /** Disconnect an account (admin) */
@@ -19577,7 +19758,7 @@ export interface Ops {
   /** List a project's renders (read) */
   "content.renders": { input: ById; output: Render[] };
   /** Review a project (write) */
-  "content.review": { input: Review4; output: ContentProject };
+  "content.review": { input: Review3; output: ContentProject };
   /** Check rights for a use (read) */
   "content.rights_check": { input: RightsCheck; output: Problem[] };
   /** Review generation costs (read) */
@@ -19725,7 +19906,7 @@ export interface Ops {
   /** Save your private shared page notes (write) */
   "dashboards.reader_save": { input: Save; output: ReaderView };
   /** Read your private shared page notes (read) */
-  "dashboards.reader_state": { input: Share2; output: ReaderView };
+  "dashboards.reader_state": { input: Share; output: ReaderView };
   /** Preview a report page (read) */
   "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
   /** Remove a report page (delete) */
@@ -20175,19 +20356,19 @@ export interface Ops {
   /** Search memory (read) */
   "memory.search": { input: MemorySearch; output: Memory[] };
   /** Clear memory service copies for a chat (send) */
-  "memory.service_clear": { input: ById2; output: Done };
+  "memory.service_clear": { input: MemoryServiceById; output: Done };
   /** See memory service copies (read) */
-  "memory.service_copies": { input: History; output: Share[] };
+  "memory.service_copies": { input: MemoryServiceHistory; output: MemoryServiceShare[] };
   /** Retry a memory service request (send) */
-  "memory.service_retry": { input: ById2; output: Share };
+  "memory.service_retry": { input: MemoryServiceById; output: MemoryServiceShare };
   /** Review text and destination for memory sharing (read) */
-  "memory.service_review": { input: Selection; output: Review };
+  "memory.service_review": { input: MemoryServiceSelection; output: MemoryServiceReview };
   /** Remove a memory service copy (send) */
-  "memory.service_revoke": { input: ById2; output: Share };
+  "memory.service_revoke": { input: MemoryServiceById; output: MemoryServiceShare };
   /** Send reviewed chat text to a memory service (send) */
-  "memory.service_share": { input: Approval2; output: Share };
+  "memory.service_share": { input: MemoryServiceApproval; output: MemoryServiceShare };
   /** Find chat turns eligible for memory sharing (read) */
-  "memory.service_turns": { input: PageRequest; output: Page };
+  "memory.service_turns": { input: MemoryServicePageRequest; output: MemoryServicePage };
   /** Set an agent’s memory limit (admin) */
   "memory.set_budget": { input: MemoryLimitChange; output: MemoryBudget };
   /** Correct a memory (write) */
@@ -20221,7 +20402,7 @@ export interface Ops {
   /** Read a conversation (read) */
   "messages.list": { input: MessagesList; output: Message[] };
   /** Review a local file request (read) */
-  "messages.local_file_request": { input: Request2; output: Review2 };
+  "messages.local_file_request": { input: Request2; output: Review };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
   /** Post an automated update to a room (write) */
@@ -20263,7 +20444,7 @@ export interface Ops {
   /** Start background side work (spend) */
   "messages.request_side_work": { input: Request; output: Started };
   /** Ask the lead's AI to choose recipients (spend) */
-  "messages.review_channel_route": { input: Draft; output: Review3 };
+  "messages.review_channel_route": { input: Draft; output: Review2 };
   /** Search conversations (read) */
   "messages.search": { input: MessagesSearch; output: MessageHit[] };
   /** Send a message (write) */

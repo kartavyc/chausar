@@ -831,6 +831,30 @@ stateDiagram-v2
 | person |  | Handed to you. Chausar waits until you hand it back. |
 | stopped |  | Stopped. Chausar will not use this computer until you allow it again. |
 
+## computer_machine
+
+Stored in `computer_machines`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> starting: start
+    queued --> stopping: stop
+    starting --> running: ready
+    starting --> stopping: stop
+    running --> stopping: stop
+    stopping --> stopped: stopped
+    stopped --> queued: retry
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| queued |  | Waiting to start the remote computer. |
+| starting |  | Waiting for the remote computer to start. |
+| running |  | The remote computer is running. |
+| stopping |  | Waiting for the remote computer to stop. |
+| stopped |  | Compute is stopped and its disk is kept. |
+
 ## computer_sandbox
 
 Stored in `computer_sandboxes`.

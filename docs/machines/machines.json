@@ -2564,6 +2564,81 @@
     ]
   },
   {
+    "name": "computer_machine",
+    "table": "computer_machines",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting to start the remote computer."
+      },
+      {
+        "name": "starting",
+        "terminal": false,
+        "explain": "Waiting for the remote computer to start."
+      },
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "The remote computer is running."
+      },
+      {
+        "name": "stopping",
+        "terminal": false,
+        "explain": "Waiting for the remote computer to stop."
+      },
+      {
+        "name": "stopped",
+        "terminal": false,
+        "explain": "Compute is stopped and its disk is kept."
+      }
+    ],
+    "events": [
+      "start",
+      "ready",
+      "stop",
+      "stopped",
+      "retry"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "start",
+        "starting"
+      ],
+      [
+        "queued",
+        "stop",
+        "stopping"
+      ],
+      [
+        "starting",
+        "ready",
+        "running"
+      ],
+      [
+        "starting",
+        "stop",
+        "stopping"
+      ],
+      [
+        "running",
+        "stop",
+        "stopping"
+      ],
+      [
+        "stopping",
+        "stopped",
+        "stopped"
+      ],
+      [
+        "stopped",
+        "retry",
+        "queued"
+      ]
+    ]
+  },
+  {
     "name": "computer_sandbox",
     "table": "computer_sandboxes",
     "states": [

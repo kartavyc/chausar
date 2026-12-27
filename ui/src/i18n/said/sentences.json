@@ -485,6 +485,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "A data connection does not fit these steps.",
+      "crate": "workflows"
+    },
+    {
       "text": "A date cannot change who or what the check can access.",
       "crate": "workflows"
     },
@@ -951,6 +955,10 @@
     {
       "text": "AI for this check-in",
       "crate": "workflows"
+    },
+    {
+      "text": "AI model",
+      "crate": "agents"
     },
     {
       "text": "AI services are connected on each computer; connect them there.",
@@ -1729,6 +1737,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask for profile changes from an owner chat.",
+      "crate": "agents"
+    },
+    {
       "text": "Ask for the report without a password, or as a spreadsheet or CSV.",
       "crate": "files"
     },
@@ -1755,6 +1767,10 @@
     {
       "text": "Ask the candidate directly using the approval question with a code. The owner can record the whole reply with the code and review the email in Outreach.",
       "crate": "careers"
+    },
+    {
+      "text": "Ask the engine administrator to check the remote computer provider.",
+      "crate": "computer"
     },
     {
       "text": "Ask the lead's AI to choose recipients",
@@ -1945,6 +1961,10 @@
       "crate": "connect"
     },
     {
+      "text": "Assign an agent before starting this remote computer.",
+      "crate": "computer"
+    },
+    {
       "text": "At most 20,000 lines at a time.",
       "crate": "business"
     },
@@ -2034,6 +2054,10 @@
     },
     {
       "text": "Background work in the chat list",
+      "crate": "agents"
+    },
+    {
+      "text": "Backup AI accounts, models and reasoning",
       "crate": "agents"
     },
     {
@@ -2289,6 +2313,10 @@
       "crate": "business"
     },
     {
+      "text": "Cancel organization sign-in",
+      "crate": "server"
+    },
+    {
       "text": "Cancel the existing follow-up before scheduling another.",
       "crate": "connect"
     },
@@ -2393,6 +2421,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change a custom agent picture in its settings.",
+      "crate": "agents"
+    },
+    {
       "text": "Change a draft invoice",
       "crate": "business"
     },
@@ -2493,6 +2525,10 @@
       "crate": "connect"
     },
     {
+      "text": "Change remote computer power",
+      "crate": "computer"
+    },
+    {
       "text": "Change sending limits and timing",
       "crate": "outreach"
     },
@@ -2582,6 +2618,10 @@
     },
     {
       "text": "Changed since the version that is live",
+      "crate": "workflows"
+    },
+    {
+      "text": "Changed the data type of the line to \"{target}\".",
       "crate": "workflows"
     },
     {
@@ -2971,6 +3011,10 @@
     {
       "text": "Check one booking on its original calendar",
       "crate": "connect"
+    },
+    {
+      "text": "Check organization sign-in setup",
+      "crate": "server"
     },
     {
       "text": "Check permission to use the website pictures and build again.",
@@ -3425,6 +3469,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose a UTF-8 text file no larger than 128 KB.",
+      "crate": "computer"
+    },
+    {
       "text": "Choose a UTF-8 text file up to 200 KB.",
       "crate": "agents"
     },
@@ -3461,10 +3509,6 @@
       "crate": "connect"
     },
     {
-      "text": "Choose a connected Outlook account in this workspace.",
-      "crate": "connect"
-    },
-    {
       "text": "Choose a connected Recall.ai account in this workspace.",
       "crate": "connect"
     },
@@ -3495,6 +3539,14 @@
     {
       "text": "Choose a file or folder to move, and where to.",
       "crate": "files"
+    },
+    {
+      "text": "Choose a file path inside the remote computer folder.",
+      "crate": "computer"
+    },
+    {
+      "text": "Choose a folder from this IMAP account.",
+      "crate": "connect"
     },
     {
       "text": "Choose a folder from this Outlook account.",
@@ -3547,6 +3599,10 @@
     {
       "text": "Choose a mailbox that is not a client's, or the one that belongs to the client this is about.",
       "crate": "outreach"
+    },
+    {
+      "text": "Choose a matching data type and path, or remove the line.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a member of this team.",
@@ -3769,8 +3825,16 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose an agent.",
+      "crate": "computer"
+    },
+    {
       "text": "Choose an agent’s default browser profile",
       "crate": "browser"
+    },
+    {
+      "text": "Choose an agent’s remote computer",
+      "crate": "computer"
     },
     {
       "text": "Choose an amount with a currency.",
@@ -4069,8 +4133,16 @@
       "crate": "connect"
     },
     {
+      "text": "Choose up to 12 additional IMAP folders for this account.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose up to 12 additional Outlook folders for this account.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose up to 12 backups and name the AI account for each.",
+      "crate": "agents"
     },
     {
       "text": "Choose up to 20 calendars for private reminders.",
@@ -4103,6 +4175,10 @@
     {
       "text": "Choose when to review chats for learning",
       "crate": "agents"
+    },
+    {
+      "text": "Choose whether to check an IMAP folder for new mail",
+      "crate": "connect"
     },
     {
       "text": "Choose whether to check an Outlook folder for new mail",
@@ -4723,6 +4799,10 @@
     {
       "text": "Could not open a local port for the sign-in.",
       "crate": "connect"
+    },
+    {
+      "text": "Could not open a local return address for organization sign-in.",
+      "crate": "server"
     },
     {
       "text": "Could not reach Recall.ai.",
@@ -5417,6 +5497,10 @@
       "crate": "content"
     },
     {
+      "text": "Enter a Google Workspace domain and desktop OAuth client settings.",
+      "crate": "server"
+    },
+    {
       "text": "Enter a model name of up to 256 characters without a key or password.",
       "crate": "providers"
     },
@@ -5907,6 +5991,10 @@
     {
       "text": "Finish or remove pending messages before switching AI.",
       "crate": "agents"
+    },
+    {
+      "text": "Finish organization sign-in",
+      "crate": "server"
     },
     {
       "text": "Finish the document, then attach the file again.",
@@ -6811,6 +6899,10 @@
     {
       "text": "INV/{fy}/{number}, the next in the series",
       "crate": "business"
+    },
+    {
+      "text": "Icon colour",
+      "crate": "agents"
     },
     {
       "text": "If it is still wanted, it will be asked again.",
@@ -7949,6 +8041,14 @@
       "crate": "files"
     },
     {
+      "text": "List folders and files on the assigned computer",
+      "crate": "computer"
+    },
+    {
+      "text": "List folders in one IMAP account",
+      "crate": "connect"
+    },
+    {
       "text": "List folders in one Outlook account",
       "crate": "connect"
     },
@@ -8031,6 +8131,10 @@
     {
       "text": "List record types",
       "crate": "business"
+    },
+    {
+      "text": "List remote computers",
+      "crate": "computer"
     },
     {
       "text": "List replies that could be about several candidates",
@@ -9005,6 +9109,10 @@
       "crate": "workflows"
     },
     {
+      "text": "No AI account is available.",
+      "crate": "agents"
+    },
+    {
       "text": "No AI provider is set up.",
       "crate": "agents"
     },
@@ -9805,6 +9913,10 @@
       "crate": "business"
     },
     {
+      "text": "Only the assigned agent or the owner can use this computer.",
+      "crate": "computer"
+    },
+    {
       "text": "Only the author can change a waiting message.",
       "crate": "agents"
     },
@@ -9906,10 +10018,6 @@
     },
     {
       "text": "Only the owner can check a calendar booking.",
-      "crate": "connect"
-    },
-    {
-      "text": "Only the owner can choose Outlook folders.",
       "crate": "connect"
     },
     {
@@ -10047,6 +10155,10 @@
     {
       "text": "Only the owner can manage private calendar reminders.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can manage remote computers.",
+      "crate": "computer"
     },
     {
       "text": "Only the owner can manage servers.",
@@ -10633,6 +10745,18 @@
       "crate": "browser"
     },
     {
+      "text": "Organization sign-in is already in progress. Finish it or cancel it first.",
+      "crate": "server"
+    },
+    {
+      "text": "Organization sign-in is available on the host computer.",
+      "crate": "server"
+    },
+    {
+      "text": "Organization sign-in settings changed. Check the organization and try again.",
+      "crate": "server"
+    },
+    {
       "text": "Other commands and file changes by agents in this folder, and in every file shown above, wait until it has finished, so it reads what is shown here to the end. Changes you make yourself are not held back.",
       "crate": "files"
     },
@@ -11041,6 +11165,10 @@
       "crate": "careers"
     },
     {
+      "text": "Prepare remote computer folders",
+      "crate": "computer"
+    },
+    {
       "text": "Prepare the application for {title} at {company}.",
       "crate": "careers"
     },
@@ -11413,6 +11541,10 @@
       "crate": "files"
     },
     {
+      "text": "Read a file from the assigned computer",
+      "crate": "computer"
+    },
+    {
       "text": "Read a finished side result",
       "crate": "agents"
     },
@@ -11561,6 +11693,10 @@
       "crate": "connect"
     },
     {
+      "text": "Read selected IMAP folders",
+      "crate": "connect"
+    },
+    {
       "text": "Read selected Outlook folders",
       "crate": "connect"
     },
@@ -11679,6 +11815,10 @@
     {
       "text": "Reason",
       "crate": "business"
+    },
+    {
+      "text": "Reasoning effort",
+      "crate": "agents"
     },
     {
       "text": "Recalculate {fields} from each scheduled day in the workspace time zone.",
@@ -12029,6 +12169,10 @@
       "crate": "connect"
     },
     {
+      "text": "Remote computers and their private disks stay with the engine and provider that set them up.",
+      "crate": "server"
+    },
+    {
       "text": "Remove",
       "crate": "kernel"
     },
@@ -12329,6 +12473,10 @@
       "crate": "agents"
     },
     {
+      "text": "Restore the original remote computer provider on this engine.",
+      "crate": "computer"
+    },
+    {
       "text": "Restore the team chat and discussion before writing.",
       "crate": "agents"
     },
@@ -12426,6 +12574,10 @@
     },
     {
       "text": "Review a year of workspace activity",
+      "crate": "agents"
+    },
+    {
+      "text": "Review agent profile changes",
       "crate": "agents"
     },
     {
@@ -12823,6 +12975,10 @@
     {
       "text": "Save it first, then choose it here.",
       "crate": "workflows"
+    },
+    {
+      "text": "Save profile changes from the owner review.",
+      "crate": "agents"
     },
     {
       "text": "Save shared replies for this sending account",
@@ -13445,6 +13601,10 @@
       "crate": "agents"
     },
     {
+      "text": "See the assigned remote computer",
+      "crate": "computer"
+    },
+    {
       "text": "See the comparison and the move under way",
       "crate": "careers"
     },
@@ -13889,6 +14049,18 @@
       "crate": "workflows"
     },
     {
+      "text": "Set up organization sign-in",
+      "crate": "server"
+    },
+    {
+      "text": "Set up organization sign-in again on this computer.",
+      "crate": "server"
+    },
+    {
+      "text": "Set up organization sign-in on this computer first.",
+      "crate": "server"
+    },
+    {
       "text": "Set up the incoming greeting in Twilio first.",
       "crate": "connect"
     },
@@ -14099,6 +14271,10 @@
     {
       "text": "Sign out of a remote MCP server",
       "crate": "connect"
+    },
+    {
+      "text": "Sign out of the current account first.",
+      "crate": "server"
     },
     {
       "text": "Sign out of the current email account first.",
@@ -14405,6 +14581,10 @@
       "crate": "server"
     },
     {
+      "text": "Start a remote computer",
+      "crate": "computer"
+    },
+    {
       "text": "Start a separate run for the other candidate.",
       "crate": "careers"
     },
@@ -14443,6 +14623,10 @@
     {
       "text": "Start or check an MCP server",
       "crate": "connect"
+    },
+    {
+      "text": "Start organization sign-in",
+      "crate": "server"
     },
     {
       "text": "Start side work and return the result",
@@ -14563,6 +14747,10 @@
     {
       "text": "Stop a generation",
       "crate": "content"
+    },
+    {
+      "text": "Stop a remote computer",
+      "crate": "computer"
     },
     {
       "text": "Stop a render",
@@ -14735,6 +14923,10 @@
     {
       "text": "Summary",
       "crate": "workflows"
+    },
+    {
+      "text": "Supply the organization settings or turn off organization sign-in.",
+      "crate": "server"
     },
     {
       "text": "Supported: PDF, Word, Excel, PowerPoint, web pages, Markdown, CSV and plain text.",
@@ -15617,6 +15809,10 @@
       "crate": "content"
     },
     {
+      "text": "That mail folder no longer exists.",
+      "crate": "connect"
+    },
+    {
       "text": "That memory no longer exists.",
       "crate": "agents"
     },
@@ -15846,6 +16042,22 @@
     },
     {
       "text": "That ref is not in a recent list of this app's controls.",
+      "crate": "computer"
+    },
+    {
+      "text": "That remote computer assignment no longer exists.",
+      "crate": "computer"
+    },
+    {
+      "text": "That remote computer no longer exists.",
+      "crate": "computer"
+    },
+    {
+      "text": "That remote file no longer exists.",
+      "crate": "computer"
+    },
+    {
+      "text": "That remote folder no longer exists.",
       "crate": "computer"
     },
     {
@@ -16523,6 +16735,10 @@
     {
       "text": "The application form of \"{slug}\" on {p} ({link})",
       "crate": "careers"
+    },
+    {
+      "text": "The assigned remote computer changed.",
+      "crate": "computer"
     },
     {
       "text": "The attachment \"{name}\" is not valid base64.",
@@ -17533,6 +17749,10 @@
       "crate": "kernel"
     },
     {
+      "text": "The owner reviews each profile change before saving it.",
+      "crate": "agents"
+    },
+    {
       "text": "The owner switches it on in Settings, Data, after looking at what would start.",
       "crate": "server"
     },
@@ -17797,12 +18017,20 @@
       "crate": "business"
     },
     {
+      "text": "The private computer has no shared folder.",
+      "crate": "computer"
+    },
+    {
       "text": "The private tab is unavailable. Close it and open a new private tab.",
       "crate": "browser"
     },
     {
       "text": "The profile changed since that card was shown.",
       "crate": "careers"
+    },
+    {
+      "text": "The profile proposal is out of date. Ask the agent for a new proposal.",
+      "crate": "agents"
     },
     {
       "text": "The program",
@@ -17898,6 +18126,10 @@
     },
     {
       "text": "The region must lie inside the app's window.",
+      "crate": "computer"
+    },
+    {
+      "text": "The remote computer provider is unavailable.",
       "crate": "computer"
     },
     {
@@ -19185,6 +19417,10 @@
       "crate": "content"
     },
     {
+      "text": "This computer’s original provider is unavailable.",
+      "crate": "computer"
+    },
+    {
       "text": "This connection changed during the check. Review it again.",
       "crate": "connect"
     },
@@ -19761,6 +19997,10 @@
       "crate": "agents"
     },
     {
+      "text": "This proposal would leave the agent profile as it is.",
+      "crate": "agents"
+    },
+    {
       "text": "This provider cannot use a voice selection.",
       "crate": "content"
     },
@@ -20186,6 +20426,10 @@
     },
     {
       "text": "This workspace cannot start a development sandbox now.",
+      "crate": "computer"
+    },
+    {
+      "text": "This workspace cannot use remote computers now.",
       "crate": "computer"
     },
     {
@@ -20757,6 +21001,10 @@
       "crate": "net"
     },
     {
+      "text": "Use a request key and no more than 128 KB of text.",
+      "crate": "computer"
+    },
+    {
       "text": "Use a saved web secret in a header instead.",
       "crate": "workflows"
     },
@@ -21029,6 +21277,10 @@
       "crate": "content"
     },
     {
+      "text": "Use up to 16,000 characters per proposed field and leave out secrets.",
+      "crate": "agents"
+    },
+    {
       "text": "Use up to 2,200 characters for the caption and 500 for each image description.",
       "crate": "content"
     },
@@ -21213,6 +21465,10 @@
       "crate": "social"
     },
     {
+      "text": "Wait for the assigned remote computer to be ready.",
+      "crate": "computer"
+    },
+    {
       "text": "Wait for the clip length before moving its captions.",
       "crate": "content"
     },
@@ -21231,6 +21487,10 @@
     {
       "text": "Wait for the page to finish loading and try again.",
       "crate": "browser"
+    },
+    {
+      "text": "Wait for the remote computer to finish stopping.",
+      "crate": "computer"
     },
     {
       "text": "Wait for their answer. It is on their page, and in their to-dos once they have given it.",
@@ -21899,6 +22159,14 @@
     {
       "text": "Write a file",
       "crate": "files"
+    },
+    {
+      "text": "Write a file on the assigned remote computer",
+      "crate": "computer"
+    },
+    {
+      "text": "Write a file to the assigned computer",
+      "crate": "computer"
     },
     {
       "text": "Write a message from its template",
