@@ -60,7 +60,7 @@ types:
         help: A yes is only ever taken as the answer to this one question.
       - {name: asked_on, title: Asked on, kind: date}
       - {name: asked_about, title: Asked about, kind: text, help: "The exact profile card, application, email or interview they were shown."}
-      - {name: asked_version, title: Version they were shown, kind: text, help: "The fingerprint of the papers in the letter. A yes to older papers does not count."}
+      - {name: asked_version, title: Version they were shown, kind: text, help: "The fingerprint of the papers or employer email shown to them."}
       - {name: last_report, title: Last week reported, kind: text}
       - {name: fee_agreed_on, title: Agreed to the fee on, kind: date}
       - {name: fee_words, title: The fee in the words they agreed to, kind: long_text}
@@ -90,7 +90,7 @@ types:
     title: Email to an employer
     plural: Emails to employers
     icon: mail
-    description: One email to a person at an employer, in a candidate's name. It goes to the candidate first, word for word, and only what they agreed to can be prepared for sending.
+    description: One draft in Outreach, from the candidate's mailbox to a person at an employer. Careers verifies their reply to the question about this draft before the owner can approve sending it.
     title_field: name
     fields:
       - {name: name, title: Name, kind: text, required: true}
@@ -102,7 +102,11 @@ types:
       - {name: subject, title: Subject, kind: text}
       - {name: text, title: Words, kind: long_text}
       - {name: shown_text, title: Words the candidate was shown, kind: long_text}
-      - {name: sequence, title: The message in outreach, kind: text}
+      - {name: sequence, title: Employer email in Outreach, kind: text}
+      - {name: step, title: Message number, kind: integer}
+      - {name: fingerprint, title: Draft fingerprint, kind: text}
+      - {name: question, title: Question in Job search, kind: text}
+      - {name: question_sequence, title: Question email in Outreach, kind: text}
       - {name: offered_start, title: Time the employer offered, kind: datetime}
       - {name: offered_end, title: Until, kind: datetime}
       - {name: place, title: Where they would talk, kind: text}
@@ -111,7 +115,7 @@ types:
     states:
       states:
         - {name: drafted, explain: Written by the assistant. The candidate has not seen it.}
-        - {name: shown, explain: The candidate has been sent the exact words.}
+        - {name: shown, explain: The question with the exact draft is prepared or sent.}
         - {name: agreed, explain: "The candidate said yes to these words. It waits for you, then leaves from their mailbox."}
         - {name: answered, explain: The employer answered., final: true}
         - {name: dropped, explain: Not sent., final: true}

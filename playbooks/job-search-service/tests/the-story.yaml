@@ -68,54 +68,60 @@ model:
     data: {"intent": "applied", "summary": "She sent it herself.", "asks_to_stop": false}
   - when: "- not_now:"
     step: 48
-    data: {"intent": "interested", "summary": "She says yes to the email.", "asks_to_stop": false}
+    data: {"intent": "interested", "summary": "She replies to the earlier letter.", "asks_to_stop": false}
   - when: "Say what they mean"
     step: 48
+    data: {"intent": "yes", "summary": "She says yes to the earlier letter.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 53
+    data: {"intent": "interested", "summary": "She says yes to the email.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 53
     data: {"intent": "yes", "summary": "She says yes to the email.", "asks_to_stop": false}
   - when: "- talk:"
-    step: 52
+    step: 60
     data: {"intent": "talk", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 52
+    step: 60
     data: {"intent": "interested", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "An employer wants to talk to a candidate"
-    step: 52
+    step: 60
     data: {"clear": true, "start": "2026-12-22T11:00", "end": "2026-12-22T11:30", "place": "Video call"}
   - when: "- not_now:"
-    step: 56
+    step: 64
     data: {"intent": "interested", "summary": "She can make it.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 56
+    step: 64
     data: {"intent": "yes", "summary": "She can make it.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 59
+    step: 67
     data: {"intent": "interested", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 59
+    step: 67
     data: {"intent": "yes", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Prepare a candidate for an interview"
-    step: 60
+    step: 68
     data: {"strengths": [{"says": "Tell them how you ran the billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}], "topics": ["the roadmap for billing and refunds", "working in the office three days a week"]}
   - when: "- not_now:"
-    step: 74
+    step: 82
     data: {"intent": "interested", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 74
+    step: 82
     data: {"intent": "yes", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "has agreed to our fee"
-    step: 74
+    step: 82
     data: {"address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}
   - when: "- not_now:"
-    step: 76
+    step: 84
     data: {"intent": "question", "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 76
+    step: 84
     data: {"intent": null, "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 86
+    step: 94
     data: {"intent": "interested", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 86
+    step: 94
     data: {"intent": "leaves", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
 steps:
   - workflow: {"id": "find-places", "answers": {"look": {"recorded": 2}}, "expect": {}}
@@ -241,11 +247,33 @@ steps:
       input: {"client_id": "$record:js_client:Nisha Rao", "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": "dev@orbitlabs.example"}
       answers: {"draft": {"subject": "Product Manager, Payments: my application", "text": "Hello Dev Menon,\n\nI have applied for the job of Product Manager, Payments. Your advertisement asks for somebody who has run a billing or payments product. I ran the billing product for 3 years, and we cut refund time by 18% using SQL.\n\nWould a short conversation make sense?\n\nNisha Rao"}}
       expect: {}
-  - approve: {"expect": 1}
+  # The exact employer draft already exists, and Outreach is holding it for her answer.
+  - call:
+      op: "outreach.prepared"
+      input: {}
+      expect: {"output": {"messages": [{"purpose": "job_application", "recipient": {"address": "dev@orbitlabs.example"}, "subject": "Product Manager, Payments: my application", "checks": {"blocks": [{"code": "yes_missing"}]}}]}}
+  # A Yes to the earlier application handover cannot answer an employer question that has yet to be sent.
   - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
-  # It leaves from her own mailbox, once, after the owner has read it too.
-  - approve: {"expect": 1}
-  - call: {"op": "sandbox.outbox", "input": {"to": "dev@orbitlabs.example"}, "expect": {"output": {"count": 1}}}
+  - answer: {"workflow": "client-replies", "step": "you", "choice": "done"}
+  - call:
+      op: "outreach.prepared"
+      input: {}
+      expect: {"output": {"messages": [{"purpose": "job_application", "recipient": {"address": "dev@orbitlabs.example"}, "checks": {"blocks": [{"code": "yes_missing"}]}}]}}
+  - approve: {"expect": 1, "to": "nisha@rao-family.example"}
+  - call: {"op": "sandbox.outbox", "input": {"to": "dev@orbitlabs.example"}, "expect": {"output": {"count": 0}}}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
+  - call:
+      op: "objects.get"
+      input: {"id": "$record:js_email:Nisha Rao to Orbit Labs"}
+      expect: {"output": {"state": "agreed"}}
+  # Her yes only records consent. The owner separately approves what goes out.
+  - call: {"op": "sandbox.outbox", "input": {"to": "dev@orbitlabs.example"}, "expect": {"output": {"count": 0}}}
+  - approve: {"expect": 1, "to": "dev@orbitlabs.example"}
+  - call:
+      op: "sandbox.outbox"
+      input: {"to": "dev@orbitlabs.example"}
+      expect: {"output": {"count": 1, "messages": [{"subject": "Product Manager, Payments: my application", "text": "Hello Dev Menon,\n\nI have applied for the job of Product Manager, Payments. Your advertisement asks for somebody who has run a billing or payments product. I ran the billing product for 3 years, and we cut refund time by 18% using SQL.\n\nWould a short conversation make sense?\n\nNisha Rao", "meta": {"from": "con_nisha"}}]}}
+  - approve: {"expect": 0, "to": "dev@orbitlabs.example"}
   - next_day: {"days": 1}
   - reply:
       from: "dev@orbitlabs.example"

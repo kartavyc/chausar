@@ -1,7 +1,7 @@
 {
  "id": "client-replies",
  "title": "Read what a candidate writes",
- "summary": "When a candidate answers, outreach says in code what kind of message it is. A yes counts only as the answer to the last question they were asked, and only for the exact profile, papers or email they were shown; their whole message is kept with it. Answers are copied in their own words and sent back to them to confirm. Everything else, above all money, worry and complaint, comes to you.",
+ "summary": "When a candidate answers, Outreach checks what kind of message it is. Careers verifies a reply to an employer email question against the exact draft before it can be released. Other yes replies answer the last question about the profile, papers or service. Answers stay in the candidate's own words. Money, worry and complaints come to you.",
  "definition": {
   "nodes": [
    {
@@ -237,12 +237,6 @@
        "label": "Papers",
        "op": "eq",
        "to": "papers"
-      },
-      {
-       "id": "email",
-       "label": "An email to an employer",
-       "op": "eq",
-       "to": "email"
       },
       {
        "id": "time",
@@ -1256,15 +1250,69 @@
    {
     "id": "email",
     "kind": "tool",
-    "title": "The email they were shown",
+    "title": "Which question does this reply answer?",
     "config": {
-     "tool": "objects.get",
+     "tool": "objects.query",
      "input": {
-      "id": "{{ nodes.client.output.fields.asked_about }}"
+      "type": "js_email",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ nodes.client.output.id }}"
+       },
+       {
+        "field": "question_sequence",
+        "op": "eq",
+        "value": "{{ trigger.data.sequence_id }}"
+       }
+      ],
+      "limit": 2
      }
     },
     "position": {
      "x": 240,
+     "y": 1120
+    }
+   },
+   {
+    "id": "employer_question",
+    "kind": "condition",
+    "title": "Does it answer an employer email question?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.email.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 1120
+    }
+   },
+   {
+    "id": "email_pending",
+    "kind": "condition",
+    "title": "Is that draft still waiting for their answer?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.email.output.rows.0.state }}",
+       "op": "eq",
+       "to": "shown"
+      },
+      {
+       "value": "{{ nodes.email.output.rows.0.fields.text }}",
+       "op": "eq",
+       "to": "{{ nodes.email.output.rows.0.fields.shown_text }}"
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
      "y": 1120
     }
    },
@@ -1286,9 +1334,35 @@
      }
     },
     "position": {
-     "x": 480,
+     "x": 960,
      "y": 1120
-    }
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "email_consent",
+    "kind": "tool",
+    "title": "Verify their reply to the exact draft",
+    "config": {
+     "tool": "careers.approach_approve",
+     "input": {
+      "sequence_id": "{{ nodes.email.output.rows.0.fields.sequence }}",
+      "step": "{{ nodes.email.output.rows.0.fields.step | default(none) }}",
+      "fingerprint": "{{ nodes.email.output.rows.0.fields.fingerprint }}",
+      "question_id": "{{ nodes.email.output.rows.0.fields.question }}",
+      "statement_id": "{{ nodes.email_words.output.id }}",
+      "quote": "{{ nodes.words.output }}",
+      "heard": {
+       "thread_id": "{{ trigger.data.thread_id }}",
+       "message_id": "{{ trigger.data.message_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 1120
+    },
+    "on_error": "branch"
    },
    {
     "id": "email_yes",
@@ -1298,73 +1372,36 @@
      "tool": "playbooks.move",
      "input": {
       "installation": "{{ settings.playbook }}",
-      "record": "{{ nodes.email.output.id }}",
+      "record": "{{ nodes.email.output.rows.0.id }}",
       "event": "agree"
      }
     },
     "position": {
-     "x": 720,
+     "x": 1440,
      "y": 1120
     },
     "on_error": "branch"
    },
    {
-    "id": "approach",
-    "kind": "tool",
-    "title": "Prepare it from their own mailbox",
+    "id": "email_was_last",
+    "kind": "condition",
+    "title": "Is this still their last question?",
     "config": {
-     "tool": "careers.approach_start",
-     "input": {
-      "opportunity_id": "{{ nodes.email.output.fields.job }}",
-      "name": "{{ nodes.email.output.fields.to_name | default('') }}",
-      "email": "{{ nodes.email.output.fields.to_email }}",
-      "emails": [
-       {
-        "subject": "{{ nodes.email.output.fields.subject }}",
-        "text": "{{ nodes.email.output.fields.text }}"
-       }
-      ]
-     }
-    },
-    "position": {
-     "x": 960,
-     "y": 1120
-    },
-    "on_error": "branch"
-   },
-   {
-    "id": "not_prepared",
-    "kind": "human",
-    "title": "It was not prepared",
-    "config": {
-     "question": "{{ nodes.client.output.title }} agreed to the email to {{ nodes.email.output.fields.company }}, but it was not prepared: {{ nodes.approach.output.error.message }} If their mailbox is missing, connect it with them on a call and mark it as theirs in Connections, or ask them to send the same words themselves. It never goes from your address.",
-     "choices": [
+     "rules": [
       {
-       "id": "noted",
-       "label": "Noted"
+       "value": "{{ nodes.client.output.fields.asked | default('nothing') }}",
+       "op": "eq",
+       "to": "email"
+      },
+      {
+       "value": "{{ nodes.client.output.fields.asked_about }}",
+       "op": "eq",
+       "to": "{{ nodes.email.output.rows.0.id }}"
       }
      ]
     },
     "position": {
-     "x": 1200,
-     "y": 1120
-    }
-   },
-   {
-    "id": "approach_kept",
-    "kind": "tool",
-    "title": "Keep which message it is",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.email.output.id }}",
-      "fields": {
-       "sequence": "{{ nodes.approach.output.id }}"
-      }
-     }
-    },
-    "position": {
-     "x": 1440,
+     "x": 1680,
      "y": 1120
     }
    },
@@ -1380,13 +1417,15 @@
        "asked": "nothing",
        "asked_about": "",
        "asked_version": ""
-      }
+      },
+      "version": "{{ nodes.client.output.version }}"
      }
     },
     "position": {
-     "x": 1680,
+     "x": 1920,
      "y": 1120
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "offer",
@@ -1880,7 +1919,7 @@
    },
    {
     "from": "means",
-    "to": "to_what",
+    "to": "email",
     "port": "yes"
    },
    {
@@ -2177,25 +2216,50 @@
     "port": "no"
    },
    {
-    "from": "to_what",
-    "to": "email",
-    "port": "email"
+    "from": "email",
+    "to": "employer_question"
    },
    {
-    "from": "email",
-    "to": "email_words"
+    "from": "employer_question",
+    "to": "email_pending",
+    "port": "yes"
+   },
+   {
+    "from": "employer_question",
+    "to": "to_what",
+    "port": "no"
+   },
+   {
+    "from": "email_pending",
+    "to": "email_words",
+    "port": "yes"
+   },
+   {
+    "from": "email_pending",
+    "to": "you",
+    "port": "no"
    },
    {
     "from": "email_words",
+    "to": "email_consent"
+   },
+   {
+    "from": "email_words",
+    "to": "you",
+    "port": "error"
+   },
+   {
+    "from": "email_consent",
     "to": "email_yes"
    },
    {
-    "from": "email_yes",
-    "to": "approach"
+    "from": "email_consent",
+    "to": "you",
+    "port": "error"
    },
    {
-    "from": "approach",
-    "to": "approach_kept"
+    "from": "email_yes",
+    "to": "email_was_last"
    },
    {
     "from": "email_yes",
@@ -2203,21 +2267,23 @@
     "port": "error"
    },
    {
-    "from": "approach",
-    "to": "not_prepared",
-    "port": "error"
+    "from": "email_was_last",
+    "to": "email_in",
+    "port": "yes"
    },
    {
-    "from": "approach_kept",
-    "to": "email_in"
+    "from": "email_was_last",
+    "to": "done",
+    "port": "no"
    },
    {
     "from": "email_in",
     "to": "done"
    },
    {
-    "from": "not_prepared",
-    "to": "email_in"
+    "from": "email_in",
+    "to": "you",
+    "port": "error"
    },
    {
     "from": "to_what",

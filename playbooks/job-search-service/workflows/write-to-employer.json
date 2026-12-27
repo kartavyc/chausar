@@ -1,7 +1,7 @@
 {
  "id": "write-to-employer",
  "title": "Write to somebody at an employer",
- "summary": "For a job a candidate chose, the writer drafts one short email in the candidate's name from what they confirmed. Code checks it for invented facts, promises and phone numbers. The candidate is shown the exact words first; only after their yes is it prepared, from their own mailbox, for you to approve.",
+ "summary": "For a job a candidate chose, the writer drafts one short email in the candidate's name from what they confirmed. Code checks the draft and prepares it in Outreach from the candidate's mailbox. The candidate is asked about that exact draft by email. Their reply must be verified before you can approve sending it.",
  "definition": {
   "nodes": [
    {
@@ -201,9 +201,85 @@
     }
    },
    {
+    "id": "approach",
+    "kind": "tool",
+    "title": "Prepare the draft from their own mailbox",
+    "config": {
+     "tool": "careers.approach_start",
+     "input": {
+      "opportunity_id": "{{ nodes.job.output.id }}",
+      "name": "{{ trigger.to_name | default('') }}",
+      "email": "{{ trigger.to_email }}",
+      "emails": [
+       {
+        "subject": "{{ nodes.draft.output.data.subject }}",
+        "text": "{{ nodes.draft.output.data.text }}"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "not_prepared",
+    "kind": "human",
+    "title": "The draft could not be prepared",
+    "config": {
+     "question": "{{ nodes.client.output.title }} was not asked to approve the employer email. If their mailbox is missing, connect it with them on a call and mark it as theirs in Connections.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ],
+     "details": "{{ nodes.approach.output.error }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 320
+    }
+   },
+   {
+    "id": "version",
+    "kind": "transform",
+    "title": "The exact draft to ask about",
+    "config": {
+     "value": {
+      "sequence_id": "{{ nodes.approach.output.id }}",
+      "step": "{{ nodes.approach.output.steps.0.n if nodes.approach.output.approval == 'each' else none }}",
+      "fingerprint": "{{ nodes.approach.output.steps.0.fingerprint if nodes.approach.output.approval == 'each' else nodes.approach.output.fingerprint }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 160
+    }
+   },
+   {
+    "id": "question",
+    "kind": "tool",
+    "title": "Get the question for this exact draft",
+    "config": {
+     "tool": "careers.approach_question",
+     "input": {
+      "sequence_id": "{{ nodes.version.output.sequence_id }}",
+      "step": "{{ nodes.version.output.step }}",
+      "fingerprint": "{{ nodes.version.output.fingerprint }}"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 160
+    }
+   },
+   {
     "id": "keep",
     "kind": "tool",
-    "title": "Keep the exact words",
+    "title": "Keep the draft and its question",
     "config": {
      "tool": "objects.create",
      "input": {
@@ -213,40 +289,27 @@
        "client": "{{ trigger.client_id }}",
        "job": "{{ nodes.job.output.id }}",
        "company": "{{ nodes.job.output.company }}",
-       "to_name": "{{ trigger.to_name | default('') }}",
-       "to_email": "{{ trigger.to_email }}",
-       "subject": "{{ nodes.draft.output.data.subject }}",
-       "text": "{{ nodes.draft.output.data.text }}",
-       "shown_text": "{{ nodes.draft.output.data.text }}"
+       "to_name": "{{ nodes.approach.output.recipient.name }}",
+       "to_email": "{{ nodes.approach.output.recipient.address }}",
+       "subject": "{{ nodes.approach.output.steps.0.subject }}",
+       "text": "{{ nodes.approach.output.steps.0.text }}",
+       "shown_text": "{{ nodes.approach.output.steps.0.text }}",
+       "sequence": "{{ nodes.version.output.sequence_id }}",
+       "step": "{{ nodes.version.output.step }}",
+       "fingerprint": "{{ nodes.version.output.fingerprint }}",
+       "question": "{{ nodes.question.output.id }}"
       }
      }
     },
     "position": {
-     "x": 720,
-     "y": 160
-    }
-   },
-   {
-    "id": "show_text",
-    "kind": "tool",
-    "title": "Write the letter: the email, for them to check",
-    "config": {
-     "tool": "playbooks.render",
-     "input": {
-      "installation": "{{ settings.playbook }}",
-      "record": "{{ nodes.keep.output.id }}",
-      "message": "email-to-check"
-     }
-    },
-    "position": {
-     "x": 960,
+     "x": 1440,
      "y": 160
     }
    },
    {
     "id": "show_send",
     "kind": "tool",
-    "title": "Prepare it for your approval",
+    "title": "Prepare the question for your approval",
     "config": {
      "tool": "outreach.start",
      "input": {
@@ -265,8 +328,8 @@
       "purpose": "service",
       "steps": [
        {
-        "subject": "{{ nodes.show_text.output.subject }}",
-        "text": "{{ nodes.show_text.output.body }}"
+        "subject": "{{ nodes.question.output.subject }}",
+        "text": "{{ nodes.question.output.text }}"
        }
       ],
       "approval": "each",
@@ -277,14 +340,32 @@
      }
     },
     "position": {
-     "x": 1200,
+     "x": 1680,
      "y": 160
+    }
+   },
+   {
+    "id": "keep_question_mail",
+    "kind": "tool",
+    "title": "Keep which message asks the question",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.keep.output.id }}",
+      "fields": {
+       "question_sequence": "{{ nodes.show_send.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 320
     }
    },
    {
     "id": "shown",
     "kind": "tool",
-    "title": "Mark it as shown",
+    "title": "Mark that the candidate was asked",
     "config": {
      "tool": "playbooks.move",
      "input": {
@@ -294,8 +375,8 @@
      }
     },
     "position": {
-     "x": 1440,
-     "y": 160
+     "x": 1200,
+     "y": 320
     }
    },
    {
@@ -310,13 +391,13 @@
        "asked": "email",
        "asked_on": "{{ now | date('%Y-%m-%d') }}",
        "asked_about": "{{ nodes.keep.output.id }}",
-       "asked_version": ""
+       "asked_version": "{{ nodes.version.output.fingerprint }}"
       }
      }
     },
     "position": {
-     "x": 1680,
-     "y": 160
+     "x": 1440,
+     "y": 320
     }
    },
    {
@@ -325,16 +406,12 @@
     "title": "The letter to the candidate waits for your approval",
     "config": {},
     "position": {
-     "x": 0,
+     "x": 1680,
      "y": 320
     }
    }
   ],
   "edges": [
-   {
-    "from": "show_text",
-    "to": "show_send"
-   },
    {
     "from": "start",
     "to": "client"
@@ -370,15 +447,36 @@
    },
    {
     "from": "sound",
-    "to": "keep",
+    "to": "approach",
     "port": "yes"
    },
    {
+    "from": "approach",
+    "to": "not_prepared",
+    "port": "error"
+   },
+   {
+    "from": "approach",
+    "to": "version"
+   },
+   {
+    "from": "version",
+    "to": "question"
+   },
+   {
+    "from": "question",
+    "to": "keep"
+   },
+   {
     "from": "keep",
-    "to": "show_text"
+    "to": "show_send"
    },
    {
     "from": "show_send",
+    "to": "keep_question_mail"
+   },
+   {
+    "from": "keep_question_mail",
     "to": "shown"
    },
    {

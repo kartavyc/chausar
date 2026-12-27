@@ -75,11 +75,11 @@ steps:
     title: Write to somebody at the employer, if they want it
     owner: writer
     consumes: [a chosen job, a published address, the candidate's own mailbox]
-    produces: [js_email.name, js_email.client, js_email.job, js_email.company, js_email.to_name, js_email.to_email, js_email.subject, js_email.text, js_email.shown_text, js_email.sequence]
+    produces: [js_email.name, js_email.client, js_email.job, js_email.company, js_email.to_name, js_email.to_email, js_email.subject, js_email.text, js_email.shown_text, js_email.sequence, js_email.step, js_email.fingerprint, js_email.question, js_email.question_sequence]
     workflow: write-to-employer#draft
     checks: [may_ask]
     approval: true
-    how: One email in the candidate's name. They read the exact words first, then you do. It leaves once, from their own mailbox, and never to the place they work at now.
+    how: The draft is prepared from the candidate's own mailbox. They reply to the question that shows that exact draft. When Careers verifies their answer, you can approve the email in Outreach.
     if_fails: Without their yes, or without their own mailbox, nothing goes to an employer.
   - id: interview
     title: Arrange the interview and prepare them
@@ -213,9 +213,9 @@ exceptions:
     raise_after_hours: 72
     detect: {type: js_client, state: leaving}
   - id: email-unanswered
-    when: An email was shown to a candidate and they have not said yes or no.
+    when: A question about an employer email has been prepared and the candidate has not answered.
     handled_by: owner
-    action: Ask them once, or drop the email. It is never sent without their yes.
+    action: Check that the question went out. Ask them to reply to that email, or drop the employer draft.
     raise_after_hours: 120
     detect: {type: js_email, state: shown}
   - id: fraud
