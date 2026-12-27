@@ -15,18 +15,21 @@ const MAX_BATCH_BYTES: usize = 65_536;
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "MemoryServiceRole")]
 enum Role {
     Owner,
     Agent,
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceTurn")]
 pub(super) struct Turn {
     role: Role,
     text: String,
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceChoice")]
 pub(super) struct Choice {
     id: String,
     #[serde(flatten)]
@@ -34,12 +37,14 @@ pub(super) struct Choice {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "MemoryServicePageRequest")]
 pub(super) struct PageRequest {
     pub id: String,
     before: Option<i64>,
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "MemoryServicePage")]
 pub(super) struct Page {
     turns: Vec<Choice>,
     before: Option<i64>,
@@ -76,13 +81,15 @@ fn text_of(db: &Connection, m: Message, agent: &str, secrets: &[Secret]) -> Resu
         Sender::Agent { agent_id } if agent_id == agent => {
             let Some(run) = m.run_id else { return Ok(None) };
             // An answer to another reader, background task, or tool output is outside this review.
-            if !db.prepare_cached(
-                "SELECT 1 FROM runs r WHERE r.id=?1 AND r.conversation_id=?2 AND r.agent_id=?3
+            if !db
+                .prepare_cached(
+                    "SELECT 1 FROM runs r WHERE r.id=?1 AND r.conversation_id=?2 AND r.agent_id=?3
                  AND r.kind='chat' AND r.parent_run_id IS NULL AND r.actor->>'$.kind'='owner'
-                 AND NOT EXISTS(SELECT 1 FROM json_each(r.hands) h
-                                WHERE h.value->>'$.by.kind'='person' OR json_array_length(h.value,'$.people')>0)
+                 AND json_type(r.people)='array' AND json_array_length(r.people)=0
                  AND NOT EXISTS(SELECT 1 FROM run_calls calls WHERE calls.run_id=r.id)",
-            )?.exists(params![run, m.conversation_id, agent])? {
+                )?
+                .exists(params![run, m.conversation_id, agent])?
+            {
                 return Ok(None);
             }
             Role::Agent

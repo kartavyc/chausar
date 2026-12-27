@@ -51,14 +51,17 @@ pub(crate) fn accepts_run(
         }
         _ => return Ok(false),
     };
+    // The same reader and bot own either kind of private transcript. MCP runs
+    // additionally require the issuing key on creation and while working.
+    let binding = origin(ws, &reader, agent);
     Ok(tx
         .prepare_cached(
             "SELECT 1 FROM conversations c JOIN conversation_agents a ON a.conversation_id=c.id
-         WHERE c.id=?1 AND c.workspace_id=?2 AND c.origin=?3
+         WHERE c.id=?1 AND c.workspace_id=?2 AND c.origin IN (?3, ?5)
          AND c.kind='direct' AND c.parent_id IS NULL AND c.channel_id IS NULL AND c.about IS NULL
          GROUP BY c.id HAVING count(*)=1 AND max(a.agent_id)=?4",
         )?
-        .exists(params![chat, ws, origin(ws, &reader, agent), agent])?)
+        .exists(params![chat, ws, binding, agent, format!("{binding}{}", mcp::ORIGIN_SUFFIX)])?)
 }
 
 fn origin(ws: &str, reader: &str, agent: &str) -> String {

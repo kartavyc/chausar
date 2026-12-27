@@ -399,10 +399,12 @@ pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
         return Err(Error::conflict("A background side run needs a new request before it can run again."));
     }
     conversation::channel::check_destination(tx, ws, &run.conversation_id, &run.agent_id)?;
-    if openai::private_chat(tx, &run.conversation_id)?
-        && !openai::accepts_run(tx, ws, &run.conversation_id, &run.agent_id, run.kind, &run.actor)?
-    {
-        return Err(chausar_kernel::people::nothing_here());
+    if openai::private_chat(tx, &run.conversation_id)? {
+        if !openai::accepts_run(tx, ws, &run.conversation_id, &run.agent_id, run.kind, &run.actor)? {
+            return Err(chausar_kernel::people::nothing_here());
+        }
+        // A normal retry does not have the MCP client's original authorization.
+        openai::mcp::check_start(tx, &run.conversation_id, run.kind, None)?;
     }
     crate::queue::request::recheck(tx, &run)?;
     let event = match run.state {

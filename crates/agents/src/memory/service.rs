@@ -37,16 +37,19 @@ chausar_kernel::machine! {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceById")]
 struct ById {
     id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceHistory")]
 struct History {
     conversation_id: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceSelection")]
 struct Selection {
     id: String,
     origin: String,
@@ -54,6 +57,7 @@ struct Selection {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceApproval")]
 struct Approval {
     #[serde(flatten)]
     selection: Selection,
@@ -61,6 +65,7 @@ struct Approval {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceReview")]
 struct Review {
     destination: String,
     reviewed: String,
@@ -68,6 +73,7 @@ struct Review {
 }
 
 #[derive(Serialize, JsonSchema)]
+#[schemars(rename = "MemoryServiceShare")]
 struct Share {
     id: String,
     destination: String,
