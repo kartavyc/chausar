@@ -64,7 +64,10 @@ function WorkspaceRoles({ room, devices }: { room: Workspace; devices: Device[] 
   const roles = useOp("devices.custom_roles", { workspace_id: room.id });
   const agents = useOp("agents.list", { include_archived: true });
   const [editing, setEditing] = useState<Editing>();
-  const close = () => setEditing(undefined);
+  const close = () => {
+    setEditing(undefined);
+    void roles.refetch();
+  };
   const data = roles.data;
   const roster = devices.filter((device) => !device.revoked_at && device.role !== "owner");
   const eligible = roster.filter(
@@ -74,7 +77,9 @@ function WorkspaceRoles({ room, devices }: { room: Workspace; devices: Device[] 
       (device.workspaces?.includes(room.id) ?? true) &&
       (device.role === "member" || !!data?.assignments[device.id]),
   );
-  const ready = roles.isSuccess && agents.isSuccess;
+  // Assigning a device advances both role revisions. Don't let a fresh
+  // editor capture the preceding revision while the roster is refreshing.
+  const ready = roles.isSuccess && !roles.isFetching && agents.isSuccess;
   return (
     <>
       {agents.error && <ErrorNote error={agents.error} onRetry={() => void agents.refetch()} />}

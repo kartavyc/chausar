@@ -211,9 +211,9 @@ steps:
       input: {"id": "$record:js_client:Nisha Rao"}
       expect: {"output": {"state": "joining", "fields": {"asked": "profile"}}}
   - call:
-      op: "careers.candidate"
-      input: {"id": "$record:candidate:Nisha Rao"}
-      expect: {"output": {"profile_confirmed_at": null}}
+      op: "careers.candidates"
+      input: {}
+      expect: {"output": [{"name": "Nisha Rao", "profile_confirmed_at": null}]}
   - reply: {"from": "nisha@rao-family.example", "text": "Yes, that is right", "expect": "reply"}
   - call:
       op: "objects.query"
@@ -263,9 +263,9 @@ steps:
   - reply: {"from": "nisha@rao-family.example", "text": "Yes", "unverified": true, "expect": "reply"}
   - answer: {"workflow": "client-replies", "step": "review_version", "choice": "done"}
   - call:
-      op: "careers.applications"
-      input: {"candidate_id": "$record:candidate:Nisha Rao"}
-      expect: {"output": [{"state": "ready"}]}
+      op: "careers.applications_waiting"
+      input: {}
+      expect: {"output": [{"candidate_name": "Nisha Rao", "waiting_for": "candidate", "application": {"state": "ready"}}]}
   - reply: {"from": "nisha@rao-family.example", "text": "Yes, they are good", "expect": "reply"}
   - workflow: {"id": "desk-round", "expect": {}}
   - approve: {"expect": 1}
