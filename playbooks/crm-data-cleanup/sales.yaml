@@ -1,0 +1,98 @@
+channels:
+  - id: migration-partners
+    title: CRM migration implementers
+    why: Implementers inherit overlapping contact exports and can introduce the project owner before migration.
+    steps:
+      - Read the public service pages of up to three implementers per week.
+      - Prepare one introduction per eligible business. The owner checks the source and approves the exact note in Outreach.
+      - Record any referral only after a mutual introduction or a direct request.
+    limits:
+      - Use a public business enquiries address. Skip sites that restrict vendor approaches or give only personal addresses.
+      - Keep each first introduction to one approved note and honour stop requests.
+    needs: [mail]
+    messages: [referral-note]
+  - id: posted-requests
+    title: Posted cleanup requests and CRM groups
+    why: A request about duplicate contacts or an upcoming import is an opportunity to explain the rollback method.
+    steps:
+      - The owner replies where the requester invited replies and sets up a private scoping discussion if asked.
+      - Offer an export profile with counts and a walkthrough of two ambiguous groups.
+    limits:
+      - Follow the channel’s rules and keep CSV excerpts, contact identifiers and private replies out of public posts.
+      - Leave unsolicited private follow-ups off the plan.
+    messages: [proposal]
+research:
+  - id: migration-work
+    step: Identify whether the firm publicly offers CRM implementation, list consolidation or migration.
+    source: The firm's own public service page.
+    fills: [crc_prospect.company, crc_prospect.email, crc_prospect.found_at, crc_prospect.reason]
+    rule: Record the published enquiry mailbox and the exact page that supports the reason.
+    tools: [browser.read]
+  - id: export-and-trigger
+    step: Ask whether the requester can export stable CRM IDs and whether a migration or consolidation has a date.
+    source: The prospect’s reply or scoping call.
+    fills: [crc_prospect.export_ready, crc_prospect.migration]
+    rule: Record confirmed facts only. An unknown export status earns no points.
+  - id: steward-and-use
+    step: Confirm who owns, administers and may approve the use of the contacts and what the result will be used for.
+    source: The client sponsor’s written reply.
+    fills: [crc_prospect.steward_named, crc_prospect.prohibited_use]
+    rule: Decline prohibited uses before collecting any file or credentials.
+qualification:
+  type: crc_prospect
+  rules:
+    - {id: export, when: "fields.export_ready == true", points: 3, reason: The team can supply the identifiers the audit needs.}
+    - {id: steward, when: "fields.steward_named == true", points: 3, reason: There is a person accountable for ownership and release.}
+    - {id: trigger, when: "fields.migration == true", points: 1, reason: The cleanup has a defined use and deadline.}
+  disqualify:
+    - {id: prohibited, when: "fields.prohibited_use == true", reason: The work would use data without authority or bypass contact restrictions.}
+  tiers:
+    - {id: ready, min: 6, action: Prepare the fixed-fee scope and intake request.}
+    - {id: clarify, min: 3, action: Resolve the export or missing steward before making an offer.}
+    - {id: wait, min: 0, action: Leave the opportunity open only if they requested a further conversation.}
+process:
+  - id: introduce
+    state: crc_prospect.found
+    owner: referral-researcher
+    goal: Identify a genuine route to a CRM steward.
+    actions: [Read the firm’s own page and prepare one introduction for owner review.]
+    messages: [referral-note]
+    exit: The desk records that an introduction was prepared or the owner declines.
+  - id: qualify
+    state: crc_prospect.approached
+    owner: owner
+    goal: Check eligibility and verify a CRM steward.
+    actions: [Record the client's scoping answers and run qualification before requesting a file.]
+    wait_days: 10
+    if_silent: decline
+    exit: The owner qualifies a suitable requester or closes the prospect.
+  - id: scope
+    state: crc_prospect.qualified
+    owner: owner
+    goal: Agree on the project fee and the limits of the file handoff.
+    actions: [Render the proposal and obtain written acceptance from the client before opening a cleanup batch.]
+    messages: [proposal, intake-request]
+    exit: The owner records engagement after written acceptance or declines if the parties cannot agree.
+onboarding:
+  type: crc_batch
+  message: intake-request
+  form:
+    - {field: batch_name, label: What name identifies this export?, sample: December contact project, missing: Give the batch a name the steward will recognise.}
+    - {field: company, label: What name should appear on the handoff?, sample: Bellwether Pumps, missing: Give the client’s business name.}
+    - {field: steward, label: Who can approve identity and ownership decisions?, sample: Mira of the CRM team, missing: Name a CRM steward who can approve each chosen retirement., sensitive: true}
+    - {field: instruction_ref, label: Where are the written instructions for this project?, sample: scope-2026-12-01, missing: Provide the signed scope and permitted use reference., sensitive: true}
+    - {field: backup_ref, label: What tested independent backup will the steward restore from?, sample: restore-point-12, missing: Confirm the backup reference and the test restore before processing., sensitive: true}
+    - {field: use_scope, label: Is this the owner's existing contact export with documented authority?, sample: owned_contacts, missing: Confirm the source and permitted use in writing.}
+    - {field: expected_rows, label: What contact row count did the source system report?, sample: 12, valid: "value > 0 and value <= 100", missing: Record a count between 1 and 100 excluding the header.}
+    - {field: source_sha, label: What is the SHA-256 of the approved source CSV?, sample: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", missing: Copy the approved file's fingerprint from Files., sensitive: true}
+  required:
+    - {id: owner-roster, what: The CRM owner roster and steward-confirmed person key namespace., why: Ownership and identity must be unambiguous., how: Keep the roster with the client and confirm the identifiers against the approved projection., until: A missing or conflicting value keeps the group separate.}
+    - {id: batch-folder, what: A project-specific UTF-8 CSV containing only the agreed contact projection., why: Each pack has one approved input and a private workspace destination., how: Map the fields and stage source.csv in the unique cleanup folder., until: Leave the batch in intake while its input is missing.}
+retention:
+  - id: preimport-profile
+    when: "state == 'handed_off' and fields.review_groups > 0"
+    action: Ask the steward whether newly imported contacts still share identifiers or have missing owners, then scope a fresh batch if requested.
+upsell:
+  - id: intake-controls
+    when: "state == 'handed_off' and fields.owner_gaps > 0"
+    action: Offer a separate workflow design for assigning new records and routing duplicate or unowned rows to the steward.

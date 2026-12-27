@@ -1,0 +1,18 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: cleanup-fee
+    title: Approved CRM cleanup handoff
+    every: once
+    for: {type: crc_batch, bill_to: customer, if: "state == 'handed_off' and not empty(fields.handoff_ref)"}
+    components: [project-fee]
+    message: invoice-note
+terms: Draft one fixed-fee invoice per accepted pack after the handoff month ends. The due date uses the number of days set at installation.
+late:
+  - The owner checks that the steward received the invoice and follows up in the existing client thread if appropriate.
+  - Keep rollback support available while a payment or reconciliation question is open.
+disputes: Compare the signed scope with the handoff receipt. If the wrong scope was billed, the owner corrects it in Money and provides the correction through the agreed client channel.
+tax: An accountant confirms the selected treatment and complete invoice details before issue.

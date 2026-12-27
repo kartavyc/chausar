@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Your desk mailbox for business introductions
+    why: A referral partner receives one owner-reviewed message from the cleanup desk.
+    optional: true
+    tools: []
+    manual: Use the draft to answer an invitation in its original channel. Keep contact projections out of email.

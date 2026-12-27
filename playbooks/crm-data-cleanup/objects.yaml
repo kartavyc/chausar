@@ -1,0 +1,86 @@
+types:
+  - name: crc_prospect
+    title: CRM cleanup prospect
+    plural: CRM cleanup prospects
+    icon: building
+    description: A lead or referral partner with a documented source for a CRM project. It holds business enquiry details only.
+    title_field: company
+    fields:
+      - {name: company, title: Business, kind: text, required: true}
+      - {name: email, title: Public business enquiry address, kind: email, required: true, sensitive: true}
+      - {name: found_at, title: Public source URL, kind: url, required: true}
+      - {name: reason, title: Why this business is a fit, kind: text, required: true}
+      - {name: export_ready, title: Can export original IDs and ownership, kind: boolean}
+      - {name: steward_named, title: Has a CRM steward, kind: boolean}
+      - {name: migration, title: Has an upcoming migration or consolidation, kind: boolean}
+      - {name: prohibited_use, title: Wants prohibited data or use, kind: boolean}
+    states:
+      states:
+        - {name: found, explain: A public business enquiry address and a specific reason were recorded.}
+        - {name: approached, explain: One introduction is prepared; the owner releases it through outreach if suitable.}
+        - {name: qualified, explain: The owner verified the export and named steward.}
+        - {name: engaged, explain: The written scope is agreed and a cleanup project can be opened., final: true}
+        - {name: declined, explain: The conversation is closed and no follow-up is prepared., final: true}
+      transitions:
+        - {from: found, event: prepare, to: approached, by: [system, owner]}
+        - {from: found, event: decline, to: declined, by: [owner]}
+        - {from: approached, event: qualify, to: qualified, guard: "fields.export_ready == true and fields.steward_named == true and fields.prohibited_use != true", by: [owner]}
+        - {from: approached, event: decline, to: declined, by: [owner]}
+        - {from: qualified, event: engage, to: engaged, by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+  - name: crc_batch
+    title: Contact cleanup batch
+    plural: Contact cleanup batches
+    icon: list
+    description: One client-approved projection and its decision record. Personal contact rows live in restricted project files.
+    title_field: batch_name
+    fields:
+      - {name: batch_name, title: Project name, kind: text, required: true}
+      - {name: batch_key, title: Unique folder key, kind: text}
+      - {name: company, title: Client business, kind: text, required: true}
+      - {name: steward, title: Client CRM steward, kind: text, sensitive: true}
+      - {name: instruction_ref, title: Written processing instructions reference, kind: text, sensitive: true}
+      - {name: backup_ref, title: Client restore-tested backup reference, kind: text, sensitive: true}
+      - {name: use_scope, title: Data source and authority, kind: select, options: [owned_contacts, unverified, prohibited]}
+      - {name: expected_rows, title: Client-confirmed source row count, kind: integer}
+      - {name: source_sha, title: Approved projection SHA-256, kind: text, sensitive: true}
+      - {name: customer, title: Billed organisation, kind: relation, to: organisation}
+      - {name: selected_ids, title: Authorized retired IDs, kind: text, sensitive: true}
+      - {name: authority_stamp, title: Approved scope at review, kind: long_text, sensitive: true}
+      - {name: rows_before, title: Rows before, kind: integer}
+      - {name: rows_after, title: Rows after, kind: integer}
+      - {name: retired_count, title: Rows retired from export, kind: integer}
+      - {name: candidates_before, title: Excess candidate rows before, kind: integer}
+      - {name: candidates_after, title: Excess candidate rows after, kind: integer}
+      - {name: review_groups, title: Candidate groups still open, kind: integer}
+      - {name: owner_gaps, title: Output rows with no owner, kind: integer}
+      - {name: invalid_email_before, title: Invalid email syntax before, kind: integer}
+      - {name: invalid_email_after, title: Invalid email syntax after, kind: integer}
+      - {name: valid_phone_before, title: E.164-shaped phones before, kind: integer}
+      - {name: valid_phone_after, title: E.164-shaped phones after, kind: integer}
+      - {name: invalid_phone_before, title: Invalid phone format before, kind: integer}
+      - {name: invalid_phone_after, title: Invalid phone format after, kind: integer}
+      - {name: field_fills, title: Approved survivor fields filled from a duplicate, kind: integer}
+      - {name: cleaned_file, title: Versioned cleaned CSV reference, kind: text, sensitive: true}
+      - {name: audit_file, title: Versioned audit JSON reference, kind: text, sensitive: true}
+      - {name: delivery_note, title: Client handoff note, kind: long_text}
+      - {name: handoff_ref, title: Steward handoff acceptance reference, kind: text, sensitive: true}
+      - {name: restore_ref, title: Restoration result reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: "Waiting for the named steward's authority, source details and independent backup."}
+        - {name: ready, explain: The scope is signed off and the approved export can be profiled.}
+        - {name: released, explain: Chausar made a versioned delivery pack. It has not been applied to the CRM.}
+        - {name: handed_off, explain: The steward received and accepted the pack. Live application remains their decision.}
+        - {name: restoration, explain: The steward is investigating and handling rollback.}
+        - {name: restored, explain: The steward recorded what they restored and checked., final: true}
+        - {name: declined, explain: Work stopped before delivery., final: true}
+      transitions:
+        - {from: intake, event: authorise, to: ready, guard: "fields.use_scope == 'owned_contacts' and not empty(fields.steward) and not empty(fields.instruction_ref) and not empty(fields.backup_ref) and not empty(fields.source_sha) and fields.expected_rows > 0 and fields.expected_rows <= 100", by: [owner]}
+        - {from: intake, event: decline, to: declined, by: [owner]}
+        - {from: ready, event: decline, to: declined, by: [owner]}
+        - {from: ready, event: publish_pack, to: released, guard: "not empty(fields.delivery_note) and not empty(fields.cleaned_file) and not empty(fields.audit_file) and fields.rows_before == fields.rows_after + fields.retired_count", by: [system, owner]}
+        - {from: released, event: accept_handoff, to: handed_off, guard: "not empty(fields.handoff_ref)", by: [owner]}
+        - {from: released, event: investigate, to: restoration, by: [owner]}
+        - {from: handed_off, event: investigate, to: restoration, by: [owner]}
+        - {from: restoration, event: close_restore, to: restored, guard: "not empty(fields.restore_ref)", by: [owner]}

@@ -1,0 +1,75 @@
+customer:
+  who: Sales operations teams and small owner-led businesses that keep existing business contacts in a CRM or spreadsheet.
+  size: One team with a named CRM steward and a small export from one contact namespace.
+  where: Start with referrals from CRM implementers and requests in CRM owner communities.
+  buyer: The sales head or business owner pays. The CRM steward signs off on identity, ownership and rollback.
+  signals:
+    - A migration or a list consolidation is scheduled and multiple rows appear to represent the same contact.
+    - Different representatives call the same person, or a contact has been assigned to two account owners.
+    - The operations lead wants a baseline before switching on duplicate prevention.
+  not_for:
+    - Bought or scraped lists, campaigns that lack authority, and requests to remove suppression flags.
+    - Children's records, health records, data covered by a legal hold on the whole export, and clients who cannot name a steward or retain a restorable backup.
+problem:
+  statement: Overlapping exports hide which record the team should keep, who owns it, and which contact restrictions must carry forward.
+  cost: Representatives repeat work and conflict over ownership. A wrong merge can bury an opt-out or break the relationship history the team needs.
+  alternatives:
+    - Reviewing filters and sorting rows in a spreadsheet. The owner still has to reconcile what disappeared.
+    - CRM cleanup services listed in freelance marketplaces. Use crm-cleanup-listing to compare scope and handoff.
+    - A recurring cleanup tool such as Insycle. Compare its current plans and permissions before proposing one.
+outcome:
+  statement: The steward gets a clean contact projection with selected record IDs retired from the export, an exact count reconciliation, and a private audit of every change and unresolved candidate group.
+  measured_by: [rows_supplied, rows_retired, packs_with_no_candidate_excess, unresolved_groups, missing_owners]
+offer:
+  name: CRM contact cleanup with rollback evidence
+  summary: One backed-up contact export, deterministic candidate review, and a handoff your CRM steward can verify before making any live changes.
+  deliverables:
+    - {what: A baseline with email and phone format counts, ownership gaps and duplicate candidate groups., by: [profile]}
+    - {what: A cleaned CSV and private audit JSON with survivor IDs, previous values, source fingerprint and unresolved groups., by: [review, reconcile]}
+    - {what: A handoff note that reconciles the rows and explains staging and rollback., by: [handoff]}
+  includes:
+    - {what: One scoped fee billed after the steward receives the accepted pack., by: [cleanup-fee]}
+  excludes:
+    - Live CRM merges, deletions, association transfers, outreach and deliverability verification.
+    - Cross-account matching, probabilistic matching, enrichment and reassigning a contact to a different owner.
+    - Full CRM backups and their restoration. The client steward keeps and tests both.
+  cycle: One approved export and one approved selection per project. A corrected export receives a fresh review.
+  pilot: Profile a small representative export with the client's steward. They can choose to hold before any delivery files are written.
+pricing:
+  model: Fixed fee for one bounded cleanup project with one accepted handoff.
+  components:
+    - {id: project-fee, label: CRM contact cleanup, kind: fixed, price: cleanup_fee, when: Once after the CRM steward accepts the delivered pack.}
+  guidance:
+    - Estimate the time to check owner IDs and review candidate groups before quoting. Ask separately about the client's staging and rollback effort.
+    - Price by agreed scope. Charging for retirements would reward risky merges.
+economics:
+  assumptions:
+    - {id: prep_minutes, label: Intake and handoff time, value: 50, unit: minutes, source: estimate, note: Time intake and handoff separately on the first three projects.}
+    - {id: review_groups, label: Candidate groups reviewed per project, value: 8, unit: groups, source: estimate, note: Record the number the steward reviews on each of the first three exports.}
+    - {id: group_minutes, label: Steward support minutes per group, value: 5, unit: minutes, source: estimate, note: Time the discussion of clean pairs and blocked groups separately.}
+    - {id: labour_hour, label: Working cost per hour, value: 600, unit: rupees per hour, source: estimate, note: Replace with the actual operator cost from the first paid project.}
+    - {id: workspace_cost, label: Workspace and secure transfer allocation, value: 100, unit: rupees, source: estimate, note: Apportion the actual workspace and transfer cost across completed projects.}
+  formulas:
+    - {id: operator_minutes, label: Work minutes per project, expr: a.prep_minutes + a.review_groups * a.group_minutes, unit: minutes}
+    - {id: delivery_cost, label: Estimated delivery cost, expr: a.workspace_cost + f.operator_minutes * a.labour_hour / 60, unit: rupees}
+    - {id: contribution, label: Contribution before tax and overhead, expr: params.cleanup_fee - f.delivery_cost, unit: rupees}
+  sensitivity:
+    - Cross-owner and shared-channel clusters increase review time without increasing retirements. Measure them separately before quoting future batches.
+    - Extra exports or staging assistance change the scope. Confirm the additional work before quoting it.
+check_before_relying:
+  - The research note's interpretation and timing of Indian data protection obligations came from a secondary source. Have the client's adviser confirm instructions, legal basis, retention and erasure duties for the engagement before accepting an export.
+  - A staging import and restore path varies by CRM, required fields, permissions and association behavior. Verify it with the client's administrator before the first live change.
+  - The sources document offerings and tools, with conflicting figures. Obtain current quotes if comparing costs.
+limits:
+  - id: documented-authority
+    kind: privacy
+    rule: Accept only the named steward's existing-contact projection with written instructions and a client-held backup. Requests for unlawful list use or restricted data are declined.
+    handling: The workflow checks scope, references, named steward and the pinned file fingerprint before processing. The owner checks the underlying material.
+    sources: [dpdp-research, crm-cleanup-listing]
+    enforced_by: [authority_recorded]
+  - id: conservative-identity
+    kind: professional
+    rule: Shared endpoints, conflicting owners, legal holds and ambiguous identities require separation and steward review.
+    handling: Code holds those groups. A reviewer can select only eligible two-row pairs, and the audit carries the survivor, retired ID and prior values.
+    sources: [crm-deduplication, openrefine]
+    enforced_by: [counts_tie, steward_review]

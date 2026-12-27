@@ -1,0 +1,5 @@
+note: "All businesses, identifiers, contact details and records in this file are fictional."
+accounts: [{"id": "con_desk", "channel": "mail"}]
+records:
+  - {"ref": "partner", "type": "crc_prospect", "state": "found", "fields": {"company": "Driftwood CRM Studio", "email": "enquiries@driftwood-crm.example", "found_at": "https://driftwood-crm.example/migrations", "reason": "Your service page lists CRM migrations for small sales teams."}}
+  - {"ref": "bellwether-dec", "type": "crc_batch", "state": "intake", "fields": {"batch_name": "Bellwether December", "company": "Bellwether Pumps", "batch_key": "bellwether-dec", "steward": "Mira from CRM operations", "instruction_ref": "bellwether-dec-scope", "backup_ref": "bellwether-dec-restore-tested", "use_scope": "owned_contacts", "source_sha": "4c89581d26a312d4f546e94bc2f792e57a2a8133166b63441d68c66239347432", "expected_rows": 15}}

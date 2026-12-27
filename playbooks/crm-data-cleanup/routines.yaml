@@ -1,0 +1,6 @@
+routines:
+  - id: scan-for-referrals
+    title: Find a few CRM implementation partners
+    schedule: {weekly: tuesday, at: "10:30"}
+    do: {workflow: find-referral-partners}
+    why: A weekly review leaves time to verify each partner's public contact and release at most one introduction per organisation.

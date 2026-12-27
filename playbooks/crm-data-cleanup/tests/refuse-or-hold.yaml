@@ -1,0 +1,20 @@
+id: "refuse-or-hold"
+title: "Decline unauthorised data, refuse a spreadsheet formula and deliver an approved zero-retirement pack"
+kind: "edge"
+fixtures: ["fixtures/boundaries.yaml"]
+steps:
+  - {"qualify": {"record": "unsafe-prospect", "expect": {"disqualified": "prohibited"}}}
+  - {"transition": {"record": "unsafe-prospect", "event": "qualify", "expect": "refused"}}
+  - {"transition": {"record": "prohibited-export", "event": "authorise", "expect": "refused"}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:prohibited-export", "event": "decline"}, "expect": {"output": {"state": "declined"}}}}
+  - {"call": {"op": "files.get", "input": {"path": "crm-cleanup/prohibited-export/audit.json"}, "expect": {"code": "not_found"}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:spreadsheet-cell", "event": "authorise"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "files.write", "input": {"path": "crm-cleanup/spreadsheet-cell/source.csv", "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\n0013,p13,u-north,=1+1,riya@bellwether.EXAMPLE,+1 (202) 555-0106,unknown,no,2021-04-01\n"}, "expect": {"output": {"path": "crm-cleanup/spreadsheet-cell/source.csv", "version": 1, "sha256": "4b69c86d26fd966e33ad16e2599efb7e562c452895234358604223983a602f08"}}}}
+  - {"workflow": {"id": "review-cleanup", "expect": {}, "input": {"batch_id": "$fixture:spreadsheet-cell", "retire_ids": "none"}, "choices": {"data_stop": "noted"}}}
+  - {"call": {"op": "files.get", "input": {"path": "crm-cleanup/spreadsheet-cell/cleaned.csv"}, "expect": {"code": "not_found"}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:no-retirements", "event": "authorise"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "files.write", "input": {"path": "crm-cleanup/no-retirements/source.csv", "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\na,kp,u,Pia,info@north.example,,permitted,no,2021-05-01\nb,kp,u,Pia,info@north.example,,unknown,no,2021-05-05\n"}, "expect": {"output": {"path": "crm-cleanup/no-retirements/source.csv", "version": 1, "sha256": "1d1e39a6793cc6eb6627aa209930ab97536adf974bd711f0c5de518142f2088b"}}}}
+  - {"workflow": {"id": "review-cleanup", "expect": {}, "input": {"batch_id": "$fixture:no-retirements", "retire_ids": "none"}, "choices": {"review": "release"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:no-retirements"}, "expect": {"output": {"state": "released", "fields": {"rows_before": 2, "rows_after": 2, "retired_count": 0, "candidates_before": 1, "candidates_after": 1, "review_groups": 1}}}}}
+  - {"call": {"op": "files.read", "input": {"path": "crm-cleanup/no-retirements/cleaned.csv", "version": 1, "encoding": "text"}, "expect": {"output": {"file": {"path": "crm-cleanup/no-retirements/cleaned.csv", "version": 1, "sha256": "2c2e13bbb8fa23ece669041ce5bb20ad44d7fc5e04f75e3809058c85e6291079"}, "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\r\n\"a\",\"kp\",\"u\",\"Pia\",\"info@north.example\",\"\",\"permitted\",\"no\",\"2021-05-01\"\r\n\"b\",\"kp\",\"u\",\"Pia\",\"info@north.example\",\"\",\"unknown\",\"no\",\"2021-05-05\"\r\n"}}}}
+  - {"sent": {"expect": 0}}

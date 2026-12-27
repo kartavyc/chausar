@@ -1,0 +1,899 @@
+{
+  "id": "review-cleanup",
+  "title": "Review and release a contact cleanup pack",
+  "summary": "Profile an authorised export, show eligible retirements and block ambiguous matches. Save a versioned pack only after the owner confirms the steward’s selection.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the cleanup batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "policy",
+        "kind": "code",
+        "title": "Check the file authority",
+        "config": {
+          "code": "const batch = input.batch;\nconst f = batch.fields || {};\nconst stamp = JSON.stringify([f.batch_key, f.company, f.steward, f.instruction_ref, f.backup_ref, f.use_scope, f.expected_rows, f.source_sha]);\nconst stop = (why) => ({ ok: false, why });\nif (batch.type !== 'crc_batch' || batch.archived || batch.state !== 'ready') {\n  return stop('Open an authorised cleanup batch in the Ready stage. A released pack is read from the batch record.');\n}\nif (f.use_scope !== 'owned_contacts' || ![f.steward, f.instruction_ref, f.backup_ref].every((value) => typeof value === 'string' && value.trim())) {\n  return stop('Ask the CRM steward for written processing instructions and a tested backup before opening the file.');\n}\nif (!/^[a-z0-9][a-z0-9-]{2,47}$/.test(f.batch_key || '') ||\n    !Number.isInteger(f.expected_rows) || f.expected_rows < 1 || f.expected_rows > 100 ||\n    !/^[a-f0-9]{64}$/.test(f.source_sha || '')) {\n  return stop('Record a unique folder key, an expected count of 1 to 100 contacts and the SHA-256 the steward approved.');\n}\nif (f.authority_stamp && f.authority_stamp !== stamp) {\n  return stop('This batch already has an approval for a different scope. Open a fresh batch and withdraw the earlier pack if needed.');\n}\nconst folder = 'crm-cleanup/' + f.batch_key;\nreturn { ok: true, stamp, source: folder + '/source.csv', audit: folder + '/audit.json', clean: folder + '/cleaned.csv' };\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}"
+          }
+        },
+        "position": {
+          "x": 540,
+          "y": 0
+        }
+      },
+      {
+        "id": "authorised",
+        "kind": "condition",
+        "title": "Authority is recorded",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.policy.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 810,
+          "y": 0
+        }
+      },
+      {
+        "id": "intake_stop",
+        "kind": "human",
+        "title": "The batch is not ready",
+        "config": {
+          "question": "{{ nodes.policy.output.result.why }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1080,
+          "y": 0
+        }
+      },
+      {
+        "id": "missing",
+        "kind": "human",
+        "title": "The batch could not be read",
+        "config": {
+          "question": "Open the cleanup batch to confirm its record ID, then start again.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 0
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Read source metadata",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.policy.output.result.source }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved_source",
+        "kind": "condition",
+        "title": "The approved file is present and bounded",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.file.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.fields.source_sha }}"
+            },
+            {
+              "value": "{{ nodes.file.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.file.output.size }}",
+              "op": "lte",
+              "to": 65536
+            }
+          ]
+        },
+        "position": {
+          "x": 270,
+          "y": 170
+        }
+      },
+      {
+        "id": "source_stop",
+        "kind": "human",
+        "title": "The approved export is missing or changed",
+        "config": {
+          "question": "Check the batch folder and the steward’s approved SHA-256. The UTF-8 export must be at most 64 KiB. A revised export needs a fresh batch and approval.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 540,
+          "y": 170
+        }
+      },
+      {
+        "id": "source",
+        "kind": "tool",
+        "title": "Read the pinned CSV revision",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "id": "{{ nodes.file.output.id }}",
+            "version": "{{ nodes.file.output.version }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 810,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "analyse",
+        "kind": "code",
+        "title": "Profile groups and build a reversible decision",
+        "config": {
+          "code": "// Keep the original cell strings. Let the CSV reader reject malformed quoting instead of guessing.\nconst columns = ['record_id', 'person_key', 'owner_key', 'full_name', 'email', 'phone', 'outreach_status', 'legal_hold', 'created_at'];\nconst { text, source, batch, selected } = input;\nconst fail = (reason) => ({ ok: false, reason });\nfunction parseCsv(data) {\n  const records = [];\n  let row = [], cell = '', mode = 'start';\n  function closeCell() {\n    row.push(cell);\n    cell = '';\n    mode = 'start';\n  }\n  function closeRow() {\n    closeCell();\n    records.push(row);\n    row = [];\n    if (records.length > 101) throw new Error('This desk processes at most 100 contact rows.');\n  }\n  for (let i = 0; i < data.length; i++) {\n    const char = data[i];\n    if (mode === 'quoted') {\n      if (char === '\"') mode = 'closed';\n      else cell += char;\n    } else if (char === ',') {\n      closeCell();\n    } else if (char === '\\n' || char === '\\r') {\n      if (char === '\\r' && data[i + 1] === '\\n') i++;\n      closeRow();\n    } else if (char === '\"' && mode === 'start') {\n      mode = 'quoted';\n    } else if (char === '\"' && mode === 'closed') {\n      cell += '\"';\n      mode = 'quoted';\n    } else if (char === '\"' || mode === 'closed') {\n      throw new Error('Invalid CSV quoting in record ' + (records.length + 1) + '.');\n    } else {\n      cell += char;\n      mode = 'plain';\n    }\n  }\n  if (mode === 'quoted') throw new Error('A CSV field has an unclosed quote.');\n  if (row.length || mode !== 'start') closeRow();\n  return records;\n}\nconst label = (text) => text.trim().replace(/\\s+/gu, ' ');\nconst key = (text) => text.normalize('NFC').toLowerCase();\nconst plainId = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/;\nconst statuses = ['permitted', 'unknown', 'suppressed'];\nfunction emailFormat(text) {\n  const value = text.trim();\n  const parts = value.split('@');\n  if (parts.length !== 2 || value.length > 254) return '';\n  const [local, domain] = parts;\n  if (local.length > 64 || !/^[A-Za-z0-9_+-]+(?:\\.[A-Za-z0-9_+-]+)*$/.test(local)) return '';\n  const labels = domain.split('.');\n  if (labels.length < 2 || !/^[A-Za-z]{2,63}$/.test(labels.at(-1))) return '';\n  if (!labels.every((s) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(s))) return '';\n  return local + '@' + domain.toLowerCase();\n}\nfunction phoneFormat(text) {\n  const value = text.trim();\n  if (!/^\\+[0-9 ().-]+$/.test(value)) return '';\n  const compact = value.replace(/[ ().-]/g, '');\n  return /^\\+[1-9][0-9]{7,14}$/.test(compact) ? compact : '';\n}\nfunction roleEmail(email) {\n  return /^(admin|accounts|billing|contact|enquiries|help|hello|info|office|operations|reception|sales|support|team)(?:[.+_-]|@)/i.test(email);\n}\nfunction validDay(day) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) return false;\n  const parsed = new Date(day + 'T00:00:00Z');\n  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day;\n}\nif (typeof text !== 'string' || text.includes('\\ufffd')) return fail('Use a UTF-8 CSV without undecodable characters.');\nlet records;\ntry {\n  records = parseCsv(text.replace(/^\\ufeff/, ''));\n} catch (error) {\n  return fail(error.message);\n}\nconst header = records.shift() || [];\nif (header.length !== columns.length || new Set(header).size !== columns.length ||\n    !columns.every((col) => header.includes(col))) {\n  return fail('Use exactly these columns in any order: ' + columns.join(', ') + '. Map the client export before staging it.');\n}\nif (records.length !== batch.fields.expected_rows) {\n  return fail('We read ' + records.length + ' contact rows. The steward approved ' + batch.fields.expected_rows + '. Reconcile the count before continuing.');\n}\nconst ids = new Set();\nconst rows = [];\nfor (const [index, values] of records.entries()) {\n  const line = index + 2;\n  if (values.length !== header.length) return fail('CSV record ' + line + ' has the wrong column count.');\n  const raw = Object.fromEntries(header.map((column, i) => [column, values[i]]));\n  for (const [column, value] of Object.entries(raw)) {\n    const trimmed = value.trim();\n    const plusPhone = column === 'phone' && /^\\+[0-9 ().-]+$/.test(trimmed);\n    if (value.length > 300 || /[\\x00-\\x1f\\x7f]/.test(value) || (/^[=+@-]/.test(trimmed) && !plusPhone)) {\n      return fail('CSV record ' + line + ' has an unsafe or oversized value in ' + column + '. Ask the steward for a safe export.');\n    }\n  }\n  if (!plainId.test(raw.record_id) || ids.has(raw.record_id)) {\n    return fail('CSV record ' + line + ' needs a unique, unmodified CRM record ID.');\n  }\n  if ([raw.person_key, raw.owner_key].some((s) => s && !plainId.test(s))) {\n    return fail('CSV record ' + line + ' has an invalid person or contact-owner ID.');\n  }\n  if (!statuses.includes(raw.outreach_status) || !['yes', 'no'].includes(raw.legal_hold) || !validDay(raw.created_at)) {\n    return fail('CSV record ' + line + ' needs a known outreach status, a yes/no hold and a valid YYYY-MM-DD creation date.');\n  }\n  ids.add(raw.record_id);\n  rows.push(raw);\n}\n\n// Build connected groups using three exact keys. A bridge of distinct identities enlarges\n// the group and makes it ineligible; the workflow never merges along a chain.\nfunction compare(a, b) { return a < b ? -1 : a > b ? 1 : 0; }\nfunction groupsFor(rawRows) {\n  const profiles = rawRows.map((raw) => ({\n    raw, name: label(raw.full_name), email: emailFormat(raw.email), phone: phoneFormat(raw.phone),\n  }));\n  const parents = profiles.map((_, i) => i);\n  function root(i) {\n    while (i !== parents[i]) {\n      parents[i] = parents[parents[i]];\n      i = parents[i];\n    }\n    return i;\n  }\n  const indexed = new Map();\n  profiles.forEach(({ raw, email, phone }, i) => {\n    // Case-fold even the email local part for candidate discovery, never for an eligible match.\n    for (const [namespace, value] of [['person', raw.person_key], ['email', email.toLowerCase()], ['phone', phone]]) {\n      if (!value) continue;\n      const token = namespace + ':' + value;\n      if (indexed.has(token)) parents[root(i)] = root(indexed.get(token));\n      else indexed.set(token, i);\n    }\n  });\n  const groups = new Map();\n  profiles.forEach((profile, i) => {\n    const parent = root(i);\n    if (!groups.has(parent)) groups.set(parent, []);\n    groups.get(parent).push(profile);\n  });\n  return Array.from(groups.values());\n}\nconst groups = groupsFor(rows);\nconst sourceRows = new Map(rows.map((row, index) => [row.record_id, index + 2]));\nconst eligible = [];\nconst unresolved = [];\nconst replacements = new Map();\nconst retirements = new Set();\nconst changes = [];\nconst decisions = [];\nconst requests = String(selected || '').trim();\nconst wanted = requests === 'none' || !requests ? [] : requests.split(',').map((value) => value.trim());\nif (wanted.some((id) => !plainId.test(id)) || wanted.length !== new Set(wanted).size) {\n  return fail('Give a comma-separated list of different candidate retire IDs, or use none to review without retirements.');\n}\nconst selectedIds = [...wanted].sort(compare).join(',') || 'none';\nif (batch.fields.selected_ids && batch.fields.selected_ids !== selectedIds) {\n  return fail('The existing approval selected different retirements. To change the decision, open a new batch and withdraw the earlier pack if needed.');\n}\nlet fieldFills = 0;\nfunction show(profile) {\n  return { record_id: profile.raw.record_id, owner_key: profile.raw.owner_key, legal_hold: profile.raw.legal_hold };\n}\nfunction normalize(profile) {\n  const cleaned = { ...profile.raw };\n  if (profile.name) cleaned.full_name = profile.name;\n  if (profile.email) cleaned.email = profile.email;\n  if (profile.phone) cleaned.phone = profile.phone;\n  return cleaned;\n}\nfunction store(profile, output, action) {\n  replacements.set(output.record_id, output);\n  const edits = {};\n  for (const column of columns) {\n    if (profile.raw[column] !== output[column]) edits[column] = { before: profile.raw[column], after: output[column] };\n  }\n  if (Object.keys(edits).length) changes.push({ record_id: output.record_id, action, edits });\n}\nfor (const group of groups) {\n  group.sort((a, b) => compare(a.raw.created_at, b.raw.created_at) || compare(a.raw.record_id, b.raw.record_id));\n  const members = group.map(show);\n  const hasSuppression = group.some((p) => p.raw.outreach_status === 'suppressed');\n  const [keep, drop] = group;\n  if (group.length === 1) {\n    if (keep.raw.legal_hold === 'no' && keep.raw.owner_key) store(keep, normalize(keep), 'format');\n    continue;\n  }\n  const reasons = [];\n  if (group.some((p) => p.raw.legal_hold === 'yes')) reasons.push('legal hold');\n  const identity = new Set(group.map((p) => p.raw.person_key));\n  if (identity.size !== 1 || identity.has('')) reasons.push('different or missing person keys');\n  const owners = new Set(group.map((p) => p.raw.owner_key));\n  if (owners.size !== 1 || owners.has('')) reasons.push('different or missing contact owners');\n  if (group.length !== 2) reasons.push('connected group larger than a pair');\n  const names = new Set(group.map((p) => key(p.name)).filter(Boolean));\n  if (names.size !== 1) reasons.push('conflicting or missing names');\n  if (group.some((p) => (p.raw.email.trim() && !p.email) || (p.raw.phone.trim() && !p.phone))) {\n    reasons.push('invalid endpoint');\n  }\n  const sharedEmail = keep.email && keep.email === drop.email && !roleEmail(keep.email);\n  const sharedPhone = keep.phone && keep.phone === drop.phone;\n  if (!sharedEmail && !sharedPhone) reasons.push('no corroborating exact person endpoint');\n  if (new Set(group.map((p) => p.email).filter(Boolean)).size > 1 ||\n      new Set(group.map((p) => p.phone).filter(Boolean)).size > 1) reasons.push('conflicting endpoints');\n  if (reasons.length) {\n    unresolved.push({ reason: reasons.join('; '), contains_suppression: hasSuppression, members });\n    continue;\n  }\n\n  const match = 'same steward-certified person key and ' + (sharedEmail && sharedPhone ? 'email and phone' : sharedEmail ? 'email' : 'phone');\n  const pair = { keep: keep.raw.record_id, retire: drop.raw.record_id, owner_key: keep.raw.owner_key, match };\n  eligible.push(pair);\n  if (!wanted.includes(pair.retire)) {\n    unresolved.push({ reason: 'eligible pair left separate by the steward', contains_suppression: hasSuppression, members });\n    continue;\n  }\n  const survivor = normalize(keep);\n  const alternate = normalize(drop);\n  for (const column of ['full_name', 'email', 'phone']) {\n    if (!survivor[column].trim() && alternate[column]) {\n      survivor[column] = alternate[column];\n      fieldFills++;\n    }\n  }\n  survivor.outreach_status = statuses[Math.max(statuses.indexOf(keep.raw.outreach_status), statuses.indexOf(drop.raw.outreach_status))];\n  store(keep, survivor, 'merge');\n  retirements.add(pair.retire);\n  decisions.push({\n    ...pair, survivor_source_row: sourceRows.get(pair.keep), retired_source_row: sourceRows.get(pair.retire),\n    survivor_before: keep.raw, survivor_after: survivor, retired_before: drop.raw,\n  });\n}\nif (wanted.length !== retirements.size) {\n  return fail('At least one selected ID is not an eligible retirement for this source and rule. Review with none before choosing again.');\n}\nconst output = rows.filter((row) => !retirements.has(row.record_id)).map((row) => replacements.get(row.record_id) || row);\nconst afterGroups = groupsFor(output);\nconst excess = (components) => components.reduce((count, members) => count + members.length - 1, 0);\nconst invalidEmail = (records) => records.filter((r) => r.email.trim() && !emailFormat(r.email)).length;\nconst invalidPhone = (records) => records.filter((r) => r.phone.trim() && !phoneFormat(r.phone)).length;\nconst canonicalPhone = (records) => records.filter((r) => r.phone && phoneFormat(r.phone) === r.phone).length;\nconst stats = {\n  rows_before: rows.length, rows_after: output.length, retired_count: retirements.size,\n  candidates_before: excess(groups), candidates_after: excess(afterGroups),\n  owner_gaps: output.filter((r) => !r.owner_key).length,\n  review_groups: unresolved.length,\n  invalid_email_before: invalidEmail(rows), invalid_email_after: invalidEmail(output),\n  valid_phone_before: canonicalPhone(rows), valid_phone_after: canonicalPhone(output),\n  invalid_phone_before: invalidPhone(rows), invalid_phone_after: invalidPhone(output),\n  field_fills: fieldFills,\n};\nif (stats.rows_before !== stats.rows_after + stats.retired_count ||\n    stats.candidates_before !== stats.candidates_after + stats.retired_count) {\n  return fail('The ledger and source counts disagree. Do not use these results.');\n}\nconst decision = { steward: batch.fields.steward, instruction_ref: batch.fields.instruction_ref, selected_retire_ids: wanted };\nconst safety = {\n  identity: 'Only a pair with a shared certified person key, matching owner and an exact corroborating endpoint can be selected.',\n  survivor: 'Oldest creation date wins, with the record ID as the tie-breaker. Fill only blank survivor fields from the other row.',\n  outreach: 'Suppressed takes priority over unknown, which takes priority over permitted. These labels are historical. Check the CRM suppression list, including shared endpoints, before any contact use.',\n  restore: 'The client steward restores the independent backup and checks associated records. The approved projection is also retained at the source reference.',\n};\nconst audit = {\n  rule_version: 1, batch: batch.id,\n  source: { id: source.id, path: source.path, version: source.version, sha256: source.sha256 },\n  backup_ref: batch.fields.backup_ref, decision, rules: safety, stats, decisions, unresolved, changes,\n  row_flags: rows.map((row) => ({\n    record_id: row.record_id,\n    issues: [\n      ...(!row.owner_key ? ['missing contact owner'] : []),\n      ...(row.legal_hold === 'yes' ? ['legal hold'] : []),\n      ...(row.email.trim() && !emailFormat(row.email) ? ['invalid email syntax'] : []),\n      ...(row.phone.trim() && !phoneFormat(row.phone) ? ['invalid phone format'] : []),\n    ],\n  })).filter((row) => row.issues.length),\n};\nconst quote = (value) => '\"' + value.replace(/\"/g, '\"\"') + '\"';\nconst cleanCsv = [columns.join(','), ...output.map((row) => columns.map((col) => quote(row[col])).join(','))].join('\\r\\n') + '\\r\\n';\nconst review = {\n  source_sha256: source.sha256, confirmed_steward: decision.steward,\n  written_instructions: decision.instruction_ref, selected_retire_ids: wanted,\n  counts: stats, eligible_pairs: eligible, unresolved_groups: unresolved, rules: safety,\n};\nreturn { ok: true, stats, selected_ids: selectedIds, clean_csv: cleanCsv, audit_json: JSON.stringify(audit, null, 2) + '\\n', review };\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "source": "{{ nodes.source.output.file }}",
+            "text": "{{ nodes.source.output.text }}",
+            "selected": "{{ trigger.retire_ids }}"
+          }
+        },
+        "position": {
+          "x": 1080,
+          "y": 170
+        }
+      },
+      {
+        "id": "usable",
+        "kind": "condition",
+        "title": "The source and selections pass the rules",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.analyse.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 170
+        }
+      },
+      {
+        "id": "data_stop",
+        "kind": "human",
+        "title": "The source or selection needs correction",
+        "config": {
+          "question": "{{ nodes.analyse.output.result.reason }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Confirm the steward’s selection",
+        "config": {
+          "question": "Check the listed source SHA-256 and IDs against the steward’s written decision and independent backup. Confirm only the listed retirements. If you entered none to preview, choose Hold unless the steward has approved a pack with zero retirements.",
+          "choices": [
+            {
+              "id": "release",
+              "label": "Record this decision and make the pack"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for the steward"
+            }
+          ],
+          "details": "{{ nodes.analyse.output.result.review }}"
+        },
+        "position": {
+          "x": 270,
+          "y": 340
+        }
+      },
+      {
+        "id": "current_source",
+        "kind": "tool",
+        "title": "Recheck source after the review",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.policy.output.result.source }}"
+          }
+        },
+        "position": {
+          "x": 540,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "still_current",
+        "kind": "condition",
+        "title": "The reviewed source is still current",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.current_source.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.file.output.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.current_source.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.file.output.version }}"
+            },
+            {
+              "value": "{{ nodes.current_source.output.id }}",
+              "op": "eq",
+              "to": "{{ nodes.file.output.id }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 810,
+          "y": 340
+        }
+      },
+      {
+        "id": "record_decision",
+        "kind": "tool",
+        "title": "Record the exact decision against the reviewed record version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.batch_id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "authority_stamp": "{{ nodes.policy.output.result.stamp }}",
+              "selected_ids": "{{ nodes.analyse.output.result.selected_ids }}",
+              "rows_before": "{{ nodes.analyse.output.result.stats.rows_before }}",
+              "rows_after": "{{ nodes.analyse.output.result.stats.rows_after }}",
+              "retired_count": "{{ nodes.analyse.output.result.stats.retired_count }}",
+              "candidates_before": "{{ nodes.analyse.output.result.stats.candidates_before }}",
+              "candidates_after": "{{ nodes.analyse.output.result.stats.candidates_after }}",
+              "review_groups": "{{ nodes.analyse.output.result.stats.review_groups }}",
+              "owner_gaps": "{{ nodes.analyse.output.result.stats.owner_gaps }}",
+              "invalid_email_before": "{{ nodes.analyse.output.result.stats.invalid_email_before }}",
+              "invalid_email_after": "{{ nodes.analyse.output.result.stats.invalid_email_after }}",
+              "valid_phone_before": "{{ nodes.analyse.output.result.stats.valid_phone_before }}",
+              "valid_phone_after": "{{ nodes.analyse.output.result.stats.valid_phone_after }}",
+              "invalid_phone_before": "{{ nodes.analyse.output.result.stats.invalid_phone_before }}",
+              "invalid_phone_after": "{{ nodes.analyse.output.result.stats.invalid_phone_after }}",
+              "field_fills": "{{ nodes.analyse.output.result.stats.field_fills }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1080,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "changed",
+        "kind": "human",
+        "title": "The batch changed while you reviewed",
+        "config": {
+          "question": "Read the current batch and its recorded decision before trying again. If it holds an earlier release, use that pack or open a corrected batch.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 340
+        }
+      },
+      {
+        "id": "check_authority",
+        "kind": "tool",
+        "title": "Check the recorded authority",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authority_recorded",
+            "record": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "check_counts",
+        "kind": "tool",
+        "title": "Check the recorded row and duplicate reconciliation",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "counts_tie",
+            "record": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 510
+        }
+      },
+      {
+        "id": "passed",
+        "kind": "condition",
+        "title": "Both release checks passed",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_authority.output.pass }}",
+              "op": "is_true"
+            },
+            {
+              "value": "{{ nodes.check_counts.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 540,
+          "y": 510
+        }
+      },
+      {
+        "id": "reconcile_stop",
+        "kind": "human",
+        "title": "The release checks failed",
+        "config": {
+          "question": "Compare the project record with the source and approved selections. No pack can be used until the figures and authority agree.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 810,
+          "y": 510
+        }
+      },
+      {
+        "id": "audit_write",
+        "kind": "tool",
+        "title": "Save the audit JSON once",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.policy.output.result.audit }}",
+            "text": "{{ nodes.analyse.output.result.audit_json }}",
+            "expect_version": 0
+          }
+        },
+        "position": {
+          "x": 1080,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "audit_read",
+        "kind": "tool",
+        "title": "Read the existing audit JSON",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.policy.output.result.audit }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 1350,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "audit_same",
+        "kind": "condition",
+        "title": "The audit JSON matches the reviewed output",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.audit_read.output.text }}",
+              "op": "eq",
+              "to": "{{ nodes.analyse.output.result.audit_json }}"
+            },
+            {
+              "value": "{{ nodes.audit_read.output.file.version }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "clean_write",
+        "kind": "tool",
+        "title": "Save the cleaned CSV once",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.policy.output.result.clean }}",
+            "text": "{{ nodes.analyse.output.result.clean_csv }}",
+            "expect_version": 0
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "clean_read",
+        "kind": "tool",
+        "title": "Read the existing cleaned CSV",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.policy.output.result.clean }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 540,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "clean_same",
+        "kind": "condition",
+        "title": "The cleaned CSV matches the reviewed output",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.clean_read.output.text }}",
+              "op": "eq",
+              "to": "{{ nodes.analyse.output.result.clean_csv }}"
+            },
+            {
+              "value": "{{ nodes.clean_read.output.file.version }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 810,
+          "y": 680
+        }
+      },
+      {
+        "id": "artifact_stop",
+        "kind": "human",
+        "title": "An existing file could not be reused",
+        "config": {
+          "question": "Keep the batch out of the delivery queue. Check workspace storage and whether someone edited or replaced a project file. Open a new batch folder if an existing file differs.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1080,
+          "y": 680
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Write the steward handoff note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "handoff-note",
+            "record": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 1350,
+          "y": 680
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "tool",
+        "title": "Save the pack references and note",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.batch_id }}",
+            "version": "{{ nodes.record_decision.output.version }}",
+            "fields": {
+              "audit_file": "{{ nodes.audit_read.output.file.id }} v{{ nodes.audit_read.output.file.version }} {{ nodes.audit_read.output.file.sha256 }}",
+              "cleaned_file": "{{ nodes.clean_read.output.file.id }} v{{ nodes.clean_read.output.file.version }} {{ nodes.clean_read.output.file.sha256 }}",
+              "delivery_note": "{{ nodes.note.output.body }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "release",
+        "kind": "tool",
+        "title": "Release the cleanup pack to the owner’s queue",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ trigger.batch_id }}",
+            "event": "publish_pack"
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "available",
+        "kind": "end",
+        "title": "Pack available for private handoff",
+        "config": {},
+        "position": {
+          "x": 540,
+          "y": 850
+        }
+      },
+      {
+        "id": "stopped",
+        "kind": "end",
+        "title": "No pack released",
+        "config": {},
+        "position": {
+          "x": 810,
+          "y": 850
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The steward’s decision is still pending",
+        "config": {},
+        "position": {
+          "x": 1080,
+          "y": 850
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "missing",
+        "port": "error"
+      },
+      {
+        "from": "file",
+        "to": "source_stop",
+        "port": "error"
+      },
+      {
+        "from": "source",
+        "to": "source_stop",
+        "port": "error"
+      },
+      {
+        "from": "current_source",
+        "to": "source_stop",
+        "port": "error"
+      },
+      {
+        "from": "record_decision",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "audit_write",
+        "to": "audit_read",
+        "port": "error"
+      },
+      {
+        "from": "audit_read",
+        "to": "artifact_stop",
+        "port": "error"
+      },
+      {
+        "from": "clean_write",
+        "to": "clean_read",
+        "port": "error"
+      },
+      {
+        "from": "clean_read",
+        "to": "artifact_stop",
+        "port": "error"
+      },
+      {
+        "from": "finish",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "release",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "policy"
+      },
+      {
+        "from": "policy",
+        "to": "authorised"
+      },
+      {
+        "from": "authorised",
+        "to": "file",
+        "port": "yes"
+      },
+      {
+        "from": "authorised",
+        "to": "intake_stop",
+        "port": "no"
+      },
+      {
+        "from": "file",
+        "to": "approved_source"
+      },
+      {
+        "from": "approved_source",
+        "to": "source",
+        "port": "yes"
+      },
+      {
+        "from": "approved_source",
+        "to": "source_stop",
+        "port": "no"
+      },
+      {
+        "from": "source",
+        "to": "analyse"
+      },
+      {
+        "from": "analyse",
+        "to": "usable"
+      },
+      {
+        "from": "usable",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "usable",
+        "to": "data_stop",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "current_source",
+        "port": "release"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "current_source",
+        "to": "still_current"
+      },
+      {
+        "from": "still_current",
+        "to": "record_decision",
+        "port": "yes"
+      },
+      {
+        "from": "still_current",
+        "to": "source_stop",
+        "port": "no"
+      },
+      {
+        "from": "record_decision",
+        "to": "check_authority"
+      },
+      {
+        "from": "check_authority",
+        "to": "check_counts"
+      },
+      {
+        "from": "check_counts",
+        "to": "passed"
+      },
+      {
+        "from": "passed",
+        "to": "audit_write",
+        "port": "yes"
+      },
+      {
+        "from": "passed",
+        "to": "reconcile_stop",
+        "port": "no"
+      },
+      {
+        "from": "audit_write",
+        "to": "audit_read"
+      },
+      {
+        "from": "audit_read",
+        "to": "audit_same"
+      },
+      {
+        "from": "audit_same",
+        "to": "clean_write",
+        "port": "yes"
+      },
+      {
+        "from": "audit_same",
+        "to": "artifact_stop",
+        "port": "no"
+      },
+      {
+        "from": "clean_write",
+        "to": "clean_read"
+      },
+      {
+        "from": "clean_read",
+        "to": "clean_same"
+      },
+      {
+        "from": "clean_same",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "clean_same",
+        "to": "artifact_stop",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "finish"
+      },
+      {
+        "from": "finish",
+        "to": "release"
+      },
+      {
+        "from": "release",
+        "to": "available"
+      },
+      {
+        "from": "intake_stop",
+        "to": "stopped"
+      },
+      {
+        "from": "source_stop",
+        "to": "stopped"
+      },
+      {
+        "from": "data_stop",
+        "to": "stopped"
+      },
+      {
+        "from": "reconcile_stop",
+        "to": "stopped"
+      },
+      {
+        "from": "artifact_stop",
+        "to": "stopped"
+      },
+      {
+        "from": "changed",
+        "to": "stopped"
+      },
+      {
+        "from": "missing",
+        "to": "stopped"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Authorised cleanup batch record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "retire_ids",
+        "label": "Steward-selected retire IDs separated by commas, or none",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  },
+  "main": true
+}

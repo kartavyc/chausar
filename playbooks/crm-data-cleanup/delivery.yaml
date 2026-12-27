@@ -1,0 +1,113 @@
+steps:
+  - id: intake
+    title: Document the file scope and backup
+    owner: owner
+    consumes: [crc_batch.steward, crc_batch.instruction_ref, crc_batch.use_scope, crc_batch.backup_ref, crc_batch.source_sha]
+    produces: [crc_batch.batch_key, crc_batch.expected_rows]
+    workflow: review-cleanup#policy
+    checks: [authority_recorded]
+    approval: true
+    how: Check the steward's instructions and restore test. Confirm that the CSV uses one person key namespace and its recorded owner IDs match the CRM roster. Pin the row count and SHA-256 before marking the batch Ready.
+    if_fails: Leave the work in intake. Write to the requester through the established channel asking for the missing confirmation, or decline restricted inputs.
+  - id: profile
+    title: Profile the pinned CSV and find candidates
+    owner: owner
+    consumes: [intake]
+    produces: [crc_batch.rows_before, crc_batch.candidates_before, crc_batch.review_groups, crc_batch.owner_gaps]
+    workflow: review-cleanup#analyse
+    how: Check the CSV header and original ID uniqueness, and inspect the groups connected by exact person keys, syntactically valid emails or canonical phone numbers. Treat the groups as signals that need review.
+    if_fails: Return the line or file problem to the steward. Ask them to correct the export and confirm its count and fingerprint before trying again.
+  - id: review
+    title: Record the steward's decisions on eligible pairs
+    owner: owner
+    consumes: [profile]
+    produces: [crc_batch.selected_ids, crc_batch.authority_stamp]
+    workflow: review-cleanup#review
+    checks: [steward_review]
+    approval: true
+    how: Preview with none and Hold. Have the steward cross-check eligible IDs against the CRM owner roster and person record. Run again with the approved retire IDs and compare them with the steward's written decision before choosing release.
+    if_fails: Hold the pack. A doubtful pair stays separate; send its reason and IDs privately to the steward for investigation.
+  - id: reconcile
+    title: Tie the counts to the CSV and private audit
+    owner: owner
+    consumes: [review]
+    produces: [crc_batch.rows_after, crc_batch.retired_count, crc_batch.candidates_after, crc_batch.cleaned_file, crc_batch.audit_file]
+    workflow: review-cleanup#finish
+    checks: [authority_recorded, counts_tie]
+    how: Compare the ordered survivor IDs and retirements with the audit. Verify the suppression ranking and original values for every selected pair. Match the stored file versions and hashes before using the pack.
+    if_fails: Suspend handoff. Resolve any record or file conflict before sharing it, and open a fresh batch if the approved scope or source changed.
+  - id: handoff
+    title: Verify the private handoff and staging plan
+    owner: owner
+    consumes: [reconcile]
+    produces: [crc_batch.delivery_note, crc_batch.handoff_ref, crc_batch.restore_ref]
+    workflow: review-cleanup#note
+    checks: [steward_review]
+    approval: true
+    how: Send the note and exact file revisions through the agreed private channel. Ask the steward to test a staging import, including suppressions, owners and links to activities. Record their acceptance before drafting a fee.
+    if_fails: Pause delivery and billing. If an import happened, have the steward use the backup and private audit to review and, where needed, restore the affected records.
+checks:
+  - id: authority_recorded
+    title: Documented scope and tested backup
+    applies_to: crc_batch
+    kind: rule
+    rule: "fields.use_scope == 'owned_contacts' and not empty(fields.steward) and not empty(fields.instruction_ref) and not empty(fields.backup_ref) and not empty(fields.source_sha) and fields.expected_rows > 0 and fields.expected_rows <= 100"
+    severity: block
+    fail: Record the approved projection fingerprint, steward, written authority, source row count and backup before processing.
+  - id: counts_tie
+    title: Every retired ID explains one fewer source row and candidate excess
+    applies_to: crc_batch
+    kind: rule
+    rule: "fields.rows_before == fields.expected_rows and fields.rows_before == fields.rows_after + fields.retired_count and fields.candidates_before == fields.candidates_after + fields.retired_count and fields.rows_after > 0 and fields.retired_count >= 0 and fields.candidates_after >= 0"
+    severity: block
+    fail: Stop delivery and compare the selected retirements, surviving IDs and unresolved groups with the original file.
+  - id: steward_review
+    title: Steward verifies source identity, owners and rollback
+    applies_to: crc_batch
+    kind: judge
+    rubric:
+      - The written decision names the source revision and every chosen retire ID. The sampled CRM identities and owner IDs agree with the approved projection.
+      - All held or cross-owner groups stay separate. The strongest contact restriction survives in every selected pair.
+      - The backup can restore the affected IDs and connected activities. The staging route preserves identifiers, owners, contact restrictions and links.
+    severity: warn
+    fail: Hold the pack for a person to resolve the identity or restoration evidence.
+evidence:
+  - {id: approved-source, what: Original CSV version and SHA-256 plus the client-held full backup reference., proves: The exact projection can be recovered and traced to the client’s source., kind: file, required_for: [profile, review]}
+  - {id: decision-record, what: Named steward and approved retire IDs linked to the batch and source., proves: Which eligible retirements the steward selected., kind: record, required_for: [reconcile]}
+  - {id: reversible-audit, what: Private audit JSON and the versioned cleaned CSV., proves: "Retired and surviving IDs, affected values, restriction changes and unresolved components.", kind: file, required_for: [handoff]}
+  - {id: receipt, what: Steward acknowledgement stored on the batch., proves: The agreed file versions reached the authorised person., kind: record, required_for: [handoff]}
+exceptions:
+  - id: missing-authority
+    when: The client has not named a steward or supplied written processing instructions and backup proof.
+    handled_by: owner
+    action: Leave the export unopened and ask for the missing evidence. Decline if the intended use is out of scope.
+    raise_after_hours: 72
+    detect: {type: crc_batch, state: intake, if: "empty(fields.steward) or empty(fields.instruction_ref) or empty(fields.backup_ref)"}
+  - id: file-mismatch
+    when: Current SHA-256, input shape, row count or source IDs do not match the approved export.
+    handled_by: owner
+    action: Do not prepare a pack. Ask the steward to issue a corrected projection and authenticate it as a fresh batch.
+  - id: shared-or-unowned
+    when: A candidate group has a shared endpoint, inconsistent identity, a hold or different or missing owners.
+    handled_by: owner
+    action: Leave the component separate and use its audit reasons to request evidence from the steward. Any revised owner assignment happens in the client's source before a fresh run.
+  - id: wrong-merge
+    when: The steward suspects a wrong retirement, lost association or changed suppression.
+    handled_by: owner
+    action: Move to Restoration and stop further use of the pack. Ask which IDs and related activity changed; if it reached the CRM, have the steward restore from the independent backup, compare affected IDs and record the result before closing.
+    raise_after_hours: 4
+    detect: {type: crc_batch, state: restoration, if: "empty(fields.restore_ref)"}
+  - id: delivery-failure
+    when: A batch file was edited before handoff, a staging import rejects rows or the recipient cannot open the pack.
+    handled_by: owner
+    action: Pause handoff. Compare the file versions and hashes with the batch, then address the import mapping or set up a new reviewed batch if the data changed.
+  - id: contact-complaint
+    when: The client receives an unwanted-contact or opt-out complaint after a cleanup.
+    handled_by: owner
+    action: Route it to the steward and pause use of the affected records. Verify the exported restriction against the source and applicable suppression process. Record the client decision without writing to the contact.
+first_delivery:
+  - Install paused. Review the permissions, fee and taxpayer answers and activate the local workflows in a restricted workspace. Set up mail only if you will use the referral workflow.
+  - Confirm the client's steward, backup restore test and written authority. Map a small UTF-8 CSV projection in the new batch folder and record the row count and SHA-256.
+  - Preview with none and choose Hold. Review every proposed pair with the steward and record the exact approved retire IDs. Then run and approve that selection.
+  - Check both files against their recorded revisions and verify the reconciliation and suppression logic. Provide the pack privately and wait for acknowledgement.
+  - Have the steward confirm staging, rollback and retention arrangements. Draft the fee after acceptance and month-end.

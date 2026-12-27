@@ -1,0 +1,180 @@
+{
+  "id": "draft-cleanup-invoices",
+  "title": "Draft an invoice for an accepted cleanup project",
+  "summary": "Draft the fixed fee once after owner-confirmed handoff. Use the month of the handoff, then review and issue through Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Check the accepted batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 0
+        }
+      },
+      {
+        "id": "accepted",
+        "kind": "condition",
+        "title": "The steward accepted the active pack",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "crc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "handed_off"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 540,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the one project fee",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.batch_id }}",
+            "period": "{{ trigger.billing_month }}",
+            "rule": "cleanup-fee"
+          }
+        },
+        "position": {
+          "x": 810,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "billing_stop",
+        "kind": "human",
+        "title": "This pack is not billable now",
+        "config": {
+          "question": "Verify the steward’s handoff acceptance and the batch’s current status before drafting a fee.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1080,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill_problem",
+        "kind": "human",
+        "title": "Check the billing month and workspace details",
+        "config": {
+          "question": "The billing month must have ended. In Money, check the workspace details and client billing record before retrying.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review drafts or billing notices in Money",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "bill",
+        "to": "bill_problem",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "accepted"
+      },
+      {
+        "from": "accepted",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "accepted",
+        "to": "billing_stop",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      },
+      {
+        "from": "billing_stop",
+        "to": "done"
+      },
+      {
+        "from": "bill_problem",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Accepted cleanup batch record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "billing_month",
+        "label": "Handoff month in YYYY-MM",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

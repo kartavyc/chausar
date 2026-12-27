@@ -1,0 +1,21 @@
+id: "incomplete-authority"
+title: "Block a missing backup, a row count mismatch and a role mailbox used as the sole corroborating endpoint"
+kind: "missing_information"
+fixtures: ["fixtures/incomplete.yaml"]
+steps:
+  - {"check": {"id": "authority_recorded", "record": "missing-backup", "expect": "fail"}}
+  - {"check": {"id": "counts_tie", "record": "missing-backup", "expect": "fail"}}
+  - {"transition": {"record": "missing-backup", "event": "authorise", "expect": "refused"}}
+  - {"call": {"op": "files.write", "input": {"path": "crm-cleanup/missing-backup/source.csv", "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\n0013,p13,u-north,  रिया   सेन ,riya@bellwether.EXAMPLE,+1 (202) 555-0106,unknown,no,2021-04-01\n"}, "expect": {"output": {"path": "crm-cleanup/missing-backup/source.csv", "version": 1, "sha256": "2626961deffb1679ad674363ad46864713a134ad972b880051d861fd3220c836"}}}}
+  - {"workflow": {"id": "review-cleanup", "expect": {}, "input": {"batch_id": "$fixture:missing-backup", "retire_ids": "none"}, "choices": {"intake_stop": "noted"}}}
+  - {"call": {"op": "files.get", "input": {"path": "crm-cleanup/missing-backup/audit.json"}, "expect": {"code": "not_found"}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:count-mismatch", "event": "authorise"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "files.write", "input": {"path": "crm-cleanup/count-mismatch/source.csv", "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\n0013,p13,u-north,  रिया   सेन ,riya@bellwether.EXAMPLE,+1 (202) 555-0106,unknown,no,2021-04-01\n"}, "expect": {"output": {"path": "crm-cleanup/count-mismatch/source.csv", "version": 1, "sha256": "2626961deffb1679ad674363ad46864713a134ad972b880051d861fd3220c836"}}}}
+  - {"workflow": {"id": "review-cleanup", "expect": {}, "input": {"batch_id": "$fixture:count-mismatch", "retire_ids": "none"}, "choices": {"data_stop": "noted"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:count-mismatch"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "files.get", "input": {"path": "crm-cleanup/count-mismatch/cleaned.csv"}, "expect": {"code": "not_found"}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:role-only", "event": "authorise"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "files.write", "input": {"path": "crm-cleanup/role-only/source.csv", "text": "record_id,person_key,owner_key,full_name,email,phone,outreach_status,legal_hold,created_at\na,kp,u,Pia,info@north.example,,permitted,no,2021-05-01\nb,kp,u,Pia,info@north.example,,unknown,no,2021-05-05\n"}, "expect": {"output": {"path": "crm-cleanup/role-only/source.csv", "version": 1, "sha256": "1d1e39a6793cc6eb6627aa209930ab97536adf974bd711f0c5de518142f2088b"}}}}
+  - {"workflow": {"id": "review-cleanup", "expect": {}, "input": {"batch_id": "$fixture:role-only", "retire_ids": "b"}, "choices": {"data_stop": "noted"}}}
+  - {"call": {"op": "files.get", "input": {"path": "crm-cleanup/role-only/audit.json"}, "expect": {"code": "not_found"}}}
+  - {"sent": {"expect": 0}}

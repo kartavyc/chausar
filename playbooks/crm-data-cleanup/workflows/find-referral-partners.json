@@ -1,0 +1,279 @@
+{
+  "id": "find-referral-partners",
+  "title": "Find CRM referral partners",
+  "summary": "Research firms through public business pages and prepare one introduction per recorded firm. The owner reviews it in outreach.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "research",
+        "kind": "agent",
+        "title": "Find up to three CRM implementers",
+        "config": {
+          "agent_id": "referral-researcher",
+          "prompt": "In {{ settings.params.service_region }}, research up to three firms whose public sites mention CRM cleanup or migrations. Use the contact and duplication checks in your instructions. Record appropriate firm prospects using objects.create with type crc_prospect, state found, and company, email, found_at and reason fields. Leave the rest out. Give the number recorded.",
+          "context": {},
+          "answer": [
+            {
+              "id": "recorded",
+              "label": "Prospects recorded",
+              "kind": "integer"
+            }
+          ]
+        },
+        "position": {
+          "x": 270,
+          "y": 0
+        }
+      },
+      {
+        "id": "found",
+        "kind": "tool",
+        "title": "Read the prospect queue",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "crc_prospect",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "found"
+              }
+            ],
+            "limit": 3
+          }
+        },
+        "position": {
+          "x": 540,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "One business at a time",
+        "config": {
+          "items": "{{ nodes.found.output.rows }}"
+        },
+        "position": {
+          "x": 810,
+          "y": 0
+        }
+      },
+      {
+        "id": "same_email",
+        "kind": "tool",
+        "title": "Check for any other prospect with the same business mailbox",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "crc_prospect",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1080,
+          "y": 0
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Only one prospect uses this address",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same_email.output.rows | length }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1350,
+          "y": 0
+        }
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Render the introduction for this business",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "referral-note",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare an owner-reviewed introduction",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "name": "{{ item.fields.company }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "crc_prospect",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "partnership",
+            "steps": [
+              {
+                "subject": "{{ nodes.intro.output.subject }}",
+                "text": "{{ nodes.intro.output.body }}"
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {
+          "x": 270,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "advance",
+        "kind": "tool",
+        "title": "Mark the introduction prepared",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ item.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 540,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "outreach_stop",
+        "kind": "human",
+        "title": "An introduction needs attention",
+        "config": {
+          "question": "Open Outreach to check for approval, an existing introduction or a contact restriction. Do not write separately to a blocked address.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 810,
+          "y": 170
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Referral review finished",
+        "config": {},
+        "position": {
+          "x": 1080,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "prepare",
+        "to": "outreach_stop",
+        "port": "error"
+      },
+      {
+        "from": "advance",
+        "to": "outreach_stop",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "research"
+      },
+      {
+        "from": "research",
+        "to": "found"
+      },
+      {
+        "from": "found",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "same_email",
+        "port": "item"
+      },
+      {
+        "from": "same_email",
+        "to": "unique"
+      },
+      {
+        "from": "unique",
+        "to": "intro",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "outreach_stop",
+        "port": "no"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "intro",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "advance"
+      },
+      {
+        "from": "advance",
+        "to": "each"
+      },
+      {
+        "from": "outreach_stop",
+        "to": "each"
+      }
+    ]
+  }
+}

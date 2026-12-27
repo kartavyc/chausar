@@ -1,0 +1,51 @@
+format: 1
+id: crm-data-cleanup
+version: 1.0.0
+title: CRM data cleanup
+summary: Review duplicate contact candidates, keep explicit ownership and suppression, and hand the steward a reversible cleanup pack for one CRM export.
+category: data
+tags: [crm, deduplication, contacts, data-quality]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: list
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: trading_name, question: What name should be on your proposals?, kind: text, sample: Knotline Data, shareable: false}
+  - {id: desk_mailbox, question: Which of your mailboxes handles CRM cleanup enquiries?, kind: connection, sample: con_desk}
+  - {id: service_region, question: Where do you serve CRM cleanup clients?, kind: text, sample: Pune}
+  - {id: cleanup_fee, question: What is your fee for one scoped cleanup and accepted handoff?, kind: money, sample: "5000", shareable: false}
+  - {id: due_days, question: How many days does the client have to pay after the invoice date?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What tax treatment does your accountant use for this service?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate applies if GST is charged?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What service code should appear on a GST invoice?, kind: text, required: false, sample: "998599"}
+  - {id: reverse_charge, question: Does your accountant require reverse charge on this invoice?, kind: boolean, default: false}
+permissions:
+  - id: public-business-research
+    title: Read public business pages for qualified introductions
+    why: The researcher looks for CRM implementers with a public enquiry address and an identifiable reason to refer clients.
+    rule: allow
+    tools: [browser.read]
+    agents: [referral-researcher]
+    count_per_day: 25
+  - id: no-direct-send
+    title: Keep introductions under outreach approval
+    why: The owner reviews every introduction and only the desk mailbox can send it through outreach.
+    rule: deny
+    tools: [inbox.send]
+    agents: [referral-researcher, handoff-reviewer]
+  - id: confirm-invoices
+    title: Ask before issuing a cleanup invoice
+    why: The owner checks scope, handoff and the agreed fee in Money before issuing.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - {id: crm-cleanup-listing, title: CRM contact database cleanup and deduplication service, publisher: Upwork, url: "https://www.upwork.com/services/product/admin-customer-support-crm-contact-database-cleanup-deduplication-2059846221116219040", review_by: "2027-06-30", supports: The research note found an offered cleanup service where the scope includes an importable file and a summary of changes.}
+  - {id: crm-deduplication, title: CRM deduplication tools and workflows, publisher: Prospeo, url: "https://prospeo.io/s/crm-deduplication", review_by: "2027-06-30", supports: The research note records that native merge limits vary and buyers compare bulk tools.}
+  - {id: insycle, title: Insycle pricing, publisher: Insycle, url: "https://insycle.com/pricing", review_by: "2027-06-30", supports: A dedicated CRM cleanup tool offers paid plans. The research note found differing prices by source and scope.}
+  - {id: openrefine, title: OpenRefine source repository, publisher: OpenRefine, url: "https://github.com/OpenRefine/OpenRefine", review_by: "2027-06-30", supports: The research note identifies a BSD-3-Clause tool for exploring and standardizing tabular data.}
+  - {id: dpdp-research, title: Secondary overview of Indian data protection rules, publisher: Taxmann, url: "https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/", review_by: "2027-06-30", supports: The research note used this overview to identify processing authority and retention questions for the client's adviser.}
+changes: ["1.0.0: Add source-pinned CSV cleanup, steward decisions and rollback evidence."]
