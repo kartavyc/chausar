@@ -861,6 +861,10 @@
       "crate": "plans"
     },
     {
+      "text": "A window sharing request is already open on the computer running Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "A workspace came here from another computer after this backup, so bringing it back would lose it.",
       "crate": "cli"
     },
@@ -1405,6 +1409,10 @@
       "crate": "market"
     },
     {
+      "text": "Another task is using the computer running Chausar. Wait for it to finish.",
+      "crate": "computer"
+    },
+    {
       "text": "Another {title} already has this {title2}.",
       "crate": "business"
     },
@@ -1665,10 +1673,6 @@
       "crate": "computer"
     },
     {
-      "text": "Ask the owner to allow this app on the computer control screen.",
-      "crate": "computer"
-    },
-    {
       "text": "Ask the owner to answer it.",
       "crate": "agents"
     },
@@ -1721,6 +1725,10 @@
       "crate": "connect"
     },
     {
+      "text": "Ask the owner to review app access in Settings, then Computer control, on the computer running Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "Ask the owner to review saved notes or raise the limit. Do not try to save this note again.",
       "crate": "agents"
     },
@@ -1739,6 +1747,10 @@
     {
       "text": "Ask the participant to leave this meeting",
       "crate": "connect"
+    },
+    {
+      "text": "Ask the person at that computer to check that the display is awake and the window is open.",
+      "crate": "computer"
     },
     {
       "text": "Ask the person, then note their choice.",
@@ -2517,8 +2529,16 @@
       "crate": "kernel"
     },
     {
+      "text": "Chausar cannot verify an unlocked Windows desktop on the machine running it. Check that Chausar is running in a signed-in desktop session.",
+      "crate": "computer"
+    },
+    {
       "text": "Chausar cannot watch the files folder for changes.",
       "crate": "files"
+    },
+    {
+      "text": "Chausar could not capture a picture on the computer running it.",
+      "crate": "computer"
     },
     {
       "text": "Chausar could not confirm whether this step happened. It will not run again.",
@@ -2597,6 +2617,10 @@
       "crate": "content"
     },
     {
+      "text": "Chausar may only use apps the owner has allowed.",
+      "crate": "computer"
+    },
+    {
       "text": "Chausar needs Google Chrome or Chromium on this computer to browse.",
       "crate": "browser"
     },
@@ -2659,6 +2683,10 @@
     {
       "text": "Check OpenAI live audio",
       "crate": "content"
+    },
+    {
+      "text": "Check Settings, then Computer control, on the computer running Chausar.",
+      "crate": "computer"
     },
     {
       "text": "Check WhatsApp device pairing",
@@ -2787,10 +2815,6 @@
     {
       "text": "Check rights for a use",
       "crate": "content"
-    },
-    {
-      "text": "Check screen and app permissions on the computer running Chausar.",
-      "crate": "computer"
     },
     {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
@@ -3945,11 +3969,15 @@
       "crate": "computer"
     },
     {
-      "text": "Computer control is stopped or already in use.",
+      "text": "Computer control is stopped. On the computer running Chausar, the owner can open Settings, then Computer control, and choose Allow again.",
       "crate": "computer"
     },
     {
-      "text": "Computer control is stopped.",
+      "text": "Computer control is unavailable on the machine running Chausar.",
+      "crate": "computer"
+    },
+    {
+      "text": "Computer control needs Accessibility permission on the Mac running Chausar.",
       "crate": "computer"
     },
     {
@@ -8745,11 +8773,19 @@
       "crate": "providers"
     },
     {
-      "text": "On the Mac running Chausar, allow Screen & System Audio Recording in Privacy & Security, then reopen Chausar.",
+      "text": "On the Mac running Chausar, open System Settings and allow Screen & System Audio Recording under Privacy & Security, then reopen Chausar.",
       "crate": "computer"
     },
     {
-      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility.",
+      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar.",
+      "crate": "computer"
+    },
+    {
+      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.",
+      "crate": "computer"
+    },
+    {
+      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.",
       "crate": "computer"
     },
     {
@@ -9485,6 +9521,10 @@
       "crate": "content"
     },
     {
+      "text": "Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.",
+      "crate": "computer"
+    },
+    {
       "text": "Open Connections and repair this connection.",
       "crate": "connect"
     },
@@ -9519,14 +9559,6 @@
     {
       "text": "Open Settings, AI and sign in to {name}.",
       "crate": "providers"
-    },
-    {
-      "text": "Open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.",
-      "crate": "computer"
-    },
-    {
-      "text": "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.",
-      "crate": "computer"
     },
     {
       "text": "Open a candidate",
@@ -12183,6 +12215,10 @@
     {
       "text": "Score new sign-ups",
       "crate": "careers"
+    },
+    {
+      "text": "Screen capture is unavailable on the machine running Chausar.",
+      "crate": "computer"
     },
     {
       "text": "Search all tasks",
@@ -15029,6 +15065,10 @@
       "crate": "computer"
     },
     {
+      "text": "The Windows display on the computer running Chausar is locked. Ask the person at that computer to unlock it.",
+      "crate": "computer"
+    },
+    {
       "text": "The account it was using is out of use. Open Settings, AI and choose the usual one.",
       "crate": "agents"
     },
@@ -15761,6 +15801,14 @@
       "crate": "files"
     },
     {
+      "text": "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
+      "crate": "computer"
+    },
+    {
+      "text": "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.",
+      "crate": "computer"
+    },
+    {
       "text": "The mail server confirmed {count} of {count2} moves.",
       "crate": "connect"
     },
@@ -15941,10 +15989,6 @@
       "crate": "connect"
     },
     {
-      "text": "The owner can allow it again from the computer control screen.",
-      "crate": "computer"
-    },
-    {
       "text": "The owner can change that permission. Do not look for another way to send it.",
       "crate": "outreach"
     },
@@ -15997,7 +16041,7 @@
       "crate": "kernel"
     },
     {
-      "text": "The owner has not allowed Chausar to use {name}.",
+      "text": "The owner has control on the computer running Chausar. Wait until they hand it back.",
       "crate": "computer"
     },
     {
@@ -19381,10 +19425,6 @@
       "crate": "content"
     },
     {
-      "text": "Wait for the current task to finish or check Computer control in Settings.",
-      "crate": "computer"
-    },
-    {
       "text": "Wait for the limit to reset, or choose another provider.",
       "crate": "providers"
     },
@@ -19921,15 +19961,15 @@
       "crate": "computer"
     },
     {
+      "text": "Window sharing is unavailable in this workspace.",
+      "crate": "computer"
+    },
+    {
       "text": "Window sharing needs an idle computer and an unshared workspace.",
       "crate": "computer"
     },
     {
       "text": "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.",
-      "crate": "computer"
-    },
-    {
-      "text": "Windows is locked or its desktop could not be verified.",
       "crate": "computer"
     },
     {
@@ -21982,6 +22022,11 @@
       "why": "names an operation or shows code: written for an agent"
     },
     {
+      "text": "Read the app again with computer.tree once the display is unlocked.",
+      "crate": "computer",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
       "text": "Read the app's controls again with computer.tree, then act on what it shows now.",
       "crate": "computer",
       "why": "names an operation or shows code: written for an agent"
@@ -22118,11 +22163,6 @@
     },
     {
       "text": "Type the letters, and press keys with computer.key.",
-      "crate": "computer",
-      "why": "names an operation or shows code: written for an agent"
-    },
-    {
-      "text": "Unlock Windows and read the app again with computer.tree.",
       "crate": "computer",
       "why": "names an operation or shows code: written for an agent"
     },

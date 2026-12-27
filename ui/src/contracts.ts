@@ -3012,6 +3012,8 @@ export type Conversation = {
   routine_run_id?: string | null;
   state: ConversationState;
   agent_ids: string[];
+  /** The paired device's effective level in this chat, including past participants. */
+  agent_access?: AgentLevel | null;
   /** The conversation this one branched from or sits beside. */
   parent_id?: string | null;
   /** A separate discussion with live membership and settings, no shared history. */
