@@ -2093,6 +2093,10 @@
       "crate": "market"
     },
     {
+      "text": "Cancel GitHub device sign-in",
+      "crate": "connect"
+    },
+    {
       "text": "Cancel a follow-up",
       "crate": "connect"
     },
@@ -2601,6 +2605,10 @@
       "crate": "business"
     },
     {
+      "text": "Check GitHub device sign-in",
+      "crate": "connect"
+    },
+    {
       "text": "Check Gmail inbox sync",
       "crate": "connect"
     },
@@ -2819,6 +2827,10 @@
     {
       "text": "Check the address.",
       "crate": "net"
+    },
+    {
+      "text": "Check the app client ID and try again.",
+      "crate": "connect"
     },
     {
       "text": "Check the app password, then repair the connection.",
@@ -4913,6 +4925,10 @@
       "crate": "connect"
     },
     {
+      "text": "Enter the client ID of a GitHub app with device flow enabled.",
+      "crate": "connect"
+    },
+    {
       "text": "Enter the email settings or turn off email sign-in.",
       "crate": "server"
     },
@@ -5551,6 +5567,10 @@
     {
       "text": "Git status of a folder",
       "crate": "files"
+    },
+    {
+      "text": "GitHub could not finish the device sign-in.",
+      "crate": "connect"
     },
     {
       "text": "Give Chausar access to the folder, or choose another one.",
@@ -9213,6 +9233,10 @@
       "crate": "files"
     },
     {
+      "text": "Only the owner can sign in to GitHub.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can stop Chausar.",
       "crate": "server"
     },
@@ -11111,6 +11135,10 @@
     {
       "text": "Reports in",
       "crate": "workflows"
+    },
+    {
+      "text": "Request a GitHub device code",
+      "crate": "connect"
     },
     {
       "text": "Requires your own WAHA installation with the GOWS engine.",

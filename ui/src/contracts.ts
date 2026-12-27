@@ -7344,6 +7344,35 @@ export type McpClient = {
   client_secret?: string | null;
 };
 
+export type McpDeviceAttempt = {
+  id: string;
+  attempt: string;
+};
+
+export type McpDevicePrompt = {
+  attempt: string;
+  verification_uri: string;
+  user_code: string;
+  expires_in: number;
+  interval: number;
+};
+
+export type McpDeviceStart = {
+  id: string;
+  client_id: string;
+};
+
+export type McpDeviceStatus = {
+  status: "pending";
+  interval: number;
+} | {
+  status: "denied";
+} | {
+  status: "expired";
+} | {
+  status: "authorized";
+};
+
 export type McpFieldKind = "text" | "number" | "integer" | "choice" | "boolean";
 
 export type McpForm = {
@@ -18609,6 +18638,12 @@ export interface Ops {
   "mcp.classify": { input: McpClassify; output: McpServer };
   /** Use an app registered with an MCP server (admin) */
   "mcp.client_set": { input: McpClient; output: McpServer };
+  /** Cancel GitHub device sign-in (admin) */
+  "mcp.device_cancel": { input: McpDeviceAttempt; output: Done };
+  /** Check GitHub device sign-in (admin) */
+  "mcp.device_poll": { input: McpDeviceAttempt; output: McpDeviceStatus };
+  /** Request a GitHub device code (admin) */
+  "mcp.device_start": { input: McpDeviceStart; output: McpDevicePrompt };
   /** Search the public tool directory (fetch) */
   "mcp.directory": { input: DirectorySearch; output: DirectoryResults };
   /** Review pending tool questions (read) */
