@@ -249,66 +249,48 @@ export const hi: Words = {
     "एक ही जगह वही काम लगातार चार बार माँगा गया। इसे फिर नहीं किया जाता।",
   "Read an app's menu commands": "किसी ऐप के मेनू आदेश पढ़ें",
   "Point at a control": "किसी कंट्रोल की ओर इशारा करें",
-  "Access":
-    "पहुँच",
+  Access: "पहुँच",
   "Check rootless Podman and its container storage on the Linux engine host.":
     "Linux इंजन वाले कंप्यूटर पर रूटलेस Podman और उसका कंटेनर स्टोरेज जाँचें।",
   "Check that the configured image contains a working /usr/bin/sleep.":
     "जाँचें कि तय की गई इमेज में /usr/bin/sleep काम करता है।",
-  "Choose a sandbox lifetime between 1 and 120 minutes.":
-    "सैंडबॉक्स की अवधि 1 से 120 मिनट के बीच चुनें।",
-  "Close a development sandbox":
-    "डेवलपमेंट सैंडबॉक्स बंद करें",
+  "Choose a sandbox lifetime between 1 and 120 minutes.": "सैंडबॉक्स की अवधि 1 से 120 मिनट के बीच चुनें।",
+  "Close a development sandbox": "डेवलपमेंट सैंडबॉक्स बंद करें",
   "Close a sandbox and wait for Podman to remove it before trying again.":
     "एक सैंडबॉक्स बंद करें और फिर से कोशिश करने से पहले Podman के उसे हटाने का इंतज़ार करें।",
   "Configure rootless Podman and a local sandbox image on the Linux engine host.":
     "Linux इंजन वाले कंप्यूटर पर रूटलेस Podman और एक स्थानीय सैंडबॉक्स इमेज सेट करें।",
-  "Inspect a development sandbox":
-    "डेवलपमेंट सैंडबॉक्स की स्थिति देखें",
-  "List development sandboxes":
-    "डेवलपमेंट सैंडबॉक्स की सूची देखें",
-  "Local Linux image":
-    "स्थानीय Linux इमेज",
-  "Local sandbox Podman is unavailable.":
-    "स्थानीय सैंडबॉक्स के लिए Podman उपलब्ध नहीं है।",
-  "Maximum lifetime":
-    "अधिकतम अवधि",
+  "Inspect a development sandbox": "डेवलपमेंट सैंडबॉक्स की स्थिति देखें",
+  "List development sandboxes": "डेवलपमेंट सैंडबॉक्स की सूची देखें",
+  "Local Linux image": "स्थानीय Linux इमेज",
+  "Local sandbox Podman is unavailable.": "स्थानीय सैंडबॉक्स के लिए Podman उपलब्ध नहीं है।",
+  "Maximum lifetime": "अधिकतम अवधि",
   "Network access is disabled. No host folders or credentials are shared.":
     "नेटवर्क की पहुँच बंद है। होस्ट के फ़ोल्डर या साइन इन की जानकारी साझा नहीं की जाती।",
   "One container with 1 CPU, 512 MiB of memory, 128 processes and 256 MiB of workspace storage.":
     "एक कंटेनर जिसमें 1 CPU, 512 MiB मेमोरी, 128 प्रोसेस और 256 MiB वर्कस्पेस स्टोरेज है।",
-  "Podman cannot provide the required sandbox isolation.":
-    "Podman सैंडबॉक्स को ज़रूरी स्तर तक अलग नहीं रख सकता।",
-  "Podman did not find the sandbox it just created.":
-    "Podman को वह सैंडबॉक्स नहीं मिला जिसे उसने अभी बनाया था।",
-  "Resources":
-    "संसाधन",
+  "Podman cannot provide the required sandbox isolation.": "Podman सैंडबॉक्स को ज़रूरी स्तर तक अलग नहीं रख सकता।",
+  "Podman did not find the sandbox it just created.": "Podman को वह सैंडबॉक्स नहीं मिला जिसे उसने अभी बनाया था।",
+  Resources: "संसाधन",
   "Restore access to the same Podman storage on the Linux engine host.":
     "Linux इंजन वाले कंप्यूटर पर उसी Podman स्टोरेज की पहुँच फिर से चालू करें।",
-  "Start a development sandbox":
-    "डेवलपमेंट सैंडबॉक्स शुरू करें",
+  "Start a development sandbox": "डेवलपमेंट सैंडबॉक्स शुरू करें",
   "Starting a Linux development sandbox requires the owner's approval each time.":
     "Linux डेवलपमेंट सैंडबॉक्स शुरू करने के लिए हर बार मालिक की मंज़ूरी चाहिए।",
   "Starting a development sandbox needs the owner's approval.":
     "डेवलपमेंट सैंडबॉक्स शुरू करने के लिए मालिक की मंज़ूरी चाहिए।",
   "Starting the sandbox was interrupted. Chausar will check for a container and remove it.":
     "सैंडबॉक्स शुरू करने की प्रक्रिया बीच में रुक गई। अगर कोई कंटेनर बना है, तो Chausar उसे हटाएगा।",
-  "That development sandbox no longer exists.":
-    "वह डेवलपमेंट सैंडबॉक्स अब मौजूद नहीं है।",
+  "That development sandbox no longer exists.": "वह डेवलपमेंट सैंडबॉक्स अब मौजूद नहीं है।",
   "The development sandbox could not start before its workspace or lifetime became unavailable.":
     "सैंडबॉक्स शुरू होने से पहले उसकी अवधि खत्म हो गई या उसका वर्कस्पेस उपलब्ध नहीं रहा।",
-  "The development sandbox did not stay running.":
-    "डेवलपमेंट सैंडबॉक्स शुरू होकर बंद हो गया।",
+  "The development sandbox did not stay running.": "डेवलपमेंट सैंडबॉक्स शुरू होकर बंद हो गया।",
   "The local sandbox runtime could not complete the operation.":
     "स्थानीय सैंडबॉक्स रनटाइम यह काम पूरा नहीं कर सका।",
-  "The sandbox's original Podman storage is unavailable.":
-    "सैंडबॉक्स का मूल Podman स्टोरेज उपलब्ध नहीं है।",
-  "This workspace already has two development sandboxes.":
-    "इस वर्कस्पेस में पहले से दो डेवलपमेंट सैंडबॉक्स हैं।",
-  "This workspace cannot start a development sandbox now.":
-    "इस वर्कस्पेस में अभी डेवलपमेंट सैंडबॉक्स शुरू नहीं हो सकता।",
+  "The sandbox's original Podman storage is unavailable.": "सैंडबॉक्स का मूल Podman स्टोरेज उपलब्ध नहीं है।",
+  "This workspace already has two development sandboxes.": "इस वर्कस्पेस में पहले से दो डेवलपमेंट सैंडबॉक्स हैं।",
+  "This workspace cannot start a development sandbox now.": "इस वर्कस्पेस में अभी डेवलपमेंट सैंडबॉक्स शुरू नहीं हो सकता।",
   "Use local rootless Podman with seccomp and delegated CPU, memory and process limits on cgroup v2.":
     "स्थानीय रूटलेस Podman इस्तेमाल करें, जिसमें seccomp चालू हो और cgroup v2 पर CPU, मेमोरी और प्रोसेस की सीमा लगाने की अनुमति हो।",
-  "{ttl_minutes} minutes from reservation":
-    "जगह आरक्षित होने से {ttl_minutes} मिनट",
+  "{ttl_minutes} minutes from reservation": "जगह आरक्षित होने से {ttl_minutes} मिनट",
 };

@@ -2701,6 +2701,10 @@
       "crate": "computer"
     },
     {
+      "text": "Chausar could not complete the MCP request.",
+      "crate": "server"
+    },
+    {
       "text": "Chausar could not confirm whether this step happened. It will not run again.",
       "crate": "business"
     },
@@ -3067,6 +3071,10 @@
     {
       "text": "Check the address.",
       "crate": "net"
+    },
+    {
+      "text": "Check the agent and task message.",
+      "crate": "server"
     },
     {
       "text": "Check the app client ID and try again.",
@@ -6941,6 +6949,18 @@
       "crate": "agents"
     },
     {
+      "text": "Invalid MCP request ID.",
+      "crate": "server"
+    },
+    {
+      "text": "Invalid MCP request.",
+      "crate": "server"
+    },
+    {
+      "text": "Invalid MCP tool or arguments.",
+      "crate": "server"
+    },
+    {
       "text": "Invalid directory token.",
       "crate": "server"
     },
@@ -8389,12 +8409,20 @@
       "crate": "connect"
     },
     {
+      "text": "MCP client",
+      "crate": "agents"
+    },
+    {
       "text": "MCP event access changed. Choose the event again before switching on.",
       "crate": "connect"
     },
     {
       "text": "MCP event checks are unavailable.",
       "crate": "workflows"
+    },
+    {
+      "text": "MCP is temporarily unavailable.",
+      "crate": "server"
     },
     {
       "text": "Machine resources",
@@ -13465,6 +13493,10 @@
       "crate": "agents"
     },
     {
+      "text": "Send a JSON MCP request.",
+      "crate": "server"
+    },
+    {
       "text": "Send a direct message to a teammate",
       "crate": "server"
     },
@@ -16179,6 +16211,10 @@
     {
       "text": "The MCP client API requires a loopback address.",
       "crate": "server"
+    },
+    {
+      "text": "The MCP client key was revoked.",
+      "crate": "agents"
     },
     {
       "text": "The MCP event payload is too large.",
@@ -20449,6 +20485,10 @@
       "crate": "business"
     },
     {
+      "text": "Unknown MCP method.",
+      "crate": "server"
+    },
+    {
       "text": "Unknown action.",
       "crate": "computer"
     },
@@ -20483,6 +20523,10 @@
     {
       "text": "Unpack a zip",
       "crate": "files"
+    },
+    {
+      "text": "Unsupported MCP version.",
+      "crate": "server"
     },
     {
       "text": "Update Chausar to a newer version, or restore the latest backup.",
@@ -20583,6 +20627,10 @@
     {
       "text": "Use a file shared from a Chausar marketplace.",
       "crate": "market"
+    },
+    {
+      "text": "Use a local MCP client.",
+      "crate": "server"
     },
     {
       "text": "Use a model client key.",

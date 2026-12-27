@@ -1,6 +1,6 @@
 import { Layers3, Plus } from "lucide-react";
 import { useState } from "react";
-import type { MarketDecision, MarketEdition, MarketSubmission, MarketSubmissions } from "@/contracts";
+import type { MarketDecision, MarketEdition, MarketSubmission, QueuedSubmission } from "@/contracts";
 import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -72,11 +72,13 @@ export function Sharing() {
   );
 }
 
-type Submission = MarketSubmission & { feedback?: string | null };
-type Queued = { submission: Submission; workspace_name: string };
-type SharingHistory = Omit<MarketSubmissions, "items"> & { items: Submission[]; review_queue?: Queued[] };
-
-function ReviewQueue({ items, onReview }: { items: Queued[]; onReview: (item: Queued) => void }) {
+function ReviewQueue({
+  items,
+  onReview,
+}: {
+  items: QueuedSubmission[];
+  onReview: (item: QueuedSubmission) => void;
+}) {
   return (
     <Section title={t("Review queue")}>
       {items.length === 0 && <p className="text-sm text-fg2">{t("No versions are waiting for review.")}</p>}
@@ -111,19 +113,18 @@ function Submissions() {
   const can = useCan();
   const workspace = useWorkspace();
   const [adding, setAdding] = useState(false);
-  const [review, setReview] = useState<{ item: Queued; acceptsFeedback: boolean }>();
+  const [review, setReview] = useState<{ item: QueuedSubmission; acceptsFeedback: boolean }>();
   const withdraw = useAction("market.withdraw", { onSuccess: () => void own.refetch() });
   return (
     <>
       <Load query={own} rows={1}>
-        {(answer) => {
-          const data: SharingHistory = answer;
+        {(data) => {
           const queue =
             data.review_queue ??
             data.items
               .filter((item) => item.state === "pending")
               .map((submission) => ({ submission, workspace_name: workspace.name }));
-          const row = (x: Submission) => {
+          const row = (x: MarketSubmission) => {
             const pending = x.state === "pending";
             const published = x.state === "published";
             const active = pending || published;
@@ -192,8 +193,8 @@ function Submissions() {
             );
           };
           // Newest first. Keep a published edition visible while its replacement is under review.
-          const current: Submission[] = [];
-          const history: Submission[] = [];
+          const current: MarketSubmission[] = [];
+          const history: MarketSubmission[] = [];
           const seen = new Set<string>();
           for (const item of data.items) {
             if (
@@ -413,7 +414,7 @@ function ReviewDialog({
   acceptsFeedback,
   close,
 }: {
-  item: Queued;
+  item: QueuedSubmission;
   acceptsFeedback: boolean;
   close: () => void;
 }) {

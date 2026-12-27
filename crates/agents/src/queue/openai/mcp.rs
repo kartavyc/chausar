@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 pub(super) const ORIGIN_SUFFIX: &str = ":mcp";
 pub(super) const TITLE: &str = "MCP client";
+const REVOKED: &str = "The MCP client key was revoked.";
 pub(super) const RUN_KEY_PREFIX: &str = "model-client:mcp:";
 
 pub(super) fn register(s: &mut Setup) {
@@ -44,7 +45,7 @@ fn revoke(tx: &Tx, client: &str) -> Result<()> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in ids {
-        flow::stop(tx, &id, "The MCP client key was revoked.", false)?;
+        flow::stop(tx, &id, REVOKED, false)?;
     }
     Ok(())
 }

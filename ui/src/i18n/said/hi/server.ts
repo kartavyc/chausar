@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The OpenAI-compatible API requires a loopback address.": "OpenAI संगत API के लिए लूपबैक पता ज़रूरी है।",
+  "Use --addr 127.0.0.1:4680 or turn off --openai-compat.":
+    "--addr 127.0.0.1:4680 का इस्तेमाल करें या --openai-compat बंद करें।",
   "Waiting for the team member.": "टीम सदस्य के जवाब का इंतज़ार है।",
   "The team member accepted.": "टीम सदस्य ने स्वीकार कर लिया।",
   "The offer was cancelled.": "प्रस्ताव रद्द कर दिया गया।",
@@ -35,12 +38,9 @@ export const hi: Words = {
   "Revoke an MCP client key": "MCP क्लाइंट की कुंजी रद्द करें",
   "Only the owner on this computer can manage MCP client keys.":
     "MCP क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",
-  "Choose at least one agent for this MCP client key.":
-    "इस MCP क्लाइंट कुंजी के लिए कम से कम एक एजेंट चुनें।",
-  "The MCP client API requires a loopback address.":
-    "MCP क्लाइंट API के लिए इसी कंप्यूटर का लूपबैक पता चाहिए।",
-  "Start Chausar with --addr 127.0.0.1:4680.":
-    "Chausar को --addr 127.0.0.1:4680 के साथ शुरू करें।",
+  "Choose at least one agent for this MCP client key.": "इस MCP क्लाइंट कुंजी के लिए कम से कम एक एजेंट चुनें।",
+  "The MCP client API requires a loopback address.": "MCP क्लाइंट API के लिए इसी कंप्यूटर का लूपबैक पता चाहिए।",
+  "Start Chausar with --addr 127.0.0.1:4680.": "Chausar को --addr 127.0.0.1:4680 के साथ शुरू करें।",
   "Use an MCP client key.": "MCP क्लाइंट की कुंजी इस्तेमाल करें।",
   "Use a local MCP client.": "इसी कंप्यूटर पर चल रहा MCP क्लाइंट इस्तेमाल करें।",
   "MCP is temporarily unavailable.": "MCP फ़िलहाल उपलब्ध नहीं है।",

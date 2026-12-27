@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The candidate approved exactly this version.": "उम्मीदवार ने इसी संस्करण को मंज़ूरी दी है।",
   "Erase a departing candidate": "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाएँ",
   "The job search desk asks before permanently erasing a candidate.":
     "नौकरी खोज डेस्क उम्मीदवार का डेटा हमेशा के लिए मिटाने से पहले पूछती है।",
