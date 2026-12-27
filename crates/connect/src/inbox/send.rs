@@ -227,6 +227,9 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
         if t.channel == crate::adapters::whatsapp_device::ID {
             return Err(crate::adapters::whatsapp_device::read_only());
         }
+        if t.channel == crate::adapters::teams::ID {
+            return Err(crate::adapters::teams::read_only());
+        }
         let (_, m) = hub.connector(&t.channel)?;
         crate::tools::pick(ctx, &m, t.connection_id.as_deref())?;
         return Ok(());
@@ -266,6 +269,9 @@ fn account(
 ) -> Result<crate::connection::Connection> {
     if m.id == crate::adapters::whatsapp_device::ID {
         return Err(crate::adapters::whatsapp_device::read_only());
+    }
+    if m.id == crate::adapters::teams::ID {
+        return Err(crate::adapters::teams::read_only());
     }
     if let Some(f) = from {
         return crate::tools::pick(ctx, m, Some(&f.connection_id));

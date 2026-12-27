@@ -74,7 +74,12 @@ struct Snapshot {
 /// intentionally outside the snapshot. A send still in progress holds off another reply.
 fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) -> Result<Snapshot> {
     let linked = t.channel == crate::adapters::whatsapp_device::ID;
-    let route = if linked { whatsapp::route(db, t).ok() } else { routing::check(db, t, None).ok() };
+    let route = match t.channel.as_str() {
+        crate::adapters::whatsapp_device::ID => whatsapp::route(db, t),
+        crate::adapters::teams::ID => teams::route(db, t),
+        _ => routing::check(db, t, None),
+    }
+    .ok();
     let connected = t
         .connection_id
         .as_deref()
@@ -93,7 +98,7 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         |r| r.get(0),
     )?;
     // Sent context can be imported later than the incoming message it preceded.
-    let order = if linked { "m.sent_at DESC," } else { "" };
+    let order = if linked || t.channel == crate::adapters::teams::ID { "m.sent_at DESC," } else { "" };
     let mut q = db.prepare_cached(&format!(
         "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? AND
          (m.direction='in' OR o.state IN ('sent','delivered','read') OR (?3 AND m.author='linked_device'))

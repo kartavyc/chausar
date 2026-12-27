@@ -22,6 +22,7 @@ pub mod rules;
 pub mod send;
 mod sent;
 pub(crate) mod shown;
+mod teams;
 mod timer;
 pub mod watch;
 mod whatsapp;
@@ -311,4 +312,5 @@ pub fn register(s: &mut Setup) {
     s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
     whatsapp::register(s);
+    teams::register(s);
 }

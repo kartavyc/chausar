@@ -1,10 +1,10 @@
 //! Finish the inbox record from the connector's durable receipt. The engine recovers
 //! interrupted receipts before this runs, and starts the job runner only afterwards.
 
-use super::{OutboxEvent, OutboxMachine, Thread, ThreadEvent, ThreadMachine};
+use super::{OutboxEvent, OutboxMachine, OutboxState, Thread, ThreadEvent, ThreadMachine, message};
 use chausar_kernel::external::{self, ReceiptState};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
-use chausar_kernel::{Ms, NewEvent, Receipt, Result, Tx};
+use chausar_kernel::{Ms, NewEvent, Receipt, Result, Tx, new_id};
 use serde_json::{Value, json};
 
 pub(super) fn accepted(
@@ -75,6 +75,65 @@ pub(super) fn accepted(
     Ok(())
 }
 
+pub(super) fn claim_reviewed(
+    tx: &Tx,
+    t: &Thread,
+    key: &str,
+    text: &str,
+    attachments: &[super::Attachment],
+) -> Result<String> {
+    let ws = &t.workspace_id;
+    let existing: Option<String> = tx
+        .query_row("SELECT id FROM inbox_outbox WHERE workspace_id=? AND key=?", params![ws, key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let id = if let Some(id) = existing {
+        let old = message(tx, ws, &id)?;
+        if old.thread_id != t.id
+            || old.text != text
+            || json!(old.attachments) != json!(attachments)
+            || old.delivery != Some(OutboxState::Failed)
+        {
+            return Err(chausar_kernel::Error::conflict("Review this reply again."));
+        }
+        id
+    } else {
+        let id = new_id("msg");
+        tx.execute(
+            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,attachments,sent_at,received_at,meta)
+             VALUES(?,?,?,'out','owner',?,?,?,?,?)",
+            params![id,ws,t.id,text,json!(attachments).to_string(),tx.now,tx.now,json!({"purpose":"reply"}).to_string()],
+        )?;
+        tx.execute(
+            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)",
+            params![id,ws,t.id,key,tx.now,tx.now],
+        )?;
+        id
+    };
+    tx.advance::<OutboxMachine>(&id, OutboxEvent::Send, None)?;
+    Ok(id)
+}
+
+// Dropping the request while waiting for the provider leaves a durable receipt, but
+// the caller no longer runs the normal outbox completion below.
+pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
+    let id: Option<String> = tx
+        .query_row(
+            "SELECT o.id FROM receipts r JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.key=r.key
+         WHERE r.id=? AND r.workspace_id=? AND r.tool IN ('inbox.whatsapp_reply','inbox.teams_reply') AND o.state='sending'
+         AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')",
+            params![receipt, ws],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        tx.execute("UPDATE inbox_outbox SET receipt_id=?,error=NULL WHERE id=?", params![receipt, id])?;
+        tx.advance::<OutboxMachine>(&id, OutboxEvent::LoseTrack, None)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn recover(tx: &Tx) -> Result<()> {
     let rows = {
         let mut q = tx.prepare(
@@ -91,7 +150,10 @@ pub(crate) fn recover(tx: &Tx) -> Result<()> {
             tx.advance::<OutboxMachine>(&id, OutboxEvent::LoseTrack, None)?;
             continue;
         };
-        let key = if t.channel == crate::adapters::whatsapp_device::ID {
+        let key = if matches!(
+            t.channel.as_str(),
+            crate::adapters::whatsapp_device::ID | crate::adapters::teams::ID
+        ) {
             tx.query_row("SELECT key FROM inbox_outbox WHERE id=?", [&id], |r| r.get(0))?
         } else {
             format!("{}.send:inbox:{account}:{id}", t.channel)

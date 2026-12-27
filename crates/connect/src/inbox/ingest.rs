@@ -49,7 +49,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
     let mode = c.config.get("group_mode").and_then(Value::as_str).unwrap_or("mentions").to_string();
     let mut out = Filed::default();
     for it in items {
-        if it.external_id.is_empty() {
+        if it.external_id.is_empty() || (!polled && c.connector == crate::adapters::teams::ID) {
             continue;
         }
         if let Some(status) = &it.status {

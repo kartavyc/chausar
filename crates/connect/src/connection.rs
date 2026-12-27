@@ -152,6 +152,7 @@ fn changed_account(c: &Connection, who: &Identity) -> bool {
             | "sheets"
             | "outlook"
             | "outlook_calendar"
+            | crate::adapters::teams::ID
             | "mail"
             | "github"
             | "notion"

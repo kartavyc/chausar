@@ -1,6 +1,7 @@
 import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
 import { OutlookFolders } from "./outlook-folders";
+import { TeamsSync } from "./teams-sync";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectorCard, Money, ConnectStep } from "@/contracts";
 import { asError, useAction, useCall, useOp, useWorkspace } from "@/engine";
@@ -108,6 +109,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
       {owner && route && !required && <BrowserConnect route={route} />}
       {owner && c.id === "gmail" && !required && <GmailSync card={c} setup={() => setSigning("start")} />}
       {owner && c.id === "outlook" && !required && <OutlookFolders />}
+      {owner && c.id === "teams" && !required && <TeamsSync />}
       {owner && page && (
         <div className="flex flex-col items-start gap-2">
           <Button kind="primary" onClick={() => window.open(page, "_blank", "noopener,noreferrer")}>
@@ -183,15 +185,17 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
             >
               {device
                 ? t("Link a device")
-                : required
-                  ? t("Set up a direct account")
-                  : ready
-                    ? t("Connect another account")
-                    : route
-                      ? t("Advanced setup for direct workflows")
-                      : page || keyOnly
-                        ? t("Enter a key")
-                        : t("Other email provider")}
+                : c.id === "teams" && !ready
+                  ? t("Connect Microsoft Teams")
+                  : required
+                    ? t("Set up a direct account")
+                    : ready
+                      ? t("Connect another account")
+                      : route
+                        ? t("Advanced setup for direct workflows")
+                        : page || keyOnly
+                          ? t("Enter a key")
+                          : t("Other email provider")}
             </Button>
           </div>
         )}
@@ -211,7 +215,12 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
                   ? t("Not tried yet")
                   : t("Not fully checked"),
             ],
-            [t("Note"), device ? t("Checked with a local test bridge only.") : c.verification_note],
+            [
+              t("Note"),
+              device
+                ? t("Checked with a local test bridge only.")
+                : c.verification_note && t(c.verification_note),
+            ],
           ]}
         />
       </details>

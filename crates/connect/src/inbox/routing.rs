@@ -35,6 +35,9 @@ pub(super) fn check(db: &rusqlite::Connection, t: &Thread, expected: Option<&str
     if t.channel == crate::adapters::whatsapp_device::ID {
         return Err(crate::adapters::whatsapp_device::read_only());
     }
+    if t.channel == crate::adapters::teams::ID {
+        return Err(crate::adapters::teams::read_only());
+    }
     let dest = recipient(db, t)?;
     let account = if let Some(cid) = &t.connection_id {
         crate::connection::get(db, &t.workspace_id, cid)?.account

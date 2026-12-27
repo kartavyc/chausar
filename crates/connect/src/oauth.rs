@@ -24,6 +24,9 @@ const SIGN_IN_WINDOW: Duration = Duration::from_secs(600);
 
 pub fn spec_for(c: &Connection, base: &OauthSpec) -> OauthSpec {
     let mut s = base.clone();
+    if c.connector == crate::adapters::teams::ID {
+        return s;
+    }
     if let Some(o) = c.config.get("oauth") {
         let pick = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_string);
         if let Some(v) = pick("authorize_url") {
@@ -78,7 +81,9 @@ pub async fn begin_browser(ctx: &Ctx, hub: &Arc<Hub>, c: &Connection, spec: &Oau
         .await
         .map_err(|e| Error::unavailable("Could not open a local port for the sign-in.").detail(e))?;
     let port = listener.local_addr()?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    // Entra registers localhost for a public desktop client and accepts a dynamic port.
+    let host = if c.connector == crate::adapters::teams::ID { "localhost" } else { "127.0.0.1" };
+    let redirect_uri = format!("http://{host}:{port}/callback");
     let (verifier, challenge) = pkce();
     let state = random_state();
     // Reopening the same link is fine. Starting again invalidates the previous tab.

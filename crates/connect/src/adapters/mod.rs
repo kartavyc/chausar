@@ -15,6 +15,7 @@ pub mod payments;
 pub mod search;
 pub mod social;
 pub mod studio;
+pub mod teams;
 pub mod telegram;
 pub mod web;
 pub mod whatsapp;
@@ -38,6 +39,7 @@ pub fn all() -> Vec<Arc<dyn Connector>> {
         Arc::new(mail::Mail::new()),
         Arc::new(graph::Outlook::new()),
         Arc::new(graph::OutlookCalendar::new()),
+        Arc::new(teams::Teams::new()),
         Arc::new(crate::meetings::connector()),
         Arc::new(chat::Slack::new()),
         Arc::new(chat::Discord::new()),

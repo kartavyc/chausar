@@ -29,6 +29,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { useVoice, VoiceButtons, VoiceLine } from "@/features/chat/talk";
 import { accountName, InboxFilters, type Filters } from "./filters";
 import { Suggest } from "./suggest";
+import { TeamsReply } from "./teams-reply";
 import { WhatsAppReply } from "./whatsapp-reply";
 import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
@@ -285,6 +286,7 @@ export default function InboxScreen() {
 }
 
 function channelName(channel: string) {
+  if (channel === "teams") return t("Microsoft Teams");
   return channel === "whatsapp_device" ? t("WhatsApp linked device") : channel;
 }
 
@@ -434,6 +436,7 @@ function Conversation({
                   key={m.id}
                   m={m}
                   linked={linked}
+                  teams={v.thread.channel === "teams"}
                   sentCheck={
                     mailChannel(v.thread.channel) && m.direction === "out" && m.delivery === "uncertain" ? (
                       <CheckSent
@@ -450,7 +453,10 @@ function Conversation({
           </ol>
           <Follow key={JSON.stringify([id, v.thread.waiting_on, v.thread.connection_id, v.route])} view={v} />
           <MovedList connectionId={v.thread.connection_id} />
-          {mayWrite &&
+          {v.thread.channel === "teams" ? (
+            <TeamsReply key={id} view={v} refresh={() => void view.refetch()} />
+          ) : (
+            mayWrite &&
             (v.thread.channel === "whatsapp_device" ? (
               <WhatsAppReply key={id} view={v} refresh={() => void view.refetch()} />
             ) : (
@@ -478,7 +484,8 @@ function Conversation({
               ) : (
                 <p role="status">{t("Check the recipient and account before replying.")}</p>
               ))
-            ))}
+            ))
+          )}
         </div>
       )}
     </Load>
@@ -489,10 +496,12 @@ function Bubble({
   m,
   sentCheck,
   linked,
+  teams,
 }: {
   m: InboxMessage;
   sentCheck?: React.ReactNode;
   linked?: Map<string, string>;
+  teams?: boolean;
 }) {
   const meta = m.meta as { reply_to_message_id?: string; reply_basis?: string } | null;
   const previous = meta?.reply_to_message_id && linked?.get(meta.reply_to_message_id);
@@ -526,9 +535,11 @@ function Bubble({
         {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}
         {!sentCheck && m.delivery === "uncertain" && (
           <span>
-            {linked
-              ? t("Check this reply in WhatsApp before writing again.")
-              : t("Check the sent folder before writing again.")}
+            {teams
+              ? t("Check this reply in Teams before writing again.")
+              : linked
+                ? t("Check this reply in WhatsApp before writing again.")
+                : t("Check the sent folder before writing again.")}
           </span>
         )}
         {m.receipt_id && canOpen("receipt") && (

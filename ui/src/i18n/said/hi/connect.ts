@@ -2,6 +2,35 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Bring new one-to-one Teams text messages into Inbox and review replies before sending.":
+    "Teams के नए आमने-सामने के टेक्स्ट संदेश इनबॉक्स में लाएँ और भेजने से पहले जवाब जाँचें।",
+  "Check the latest Teams conversation and connected account, then review the reply again.":
+    "Teams की ताज़ा बातचीत और जुड़ा हुआ खाता देखें, फिर जवाब दोबारा जाँचें।",
+  "Connect the original Microsoft Teams work or school account.":
+    "Microsoft Teams का वही काम या स्कूल वाला खाता जोड़ें।",
+  "Microsoft Teams did not return a usable chat response. Try again shortly.":
+    "Microsoft Teams से चैट की जानकारी नहीं मिल सकी। थोड़ी देर में फिर कोशिश करें।",
+  "Microsoft Teams returned too many pages to check in one pass.":
+    "Microsoft Teams ने एक बार में जाँचे जा सकने से ज़्यादा पेज लौटाए।",
+  "Only the owner can manage Teams inbox sync and replies.":
+    "सिर्फ़ मालिक Teams इनबॉक्स सिंक और जवाब संभाल सकते हैं।",
+  "Read Teams inbox sync status": "Teams इनबॉक्स सिंक की स्थिति देखें",
+  "Requires a work or school account with Microsoft Teams access.":
+    "Microsoft Teams की पहुँच वाला काम या स्कूल का खाता चाहिए।",
+  "Review a one-to-one Microsoft Teams reply": "Microsoft Teams पर आमने-सामने की चैट का जवाब जाँचें",
+  "Review and send one-to-one Teams replies from Inbox.": "Teams की आमने-सामने की चैट के जवाब इनबॉक्स में जाँचकर भेजें।",
+  "Review this reply again.": "यह जवाब दोबारा जाँचें।",
+  "Send one reviewed Microsoft Teams reply": "Microsoft Teams पर एक जाँचा हुआ जवाब भेजें",
+  "Set up Teams using the Microsoft sign-in form.": "Microsoft के साइन-इन फ़ॉर्म से Teams सेट अप करें।",
+  "Sign in again and check the delegated permissions in Microsoft Entra.":
+    "फिर साइन इन करें और Microsoft Entra में डेलीगेटेड अनुमतियाँ जाँचें।",
+  "Switch Teams inbox sync on or off": "Teams इनबॉक्स सिंक चालू या बंद करें",
+  "Teams inbox sync is already on for this account in this workspace.":
+    "इस कार्यस्थान में इस खाते के लिए Teams इनबॉक्स सिंक पहले से चालू है।",
+  "Write a Teams reply of up to 4,000 characters.": "Teams पर जवाब के लिए ज़्यादा से ज़्यादा 4,000 अक्षर लिखें।",
+  "Check which Microsoft account is connected.": "देखें कि कौन-सा Microsoft खाता जुड़ा है।",
+  "Read new messages from your one-to-one chats.": "आपकी आमने-सामने की चैट के नए संदेश पढ़ें।",
+  "Send a reviewed reply as you.": "आपके खाते से जाँचा हुआ जवाब भेजें।",
   "Choose whether to check an Outlook folder for new mail":
     "चुनें कि Outlook फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
   "List folders in one Outlook account": "एक Outlook खाते के फ़ोल्डर दिखाएँ",

@@ -4,6 +4,7 @@
 
 mod gmail;
 mod outlook_folders;
+pub(crate) mod teams;
 
 use crate::connection::{self, Connection};
 use crate::connector::Inbound;
@@ -20,6 +21,9 @@ pub const POLL_JOB: &str = "connect.poll";
 const DEFAULT_EVERY: i64 = 60;
 
 pub fn enqueue(tx: &Tx, c: &Connection) -> Result<()> {
+    if c.connector == crate::adapters::teams::ID && connection::cursor(tx, &c.id)?.is_none() {
+        return Ok(());
+    }
     tx.enqueue(
         NewJob::new(&c.workspace_id, POLL_JOB, json!({ "connection_id": c.id }))
             .dedupe(format!("poll:{}", c.id))
@@ -167,6 +171,9 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
             }
             Err(e) => return Err(e),
         };
+        if current.connector == crate::adapters::teams::ID {
+            crate::mcp::restrictions::require_personal(tx, ws)?;
+        }
         let filed = if current.connector == "outlook" {
             outlook_folders::file(tx, &current, &batch.items)?
         } else {
@@ -206,6 +213,7 @@ async fn poll_once(ctx: &Ctx, id: &str, manual_gmail: bool) -> Result<Pass> {
 pub fn register(s: &mut Setup) {
     gmail::register(s);
     outlook_folders::register(s);
+    teams::register(s);
     s.job(POLL_JOB, Poller);
 }
 

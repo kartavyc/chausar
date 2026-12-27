@@ -219,7 +219,7 @@ impl chausar_kernel::Subscriber for OwnerDecision {
             return Ok(());
         };
         if e.kind == "state" && e.data["from"] == "sending" && e.data["to"] == "uncertain" {
-            return k.db().write_as("system:inbox", |tx| super::whatsapp::interrupted(tx, ws, &e.entity_id));
+            return k.db().write_as("system:inbox", |tx| completion::interrupted(tx, ws, &e.entity_id));
         }
         if e.kind != "state" || e.actor != "owner" || e.data["from"] != "uncertain" {
             return Ok(());
@@ -237,7 +237,8 @@ impl chausar_kernel::Subscriber for OwnerDecision {
                  AND ((t.channel IN ('gmail','mail','outlook') AND r.tool=t.channel||'.send'
                  AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
                  AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id'))
-                 OR (t.channel='whatsapp_device' AND r.tool='inbox.whatsapp_reply'
+                 OR (((t.channel='whatsapp_device' AND r.tool='inbox.whatsapp_reply')
+                       OR (t.channel='teams' AND r.tool='inbox.teams_reply'))
                  AND r.key=o.key AND json_extract(r.request,'$.message_id')=o.id))
                  AND o.state='uncertain' AND m.direction='out'",
                 params![ws, e.entity_id, state, e.at],

@@ -7,6 +7,26 @@ import { offersHi } from "./offers-hi";
 import { outlookHi } from "./outlook-hi";
 
 export const hi = {
+  "Microsoft Teams has not been checked with a live account.":
+    "Microsoft Teams को किसी असली खाते के साथ जाँचा नहीं गया है।",
+  "Teams inbox sync": "Teams इनबॉक्स सिंक",
+  "Only new one-to-one text messages from your organisation appear in {workspace}. People with Inbox access can read them.":
+    "आपके संगठन के सिर्फ़ नए आमने-सामने के टेक्स्ट संदेश {workspace} में दिखेंगे। इनबॉक्स की पहुँच वाले लोग इन्हें पढ़ सकते हैं।",
+  "Use a work or school account with Microsoft Teams access. Personal Microsoft accounts are unsupported.":
+    "Microsoft Teams की पहुँच वाला काम या स्कूल का खाता इस्तेमाल करें। निजी Microsoft खाते समर्थित नहीं हैं।",
+  "Teams inbox sync is on.": "Teams इनबॉक्स सिंक चालू है।",
+  "Teams inbox sync is off.": "Teams इनबॉक्स सिंक बंद है।",
+  "Switch off Teams inbox sync": "Teams इनबॉक्स सिंक बंद करें",
+  "Switch on Teams inbox sync": "Teams इनबॉक्स सिंक चालू करें",
+  "Connect Microsoft Teams": "Microsoft Teams जोड़ें",
+  "Register an app in the Microsoft Entra admin center for work or school accounts.":
+    "काम या स्कूल के खातों के लिए Microsoft Entra व्यवस्थापक केंद्र में ऐप पंजीकृत करें।",
+  "Under Authentication, add Mobile and desktop applications with the redirect address http://localhost.":
+    "Authentication में Mobile and desktop applications जोड़ें और रीडायरेक्ट पता http://localhost रखें।",
+  "Under API permissions, add delegated Microsoft Graph permissions User.Read, Chat.Read and ChatMessage.Send. Your organisation may require admin consent.":
+    "API permissions में Microsoft Graph की डेलीगेटेड अनुमतियाँ User.Read, Chat.Read और ChatMessage.Send जोड़ें। आपके संगठन में व्यवस्थापक की मंज़ूरी ज़रूरी हो सकती है।",
+  "Paste the Application (client) ID, sign in, then switch on Teams inbox sync.":
+    "एप्लिकेशन (क्लाइंट) आईडी पेस्ट करें, साइन इन करें और Teams इनबॉक्स सिंक चालू करें।",
   ...outlookHi,
   "Check the GitHub account and permissions before approving access for {name}.":
     "{name} के लिए अनुमति देने से पहले GitHub खाता और अनुमतियाँ जाँचें।",

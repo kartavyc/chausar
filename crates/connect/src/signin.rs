@@ -2,7 +2,7 @@
 
 mod native;
 mod yes;
-use crate::adapters::whatsapp_device;
+use crate::adapters::{teams, whatsapp_device};
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
 use crate::hub::Hub;
 use crate::manifest::{Field, Manifest, SignIn, SignInKind};
@@ -115,6 +115,13 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
             return Err(Error::invalid("Set up WhatsApp using the local WAHA form."));
         }
     }
+    if m.id == teams::ID {
+        teams::owner(ctx)?;
+        if i.belongs_to.is_some() || i.config.as_ref().is_some_and(|config| config != &json!({})) {
+            return Err(Error::invalid("Set up Teams using the Microsoft sign-in form."));
+        }
+        ctx.read(|db| crate::mcp::restrictions::require_personal(db, &ws))?;
+    }
     if i.belongs_to.is_some() {
         crate::belongs::require_person(ctx)?;
     }
@@ -162,6 +169,9 @@ pub async fn finish(ctx: &Ctx, i: ConnectionFinish) -> Result<Step> {
             "This connection is not waiting for a sign-in.",
         )
         .recovery("Use repair to sign in again."));
+    }
+    if c.connector == teams::ID {
+        teams::owner(ctx)?;
     }
     let (_, m) = hub.connector(&c.connector)?;
     let how = method(&m, Some(c.method))?.clone();
@@ -319,6 +329,9 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     if row.connector == whatsapp_device::ID {
         whatsapp_device::owner(ctx)?;
     }
+    if row.connector == teams::ID {
+        teams::owner(ctx)?;
+    }
     if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         return Err(Error::new(
             chausar_kernel::Code::NotAllowedNow,
@@ -347,8 +360,29 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
             return Err(Error::invalid("Unlink this device before linking a new one."));
         }
     }
-    if row.state != ConnectionState::SigningIn {
-        ctx.write(|tx| tx.advance::<ConnectionMachine>(id, ConnectionEvent::Repair, Some("owner asked")))?;
+    {
+        let _guard = if row.connector == teams::ID {
+            teams::owner(ctx)?;
+            let guard = hub.sign_in_lock(id).lock_owned().await;
+            hub.pending().retain(|_, p| p.connection_id != id);
+            Some(guard)
+        } else {
+            None
+        };
+        ctx.write(|tx| {
+            let current = connection::get(tx, &ws, id)?;
+            if current.state != ConnectionState::SigningIn {
+                tx.advance::<ConnectionMachine>(id, ConnectionEvent::Repair, Some("owner asked"))?;
+            }
+            if current.connector == teams::ID {
+                crate::poll::teams::clear(tx, id)?;
+                for field in ["access_token", "refresh_token"] {
+                    ctx.k.vault().remove_prefix(tx, &secret_name(id, field))?;
+                }
+                tx.execute("UPDATE connections SET scopes='[]',expires_at=NULL WHERE id=?", [id])?;
+            }
+            Ok(())
+        })?;
     }
     let row = ctx.read(|db| connection::get(db, &ws, id))?;
     let (_, m) = hub.connector(&row.connector)?;
@@ -374,6 +408,12 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     if row.connector == whatsapp_device::ID {
         return whatsapp_device::remove(ctx, id).await;
     }
+    let _guard = if row.connector == teams::ID {
+        teams::owner(ctx)?;
+        Some(hub.sign_in_lock(id).lock_owned().await)
+    } else {
+        None
+    };
     hub.pending().retain(|_, p| p.connection_id != row.id);
     if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         let conn = hub.conn(ctx, row.clone())?;
@@ -400,6 +440,9 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
     ctx.write(|tx| {
         let c = connection::get(tx, &ws, &i.id)?;
         let (_, m) = hub.connector(&c.connector)?;
+        if c.connector == teams::ID {
+            return Err(Error::invalid("Set up Teams using the Microsoft sign-in form."));
+        }
         if c.connector == whatsapp_device::ID {
             return Err(Error::invalid("Unlink this device before linking a new one."));
         }
@@ -488,6 +531,9 @@ pub fn register(s: &mut Setup) {
                 if v["connector"] == whatsapp_device::ID {
                     whatsapp_device::owner(&c)?;
                 }
+                if v["connector"] == teams::ID {
+                    teams::owner(&c)?;
+                }
                 // Nobody is asked to agree to what only a person may do.
                 if v.get("belongs_to").is_some_and(|b| !b.is_null()) {
                     crate::belongs::require_person(&c)?;
@@ -563,8 +609,10 @@ pub fn register(s: &mut Setup) {
             .ready(|c: Ctx, v: Value| async move {
                 let ws = c.workspace()?;
                 let id = v["id"].as_str().unwrap_or_default();
-                if c.read(|db| connection::get(db, ws, id))?.connector == whatsapp_device::ID {
-                    whatsapp_device::owner(&c)?;
+                match c.read(|db| connection::get(db, ws, id))?.connector.as_str() {
+                    whatsapp_device::ID => whatsapp_device::owner(&c)?,
+                    teams::ID => teams::owner(&c)?,
+                    _ => {}
                 }
                 Ok(())
             })

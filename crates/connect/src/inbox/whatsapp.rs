@@ -10,8 +10,7 @@ use crate::{
     content_hash,
 };
 use chausar_kernel::{
-    Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, Tx, external, new_id, rusqlite::Connection as Db,
-    shown::Shown,
+    Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, external, rusqlite::Connection as Db, shown::Shown,
 };
 use file::{WhatsAppAttachment, WhatsAppFileRevision};
 use serde_json::json;
@@ -154,57 +153,6 @@ fn pending(db: &Db, ws: &str, scope: &str) -> Result<()> {
     Ok(())
 }
 
-fn claim(tx: &Tx, t: &Thread, key: &str, i: &WhatsAppReview) -> Result<String> {
-    let ws = &t.workspace_id;
-    let existing: Option<String> = tx
-        .query_row("SELECT id FROM inbox_outbox WHERE workspace_id=? AND key=?", params![ws, key], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let id = if let Some(id) = existing {
-        let old = message(tx, ws, &id)?;
-        if old.thread_id != t.id || old.text != i.text || old.delivery != Some(OutboxState::Failed) {
-            return Err(stale());
-        }
-        id
-    } else {
-        let id = new_id("msg");
-        let attachments: Vec<_> = i.attachment.iter().map(WhatsAppAttachment::listed).collect();
-        tx.execute(
-            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,attachments,sent_at,received_at,meta)
-             VALUES(?,?,?,'out','owner',?,?,?,?,?)",
-            params![id,ws,t.id,i.text,json!(attachments).to_string(),tx.now,tx.now,json!({"purpose":"reply"}).to_string()],
-        )?;
-        tx.execute(
-            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)",
-            params![id,ws,t.id,key,tx.now,tx.now],
-        )?;
-        id
-    };
-    tx.advance::<OutboxMachine>(&id, OutboxEvent::Send, None)?;
-    Ok(id)
-}
-
-// Dropping the request while waiting for WAHA leaves a durable receipt, but
-// the caller no longer runs the normal outbox completion below.
-pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
-    let id: Option<String> = tx
-        .query_row(
-            "SELECT o.id FROM receipts r JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.key=r.key
-         WHERE r.id=? AND r.workspace_id=? AND r.tool=? AND o.state='sending'
-         AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')",
-            params![receipt, ws, SEND],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(id) = id {
-        tx.execute("UPDATE inbox_outbox SET receipt_id=?,error=NULL WHERE id=?", params![receipt, id])?;
-        tx.advance::<OutboxMachine>(&id, OutboxEvent::LoseTrack, None)?;
-    }
-    Ok(())
-}
-
-// Report the same outcome on an exact replay, including after a restart or unlink.
 fn replay(db: &Db, ws: &str, fingerprint: &str) -> Result<Option<Message>> {
     let previous: Option<String> = db
         .query_row(
@@ -266,7 +214,8 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, (&row.id, None)).await?;
     let id = ctx.write(|tx| {
         check(&ctx, tx, ws, &i)?;
-        claim(tx, &t, &key, &i)
+        let file = i.attachment.as_ref().map(WhatsAppAttachment::listed);
+        completion::claim_reviewed(tx, &t, &key, &i.text, file.as_slice())
     })?;
     let phone = format!("{}@c.us", row.account.as_ref().ok_or_else(stale)?.id);
     let mut link_guard = None;

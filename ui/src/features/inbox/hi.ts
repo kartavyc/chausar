@@ -1,4 +1,10 @@
 export const hi = {
+  "Microsoft Teams": "Microsoft Teams",
+  "Check Teams inbox sync in Connections before replying.": "जवाब देने से पहले कनेक्शन में Teams इनबॉक्स सिंक जाँचें।",
+  "Review Teams reply": "Teams का जवाब जाँचें",
+  "The Teams conversation changed. Review the reply again.": "Teams की बातचीत बदल गई है। जवाब फिर से जाँचें।",
+  "Send this Teams reply": "Teams पर यह जवाब भेजें",
+  "Check this reply in Teams before writing again.": "फिर लिखने से पहले Teams में यह जवाब जाँचें।",
   "Original email sent {time}": "मूल ईमेल भेजा गया {time}",
   "Watch for a reply": "जवाब पर नज़र रखें",
   "Watching for a reply": "जवाब पर नज़र है",
