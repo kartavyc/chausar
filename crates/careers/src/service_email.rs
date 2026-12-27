@@ -3,7 +3,8 @@
 use crate::db::{all, opt};
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
-use chausar_kernel::{Error, Ms, Releasing, Result, Withheld};
+use chausar_kernel::{Error, Ms, Releasing, Result, Tx, Withheld};
+use serde_json::json;
 
 pub(super) fn check_file() -> Error {
     Error::conflict(
@@ -92,6 +93,32 @@ pub(super) fn for_candidate(c: &Connection, ws: &str, id: &str) -> Result<Option
     }
 }
 
+/// Desk letters are filed under the Candidate file, outside the employer sequences in Careers.
+pub(super) fn stop_pending(tx: &Tx, ws: &str, candidate: &str) -> Result<Vec<String>> {
+    if crate::db::count(
+        tx,
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('objects','outreach_sequences')",
+        [],
+    )? != 2
+    {
+        return Ok(vec![]);
+    }
+    let sequences = crate::db::strings(
+        tx,
+        "SELECT s.id FROM outreach_sequences s
+         JOIN objects o ON o.workspace_id=s.workspace_id AND o.id=s.about_id AND o.type='js_client'
+         JOIN careers_candidates c ON c.workspace_id=o.workspace_id AND c.id=?2
+         WHERE s.workspace_id=?1 AND s.about_type='js_client'
+           AND (o.fields ->> '$.candidate'=c.id OR o.fields ->> '$.ref'=c.ref)
+           AND s.state IN ('needs_approval','active','paused','attention')",
+        params![ws, candidate],
+    )?;
+    for id in &sequences {
+        crate::db::after(tx, ws, "outreach.stop", json!({"id": id}), id)?;
+    }
+    Ok(sequences)
+}
+
 pub(super) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Option<Withheld>> {
     let Some(("js_client", id)) = m.about else { return Ok(None) };
     if !matches!(m.to, Address::Email { .. }) {
@@ -121,7 +148,6 @@ pub(super) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
 mod tests {
     use super::*;
     use chausar_kernel::testkit;
-    use serde_json::json;
 
     #[tokio::test]
     async fn an_agent_cannot_confirm_the_address() {

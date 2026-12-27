@@ -101,27 +101,27 @@ pub fn at_dispatch(
                 .into_iter()
                 .find(|st| st.id == step)
                 .ok_or_else(|| Error::not_found("message", step))?;
-            if store::checks_step(&s, &st.only_while) {
-                let version = store::fingerprint(&s, &st, s.sender.as_deref());
-                if st.state != super::StepState::Sending
-                    || st.send_key() != email.key
-                    || st.text != email.text
-                    || s.channel != channel
-                    || s.address != to.text()
-                    || s.purpose != purpose
-                    || s.connection_id != email.from
-                    || s.about.as_ref().map(about) != email.about
-                    || st.subject.as_deref().unwrap_or_default() != email.subject
-                    || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
-                    || !email.attachments.iter().map(Option::as_ref).eq(st.files.iter().map(Some))
-                    || st.approved_fingerprint.as_deref() != Some(version.as_str())
-                {
-                    return Ok(Some(Withheld::Never(
-                        "This changed after you read it, so it was not approved.".into(),
-                    )));
-                }
-                return withheld(k, c, &s, &st, s.sender.as_deref());
+            let version = store::fingerprint(&s, &st, s.sender.as_deref());
+            if st.state != super::StepState::Sending
+                || (s.about.as_ref().is_some_and(|a| a.kind == "js_client")
+                    && s.state != super::SequenceState::Active)
+                || st.send_key() != email.key
+                || st.text != email.text
+                || s.channel != channel
+                || s.address != to.text()
+                || s.purpose != purpose
+                || s.connection_id != email.from
+                || s.about.as_ref().map(about) != email.about
+                || st.subject.as_deref().unwrap_or_default() != email.subject
+                || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
+                || !email.attachments.iter().map(Option::as_ref).eq(st.files.iter().map(Some))
+                || st.approved_fingerprint.as_deref() != Some(version.as_str())
+            {
+                return Ok(Some(Withheld::Never(
+                    "This changed after you read it, so it was not approved.".into(),
+                )));
             }
+            return withheld(k, c, &s, &st, s.sender.as_deref());
         }
     }
     direct(

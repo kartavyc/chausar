@@ -24,6 +24,7 @@ pub mod store;
 pub mod template;
 pub mod whose;
 
+mod desk_mail;
 mod employer_email;
 mod final_notice;
 
@@ -59,6 +60,14 @@ impl Module for Market {
     }
     fn migrations(&self) -> Vec<chausar_kernel::Migration> {
         [store::migrations(), catalog::migrations()].concat()
+    }
+    fn withheld(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        message: &chausar_kernel::Releasing<'_>,
+    ) -> chausar_kernel::Result<Option<chausar_kernel::Withheld>> {
+        desk_mail::withheld(c, ws, message)
     }
     fn register(&self, s: &mut Setup) {
         s.record_stage(employer_email::check_stage);

@@ -524,10 +524,19 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Reason| async move {
             access::check(&c, &i.id, "careers.candidate_close")?;
             let ws = c.workspace()?.to_string();
-            c.write(|tx| {
-                stages::close(tx, &ws, &i.id, &i.why)?;
-                get(tx, &i.id)
-            })
+            let (candidate, sequences) = c.write(|tx| {
+                let sequences = stages::close_with_desk_mail(tx, &ws, &i.id, &i.why)?;
+                Ok((get(tx, &i.id)?, sequences))
+            })?;
+            // Clear the way for the closing workflow's last letter. The queued stops also
+            // cover a shutdown or failure between closing and these calls.
+            let desk = c.k.ctx(chausar_kernel::Actor::system("careers"), Some(&ws));
+            for id in sequences {
+                if let Err(e) = desk.call("outreach.stop", json!({"id": id})).await {
+                    tracing::warn!(error = ?e, "Could not stop desk mail immediately");
+                }
+            }
+            Ok(candidate)
         },
     );
     s.ops.add(

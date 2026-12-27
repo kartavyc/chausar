@@ -300,7 +300,7 @@ pub fn active(c: &Connection, ws: Option<&str>) -> Result<Vec<Seq>> {
 pub struct InFlight {
     pub sequence: String,
     pub step: String,
-    pub versioned: bool,
+    pub must_match: bool,
     pub send_key: String,
     pub exact: String,
     pub connection_id: String,
@@ -330,7 +330,7 @@ pub fn in_flight(c: &Connection, ws: &str, text: &str) -> Result<Vec<InFlight>> 
         let only_while: Vec<crate::condition::Condition> =
             only_while.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Ok(InFlight {
-            versioned: checks_step(&s, &only_while),
+            must_match: checks_draft(&s),
             sequence: seq,
             send_key: format!("outreach:{step}:{attempt}"),
             step,
@@ -373,15 +373,6 @@ pub fn checks_draft(s: &Seq) -> bool {
     versioned(s)
         || (crate::address::family(&s.channel) == crate::address::Family::Email
             && s.about.as_ref().is_some_and(|a| a.kind == "js_client"))
-}
-
-/// Keep unrelated service email on its usual dispatch path.
-pub fn checks_step(s: &Seq, conditions: &[crate::condition::Condition]) -> bool {
-    versioned(s)
-        || (checks_draft(s)
-            && conditions
-                .iter()
-                .any(|c| c.field == "asked" && matches!(c.is.as_str(), Some("profile" | "papers"))))
 }
 
 fn content_fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {

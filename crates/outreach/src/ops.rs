@@ -103,7 +103,7 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
                     && i.from.as_ref().and_then(|a| a.connection_id.as_deref())
                         == Some(f.connection_id.as_str())
             })
-            .or_else(|| flying.iter().filter(same_recipient).find(|f| !f.versioned));
+            .or_else(|| flying.iter().filter(same_recipient).find(|f| !f.must_match));
         let mut m = i.clone();
         if let Some(f) = mine {
             (m.purpose, m.about, m.evidence, m.timezone) =
@@ -126,7 +126,7 @@ async fn preflight(c: &Ctx, mut i: PreflightInput) -> Result<Verdict> {
             v.stop("not_now", preflight::BlockKind::Setup, why);
         }
         if let Ok(a) = &who
-            && let Some(why) = match mine.filter(|f| f.versioned) {
+            && let Some(why) = match mine.filter(|f| f.must_match) {
                 Some(f) => release::flying(&c.k, tx, f, &accounts)?,
                 None => release::direct(
                     &c.k,

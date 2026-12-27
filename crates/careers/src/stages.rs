@@ -236,6 +236,10 @@ fn stop_outgoing(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
 }
 
 pub fn close(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
+    close_with_desk_mail(tx, ws, id, why).map(drop)
+}
+
+pub(crate) fn close_with_desk_mail(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<Vec<String>> {
     enter(tx, ws, id, StageEvent::Close, why)?;
     tx.execute(
         "UPDATE careers_candidates SET close_reason=?, deadline_at=NULL, waiting_on=NULL WHERE id=?",
@@ -262,7 +266,7 @@ pub fn close(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
         tx.advance::<QuestionMachine>(&q.id, QuestionEvent::Withdraw, Some(why))?;
     }
     crate::page::revoke_live(tx, id, why)?;
-    Ok(())
+    crate::service_email::stop_pending(tx, ws, id)
 }
 
 /// The candidate said stop. Blocks are queued in the same transaction as the close, so one cannot
