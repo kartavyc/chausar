@@ -1,18 +1,15 @@
 import { useEffect, useState } from "react";
-import { asError, type OpName, useCall, useOp } from "@/engine";
+import { asError, useCall, useOp } from "@/engine";
 import { Button, Dialog, Field, Input, confirm } from "@/kit";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 
-type Turn = { id: string; role: "owner" | "agent"; text: string };
-type Page = { turns: Turn[]; before: number | null };
-type Review = { destination: string; reviewed: string; turns: Turn[] };
-type Copy = {
-  id: string;
-  destination: string;
-  state: "queued" | "sent" | "stopped" | "uncertain" | "purging" | "purged" | "purge_uncertain";
-  job_state: string | null;
-};
+import type {
+  MemoryServiceChoice as Turn,
+  MemoryServicePage as Page,
+  MemoryServiceReview as Review,
+  MemoryServiceShare as Copy,
+} from "@/contracts";
 
 const COPY_STATES: Record<Copy["state"], string> = {
   queued: "Waiting to send",
@@ -26,8 +23,6 @@ const COPY_STATES: Record<Copy["state"], string> = {
 
 export function MemoryService({ id, close }: { id: string; close: () => void }) {
   const call = useCall();
-  // The engine advertises these operations before this dialog is opened.
-  const invoke = <T,>(op: string, input: object) => call(op as OpName, input as never) as Promise<T>;
   const [origin, setOrigin] = useState("");
   const [page, setPage] = useState<Page>();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -36,14 +31,18 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const selection = { id, origin: origin.trim(), message_ids: selected };
-  const history = useOp("memory.service_copies" as OpName, { conversation_id: id } as never, {
-    topics: ["conversation_memory_shares", "jobs"],
-  });
-  const copies = (history.data as Copy[] | undefined) ?? [];
+  const history = useOp(
+    "memory.service_copies",
+    { conversation_id: id },
+    {
+      topics: ["conversation_memory_shares", "jobs"],
+    },
+  );
+  const copies = history.data ?? [];
 
   useEffect(() => {
     let active = true;
-    void (call("memory.service_turns" as OpName, { id } as never) as Promise<Page>)
+    void call("memory.service_turns", { id })
       .then((next) => {
         if (active) {
           setPage(next);
@@ -87,8 +86,8 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
         }))
       )
         return;
-      if (copy) await invoke("memory.service_revoke", { id: copy.id });
-      else await invoke("memory.service_clear", { id });
+      if (copy) await call("memory.service_revoke", { id: copy.id });
+      else await call("memory.service_clear", { id });
       await history.refetch();
     });
   }
@@ -110,7 +109,7 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
               busy={busy}
               onClick={() =>
                 void run(async () => {
-                  await invoke("memory.service_share", { ...selection, reviewed: review.reviewed });
+                  await call("memory.service_share", { ...selection, reviewed: review.reviewed });
                   setReview(undefined);
                   setSelected([]);
                   await history.refetch();
@@ -124,9 +123,7 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
               kind="primary"
               busy={busy}
               disabled={!selection.origin || !selected.length}
-              onClick={() =>
-                void run(async () => setReview(await invoke<Review>("memory.service_review", selection)))
-              }
+              onClick={() => void run(async () => setReview(await call("memory.service_review", selection)))}
             >
               {t("Review selected turns")}
             </Button>
@@ -187,7 +184,7 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    const next = await invoke<Page>("memory.service_turns", { id, before: page.before });
+                    const next = await call("memory.service_turns", { id, before: page.before });
                     setPage(next);
                     setTurns((existing) => [...existing, ...next.turns]);
                   })
@@ -216,7 +213,7 @@ export function MemoryService({ id, close }: { id: string; close: () => void }) 
                           disabled={busy}
                           onClick={() =>
                             void run(async () => {
-                              await invoke("memory.service_retry", { id: copy.id });
+                              await call("memory.service_retry", { id: copy.id });
                               await history.refetch();
                             })
                           }

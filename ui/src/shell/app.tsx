@@ -190,7 +190,15 @@ const never = () => false;
 function Shell() {
   const first = features.find((f) => f.first)?.first;
   const useNeeded = first?.useNeeded ?? never;
-  const needed = useNeeded();
+  const decision = useNeeded();
+  const status = useStatus();
+  // Preserve the already open desk during a transport interruption. Role and
+  // operation grants still clear immediately and must be read again on reconnect.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (decision !== undefined) setOpened(!decision);
+  }, [decision]);
+  const needed = decision ?? (opened && status.state === "connecting" ? false : undefined);
   const { query } = usePlace();
   // Nothing for a moment is calmer than the app flashing past before the first start.
   if (needed === undefined) return null;

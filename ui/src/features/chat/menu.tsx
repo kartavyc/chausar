@@ -26,7 +26,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, type OpName, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -70,8 +70,8 @@ export function ConversationMenu({
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
-  const memoryService = useHas("memory.service_review" as OpName);
-  const clearHistory = useHas("conversations.clear" as OpName);
+  const memoryService = useHas("memory.service_review");
+  const clearHistory = useHas("conversations.clear");
   const [memoryFor, setMemoryFor] = useState<string>();
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
@@ -299,10 +299,7 @@ export function ConversationMenu({
             action: t("Clear conversation"),
             danger: true,
           }).then((yes) => {
-            if (yes)
-              void call("conversations.clear" as OpName, { id } as never).catch((e) =>
-                toastError(asError(e)),
-              );
+            if (yes) void call("conversations.clear", { id }).catch((e) => toastError(asError(e)));
           }),
       },
   ];
