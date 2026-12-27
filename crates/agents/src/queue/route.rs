@@ -91,7 +91,7 @@ pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Res
         run: r.id.clone(),
         turn: r.turn,
         input: tx.last_insert_rowid(),
-        words: mark::said(tx, &m.sender, &m.text),
+        words: crate::mark::said(tx, &m.sender, &m.text),
     };
     Ok((
         MessageSent {

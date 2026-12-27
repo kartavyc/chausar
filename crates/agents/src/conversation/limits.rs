@@ -1,6 +1,6 @@
 //! One pool of work for a team chat, its discussions and their assigned tasks.
 use crate::conversation::{self, Conversation, ConversationKind};
-use crate::run::{self, Run, flow, waits};
+use crate::run::{Run, flow, waits};
 use chausar_kernel::{Result, Tx};
 use rusqlite::{Connection, OptionalExtension};
 
