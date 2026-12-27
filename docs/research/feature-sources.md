@@ -36,7 +36,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
+| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, browser-site-reset, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
 | [OpenBot product](https://open.bot) | Preview the first request before starting work. | first-choice, first-start, provider-discovery | Check time to first useful result for a new user. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Schedule work and identify which run produced a result. | workflow-history, routine-history, check-in-ai | Recheck a missed run after physical sleep and a time zone change. |
 | [Codex](https://github.com/openai/codex) | Steer the current turn without releasing other queued work. | chat-queue-steer | Recover the same task after provider interruption. |
@@ -49,7 +49,7 @@ These are supporting references from earlier research. The first two sections ke
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [Rakazo](https://github.com/elie222/rakazo) | Work with a team, take meeting notes and switch computers. | chat-team, invitation, account-access, chat-meeting, chat-meeting-online, chat-meeting-recovery, phone, agent-computers, mcp-accounts | Separate meeting attendance from note taking, telephony from in-app calls and viewing a computer from controlling it. |
+| [Rakazo](https://github.com/elie222/rakazo) | Work with a team, take meeting notes and switch computers. | chat-team, invitation, account-access, chat-meeting, chat-meeting-online, chat-meeting-recovery, phone, agent-computers, mcp-accounts, chat-exclude-image, routine-dates | Separate meeting attendance from note taking, telephony from in-app calls and viewing a computer from controlling it. |
 | [Benson source](https://github.com/kenveroworks/benson) | Address a spoken request to one agent and interrupt playback. | voice-turns, voice-keyboard | Verify microphone echo, side conversations and reconnects with real hardware. |
 | [Blood Browser](https://github.com/context-dot-dev/blood-browser) | Read the current page and return control to its owner. | browser-reader, chat-browser | Test a changed frame, private form fields and cancellation during navigation. |
 | [Hafez’s examples](https://x.com/a_hafez12/status/2137017775830839491) | Move between an assistant conversation and the browser it is using. | chat-browser, computer-home | Confirm an expired session cannot keep controlling the browser. |

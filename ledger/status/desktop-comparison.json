@@ -833,9 +833,9 @@
       },
       {
         "id": "OB-browser-021",
-        "status": "missing",
-        "file": "crates/browser/tests/profiles.rs",
-        "note": "Forgetting a profile removes all of its sign-ins. Add a confirmed reset for just the affected site, check redirects at confirmation and keep unrelated origins and profiles intact."
+        "status": "partial",
+        "file": "crates/browser/tests/browser/site_reset.rs",
+        "note": "After review the owner can clear one managed origin and its host cookies. A changed tab, document, profile or cookie set cancels the operation. Matching tabs reload. Host cookies span ports and schemes. Domain-wide and partitioned cookies stay in place."
       },
       {
         "id": "OB-browser-022",
@@ -877,7 +877,7 @@
         "id": "OB-computer_use-006",
         "status": "partial",
         "file": "crates/computer/tests/view.rs",
-        "note": "A paired owner can request an image of an allowed window. The host chooses it and approves that masked image once. Local tests cover expiry, revocation and restart. This path cannot inject input or stream a desktop."
+        "note": "The paired owner can request one host-reviewed window picture. On Mac the approved window is captured in memory. A separately consented 15-second view runs on a simulated adapter only. No shipping platform streams the desktop or accepts remote input."
       },
       {
         "id": "OB-computer_use-007",
@@ -1908,8 +1908,8 @@
       {
         "id": "OB-account-001",
         "status": "missing",
-        "file": "",
-        "note": "Sign-in relies on pairing with a host. There is no optional account login by emailed code."
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "Desktop invitations require a full host link. A web page served by that host also accepts short pairing codes. Both show access before joining. There is no independent account service or emailed sign-in code."
       },
       {
         "id": "OB-account-002",
@@ -2040,8 +2040,8 @@
       {
         "id": "OB-security-007",
         "status": "partial",
-        "file": "crates/computer/tests/view.rs",
-        "note": "Paired window sharing checks both roles and the host decision. Timeouts, takeover, sleep, stop, changed access and restarts block collection. Tray controls and a general remote-control session remain outside this flow."
+        "file": "crates/computer/tests/view/live.rs",
+        "note": "The simulated 15-second view requires separate host approval, masking and ongoing access checks. A hidden stop control, expired consent or changed window blocks delivery. Live viewing remains disabled on shipping adapters."
       },
       {
         "id": "OB-security-008",
@@ -2496,8 +2496,8 @@
         "area": "Voice",
         "name": "Answer and place phone calls",
         "status": "partial",
-        "file": "ui/tests/e2e/phone.spec.ts",
-        "note": "An owner can approve one service call or play a reviewed message to a waiting caller. Local tests cover stale approval, missing references and delayed hangup status. Requires a dedicated Twilio line and incoming greeting. No two-way conversation or live billing test.",
+        "file": "crates/engine/tests/phone.rs",
+        "note": "A dedicated Twilio line can play one reviewed service message to a caller or place one approved call. Loopback checks cover linked consent withdrawal, private receipts, stale watches, hangup and missing references. No two-way conversation, live billing or delivery test.",
         "upstream": [
           "packages/adapters/src/phone-calls/call-agent.tool-definition.ts"
         ]
@@ -3207,9 +3207,9 @@
         "id": "RZ-100",
         "area": "Autonomy",
         "name": "Recalculate relative dates in saved watch arguments",
-        "status": "missing",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "Routine checks store operation inputs. No date substitution for nested tool arguments such as today plus two days in the routine timezone was found.",
+        "status": "tested",
+        "file": "crates/workflows/tests/routine_dates.rs",
+        "note": "Recalculate selected date fields in nested watch inputs on the scheduled local day. The editor previews the choice, preserves literal siblings and can return to a fixed date. A retry retains the original check and cannot change the reviewed access scope.",
         "upstream": [
           "packages/adapters/src/routines/routine-watch-args.ts"
         ]
@@ -3802,9 +3802,9 @@
         "id": "RZ-150",
         "area": "Conversation",
         "name": "Exclude a previously sent image from future model turns",
-        "status": "missing",
-        "file": "crates/agents/src/context.rs",
-        "note": "An image attachment can become model input. No author control was found to exclude just that image from future context while retaining it in the transcript.",
+        "status": "tested",
+        "file": "crates/engine/tests/image_exclusion.rs",
+        "note": "Message authors can exclude one picture from subsequent AI context while keeping it visible in chat. Local checks cover reruns, duplicates, quoting, side questions, cached sessions and stale changes. Previously submitted data cannot be recalled.",
         "upstream": [
           "apps/api/src/threads/thread-images.ts"
         ]
