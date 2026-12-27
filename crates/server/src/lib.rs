@@ -9,6 +9,7 @@
 //!   computer unless `allow_remote` is set.
 
 mod account;
+pub use account::desktop_scope as desktop_account_scope;
 pub mod devices;
 pub mod guard;
 pub mod headers;

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chausar</title>
+    <link rel="stylesheet" href="/window.css">
+    <script src="/window.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Chausar</h1>
+      <button id="refresh" type="button"></button>
+    </header>
+    <p id="status" role="status"></p>
+    <div id="people" hidden>
+      <section id="permissions" aria-labelledby="permission-title" hidden>
+        <h2 id="permission-title"></h2>
+        <div id="ask-permission" class="ability"></div>
+        <div id="notify-permission" class="ability"></div>
+      </section>
+      <form id="ask" hidden>
+        <label id="question-label" for="question"></label>
+        <div class="controls">
+          <input id="question" required maxlength="2000" autocomplete="off">
+          <button id="send" type="submit"></button>
+        </div>
+      </form>
+      <p id="answer" role="status" hidden></p>
+    </div>
+    <p id="records" hidden></p>
+    <iframe id="page" title="Page" sandbox="" referrerpolicy="no-referrer" hidden></iframe>
+  </body>
+</html>

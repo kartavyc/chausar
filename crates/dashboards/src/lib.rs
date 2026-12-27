@@ -4,6 +4,7 @@
 //! as a static snapshot behind an unguessable, revocable link. Nothing is published by default.
 
 mod chat;
+mod desktop_page;
 pub mod doc;
 pub mod draft;
 mod history;
@@ -370,6 +371,7 @@ impl Module for Dashboards {
         chat::register(o);
         reports::register(o);
         reader_state::register(o);
+        desktop_page::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {

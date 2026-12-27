@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 const SERVICE: &str = "account:service";
 const REVISION: &str = "account:configuration_revision";
 const KEY: &str = "account:verifier";
+const DESKTOP_REVISION: &str = "account:desktop_revision";
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -170,8 +171,21 @@ pub(super) fn signed_in_reader(db: &Connection, device: &str, now: i64) -> Resul
     Ok(session(db, device, now)?.map(|s| format!("account:{}", s.account_id)))
 }
 
+/// A local grant cannot survive sign-out, a later sign-in, or restoring an earlier engine.
+pub fn desktop_scope(db: &Connection, now: i64) -> Result<serde_json::Value> {
+    let revision = chausar_kernel::base::setting(db, DESKTOP_REVISION)?;
+    let signed_in = session(db, "host", now)?.is_some();
+    let restored = chausar_kernel::mark::last_put_back(db)?.map(|p| p.noticed_at);
+    Ok(serde_json::json!([revision, signed_in, restored]))
+}
+
 // Tell other open windows to refresh without putting the identity on the event feed.
 fn changed(tx: &Tx) -> Result<()> {
+    tx.execute(
+        "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        params![DESKTOP_REVISION, serde_json::json!(new_id("account_change")).to_string(), tx.now],
+    )?;
     tx.emit(chausar_kernel::NewEvent {
         workspace_id: None,
         topic: "account".into(),

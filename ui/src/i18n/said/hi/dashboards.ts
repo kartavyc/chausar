@@ -166,4 +166,8 @@ export const hi: Words = {
     "देखें कि रिपोर्ट में कोई HTML टैग छूटा तो नहीं या ग़लत टैग से बंद तो नहीं हुआ है।",
   "Use Markdown without embedded HTML, or choose HTML for the whole report.":
     "Markdown में HTML न डालें या पूरी रिपोर्ट के लिए HTML चुनें।",
+  "This desktop page is no longer available.": "यह डेस्कटॉप पेज अब उपलब्ध नहीं है।",
+  "Open this page on the computer that installed it.": "इस पेज को उस कंप्यूटर पर खोलें जहाँ यह इंस्टॉल हुआ था।",
+  "Read one desktop page": "एक डेस्कटॉप पेज पढ़ें",
+  "Ask about one desktop page": "एक डेस्कटॉप पेज के बारे में पूछें",
 };

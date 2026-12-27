@@ -40,7 +40,9 @@ pub fn local_script(body: &str) -> String {
 pub fn trusted(handler: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
     move |request| {
         let view = request.message.webview_ref();
-        if view.url().is_ok_and(|url| local(view.label(), &url)) {
+        if view.url().is_ok_and(|url| local(view.label(), &url))
+            || crate::page_apps::window_command(view, request.message.command())
+        {
             handler(request)
         } else {
             request.resolver.reject("local");

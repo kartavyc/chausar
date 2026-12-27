@@ -207,6 +207,14 @@ pub fn deliver(app: &AppHandle, title: &str, summary: &str, path: &str) {
     }
 }
 
+/// Page app notifications carry only a fixed completion message, with no report or answer.
+pub fn page_answer(app: &AppHandle, message: &str) {
+    if current(app).allows(now()) {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = app.notification().builder().title("Chausar").body(message).show();
+    }
+}
+
 fn show(app: &AppHandle, title: &str, summary: &str, click: Option<Click>) {
     #[cfg(target_os = "macos")]
     {

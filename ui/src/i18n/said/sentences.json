@@ -1669,6 +1669,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask about one desktop page",
+      "crate": "dashboards"
+    },
+    {
       "text": "Ask again, and the owner will see it as it is now.",
       "crate": "connect"
     },
@@ -10181,6 +10185,10 @@
       "crate": "files"
     },
     {
+      "text": "Open this page on the computer that installed it.",
+      "crate": "dashboards"
+    },
+    {
       "text": "OpenAI could not be reached.",
       "crate": "content"
     },
@@ -11087,6 +11095,10 @@
     {
       "text": "Read my direct messages",
       "crate": "server"
+    },
+    {
+      "text": "Read one desktop page",
+      "crate": "dashboards"
     },
     {
       "text": "Read one message",
@@ -18451,6 +18463,10 @@
     {
       "text": "This data was locked with the key in the {value}. Start Chausar with CHAUSAR_KEY={value2} or restore the original key.",
       "crate": "cli"
+    },
+    {
+      "text": "This desktop page is no longer available.",
+      "crate": "dashboards"
     },
     {
       "text": "This device does not see that workspace.",

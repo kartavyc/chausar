@@ -10,6 +10,7 @@ mod computer;
 mod dock;
 mod engine;
 mod notify;
+mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
@@ -347,10 +348,11 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
     }
 }
 
-fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>) {
+fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Option<String>) {
     let e = app.state::<Arc<Engine>>().inner().clone();
     let mut told: HashSet<String> = HashSet::new();
     let mut first = true;
+    let mut opened = false;
     let mut damaged_shown = false;
     let mut round: u32 = 0;
     let mut use_of_computer = computer::Monitor::default();
@@ -359,10 +361,15 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>) {
         awake::mac::poll(&app);
         match e.ensure() {
             Ok(Some(c)) => {
-                if first {
+                if !opened {
+                    opened = true;
                     // The first window opens once there is an engine to talk to.
                     let a = app.clone();
-                    let _ = app.run_on_main_thread(move || show_main(&a));
+                    let page = launch_page.take();
+                    let _ = app.run_on_main_thread(move || match page {
+                        Some(id) => page_apps::open(&a, &id),
+                        None => show_main(&a),
+                    });
                 } else {
                     let _ = app.emit("engine-changed", json!({ "url": c.url, "version": c.version }));
                     let a = app.clone();
@@ -455,6 +462,11 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_single_instance::init(|app, argv, _| {
                 // A second launch (or a deep link while running) comes here.
+                if let Some(id) = page_apps::launched(argv.iter().cloned()) {
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || page_apps::open(&a, &id));
+                    return;
+                }
                 for a in argv.iter().filter(|a| a.starts_with("chausar://")) {
                     open_link(app, a);
                 }
@@ -473,7 +485,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_deep_link::init())
+        .register_uri_scheme_protocol("chausar-page", page_apps::protocol)
         .manage(shared)
+        .manage(page_apps::Windows::default())
         .manage(QuitPrompt::default())
         .manage(notify::Pending::default())
         .manage(chat_drop::Drops::default())
@@ -498,7 +512,9 @@ pub fn run() {
             voice_model::choose_voice_model,
             voice_model::finish_voice_model,
             notify::take_notice,
-            notify::notice_preferences
+            notify::notice_preferences,
+            page_apps::desktop_page_manage,
+            page_apps::desktop_page_window
         ]))
         .setup(|app| {
             let h = app.handle().clone();
@@ -610,14 +626,18 @@ pub fn run() {
             }
             let h3 = h.clone();
             std::thread::spawn(move || tray::run(h3));
-            std::thread::spawn(move || supervise(h, status));
+            let page = page_apps::launched(std::env::args_os().map(|a| a.to_string_lossy().into_owned()));
+            std::thread::spawn(move || supervise(h, status, page));
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            #[cfg(target_os = "macos")]
             WindowEvent::Destroyed => {
-                picture::mac::end_source(window.label());
-                screen_key::mac::close(window);
+                page_apps::closed(window);
+                #[cfg(target_os = "macos")]
+                {
+                    picture::mac::end_source(window.label());
+                    screen_key::mac::close(window);
+                }
             }
             // Closing the main window hides it: work carries on and the menu bar item stays.
             WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {

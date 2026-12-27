@@ -727,6 +727,7 @@ impl Kernel {
             yes: None,
             call: None,
             person_door: None,
+            write_check: None,
             asked: Default::default(),
             held: Default::default(),
         }
@@ -748,6 +749,8 @@ impl Kernel {
     }
 }
 
+type WriteCheck = Arc<dyn Fn(&Connection) -> Result<()> + Send + Sync>;
+
 /// Authority, workspace and cancellation for one line of work.
 #[derive(Clone)]
 pub struct Ctx {
@@ -763,6 +766,7 @@ pub struct Ctx {
     call: Option<String>,
     /// Recheck the paired device’s grant and the records it named inside writes.
     person_door: Option<Arc<crate::people::Door>>,
+    write_check: Option<WriteCheck>,
     /// Set when the operation running asks for the caller's workspace (see `people`).
     asked: Arc<std::sync::atomic::AtomicBool>,
     /// Set once the records an approved call was tied to were found unchanged inside its first
@@ -883,6 +887,21 @@ impl Ctx {
             None => Ok(true),
         }
     }
+
+    /// Keep a feature's authorization check inside the transaction of a delegated operation.
+    pub fn with_write_check(
+        mut self,
+        check: impl Fn(&Connection) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        let prior = self.write_check.take();
+        self.write_check = Some(Arc::new(move |db| {
+            if let Some(prior) = &prior {
+                prior(db)?;
+            }
+            check(db)
+        }));
+        self
+    }
     /// A change in one transaction. Under the owner's yes, the first one first checks that every
     /// record the yes was tied to is as it was (`Ctx::hold_to_yes`), so nothing slips in between the
     /// last look and the act.
@@ -892,6 +911,9 @@ impl Ctx {
         let out = self.k.db().write_as(&self.actor.to_string(), |tx| {
             if let Some(door) = &self.person_door {
                 door.check_current(self, tx)?;
+            }
+            if let Some(check) = &self.write_check {
+                check(tx)?;
             }
             if needs_yes {
                 self.hold_to_yes(tx)?;

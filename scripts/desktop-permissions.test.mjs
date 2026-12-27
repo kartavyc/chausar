@@ -38,6 +38,8 @@ test("each bundled native command remains registered behind the same guard", () 
     "browser_picture",
     "choose_voice_model",
     "desktop_menu",
+    "desktop_page_manage",
+    "desktop_page_window",
     "desktop_update",
     "device_palettes",
     "engine",
@@ -100,6 +102,8 @@ test("bundled pages receive the connection on each platform, servers and frames 
     "http://127.0.0.1:1234",
     "about:blank",
     "tauri://preview",
+    "chausar-page://localhost/index.html",
+    "http://chausar-page.localhost/index.html",
   ]) {
     assert.ok(!check(url, true) && !check(url, false));
   }

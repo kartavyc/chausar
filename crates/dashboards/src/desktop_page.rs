@@ -1,0 +1,156 @@
+//! The packaged shell asks for one page, under the host owner's authority. Its
+//! launcher and isolated window hold neither an engine credential nor a general API.
+use crate::{data, doc::Doc, hash, render, store};
+use chausar_kernel::{Code, Ctx, Error, Kernel, Op, Result, base, new_id, op::Registry};
+use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    id: String,
+    page: String,
+    version: u32,
+    /// The native installation's saved scope. Omitted only when reviewing an installation.
+    scope: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct View {
+    target: Page,
+    render: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct ViewResult {
+    title: String,
+    scope: String,
+    records_omitted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launcher: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    html: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Ask {
+    target: Page,
+    question: String,
+    key: String,
+}
+
+fn unavailable() -> Error {
+    Error::new(Code::NotFound, "This desktop page is no longer available.")
+}
+
+fn host(c: &Ctx) -> Result<&str> {
+    if !c.is_host_owner() {
+        return Err(Error::new(Code::Denied, "Open this page on the computer that installed it."));
+    }
+    c.workspace()
+}
+
+fn checked(
+    k: &Kernel,
+    db: &Connection,
+    ws: &str,
+    target: &Page,
+) -> Result<(String, String, crate::doc::Page)> {
+    let workspace = base::workspace(db, ws).map_err(|_| unavailable())?;
+    let mut dashboard = store::get(db, k.now(), ws, &target.id).map_err(|_| unavailable())?;
+    if workspace.state != base::WorkspaceState::Active
+        || dashboard.version != target.version
+        || chausar_kernel::hold::is_held(db, ws)?
+    {
+        return Err(unavailable());
+    }
+    let index = dashboard.pages.iter().position(|page| page.id == target.page).ok_or_else(unavailable)?;
+    let page = dashboard.pages.swap_remove(index);
+    let scope = hash(&serde_json::to_string(&(
+        chausar_server::desktop_account_scope(db, k.now())?,
+        ws,
+        workspace.created_at,
+        workspace.updated_at,
+        &dashboard.id,
+        dashboard.created_at,
+        dashboard.version,
+        &dashboard.title,
+        &page,
+    ))?);
+    if target.scope.as_ref().is_some_and(|s| *s != scope) {
+        return Err(unavailable());
+    }
+    Ok((scope, workspace.name, page))
+}
+
+async fn view(c: Ctx, i: View) -> Result<ViewResult> {
+    let ws = host(&c)?;
+    let read = || c.read(|db| checked(&c.k, db, ws, &i.target));
+    let (scope, workspace, mut page) = read()?;
+    if i.render && i.target.scope.is_none() {
+        return Err(unavailable());
+    }
+    let title = page.title.clone();
+    let records_omitted = page.widgets.iter().any(|w| w.kind == "records");
+    let html = if i.render {
+        // A rendered page has the same boundary as a printable report. Live records
+        // with workspace actions stay in the main dashboard.
+        page.widgets.retain(|w| w.kind != "records");
+        let mut dashboard = c.read(|db| store::get(db, c.k.now(), ws, &i.target.id))?;
+        if dashboard.version != i.target.version {
+            return Err(unavailable());
+        }
+        dashboard.pages = vec![page];
+        let values = data(&c, &dashboard, Some(&i.target.page)).await?;
+        read()?;
+        let doc = Doc { title: title.clone(), pages: dashboard.pages };
+        let html = render::report(&doc, &values, &workspace, "");
+        Some(html.replacen(
+            "<head>",
+            "<head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">",
+            1,
+        ))
+    } else {
+        None
+    };
+    Ok(ViewResult { title, scope, launcher: i.target.scope.is_none().then(|| new_id("pageapp")), html })
+}
+
+pub(super) fn register(o: &mut Registry) {
+    o.add(Op::read("dashboards.desktop_page", "Read one desktop page").ui_only(), view);
+    o.add(
+        Op::write("dashboards.desktop_ask", "Ask about one desktop page").ui_only(),
+        |c: Ctx, i: Ask| async move {
+            let ws = host(&c)?.to_owned();
+            let question = i.question.trim();
+            if i.target.scope.is_none()
+                || question.is_empty()
+                || question.chars().count() > 2000
+                || i.key.len() > 90
+                || i.key.is_empty()
+            {
+                return Err(unavailable());
+            }
+            let (_, _, page) = c.read(|db| checked(&c.k, db, &ws, &i.target))?;
+            let k = c.k.clone();
+            let id = i.target.id.clone();
+            c.with_write_check(move |db| checked(&k, db, &ws, &i.target).map(|_| ()))
+                .call(
+                    "agents.ask",
+                    json!({
+                        "about": {"type": "dashboard", "id": id},
+                        "prompt": question,
+                        "key": i.key,
+                        "context": {"page": page.title},
+                        "tools": [],
+                        "background": true,
+                    }),
+                )
+                .await
+        },
+    );
+}

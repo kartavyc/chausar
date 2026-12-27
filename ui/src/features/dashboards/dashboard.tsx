@@ -41,6 +41,7 @@ import { Present, Question } from "./present";
 import { useCan } from "@/shell/role";
 import { isPin, hasPins } from "./pinned";
 import { LiveButton, LiveDashboard } from "./live";
+import { DesktopPages } from "./desktop-pages";
 
 export default function DashboardScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
@@ -137,6 +138,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           )}
           {page && <Present d={d} start={page} show={presenting} setShow={present} />}
           {page && <LiveButton dashboard={d} page={page.id} />}
+          {page && <DesktopPages dashboard={d} page={page} />}
           <More d={d} refresh={refresh} openHistory={() => showHistory(true)} />
         </>
       }
