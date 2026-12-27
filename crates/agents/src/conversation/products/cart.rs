@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-const MAX_ITEMS: usize = 50;
+const MAX_ITEMS: u32 = 50;
 const MAX_QUANTITY: u32 = 99;
 
 #[derive(Deserialize, JsonSchema)]
@@ -59,11 +59,11 @@ fn entries(db: &Connection, ws: &str, chat: &str, reader: &str) -> Result<Vec<Ca
                 conversation_id: chat.into(),
                 message_id: r.get(0)?,
                 updated_at: r.get(6)?,
-                part: r.get(2)?,
-                line: r.get(3)?,
+                part: r.get::<_, u32>(2)? as usize,
+                line: r.get::<_, u32>(3)? as usize,
             },
             version: r.get(1)?,
-            item: r.get(4)?,
+            item: r.get::<_, u32>(4)? as usize,
         };
         match product(db, ws, &source) {
             Ok(p) => out.push(CartEntry { product: p.card(source), quantity: r.get(5)? }),
@@ -91,9 +91,9 @@ fn set_quantity(c: &Ctx, tx: &Tx, ws: &str, reader: &str, i: CartQuantity) -> Re
         reader,
         source.block.message_id,
         source.version,
-        source.block.part,
-        source.block.line,
-        source.item
+        source.block.part as i64,
+        source.block.line as i64,
+        source.item as i64
     ];
     let where_item = "conversation_id=?1 AND reader=?2 AND message_id=?3 AND version=?4 AND part=?5 AND line=?6 AND item=?7";
     let current: u32 = tx
@@ -112,7 +112,7 @@ fn set_quantity(c: &Ctx, tx: &Tx, ws: &str, reader: &str, i: CartQuantity) -> Re
         tx.execute(&format!("DELETE FROM conversation_cart_items WHERE {where_item}"), key)?;
     } else {
         if current == 0 {
-            let count: usize = tx.query_row(
+            let count: u32 = tx.query_row(
                 "SELECT count(*) FROM conversation_cart_items WHERE conversation_id=? AND reader=?",
                 params![chat, reader],
                 |r| r.get(0),
@@ -124,8 +124,8 @@ fn set_quantity(c: &Ctx, tx: &Tx, ws: &str, reader: &str, i: CartQuantity) -> Re
         tx.execute(
             "INSERT INTO conversation_cart_items(conversation_id,reader,message_id,version,part,line,item,quantity)
              VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET quantity=excluded.quantity",
-            params![chat, reader, source.block.message_id, source.version, source.block.part, source.block.line,
-                source.item, i.quantity],
+            params![chat, reader, source.block.message_id, source.version, source.block.part as i64, source.block.line as i64,
+                source.item as i64, i.quantity],
         )?;
     }
     entries(tx, ws, chat, reader)
