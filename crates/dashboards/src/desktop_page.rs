@@ -117,7 +117,13 @@ async fn view(c: Ctx, i: View) -> Result<ViewResult> {
     } else {
         None
     };
-    Ok(ViewResult { title, scope, launcher: i.target.scope.is_none().then(|| new_id("pageapp")), html })
+    Ok(ViewResult {
+        title,
+        scope,
+        launcher: i.target.scope.is_none().then(|| new_id("pageapp")),
+        html,
+        records_omitted,
+    })
 }
 
 pub(super) fn register(o: &mut Registry) {
