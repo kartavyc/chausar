@@ -223,7 +223,7 @@
         "id": "OB-messaging-009",
         "status": "tested",
         "file": "ui/tests/e2e/chat-uploads.spec.ts",
-        "note": "Paste, drop or pick attachments, preview images and see pending slots, upload progress, cancel and retry. A lost response recovers the same attachment. Streaming above 32 MiB is tested against an isolated server. Reload requires reattaching unfinished files."
+        "note": "Paste, pick or drop files with progress, cancellation and safe retry after a lost response. A simulated desktop drop targets one visible chat or folder, with separate attachment order in each pane. Streaming above 32 MiB uses an isolated server. Unfinished uploads require reattaching after reload. Native Finder drops remain unverified."
       },
       {
         "id": "OB-messaging-010",
@@ -1792,8 +1792,8 @@
         "area": "Conversation",
         "name": "Private threads under one shared bot",
         "status": "partial",
-        "file": "ui/tests/e2e/direct-chat.spec.ts",
-        "note": "Two people can use their personal spaces, a shared room and a direct conversation. Direct chats between people do not include a bot. Server administrators can read server data.",
+        "file": "ui/tests/e2e/two-people.spec.ts",
+        "note": "Two members can ask the agent in a shared chat and in separate personal spaces. Reading a shared task on one device leaves it unread for the other. Personal results stay separate. Peer direct messages exclude the bot, and server administrators can access server data.",
         "upstream": [
           "packages/adapters/src/threads/linked-chat-thread.ts"
         ]
@@ -2034,8 +2034,8 @@
         "area": "Connections",
         "name": "Google inbox and calendar access",
         "status": "partial",
-        "file": "ui/tests/e2e/gmail-sync.spec.ts",
-        "note": "Gmail tools connected through Composio serve chat. Automatic Inbox sync and Check now use a separate direct Google connection. Fictional accounts cover missing messages, rate pauses and revocation. No real inbox or calendar was used.",
+        "file": "ui/tests/e2e/calendar-check.spec.ts",
+        "note": "Gmail chat access through Composio is separate from direct inbox sync. Check a booking against its original Google or Outlook calendar. Interview checks compare with the confirmed time even after sync. Accounts are simulated. No real inbox or calendar was used.",
         "upstream": [
           "packages/adapters/src/integrations"
         ]

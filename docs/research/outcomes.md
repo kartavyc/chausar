@@ -26,6 +26,9 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Studio | Review the request before chat or campaign setup. Switch workspace or role and verify that a photo never travels silently. | content-studio-context | 3 | studio-review.png studio-campaign-phone.png |
 | Content → Captions | Split at the playhead, introduce a competing edit, save in Hindi and compare real exported video with the preview. | content-caption-editor | 3 | captioned.mp4 compact.png conflict.png |
 | Marketplace → Photo editor | Compare crops and final pixels, cancel a new edit, switch to a reader and try outdated tool links. | content-photo-editor | 4 | market-create.png photo-editor.png photo-phone-adjustments.png |
+| Calendar → Check booking | Change the time and attendees, then cancel the provider event. Checking must never rebook. | calendar-check | 1 | booking-desktop.png booking-phone-hi.png |
+| Job search → Interview calendar | Disconnect the calendar and recover on the original account. Compare a later booking change with the confirmed interview. | careers-interview-calendar | 2 | calendar-recovery.png interview-mismatch.png |
+| Chat → Drop a file | Open two chats and a folder. Interleave slow and fast drops. A hidden pane, overlay or ambiguous location must never receive the file. | desktop-drop | 2 | split-drops.png |
 
 ## Repeat locally
 
