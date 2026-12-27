@@ -372,8 +372,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Team chat supports multiple agents, choosing the first responder and restoring a chat. Channel pictures, folders and alert controls are incomplete."
+        "file": "ui/tests/e2e/chat-team-post.spec.ts",
+        "note": "A group has separate drafts for asking agents and talking to teammates. A team post starts no AI work. A changed audience is shown before posting. Channel pictures, folders and alert controls remain incomplete."
       },
       {
         "id": "OB-workspace-008",
@@ -732,8 +732,8 @@
       {
         "id": "OB-marketplace-002",
         "status": "partial",
-        "file": "ui/tests/e2e/plugin-file.spec.ts",
-        "note": "Import reviewed web plugin files. In an offline scan 259 of 269 setup files were recognized. Local programs and loopback services were excluded. This does not prove sign-in or tool operation."
+        "file": "ui/tests/e2e/plugin-folder.spec.ts",
+        "note": "Browse one file or search a local plugins folder by service or address. In an offline scan of 269 OpenBot entries 259 could open for review, 239 offered browser sign-in. Nine local programs and one unsupported address were excluded. This does not verify account access or successful calls."
       },
       {
         "id": "OB-marketplace-003",
@@ -864,8 +864,8 @@
       {
         "id": "OB-communications-012",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-hold.spec.ts",
-        "note": "Check a microphone in device settings or choose one in Voice. Dictation follows the same choice. Simulated permission recovery and input tests passed. Live hardware and uninterrupted provider calls remain unverified."
+        "file": "ui/tests/e2e/voice-live.spec.ts",
+        "note": "Choose device or cloud speech, or type with the microphone off. Check the recipient, interrupt output, recover from simulated permission loss and return to the draft. The cloud route, physical microphone and live interruptions still need device and provider checks."
       },
       {
         "id": "OB-communications-013",
@@ -1356,8 +1356,8 @@
       {
         "id": "OB-settings-006",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-hold.spec.ts",
-        "note": "Choose and test a microphone locally, set a pause or hold to speak, and save playback speed. A global configurable shortcut and hardware checks are outstanding."
+        "file": "ui/tests/e2e/voice-model.spec.ts",
+        "note": "Choose and test a microphone, set silence duration and playback speed, or hold to speak. The desktop owner can add a verified local English speech model. The native picker is simulated and physical audio and global shortcuts remain unverified."
       },
       {
         "id": "OB-settings-007",
@@ -1793,7 +1793,7 @@
         "name": "Private threads under one shared bot",
         "status": "partial",
         "file": "ui/tests/e2e/two-people.spec.ts",
-        "note": "Two members can ask the agent in a shared chat and in separate personal spaces. Reading a shared task on one device leaves it unread for the other. Personal results stay separate. Peer direct messages exclude the bot, and server administrators can access server data.",
+        "note": "Use an agent in a shared group and in separate personal workspaces. Members can also post without asking the AI. Anyone with shared access can read a group post. A private thread inside a shared group is not available.",
         "upstream": [
           "packages/adapters/src/threads/linked-chat-thread.ts"
         ]
@@ -2023,8 +2023,8 @@
         "area": "Connections",
         "name": "Connected app catalogue",
         "status": "partial",
-        "file": "ui/tests/e2e/plugin-file.spec.ts",
-        "note": "Search the included directory or review a compatible web plugin file. Installation and successful account authorization are separate. Universal hosted account setup is incomplete.",
+        "file": "ui/tests/e2e/plugin-folder.spec.ts",
+        "note": "Search a local folder of web tools or the included directory, or request a public search. Review exact addresses, omitted items and existing accounts. Universal hosted setup and live authorization are unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-catalog.ts"
         ]

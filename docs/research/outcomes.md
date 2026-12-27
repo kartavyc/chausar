@@ -42,6 +42,10 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 4 | review-report.png report-1280.png report-390.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
+| Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. | chat-team-post | 3 | team-post.png team-change.png team-post-hi.png |
+| Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. The test simulates the native chooser. | voice-model | 5 | model-setup.png model-hi.png |
+| Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
+| Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 3 | folder.png hi.png |
 
 ## Repeat locally
 
