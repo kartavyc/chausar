@@ -21,6 +21,9 @@ mod experiments;
 mod policy;
 
 /// Newest messages kept word for word, in tokens.
+const COMPACT_DESCRIPTION: &str =
+    "Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript.";
+
 const KEEP: usize = 8_000;
 
 pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, s: Session) -> Result<Session> {
@@ -429,8 +432,9 @@ pub(crate) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::write("conversations.compact_now", "Shorten a conversation now")
-            .ui_only().for_team()
-            .describe("Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript."),
+            .ui_only()
+            .for_team()
+            .describe(COMPACT_DESCRIPTION),
         |c: Ctx, i: ById| async move {
             compact_now(&c, &i.id).await?;
             Ok(DONE)

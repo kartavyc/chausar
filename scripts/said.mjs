@@ -67,6 +67,10 @@ export const CALLS = {
 };
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
+  { file: "connect/src/poll/mail_folders.rs", calls: {}, lets: ["message"] },
+  { file: "agents/src/compact.rs", calls: {}, lets: [], constants: ["COMPACT_DESCRIPTION"] },
+  { file: "agents/src/conversation.rs", calls: {}, lets: [], constants: ["RESET_DESCRIPTION", "RESET_NOTICE"] },
+  { file: "computer/src/machines/operations.rs", calls: {}, lets: [], constants: ["START_COST"] },
   { file: "agents/src/queue/openai/mcp.rs", calls: {}, lets: [], constants: ["TITLE", "REVOKED"] },
   { file: "server/src/mcp_client/protocol.rs", calls: { problem: [2] }, lets: ["message"] },
   { file: "workflows/src/data_ports.rs", calls: {}, lets: [], constants: ["MESSAGE", "FIX"] },

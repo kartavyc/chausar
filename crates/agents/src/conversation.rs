@@ -226,6 +226,10 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
     })
 }
 // Leave channel pictures out of list queries and agent context.
+const RESET_DESCRIPTION: &str =
+    "Start fresh with the agent and keep all earlier messages in this conversation.";
+const RESET_NOTICE: &str = "New chat started.";
+
 const SELECT: &str = concat!("SELECT c.id,c.workspace_id,c.title,c.kind,c.routine_run_id,c.state,c.parent_id,
   c.channel_id,c.about,c.pinned,c.next_ai,c.last_at,c.origin,c.created_at,c.updated_at,channel.state AS channel_state,
   CASE WHEN c.channel_id IS NULL THEN c.ai_choice ELSE channel.ai_choice END AS effective_ai,
@@ -384,7 +388,7 @@ fn reset_context(c: &Ctx, id: &str) -> Result<()> {
         // An earlier failed turn could otherwise resume with its saved inputs and tool results.
         let retryable =
             crate::run::many(tx, "conversation_id=? AND state IN ('failed','over_budget')", [id])?;
-        crate::run::flow::stop_all(tx, retryable, "New chat started.", false)?;
+        crate::run::flow::stop_all(tx, retryable, RESET_NOTICE, false)?;
         message::note(tx, ws, id, vec![Part::ContextReset])?;
         // Keep earlier provider copies on record so a subsequent deletion can remove them.
         tx.execute("DELETE FROM agent_sessions WHERE conversation_id=?", [id])?;
@@ -780,7 +784,7 @@ pub(crate) fn register(s: &mut Setup) {
         Op::write("conversations.reset_context", "Start fresh in a conversation")
             .ui_only()
             .for_team()
-            .describe("Start fresh with the agent and keep all earlier messages in this conversation."),
+            .describe(RESET_DESCRIPTION),
         |c: Ctx, i: ById| async move {
             reset_context(&c, &i.id)?;
             Ok(DONE)

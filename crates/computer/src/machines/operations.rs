@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+const START_COST: &str = "Starting a remote computer can use paid compute.";
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Assign {
@@ -251,7 +253,7 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only()
             .owner_only()
             .idempotent()
-            .input_says("Starting a remote computer can use paid compute."),
+            .input_says(START_COST),
         start,
     );
     s.ops.add(
