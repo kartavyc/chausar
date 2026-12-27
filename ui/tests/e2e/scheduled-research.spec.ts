@@ -249,7 +249,10 @@ test("scheduled research keeps the cited report when the engine restarts and the
       { mark: "2", source: 2 },
     ]);
     for (const [i, title] of [...pages.values()].entries()) {
-      await expect(reply.getByRole("link", { name: new RegExp(title) })).toHaveAttribute("href", urls[i]!);
+      // The saved source has the exact URL. Loopback destinations are never clickable in chat.
+      const citation = reply.getByRole("listitem").filter({ hasText: title });
+      await expect(citation).toContainText("Link blocked");
+      await expect(citation.getByRole("link")).toHaveCount(0);
       expect(original.text).toContain(
         `${title}\n\n100 invitations ship in ${days[i]} days. [${i + 1}](${urls[i]})`,
       );

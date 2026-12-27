@@ -16,7 +16,8 @@ async function ask(page: import("@playwright/test").Page, app: import("./fixture
   await page.getByRole("textbox").first().fill("Make an advert for the garlands");
   await page.keyboard.press("Enter");
   const card = page.getByRole("article", { name: /Generate a picture/ });
-  await expect(card.getByRole("button", { name: /^Pay/ })).toHaveText(/\d/);
+  await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
+  await expect(card.getByRole("button", { name: "Approve order", exact: true })).toBeVisible();
   const [a] = (await app.call("approvals.list", {}, ws)) as Approval[];
   return { ws, card, id: a?.id ?? "" };
 }
@@ -26,7 +27,7 @@ test("a request too old to answer says so on the card, and offers no answer", as
   answerableUntil(app.home, id, Date.now() - 60_000);
   await page.reload();
   await expect(card.getByText("Not answered in time")).toBeVisible();
-  await expect(card.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Approve order", exact: true })).toHaveCount(0);
   await expect(card.getByRole("button", { name: "No", exact: true })).toHaveCount(0);
 });
 
@@ -39,9 +40,9 @@ test("when this computer's clock is behind, the engine's refusal is said on the 
   answerableUntil(app.home, id, Date.now() - 1000);
   await page.clock.install({ time: Date.now() - 3_600_000 });
   await page.reload();
-  await card.getByRole("button", { name: /^Pay/ }).click();
+  await card.getByRole("button", { name: "Approve order", exact: true }).click();
   await expect(card.getByText("Not answered in time")).toBeVisible();
-  await expect(card.getByRole("button", { name: /^Pay/ })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Approve order", exact: true })).toHaveCount(0);
   // Not as an English message in a corner.
   await expect(page.getByText("This request is too old to answer.")).toHaveCount(0);
   const [a] = (await app.call("approvals.list", {}, ws)) as Approval[];

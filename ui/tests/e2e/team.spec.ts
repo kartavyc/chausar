@@ -23,7 +23,8 @@ for (const language of ["en", "hi"])
     await page.keyboard.press("Enter");
     // The title is in Hindi in Hindi (and says "gemini_images" in both), so it is found by the tool.
     const card = page.getByRole("article", { name: /Google Gemini images/ });
-    await expect(card.getByRole("button", { name: /^Pay/ })).toHaveText(/\d/);
+    await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
+    await expect(card.getByRole("button", { name: "Approve order", exact: true })).toBeVisible();
     const [a] = (await app.call("approvals.list", {}, ws)) as Approval[];
     const lead = ((await app.call("agents.list", {}, ws)) as Agent[]).find((x) => x.name === "Chausar");
     handsOn(app.home, a?.id ?? "", [lead?.id ?? "", helper.id, you.id]);

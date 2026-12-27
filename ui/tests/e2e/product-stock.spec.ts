@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { NoticesNow, Watched } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, test, KEYS } from "./fixtures";
 import { listenLocal } from "./loopback";
 
 const title = "Product variant back in stock";
@@ -16,6 +16,7 @@ test("desktop watches an exact variant, shows its local alert, and can stop afte
 }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1280, height: 820 });
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await fresh.workspace("Boot stock");
   const call = <T>(op: string, input: object = {}) => fresh.call(op, input, ws) as Promise<T>;
   await call("briefings.settings_save", {
