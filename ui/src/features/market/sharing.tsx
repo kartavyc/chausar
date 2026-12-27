@@ -1,6 +1,6 @@
 import { Layers3, Plus } from "lucide-react";
 import { useState } from "react";
-import type { MarketDecision, MarketEdition, MarketSubmission } from "@/contracts";
+import type { MarketDecision, MarketEdition, MarketSubmission, MarketSubmissions } from "@/contracts";
 import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -72,26 +72,58 @@ export function Sharing() {
   );
 }
 
+type Submission = MarketSubmission & { feedback?: string | null };
+type Queued = { submission: Submission; workspace_name: string };
+type SharingHistory = Omit<MarketSubmissions, "items"> & { items: Submission[]; review_queue?: Queued[] };
+
+function ReviewQueue({ items, onReview }: { items: Queued[]; onReview: (item: Queued) => void }) {
+  return (
+    <Section title={t("Review queue")}>
+      {items.length === 0 && <p className="text-sm text-fg2">{t("No versions are waiting for review.")}</p>}
+      {items.map((item) => (
+        <article
+          key={item.submission.id}
+          className="flex flex-wrap items-center gap-3 border-t border-line py-3"
+        >
+          <div className="min-w-44 flex-1 wrap-anywhere">
+            <h3 className="font-semibold">
+              {item.submission.title} · {item.submission.version}
+            </h3>
+            <p className="my-1 text-sm text-fg2" dir="auto">
+              {item.submission.changes}
+            </p>
+            <p className="text-xs text-mute">
+              {item.workspace_name} · {kindName(item.submission.kind)} ·{" "}
+              <Time at={item.submission.created_at} />
+            </p>
+          </div>
+          <Button size="sm" onClick={() => onReview(item)}>
+            {t("Review version")}
+          </Button>
+        </article>
+      ))}
+    </Section>
+  );
+}
+
 function Submissions() {
-  const own = useOp("market.submissions", {}, { topics: ["market"] });
+  const own = useOp("market.submissions", {}, { topics: ["workspaces"] });
   const can = useCan();
+  const workspace = useWorkspace();
   const [adding, setAdding] = useState(false);
-  const [review, setReview] = useState<MarketSubmission>();
+  const [review, setReview] = useState<{ item: Queued; acceptsFeedback: boolean }>();
   const withdraw = useAction("market.withdraw", { onSuccess: () => void own.refetch() });
   return (
-    <Section
-      title={t("From this workspace")}
-      aside={
-        can("market.submit") && (
-          <Button icon={Plus} kind="primary" onClick={() => setAdding(true)}>
-            {t("New submission")}
-          </Button>
-        )
-      }
-    >
+    <>
       <Load query={own} rows={1}>
-        {(data) => {
-          const row = (x: MarketSubmission) => {
+        {(answer) => {
+          const data: SharingHistory = answer;
+          const queue =
+            data.review_queue ??
+            data.items
+              .filter((item) => item.state === "pending")
+              .map((submission) => ({ submission, workspace_name: workspace.name }));
+          const row = (x: Submission) => {
             const pending = x.state === "pending";
             const published = x.state === "published";
             const active = pending || published;
@@ -112,14 +144,22 @@ function Submissions() {
                       {label}
                     </Status>
                   </div>
-                  <p className="my-1 text-sm text-fg2">{x.changes}</p>
+                  <p className="my-1 text-sm text-fg2" dir="auto">
+                    {x.changes}
+                  </p>
                   <p className="text-xs text-mute">
                     {kindName(x.kind)} · <Time at={x.updated_at} />
                   </p>
                   {x.state === "declined" && x.decision && (
-                    <p className="mt-1 text-sm text-fg2">
-                      {reason(x.decision)}. {t("Edit the original, then submit it again.")}
-                    </p>
+                    <div className="mt-1 space-y-1 text-sm text-fg2">
+                      <p>{reason(x.decision)}</p>
+                      {x.feedback && (
+                        <p className="whitespace-pre-wrap" dir="auto">
+                          {x.feedback}
+                        </p>
+                      )}
+                      <p>{t("Edit the original, then submit it again.")}</p>
+                    </div>
                   )}
                   {pending && !data.can_review && (
                     <p className="mt-1 text-sm text-fg2">
@@ -127,40 +167,33 @@ function Submissions() {
                     </p>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {active && can("market.withdraw") && (
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      busy={withdraw.isPending && withdraw.variables?.id === x.id}
-                      onClick={async () => {
-                        if (
-                          await confirm({
-                            title: t("Withdraw {title} {version}?", { title: x.title, version: x.version }),
-                            about: published
-                              ? t("No new installs. Existing copies will keep working.")
-                              : t("This cancels the review."),
-                            action: t("Withdraw"),
-                          })
-                        )
-                          withdraw.mutate({ id: x.id, fingerprint: x.fingerprint });
-                      }}
-                    >
-                      {t("Withdraw")}
-                    </Button>
-                  )}
-                  {pending && data.can_review && can("market.review") && (
-                    <Button size="sm" onClick={() => setReview(x)}>
-                      {t("Review version")}
-                    </Button>
-                  )}
-                </div>
+                {active && can("market.withdraw") && (
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    busy={withdraw.isPending && withdraw.variables?.id === x.id}
+                    onClick={async () => {
+                      if (
+                        await confirm({
+                          title: t("Withdraw {title} {version}?", { title: x.title, version: x.version }),
+                          about: published
+                            ? t("No new installs. Existing copies will keep working.")
+                            : t("This cancels the review."),
+                          action: t("Withdraw"),
+                        })
+                      )
+                        withdraw.mutate({ id: x.id, fingerprint: x.fingerprint });
+                    }}
+                  >
+                    {t("Withdraw")}
+                  </Button>
+                )}
               </article>
             );
           };
           // Newest first. Keep a published edition visible while its replacement is under review.
-          const current: MarketSubmission[] = [];
-          const history: MarketSubmission[] = [];
+          const current: Submission[] = [];
+          const history: Submission[] = [];
           const seen = new Set<string>();
           for (const item of data.items) {
             if (
@@ -174,22 +207,39 @@ function Submissions() {
           }
           return (
             <>
-              {!current.length && (
-                <p className="mb-3 max-w-prose text-sm text-fg2">
-                  {t(
-                    "Choose a skill, agent, workflow, dashboard or installed playbook. Check the files before requesting review.",
-                  )}
-                </p>
+              {data.can_review && can("market.review") && (
+                <ReviewQueue
+                  items={queue}
+                  onReview={(item) => setReview({ item, acceptsFeedback: data.review_queue !== undefined })}
+                />
               )}
-              {current.map(row)}
-              {!!history.length && (
-                <details className="my-2">
-                  <summary className="cursor-pointer text-sm text-fg2">
-                    {t("Previous versions")} ({history.length})
-                  </summary>
-                  {history.map(row)}
-                </details>
-              )}
+              <Section
+                title={t("From this workspace")}
+                aside={
+                  can("market.submit") && (
+                    <Button icon={Plus} kind="primary" onClick={() => setAdding(true)}>
+                      {t("New submission")}
+                    </Button>
+                  )
+                }
+              >
+                {!current.length && (
+                  <p className="mb-3 max-w-prose text-sm text-fg2">
+                    {t(
+                      "Choose a skill, agent, workflow, dashboard or installed playbook. Check the files before requesting review.",
+                    )}
+                  </p>
+                )}
+                {current.map(row)}
+                {!!history.length && (
+                  <details className="my-2">
+                    <summary className="cursor-pointer text-sm text-fg2">
+                      {t("Previous versions")} ({history.length})
+                    </summary>
+                    {history.map(row)}
+                  </details>
+                )}
+              </Section>
             </>
           );
         }}
@@ -204,14 +254,14 @@ function Submissions() {
       )}
       {review && (
         <ReviewDialog
-          submission={review}
+          {...review}
           close={() => {
             setReview(undefined);
             void own.refetch();
           }}
         />
       )}
-    </Section>
+    </>
   );
 }
 
@@ -358,11 +408,21 @@ function Files({ edition }: { edition: MarketEdition }) {
   );
 }
 
-function ReviewDialog({ submission, close }: { submission: MarketSubmission; close: () => void }) {
+function ReviewDialog({
+  item,
+  acceptsFeedback,
+  close,
+}: {
+  item: Queued;
+  acceptsFeedback: boolean;
+  close: () => void;
+}) {
+  const { submission, workspace_name } = item;
   const revision = { id: submission.id, fingerprint: submission.fingerprint };
   const files = useOp("market.review_files", revision, { topics: ["market"] });
   const [code, setCode] = useState<MarketDecision | null>(null);
   const [checked, check] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const decide = useAction("market.review", {
     onSuccess: close,
   });
@@ -378,8 +438,16 @@ function ReviewDialog({ submission, close }: { submission: MarketSubmission; clo
           <Button
             kind="primary"
             busy={decide.isPending}
-            disabled={!code || (code === "approve" && !checked)}
-            onClick={() => code && decide.mutate({ revision, decision: code })}
+            disabled={!code || (code === "approve" ? !checked : acceptsFeedback && !feedback.trim())}
+            onClick={() => {
+              if (!code) return;
+              const decision = {
+                revision,
+                decision: code,
+                feedback: code !== "approve" && acceptsFeedback ? feedback.trim() : undefined,
+              };
+              decide.mutate(decision);
+            }}
           >
             {code === "approve"
               ? t("Approve and share")
@@ -393,11 +461,18 @@ function ReviewDialog({ submission, close }: { submission: MarketSubmission; clo
       <Load query={files}>
         {(data) => (
           <>
+            <div className="mb-3 space-y-1 rounded-lg bg-wash p-3 text-sm text-fg2">
+              <p className="wrap-anywhere">{t("Submitted by {workspace}", { workspace: workspace_name })}</p>
+              <p className="wrap-anywhere">
+                {t("File fingerprint")} <code>{data.fingerprint}</code>
+              </p>
+            </div>
             <Files edition={data} />
-            <div className="mt-4 grid gap-3 border-t border-line pt-4">
+            <fieldset disabled={decide.isPending} className="mt-4 grid gap-3 border-t border-line pt-4">
               <Field label={t("Decision")}>
                 <Select<MarketDecision>
                   value={code}
+                  disabled={decide.isPending}
                   onChange={(v) => {
                     setCode(v);
                     check(false);
@@ -411,14 +486,28 @@ function ReviewDialog({ submission, close }: { submission: MarketSubmission; clo
                   ]}
                 />
               </Field>
-              {code === "approve" && (
+              {code === "approve" ? (
                 <Checkbox
                   checked={checked}
                   onChange={check}
                   label={t("I checked the files, permissions and rights to share this version.")}
                 />
+              ) : (
+                code &&
+                acceptsFeedback && (
+                  <Field
+                    label={t("Reason for changes")}
+                    hint={t("Only the submitting workspace can see this feedback in its history.")}
+                  >
+                    <Textarea
+                      maxLength={500}
+                      value={feedback}
+                      onChange={(e) => setFeedback(e.target.value)}
+                    />
+                  </Field>
+                )
               )}
-            </div>
+            </fieldset>
           </>
         )}
       </Load>

@@ -17,6 +17,9 @@ export const hi: Words = {
   "Last letter": "आख़िरी पत्र",
   "Permanently erase this person's records, files and correspondence across Chausar. Issued invoices and a do-not-contact fingerprint are kept.":
     "चौसर में इस व्यक्ति के रिकॉर्ड, फ़ाइलें और पत्राचार हमेशा के लिए मिटाएँ। जारी किए गए बिल और दोबारा संपर्क रोकने वाला पहचान चिह्न रखा जाएगा।",
+  "Edit the rejected version before submitting it again.": "अस्वीकृत संस्करण दोबारा भेजने से पहले उसमें बदलाव करें।",
+  "Give a review reason of 1 to 500 characters without secrets.":
+    "समीक्षा की वजह 1 से 500 अक्षरों में लिखें और कोई गोपनीय जानकारी शामिल न करें।",
   "Use the job search workflow to record this employer email stage.":
     "नियोक्ता के ईमेल का यह चरण दर्ज करने के लिए नौकरी खोज का वर्कफ़्लो इस्तेमाल करें।",
   "The linked email does not have the exact question or approval needed for this stage.":

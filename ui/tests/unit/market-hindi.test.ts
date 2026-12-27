@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ours } from "@/features/market/catalog-hi";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { prefs } from "@/kit/prefs";
 
 describe("the marketplace's own words", () => {
@@ -10,5 +12,14 @@ describe("the marketplace's own words", () => {
     expect(ours(true, "Bookkeeper")).toBe("मुनीम");
     expect(ours(true, "Overdue invoice follow-up desk")).toBe("बकाया बिल वसूली डेस्क");
     expect(ours(false, "Bookkeeper")).toBe("Bookkeeper");
+  });
+  it("localises the review queue, feedback form and stale resubmission error", () => {
+    prefs.set({ ...prefs.get(), language: "hi" });
+    expect(t("Review queue")).toBe("समीक्षा कतार");
+    expect(t("Submitted by {workspace}", { workspace: "Pine workshop" })).toBe("Pine workshop ने भेजा");
+    expect(t("Reason for changes")).toBe("बदलाव माँगने की वजह");
+    expect(said("Edit the rejected version before submitting it again.")).toBe(
+      "अस्वीकृत संस्करण दोबारा भेजने से पहले उसमें बदलाव करें।",
+    );
   });
 });

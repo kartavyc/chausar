@@ -276,6 +276,13 @@ export const hi = {
   "Remove private information": "निजी जानकारी हटाएँ",
   "Request changes · {reason}": "बदलाव माँगें · {reason}",
   "Request changes": "बदलाव माँगें",
+  "Review queue": "समीक्षा कतार",
+  "No versions are waiting for review.": "कोई संस्करण समीक्षा की प्रतीक्षा में नहीं है।",
+  "Submitted by {workspace}": "{workspace} ने भेजा",
+  "File fingerprint": "फ़ाइलों का हैश",
+  "Reason for changes": "बदलाव माँगने की वजह",
+  "Only the submitting workspace can see this feedback in its history.":
+    "यह प्रतिक्रिया केवल भेजने वाले कार्यस्थल के इतिहास में दिखेगी।",
   "Review version": "संस्करण जाँचें",
   Shared: "साझा",
   "Submit for review": "समीक्षा के लिए भेजें",

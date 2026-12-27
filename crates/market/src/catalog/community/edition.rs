@@ -1,6 +1,6 @@
 //! Resolve local items on the host. No endpoint accepts a zip, a file path or caller-supplied
 //! package bytes. A submit always rebuilds the preview, including current privacy checks.
-use super::{MarketDraft, MarketRevision, changed, get, owner, source};
+use super::{MarketDraft, MarketRevision, changed, owner, pending, source};
 use crate::catalog::{
     custom,
     package::{self, Change, Package, PackageKind},
@@ -37,7 +37,7 @@ fn privacy() -> Error {
     Error::invalid("Check the original for private records, account details or secrets before sharing.")
 }
 
-async fn inspect(c: &Ctx, p: Package, stream: String) -> Result<MarketEdition> {
+pub(super) async fn inspect(c: &Ctx, p: Package, stream: String) -> Result<MarketEdition> {
     let text = package::to_file(&p.files);
     if custom::findings(&text, &BTreeMap::new(), &[], &custom::held(c).await)
         .iter()
@@ -60,17 +60,22 @@ async fn inspect(c: &Ctx, p: Package, stream: String) -> Result<MarketEdition> {
             return Err(Error::invalid("This playbook asks for permissions it cannot use."));
         }
     }
-    Ok(MarketEdition {
-        source: stream,
-        kind: entry.kind,
-        package_id: entry.id.clone(),
-        version: entry.version.clone(),
-        title: entry.title.clone(),
-        changes: p.manifest.changes.first().map(|v| v.text.clone()).unwrap_or_default(),
-        fingerprint: package::sha256(&text),
+    Ok(describe(p, stream, powers, package::sha256(&text)))
+}
+
+fn describe(p: &Package, source: String, powers: Vec<powers::Power>, fingerprint: String) -> MarketEdition {
+    let m = &p.manifest;
+    MarketEdition {
+        source,
+        kind: m.kind,
+        package_id: m.id.clone(),
+        version: m.version.clone(),
+        title: m.title.clone(),
+        changes: m.changes.first().map(|v| v.text.clone()).unwrap_or_default(),
+        fingerprint,
         files: p.files.clone(),
         powers,
-    })
+    }
 }
 
 pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
@@ -127,19 +132,20 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
     inspect(c, package::parse(p.files)?, stream).await
 }
 
-pub async fn review(c: &Ctx, i: &MarketRevision) -> Result<MarketEdition> {
-    let ws = owner(c, true)?;
-    let (row, raw) = c.read(|db| {
-        let row = get(db, ws, i)?;
-        if row.state != super::SubmissionState::Pending {
-            return Err(changed());
-        }
-        let raw: String = db.query_row(
-            "SELECT files FROM market_submissions WHERE workspace_id=? AND id=?",
-            [ws, &row.id],
-            |r| r.get(0),
-        )?;
-        Ok((row, raw))
+/// Read review material as data, even when a fresh privacy check would prevent publication.
+pub(super) fn review(c: &Ctx, i: &MarketRevision) -> Result<MarketEdition> {
+    let (_, p, stream) = snapshot(c, i)?;
+    let powers = powers::powers(&c.k, &p).0;
+    Ok(describe(&p, stream, powers, i.fingerprint.clone()))
+}
+
+pub(super) fn snapshot(c: &Ctx, i: &MarketRevision) -> Result<(String, Package, String)> {
+    owner(c, true)?;
+    let (ws, row, raw) = c.read(|db| {
+        let (ws, row) = pending(db, i)?;
+        let raw: String =
+            db.query_row("SELECT files FROM market_submissions WHERE id=?", [&row.id], |r| r.get(0))?;
+        Ok((ws, row, raw))
     })?;
-    inspect(c, parse(&raw, &i.fingerprint)?, row.source).await
+    Ok((ws, parse(&raw, &i.fingerprint)?, row.source))
 }

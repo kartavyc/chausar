@@ -5,8 +5,8 @@ mod edition;
 use super::package::{self, Package, PackageKind};
 use super::sources::{Entry, SourceRef};
 use chausar_kernel::{
-    Actor, Code, Ctx, DONE, Dispatch, Effect, Empty, Error, Migration, NewEvent, Op, Result, Setup, Tx,
-    new_id,
+    Actor, Code, Ctx, DONE, Dispatch, Effect, Empty, Error, Facts, Migration, NewEvent, Op, Result, Setup,
+    Tx, new_id,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -14,8 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
 
-pub const MIGRATION: Migration =
-    Migration { module: "market_catalog", version: 2, sql: include_str!("schema.sql") };
+pub const MIGRATIONS: [Migration; 2] = [
+    Migration { module: "market_catalog", version: 2, sql: include_str!("schema.sql") },
+    Migration { module: "market_catalog", version: 3, sql: include_str!("feedback.sql") },
+];
 
 chausar_kernel::machine! {
     /// A single immutable edition offered for local sharing.
@@ -66,6 +68,8 @@ pub enum MarketDecision {
 pub struct MarketReview {
     pub revision: MarketRevision,
     pub decision: MarketDecision,
+    /// Private feedback for the submitting workspace, only when requesting changes.
+    pub feedback: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -80,6 +84,8 @@ pub struct MarketSubmission {
     pub fingerprint: String,
     pub state: SubmissionState,
     pub decision: Option<MarketDecision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -88,10 +94,19 @@ pub struct MarketSubmission {
 pub struct MarketSubmissions {
     pub can_review: bool,
     pub items: Vec<MarketSubmission>,
+    /// The pending submissions across this service, visible only on the host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_queue: Option<Vec<QueuedSubmission>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueuedSubmission {
+    pub submission: MarketSubmission,
+    pub workspace_name: String,
 }
 
 fn owner(c: &Ctx, review: bool) -> Result<&str> {
-    if !matches!(c.actor, Actor::Owner) || (review && c.is_paired()) {
+    if !matches!(c.actor, Actor::Owner) || (review && !c.is_host_owner()) {
         return Err(Error::new(Code::Denied, "Only the owner on the host can review submissions."));
     }
     c.workspace()
@@ -118,6 +133,7 @@ fn load(r: &rusqlite::Row) -> rusqlite::Result<MarketSubmission> {
         } else {
             None
         },
+        feedback: r.get("feedback")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
@@ -133,6 +149,16 @@ fn get(db: &Connection, ws: &str, i: &MarketRevision) -> Result<MarketSubmission
     .ok_or_else(changed)
 }
 
+fn pending(db: &Connection, i: &MarketRevision) -> Result<(String, MarketSubmission)> {
+    db.query_row(
+        "SELECT * FROM market_submissions WHERE id=? AND fingerprint=? AND state='pending'",
+        params![i.id, i.fingerprint],
+        |r| Ok((r.get("workspace_id")?, load(r)?)),
+    )
+    .optional()?
+    .ok_or_else(changed)
+}
+
 fn revisions(c: &Ctx) -> Result<MarketSubmissions> {
     let ws = owner(c, false)?;
     c.read(|db| {
@@ -140,7 +166,27 @@ fn revisions(c: &Ctx) -> Result<MarketSubmissions> {
             "SELECT * FROM market_submissions WHERE workspace_id=? ORDER BY created_at DESC, id DESC",
         )?;
         let items = stmt.query_map([ws], load)?.collect::<rusqlite::Result<_>>()?;
-        Ok(MarketSubmissions { can_review: !c.is_paired(), items })
+        let can_review = c.is_host_owner();
+        let review_queue = if can_review {
+            let mut queue = db.prepare(
+                "SELECT s.*, w.name AS workspace_name
+                 FROM market_submissions s JOIN workspaces w ON w.id=s.workspace_id
+                 WHERE s.state='pending' ORDER BY s.created_at, s.id",
+            )?;
+            Some(
+                queue
+                    .query_map([], |r| {
+                        Ok(QueuedSubmission {
+                            submission: load(r)?,
+                            workspace_name: r.get("workspace_name")?,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<_>>()?,
+            )
+        } else {
+            None
+        };
+        Ok(MarketSubmissions { can_review, items, review_queue })
     })
 }
 
@@ -169,17 +215,21 @@ async fn submit(c: &Ctx, i: MarketSubmit) -> Result<MarketSubmission> {
     }
     let key = MarketRevision { id: new_id("sub"), fingerprint: i.fingerprint };
     c.write(|tx| {
-        let mut stmt =
-            tx.prepare("SELECT version,state FROM market_submissions WHERE workspace_id=? AND source=?")?;
+        let mut stmt = tx.prepare(
+            "SELECT version,state,fingerprint FROM market_submissions WHERE workspace_id=? AND source=?",
+        )?;
         let old_versions = stmt.query_map(params![ws, edition.source], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
         })?;
         for row in old_versions {
-            let (old, state) = row?;
+            let (old, state, fingerprint) = row?;
             if state == "pending" {
                 return Err(Error::conflict(
                     "A version is waiting for review. Withdraw it before submitting another.",
                 ));
+            }
+            if state == "declined" && fingerprint == key.fingerprint {
+                return Err(Error::conflict("Edit the rejected version before submitting it again."));
             }
             if state != "declined" && !package::newer(&edition.version, &old) {
                 return Err(Error::conflict("Use a newer version number for this release."));
@@ -231,13 +281,9 @@ fn withdraw(c: &Ctx, i: MarketRevision) -> Result<()> {
     })
 }
 
-fn decide(c: &Ctx, i: &MarketReview) -> Result<MarketSubmission> {
-    let ws = owner(c, true)?;
+fn decide(c: &Ctx, i: &MarketReview, feedback: Option<&str>) -> Result<MarketSubmission> {
     c.write(|tx| {
-        let row = get(tx, ws, &i.revision)?;
-        if row.state != SubmissionState::Pending {
-            return Err(changed());
-        }
+        let (ws, row) = pending(tx, &i.revision)?;
         if matches!(i.decision, MarketDecision::Approve) {
             let previous: Option<String> = tx
                 .query_row(
@@ -256,36 +302,77 @@ fn decide(c: &Ctx, i: &MarketReview) -> Result<MarketSubmission> {
             retire(tx, &row.id, SubmissionEvent::Decline)?;
         }
         tx.execute(
-            "UPDATE market_submissions SET decision=? WHERE id=?",
-            params![chausar_kernel::db::enum_str(&i.decision)?, row.id],
+            "UPDATE market_submissions SET decision=?, feedback=? WHERE id=?",
+            params![chausar_kernel::db::enum_str(&i.decision)?, feedback, row.id],
         )?;
-        event(tx, ws, &row.id)?;
-        get(tx, ws, &i.revision)
+        event(tx, &ws, &row.id)?;
+        get(tx, &ws, &i.revision)
     })
 }
 
-async fn review(c: &Ctx, i: MarketReview) -> Result<MarketSubmission> {
-    let ws = owner(c, true)?;
-    if !matches!(i.decision, MarketDecision::Approve) {
-        return decide(c, &i);
+fn feedback(i: &MarketReview) -> Result<Option<&str>> {
+    let Some(text) = i.feedback.as_deref().map(str::trim) else {
+        // A category alone remains a valid reason for older clients.
+        return Ok(None);
+    };
+    if matches!(i.decision, MarketDecision::Approve)
+        || text.is_empty()
+        || text.chars().count() > 500
+        || text.chars().any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+        || !crate::lint::secrets(text).is_empty()
+    {
+        return Err(Error::invalid("Give a review reason of 1 to 500 characters without secrets."));
     }
-    // Repeat privacy and package checks on the exact snapshot, never the edited original.
-    edition::review(c, &i.revision).await?;
+    Ok(Some(text))
+}
+
+async fn review(c: &Ctx, i: MarketReview) -> Result<MarketSubmission> {
+    owner(c, true)?;
+    let feedback = feedback(&i)?;
+    if !matches!(i.decision, MarketDecision::Approve) {
+        return decide(c, &i, feedback);
+    }
+    // Repeat privacy checks in the submitting workspace, on the frozen copy.
+    let (ws, p, source) = edition::snapshot(c, &i.revision)?;
+    let origin = c.k.ctx(c.actor.clone(), Some(&ws)).with_cancel(c.cancel.clone());
+    edition::inspect(&origin, p, source).await?;
     let key = format!("market.review:{}:{}", i.revision.id, i.revision.fingerprint);
-    c.external(
-        "market.review",
-        &key,
-        "Share this version with all workspaces on this service",
-        json!({"id":i.revision.id,"fingerprint":i.revision.fingerprint}),
-        || async {
-            match decide(c, &i) {
-                Ok(row) => Dispatch::Confirmed(json!({"id":row.id})),
-                Err(e) => Dispatch::Rejected(e),
-            }
-        },
-    )
-    .await?;
-    c.read(|db| get(db, ws, &i.revision))
+    origin
+        .external(
+            "market.review",
+            &key,
+            "Share this version with all workspaces on this service",
+            json!({"id":i.revision.id,"fingerprint":i.revision.fingerprint}),
+            || async {
+                match decide(&origin, &i, None) {
+                    Ok(row) => Dispatch::Confirmed(json!({"id":row.id})),
+                    Err(e) => Dispatch::Rejected(e),
+                }
+            },
+        )
+        .await?;
+    c.read(|db| get(db, &ws, &i.revision))
+}
+
+async fn review_facts(c: Ctx, input: serde_json::Value) -> Facts {
+    let Ok(i) = serde_json::from_value::<MarketReview>(input) else {
+        return Facts { effect: Some(Effect::Publish), ..Default::default() };
+    };
+    let mut facts = Facts {
+        effect: Some(if matches!(i.decision, MarketDecision::Approve) {
+            Effect::Publish
+        } else {
+            Effect::Write
+        }),
+        ..Default::default()
+    };
+    if owner(&c, true).is_ok()
+        && let Ok((_, row)) = c.read(|db| pending(db, &i.revision))
+    {
+        facts.object_id = Some(row.id);
+        facts.content = Some(row.fingerprint);
+    }
+    facts
 }
 
 fn source(id: String) -> SourceRef {
@@ -326,11 +413,11 @@ pub fn register(s: &mut Setup) {
     s.machine::<SubmissionMachine>();
     let o = &mut s.ops;
     o.add(
-        Op::read("market.submissions", "Review sharing history").ui_only(),
+        Op::read("market.submissions", "Review sharing history").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move { revisions(&c) },
     );
     o.add(
-        Op::read("market.share_preview", "Preview what will be shared").ui_only(),
+        Op::read("market.share_preview", "Preview what will be shared").ui_only().owner_only(),
         |c: Ctx, i: MarketDraft| async move { edition::draft(&c, i).await },
     );
     o.add(
@@ -338,11 +425,11 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: MarketSubmit| async move { submit(&c, i).await },
     );
     o.add(
-        Op::read("market.review_files", "Read the submitted files").ui_only(),
-        |c: Ctx, i: MarketRevision| async move { edition::review(&c, &i).await },
+        Op::read("market.review_files", "Read the submitted files").ui_only().owner_only(),
+        |c: Ctx, i: MarketRevision| async move { edition::review(&c, &i) },
     );
     o.add(
-        Op::new(Effect::Publish, "market.review", "Decide whether to share this version").ui_only(),
+        Op::write("market.review", "Decide whether to share this version").ui_only().facts_in(review_facts),
         |c: Ctx, i: MarketReview| async move { review(&c, i).await },
     );
     o.add(

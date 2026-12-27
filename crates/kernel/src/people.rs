@@ -149,8 +149,13 @@ fn covers(pattern: &str, op: &str) -> bool {
 
 /// News without a workspace that someone who is not the owner may still hear: `(topic, kind)` of
 /// durable events and `(channel, kind)` of signals. Each says nothing about any workspace.
-pub const HARMLESS_EVENTS: &[(&str, &str)] =
-    &[("settings", "updated"), ("providers", "updated"), ("providers", "deleted"), ("providers", "state")];
+pub const HARMLESS_EVENTS: &[(&str, &str)] = &[
+    ("settings", "updated"),
+    ("providers", "updated"),
+    ("providers", "deleted"),
+    ("providers", "state"),
+    ("market", "catalogue"),
+];
 pub const HARMLESS_SIGNALS: &[(&str, &str)] = &[("system", "disk_low")];
 
 /// The one answer someone who is not the owner gets for anything that is not there, whether it never

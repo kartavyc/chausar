@@ -32,7 +32,7 @@ use kinds::{Health, HealthState};
 
 pub fn migrations() -> Vec<Migration> {
     let mut list = store::migrations();
-    list.push(community::MIGRATION);
+    list.extend(community::MIGRATIONS);
     list
 }
 
