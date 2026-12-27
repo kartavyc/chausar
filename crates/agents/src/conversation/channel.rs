@@ -129,6 +129,10 @@ pub(crate) fn check_destination(db: &Connection, ws: &str, chat: &str, agent: &s
 /// transaction that removes its recipient. Keep completed work as history.
 pub(super) fn roster_changed(tx: &Tx, channel: &Conversation, ids: &[String]) -> Result<()> {
     let ws = &channel.workspace_id;
+    tx.execute(
+        "UPDATE conversations SET channel_revision=? WHERE id=?",
+        params![uuid::Uuid::new_v4().simple().to_string(), channel.id],
+    )?;
     let mut rooms = children(tx, ws, &channel.id)?;
     rooms.push(channel.id.clone());
     for id in rooms {
@@ -166,13 +170,16 @@ struct ChannelSettings {
     active_limit: Option<u32>,
     #[serde(default)]
     handoff_limit: Option<u32>,
+    #[serde(default)]
+    automatic_routing: Option<bool>,
 }
 
 fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
     root(&in_workspace(db, ws, id)?)?;
     Ok(db.query_row(
         "SELECT channel_revision, channel_purpose, channel_folder, channel_picture, channel_quiet,
-                channel_active_limit, channel_handoff_limit
+                channel_active_limit, channel_handoff_limit,
+                EXISTS (SELECT 1 FROM channel_automatic_routing r WHERE r.conversation_id=conversations.id)
          FROM conversations WHERE id=?",
         [id],
         |r| {
@@ -185,6 +192,7 @@ fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
                 quiet: r.get(4)?,
                 active_limit: Some(r.get(5)?),
                 handoff_limit: Some(r.get(6)?),
+                automatic_routing: Some(r.get(7)?),
             })
         },
     )?)
@@ -192,8 +200,10 @@ fn settings(db: &Connection, ws: &str, id: &str) -> Result<ChannelSettings> {
 
 fn save(c: Ctx, i: ChannelSettings) -> Result<ChannelSettings> {
     let ws = c.workspace()?;
-    if c.actor != Actor::Owner
-        || i.purpose.chars().count() > 280
+    if c.actor != Actor::Owner || c.approval().is_some() || c.model_request().is_some() {
+        return Err(chausar_kernel::people::nothing_here());
+    }
+    if i.purpose.chars().count() > 280
         || i.purpose.chars().any(char::is_control)
         || i.folder.len() > 1024
         || i.folder.contains(['\\', ':'])
@@ -232,6 +242,22 @@ fn save(c: Ctx, i: ChannelSettings) -> Result<ChannelSettings> {
         if changed == 0 {
             return Err(Error::conflict("The team or chat changed. Review it before posting."));
         }
+        if i.automatic_routing != previous.automatic_routing {
+            match i.automatic_routing {
+                Some(true) => {
+                    let chat = in_workspace(tx, ws, &i.id)?;
+                    let lead = chat.agent_ids.first().and_then(|id| crate::agent::get(tx, id).ok());
+                    if lead.is_none_or(|a| a.hidden || a.state != crate::agent::AgentState::Active) {
+                        return Err(Error::invalid("Choose an available lead for this team chat."));
+                    }
+                    tx.execute("INSERT INTO channel_automatic_routing VALUES(?)", [&i.id])?;
+                }
+                Some(false) => {
+                    tx.execute("DELETE FROM channel_automatic_routing WHERE conversation_id=?", [&i.id])?;
+                }
+                None => {}
+            }
+        }
         tx.emit(NewEvent::new(ws, "conversations", "updated", &i.id, json!({})))?;
         if i.active_limit.is_some_and(|n| Some(n) > previous.active_limit) {
             super::limits::schedule(tx, ws, &i.id)?;
@@ -250,7 +276,7 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move { c.read(|db| settings(db, c.workspace()?, &i.id)) },
     );
     s.ops.add(
-        Op::write("conversations.set_channel", "Change team chat settings").ui_only(),
+        Op::write("conversations.set_channel", "Change team chat settings").ui_only().owner_only(),
         |c: Ctx, i: ChannelSettings| async move { save(c, i) },
     );
 }

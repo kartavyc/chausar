@@ -84,7 +84,7 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     browser &&
     (await reviewTabMention(call, browser.tab, c.workspace_id, c.agent_ids[0], browser.signal, c.id));
   browser?.signal?.throwIfAborted();
-  return call("messages.send", {
+  const request = {
     conversation_id: c.id,
     expected_agents: c.agent_ids,
     text: reviewed ? [d.text, reviewed.scope].filter(Boolean).join("\n\n") : d.text,
@@ -97,7 +97,9 @@ export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversatio
     mode: d.mode,
     reply_to: d.reply_to,
     to: c.kind === "group" && !d.explicitTo ? [] : d.to,
-  });
+    ...(c.kind === "group" && { request_id: crypto.randomUUID() }),
+  };
+  return call("messages.send", request);
 }
 
 /** Start a conversation with these agents (the lead when none) and say the first thing in it. */

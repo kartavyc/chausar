@@ -148,6 +148,17 @@ export const hi: Words = {
     "मुख्य एजेंट से सही नाम नहीं मिले। सीधे किसी एजेंट को चुनें।",
   "Write a shorter request before asking the lead to choose.": "मुख्य एजेंट से चुनने को कहने से पहले अनुरोध छोटा करें।",
   "{name} chose these recipients.": "{name} ने जवाब देने के लिए इन्हें चुना।",
+  "{name} will answer this request.": "{name} इस अनुरोध का जवाब देंगे।",
+  "The lead is choosing who should answer.": "मुख्य एजेंट चुन रहे हैं कि कौन जवाब देगा।",
+  "The routing decision is in the chat.": "कौन जवाब देगा, यह चैट में दिखता है।",
+  "Routing stopped because the request or team changed. Send a new message with an @mention.":
+    "अनुरोध या टीम बदलने से चयन रुक गया। किसी एजेंट का @नाम लिखकर नया संदेश भेजें।",
+  "The lead could not choose recipients. Send a new message with an @mention.":
+    "मुख्य एजेंट जवाब देने वाले एजेंट नहीं चुन सके। किसी एजेंट का @नाम लिखकर नया संदेश भेजें।",
+  "Choose recipients automatically": "जवाब देने वाले एजेंट अपने आप चुनें",
+  "Use a valid channel request ID.": "चैट के अनुरोध का मान्य ID इस्तेमाल करें।",
+  "The lead’s AI cannot choose recipients right now.": "मुख्य एजेंट का AI अभी जवाब देने वाले एजेंट नहीं चुन सकता।",
+  "Choose a recipient with an @mention.": "एजेंट चुनने के लिए उनका @नाम लिखें।",
   "Stop the replies before changing this request.": "यह अनुरोध बदलने से पहले जवाब रोकें।",
   "Start background side work": "अलग चैट में बैकग्राउंड का काम शुरू करें",
   "Return result to": "नतीजा यहाँ भेजें",

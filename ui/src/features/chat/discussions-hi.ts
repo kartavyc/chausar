@@ -10,6 +10,12 @@ export const discussionsHi = {
   "Active assignments at once": "एक साथ चलने वाले काम",
   "Choose 1 to 16. Lowering this lets active work finish.": "1 से 16 तक चुनें। सीमा घटाने पर चल रहे काम पूरे हो सकेंगे।",
   "Automatic handoffs per request": "हर अनुरोध पर अपने आप काम सौंपने की सीमा",
+  "Automatic routing on": "जवाब देने वाले एजेंट अपने आप चुने जाते हैं",
+  "Let the lead choose recipients automatically": "मुख्य एजेंट को जवाब देने वाले एजेंट अपने आप चुनने दें",
+  "For new unaddressed requests, the lead’s AI reads the request text and team roles. This adds one AI request and may cost money. Each chosen agent answers in a separate task.":
+    "जिन नए अनुरोधों में किसी एजेंट का नाम नहीं है, उनके लिए मुख्य एजेंट का AI अनुरोध और टीम की भूमिकाएँ पढ़ता है। इससे AI को एक और अनुरोध जाता है, जिसका शुल्क लग सकता है। चुना गया हर एजेंट अलग काम में जवाब देता है।",
+  "Choose 0 to 32. This also limits the lead’s choices. Set 0 to pause automatic routing.":
+    "0 से 32 तक चुनें। मुख्य एजेंट इतने ही एजेंट चुन सकता है। अपने आप चयन रोकने के लिए 0 चुनें।",
   "Choose 0 to 32. At the limit, the owner can continue the handoff from the queue.":
     "0 से 32 तक चुनें। सीमा पर पहुँचने पर मालिक कतार से काम आगे सौंप सकते हैं।",
   "Automatic handoff paused at the request limit.": "अनुरोध की सीमा पर अपने आप काम सौंपना रुका है।",

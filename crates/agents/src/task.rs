@@ -212,6 +212,17 @@ fn needs_met(c: &Connection, id: &str) -> Result<bool> {
 }
 
 pub fn create(tx: &Tx, ws: &str, actor: &Actor, i: TaskCreate, parent_run: Option<&Run>) -> Result<Task> {
+    create_inner(tx, ws, actor, i, parent_run, true)
+}
+
+fn create_inner(
+    tx: &Tx,
+    ws: &str,
+    actor: &Actor,
+    i: TaskCreate,
+    parent_run: Option<&Run>,
+    start_work: bool,
+) -> Result<Task> {
     if i.origin.as_deref() == Some("follow-up") {
         return Err(Error::invalid("Start a follow-up from the completed task."));
     }
@@ -248,10 +259,36 @@ pub fn create(tx: &Tx, ws: &str, actor: &Actor, i: TaskCreate, parent_run: Optio
     }
     if !needs_met(tx, &id)? {
         tx.advance::<TaskMachine>(&id, TaskEvent::Hold, None)?;
-    } else if agent_id.is_some() {
+    } else if start_work && agent_id.is_some() {
         start(tx, &id)?;
     }
     get(tx, &id)
+}
+
+/// A channel assignment has a task of its own and answers on the shared timeline.
+pub(crate) fn start_channel_root(tx: &Tx, ws: &str, mut run: NewRun) -> Result<String> {
+    let task = create_inner(
+        tx,
+        ws,
+        &run.actor,
+        TaskCreate {
+            title: run.title.clone(),
+            agent_id: Some(run.agent_id.clone()),
+            about: Some(About { kind: "conversation".into(), id: run.conversation_id.clone() }),
+            origin: Some("channel-routing".into()),
+            ..Default::default()
+        },
+        None,
+        false,
+    )?;
+    run.task_id = Some(task.id.clone());
+    let id = flow::start(tx, ws, run)?;
+    tx.execute(
+        "UPDATE tasks SET run_id=?, conversation_id=?, attempts=1 WHERE id=?",
+        params![id, task.about.as_ref().map(|about| &about.id), task.id],
+    )?;
+    tx.advance::<TaskMachine>(&task.id, TaskEvent::Start, None)?;
+    Ok(task.id)
 }
 fn remind(tx: &Tx, ws: &str, id: &str, due: Option<Ms>) -> Result<()> {
     // One already past is overdue from the start.
@@ -438,6 +475,7 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
         return Ok(());
     }
     let why = flow::why(run);
+    let channel_root = run.kind == RunKind::Chat && t.origin == "channel-routing";
     match run.state {
         RunState::Done => {
             let proof: Vec<Evidence> = run
@@ -475,6 +513,7 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
             tx.execute("UPDATE tasks SET problem=? WHERE id=?", params![why, t.id])?;
             // One more try by itself for trouble that may have passed.
             if t.attempts < 2
+                && !channel_root
                 && routing::on_team(tx, &t.workspace_id, t.about.as_ref(), Some(&run.agent_id))?
                 && run.error.as_ref().is_some_and(|e| e.code.is_transient() || e.code == Code::Internal)
             {
@@ -484,7 +523,7 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
             fail(tx, &t, &why)
         }
         RunState::Stopped => {
-            if t.parent_run_id.is_some() {
+            if t.parent_run_id.is_some() || channel_root {
                 tx.advance::<TaskMachine>(&t.id, TaskEvent::Cancel, Some("Stopped"))?;
                 tx.execute("UPDATE tasks SET ended_at=? WHERE id=?", params![tx.now, t.id])?;
                 tell(

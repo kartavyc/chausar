@@ -104,6 +104,13 @@ export const SCOPED = [
   { file: "agents/src/incoming_call.rs", calls: {}, lets: [], constants: ["SUMMARY"] },
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },
   { file: "agents/src/queue/channel_routing.rs", calls: {}, lets: ["headline"] },
+  {
+    file: "agents/src/queue/channel_routing/automatic.rs",
+    calls: {},
+    lets: ["headline"],
+    constants: ["SAMPLE", "STALE", "FAILED"],
+    states: ["RouteState"],
+  },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },
   {
     file: "kernel/src/review.rs",

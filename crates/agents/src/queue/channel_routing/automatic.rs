@@ -1,0 +1,450 @@
+//! One tool-free sample for a new human request. The posted message owns the
+//! receipt, and the assignments and visible decision commit together.
+use super::*;
+use chausar_kernel::job::{self, Job, JobState};
+use chausar_kernel::{Event, JobCtx, JobHandler, Kernel, NewJob, Outcome, Subscriber};
+
+const JOB: &str = "agents.route_channel";
+const SAMPLE: &str = "Choose recipients automatically";
+const STALE: &str =
+    "Routing stopped because the request or team changed. Send a new message with an @mention.";
+const FAILED: &str = "The lead could not choose recipients. Send a new message with an @mention.";
+
+chausar_kernel::machine! {
+    /// An automatic decision for a posted channel request.
+    RouteMachine: "channel route" on "channel_route_requests";
+    states RouteState {
+        Pending = "pending" ("The lead is choosing who should answer."),
+        Settled = "settled" final ("The routing decision is in the chat."),
+    }
+    events RouteEvent { Settle = "settle" }
+    Pending: Settle => Settled;
+}
+
+pub(crate) struct Admission {
+    request_key: Option<String>,
+    fingerprint: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Request {
+    message: String,
+    room: String,
+    roster: Vec<String>,
+    actor: Actor,
+    device: Option<String>,
+    plan: String,
+    mark: i64,
+}
+
+struct Plan {
+    snapshot: Snapshot,
+    client: Resolved,
+    limit: usize,
+    words: String,
+}
+
+fn digest(value: &impl Serialize) -> Result<String> {
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(value)?)))
+}
+
+impl Admission {
+    pub(crate) fn new(
+        c: &Ctx,
+        i: &MessageSend,
+        named_run: Option<&str>,
+        return_to: Option<&str>,
+    ) -> Result<Option<Self>> {
+        if !matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
+            || c.approval().is_some()
+            || named_run.is_some()
+            || return_to.is_some()
+            || !i.to.is_empty()
+            || i.reply_to.is_some()
+            || i.mode.is_some_and(|mode| mode != SendMode::Auto)
+            || i.page_excerpt.is_some()
+            || !i.skills.is_empty()
+            || i.requested_tool.is_some()
+            || i.text.trim().is_empty()
+            || i.text.len() > MAX_DRAFT
+        {
+            return Ok(None);
+        }
+        let request_key = i
+            .request_id
+            .as_deref()
+            .map(|id| {
+                let id = uuid::Uuid::parse_str(id)
+                    .map_err(|_| Error::invalid("Use a valid channel request ID."))?;
+                digest(&(id.simple().to_string(), &c.actor, c.authenticated_device()))
+            })
+            .transpose()?;
+        Ok(Some(Self { request_key, fingerprint: digest(&(i, &c.actor, c.authenticated_device()))? }))
+    }
+
+    pub(crate) fn duplicate(&self, c: &Ctx, tx: &Tx, room: &str) -> Result<Option<MessageSent>> {
+        let Some(key) = &self.request_key else { return Ok(None) };
+        let ws = c.workspace()?;
+        let old: Option<(String, String)> = tx.query_row(
+            "SELECT id, fingerprint FROM channel_route_requests WHERE workspace_id=? AND conversation_id=? AND request_key=?",
+            [ws, room, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).optional()?;
+        let Some((id, fingerprint)) = old else { return Ok(None) };
+        conversation::channel::writer(tx, c, ws)?;
+        crate::access::check_chat(tx, ws, &Hand::of(tx, &c.actor)?.people(), room)?;
+        if self.fingerprint != fingerprint {
+            return Err(changed());
+        }
+        Ok(Some(accepted(id)))
+    }
+
+    pub(crate) fn enqueue(
+        &self,
+        c: &Ctx,
+        tx: &Tx,
+        chat: &Conversation,
+        m: &QueuedMessage,
+        people: &[String],
+    ) -> Result<Option<MessageSent>> {
+        let Some(channel) = conversation::limits::channel(chat) else { return Ok(None) };
+        if chat.state != ConversationState::Open || chausar_kernel::hold::is_held(tx, &chat.workspace_id)? {
+            return Ok(None);
+        }
+        let Some(config) = configuration(tx, channel)? else { return Ok(None) };
+        if config.limit == 0 {
+            return Ok(None);
+        }
+        let ws = &chat.workspace_id;
+        let mut request = Request {
+            message: m.id.clone(),
+            room: chat.id.clone(),
+            roster: chat.agent_ids.clone(),
+            actor: c.actor.clone(),
+            device: c.authenticated_device().map(str::to_owned),
+            plan: String::new(),
+            mark: crate::forget::mark(tx)?,
+        };
+        if !current_actor(tx, ws, &request)? {
+            return Err(changed());
+        }
+        let s = snapshot(tx, ws, &request.draft(&m.text))?;
+        if s.addressed {
+            return Ok(None);
+        }
+        if s.lead.is_none() {
+            return Err(Error::invalid("Choose an available lead for this team chat."));
+        }
+        authorize(tx, ws, chat, &s, people)?;
+        let hub = provider(c)?;
+        let client = hub.resolve_in(tx, ws, &s.choice)?;
+        if !client.runtime.supports_one_request() || !hub.review_available(tx, &client, tx.now)? {
+            return Err(Error::new(Code::NotAllowedNow, "The lead’s AI cannot choose recipients right now.")
+                .recovery("Choose a recipient with an @mention."));
+        }
+        put_request(tx, chat, m, &m.sender)?;
+        let posted = message::get(tx, &m.id)?;
+        request.plan = plan_fingerprint(tx, &hub, &posted, &s, &client, &config)?;
+        tx.execute(
+            "INSERT INTO channel_route_requests(id,conversation_id,workspace_id,request_key,fingerprint,state,updated_at)
+             VALUES(?,?,?,?,?,'pending',?)",
+            params![m.id, chat.id, ws, self.request_key, self.fingerprint, tx.now],
+        )?;
+        tx.enqueue(
+            NewJob::new(ws, JOB, json!(request))
+                .attempts(1)
+                .lane(format!("{JOB}:{channel}"))
+                .dedupe(format!("{JOB}:{}", m.id)),
+        )?;
+        Ok(Some(accepted(m.id.clone())))
+    }
+}
+
+fn accepted(id: String) -> MessageSent {
+    MessageSent { message_id: id, run_id: None, delivery: Delivery::Queued, reason: None }
+}
+
+#[derive(Serialize)]
+struct Configuration {
+    revision: String,
+    limit: usize,
+}
+
+fn configuration(db: &Connection, channel: &str) -> Result<Option<Configuration>> {
+    Ok(db
+        .query_row(
+            "SELECT c.channel_revision, c.channel_handoff_limit FROM channel_automatic_routing r
+         JOIN conversations c ON c.id=r.conversation_id WHERE c.id=? AND c.state='open'",
+            [channel],
+            |r| Ok(Configuration { revision: r.get(0)?, limit: r.get::<_, u32>(1)? as usize }),
+        )
+        .optional()?)
+}
+
+fn current_actor(tx: &Tx, ws: &str, request: &Request) -> Result<bool> {
+    match &request.actor {
+        Actor::Person { device_id, role: chausar_kernel::Role::Member } => tx.member_can_write(device_id, ws),
+        Actor::Owner => match &request.device {
+            None => Ok(true),
+            Some(id) => Ok(tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL)",
+                [id],
+                |r| r.get(0),
+            )?),
+        },
+        _ => Ok(false),
+    }
+}
+
+fn authorize(tx: &Tx, ws: &str, chat: &Conversation, s: &Snapshot, people: &[String]) -> Result<()> {
+    crate::access::check_chat(tx, ws, people, &chat.id)?;
+    for a in &s.members {
+        crate::access::check(tx, ws, people, &a.id)?;
+    }
+    Ok(())
+}
+
+fn plan_fingerprint(
+    db: &Connection,
+    hub: &ProviderHub,
+    m: &message::Message,
+    s: &Snapshot,
+    client: &Resolved,
+    config: &Configuration,
+) -> Result<String> {
+    digest(&(
+        &m.id,
+        &m.parts,
+        m.edited_at,
+        &s.chat.agent_ids,
+        &s.members,
+        &s.lead,
+        identity(client),
+        hub.review_account_revision(db, client)?,
+        config,
+    ))
+}
+
+impl Request {
+    fn draft(&self, text: &str) -> Draft {
+        Draft {
+            conversation_id: self.room.clone(),
+            expected_agents: self.roster.clone(),
+            text: text.into(),
+            files: vec![],
+            expect_files: None,
+        }
+    }
+
+    fn load(&self, tx: &Tx, ws: &str, hub: &ProviderHub, before_call: bool) -> Result<Plan> {
+        if !pending(tx, &self.message)?
+            || !current_actor(tx, ws, self)?
+            || crate::forget::since(tx, ws, self.mark)?
+        {
+            return Err(changed());
+        }
+        let m = message::in_workspace(tx, ws, &self.message)?;
+        if m.conversation_id != self.room || m.sender != Sender::of(&self.actor) {
+            return Err(changed());
+        }
+        let words = m
+            .parts
+            .iter()
+            .find_map(|part| match part {
+                Part::Text { text } => Some(text.clone()),
+                _ => None,
+            })
+            .ok_or_else(changed)?;
+        let s = snapshot(tx, ws, &self.draft(&words))?;
+        let channel = conversation::limits::channel(&s.chat).ok_or_else(changed)?;
+        let config = configuration(tx, channel)?.ok_or_else(changed)?;
+        if s.addressed
+            || s.lead.is_none()
+            || config.limit == 0
+            || conversation::history_changed_since(tx, &self.room, self.mark)?
+            || conversation::history_changed_since(tx, channel, self.mark)?
+        {
+            return Err(changed());
+        }
+        let people = Hand::of(tx, &self.actor)?.people();
+        authorize(tx, ws, &s.chat, &s, &people)?;
+        let client = hub.resolve_in(tx, ws, &s.choice)?;
+        if before_call
+            && (!client.runtime.supports_one_request() || !hub.review_available(tx, &client, tx.now)?)
+        {
+            return Err(changed());
+        }
+        let fingerprint = plan_fingerprint(tx, hub, &m, &s, &client, &config)?;
+        if fingerprint != self.plan {
+            return Err(changed());
+        }
+        Ok(Plan { snapshot: s, client, limit: config.limit, words })
+    }
+}
+
+pub(crate) fn pending(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM channel_route_requests WHERE id=? AND state='pending'")?
+        .exists([id])?)
+}
+
+fn notice(tx: &Tx, ws: &str, r: &Request, parts: Vec<Part>) -> Result<()> {
+    let id = message::insert(
+        tx,
+        NewMessage {
+            reply_to: Some(r.message.clone()),
+            ..NewMessage::new(ws, &r.room, &Sender::Chausar, parts)
+        },
+    )?;
+    tx.execute("UPDATE message_parts SET item=? WHERE message_id=? AND idx=0", [MARK, &id])?;
+    tx.advance::<RouteMachine>(&r.message, RouteEvent::Settle, None)?;
+    Ok(())
+}
+
+fn failure(c: &Ctx, ws: &str, r: &Request, words: &str) -> Result<()> {
+    c.write(|tx| {
+        if pending(tx, &r.message)? {
+            notice(tx, ws, r, vec![Part::note(words)])?;
+        }
+        Ok(())
+    })
+}
+
+fn assign(tx: &Tx, ws: &str, r: &Request, plan: Plan, picks: Vec<Pick>) -> Result<()> {
+    let s = plan.snapshot;
+    let lead = s.members.iter().find(|a| Some(&a.id) == s.lead.as_ref()).ok_or_else(changed)?;
+    let name = &lead.name;
+    let headline = if picks.is_empty() {
+        format!("{name} will answer this request.")
+    } else {
+        format!("{name} chose these recipients.")
+    };
+    let mut parts = vec![Part::note(headline)];
+    let chosen = if picks.is_empty() {
+        vec![Pick { agent_id: lead.id.clone(), reason: String::new() }]
+    } else {
+        picks
+    };
+    for pick in chosen {
+        let member = s.members.iter().find(|a| a.id == pick.agent_id).ok_or_else(changed)?;
+        if !pick.reason.is_empty() {
+            parts.push(Part::note(format!("{}: {}", member.name, pick.reason)));
+        }
+        let mut root = NewRun::new(&r.room, &member.id, RunKind::Chat, &plan.words, &r.actor).input(
+            kind::MESSAGE,
+            Some(r.message.clone()),
+            &plan.words,
+        );
+        root.channel_request_id = Some(r.message.clone());
+        root.key = Some(format!("{ROOT}{}:{}", r.message, member.id));
+        let task = crate::task::start_channel_root(tx, ws, root)?;
+        parts.push(Part::Card { kind: CardKind::Task, id: task });
+    }
+    notice(tx, ws, r, parts)?;
+    flow::next(tx, &r.room)
+}
+
+struct RouteJob;
+
+#[async_trait::async_trait]
+impl JobHandler for RouteJob {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        let r: Request = job.payload()?;
+        let ws = job.workspace()?;
+        let hub = provider(&job)?;
+        let checked = |tx: &Tx, before_call| {
+            if job.cancel.is_cancelled() || job::get(tx, &job.job.id)?.state != JobState::Running {
+                return Err(cancelled());
+            }
+            r.load(tx, ws, &hub, before_call)
+        };
+        let plan = match job.write(|tx| checked(tx, true)) {
+            Ok(plan) => plan,
+            Err(_) => {
+                failure(&job, ws, &r, STALE)?;
+                return Outcome::done();
+            }
+        };
+        let lead = plan.snapshot.lead.as_deref().ok_or_else(changed)?;
+        let id = format!("route:{}", r.message);
+        let mut sampled = None;
+        // The step and external receipt contain no model output. If interrupted
+        // after billing, recovery reports the interruption without asking again.
+        let receipt = job
+            .step("selection", || async {
+                job.external(
+                    JOB,
+                    &id,
+                    SAMPLE,
+                    json!({"conversation_id": r.room, "agent_id": lead, "provider": plan.client.provider_id}),
+                    || async {
+                        let fresh = match job.write(|tx| checked(tx, true)) {
+                            Ok(fresh) => fresh,
+                            Err(e) => return Dispatch::Rejected(e),
+                        };
+                        let sampling = job.ctx.clone().with_cancel(job.cancel.child_token());
+                        let _cancel = sampling.cancel.clone().drop_guard();
+                        let thought = selection(&id, &fresh.snapshot, lead, &fresh.words, fresh.limit);
+                        match tokio::time::timeout(
+                            std::time::Duration::from_secs(45),
+                            crate::brain::review_on(&sampling, thought, fresh.client),
+                        )
+                        .await
+                        {
+                            Ok(Ok(answer)) => {
+                                sampled = Some(validated(answer, &fresh.snapshot, fresh.limit));
+                                Dispatch::Confirmed(Value::Null)
+                            }
+                            _ => Dispatch::Unknown(SAMPLE.into()),
+                        }
+                    },
+                )
+                .await
+                .map(drop)
+            })
+            .await;
+        let Some(Ok(picks)) = sampled.filter(|_| receipt.is_ok()) else {
+            failure(&job, ws, &r, FAILED)?;
+            return Outcome::done();
+        };
+        let applied = job.write(|tx| assign(tx, ws, &r, checked(tx, false)?, picks));
+        if let Err(e) = applied {
+            if e.code == Code::Internal {
+                return Err(e);
+            }
+            failure(&job, ws, &r, STALE)?;
+        }
+        Outcome::done()
+    }
+
+    async fn gave_up(&self, k: &Kernel, job: &Job, _error: &Error) {
+        if let Err(e) = close_failed_job(k, job) {
+            tracing::warn!(job = %job.id, error = ?e, "could not close automatic channel routing");
+        }
+    }
+}
+
+fn close_failed_job(k: &Kernel, job: &Job) -> Result<()> {
+    let Some(ws) = job.workspace_id.as_deref().filter(|_| job.kind == JOB) else { return Ok(()) };
+    let r = serde_json::from_value(job.payload.clone())?;
+    failure(&k.ctx(Actor::system(JOB), Some(ws)), ws, &r, FAILED)
+}
+
+struct StopRouting;
+
+#[async_trait::async_trait]
+impl Subscriber for StopRouting {
+    async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
+        if e.kind == "state" && e.data["to"] == "cancelled" {
+            let job = k.db().read(|db| job::get(db, &e.entity_id))?;
+            close_failed_job(k, &job)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.machine::<RouteMachine>();
+    s.job(JOB, RouteJob);
+    s.subscribe("agents.route_channel_cancelled", &["jobs"], StopRouting);
+}

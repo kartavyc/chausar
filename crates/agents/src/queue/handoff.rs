@@ -130,7 +130,8 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
         |r| r.get(0),
     )?;
     let used: u32 = tx.query_row(
-        "SELECT count(*) FROM runs WHERE conversation_id=? AND channel_request_id=? AND automatic_handoff=1",
+        "SELECT count(*) FROM runs WHERE conversation_id=? AND channel_request_id=?
+         AND (automatic_handoff=1 OR (task_id IS NOT NULL AND key GLOB 'channel-route:*'))",
         [&chat.id, &request],
         |r| r.get(0),
     )?;
@@ -140,10 +141,13 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
     for target in targets {
         if !crate::access::may_give(tx, &chat.workspace_id, &people, &target)?
             || !available(tx, &chat, std::slice::from_ref(&target), Some(&run.agent_id))?
-            || tx.prepare_cached(&format!(
-                "SELECT 1 FROM runs WHERE conversation_id=? AND channel_request_id=? AND agent_id=? AND state IN {}",
-                run::OPEN,
-            ))?.exists(params![chat.id, request, target])?
+            || tx
+                .prepare_cached(&format!(
+                    "SELECT 1 FROM runs WHERE conversation_id=? AND channel_request_id=? AND agent_id=?
+                 AND (state IN {} OR key GLOB 'channel-route:*')",
+                    run::OPEN,
+                ))?
+                .exists(params![chat.id, request, target])?
         {
             continue;
         }

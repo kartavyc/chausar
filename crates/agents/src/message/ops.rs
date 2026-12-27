@@ -136,6 +136,9 @@ pub(crate) fn register(s: &mut Setup) {
                 let before = plain(
                     &m.parts.iter().filter(|p| matches!(p, Part::Text { .. })).cloned().collect::<Vec<_>>(),
                 );
+                if i.rerun && crate::queue::channel_routing::automatic::pending(tx, &m.id)? {
+                    return Err(Error::conflict("The lead is choosing who should answer."));
+                }
                 if (before != text || i.rerun)
                     && !crate::queue::channel_routing::active_roots(tx, &m)?.is_empty()
                 {

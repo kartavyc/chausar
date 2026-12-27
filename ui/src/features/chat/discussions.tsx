@@ -9,7 +9,11 @@ import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 import { RoomDigestButton } from "./room-digest";
 
-type TeamChatSettings = ChannelSettings & { active_limit?: number | null; handoff_limit?: number | null };
+type TeamChatSettings = ChannelSettings & {
+  active_limit?: number | null;
+  handoff_limit?: number | null;
+  automatic_routing?: boolean | null;
+};
 
 export function Discussions({ chat }: { chat: Conversation }) {
   const supported = useHasAll(["conversations.discuss", "conversations.channel"]);
@@ -37,7 +41,7 @@ function Channel({ chat }: { chat: Conversation }) {
   );
   const create = useAction("conversations.discuss", { quiet: true });
   const main = chat.channel_id ? (parent.error ? undefined : parent.data) : chat;
-  const settings = details.error ? undefined : details.data;
+  const settings: TeamChatSettings | undefined = details.error ? undefined : details.data;
   const available = main && main.state !== "archived";
   const visit = (target: string) => {
     setOpen(false);
@@ -58,6 +62,9 @@ function Channel({ chat }: { chat: Conversation }) {
         </button>
       )}
       {!chat.channel_id && <span className="min-w-0 truncate">{settings?.purpose}</span>}
+      {settings?.automatic_routing && settings.handoff_limit !== 0 && (
+        <span className="min-w-0 truncate px-1 text-xs">{t("Automatic routing on")}</span>
+      )}
       <div className="ml-auto flex shrink-0 items-center">
         <RoomDigestButton chat={chat} />
         {folder && can("files.list") && (
@@ -220,6 +227,20 @@ function Edit({ initial, close }: { initial: TeamChatSettings; close: () => void
             onChange={(e) => change({ ...value, purpose: e.target.value })}
           />
         </Field>
+        {value.automatic_routing != null && (
+          <div className="space-y-1">
+            <Checkbox
+              label={t("Let the lead choose recipients automatically")}
+              checked={value.automatic_routing}
+              onChange={(automatic_routing) => change({ ...value, automatic_routing })}
+            />
+            <p className="text-xs text-fg2">
+              {t(
+                "For new unaddressed requests, the lead’s AI reads the request text and team roles. This adds one AI request and may cost money. Each chosen agent answers in a separate task.",
+              )}
+            </p>
+          </div>
+        )}
         {limits && (
           <div className="space-y-3">
             <Field
@@ -237,7 +258,13 @@ function Edit({ initial, close }: { initial: TeamChatSettings; close: () => void
             </Field>
             <Field
               label={t("Automatic handoffs per request")}
-              hint={t("Choose 0 to 32. At the limit, the owner can continue the handoff from the queue.")}
+              hint={
+                value.automatic_routing
+                  ? t(
+                      "Choose 0 to 32. This also limits the lead’s choices. Set 0 to pause automatic routing.",
+                    )
+                  : t("Choose 0 to 32. At the limit, the owner can continue the handoff from the queue.")
+              }
             >
               <Input
                 type="number"

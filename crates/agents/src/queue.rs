@@ -61,6 +61,9 @@ pub enum SendMode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MessageSend {
+    /// Reuse the same key to recover the receipt for an automatically routed send.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
     /// Ordered team seen while composing. A different lead is a different destination.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_agents: Option<Vec<String>>,
@@ -579,6 +582,13 @@ pub(crate) async fn send_checked(
     let ws = c.workspace()?.to_string();
     let mode = i.mode.unwrap_or_default();
     let expected = i.expected_agents.clone();
+    let routing = channel_routing::automatic::Admission::new(c, &i, named_run, return_to)?;
+    if let Some(routing) = &routing
+        && i.request_id.is_some()
+        && let Some(sent) = c.write(|tx| routing.duplicate(c, tx, &i.conversation_id))?
+    {
+        return Ok(sent);
+    }
     let mut m = prepare(c, i).await?;
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
@@ -591,6 +601,11 @@ pub(crate) async fn send_checked(
         }
         if expected.as_ref().is_some_and(|ids| *ids != conv.agent_ids) {
             return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+        }
+        if let Some(routing) = &routing
+            && let Some(sent) = routing.duplicate(c, tx, &conv.id)?
+        {
+            return Ok((sent, None));
         }
         if let Some(parent) = return_to {
             message::side_result::check_start(tx, &conv, parent)?;
@@ -618,6 +633,11 @@ pub(crate) async fn send_checked(
         if m.requested_tool.is_some() {
             m.to = who.clone();
             request::check(tx,&conv,&m)?;
+        }
+        if let Some(routing) = &routing
+            && let Some(sent) = routing.enqueue(c, tx, &conv, &m, &people)?
+        {
+            return Ok((sent, None));
         }
         let target = who.first().ok_or_else(|| Error::invalid("There is nobody here to answer.").recovery("Add an agent to this conversation."))?;
         let busy: bool = tx.query_row(

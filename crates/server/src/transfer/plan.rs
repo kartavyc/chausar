@@ -180,6 +180,8 @@ pub const FATES: &[(&str, Fate)] = &[
     ("careers_tombstones", Data),
     ("careers_unplaced", Data),
     ("careers_watches", Data),
+    ("channel_automatic_routing", THIS_COMPUTER),
+    ("channel_route_requests", THIS_COMPUTER),
     ("chat_follow_ups", THIS_COMPUTER),
     ("chrome_access", THIS_COMPUTER),
     ("computer_actions", HISTORY),
@@ -710,7 +712,7 @@ impl Plan {
             }
         };
         Some(match table {
-            "jobs" => format!("{belongs} AND kind<>'agents.leave_session'"),
+            "jobs" => format!("{belongs} AND kind NOT IN ('agents.leave_session','agents.route_channel')"),
             _ => belongs,
         })
     }
