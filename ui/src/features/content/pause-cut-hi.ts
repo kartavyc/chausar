@@ -25,15 +25,15 @@ export const pauseCutHi = {
   "No pauses longer than {length} were found. Try a shorter pause setting.":
     "{length} से लंबी कोई चुप्पी नहीं मिली। छोटा समय चुनकर देखें।",
   "No caption times will move.": "किसी कैप्शन का समय नहीं बदलेगा।",
-  "Saves {length}": "{length} बचेंगे",
+  "Trim {length} from this track": "इस ट्रैक से {length} हटेंगे",
   "Cut one pause": "एक चुप्पी हटाएँ",
   "Cut {n} pauses": "{n} चुप्पी हटाएँ",
   "Choose at least one pause to cut.": "हटाने के लिए कम से कम एक चुप्पी चुनें।",
   "Removed one long pause": "एक लंबी चुप्पी हटाई",
   "Removed {n} long pauses": "{n} लंबी चुप्पी हटाईं",
   "Other tracks stay where they are. Check them after saving.": "बाकी ट्रैक अपनी जगह रहेंगे। सहेजने के बाद उन्हें जाँचें।",
-  "Review each pause before cutting. Captions move with the kept words and you can undo afterwards.":
-    "हटाने से पहले हर चुप्पी जाँचें। रखे गए शब्दों के साथ कैप्शन अपने आप खिसकेंगे और बाद में बदलाव वापस लिया जा सकता है।",
+  "Gaps between captions may still contain sound. Listen before cutting. You can undo the edit.":
+    "कैप्शन के बीच भी आवाज़ हो सकती है। हटाने से पहले सुन लें। आप बदलाव वापस ले सकते हैं।",
   "Pause {n} · {from} to {to}": "चुप्पी {n} · {from} से {to}",
   "Review pauses": "चुप्पी की समीक्षा",
 };

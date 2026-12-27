@@ -130,6 +130,7 @@ test("trim long pauses with review, preview, aligned captions, real MP4 export, 
   await button(timeline, "Trim pauses").click();
 
   const dialog = page.getByRole("dialog", { name: "Trim long pauses" });
+  await expect(dialog).toContainText("Gaps between captions may still contain sound");
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Cutting 2 of 2");
   await expect(dialog).toContainText("First point → Second point");

@@ -234,14 +234,14 @@ export function PauseCutDialog({
                 </span>
                 {plan.savedMs > 0 && (
                   <span className="nums text-xs font-medium text-accent-text">
-                    {t("Saves {length}", { length: secs(plan.savedMs) })}
+                    {t("Trim {length} from this track", { length: secs(plan.savedMs) })}
                   </span>
                 )}
               </div>
               <CutStrip total={plan.trackBeforeMs} cuts={cuts} at={at} />
               <p className="text-xs text-fg2">
                 {t(
-                  "Review each pause before cutting. Captions move with the kept words and you can undo afterwards.",
+                  "Gaps between captions may still contain sound. Listen before cutting. You can undo the edit.",
                 )}
               </p>
               {plan.hasOtherTracks && (

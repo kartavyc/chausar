@@ -16,6 +16,7 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
+| Content → Trim pauses | Check caption gaps against the source, keep a selected gap, inspect exported frames and caption timing, then undo and redo. Reject an outdated edit. | content-pause-cut | 2 | trimmed.mp4 |
 | Content → Cut from words | Reorder passages, correct captions and inspect the exported media. | content-word-cut | 1 | cut.mp4 |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
 | Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
