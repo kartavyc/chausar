@@ -29,7 +29,7 @@ pub(super) fn facts(v: &Value) -> Facts {
     Facts {
         account: request["account"].as_str().map(str::to_owned),
         object_id: request["server"].as_str().map(str::to_owned),
-        content: Some(format!("{:x}", Sha256::digest(request.to_string()))),
+        content: Some(hex::encode(Sha256::digest(request.to_string()))),
         amount: serde_json::from_value(request["offer"]["due_now"].clone()).ok(),
         ..Facts::default()
     }

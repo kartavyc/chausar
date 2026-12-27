@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 chausar-kernel.workspace = true
 chausar-net = { path = "../net" }
+hex.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true

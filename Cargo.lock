@@ -665,6 +665,7 @@ dependencies = [
  "axum",
  "chausar-kernel",
  "chausar-net",
+ "hex",
  "reqwest",
  "schemars",
  "serde",

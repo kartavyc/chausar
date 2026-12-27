@@ -163,7 +163,7 @@ struct ManagedReceipt {
 // One engine-wide receipt namespace, unchanged by reconnecting or switching workspaces.
 fn prefix(b: &BillingConnection) -> String {
     let scope = format!("{}:{}:{}", b.origin, b.account, b.server);
-    format!("managed:{:x}:", Sha256::digest(scope))
+    format!("managed:{}:", hex::encode(Sha256::digest(scope)))
 }
 
 pub(super) fn status(c: &Ctx, db: &Connection, b: &BillingConnection) -> Result<ManagedStatus> {
