@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use tokio::sync::oneshot;
 
 #[derive(Clone, Debug)]
 pub struct Letter {
@@ -32,6 +33,7 @@ pub struct Room {
     pub loses: bool,
     /// Why preflight held something back.
     pub held: Vec<Value>,
+    hold_accounts: Option<(usize, oneshot::Receiver<()>)>,
 }
 #[derive(Clone, Default)]
 pub struct Post(pub Arc<Mutex<Room>>);
@@ -42,6 +44,12 @@ struct Any(Value);
 struct Out(Value);
 
 impl Post {
+    /// Hold one account lookup, after the given number have gone through.
+    pub fn hold_accounts_after(&self, skip: usize) -> oneshot::Sender<()> {
+        let (release, wait) = oneshot::channel();
+        self.0.lock().unwrap().hold_accounts = Some((skip, wait));
+        release
+    }
     pub fn left(&self, to: &str) -> Vec<Letter> {
         self.0.lock().unwrap().left.iter().filter(|l| l.to == to).cloned().collect()
     }
@@ -216,9 +224,26 @@ impl Module for Post {
                 Ok(chausar_kernel::DONE)
             }
         });
-        s.ops.add(Op::read("connections.list", "List connected accounts"), |_: Ctx, _: Any| async {
-            let con = |id: &str, kind: &str, at: &str| json!({"id": id, "connector": kind, "label": at, "state": "ready", "account": {"id": id, "name": at, "email": at}});
-            Ok(Out(json!([con("con_one", "gmail", "one@mail.example"), con("con_two", "gmail", "two@mail.example"), con("con_wa", "whatsapp", "+442079460000")])))
+        let p = self.clone();
+        s.ops.add(Op::read("connections.list", "List connected accounts"), move |_: Ctx, _: Any| {
+            let wait = {
+                let mut room = p.0.lock().unwrap();
+                match &mut room.hold_accounts {
+                    Some((0, _)) => room.hold_accounts.take().map(|(_, wait)| wait),
+                    Some((skip, _)) => {
+                        *skip -= 1;
+                        None
+                    }
+                    None => None,
+                }
+            };
+            async move {
+                if let Some(wait) = wait {
+                    wait.await.expect("release the account lookup");
+                }
+                let con = |id: &str, kind: &str, at: &str| json!({"id": id, "connector": kind, "label": at, "state": "ready", "account": {"id": id, "name": at, "email": at}});
+                Ok(Out(json!([con("con_one", "gmail", "one@mail.example"), con("con_two", "gmail", "two@mail.example"), con("con_wa", "whatsapp", "+442079460000")])))
+            }
         });
     }
 }

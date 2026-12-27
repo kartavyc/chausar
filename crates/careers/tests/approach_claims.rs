@@ -1,0 +1,95 @@
+//! Concurrent employer claims through Careers and Outreach, with a local fake inbox.
+
+mod common;
+
+use chausar_kernel::{Actor, Code};
+use common::{HOUR, Make, World, post::Post};
+use serde_json::{Value, json};
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
+use std::task::Poll;
+
+const TO: &str = "recruiter@orbitlabs.example";
+
+async fn opportunity(w: &World, name: &str, phone: &str) -> String {
+    let candidate = w.ready(name, phone).await;
+    w.chosen(&candidate, "Orbit Labs").await
+}
+
+fn start(opportunity: &str, to: &str) -> Value {
+    json!({"opportunity_id": opportunity, "email": to, "connection_id": "con_one", "emails": [
+        {"subject": "Product Manager role", "text": "Hello, I would like to discuss the Product Manager role."}
+    ]})
+}
+
+async fn poll_once<T>(mut call: Pin<&mut impl Future<Output = T>>) -> Poll<T> {
+    poll_fn(|cx| Poll::Ready(call.as_mut().poll(cx))).await
+}
+
+#[tokio::test]
+async fn only_one_candidate_claims_the_contact_in_each_workspace() {
+    let post = Post::default();
+    let mut w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let first = opportunity(&w, "Asha Nair", "+447700900152").await;
+    let second = opportunity(&w, "Nikhil Rao", "+447700900153").await;
+
+    let other = w.ok("workspaces.create", json!({"name": "Another desk", "kind": "business"})).await;
+    let other_ctx = w.k.ctx(Actor::Owner, other["id"].as_str());
+    let original_ctx = std::mem::replace(&mut w.c, other_ctx.clone());
+    let elsewhere = opportunity(&w, "Meera Paul", "+447700900154").await;
+    w.c = original_ctx;
+
+    // Outreach has committed the draft, but its account lookup to show the result hasn't returned.
+    let release = post.hold_accounts_after(1);
+    let mut first_call = Box::pin(w.c.call("careers.approach_start", start(&first, TO)));
+    assert!(poll_once(first_call.as_mut()).await.is_pending());
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 1);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_outreach"), 0);
+
+    let mut second_call =
+        Box::pin(w.c.call("careers.approach_start", start(&second, " Recruiter@OrbitLabs.Example ")));
+    assert!(poll_once(second_call.as_mut()).await.is_pending());
+    let mut other_call = Box::pin(other_ctx.call("careers.approach_start", start(&elsewhere, TO)));
+    let Poll::Ready(other_sequence) = poll_once(other_call.as_mut()).await else {
+        panic!("the other workspace should be able to prepare its own draft");
+    };
+    let other_sequence = other_sequence.unwrap();
+
+    release.send(()).unwrap();
+    let winner = first_call.await.unwrap();
+    let lost = second_call.await.unwrap_err();
+    assert_eq!(lost.code, Code::NotAllowedNow);
+    assert_eq!(lost.data.unwrap()["block"], "claimed");
+    assert_ne!(winner["id"], other_sequence["id"]);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_outreach WHERE ended_at IS NULL"), 2);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 2, "no extra draft");
+    assert!(post.left(TO).is_empty());
+
+    w.approve_email(&winner["id"], 1).await;
+    w.later(HOUR).await;
+    assert_eq!(post.left(TO).len(), 1);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_sends"), 1);
+}
+
+#[tokio::test]
+async fn retry_recovers_a_draft_interrupted_after_outreach_created_it() {
+    let post = Post::default();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let id = opportunity(&w, "Asha Nair", "+447700900155").await;
+    let input = start(&id, TO);
+
+    let release = post.hold_accounts_after(1);
+    let mut first = Box::pin(w.c.call("careers.approach_start", input.clone()));
+    assert!(poll_once(first.as_mut()).await.is_pending());
+    let draft: String = w.one("SELECT id FROM outreach_sequences");
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM careers_outreach"), 0);
+    drop(first);
+    assert!(release.send(()).is_err());
+
+    let recovered = w.ok("careers.approach_start", input).await;
+    assert_eq!(recovered["id"], draft);
+    assert_eq!(recovered["existing"], true);
+    assert_eq!(w.one::<i64>("SELECT count(*) FROM outreach_sequences"), 1);
+    assert_eq!(w.one::<String>("SELECT sequence_id FROM careers_outreach"), draft);
+    assert!(post.left(TO).is_empty());
+}

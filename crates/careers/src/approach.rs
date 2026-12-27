@@ -14,11 +14,16 @@ use chausar_kernel::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::sync::Mutex as AsyncMutex;
 
 /// Emails to one person about one role. A fourth is not possible.
 const MAX_STEPS: usize = 3;
 /// How long one candidate's approach keeps others away from the same person.
 const CLAIM: Ms = 14 * DAY;
+
+type ClaimLocks = Mutex<HashMap<(String, String), Arc<AsyncMutex<()>>>>;
 
 /// Every reason this candidate may not write to this address.
 fn blocks(c: &Connection, ws: &str, o: &opportunities::Opportunity, to: &str, now: Ms) -> Result<Vec<Block>> {
@@ -106,13 +111,21 @@ pub struct Prepared {
     pub sequence: serde_json::Map<String, Value>,
 }
 
-async fn start(c: &Ctx, i: Start) -> Result<Prepared> {
+async fn start(c: &Ctx, i: Start, claims: &ClaimLocks) -> Result<Prepared> {
     let ws = c.workspace()?.to_string();
     let to =
         text::email(&i.email).ok_or_else(|| Error::invalid("That email address does not look right."))?;
     if i.emails.is_empty() || i.emails.len() > MAX_STEPS {
         return Err(Error::invalid("Write one to three emails."));
     }
+    // Hold the contact from the claim check through draft creation and the Careers write.
+    // If interrupted, Outreach can still return the same candidate's unfinished draft on retry.
+    let contact = {
+        let mut claims = claims.lock().unwrap_or_else(|p| p.into_inner());
+        claims.retain(|_, lock| Arc::strong_count(lock) > 1);
+        claims.entry((ws.clone(), to.clone())).or_default().clone()
+    };
+    let _claim = contact.lock().await;
     let now = c.k.now();
     let (o, who, stop) = c.read(|db| {
         crate::openers::allowed(db, &ws, i.style.as_deref())?;
@@ -505,13 +518,17 @@ pub fn register(s: &mut Setup) {
     s.subscribe("careers.outreach", &["outreach"], Follow);
     s.subscribe("careers.held", &["outreach"], out::KeepHeld);
     s.subscribe("careers.old_mail", &["inbox"], crate::old_mail::Answers);
+    let claims = Arc::new(ClaimLocks::default());
     s.ops.add(
         Op::write("careers.approach_start", "Prepare emails to someone at an employer")
             .describe("Up to three emails from the candidate to one person about a chosen role. Nothing goes out until the candidate approves. Refused for their current employer, for anyone already written to, and while we do not know where they work."),
-        |c: Ctx, i: Start| async move {
-            let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
-            access::check(&c, &o.candidate_id, "careers.approach_start")?;
-            start(&c, i).await
+        move |c: Ctx, i: Start| {
+            let claims = claims.clone();
+            async move {
+                let o = c.read(|db| opportunities::get(db, &i.opportunity_id))?;
+                access::check(&c, &o.candidate_id, "careers.approach_start")?;
+                start(&c, i, &claims).await
+            }
         },
     );
     s.ops.add(
