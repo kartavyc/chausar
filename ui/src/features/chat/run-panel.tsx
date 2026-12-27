@@ -1,12 +1,13 @@
-/** How something was made: who, with what, how long it took, what it cost, and every step. */
+/** The saved public record of a run. */
 import { CircleAlert, Square } from "lucide-react";
-import { type Run, type RunCall, useAction, useOp } from "@/engine";
+import { type Run, type RunCall, useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { useFileUrl } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
   Button,
   Code,
   Elapsed,
+  Empty,
   ErrorNote,
   Facts,
   Field,
@@ -32,12 +33,12 @@ import {
 import type { PanelProps } from "@/shell/feature";
 import { usePanelNotes } from "@/shell/panel-tabs";
 import { Panel } from "@/shell/panel";
-import { useWho } from "@/features/agents/use-agents";
-import { Helpers } from "./helpers";
+import { useAgents } from "@/features/agents/use-agents";
+import { RunDelegation, RunDelivery, RunStatusHistory, RunWaits } from "./run-record";
 import { privateStep, toolCounts, toolName } from "./tool-names";
 import { told } from "./steps";
 import { useLayoutEffect, useState } from "react";
-import { agentName } from "@/features/agents/names";
+import { agentName, cleanText } from "@/features/agents/names";
 import { useMay, useOwner } from "@/shell/role";
 
 const toneOf: Record<RunCall["state"], Tone> = {
@@ -191,61 +192,89 @@ function FinishReview({ reason }: { reason: NonNullable<Run["finish_review"]> })
 }
 
 export default function RunPanel({ id }: PanelProps) {
-  const run = useOp("runs.get", { id }, { topics: ["messages", "runs", "agents"] });
-  const calls = useOp("runs.calls", { id }, { topics: ["messages"] });
+  const ws = useWorkspace();
+  const may = useMay("runs.get");
+  const run = useOp("runs.get", { id }, { enabled: may, topics: ["messages", "agents", "approvals"] });
+  const title = run.data?.workspace_id === ws.id && run.data.kind === "task" ? cleanText(run.data.title) : "";
+  return (
+    <Panel title={t("How this was made")} tabTitle={run.error ? null : title || t("How this was made")}>
+      {may ? (
+        <Load query={run}>
+          {(r) => r.workspace_id === ws.id && <RunDetails key={r.id} run={r} title={title} />}
+        </Load>
+      ) : (
+        <Empty title={t("This cannot be shown here yet")} />
+      )}
+    </Panel>
+  );
+}
+
+function RunDetails({ run: r, title }: { run: Run; title: string }) {
   const stop = useAction("runs.stop");
   const mayStop = useMay("runs.stop");
-  const { byId } = useWho();
+  const { byId } = useAgents();
+  const open = !r.ended_at;
+  const used = r.used;
+  const tokens = (used.input_tokens ?? 0) + (used.output_tokens ?? 0);
   return (
-    <Panel title={t("How this was made")} tabTitle={run.error ? null : run.data?.title}>
-      <Load query={run}>
-        {(r) => {
-          const open = !r.ended_at;
-          const used = r.used;
-          const tokens = (used.input_tokens ?? 0) + (used.output_tokens ?? 0);
-          return (
-            <>
-              <p className="text-read font-medium">{r.title}</p>
-              <div className="mb-5 mt-1 flex items-center gap-3 text-sm text-mute">
-                <StateLabel state={r.state} />
-                {open && r.started_at && <Elapsed since={r.started_at} />}
-                {open && mayStop && (
-                  <Button size="sm" icon={Square} className="ml-auto" onClick={() => stop.mutate({ id })}>
-                    {t("Stop")}
-                  </Button>
-                )}
-              </div>
-              {r.finish_review && <FinishReview reason={r.finish_review} />}
-              {r.error && <ErrorNote className="mb-5" error={r.error} />}
-              {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
-              <Facts
-                rows={[
-                  [t("Done by"), agentName(byId.get(r.agent_id))],
-                  [t("Model"), r.choice.model || r.choice.provider_id || t("The default one")],
-                  [t("Started"), r.started_at ? <Time key="s" at={r.started_at} /> : t("Not yet")],
-                  [t("Took"), r.started_at && r.ended_at ? spent(r.ended_at - r.started_at) : null],
-                  [t("Tokens"), tokens > 0 ? count(tokens) : null],
-                  [t("Cost"), used.cost_micros ? cost(used.cost_micros) : null],
-                ]}
-              />
-              <Helpers run={r} />
-              <Section title={t("Steps")} className="mt-7">
-                <Load
-                  query={calls}
-                  empty={
-                    <p className="py-2 text-mute">
-                      {t("No tool calls recorded here. Check the reply for steps reported by your AI.")}
-                    </p>
-                  }
-                >
-                  {(list) => <Actions key={r.id} list={list} />}
-                </Load>
-              </Section>
-            </>
-          );
-        }}
+    <>
+      {title && <p className="text-read wrap-anywhere font-medium">{title}</p>}
+      <div className="mb-5 mt-1 flex items-center gap-3 text-sm text-mute">
+        <StateLabel state={r.state} />
+        {open && r.started_at && <Elapsed since={r.started_at} />}
+        {open && mayStop && (
+          <Button size="sm" icon={Square} className="ml-auto" onClick={() => stop.mutate({ id: r.id })}>
+            {t("Stop")}
+          </Button>
+        )}
+      </div>
+      {r.finish_review ? (
+        <FinishReview reason={r.finish_review} />
+      ) : (
+        r.state === "done" &&
+        r.plan.some((step) => step.state !== "done") && (
+          <p className="mb-5 text-sm text-fg2">{t("A plan step is still marked open.")}</p>
+        )
+      )}
+      {r.report?.met === false && <p className="mb-5 text-sm text-fg2">{t("Some criteria are not met.")}</p>}
+      <RunWaits run={r} />
+      {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
+      <Facts
+        rows={[
+          [t("Done by"), agentName(byId.get(r.agent_id))],
+          [t("Model"), r.choice.model || r.choice.provider_id || t("The default one")],
+          [t("Started"), r.started_at ? <Time key="s" at={r.started_at} /> : t("Not yet")],
+          [t("Took"), r.started_at && r.ended_at ? spent(r.ended_at - r.started_at) : null],
+          [t("Tokens"), tokens > 0 ? count(tokens) : null],
+          [t("Cost"), used.cost_micros ? cost(used.cost_micros) : null],
+        ]}
+      />
+      <RunStatusHistory id={r.id} />
+      <RunDelegation run={r} agents={byId} />
+      <RunDelivery run={r} />
+      <RunCalls id={r.id} />
+    </>
+  );
+}
+
+function RunCalls({ id }: { id: string }) {
+  const available = useHas("runs.calls");
+  const may = useMay("runs.calls") && available;
+  const calls = useOp("runs.calls", { id }, { enabled: may, topics: ["messages", "run_calls", "approvals"] });
+  if (!may) return null;
+  return (
+    <Section title={t("Steps")} className="mt-7">
+      <Load
+        query={calls}
+        empty={
+          <p className="py-2 text-mute">
+            {t("No tool calls recorded here. Check the reply for steps reported by your AI.")}
+          </p>
+        }
+      >
+        {(list) => <Actions list={list} />}
       </Load>
-    </Panel>
+    </Section>
   );
 }
 
@@ -313,15 +342,16 @@ function spent(ms: number) {
 }
 function Call({ c, named }: { c: RunCall; named: boolean }) {
   const [open, setOpen] = useState(false);
+  const owner = useOwner();
   const name = toolName(c.name);
-  const details = name && !privateStep(name) && (c.input !== undefined || c.output !== undefined);
+  const details = owner && name && !privateStep(name) && (c.input !== undefined || c.output !== undefined);
   const span = c.state === "done" || c.state === "failed" ? spent(c.updated_at - c.created_at) : null;
   const status = {
     started: t("Working"),
     asked: t("Waiting for approval"),
     done: t("Done"),
     failed: t("Did not work"),
-    lost: t("Cut short"),
+    lost: t("Cut short, outcome unknown"),
   }[c.state];
   return (
     <Row
