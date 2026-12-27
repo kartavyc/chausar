@@ -1,3 +1,5 @@
+import { uniqueFiles } from "./draft-recovery";
+import type { NewChatArea } from "./new-draft";
 import type { DraftSkill } from "./use-here";
 import { useCallback, useSyncExternalStore } from "react";
 import type { Choice, RequestedTool } from "@/contracts";
@@ -134,23 +136,25 @@ function read(key: string): State {
           (choice.effort == null || ["minimal", "low", "medium", "high", "max"].includes(choice.effort))
             ? { provider_id: choice.provider_id, model: choice.model, effort: choice.effort }
             : null,
-        files: files.map(({ key, name, size, mime, file }) => {
-          if (
-            typeof key !== "string" ||
-            typeof name !== "string" ||
-            typeof mime !== "string" ||
-            typeof size !== "number"
-          )
-            throw new TypeError();
-          if (
-            file &&
-            typeof file.id === "string" &&
-            typeof file.sha256 === "string" &&
-            typeof file.version === "number"
-          )
-            return { key, name, size, mime, file };
-          return { key, name, size, mime, file: null, failed: t("Attach again") };
-        }),
+        files: uniqueFiles(
+          files.map(({ key, name, size, mime, file }) => {
+            if (
+              typeof key !== "string" ||
+              typeof name !== "string" ||
+              typeof mime !== "string" ||
+              typeof size !== "number"
+            )
+              throw new TypeError();
+            if (
+              file &&
+              typeof file.id === "string" &&
+              typeof file.sha256 === "string" &&
+              typeof file.version === "number"
+            )
+              return { key, name, size, mime, file };
+            return { key, name, size, mime, file: null, failed: t("Attach again") };
+          }),
+        ),
       };
     };
     const data: State = JSON.parse(raw);
@@ -341,7 +345,7 @@ export function useDraftKey(area: string) {
   return useDraftKeys()(area);
 }
 
-export function useDraftText(area: "home" | "new" | "plan") {
+export function useDraftText(area: "home" | NewChatArea | "plan") {
   return useStore(draftStore(useDraftKey(area)), (d) => d.text);
 }
 

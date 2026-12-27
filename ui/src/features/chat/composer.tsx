@@ -41,7 +41,8 @@ import { ChatConnections } from "./connect";
 import { sideNotice, useSideQuestion } from "./side-question";
 
 import { AttachmentTray, useAttachments } from "./attachments";
-import { draftStore, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
+import { draftStore, hasContents, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
+import { recoverRejected } from "./draft-recovery";
 import { DraftTools } from "./draft-tools";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
@@ -72,7 +73,7 @@ export type ComposerHandle = {
 };
 
 export function Composer({
-  draftKey: areaKey,
+  draftKey: draftArea,
   onModeBusy,
   placeholder,
   team,
@@ -120,7 +121,8 @@ export function Composer({
   ref?: Ref<ComposerHandle>;
 }) {
   const call = useCall();
-  const draftKey = useDraftKey(areaKey);
+  const draftKey = useDraftKey(draftArea);
+  const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
   // A shortcut opens its own question. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
   const [scratch] = useState(() =>
@@ -324,6 +326,8 @@ export function Composer({
     setSending(true);
     const signal = tab && suggest.tabs.signal();
     const outgoing = park(draftSource, true);
+    // A late receipt must not take focus from a queue edit or another chat.
+    area.current?.focus();
     try {
       const attached = computer ? { files: [] } : await attachments();
       const scope = tab
@@ -349,25 +353,12 @@ export function Composer({
     } catch (e) {
       const next = draftSource.get();
       if (asError(e).code !== "uncertain") {
-        if (
-          next.replyTo === undefined &&
-          !next.text &&
-          !next.skill &&
-          !next.tab &&
-          !next.tool &&
-          !next.files.length
-        )
-          restore(draftSource, outgoing);
-        else
-          draftSource.set((d) => ({
-            ...d,
-            saved: d.saved.map((entry) => (entry.id === outgoing ? { ...entry, uncertain: false } : entry)),
-          }));
+        if (!hasContents(next) && !next.choice) restore(draftSource, outgoing);
+        else draftSource.set((d) => recoverRejected(d, outgoing));
       } else if (scratch) restore(draftSource, outgoing);
       toastError(asError(e));
     } finally {
       setSending(false);
-      area.current?.focus();
     }
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

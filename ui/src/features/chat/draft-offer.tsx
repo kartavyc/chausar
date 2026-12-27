@@ -1,11 +1,12 @@
 import { useCallback } from "react";
 import { t } from "@/i18n";
 import { Button, store, useStore, type Store } from "@/kit";
+import type { NewChatArea } from "./new-draft";
 import { draftStore, useDraftKey } from "./drafts";
 
 // The incoming prompt must not replace text or silently pick up attachments.
 // Keep it off the address bar, browser history and disk until it is in a draft.
-type Area = "new" | "home";
+type Area = NewChatArea | "home";
 type Offer = { key: string; words: string; file: boolean };
 const offers = new WeakMap<object, Store<{ offer?: Offer }>>();
 function forDraft(key: string) {

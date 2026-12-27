@@ -6,6 +6,7 @@ import { workspaceName } from "@/engine/workspace-name";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { writableHere } from "@/features/chat/draft-writer";
+import { useBrowserDraft, newChatArea } from "@/features/chat/new-draft";
 import { draftStore, useDraftKey } from "@/features/chat/drafts";
 import { canReadTabs, elementLimit, mentionText, tabRef } from "@/features/chat/tab-reference";
 import { useTabRecipient } from "@/features/chat/use-tab-choice";
@@ -14,7 +15,7 @@ import { said } from "@/i18n/said";
 import { Button, Dialog, IconButton, Select, Waiting, cx, useStore } from "@/kit";
 import { closePanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
-import { go, usePath, usePlace } from "@/shell/router";
+import { go } from "@/shell/router";
 import { useTabProfiles } from "./profile-label";
 import type { Frame } from "./stream";
 import { tabSite } from "./words";
@@ -29,9 +30,7 @@ export function ElementButton({ tab, frame, compact }: { tab: Tab; frame: Frame 
     "people.me",
     "conversations.get",
   ]);
-  const { path } = usePlace();
-  const chat = usePath("/chat/:id")?.id ?? (path === "/chat" ? "new" : undefined);
-  const draft = useDraftKey(chat ?? "new");
+  const { chat, draft } = useBrowserDraft();
   const [open, set] = useState(false);
   if (!owner || !available) return null;
   const disabled = !frame || !tab.live || tab.state !== "agent" || !!tab.dialog || !tabSite(tab);
@@ -141,7 +140,7 @@ type Mark = { item: BrowserElement; note: string };
 function Picker({
   tab,
   frame,
-  draft,
+  draft: beside,
   chat,
   close,
 }: {
@@ -153,11 +152,13 @@ function Picker({
 }) {
   const ws = useWorkspace();
   const spaces = useOp("workspaces.list", {});
+  const { team, lead, query } = useAgents();
+  const [to, chooseAgent] = useState<string>();
+  const separate = useDraftKey(newChatArea(to ? [to] : [], lead?.id));
+  const draft = chat ? beside : separate;
   const source = draftStore(draft);
   const current = useStore(source);
   const recipient = useTabRecipient(source);
-  const { team, lead, query } = useAgents();
-  const [to, chooseAgent] = useState<string>();
   const profiles = useTabProfiles();
   const profile = profiles.get(tab.profile_id);
   const allowed =

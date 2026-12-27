@@ -12,6 +12,7 @@ import {
   park,
   useDraftKey,
 } from "@/features/chat/drafts";
+import { newChatArea, type NewChatArea } from "@/features/chat/new-draft";
 import { matchingTools, sameTool } from "@/features/chat/tool-choice";
 import { useToolOptions } from "@/features/chat/use-tool-choice";
 import { kinds } from "@/features/permissions/lines";
@@ -133,7 +134,12 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
       {!available ? (
         <Button onClick={() => go("/settings/ai")}>{t("Connect an AI")}</Button>
       ) : selected ? (
-        <Draft key={selected.request.access_id} request={selected.request} example={example} />
+        <Draft
+          key={selected.request.access_id}
+          request={selected.request}
+          area={agent.lead ? "new" : newChatArea([agent.id])}
+          example={example}
+        />
       ) : (
         <p className="text-sm text-fg2">
           {t("Choose a tool for an editable chat draft. Nothing is sent yet.")}
@@ -145,8 +151,8 @@ function Tools({ server, agent, example }: Props & { agent: Agent }) {
 
 // Hand the normal composer only the engine-approved identity and an optional
 // Chausar example. It rechecks the account, definition and effect before send.
-function Draft({ request, example }: { request: RequestedTool; example?: string }) {
-  const key = useDraftKey("new");
+function Draft({ request, example, area }: { request: RequestedTool; example?: string; area: NewChatArea }) {
+  const key = useDraftKey(area);
   const [conflict, setConflict] = useState<ReturnType<DraftStore["get"]>>();
   const [busy, setBusy] = useState(false);
   function open() {

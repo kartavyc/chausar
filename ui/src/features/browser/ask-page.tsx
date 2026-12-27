@@ -5,12 +5,13 @@ import { workspaceName } from "@/engine/workspace-name";
 import { useAttachments } from "@/features/chat/attachments";
 import { useAudiences } from "@/features/chat/audience";
 import { writableHere } from "@/features/chat/draft-writer";
-import { draftStore, useDraftKey, useHasDraft } from "@/features/chat/drafts";
+import { useBrowserDraft } from "@/features/chat/new-draft";
+import { draftStore, useHasDraft } from "@/features/chat/drafts";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, toast } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { closePanel } from "@/shell/panel";
-import { go, usePath } from "@/shell/router";
+import { go } from "@/shell/router";
 import { Crop, freeze, type Rect } from "./crop";
 
 /** The live view may be beside a chat. Never infer a recipient from the site or
@@ -24,9 +25,8 @@ export function AskPage({
   ready: boolean;
   compact?: boolean;
 }) {
-  const chat = usePath("/chat/:id")?.id;
+  const { chat, draft: key } = useBrowserDraft();
   const owner = useOwner();
-  const key = useDraftKey(chat ?? "new");
   if (!owner) return null;
   return (
     <Capture

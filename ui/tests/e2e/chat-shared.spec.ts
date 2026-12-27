@@ -253,3 +253,38 @@ test("follow-ups can be scheduled from a group chat and stay in that chat", asyn
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect.poll(async () => (await list())[0]?.state).toBe("paused");
 });
+
+test("switching accounts in one tab keeps the shared chat draft and queue edit with their author", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Screen printing");
+  const chat = (await app.call("conversations.create", { title: "Proofs" }, ws)) as Conversation;
+  await app.call("conversations.pause", { id: chat.id }, ws);
+  await app.call("messages.send", { conversation_id: chat.id, text: "Check the proof" }, ws);
+  await app.open(page, "/chat/" + chat.id, ws);
+  const draft = page.locator("textarea[data-message]");
+  const queue = page.getByRole("region", { name: "Waiting in line" });
+  await draft.fill("Owner notes");
+  await page.locator('input[type="file"][multiple]').setInputFiles({
+    name: "specimen.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Fictional specimen"),
+  });
+  await expect(page.getByText(/Saved attachments stay/)).toBeVisible();
+  await queue.getByRole("button", { name: "Change" }).click();
+  await queue.getByRole("textbox").fill("Owner revision");
+  const guest = await member(app, "Nila", [ws]);
+  await enter(page, app, guest.token, chat.id);
+  await expect(draft).toHaveValue("");
+  await expect(page.getByText("specimen.txt")).toHaveCount(0);
+  await expect(queue.getByRole("button", { name: "Continue editing" })).toHaveCount(0);
+  await draft.fill("Nila notes");
+  await page.reload();
+  await expect(draft).toHaveValue("Nila notes");
+  await enter(page, app, app.token, chat.id);
+  await expect(draft).toHaveValue("Owner notes");
+  await expect(page.getByRole("button", { name: "Remove specimen.txt" })).toBeVisible();
+  await queue.getByRole("button", { name: "Continue editing" }).click();
+  await expect(queue.getByRole("textbox")).toHaveValue("Owner revision");
+});

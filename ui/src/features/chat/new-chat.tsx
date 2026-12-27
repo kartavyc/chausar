@@ -1,10 +1,11 @@
 import { DraftOffer, useOfferDraft } from "./draft-offer";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Waiting, cx } from "@/kit";
 import { FirstTask } from "@/features/agents/first-task";
 import { useQueryValue } from "@/shell/router";
-import { Face, useAgents } from "@/features/agents/use-agents";
+import { useNewChat } from "./new-draft";
+import { Face } from "@/features/agents/use-agents";
 import { Starting } from "./starting";
 import { Composer, useDraftText, type ComposerHandle } from "./composer";
 import { useDrop } from "./conversation";
@@ -20,22 +21,21 @@ import { Audience } from "./audience";
 /** A fresh page: who it is for, and where to write. */
 export function NewChat() {
   const [asked] = useQueryValue("with");
-  return <ComposeTo key={asked ?? ""} asked={asked} />;
+  return <ComposeTo key={asked ?? ""} />;
 }
 
-function ComposeTo({ asked }: { asked: string | null }) {
-  const { team, lead, query } = useAgents();
-  const [picked, setPicked] = useState<string[]>(() => (asked ? [...new Set(asked.split(","))] : []));
+function ComposeTo() {
+  const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
-  const draft = useDraftText("new");
-  const setDraft = useOfferDraft("new");
+  const draft = useDraftText(area);
+  const setDraft = useOfferDraft(area);
   const writes = useMay("conversations.create");
   // Older links can suggest words but never displace an existing draft or pick up its files.
   useEffect(() => {
-    if (!text || !writes) return;
+    if (!text || !writes || !query.data) return;
     setDraft(text, { review: true });
     setText(null);
-  }, [text, setText, setDraft, writes]);
+  }, [text, setText, setDraft, writes, query.data]);
   const start = useStartChat();
   const chosen = picked.length
     ? picked.flatMap((id) => team.find((a) => a.id === id) ?? [])
@@ -84,7 +84,7 @@ function ComposeTo({ asked }: { asked: string | null }) {
         </div>
         {writes && (
           <DraftOffer
-            area="new"
+            area={area}
             after={(file) => {
               box.current?.focus();
               if (file) box.current?.pick();
@@ -96,7 +96,7 @@ function ComposeTo({ asked }: { asked: string | null }) {
         ) : (
           <Composer
             ref={box}
-            draftKey="new"
+            draftKey={area}
             recipients={chosen}
             placeholder={
               only

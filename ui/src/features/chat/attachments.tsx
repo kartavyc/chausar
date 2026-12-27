@@ -15,6 +15,7 @@ import { useOwner } from "@/shell/role";
 import { readDrop } from "./desktop-drop";
 import { onThisComputer } from "@/features/files/dropped";
 import { useAudiences } from "./audience";
+import { uniqueFiles } from "./draft-recovery";
 import type { Attached, DraftStore, FileTransfer } from "./drafts";
 import { Thumb, UploadStatus, thumbnail } from "./upload-status";
 
@@ -66,7 +67,8 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   const automatic =
     !scratch && !!owner && !audience.error && here?.other_devices === 0 && !here.pending_invite;
   const setFiles = (change: (list: Attached[]) => Attached[]) =>
-    source.set((d) => ({ ...d, files: change(d.files) }));
+    // Choosing a newer version can resolve several restored references to one file.
+    source.set((d) => ({ ...d, files: uniqueFiles(change(d.files)) }));
   const [sendingFile, setSendingFile] = useState<FileTransfer>();
   const transmit = async (item: Attached, ownerDraft: boolean) => {
     const task = item.transfer;

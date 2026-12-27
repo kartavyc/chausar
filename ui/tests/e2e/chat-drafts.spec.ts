@@ -183,3 +183,149 @@ test("usage limits can be reviewed and raised from the conversation", async ({ p
   await button(page, "Carry on").click();
   await expect.poll(async () => (await latest())?.budget.tokens).toBe(20000);
 });
+
+test("a delayed rejection restores the side draft without taking over a queued edit or the group", async ({
+  page,
+  app,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const ws = await app.workspace("Birch workshop");
+  const lead = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const artist = (await app.call("agents.create", { name: "Mina" }, ws)) as { id: string };
+  const group = (await app.call(
+    "conversations.create",
+    {
+      kind: "group",
+      title: "Paper samples",
+      agent_ids: [lead.id, artist.id],
+    },
+    ws,
+  )) as { id: string };
+  const side = (await app.call(
+    "conversations.create",
+    {
+      parent_id: group.id,
+      title: "Ink colours",
+      agent_ids: [artist.id],
+    },
+    ws,
+  )) as { id: string };
+  await app.call("conversations.pause", { id: side.id }, ws);
+  const input = { conversation_id: side.id };
+  await app.call("messages.send", { ...input, text: "Waiting for proof" }, ws);
+
+  let reject: (() => void) | undefined;
+  const sends: string[] = [];
+  await page.routeWebSocket(/.*/, (socket) => {
+    const engine = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      if (frame.op !== "messages.send") return engine.send(raw);
+      sends.push(frame.input.conversation_id);
+      if (sends.length > 1) return engine.send(raw);
+      reject = () =>
+        socket.send(
+          JSON.stringify({
+            id: frame.id,
+            error: { code: "conflict", message: "Proof unavailable" },
+          }),
+        );
+    });
+  });
+  await app.open(page, "/chat/" + group.id + "?panel=conversation:" + side.id, ws);
+  const main = page.getByRole("textbox", { name: /Message Chausar or @mention/ });
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const draft = panel.locator("textarea[data-message]");
+  const queue = panel.getByRole("region", { name: "Waiting in line" });
+  const edit = queue.getByRole("textbox");
+  const attach = async (name: string) => {
+    await panel.locator('input[type="file"][multiple]').setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from("Fictional " + name),
+    });
+    await expect(panel.getByText(/Saved attachments stay/)).toBeVisible();
+  };
+  await main.fill("Order more paper");
+  await draft.fill("Review the ink");
+  await attach("swatch.txt");
+  await draft.press("Enter");
+  await expect.poll(() => sends).toEqual([side.id]);
+  await draft.fill("Include the blue sample");
+  await attach("blue.txt");
+  await queue.getByRole("button", { name: "Change" }).click();
+  await edit.fill("Waiting for revised proof");
+  reject!();
+  const combined = "Review the ink\n\nInclude the blue sample";
+  await expect(draft).toHaveValue(combined);
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveValue("Waiting for revised proof");
+
+  // Older saved states can reference the same uploaded version under two tray keys.
+  await page.evaluate(
+    ([workspace, chat]) => {
+      const key = "chausar.chat-draft.v1." + JSON.stringify([location.host, workspace, chat]);
+      const saved = JSON.parse(localStorage.getItem(key)!);
+      saved.files.push({ ...saved.files[0], key: "duplicate" });
+      localStorage.setItem(key, JSON.stringify(saved));
+    },
+    [ws, side.id],
+  );
+  await page.reload();
+  await expect(main).toHaveValue("Order more paper");
+  await expect(draft).toHaveValue(combined);
+  for (const name of ["swatch.txt", "blue.txt"]) {
+    await expect(button(page, "Remove " + name)).toHaveCount(1);
+    await expect(panel.getByRole("button", { name: "Remove " + name })).toBeVisible();
+  }
+  await queue.getByRole("button", { name: "Continue editing" }).click();
+  await expect(edit).toHaveValue("Waiting for revised proof");
+  await expect(panel.getByText(/Saved drafts|Delivery was not confirmed/)).toHaveCount(0);
+  expect(await app.call("messages.queue", input, ws)).toMatchObject([
+    { state: "held", text: "Waiting for proof" },
+  ]);
+  expect(sends).toEqual([side.id]);
+
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect
+    .poll(() => app.call("messages.queue", input, ws))
+    .toMatchObject([
+      { state: "held", text: "Waiting for proof" },
+      { text: combined, files: [{ name: "swatch.txt" }, { name: "blue.txt" }] },
+    ]);
+  await expect(edit).toHaveValue("Waiting for revised proof");
+  await expect(main).toHaveValue("Order more paper");
+  expect(sends).toEqual([side.id, side.id]);
+});
+
+test("new chat keeps drafts and uploaded files with the selected agents across reloads", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Printed samples");
+  const create = async (name: string) => (await app.call("agents.create", { name }, ws)) as { id: string };
+  const first = await create("Mira");
+  const second = await create("Lata");
+  const open = (id: string) => page.goto(app.url + "/chat/new?with=" + id);
+  const draft = page.locator("textarea[data-message]");
+  await app.open(page, "/chat/new?with=" + first.id, ws);
+  await draft.fill("Mira's outline");
+  await upload(page);
+  await expect(page.getByText(/Saved attachments stay/)).toBeVisible();
+  await open(second.id);
+  await expect(draft).toHaveValue("");
+  await expect(button(page, "Remove agenda.txt")).toHaveCount(0);
+  await draft.fill("Lata's outline");
+  const picker = page.getByRole("group", { name: "Who it is for" });
+  await picker.getByRole("button", { name: "Mira" }).click();
+  await expect(draft).toHaveValue("");
+  await draft.fill("Joint outline");
+  await page.reload();
+  await expect(draft).toHaveValue("Joint outline");
+  await open(first.id);
+  await expect(draft).toHaveValue("Mira's outline");
+  await expect(button(page, "Remove agenda.txt")).toBeVisible();
+  await open(second.id);
+  await expect(draft).toHaveValue("Lata's outline");
+  expect(await app.call("conversations.list", {}, ws)).toEqual([]);
+});
