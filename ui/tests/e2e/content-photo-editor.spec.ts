@@ -89,7 +89,8 @@ test("a Marketplace photo edit stays unsaved through comparison then exports the
   await expect(modal).toContainText("workspace’s library");
   await expect(modal.getByRole("checkbox", { name: "daybreak.png" })).toBeVisible();
   await expect(modal).not.toContainText("unrelated.png");
-  await modal.getByRole("checkbox", { name: "daybreak.png" }).check();
+  await modal.getByRole("checkbox", { name: "daybreak.png" }).click();
+  await expect(modal.getByText("daybreak.png", { exact: true })).toBeVisible();
   const save = modal.getByRole("button", { name: "Save as design" });
   await expect(save).toBeEnabled();
   const original = await edited(page).getAttribute("src");
@@ -193,7 +194,9 @@ test("the Studio imports a photo transparently and cancelling a resized preview 
     mimeType: "image/png",
     buffer: Buffer.from(await product(page), "base64"),
   });
-  await modal.getByRole("checkbox", { name: "poster.png" }).check();
+  // Selection replaces the picker. Verify the editor instead of waiting for a checked state.
+  await modal.getByRole("checkbox", { name: "poster.png" }).click();
+  await expect(modal.getByText("poster.png", { exact: true })).toBeVisible();
   await modal.getByRole("combobox", { name: "Size" }).click();
   await page.getByRole("option", { name: /Portrait/ }).click();
   await expect(modal).toContainText("1080 × 1350 px");
@@ -272,7 +275,8 @@ test("an installed Marketplace tool leads to the exact editor and availability i
   await page.getByRole("link", { name: "Remove background", exact: true }).click();
   await expect(page).toHaveURL(/content\?tool=background/);
   const modal = dialog(page);
-  await modal.getByRole("checkbox", { name: "roast.png" }).check();
+  await modal.getByRole("checkbox", { name: "roast.png" }).click();
+  await expect(modal.getByText("roast.png", { exact: true })).toBeVisible();
   await expect(modal.getByRole("button", { name: "Fetch it" })).toBeVisible();
   await expect(modal.getByRole("checkbox", { name: "Remove background" })).toHaveCount(0);
   await expect(app.call("content.projects", {}, ws)).resolves.toEqual([]);
