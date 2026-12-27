@@ -104,7 +104,6 @@ export function StepPanel({
             {listed.length > 0 && <Problems list={listed} />}
             <p className="-mb-2 text-sm text-mute">{t(kindNames[step.kind])}</p>
             <Setup
-              key={step.id}
               step={step}
               def={def}
               workflow={workflow}
@@ -113,7 +112,7 @@ export function StepPanel({
               set={set}
               change={change}
             />
-            <ConnectionsPanel key={step.id} step={step} def={def} change={change} />
+            <ConnectionsPanel step={step} def={def} change={change} />
             <Care step={step} def={def} change={change} />
           </ValuesProvider>
         )}

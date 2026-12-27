@@ -39,6 +39,8 @@ test("changing a manual start to a time never starts work and a stale Run dialog
   await expect
     .poll(async () => (await read()).definition.nodes?.[0]?.config)
     .toMatchObject({ on: "schedule", skip_if_running: true });
+  await expect(page.getByRole("radiogroup", { name: "What sets it off" })).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "Ask for", exact: true })).toHaveCount(0);
   await skip.uncheck();
   await expect
     .poll(async () => (await read()).definition.nodes?.[0]?.config?.skip_if_running)
