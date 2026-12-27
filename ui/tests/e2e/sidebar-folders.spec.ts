@@ -221,6 +221,42 @@ test("direct navigation preserves pair-specific drafts and a new login sees only
   );
 });
 
+test("a copied sidebar cannot reveal names in another workspace and damaged names leave the layout usable", async ({
+  app,
+  page,
+}) => {
+  const first = await app.workspace("Studios");
+  const second = await app.workspace("Shop");
+  const { create, group, button } = sidebar(page);
+  await app.open(page, "/files", first);
+  await create("Do not share this quote");
+  await expect(group("Do not share this quote")).toBeVisible();
+  await page.evaluate(
+    ([from, to]) => {
+      const source = Object.keys(localStorage).find(
+        (k) => k.startsWith("chausar.sidebar.layout.") && k.includes(from),
+      )!;
+      const raw = localStorage.getItem(source)!;
+      if (!JSON.parse(raw).sealed) throw new Error("Missing protected names");
+      localStorage.setItem(source.replace(from, to), raw);
+      localStorage.setItem(source, JSON.stringify({ ...JSON.parse(raw), sealed: "broken" }));
+    },
+    [first, second],
+  );
+  await app.open(page, "/files", second);
+  await expect(group("Folder 1")).toBeVisible();
+  await create("Fresh name");
+  await page.reload();
+  await expect(group("Fresh name")).toBeVisible();
+  await expect(button("Do not share this quote")).toHaveCount(0);
+  await app.open(page, "/files", first);
+  await expect(group("Folder 1")).toBeVisible();
+  await create("A new quote");
+  await page.reload();
+  await expect(group("A new quote")).toBeVisible();
+  await expect(button("Do not share this quote")).toHaveCount(0);
+});
+
 test("the agent menu opens the existing Marketplace review for this agent without submitting", async ({
   app,
   page,

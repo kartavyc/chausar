@@ -130,6 +130,8 @@ export function Menu({
       <M.Trigger asChild>{trigger}</M.Trigger>
       <M.Portal>
         <M.Content
+          // A controlled menu can remain mounted during its exit animation.
+          inert={open === false}
           aria-label={label}
           align={align}
           side={side}
