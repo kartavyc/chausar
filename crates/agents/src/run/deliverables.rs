@@ -11,6 +11,8 @@ use serde_json::json;
 use std::collections::HashSet;
 
 const MAX_FILES: usize = 20;
+pub(super) const DELIVERY_WARNING: &str =
+    "Some files could not be attached. Check the latest versions in Files before using them.";
 
 fn permits(tx: &Tx, run: &Run) -> Result<bool> {
     let device = match &run.actor {
@@ -136,9 +138,7 @@ pub(super) fn release(tx: &Tx, run: &Run) -> Result<()> {
             message::append(tx, &id, None, part)?;
         }
         if skipped {
-            let warning =
-                "Some files could not be attached. Check the latest versions in Files before using them.";
-            message::append(tx, &id, None, &Part::note(warning))?;
+            message::append(tx, &id, None, &Part::note(DELIVERY_WARNING))?;
         }
         message::index(tx, &id)?;
         tx.emit(NewEvent::new(

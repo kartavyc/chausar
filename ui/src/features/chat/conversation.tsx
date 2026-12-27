@@ -1,7 +1,7 @@
 /** One conversation: what was said, what is happening, what waits in line, and where to write. */
 import { useDraftWriter } from "./draft-writer";
 import { InitialChat } from "./initial";
-import { Activity } from "lucide-react";
+import { Activity, CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDesktopDrop } from "./desktop-drop";
 import { type Conversation, type Message, useAction, useCall, useOp } from "@/engine";
@@ -258,7 +258,29 @@ function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
   const inspect = useMay("runs.get");
   const run = work.data?.[0];
   const { byId } = useAgents();
+  const check = inspect && run?.state === "done" && !!byId.get(run.agent_id)?.finish_check;
+  const result = useOp(
+    "runs.get",
+    { id: run?.id ?? "" },
+    {
+      enabled: check,
+      topics: ["agents", "messages", "runs"],
+    },
+  );
   if (!inspect || !run || !["stopped", "failed", "over_budget", "done"].includes(run.state)) return null;
+  if (check && result.data?.id === run.id && result.data.finish_review) {
+    return (
+      <Button
+        kind="ghost"
+        size="sm"
+        icon={CircleAlert}
+        className="max-w-full px-1.5! text-xs! text-wait-strong!"
+        onClick={() => openPanel("run", run.id)}
+      >
+        {t("Review the reply")}
+      </Button>
+    );
+  }
   const used = (run.used.input_tokens ?? 0) + (run.used.output_tokens ?? 0);
   const label =
     run.state === "failed"

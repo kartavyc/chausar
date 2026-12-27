@@ -55,6 +55,9 @@ pub struct AgentCreate {
     /// Ask for a brief opening plan in longer work. The stricter plan_first still takes priority.
     #[serde(default)]
     pub brief_plan: bool,
+    /// Flag possible gaps after a tool reply. Local checks only, with no retries.
+    #[serde(default)]
+    pub finish_check: bool,
 }
 /// Leave a field out to keep it. An empty text clears it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -110,6 +113,8 @@ pub struct AgentUpdate {
     /// Change the opening plan preference without changing the approval requirement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brief_plan: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_check: Option<bool>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]

@@ -405,6 +405,9 @@ export const hi = {
   "Without a choice here it waits.": "यहाँ चुने बिना यह इंतज़ार करता है।",
   "Take away {name}": "{name} हटाएँ",
   "Add to the list": "सूची में जोड़ें",
+  "Check replies for unfinished work": "अधूरे काम के लिए जवाब जाँचें",
+  "In direct chats, flag open steps, failed changes, missing files or repeated replies after using tools. This check runs on your computer and never retries a task.":
+    "सीधी चैट में टूल इस्तेमाल करने के बाद अधूरे चरण, विफल बदलाव, छूटी फ़ाइलें या दोहराए जवाब दिखाएँ। यह जाँच आपके कंप्यूटर पर होती है और काम अपने आप दोबारा नहीं करती।",
   "When it may tell you": "यह आपको कब बताए",
   "Only when it needs me": "सिर्फ़ जब इसे मेरी ज़रूरत हो",
   "A question, a yes to give or work that is stuck.": "कोई सवाल, हाँ कहना हो या काम अटका हो।",

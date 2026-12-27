@@ -2521,6 +2521,10 @@
       "crate": "content"
     },
     {
+      "text": "Check replies before marking work finished",
+      "crate": "agents"
+    },
+    {
       "text": "Check rights for a use",
       "crate": "content"
     },

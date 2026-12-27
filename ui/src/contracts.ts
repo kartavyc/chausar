@@ -263,6 +263,8 @@ export type Agent = {
   dir?: string;
   /** Ask the AI to show a short plan at the start of longer work. Does not grant permission. */
   brief_plan?: boolean;
+  /** Flag possible gaps after a tool reply. Local checks only, with no retries. */
+  finish_check?: boolean;
   /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
   copy_revision?: string | null;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
@@ -333,6 +335,8 @@ export type AgentCreate = {
   origin?: string | null;
   /** Ask for a brief opening plan in longer work. The stricter plan_first still takes priority. */
   brief_plan?: boolean;
+  /** Flag possible gaps after a tool reply. Local checks only, with no retries. */
+  finish_check?: boolean;
 };
 
 export type AgentDraft = {
@@ -410,6 +414,7 @@ export type AgentUpdate = {
   expected_folder?: string | null;
   /** Change the opening plan preference without changing the approval requirement. */
   brief_plan?: boolean | null;
+  finish_check?: boolean | null;
 };
 
 /** An agent as the owner reads it before agreeing. */
@@ -4128,6 +4133,8 @@ export type Finding3 = {
   /** True means it cannot be used as it is. */
   blocks: boolean;
 };
+
+export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply";
 
 export type FinishTodo = {
   id: string;
@@ -11432,6 +11439,8 @@ export type Run = {
   /** Result of checking the goal. */
   report?: Report | null;
   plan: PlanStep[];
+  /** An optional local warning on runs.get. Never changes completion, goals or permissions. */
+  finish_review?: FinishReview | null;
   /** Where its plan stands, when nothing may change before the owner's yes to it (`plan`). */
   plan_gate?: PlanGate | null;
   turn: number;

@@ -23,23 +23,25 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
         // a retry which already has a time. Approvals have their own notices.
         let mut q = db.prepare_cached(
             "WITH visible AS (
-              SELECT id, coalesce(json_extract(profile,'$.notify'),'needs_you') AS level
+              SELECT id, coalesce(json_extract(profile,'$.notify'),'needs_you') AS level,
+                json_extract(profile,'$.finish_check') AS review
               FROM agents WHERE workspace_id=?1 AND hidden=0 AND state<>'archived'
-            ), alerts(kind,revision,conversation_id,at) AS (
+            ), alerts(kind,revision,conversation_id,at,review_run) AS (
               SELECT CASE WHEN w.kind='owner' THEN 'question' ELSE 'connection' END,
-                w.id, r.conversation_id, w.created_at
+                w.id, r.conversation_id, w.created_at, NULL
               FROM run_waits w JOIN runs r ON r.id=w.run_id
               JOIN visible a ON r.agent_id=a.id JOIN conversations c ON c.id=r.conversation_id
               WHERE w.workspace_id=?1 AND r.workspace_id=?1 AND c.workspace_id=?1 AND c.state<>'archived'
                 AND a.level<>'nothing' AND w.state='open' AND r.state='waiting'
                 AND (w.kind IN ('owner','connection') OR (w.kind='provider' AND w.until IS NULL))
               UNION ALL
-              SELECT 'stuck', t.id||':'||t.attempts, NULL, t.updated_at
+              SELECT 'stuck', t.id||':'||t.attempts, NULL, t.updated_at, NULL
               FROM tasks t JOIN visible a ON a.id=t.agent_id
               WHERE t.workspace_id=?1 AND t.state IN ('stuck','failed') AND a.level<>'nothing'
               UNION ALL
               SELECT CASE WHEN r.state='done' THEN 'finished' ELSE 'stopped' END,
-                r.id||':'||r.updated_at, r.conversation_id, r.updated_at
+                r.id||':'||r.updated_at, r.conversation_id, r.updated_at,
+                CASE WHEN a.review AND r.kind='chat' AND r.state='done' THEN r.id END
               FROM runs r JOIN visible a ON r.agent_id=a.id JOIN conversations c ON c.id=r.conversation_id
               LEFT JOIN conversation_reads p ON p.conversation_id=c.id AND p.device_id=?2
               WHERE r.workspace_id=?1 AND c.workspace_id=?1 AND c.state<>'archived'
@@ -51,13 +53,20 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
                         AND m.run_id=r.id AND m.state='complete' AND m.sender='agent'
                         AND m.seq>CASE WHEN ?2 IS NULL THEN c.read_upto ELSE coalesce(p.read_upto,0) END))))
             )
-            SELECT kind,revision,conversation_id,at FROM alerts
+            SELECT kind,revision,conversation_id,at,review_run FROM alerts
             ORDER BY kind='finished',at DESC,revision DESC LIMIT 100",
         )?;
-        let rows = q.query_map(params![ws,device,since], |r| Ok(WorkNotice {
+        let rows = q.query_map(params![ws,device,since], |r| Ok((WorkNotice {
             kind:r.get(0)?, revision:r.get(1)?, conversation_id:r.get(2)?,at:r.get(3)?,
-        }))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        },r.get::<_, Option<String>>(4)?)))?;
+        rows.map(|row| {
+            let (mut notice, id) = row?;
+            if let Some(id) = id && super::review::check(db, ws, &id)?.is_some() {
+                // Never include a reason, tool result or conversation text in a notification.
+                notice.kind = "review".into();
+            }
+            Ok(notice)
+        }).collect()
     })
 }
 

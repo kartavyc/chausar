@@ -285,6 +285,14 @@ function Notices({ a, save }: { a: Agent; save: Save }) {
       <p className="mt-1 text-sm text-mute">
         {t("This is for notices on your computer. Turn those on in Settings.")}
       </p>
+      <Switch
+        label={t("Check replies for unfinished work")}
+        checked={!!a.finish_check}
+        onChange={(finish_check) => save({ finish_check })}
+        hint={t(
+          "In direct chats, flag open steps, failed changes, missing files or repeated replies after using tools. This check runs on your computer and never retries a task.",
+        )}
+      />
     </Section>
   );
 }

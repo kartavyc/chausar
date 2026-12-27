@@ -21,6 +21,15 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Review the reply": "जवाब जाँचें",
+  "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",
+  "The last change failed.": "आखिरी बदलाव विफल रहा।",
+  "The last change has no confirmed result. Check it before trying again.":
+    "आखिरी बदलाव की पुष्टि नहीं हुई है। दोबारा प्रयास करने से पहले जाँचें।",
+  "A file could not be attached. Check Files for the latest version.":
+    "एक फ़ाइल नहीं जोड़ी जा सकी। ताज़ा संस्करण के लिए फ़ाइलें देखें।",
+  "The reply repeats the previous answer to a different question.":
+    "इस जवाब में दूसरे सवाल का पिछला जवाब दोहराया गया है।",
   Tools: "टूल",
   "Review for learning": "सीखने के लिए समीक्षा",
   "Review queued": "समीक्षा कतार में है",

@@ -12,6 +12,8 @@ pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
 mod notices;
+mod review;
+pub use review::FinishReview;
 pub mod turn;
 pub mod waits;
 pub mod write;
@@ -106,6 +108,9 @@ pub struct Run {
     /// Result of checking the goal.
     pub report: Option<Report>,
     pub plan: Vec<PlanStep>,
+    /// An optional local warning on runs.get. Never changes completion, goals or permissions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_review: Option<FinishReview>,
     /// Where its plan stands, when nothing may change before the owner's yes to it (`plan`).
     pub plan_gate: Option<PlanGate>,
     pub turn: u32,
@@ -177,6 +182,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         goal: opt(r, "goal")?,
         report: opt(r, "report")?,
         plan: json_col(r, "plan")?,
+        finish_review: None,
         plan_gate: None, // worked out in `told`
         turn: r.get("turn")?,
         checks: r.get("checks")?,
@@ -327,7 +333,13 @@ pub(crate) fn register(s: &mut Setup) {
         Op::read("runs.get", "Look at one run").describe("One piece of work: its state, what it is waiting for, what it used, and whether its goal was met."),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| in_workspace(db, &ws, &i.id))
+            c.read(|db| {
+                let mut run = in_workspace(db, &ws, &i.id)?;
+                if matches!(c.actor, Actor::Owner | Actor::Person { .. }) && run.state == RunState::Done && run.kind == RunKind::Chat {
+                    run.finish_review = review::check(db, &ws, &i.id)?;
+                }
+                Ok(run)
+            })
         },
     );
     o.add(Op::read("runs.list", "List what agents are doing").describe("What agents are doing or did, newest first."), |c: Ctx, i: RunsList| async move {

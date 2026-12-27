@@ -254,7 +254,10 @@ fn work_updates(list: &mut Vec<NoticeLine>, work: &[Value], hi: bool) {
             continue;
         }
         let single = things.len() == 1;
+        let single_review = single && first["kind"] == "review";
         let title = match (done, hi) {
+            (false, true) if single_review => "जवाब जाँचें",
+            (false, false) if single_review => "Review the reply",
             (true, true) => "काम पूरा हुआ",
             (true, false) => "Work finished",
             (false, true) => "काम में आपकी मदद चाहिए",
@@ -276,6 +279,8 @@ fn work_updates(list: &mut Vec<NoticeLine>, work: &[Value], hi: bool) {
                     (Some("question"), true) => "सवाल का जवाब देने के लिए चैट खोलें।",
                     (Some("connection"), false) => "Open the chat to check a connection.",
                     (Some("connection"), true) => "कनेक्शन जाँचने के लिए चैट खोलें।",
+                    (Some("review"), false) => "Open the chat to check the result.",
+                    (Some("review"), true) => "नतीजा जाँचने के लिए चैट खोलें।",
                     (Some("stopped"), false) => "Open the chat to see why work stopped.",
                     (Some("stopped"), true) => "काम क्यों रुका, यह देखने के लिए चैट खोलें।",
                     (_, false) => "Open the chat to see the result.",

@@ -1,5 +1,5 @@
 /** How something was made: who, with what, how long it took, what it cost, and every step. */
-import { Square } from "lucide-react";
+import { CircleAlert, Square } from "lucide-react";
 import { type Run, type RunCall, useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import {
@@ -170,8 +170,27 @@ function CarryOn({ run }: { run: Run }) {
   );
 }
 
+function FinishReview({ reason }: { reason: NonNullable<Run["finish_review"]> }) {
+  const reasons = {
+    open_plan: t("A plan step is still marked open."),
+    action_failed: t("The last change failed."),
+    action_uncertain: t("The last change has no confirmed result. Check it before trying again."),
+    file_missing: t("A file could not be attached. Check Files for the latest version."),
+    repeat_reply: t("The reply repeats the previous answer to a different question."),
+  };
+  return (
+    <aside className="mb-5 flex items-start gap-2 rounded-lg border border-line bg-hover p-3">
+      <CircleAlert size={16} aria-hidden className="mt-0.5 shrink-0 text-wait-strong" />
+      <div>
+        <h3 className="font-medium">{t("Review the reply")}</h3>
+        <p className="mt-1 text-sm text-fg2">{reasons[reason]}</p>
+      </div>
+    </aside>
+  );
+}
+
 export default function RunPanel({ id }: PanelProps) {
-  const run = useOp("runs.get", { id });
+  const run = useOp("runs.get", { id }, { topics: ["messages", "runs", "agents"] });
   const calls = useOp("runs.calls", { id }, { topics: ["messages"] });
   const stop = useAction("runs.stop");
   const mayStop = useMay("runs.stop");
@@ -195,6 +214,7 @@ export default function RunPanel({ id }: PanelProps) {
                   </Button>
                 )}
               </div>
+              {r.finish_review && <FinishReview reason={r.finish_review} />}
               {r.error && <ErrorNote className="mb-5" error={r.error} />}
               {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
               <Facts

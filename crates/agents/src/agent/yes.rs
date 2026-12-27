@@ -170,6 +170,11 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
             yes_no(w.brief_plan, "Yes", "No"),
             false,
         ),
+        line(
+            Shown::new("Check replies before marking work finished", yes_no(p.finish_check, "Yes", "No")),
+            yes_no(w.finish_check, "Yes", "No"),
+            false,
+        ),
         line(Shown::new("Tells you about", notify(p.notify)), notify(w.notify), false),
         line(
             Shown::new("New messages", yes_no(p.steer, "Join the work in progress", "Wait their turn")),
