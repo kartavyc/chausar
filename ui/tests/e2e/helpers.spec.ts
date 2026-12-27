@@ -43,7 +43,7 @@ test("follow delegated work in chat and Work, inspect results and stop the right
   const group = page.getByRole("button", { name: /Working together/ });
   await expect(group).toContainText("1 of 2 finished");
   await group.click();
-  const dialog = page.getByRole("dialog", { name: "Working together" });
+  const dialog = page.getByRole("complementary", { name: "Details" });
   await dialog.getByRole("button", { name: /Meera.*Choose the palette/ }).click();
   await expect(dialog.getByRole("heading", { name: "Result" })).toBeVisible();
   await expect(dialog).toContainText("A green and cream palette suits spring.");
@@ -65,7 +65,7 @@ test("follow delegated work in chat and Work, inspect results and stop the right
     await panel.goto(app.url + "/#token=" + ok.token);
     await panel.goto(app.url + "/work");
     await panel.getByRole("button", { name: /Working together/ }).click();
-    const readonly = panel.getByRole("dialog", { name: "Working together" });
+    const readonly = panel.getByRole("dialog", { name: "Details" });
     await readonly.getByRole("button", { name: /Asha.*Write the newsletter/ }).click();
     await expect(readonly.getByRole("button", { name: "Open chat" })).toBeVisible();
     await expect(readonly.getByRole("button", { name: "Stop assignment" })).toHaveCount(0);
@@ -87,7 +87,6 @@ test("follow delegated work in chat and Work, inspect results and stop the right
   await expect(dialog.getByRole("button", { name: /Asha.*Write the newsletter/ })).toContainText("Stopped");
   expect((await snapshot())?.find((r) => r.title === "Choose the palette")?.state).toBe("done");
   await page.reload();
-  await group.click();
   await expect(dialog).toContainText("Stopped");
 });
 
@@ -126,7 +125,7 @@ test("guidance is confirmed only after the named helper receives the correction"
   await app.open(page, "/chat/" + chat.id, ws);
   await app.call("messages.send", { conversation_id: chat.id, text: "Prepare the invitation" }, ws);
   await page.getByRole("button", { name: /Working together/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Working together" });
+  const dialog = page.getByRole("complementary", { name: "Details" });
   await dialog.getByRole("button", { name: /Alia.*Design the invitation/ }).click();
   const field = dialog.getByRole("textbox", { name: "Guidance for Alia" });
   await field.fill("Use fern green");

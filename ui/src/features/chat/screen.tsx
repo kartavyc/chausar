@@ -2,7 +2,7 @@ import { useComputers } from "@/features/agents/computers";
 import { useCorrectComputer } from "@/features/agents/open-computer";
 import { ReplySide, useReplySpace } from "./reply-side";
 import { TeamRooms } from "./team-rooms";
-import { MessagesSquare, Plus } from "lucide-react";
+import { MessagesSquare, PanelRightOpen, Plus } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { type Conversation, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -21,6 +21,7 @@ import { ConversationMenu } from "./menu";
 import { NewChat } from "./new-chat";
 import { TeamButton } from "./team";
 import { useMay } from "@/shell/role";
+import { openPanel } from "@/shell/panel";
 import { Beside } from "@/features/plans/beside";
 
 export default function ChatScreen(props: ScreenProps) {
@@ -158,6 +159,12 @@ function ChatActions({ c, find }: { c: Conversation; find: ChatFind }) {
       <TeamButton conversation={c} />
       <FindHereButton find={find} />
       <PinnedHere conversation={c} />
+      <IconButton
+        className="narrow:hidden"
+        icon={PanelRightOpen}
+        label={t("Add a side tab")}
+        onClick={() => openPanel("chat-panes", c.id)}
+      />
       <ConversationMenu conversation={c} showUsage={() => show(c.id)} />
     </>
   );

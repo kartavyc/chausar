@@ -18,6 +18,8 @@ export default defineFeature({
   panels: {
     "agent-terminal": () => import("./agent-terminal"),
     conversation: () => import("./conversation-panel"),
+    helpers: () => import("./helpers").then((m) => ({ default: m.HelperPanel })),
+    "chat-panes": () => import("./workspace-panes"),
     run: () => import("./run-panel"),
   },
   Always: RecentSwitcher,

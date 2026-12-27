@@ -189,7 +189,7 @@ test("parallel assignments survive a restart and only the blocked specialist res
     await expect(line).not.toContainText(/Asha|Nila/);
     expect((await run(lead.id)).waiting).toEqual(saved.waiting);
     await page.getByRole("button", { name: /Working together/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Working together" });
+    const dialog = page.getByRole("complementary", { name: "Details" });
     await dialog.getByRole("button", { name: /Ravi.*Calculate open places/ }).click();
     await expect(dialog).toContainText(missing);
     expect(app.ai.asked).toHaveLength(requestsBefore);

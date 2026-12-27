@@ -491,7 +491,6 @@ export function Composer({
 
   return (
     <div data-screen-composer="" className="relative">
-      {aside.pane}
       {suggest.dialog}
       {suggest.list}
       <div

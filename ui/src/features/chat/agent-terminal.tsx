@@ -16,6 +16,7 @@ import { t } from "@/i18n";
 import { Button, Empty, ErrorNote, Select, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
+import { usePanelNotes } from "@/shell/panel-tabs";
 import { usePath } from "@/shell/router";
 
 export default function AgentTerminal({ id }: PanelProps) {
@@ -35,6 +36,7 @@ export default function AgentTerminal({ id }: PanelProps) {
     <Panel
       flush
       title={dir ? t("Terminal for {name}", { name: agentName(agent.data) }) : t("Agent terminal")}
+      tabTitle={dir ? t("Agent terminal") : null}
     >
       {dir ? (
         <Sessions key={JSON.stringify([ws.id, chat, id, dir])} chat={chat} id={id} dir={dir} />
@@ -55,7 +57,12 @@ function Sessions({ id, chat, dir }: { id: string; chat: string; dir: string }) 
   const ws = useWorkspace();
   const { sessions, recent } = useSessions();
   const list = sessions.filter((s) => agentSession(s, dir, id));
-  const [selected, choose] = useState<string>();
+  const tab = usePanelNotes();
+  const [selected, select] = useState(() => (tab?.notes?.folder === dir ? tab.notes.selection : undefined));
+  const choose = (id: string) => {
+    select(id);
+    tab?.save({ folder: dir, selection: id });
+  };
   const current = list.find((s) => s.id === selected);
   const call = useCall();
   const open = useFolderAction(id, dir, chat, () =>

@@ -25,7 +25,7 @@ const needs = [
 
 // Only mounted for an owner. A chat in another panel or the dock does not own
 // the current route. Replacing its panel could put a page crop in another chat.
-export function BrowserBeside({ chat, mention }: { chat: string; mention?: Mention }) {
+export function BrowserBeside({ chat, mention, text }: { chat: string; mention?: Mention; text?: boolean }) {
   const { path, query } = usePlace();
   const ready = useHasAll(needs);
   const status = useStatus();
@@ -39,14 +39,20 @@ export function BrowserBeside({ chat, mention }: { chat: string; mention?: Menti
   const current = query.get("panel");
   return (
     <>
-      <IconButton
-        label={t("Browse beside chat")}
-        icon={Globe}
-        aria-haspopup="dialog"
-        disabled={status.state !== "online"}
-        pressed={current?.startsWith("browser-tab:") ?? false}
-        onClick={() => show(true)}
-      />
+      {text ? (
+        <Button icon={Globe} disabled={status.state !== "online"} onClick={() => show(true)}>
+          {t("Browse beside chat")}
+        </Button>
+      ) : (
+        <IconButton
+          label={t("Browse beside chat")}
+          icon={Globe}
+          aria-haspopup="dialog"
+          disabled={status.state !== "online"}
+          pressed={current?.startsWith("browser-tab:") ?? false}
+          onClick={() => show(true)}
+        />
+      )}
       {choosing && status.state === "online" && (
         <Picker
           mention={mention}

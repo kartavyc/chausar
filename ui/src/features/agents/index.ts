@@ -19,7 +19,7 @@ export default defineFeature({
     "/agents/known": () => import("./known"),
     "/agents/:id": () => import("./agent"),
   },
-  panels: { agent: () => import("./agent-panel") },
+  panels: { agent: () => import("./agent-panel"), "agent-settings": () => import("./settings-panel") },
   commands: [
     {
       id: "agents.new",

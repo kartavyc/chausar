@@ -1,17 +1,19 @@
-import { X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { use, useEffect, useLayoutEffect, useRef } from "react";
 import type { Agent, Choice, Conversation, SideExchange } from "@/contracts";
-import { type EngineError, asError, useCall, useHas, useStatus, useWorkspace } from "@/engine";
+import { type EngineError, asError, useCall, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
-import { Button, ErrorNote, IconButton, Select, Sheet, Textarea, prefs, useStore } from "@/kit";
+import { Button, ErrorNote, Select, Textarea, Waiting, prefs, useStore } from "@/kit";
+import { store, type Store } from "@/kit/store";
+import { useAgents } from "@/features/agents/use-agents";
+import { useOpenTemporaryPane } from "@/shell/panel-scope";
+import { PanelTools } from "@/shell/panel-tabs";
 import { useAsleep } from "@/shell/asleep";
 import { useNarrow } from "@/shell/layout";
 import { useConversationAccess, useMay } from "@/shell/role";
 import { useDraftKey } from "./drafts";
 
 type Session = {
-  scope: string;
   agent?: string;
   question: string;
   exchanges: SideExchange[];
@@ -23,10 +25,9 @@ type Session = {
 export const sideNotice = () =>
   t("Chausar doesn’t save these questions or answers. The AI provider may keep them.");
 
-// Both entry points use the same uncached call. Only the open sheet holds the
-// exchange. Never put it in a route, shared draft, mutation cache or toast.
-export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
-  const call = useCall();
+// Both entry points use the same uncached call. The live tab owns the
+// exchange and can release it without writing its contents to an address or cache.
+function useQuestionAccess(chat: Conversation | undefined, team: Agent[]) {
   const may = useMay("conversations.side_question");
   const access = useConversationAccess(chat);
   const has = useHas("conversations.side_question");
@@ -54,29 +55,71 @@ export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
     chat?.choice,
     choices.map((a) => [a.id, a.provider_id, a.model, a.effort]),
   ]);
-  const [session, setSession] = useState<Session>();
+  return { enabled, choices, scope };
+}
+
+type QuestionState = { session: Session; scope: string; submit: boolean };
+
+export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
+  const { enabled, choices, scope } = useQuestionAccess(chat, team);
+  const openPanel = useOpenTemporaryPane();
+
+  function open(question = "", from?: HTMLElement | null) {
+    if (!enabled || !chat || !openPanel) return;
+    const agent = chat.agent_ids.length === 1 ? choices[0]?.id : undefined;
+    const data = store<QuestionState>(null, {
+      session: { agent, question, exchanges: [] },
+      scope,
+      submit: !!question && !!agent,
+    });
+    openPanel(chat.id, {
+      title: t("Ask something on the side"),
+      opener:
+        from ?? document.querySelector<HTMLElement>(`[data-conversation-menu="${CSS.escape(chat.id)}"]`),
+      content: <QuestionPane id={chat.id} data={data} />,
+    });
+  }
+
+  return { enabled: enabled && !!openPanel, open };
+}
+
+function QuestionPane({ id, data }: { id: string; data: Store<QuestionState> }) {
+  const query = useOp(
+    "conversations.get",
+    { id },
+    { topics: ["messages", "agents", "devices", "workspaces"] },
+  );
+  const chat = query.error ? undefined : query.data;
+  const { byId, query: agents } = useAgents();
+  const team = chat?.agent_ids.flatMap((agent) => byId.get(agent) ?? []) ?? [];
+  const { enabled, choices, scope } = useQuestionAccess(chat, team);
+  const state = useStore(data);
+  const session = state.session;
+  const call = useCall();
   const pending = useRef<AbortController | null>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  if (session && session.scope !== scope) setSession(undefined);
+  const visible = use(PanelTools)?.visible ?? true;
+  const loading = query.isPending || agents.isPending;
+  const valid = enabled && !agents.error && state.scope === scope;
+  useLayoutEffect(() => {
+    if (!loading && !valid && state.scope !== "")
+      data.set({ session: { question: "", exchanges: [] }, scope: "", submit: false });
+  }, [data, loading, valid, state.scope]);
   useLayoutEffect(() => {
     return () => {
-      pending.current?.abort();
+      const request = pending.current;
+      if (!request) return;
+      request.abort();
       pending.current = null;
+      data.set((old) => ({ ...old, session: { ...old.session, busy: false } }));
     };
-  }, [scope, call]);
+  }, [data, valid, call]);
 
-  function close() {
-    pending.current?.abort();
-    pending.current = null;
-    setSession(undefined);
-    const back = opener.current;
-    requestAnimationFrame(() => back?.isConnected && back.focus({ preventScroll: true }));
-  }
+  const setSession = (session: Session) => data.set((current) => ({ ...current, session }));
 
   async function ask(s: Session) {
     const agent = choices.find((a) => a.id === s.agent);
     const question = s.question.trim();
-    if (!enabled || !chat || !agent || s.scope !== scope || !question || s.busy || pending.current) return;
+    if (!valid || !chat || !agent || !question || s.busy || pending.current) return;
     const request = new AbortController();
     pending.current = request;
     setSession({ ...s, busy: true, error: undefined });
@@ -96,7 +139,6 @@ export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
       );
       if (!request.signal.aborted)
         setSession({
-          scope,
           agent: agent.id,
           question: "",
           ai: reply.ai,
@@ -109,31 +151,29 @@ export function useSideQuestion(chat: Conversation | undefined, team: Agent[]) {
     }
   }
 
-  function open(question = "", from?: HTMLElement | null) {
-    if (!enabled || !chat || pending.current) return;
-    opener.current =
-      from ?? document.querySelector<HTMLElement>(`[data-conversation-menu="${CSS.escape(chat.id)}"]`);
-    const first = {
-      scope,
-      agent: chat.agent_ids.length === 1 ? choices[0]?.id : undefined,
-      question,
-      exchanges: [],
-    };
-    setSession(first);
-    // Only a direct user action can start a paid call. For groups, ask who should answer first.
-    if (question && first.agent) void ask(first);
-  }
-
-  const pane = enabled && session?.scope === scope && (
+  useEffect(() => {
+    if (!valid || !state.submit) return;
+    // The composer already confirmed this question. Defer one task so a
+    // development remount can clean up before any call is issued.
+    const start = setTimeout(() => {
+      if (!data.get().submit) return;
+      data.set((old) => ({ ...old, submit: false }));
+      void ask(data.get().session);
+    }, 0);
+    return () => clearTimeout(start);
+  });
+  if (loading) return <Waiting />;
+  if (!valid)
+    return <div className="p-4 text-sm text-fg2">{t("You cannot open a side conversation here.")}</div>;
+  return (
     <Questions
       session={session}
       choices={choices}
       set={setSession}
       send={() => void ask(session)}
-      close={close}
+      visible={visible}
     />
   );
-  return { enabled, open, pane };
 }
 
 function Questions({
@@ -141,13 +181,13 @@ function Questions({
   choices,
   set,
   send,
-  close,
+  visible,
 }: {
   session: Session;
   choices: Agent[];
   set: (s: Session) => void;
   send: () => void;
-  close: () => void;
+  visible: boolean;
 }) {
   const narrow = useNarrow() && window.__CHAUSAR__?.platform !== "desktop";
   const enterSends = useStore(prefs, (p) => p.enterSends) && !narrow;
@@ -157,15 +197,16 @@ function Questions({
   const log = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-    if (!narrow && chosen && !s.busy) area.current?.focus();
+    if (narrow || !chosen || s.busy) return;
+    // The conversation menu returns focus to its trigger when it closes.
+    const frame = requestAnimationFrame(() => {
+      if (area.current?.getClientRects().length) area.current.focus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [s.busy, s.exchanges, chosen, narrow]);
   return (
-    <Sheet open onOpenChange={(o) => !o && close()} title={t("Ask something on the side")}>
+    <div className="flex h-full min-h-0 flex-col">
       <header className="space-y-2 border-b border-line p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-semibold">{t("Ask something on the side")}</h2>
-          <IconButton icon={X} label={t("Close panel")} onClick={close} />
-        </div>
         <p className="text-sm text-fg2">
           {t("The AI can use recent messages, saved notes and current progress. It can’t use tools.")}
         </p>
@@ -202,7 +243,7 @@ function Questions({
         {s.error && <ErrorNote error={s.error} />}
         <Textarea
           ref={area}
-          autoFocus={!narrow}
+          autoFocus={!narrow && visible}
           aria-label={t("Side question")}
           placeholder={t("Side question")}
           autoComplete="off"
@@ -229,6 +270,6 @@ function Questions({
           </Button>
         </div>
       </div>
-    </Sheet>
+    </div>
   );
 }

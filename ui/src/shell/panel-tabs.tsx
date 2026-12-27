@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  ArrowUpRight,
   Bot,
   ClipboardList,
   Ellipsis,
@@ -10,11 +11,17 @@ import {
   Globe,
   Maximize2,
   MessageSquare,
+  MessageSquareDashed,
   Minimize2,
+  PanelRightClose,
   Pin,
   PinOff,
+  Plus,
   Route,
   Rows2,
+  Settings2,
+  SquareTerminal,
+  Users,
   X,
 } from "lucide-react";
 import { createContext, use, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
@@ -24,23 +31,30 @@ import { IconButton } from "@/kit/button";
 import { cx } from "@/kit/cx";
 import { ContextMenu, Menu, type MenuItem } from "@/kit/menu";
 import { type Drop, type Notes, type PanelTab, type usePanelLayout } from "./panel-layout";
+import { go } from "./router";
 
 // Only views that can be revisited by reference. In particular, never retain a
 // setup link, approval, secret input or an arbitrary query string in a tab.
-const kinds = new Map<string, { icon: typeof FileText; read: OpName }>([
+const kinds = new Map<string, { icon: typeof FileText; read: OpName; owner?: boolean }>([
   ["file", { icon: FileText, read: "files.preview" }],
   ["task", { icon: ClipboardList, read: "tasks.get" }],
   ["run", { icon: Route, read: "runs.get" }],
   ["agent", { icon: Bot, read: "agents.list" }],
   ["conversation", { icon: MessageSquare, read: "conversations.get" }],
   ["browser-tab", { icon: Globe, read: "browser.tab" }],
+  ["agent-terminal", { icon: SquareTerminal, read: "terminals.get" }],
+  ["agent-settings", { icon: Settings2, read: "agents.get", owner: true }],
+  ["side-question", { icon: MessageSquareDashed, read: "conversations.side_question" }],
+  ["helpers", { icon: Users, read: "runs.helpers" }],
+  ["chat-panes", { icon: Plus, read: "conversations.get" }],
 ]);
-export function tabRead(kind: string): OpName | undefined {
-  return kinds.get(kind)?.read;
+export function tabKind(kind: string) {
+  return kinds.get(kind);
 }
 
 type Tools = {
   close: () => void;
+  visible: boolean;
   kept: boolean;
   full: boolean;
   toggle: () => void;
@@ -51,7 +65,7 @@ type Tools = {
 };
 export const PanelTools = createContext<Tools | null>(null);
 
-/** Text for the stopped-run form. Per tab, in memory and only in this window. */
+/** Working text and selections. Per tab, in memory and only in this window. */
 export function usePanelNotes() {
   return use(PanelTools);
 }
@@ -112,8 +126,11 @@ type StripProps = {
     markDrop: (mark?: Drop) => void;
     maximized: boolean;
     maximize: () => void;
+    collapse: () => void;
   };
   focus: (id: string | null) => void;
+  close: (id: string) => void;
+  add?: (id: string) => void;
   announce: (message: string) => void;
 };
 
@@ -126,6 +143,8 @@ export function PanelStrip({
   layout,
   desktop,
   focus,
+  close,
+  add,
   announce,
 }: StripProps) {
   const buttons = useRef<HTMLDivElement>(null);
@@ -134,12 +153,12 @@ export function PanelStrip({
   // The DOM is already mounted when a drag starts, even on the first render of a panel.
   const findDrop = (e: PointerEvent, id: string) =>
     dropAt(e, buttons.current?.closest<HTMLElement>("[data-panel]") ?? null, (to) => layout.canDrop(id, to));
-  const name = (tab: PanelTab) => tab.title ?? t("Details");
+  const name = (tab: PanelTab) =>
+    tab.title ?? t(tab.key.startsWith("chat-panes:") ? "Add a side tab" : "Details");
   const choose = (id: string) => {
     layout.select(id);
     focus(id);
   };
-  const close = (id: string) => focus(layout.close(id));
   const move = (id: string, to: Drop) => {
     if (!layout.canDrop(id, to)) return;
     const from = layout.groups.find((g) => g.tabs.some((tab) => tab.key === id))!;
@@ -180,6 +199,15 @@ export function PanelStrip({
         onSelect: desktop.maximize,
       },
       "separator",
+      id.startsWith("conversation:") &&
+        !!tabs[index]?.title && {
+          label: t("Open in chat"),
+          icon: ArrowUpRight,
+          onSelect: () => {
+            layout.close(id);
+            go("/chat/" + encodeURIComponent(id.slice("conversation:".length)));
+          },
+        },
       { label: t("Close tab"), icon: X, onSelect: () => close(id) },
       {
         label: t("Close other tabs"),
@@ -190,6 +218,13 @@ export function PanelStrip({
         },
       },
       { label: t("Close all side tabs"), onSelect: layout.clear },
+      desktop && {
+        label: t("Hide side panel"),
+        icon: PanelRightClose,
+        onSelect: desktop.collapse,
+      },
+      add &&
+        !id.startsWith("chat-panes:") && { label: t("Add a side tab"), icon: Plus, onSelect: () => add(id) },
     ];
   };
   useLayoutEffect(() => {

@@ -21,7 +21,7 @@ import {
 } from "@/kit";
 import { Asleep, useAsleep } from "@/shell/asleep";
 import { useCan } from "@/shell/role";
-import { PanelSlot } from "@/shell/panel";
+import { PanelSlot } from "@/shell/panel-scope";
 import { ConversationView } from "./conversation";
 import { Composer } from "./composer";
 import { Audience } from "./audience";
@@ -193,90 +193,91 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
         </p>
       )}
       <div className="flex min-h-0 flex-1">
-        <main className="flex min-w-0 flex-1 flex-col">
-          {menu ? (
-            <div className="flex flex-col gap-4 overflow-y-auto p-4">
-              {hasDock() && (
-                <>
-                  <Segmented
-                    label={t("Dock position")}
-                    value={prefs.side}
-                    onChange={(side) => set({ side })}
-                    options={[
-                      { value: "left", label: t("Left") },
-                      { value: "right", label: t("Right") },
-                    ]}
-                  />
-                  <Segmented
-                    label={t("Dock size")}
-                    value={prefs.size}
-                    onChange={(size) => set({ size })}
-                    options={[
-                      { value: "small", label: t("Small") },
-                      { value: "normal", label: t("Normal") },
-                      { value: "large", label: t("Large") },
-                    ]}
-                  />
-                  <Switch
-                    label={t("Hide the conversation when I hide the dock")}
-                    checked={prefs.hideHistory}
-                    onChange={(hideHistory) => set({ hideHistory })}
-                  />
-                </>
-              )}
-              <fieldset className="flex flex-col gap-3">
-                <legend className="mb-1 font-semibold">{t("Agents in this dock")}</legend>
-                <p className="text-sm text-fg2">
-                  {t("Select favourites or leave all unchecked to see everyone.")}
-                </p>
-                {team.map((a) => (
-                  <Checkbox
+        <PanelSlot room={chat || active?.id}>
+          <main className="flex min-w-0 flex-1 flex-col">
+            {menu ? (
+              <div className="flex flex-col gap-4 overflow-y-auto p-4">
+                {hasDock() && (
+                  <>
+                    <Segmented
+                      label={t("Dock position")}
+                      value={prefs.side}
+                      onChange={(side) => set({ side })}
+                      options={[
+                        { value: "left", label: t("Left") },
+                        { value: "right", label: t("Right") },
+                      ]}
+                    />
+                    <Segmented
+                      label={t("Dock size")}
+                      value={prefs.size}
+                      onChange={(size) => set({ size })}
+                      options={[
+                        { value: "small", label: t("Small") },
+                        { value: "normal", label: t("Normal") },
+                        { value: "large", label: t("Large") },
+                      ]}
+                    />
+                    <Switch
+                      label={t("Hide the conversation when I hide the dock")}
+                      checked={prefs.hideHistory}
+                      onChange={(hideHistory) => set({ hideHistory })}
+                    />
+                  </>
+                )}
+                <fieldset className="flex flex-col gap-3">
+                  <legend className="mb-1 font-semibold">{t("Agents in this dock")}</legend>
+                  <p className="text-sm text-fg2">
+                    {t("Select favourites or leave all unchecked to see everyone.")}
+                  </p>
+                  {team.map((a) => (
+                    <Checkbox
+                      key={a.id}
+                      label={agentName(a)}
+                      checked={prefs.pins.includes(a.id)}
+                      onChange={(on) =>
+                        set({ pins: on ? [...prefs.pins, a.id] : prefs.pins.filter((id) => id !== a.id) })
+                      }
+                    />
+                  ))}
+                </fieldset>
+                <Button onClick={() => setMenu(false)}>{t("Done")}</Button>
+              </div>
+            ) : !active ? (
+              <div className="overflow-y-auto px-3 py-4">
+                <h2 className="mb-1 px-2 text-lg font-semibold">{t("Who do you want to talk to?")}</h2>
+                <p className="mb-3 px-2 text-sm text-fg2">{t("These chats stay in this workspace.")}</p>
+                {!choices.length && <p className="p-2">{t("Add an agent in Chausar to start a chat.")}</p>}
+                {choices.map((a) => (
+                  <button
                     key={a.id}
-                    label={agentName(a)}
-                    checked={prefs.pins.includes(a.id)}
-                    onChange={(on) =>
-                      set({ pins: on ? [...prefs.pins, a.id] : prefs.pins.filter((id) => id !== a.id) })
-                    }
-                  />
-                ))}
-              </fieldset>
-              <Button onClick={() => setMenu(false)}>{t("Done")}</Button>
-            </div>
-          ) : !active ? (
-            <div className="overflow-y-auto px-3 py-4">
-              <h2 className="mb-1 px-2 text-lg font-semibold">{t("Who do you want to talk to?")}</h2>
-              <p className="mb-3 px-2 text-sm text-fg2">{t("These chats stay in this workspace.")}</p>
-              {!choices.length && <p className="p-2">{t("Add an agent in Chausar to start a chat.")}</p>}
-              {choices.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  disabled={sending}
-                  className="flex w-full items-center gap-3 rounded-lg p-2.5 text-left hover:bg-inner focus-visible:outline-focus"
-                  onClick={() => choose(a)}
-                >
-                  <Face agent={a} size={36} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{agentName(a)}</span>
-                    <span className="block truncate text-sm text-fg2">
-                      {a.role || (prefs.threads[a.id] ? t("Continue chat") : t("New chat"))}
+                    type="button"
+                    disabled={sending}
+                    className="flex w-full items-center gap-3 rounded-lg p-2.5 text-left hover:bg-inner focus-visible:outline-focus"
+                    onClick={() => choose(a)}
+                  >
+                    <Face agent={a} size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{agentName(a)}</span>
+                      <span className="block truncate text-sm text-fg2">
+                        {a.role || (prefs.threads[a.id] ? t("Continue chat") : t("New chat"))}
+                      </span>
                     </span>
-                  </span>
-                  <span className={cx("text-xs", a.activity === "idle" ? "text-mute" : "text-accent-text")}>
-                    {a.activity === "working"
-                      ? t("Working")
-                      : a.activity === "waiting"
-                        ? t("Waiting")
-                        : t("Ready")}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <Direct key={active.id} agent={active} chat={chat} sending={setSending} remember={remember} />
-          )}
-        </main>
-        <PanelSlot />
+                    <span className={cx("text-xs", a.activity === "idle" ? "text-mute" : "text-accent-text")}>
+                      {a.activity === "working"
+                        ? t("Working")
+                        : a.activity === "waiting"
+                          ? t("Waiting")
+                          : t("Ready")}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Direct key={active.id} agent={active} chat={chat} sending={setSending} remember={remember} />
+            )}
+          </main>
+        </PanelSlot>
       </div>
     </div>
   );

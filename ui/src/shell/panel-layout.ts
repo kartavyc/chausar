@@ -1,10 +1,30 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 /** The loaded title is also what makes a preview eligible to keep or move. */
 export type PanelTab = { key: string; title?: string; kept: boolean };
 export type PanelGroup = { id: number; tabs: PanelTab[]; active: string };
 export type Drop = { group: number; tab?: string; edge?: "top" | "bottom" };
 export type Notes = Record<string, string>;
+type Layout = { key: string | null; groups: PanelGroup[]; beside?: number };
+export function panelMemory() {
+  let layout: Layout | undefined;
+  const notes = new Map<string, Notes>();
+  return {
+    load: () => layout,
+    save: (state: Layout) => {
+      // Leaving the conversation releases temporary questions and the tab picker.
+      const groups = state.groups.flatMap((group) => {
+        const tabs = group.tabs.filter((tab) => !/^(side-question|chat-panes):/.test(tab.key));
+        if (!tabs.length) return [];
+        const active = tabs.find((tab) => tab.key === group.active)?.key ?? tabs.at(-1)!.key;
+        return [{ ...group, tabs, active }];
+      });
+      layout = { ...state, groups };
+    },
+    notes,
+  };
+}
+export type PanelMemory = ReturnType<typeof panelMemory>;
 
 const tabLimit = 6;
 const groupIds = [0, 1, 2];
@@ -29,19 +49,20 @@ function remove(groups: PanelGroup[], key: string) {
     if (index < 0) return [group];
     const tabs = group.tabs.filter((tab) => tab.key !== key);
     if (!tabs.length) return [];
-    const active = group.active === key ? tabs[Math.max(0, index - 1)]!.key : group.active;
+    const active = group.active === key ? tabs[Math.min(index, tabs.length - 1)]!.key : group.active;
     return [{ ...group, tabs, active }];
   });
 }
 
 /** The URL names the selected tab. Other addresses, titles and run notes live only
  * in this mounted server/workspace/reader scope. An unkept preview is replaced on navigation. */
-export function usePanelLayout(key: string | null, navigate: (key: string | null) => void) {
-  const [stored, set] = useState<{ key: string | null; groups: PanelGroup[]; beside?: number }>({
-    key,
-    groups: key ? open([], key) : [],
-  });
-  const [notes] = useState(() => new Map<string, Notes>());
+export function usePanelLayout(
+  key: string | null,
+  navigate: (key: string | null) => void,
+  memory: PanelMemory,
+) {
+  const [stored, set] = useState<Layout>(() => memory.load() ?? { key, groups: key ? open([], key) : [] });
+  const notes = memory.notes;
   let state = stored;
   if (stored.key !== key) {
     const next = key ? open(stored.groups, key, stored.beside) : stored.groups;
@@ -49,6 +70,7 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
     set(state);
   }
   const { groups } = state;
+  useLayoutEffect(() => memory.save(state), [memory, state]);
   const keptCount = groups.flatMap((g) => g.tabs).filter((tab) => tab.kept).length;
   const full = keptCount >= tabLimit;
   const commit = (next: PanelGroup[], active: string | null) => {
@@ -70,7 +92,11 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
       };
     });
 
-  const select = (id: string) => commit(open(groups, id), id);
+  const select = (id: string) =>
+    commit(
+      groups.map((group) => (panelTab(group, id) ? { ...group, active: id } : group)),
+      id,
+    );
   const point = (id: string) => {
     if (id !== key) commit(groups, id);
   };
@@ -80,6 +106,7 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
     const near = groups.findIndex((g) => g.id === before?.id);
     const fallback = next.find((g) => g.id === before?.id) ?? next[Math.max(0, near - 1)];
     const active = key === id ? (fallback?.active ?? null) : key;
+    notes.delete(id);
     commit(next, active);
     return active;
   };
@@ -87,9 +114,13 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
     const group = groupOf(groups, id);
     const tab = panelTab(group, id);
     if (!group || !tab) return;
+    for (const key of notes.keys()) if (key !== id) notes.delete(key);
     commit([{ ...group, tabs: [tab], active: id }], id);
   };
-  const clear = () => commit([], null);
+  const clear = () => {
+    notes.clear();
+    commit([], null);
+  };
   const toggle = (id: string) => update(id, (tab) => (tab.kept || !full ? { ...tab, kept: !tab.kept } : tab));
   const label = (id: string, title: string) =>
     update(id, (tab) => (tab.title === title ? tab : { ...tab, title }));
@@ -154,7 +185,8 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
 
   const save = (id: string, note: Notes) => {
     notes.delete(id);
-    if (![note.note, note.turns, note.tokens, note.minutes, note.dollars].some(Boolean)) return;
+    if (![note.note, note.turns, note.tokens, note.minutes, note.dollars, note.selection].some(Boolean))
+      return;
     notes.set(id, note);
     if (notes.size > tabLimit + groupIds.length) {
       const oldest = [...notes.keys()].find((k) => !groupOf(groups, k));
@@ -166,6 +198,7 @@ export function usePanelLayout(key: string | null, navigate: (key: string | null
   };
   return {
     groups,
+    last: state.groups.find((group) => group.id === state.beside)?.active ?? groups[0]?.active,
     full,
     select,
     point,

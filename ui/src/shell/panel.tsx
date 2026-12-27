@@ -2,7 +2,7 @@
  * The right-hand panel: opened things beside the work instead of replacing it. It is part of the
  * address (`?panel=task:tsk_1`), so it survives reload and opens in other windows.
  */
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, PanelRightOpen, X } from "lucide-react";
 import {
   Component,
   type ReactNode,
@@ -14,9 +14,8 @@ import {
   useState,
   useRef,
 } from "react";
-import { useCurrentServer, useWorkspace, useOp } from "@/engine";
-import { KeepButton, PanelStrip, PanelTools, tabRead } from "./panel-tabs";
-import { type Drop, type PanelTab, usePanelLayout } from "./panel-layout";
+import { KeepButton, PanelStrip, PanelTools, tabKind } from "./panel-tabs";
+import { type Drop, type PanelMemory, type PanelTab, usePanelLayout } from "./panel-layout";
 import { may } from "./role";
 import { t } from "@/i18n";
 import type { Me } from "@/contracts";
@@ -31,6 +30,7 @@ import { useStore } from "@/kit/store";
 import { panelFor } from "./features";
 import { useRoomy } from "./layout";
 import { go, useQueryValue } from "./router";
+import type { TemporaryPanes } from "./panel-scope";
 
 export function openPanel(kind: string, id: string) {
   const q = new URLSearchParams(window.location.search);
@@ -45,20 +45,6 @@ export function closePanel() {
 }
 export const canOpen = (kind: string) => panelFor(kind) !== undefined;
 
-export function PanelSlot() {
-  const server = useCurrentServer();
-  const ws = useWorkspace();
-  const reader = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  const me = reader.error ? undefined : reader.data;
-  // Never share even a title with a different reader, grant set or workspace.
-  return (
-    <WindowPanels
-      key={JSON.stringify([server.id, ws.id, me?.device_id, me?.role, me?.may, me?.workspaces, me?.agents])}
-      me={me}
-    />
-  );
-}
-
 function resolve(value: string | null) {
   const at = value?.indexOf(":") ?? -1;
   const kind = at > 0 ? value!.slice(0, at) : "";
@@ -66,25 +52,44 @@ function resolve(value: string | null) {
   return { found: id ? panelFor(kind) : undefined, kind, id };
 }
 
-function WindowPanels({ me }: { me?: Me }) {
+export function WindowPanels({
+  me,
+  memory,
+  temporary,
+  chat,
+}: {
+  me?: Me;
+  memory: PanelMemory;
+  temporary: TemporaryPanes;
+  chat?: string;
+}) {
   const [value, navigate] = useQueryValue("panel");
-  const { found, kind } = resolve(value);
-  const read = tabRead(kind);
-  const allowed = !read || (may(me, read) && (!found?.feature.ownerOnly || me?.role === "owner"));
-  const eligible = found && read && allowed ? value : null;
-  const layout = usePanelLayout(eligible, navigate);
+  const { found, kind, id } = resolve(value);
+  const ephemeral = kind === "side-question";
+  const tab = tabKind(kind);
+  const choosing = kind === "chat-panes" && chat === id;
+  const launch = value ? temporary.get(value) : undefined;
+  const allowed =
+    !tab || (may(me, tab.read) && (!(tab.owner || found?.feature.ownerOnly) || me?.role === "owner"));
+  const eligible = (found || launch) && tab && allowed && (kind !== "chat-panes" || choosing) ? value : null;
+  const layout = usePanelLayout(eligible, navigate, memory);
   const roomy = useRoomy();
   const width = useStore(prefs, (p) => p.panelWidth);
   const outer = useRef<HTMLElement>(null);
   const sheetBody = useRef<HTMLDivElement>(null);
+  const reopen = useRef<HTMLButtonElement>(null);
   const prefix = useId();
   const [max, limit] = useState(880);
   const [maximize, setMaximize] = useState(false);
   const [mark, markDrop] = useState<Drop>();
   const [announcement, announce] = useState("");
-  const visible = Boolean(value);
+  const visible = Boolean(value && (!ephemeral || (launch && allowed)));
   const maximized = Boolean(eligible && roomy && maximize);
-  if (!value && maximize) setMaximize(false);
+  if (!visible && maximize) setMaximize(false);
+  useLayoutEffect(() => {
+    if (ephemeral && (!launch || !allowed)) closePanel();
+    temporary.prune(new Set(layout.groups.flatMap((group) => group.tabs.map((tab) => tab.key))));
+  }, [ephemeral, launch, allowed, layout.groups, temporary]);
   useLayoutEffect(() => {
     const box = outer.current?.parentElement;
     if (!box || !roomy || !visible) return;
@@ -107,9 +112,26 @@ function WindowPanels({ me }: { me?: Me }) {
     });
   };
   const close = (id = eligible) => {
-    if (id) focus(layout.close(id));
-    else closePanel();
+    if (id) {
+      const opener = temporary.get(id)?.opener;
+      const next = layout.close(id);
+      if (next) focus(next);
+      else if (opener) requestAnimationFrame(() => opener.isConnected && opener.focus());
+    } else closePanel();
   };
+  const collapse = () => {
+    navigate(null);
+    requestAnimationFrame(() => reopen.current?.focus());
+  };
+  const add =
+    chat && may(me, "conversations.get") && !layout.full
+      ? (id: string) => {
+          const current = layout.groups.flatMap((group) => group.tabs).find((tab) => tab.key === id);
+          layout.select(id);
+          if (current?.title && !current.kept) layout.toggle(id);
+          openPanel("chat-panes", chat);
+        }
+      : undefined;
   // Nested menus, voice and forms own the first Escape. On narrow windows
   // the sheet itself already handles the key and returns focus.
   useShortcut(
@@ -126,11 +148,27 @@ function WindowPanels({ me }: { me?: Me }) {
     },
   );
   useFocusBack(visible);
-  if (!value) return null;
+  if (!visible)
+    return layout.last ? (
+      <div className={cx("shrink-0 self-start", roomy ? "p-1" : "absolute right-2 top-12 z-10")}>
+        <IconButton
+          ref={reopen}
+          icon={PanelRightOpen}
+          size="sm"
+          label={t("Show side panel")}
+          onClick={() => {
+            layout.select(layout.last!);
+            focus(layout.last!);
+          }}
+        />
+      </div>
+    ) : null;
 
-  const panel = (tab: PanelTab, name: string, group: number, index: number, row?: number) => (
+  const panel = (tab: PanelTab, name: string, group: number, index: number, row?: number, hidden = false) => (
     <div
       key={tab.key}
+      hidden={hidden}
+      inert={hidden}
       className="relative min-h-0 min-w-0 flex-1"
       style={row ? { gridRow: row, gridColumn: 1 } : undefined}
       role={name ? "tabpanel" : undefined}
@@ -143,6 +181,7 @@ function WindowPanels({ me }: { me?: Me }) {
       <PanelTools
         value={{
           close: () => close(tab.key),
+          visible: !hidden,
           kept: tab.kept,
           full: layout.full,
           toggle: () => layout.toggle(tab.key),
@@ -152,7 +191,7 @@ function WindowPanels({ me }: { me?: Me }) {
           clearNote: (revision) => layout.clearNote(tab.key, revision),
         }}
       >
-        <PanelContent value={tab.key} />
+        <PanelContent value={tab.key} temporary={temporary.get(tab.key)} />
       </PanelTools>
       {row && mark?.group === group && !mark.tab && (
         <div
@@ -179,7 +218,11 @@ function WindowPanels({ me }: { me?: Me }) {
           <Denied />
         </Panel>
       ) : (
-        <PanelContent key={value} value={allowed ? value : null} />
+        <PanelContent
+          key={value}
+          value={allowed || kind === "agent-terminal" ? value : null}
+          temporary={allowed ? launch : undefined}
+        />
       )}
     </div>
   );
@@ -199,16 +242,25 @@ function WindowPanels({ me }: { me?: Me }) {
                 body={prefix + id}
                 group={id}
                 order={groups.length > 1 ? i + 1 : undefined}
-                desktop={{ mark, markDrop, maximized, maximize: () => setMaximize((v) => !v) }}
-                {...{ tabs, active, layout, focus, announce }}
+                desktop={{
+                  mark,
+                  markDrop,
+                  maximized,
+                  maximize: () => setMaximize((v) => !v),
+                  collapse,
+                }}
+                {...{ tabs, active, layout, focus, close, add, announce }}
               />
             ),
         )}
         {/* Keep the active bodies as keyed siblings. Moving one between rows leaves its form mounted. */}
-        {groups.map(({ id, tabs, active }, i) => {
-          const index = tabs.findIndex((tab) => tab.key === active);
-          return panel(tabs[index]!, showTabs(tabs) ? prefix + id : "", id, index, (i + 1) * 2);
-        })}
+        {groups.flatMap(({ id, tabs, active }, i) =>
+          tabs.map((tab, index) =>
+            tab.key === active
+              ? panel(tab, showTabs(tabs) ? prefix + id : "", id, index, (i + 1) * 2)
+              : retain(tab) && panel(tab, "", id, index, undefined, true),
+          ),
+        )}
         {status}
       </div>
     );
@@ -220,16 +272,25 @@ function WindowPanels({ me }: { me?: Me }) {
     body = (
       <div ref={sheetBody} className="flex min-h-0 flex-1 flex-col">
         {showTabs && (
-          <PanelStrip body={prefix} group={0} active={eligible} {...{ tabs, layout, focus, announce }} />
+          <PanelStrip
+            body={prefix}
+            group={0}
+            active={eligible}
+            {...{ tabs, layout, focus, close, add, announce }}
+          />
         )}
-        {panel(tabs[index]!, showTabs ? prefix : "", 0, index)}
+        {tabs.map((tab, i) =>
+          i === index
+            ? panel(tab, showTabs ? prefix : "", 0, i)
+            : retain(tab) && panel(tab, "", 0, i, undefined, true),
+        )}
         {status}
       </div>
     );
   }
   if (!roomy)
     return (
-      <Sheet open onOpenChange={(o) => !o && close()} title={t("Details")}>
+      <Sheet open onOpenChange={(o) => !o && close()} title={launch?.title ?? t("Details")}>
         {body}
       </Sheet>
     );
@@ -261,7 +322,23 @@ function WindowPanels({ me }: { me?: Me }) {
   );
 }
 
-function PanelContent({ value }: { value: string | null }) {
+function retain(tab: PanelTab) {
+  return /^(side-question|agent-settings):/.test(tab.key);
+}
+
+function PanelContent({
+  value,
+  temporary,
+}: {
+  value: string | null;
+  temporary?: ReturnType<TemporaryPanes["get"]>;
+}) {
+  if (temporary)
+    return (
+      <Panel flush title={temporary.title} tabTitle={temporary.title}>
+        {temporary.content}
+      </Panel>
+    );
   const { found, id } = resolve(value);
   return found ? (
     <Guard key={value}>

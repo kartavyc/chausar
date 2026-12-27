@@ -6,8 +6,10 @@ import { type Conversation, type Run, useOp, useAction } from "@/engine";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { agentName, cleanText } from "@/features/agents/names";
 import { locale, t, tn } from "@/i18n";
-import { Button, Dialog, Elapsed, ErrorNote, Load, StateLabel, Textarea, Time, cx } from "@/kit";
-import { openPanel } from "@/shell/panel";
+import { Button, Elapsed, ErrorNote, Load, StateLabel, Textarea, Time, cx } from "@/kit";
+import { openPanel, Panel } from "@/shell/panel";
+import { usePanelNotes } from "@/shell/panel-tabs";
+import type { PanelProps } from "@/shell/feature";
 import { go } from "@/shell/router";
 import { useCan, useMay } from "@/shell/role";
 import { useRunStep } from "./live";
@@ -72,13 +74,12 @@ export function WorkHelpers() {
 }
 
 function Groups({ scope, move }: { scope: HelperScope; move?: (n: number) => void }) {
-  const [focus, show] = useState<string>();
   const results = useHelperGroups(scope);
   if (!results) return null;
   const groups = results.data?.groups ?? [];
   const offset = scope.scope === "active" ? scope.offset : 0;
   const compact = scope.scope === "chat";
-  if (!focus && !groups.length && !offset) return null;
+  if (!groups.length && !offset) return null;
   return (
     <div
       className={cx(
@@ -94,7 +95,7 @@ function Groups({ scope, move }: { scope: HelperScope; move?: (n: number) => voi
             key={lead.id}
             jobs={jobs}
             lead={lead}
-            open={() => show(scope.scope === "run" ? scope.id : lead.id)}
+            open={() => openPanel("helpers", scope.scope === "run" ? scope.id : lead.id)}
           />
         );
       })}
@@ -108,7 +109,6 @@ function Groups({ scope, move }: { scope: HelperScope; move?: (n: number) => voi
           </Button>
         </div>
       )}
-      {focus && <TeamDialog key={focus} id={focus} close={() => show(undefined)} />}
     </div>
   );
 }
@@ -152,36 +152,40 @@ function Summary({ jobs, lead, open }: { jobs: HelperJob[]; lead: HelperJob; ope
   );
 }
 
-function TeamDialog({ id, close }: { id: string; close: () => void }) {
-  const [selected, pick] = useState(id);
-  const family = useOp("runs.helpers", { scope: "run", id }, { topics, every: 2500 });
+export function HelperPanel({ id }: PanelProps) {
+  const tab = usePanelNotes();
+  const [selected, select] = useState(() => tab?.notes?.selection ?? id);
+  const pick = (id: string) => {
+    select(id);
+    tab?.save({ selection: id });
+  };
+  const may = useMay("runs.helpers");
+  const family = useOp("runs.helpers", { scope: "run", id }, { enabled: may, topics, every: 2500 });
   return (
-    <Dialog
-      open
+    <Panel
       title={t("Working together")}
-      width="lg"
-      onOpenChange={(v) => {
-        if (!v) close();
-      }}
+      tabTitle={may && family.data?.groups[0]?.length && !family.error ? t("Working together") : null}
     >
-      <Load query={family}>
-        {(page) => {
-          const jobs = page.groups[0] ?? [];
-          const chosen = jobs.find((j) => j.id === selected);
-          if (!chosen) return <p>{t("This group is no longer available.")}</p>;
-          return (
-            <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
-              <div className="max-h-[32dvh] min-w-0 overflow-y-auto overscroll-contain rounded-lg border border-line bg-inner p-1 sm:max-h-[66dvh]">
-                {jobs.map((job) => (
-                  <JobRow key={job.id} job={job} jobs={jobs} selected={job.id === chosen.id} pick={pick} />
-                ))}
+      {may && (
+        <Load query={family}>
+          {(page) => {
+            const jobs = page.groups[0] ?? [];
+            const chosen = jobs.find((j) => j.id === selected) ?? jobs.find((j) => j.id === id);
+            if (!chosen) return <p>{t("This group is no longer available.")}</p>;
+            return (
+              <div className="grid min-w-0 gap-4">
+                <div className="max-h-[24dvh] min-w-0 overflow-y-auto overscroll-contain rounded-lg border border-line bg-inner p-1">
+                  {jobs.map((job) => (
+                    <JobRow key={job.id} job={job} jobs={jobs} selected={job.id === chosen.id} pick={pick} />
+                  ))}
+                </div>
+                <Details key={chosen.id} job={chosen} jobs={jobs} pick={pick} />
               </div>
-              <Details key={chosen.id} job={chosen} jobs={jobs} close={close} pick={pick} />
-            </div>
-          );
-        }}
-      </Load>
-    </Dialog>
+            );
+          }}
+        </Load>
+      )}
+    </Panel>
   );
 }
 
@@ -226,17 +230,7 @@ function JobRow({
   );
 }
 
-function Details({
-  job,
-  jobs,
-  close,
-  pick,
-}: {
-  job: HelperJob;
-  jobs: HelperJob[];
-  close: () => void;
-  pick: (id: string) => void;
-}) {
+function Details({ job, jobs, pick }: { job: HelperJob; jobs: HelperJob[]; pick: (id: string) => void }) {
   const { byId } = useAgents();
   const can = useCan();
   const may = can("runs.get");
@@ -249,16 +243,8 @@ function Details({
   const outcome = job.state === "done" ? r?.result : undefined;
   const waiting = r && waitingFor(job.id, r.waiting, jobs, byId);
   const notice = cleanText(r?.stuck || r?.error?.message || waiting || step || job.step);
-  const link = (path: string) => {
-    close();
-    go(path);
-  };
-  const panel = (type: "task" | "run", id: string) => {
-    close();
-    openPanel(type, id);
-  };
   return (
-    <div className="min-w-0 space-y-3 text-sm sm:max-h-[66dvh] sm:overflow-y-auto sm:pr-1">
+    <div className="min-w-0 space-y-3 text-sm">
       <div className="flex items-center gap-2">
         <Face agent={agent} size={32} />
         <div className="min-w-0 flex-1">
@@ -307,17 +293,17 @@ function Details({
       )}
       <div className="flex flex-wrap gap-2">
         {can("conversations.get") && (
-          <Button icon={ArrowUpRight} size="sm" onClick={() => link("/chat/" + job.conversation_id)}>
+          <Button icon={ArrowUpRight} size="sm" onClick={() => go("/chat/" + job.conversation_id)}>
             {t("Open chat")}
           </Button>
         )}
         {job.task_id && can("tasks.get") && (
-          <Button size="sm" onClick={() => panel("task", job.task_id!)}>
+          <Button size="sm" onClick={() => openPanel("task", job.task_id!)}>
             {active(job) && can("tasks.handoff") ? t("Task and handoff") : t("Open task")}
           </Button>
         )}
         {may && (
-          <Button size="sm" onClick={() => panel("run", job.id)}>
+          <Button size="sm" onClick={() => openPanel("run", job.id)}>
             {t("View progress")}
           </Button>
         )}

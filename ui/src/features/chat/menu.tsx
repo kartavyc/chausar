@@ -21,6 +21,7 @@ import {
   Eraser,
   Pin,
   PinOff,
+  Settings2,
   SquareTerminal,
   Trash2,
 } from "lucide-react";
@@ -46,7 +47,7 @@ import { downloadChat } from "./record";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
-import { useCan, useConversationAccess } from "@/shell/role";
+import { useCan, useConversationAccess, useOwner } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
@@ -84,6 +85,7 @@ export function ConversationMenu({
   const ws = useWorkspace().id;
   const current = usePath("/chat/:id")?.id;
   const hasTerminal = useAgentTerminal();
+  const owner = useOwner();
   const call = useCall();
   const { id } = c;
   const { clear: clearBackdrop } = useBackdropPreference(c);
@@ -162,6 +164,13 @@ export function ConversationMenu({
         onSelect: () => openAgent(agent.id, id),
       },
     results,
+    owner &&
+      can("agents.get") &&
+      !!agent && {
+        label: t("Agent settings"),
+        icon: Settings2,
+        onSelect: () => openPanel("agent-settings", agent.id),
+      },
     current === id &&
       hasTerminal &&
       !!agent &&
@@ -340,7 +349,6 @@ export function ConversationMenu({
           items={items}
         />
       )}
-      {side.pane}
       {mayStartSide && sideFor === id && (
         <NewSideChat key={id} chat={c} agents={available} close={() => startSide(undefined)} />
       )}

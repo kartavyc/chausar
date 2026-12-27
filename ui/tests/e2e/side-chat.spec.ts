@@ -59,8 +59,10 @@ for (const s of sizes)
     const close = page.getByRole("button", { name: hi ? /पैनल बंद/ : "Close panel" });
     await expect(close).toBeVisible();
     const box = page.getByRole("textbox", { name: hi ? "अलग सवाल" : "Side question" });
-    const sheet = page.getByRole("dialog");
-    await expect(sheet.getByText(hi ? /कंपनी इन्हें रख सकती है/ : /AI provider may keep/)).toBeVisible();
+    const surface = hi
+      ? page.getByRole("dialog", { name: "साथ में कुछ और पूछें" })
+      : page.getByRole("complementary", { name: "Details" });
+    await expect(surface.getByText(hi ? /कंपनी इन्हें रख सकती है/ : /AI provider may keep/)).toBeVisible();
     // On a phone the keyboard does not pop up by itself: the box is one Tab away.
     if (hi) await reach(page, box);
     await expect(box).toBeFocused();
@@ -68,11 +70,11 @@ for (const s of sizes)
     // On a phone Enter is a new line; Ctrl+Enter sends everywhere.
     await page.keyboard.press(hi ? "Control+Enter" : "Enter");
     await expect(page.getByRole("article").filter({ hasText: "What did I ask?" })).toBeVisible();
-    await expect(sheet.getByRole("article").last()).toHaveText("You said hello.");
+    await expect(surface.getByRole("article").last()).toHaveText("You said hello.");
     await box.fill("Which word?");
     await box.press("Control+Enter");
-    await expect(sheet.getByRole("article")).toHaveCount(4);
-    await expect(sheet.getByRole("article").last()).toHaveText("Hello.");
+    await expect(surface.getByRole("article")).toHaveCount(4);
+    await expect(surface.getByRole("article").last()).toHaveText("Hello.");
     const followUp = JSON.stringify(app.ai.asked.at(-1)?.input);
     expect(followUp).toContain("What did I ask?");
     expect(followUp).toContain("You said hello.");
@@ -92,17 +94,17 @@ for (const s of sizes)
     await expect(more).toBeFocused();
     await more.click();
     await item.click();
-    await expect(sheet.getByRole("article")).toHaveCount(0);
+    await expect(surface.getByRole("article")).toHaveCount(0);
     await expect(box).toHaveValue("");
     await box.fill("New session?");
     await box.press("Control+Enter");
-    await expect(sheet.getByRole("article").last()).toHaveText("Starting fresh.");
+    await expect(surface.getByRole("article").last()).toHaveText("Starting fresh.");
     const next = JSON.stringify(app.ai.asked.at(-1)?.input);
     expect(next).not.toContain("You said hello.");
     expect(next).not.toContain("Which word?");
     await page.reload();
     await expect(more).toBeVisible();
-    await expect(sheet).toHaveCount(0);
+    await expect(surface).toHaveCount(0);
     await expect(page.getByRole("article")).toHaveCount(2);
     expect(await app.call("conversations.list", {}, ws)).toHaveLength(1);
     expect(await app.call("messages.queue", { conversation_id: c.id }, ws)).toEqual([]);
@@ -128,7 +130,7 @@ test("a temporary question in a group waits for the chosen agent and preserves t
   await main.fill("Ask about ink on Friday");
   await page.getByRole("button", { name: "More for this conversation" }).click();
   await page.getByRole("menuitem", { name: "Ask something on the side" }).click();
-  const panel = page.getByRole("dialog", { name: "Ask something on the side" });
+  const panel = page.getByRole("complementary", { name: "Details" });
   const box = panel.getByRole("textbox");
   await box.fill(question);
   await box.press("Enter");

@@ -207,7 +207,7 @@ test("/btw asks once beside a running turn, keeps its context, and leaves the ma
   await box.pressSequentially("/btw " + question);
   await expect(page.getByText(/AI provider may keep/)).toBeVisible();
   await box.press("Enter");
-  const panel = page.getByRole("dialog", { name: "Ask something on the side" });
+  const panel = page.getByRole("complementary", { name: "Details" });
   await expect(panel.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("article", { name: "You said" })).toHaveText(question);

@@ -101,7 +101,7 @@ export default function AgentScreen({ params }: ScreenProps) {
     >
       {controls.panels}
       {now === "about" ? (
-        <About key={a.id} a={a} />
+        <AgentAbout key={a.id} a={a} />
       ) : now === "may" ? (
         <Powers a={a} />
       ) : now === "work" ? (
@@ -124,7 +124,7 @@ export default function AgentScreen({ params }: ScreenProps) {
 }
 
 /** Changes are kept as they are made: choices at once, words when leaving the field. */
-function About({ a }: { a: Agent }) {
+export function AgentAbout({ a }: { a: Agent }) {
   const update = useAction("agents.update");
   // What an agent is told and may do is the owner's to change (`agents.update` counts it as Admin).
   const owner = useOwner();

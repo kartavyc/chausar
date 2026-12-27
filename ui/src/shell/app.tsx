@@ -41,7 +41,8 @@ import { features, screenFor } from "./features";
 import { KeysDialog } from "./keys-dialog";
 import { useOwner } from "./role";
 import { ui, useNarrow } from "./layout";
-import { Guard, PanelSlot, openPanel } from "./panel";
+import { Guard, openPanel } from "./panel";
+import { PanelSlot } from "./panel-scope";
 import { Link, go, usePlace } from "./router";
 import { SearchDialog } from "./search";
 import { ActivitySwitcher } from "./activity-switcher";
@@ -253,10 +254,11 @@ function Desk() {
           <Offline />
           <Asleep />
           <div className="flex min-h-0 flex-1 has-[>[data-panel-maximized]]:[&>main]:hidden">
-            <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-              <Screen path={path} />
-            </main>
-            <PanelSlot />
+            <PanelSlot>
+              <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+                <Screen path={path} />
+              </main>
+            </PanelSlot>
           </div>
         </div>
         {narrow && <BottomBar />}

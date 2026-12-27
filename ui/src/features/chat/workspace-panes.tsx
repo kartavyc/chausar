@@ -1,0 +1,64 @@
+import { FolderOpen, Settings2, SquareTerminal } from "lucide-react";
+import { useState } from "react";
+import { useOp, useWorkspace } from "@/engine";
+import { useAgents } from "@/features/agents/use-agents";
+import { BrowserBeside } from "@/features/browser/beside";
+import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
+import { t } from "@/i18n";
+import { Button, Load } from "@/kit";
+import type { PanelProps } from "@/shell/feature";
+import { openPanel, Panel } from "@/shell/panel";
+import { useCan, useOwner } from "@/shell/role";
+import { usePath } from "@/shell/router";
+import { ResultsPicker } from "./results-picker";
+import { SideChats } from "./side-chats";
+
+export default function WorkspacePanes({ id }: PanelProps) {
+  const current = usePath("/chat/:id")?.id === id;
+  const can = useCan();
+  const allowed = current && can("conversations.get");
+  const query = useOp("conversations.get", { id }, { enabled: allowed, topics: ["conversations", "agents"] });
+  const { byId } = useAgents();
+  const owner = useOwner();
+  const terminal = useAgentTerminal();
+  const ws = useWorkspace().id;
+  const [results, showResults] = useState(false);
+  return (
+    <Panel title={t("Add a side tab")}>
+      {allowed && (
+        <Load query={query}>
+          {(chat) => {
+            const agent = chat.agent_ids.length === 1 ? byId.get(chat.agent_ids[0]!) : undefined;
+            return (
+              <div className="flex flex-col items-start gap-3">
+                {can("messages.list") && (
+                  <Button icon={FolderOpen} onClick={() => showResults(true)}>
+                    {t("Files and results")}
+                  </Button>
+                )}
+                {owner && <BrowserBeside chat={id} text />}
+                {owner && agent && can("agents.get") && (
+                  <Button icon={Settings2} onClick={() => openPanel("agent-settings", agent.id)}>
+                    {t("Agent settings")}
+                  </Button>
+                )}
+                {terminal &&
+                  agent &&
+                  directAgent(chat, id, ws) === agent.id &&
+                  agentRoot(agent, agent.id, ws) && (
+                    <Button icon={SquareTerminal} onClick={() => openPanel("agent-terminal", agent.id)}>
+                      {t("Agent terminal")}
+                    </Button>
+                  )}
+                <SideChats chat={chat} />
+                {results && can("messages.list") && (
+                  <ResultsPicker chat={chat} close={() => showResults(false)} />
+                )}
+              </div>
+            );
+          }}
+        </Load>
+      )}
+    </Panel>
+  );
+}
