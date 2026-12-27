@@ -1,13 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Conversation, DigestSender, WorkflowRunView } from "../../src/contracts";
 import { expect, type Stage, test } from "./fixtures";
+import { KEYS } from "./ai";
 import { caller } from "./seed";
 
 type RoomMessage = { id: string; parts: { type: string; text?: string; count?: number }[] };
 const tool = "messages.post_automated_update";
 
 async function room(app: Stage) {
-  await app.call("providers.connect", { id: "openai", key: "good-test-key" });
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await app.workspace("Indigo workshop");
   const call = (op: string, input: object) => app.call(op, input, ws);
   const chat = (await call("conversations.create", { title: "Stock room", kind: "group" })) as Conversation;
@@ -221,7 +222,8 @@ test("stopping a digest releases pending originals, and Hindi controls resume wi
   await dialog.getByRole("checkbox", { name: "अपडेट के सार को अपठित गिनें" }).uncheck();
   await dialog.getByRole("button", { name: "सहेजें", exact: true }).click();
   await expect.poll(async () => (await r.senders())[0]?.count_unread).toBe(false);
-  await dialog.getByRole("button", { name: "बंद करें", exact: true }).click();
+  await dialog.getByRole("button", { name: "बंद करें", exact: true }).filter({ hasText: "बंद करें" }).click();
+  await expect(dialog).toBeHidden();
   await sender.post("future", "A new batch begins here.");
   await r.call("conversations.read", { id: r.chat.id });
   await r.due();
