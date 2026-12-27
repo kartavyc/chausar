@@ -100,10 +100,9 @@ async fn stamp(m: &mut Imap, uid: u32) -> Option<(u32, String)> {
                 let (at, tail) = value.split_once('"')?;
                 date = Some(at.to_string());
                 rest = tail.trim_start();
-            } else if let Some(value) = rest.strip_prefix("FLAGS (") {
-                rest = value.split_once(')')?.1.trim_start();
             } else {
-                return None;
+                let flags = rest.strip_prefix("FLAGS (")?;
+                rest = flags.split_once(')')?.1.trim_start();
             }
         }
         if id == Some(uid)
