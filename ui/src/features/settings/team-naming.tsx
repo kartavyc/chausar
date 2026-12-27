@@ -5,7 +5,7 @@ import { checkPage } from "@/features/account/check-page";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Section, Select, confirm, full, useNow } from "@/kit";
 
-import type { TeamNameAssignment, TeamNameTarget } from "@/engine/team-names";
+import type { TeamNameAssignment, TeamNameTarget } from "@/contracts";
 
 export function useTeamNaming() {
   return useOp("team_names.status", {}, { every: 30_000, topics: ["account", "devices", "workspaces"] });

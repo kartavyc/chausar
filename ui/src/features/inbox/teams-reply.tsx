@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ThreadView } from "@/contracts";
-import type { TeamsReview } from "@/features/connections/teams-contracts";
+import type { TeamsReview } from "@/contracts";
 import { asError, type EngineError, useCall, useHasAll, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Facts, Textarea } from "@/kit";

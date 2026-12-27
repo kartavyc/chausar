@@ -2188,6 +2188,28 @@ stateDiagram-v2
 | on_board |  | This task is on the Work board. |
 | set_aside |  | This task was set aside. |
 
+## team_name_offer
+
+Stored in `team_name_offers`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> accepted: accept
+    pending --> cancelled: cancel
+    pending --> expired: expire
+    accepted --> [*]
+    cancelled --> [*]
+    expired --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| pending |  | Waiting for the team member. |
+| accepted | yes | The team member accepted. |
+| cancelled | yes | The offer was cancelled. |
+| expired | yes | The offer expired. |
+
 ## terminal
 
 Stored in `terminals`.

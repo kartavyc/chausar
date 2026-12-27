@@ -48,6 +48,12 @@ export type AcceptIn = {
   seen: string;
 };
 
+export type AcceptTeamNameOffer = {
+  id: string;
+  request_id: string;
+  code: string;
+};
+
 export type AccessChange = {
   seq: number;
   at: number;
@@ -887,7 +893,7 @@ export type Ask = {
 };
 
 export type Ask2 = {
-  target: Page2;
+  target: DesktopPageTarget;
   question: string;
   key: string;
 };
@@ -3600,6 +3606,20 @@ export type DesignSet = {
   presets: string[];
 };
 
+export type DesktopPageTarget = {
+  id: string;
+  page: string;
+  version: number;
+  /** The native installation's saved scope. Omitted only when reviewing an installation. */
+  scope?: string | null;
+};
+
+export type DesktopQuestion = {
+  run_id: string;
+  state: string;
+  text?: string | null;
+};
+
 export type Detail = {
   candidate: Candidate;
   questions: Question2[];
@@ -4320,6 +4340,12 @@ export type Erase = {
   ids: string[];
   /** The fields to empty on each of them, by key (`email`, `phone`). */
   fields: string[];
+};
+
+export type EraseDepartingClient = {
+  installation: string;
+  record: string;
+  candidate: string;
 };
 
 export type Erased = {
@@ -6332,6 +6358,13 @@ export type Is = {
 };
 
 export type Issue = {
+  name: string;
+  device_id: string;
+  workspace_id: string;
+  bot_ids: string[];
+};
+
+export type Issue2 = {
   id: string;
   /** Defaults to today in the workspace time zone. */
   issue_date?: string | null;
@@ -6339,7 +6372,12 @@ export type Issue = {
   version?: number | null;
 };
 
-export type Issue2 = "access" | "connection";
+export type Issue3 = "access" | "connection";
+
+export type Issued = {
+  id: string;
+  key: string;
+};
 
 export type Item = {
   id: string;
@@ -6460,6 +6498,21 @@ export type KnownEvent = {
 export type Lang = "en" | "hi";
 
 export type Language = "en" | "hi";
+
+export type LarkReplyDraft = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+};
+
+export type LarkReview = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+  from: string;
+  to: string;
+  seal: string;
+};
 
 export type LastRestore = {
   last?: Restored | null;
@@ -6814,6 +6867,17 @@ export type ListItem = {
   text?: string | null;
   badge?: string | null;
   press?: Press | null;
+};
+
+export type Listed = {
+  id: string;
+  name: string;
+  device_id: string;
+  workspace_id: string;
+  bot_ids: string[];
+  created_at: number;
+  revoked_at?: number | null;
+  reader_grant_active: boolean;
 };
 
 export type Listen = "this_computer" | "openai";
@@ -9502,14 +9566,6 @@ export type Page = {
   widgets?: Widget[];
 };
 
-export type Page2 = {
-  id: string;
-  page: string;
-  version: number;
-  /** The native installation's saved scope. Omitted only when reviewing an installation. */
-  scope?: string | null;
-};
-
 export type PageItem = {
   /** Such as `role:opp_...`. */
   id: string;
@@ -11299,6 +11355,8 @@ export type PreparedQuery = {
   limit?: number | null;
 };
 
+export type Presence = "missing" | "outdated" | "present" | "unchecked";
+
 export type Preset = {
   id: string;
   title: string;
@@ -11707,6 +11765,11 @@ export type ProfileValueInput = {
   hours_a_week?: number | null;
 };
 
+export type ProgramPresence = {
+  id: string;
+  status: Presence;
+};
+
 export type Project = {
   type: string;
   /** The owning module's own id for the record. */
@@ -12028,6 +12091,11 @@ export type Question2 = {
 
 export type QuestionState = "open" | "answered" | "withdrawn";
 
+export type QuestionStatus = {
+  target: DesktopPageTarget;
+  launcher: string;
+};
+
 export type QueueChange = {
   id: string;
   /** What was on screen when the person made this choice. Older callers pass the id alone. */
@@ -12270,6 +12338,11 @@ export type RecentPhoneCalls = {
   watch?: PhoneParties | null;
 };
 
+export type Recheck = {
+  /** A provider ID from providers.list. Omit it to look for all eligible programs. */
+  id?: string | null;
+};
+
 export type Recommendation = {
   connector: string;
   name: string;
@@ -12455,7 +12528,7 @@ export type ReminderCalendar = {
   selected: boolean;
   available: boolean;
   checking: boolean;
-  issue?: Issue2 | null;
+  issue?: Issue3 | null;
 };
 
 export type RemoveRecordings = {
@@ -12471,6 +12544,12 @@ export type Removed = {
 export type Rename = {
   id: string;
   name: string;
+};
+
+export type RenameSharedWorkspace = {
+  grant_id: string;
+  name: string;
+  expected_name: string;
 };
 
 export type Render = {
@@ -12754,6 +12833,11 @@ export type RequestEmailCode = {
   proof: string;
 };
 
+export type RequestTeamNameCode = {
+  id: string;
+  proof: string;
+};
+
 export type RequestedTool = {
   agent_id: string;
   server_id: string;
@@ -12934,6 +13018,10 @@ export type ReviewedTask = {
 };
 
 export type Revoke = {
+  id: string;
+};
+
+export type Revoke2 = {
   id: string;
 };
 
@@ -14780,6 +14868,17 @@ export type SnapshotChange = {
 
 export type SnapshotChangeKind = "added" | "changed" | "removed";
 
+export type SnapshotChanges = {
+  /** The snapshot_id of the outline this change applies to. */
+  since: string;
+  /** The number of whole lines to keep before inserting snapshot.text. */
+  start_line: number;
+  /** The number of old lines to replace with snapshot.text. */
+  delete_lines: number;
+  /** Refs from the previous outline that are no longer available. */
+  removed_refs: string[];
+};
+
 export type SnapshotCompared = {
   snapshot: Snapshot2;
   changes: SnapshotChange[];
@@ -14790,6 +14889,14 @@ export type SnapshotIn = {
   /** Folder to snapshot; leave out for everything. */
   path?: string | null;
   label?: string | null;
+};
+
+export type SnapshotIn2 = {
+  tab: string;
+  /** The last snapshot_id you received and still have for this tab in this run. */
+  since?: string | null;
+  /** Return the whole outline even if since names a recent snapshot. */
+  full?: boolean;
 };
 
 export type SnapshotList = {
@@ -14804,8 +14911,9 @@ export type SnapshotOut = {
   snapshot_id?: string | null;
   url: string;
   title: string;
-  /** The page as an outline. Act on elements by their `[eN]` ref. */
+  /** The page as an outline, or the replacement lines if changes is set. Act on elements by their `[eN]` ref. */
   snapshot: Untrusted;
+  changes?: SnapshotChanges | null;
   refs: number;
   truncated: boolean;
   dialog?: Dialog | null;
@@ -15028,6 +15136,11 @@ export type StartSideWork = {
   parent_id: string;
   agent_id: string;
   text: string;
+};
+
+export type StartTeamNameOffer = {
+  target: TeamNameTarget;
+  review: string;
 };
 
 export type Started = {
@@ -15793,6 +15906,45 @@ export type TeamIntegrationPolicy = {
   allow_personal_integrations: boolean;
 };
 
+export type TeamNameAssignment = {
+  id: string;
+  workspace_name: string;
+  email: string;
+  device_name: string;
+  expires_at?: number | null;
+};
+
+export type TeamNameDevice = {
+  device_id: string;
+  device_name: string;
+};
+
+export type TeamNameOfferId = {
+  id: string;
+};
+
+export type TeamNameReview = {
+  review: string;
+  workspace_name: string;
+  email: string;
+  device_name: string;
+};
+
+export type TeamNameStatus = {
+  can_manage: boolean;
+  can_offer: boolean;
+  can_rename: boolean;
+  devices: TeamNameDevice[];
+  offer?: TeamNameAssignment | null;
+  grant?: TeamNameAssignment | null;
+  check_url?: string | null;
+};
+
+export type TeamNameTarget = {
+  device_id: string;
+  email: string;
+};
+
 export type TeamPost = {
   conversation_id: string;
   text: string;
@@ -15813,6 +15965,34 @@ export type TeamRoom = {
 export type TeammateReceipt = {
   text: string;
   message_id?: string | null;
+};
+
+export type TeamsReply = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+};
+
+export type TeamsReview = {
+  thread_id: string;
+  reply_revision: string;
+  text: string;
+  from: string;
+  to: string;
+  recipient: string;
+  expires_at: number;
+  proof: string;
+};
+
+export type TeamsSyncChange = {
+  id: string;
+  account_id: string;
+  enabled: boolean;
+};
+
+export type TeamsSyncStatus = {
+  enabled: boolean;
+  checked_at?: number | null;
 };
 
 export type Template = {
@@ -16818,7 +16998,7 @@ export type View = {
 };
 
 export type View2 = {
-  target: Page2;
+  target: DesktopPageTarget;
   render: boolean;
 };
 
@@ -18662,7 +18842,7 @@ export interface Ops {
   /** What sites are for (read) */
   "browser.sites": { input: SitesIn; output: BrowserSite[] };
   /** See the page (read) */
-  "browser.snapshot": { input: TabIn; output: SnapshotOut };
+  "browser.snapshot": { input: SnapshotIn2; output: SnapshotOut };
   /** Browser status (read) */
   "browser.status": { input: Empty2; output: Status2 };
   /** Steps taken in a tab (read) */
@@ -19137,6 +19317,10 @@ export interface Ops {
   "connections.settings": { input: ConnectionSettings; output: Connection };
   /** Connect an account (admin) */
   "connections.start": { input: ConnectionStart; output: ConnectStep };
+  /** Switch Teams inbox sync on or off (admin) */
+  "connections.teams_sync_set": { input: TeamsSyncChange; output: TeamsSyncStatus };
+  /** Read Teams inbox sync status (read) */
+  "connections.teams_sync_status": { input: ById; output: TeamsSyncStatus };
   /** Check a connection (fetch) */
   "connections.test": { input: ById; output: Connection };
   /** List recent direct WhatsApp chats (fetch) */
@@ -19381,6 +19565,8 @@ export interface Ops {
   "dashboards.desktop_ask": { input: Ask2; output: unknown };
   /** Read one desktop page (read) */
   "dashboards.desktop_page": { input: View2; output: ViewResult };
+  /** Read the desktop page question (read) */
+  "dashboards.desktop_question": { input: QuestionStatus; output: DesktopQuestion | null };
   /** Draft a dashboard from a request (write) */
   "dashboards.draft": { input: DraftIn; output: Drafted };
   /** Export as a report (read) */
@@ -19449,8 +19635,14 @@ export interface Ops {
   "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
   "devices.list": { input: Empty; output: Device[] };
+  /** Issue a model client key (admin) */
+  "devices.model_key_issue": { input: Issue; output: Issued };
+  /** Revoke a model client key (admin) */
+  "devices.model_key_revoke": { input: Revoke; output: Done };
+  /** List model client keys (read) */
+  "devices.model_keys": { input: Empty; output: Listed[] };
   /** Cancel a pairing code (admin) */
-  "devices.pair_cancel": { input: Revoke; output: Done };
+  "devices.pair_cancel": { input: Revoke2; output: Done };
   /** Pair a new device (admin) */
   "devices.pair_start": { input: PairStart; output: Pairing };
   /** List unused device codes (read) */
@@ -19458,7 +19650,7 @@ export interface Ops {
   /** Rename a device (admin) */
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */
-  "devices.revoke": { input: Revoke; output: Revoked };
+  "devices.revoke": { input: Revoke2; output: Revoked };
   /** Save a scoped custom role (admin) */
   "devices.save_custom_role": { input: SaveCustomRole; output: Done };
   /** Change which agents a device can use (admin) */
@@ -19603,6 +19795,10 @@ export interface Ops {
   "inbox.follow_up_cancel": { input: ById; output: Done };
   /** Remove conversations (delete) */
   "inbox.forget_threads": { input: ForgetThreads; output: unknown };
+  /** Send one reviewed Feishu or Lark reply (send) */
+  "inbox.lark_reply": { input: LarkReview; output: InboxMessage };
+  /** Review a direct Feishu or Lark reply (read) */
+  "inbox.lark_review": { input: LarkReplyDraft; output: LarkReview };
   /** Allow contact with someone who asked to be forgotten (admin) */
   "inbox.lift_forgotten": { input: LiftForgotten; output: Person };
   /** Link a person to a business record (write) */
@@ -19637,6 +19833,10 @@ export interface Ops {
   "inbox.stop_reply_watch": { input: StopReplyWatch; output: Done };
   /** Ask for a reply suggestion (write) */
   "inbox.suggest": { input: SuggestReply; output: ReplySuggestion };
+  /** Send one reviewed Microsoft Teams reply (send) */
+  "inbox.teams_reply": { input: TeamsReview; output: InboxMessage };
+  /** Review a one-to-one Microsoft Teams reply (read) */
+  "inbox.teams_review": { input: TeamsReply; output: TeamsReview };
   /** Read an inbox conversation (read) */
   "inbox.thread": { input: ById; output: ThreadView };
   /** List inbox conversations (read) */
@@ -19954,7 +20154,7 @@ export interface Ops {
   /** Draft an invoice (write) */
   "money.invoice_create": { input: InvoiceInput; output: Object };
   /** Issue an invoice (publish) */
-  "money.invoice_issue": { input: Issue; output: Object };
+  "money.invoice_issue": { input: Issue2; output: Object };
   /** Change a draft invoice (write) */
   "money.invoice_update": { input: InvoiceInput; output: Object };
   /** Cancel an invoice (write) */
@@ -20211,6 +20411,8 @@ export interface Ops {
   "playbooks.client_types": { input: unknown; output: unknown };
   /** Work out the unit economics (read) */
   "playbooks.economics": { input: EconomicsInput; output: unknown };
+  /** Erase a departing candidate (delete) */
+  "playbooks.erase_departing_client": { input: EraseDepartingClient; output: Forgotten2 };
   /** Store confirmed onboarding answers (write) */
   "playbooks.form_apply": { input: FormInput; output: FormChecked };
   /** Check onboarding answers (read) */
@@ -20281,6 +20483,8 @@ export interface Ops {
   "providers.disconnect": { input: ById; output: Provider };
   /** List AI providers (read) */
   "providers.list": { input: Empty; output: Provider[] };
+  /** Check for newly installed AI programs (fetch) */
+  "providers.recheck": { input: Recheck; output: ProgramPresence[] };
   /** Remove your own AI provider (admin) */
   "providers.remove": { input: ById; output: Done };
   /** Choose the default AI provider (admin) */
@@ -20585,6 +20789,22 @@ export interface Ops {
   "tasks.track_chat_follow_up": { input: ById; output: Done };
   /** Change a task (write) */
   "tasks.update": { input: TaskUpdate; output: Task };
+  /** Accept shared workspace naming (write) */
+  "team_names.accept": { input: AcceptTeamNameOffer; output: Done };
+  /** Cancel a shared workspace naming offer (admin) */
+  "team_names.cancel": { input: TeamNameOfferId; output: Done };
+  /** Offer shared workspace naming (admin) */
+  "team_names.offer": { input: StartTeamNameOffer; output: Done };
+  /** Take back shared workspace naming (admin) */
+  "team_names.reclaim": { input: TeamNameOfferId; output: Done };
+  /** Rename the shared workspace (write) */
+  "team_names.rename": { input: RenameSharedWorkspace; output: Done };
+  /** Email a shared workspace naming code (send) */
+  "team_names.request_code": { input: RequestTeamNameCode; output: EmailChallenge };
+  /** Review a shared workspace naming offer (read) */
+  "team_names.review": { input: TeamNameTarget; output: TeamNameReview };
+  /** View shared workspace naming (read) */
+  "team_names.status": { input: Empty; output: TeamNameStatus | null };
   /** Close a terminal (act) */
   "terminals.close": { input: IdIn; output: Terminal };
   /** Reconnect to a terminal (read) */

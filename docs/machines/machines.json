@@ -6764,6 +6764,54 @@
     ]
   },
   {
+    "name": "team_name_offer",
+    "table": "team_name_offers",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "Waiting for the team member."
+      },
+      {
+        "name": "accepted",
+        "terminal": true,
+        "explain": "The team member accepted."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "The offer was cancelled."
+      },
+      {
+        "name": "expired",
+        "terminal": true,
+        "explain": "The offer expired."
+      }
+    ],
+    "events": [
+      "accept",
+      "cancel",
+      "expire"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "accept",
+        "accepted"
+      ],
+      [
+        "pending",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "pending",
+        "expire",
+        "expired"
+      ]
+    ]
+  },
+  {
     "name": "terminal",
     "table": "terminals",
     "states": [

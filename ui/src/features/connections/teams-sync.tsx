@@ -2,7 +2,6 @@ import type { Connection } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Load, Section, Time } from "@/kit";
-import "./teams-contracts";
 
 export function TeamsSync() {
   const supported = useHasAll(["connections.teams_sync_status", "connections.teams_sync_set"]);
