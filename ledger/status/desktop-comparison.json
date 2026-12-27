@@ -2242,9 +2242,9 @@
         "id": "RZ-016",
         "area": "Computer",
         "name": "Private or shared remote computers",
-        "status": "missing",
-        "file": "crates/server/tests/servers.rs",
-        "note": "Server workspaces can move. Per-bot cloud computers, separate virtual disks and private desktop lifetimes are missing.",
+        "status": "partial",
+        "file": "crates/computer/src/machines/tests.rs",
+        "note": "Private and shared computers have provider-backed lifecycle, agent assignments and file operations. Integrated local tests are pending. No live provider or remote disk has been exercised.",
         "upstream": [
           "packages/adapters/src/computers/computer-disk.ts"
         ]
@@ -2396,9 +2396,9 @@
         "id": "RZ-030",
         "area": "Connections",
         "name": "Apple Messages and personal location",
-        "status": "missing",
-        "file": "apps/mac-desk/README.md",
-        "note": "The optional Mac helper does not supply these two services.",
+        "status": "partial",
+        "file": "apps/mac-desk/PersonalTests.swift",
+        "note": "Synthetic Mac Desk checks passed for sharing pasted Messages excerpts, approval of a message for an existing recipient, and one fresh location fix at a time. There is no direct history read. Device permissions, delivery and actual fixes remain unverified.",
         "upstream": [
           "packages/adapters/src/mac-messages"
         ]
@@ -2632,9 +2632,9 @@
         "id": "RZ-051",
         "area": "Desktop",
         "name": "Sign in to the desktop through an organization’s browser login",
-        "status": "missing",
-        "file": "ui/tests/e2e/account-access.spec.ts",
-        "note": "The nearby flow signs out a paired login and manages local access. No desktop SSO code exchange that restores an organization session was found.",
+        "status": "partial",
+        "file": "ui/tests/unit/organization-attempt.test.ts",
+        "note": "Desktop sign-in uses a browser login and a host-bound attempt. Integrated checks are pending. No organization provider or production login has been exercised.",
         "upstream": [
           "apps/desktop/src/main/auth/sso-browser.ts",
           "apps/desktop/src/main/windows/sso-browser-support.ts"
@@ -4053,9 +4053,9 @@
         "id": "RZ-171",
         "area": "Computer",
         "name": "Cap passive uptime of a metered computer",
-        "status": "missing",
-        "file": "ui/src/features/settings/awake.tsx",
-        "note": "The Mac can stay awake according to its power source. This is separate from enforcing an idle cutoff for a billed computer with viewers, active work and explicit holds.",
+        "status": "partial",
+        "file": "crates/computer/src/machines/tests.rs",
+        "note": "Idle stop checks the provider's activity, metering, machine generation and last-use time. Local tests are pending. There is no live billing or metered computer evidence.",
         "upstream": [
           "packages/adapters/src/computers/computer-idle-policy.ts",
           "packages/adapters/src/computers/computer-idle-schedule.ts"
