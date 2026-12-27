@@ -73,55 +73,55 @@ model:
     step: 48
     data: {"intent": "yes", "summary": "She says yes to the earlier letter.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 53
+    step: 54
     data: {"intent": "interested", "summary": "She says yes to the email.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 53
+    step: 54
     data: {"intent": "yes", "summary": "She says yes to the email.", "asks_to_stop": false}
   - when: "- talk:"
-    step: 60
+    step: 61
     data: {"intent": "talk", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 60
+    step: 61
     data: {"intent": "interested", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
   - when: "An employer wants to talk to a candidate"
-    step: 60
+    step: 61
     data: {"clear": true, "start": "2026-12-22T11:00", "end": "2026-12-22T11:30", "place": "Video call"}
   - when: "- not_now:"
-    step: 64
+    step: 65
     data: {"intent": "interested", "summary": "She can make it.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 64
+    step: 65
     data: {"intent": "yes", "summary": "She can make it.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 67
+    step: 68
     data: {"intent": "interested", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 67
+    step: 68
     data: {"intent": "yes", "summary": "She told them and confirms.", "asks_to_stop": false}
   - when: "Prepare a candidate for an interview"
-    step: 68
+    step: 69
     data: {"strengths": [{"says": "Tell them how you ran the billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}], "topics": ["the roadmap for billing and refunds", "working in the office three days a week"]}
   - when: "- not_now:"
-    step: 82
+    step: 83
     data: {"intent": "interested", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 82
+    step: 83
     data: {"intent": "yes", "summary": "She agrees and gives her address.", "asks_to_stop": false}
   - when: "has agreed to our fee"
-    step: 82
+    step: 83
     data: {"address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}
   - when: "- not_now:"
-    step: 84
+    step: 85
     data: {"intent": "question", "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 84
+    step: 85
     data: {"intent": null, "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 94
+    step: 95
     data: {"intent": "interested", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 94
+    step: 95
     data: {"intent": "leaves", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
 steps:
   - workflow: {"id": "find-places", "answers": {"look": {"recorded": 2}}, "expect": {}}

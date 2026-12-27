@@ -33,10 +33,24 @@ fn written_by(s: &ScenarioResult, who_wrote: &str) -> String {
         out.push_str("\nNothing was sent.\n");
     }
     for t in &s.transcript {
+        let subject = t.subject.as_deref().unwrap_or("(no subject)");
+        // Each consent question gets a fresh code. Keep the words and verify the code's format
+        // before replacing it in the example correspondence.
+        let subject = match subject.strip_suffix(']').and_then(|x| x.rsplit_once(" [")) {
+            Some((title, code))
+                if title.starts_with("May this go to ")
+                    && title.ends_with(" in your name?")
+                    && code.len() == 12
+                    && code.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                format!("{title} [question code]")
+            }
+            _ => subject.to_owned(),
+        };
         out.push_str(&format!(
             "\n---\n\n## {}. {}\n\n- Story date: {}\n- To: {}{}\n- From: {}\n- About: {}\n- Purpose: {}\n- Prepared by: {}\n- Released by: {}\n{}\n{}\n",
             t.n,
-            t.subject.clone().unwrap_or_else(|| "(no subject)".into()),
+            subject,
             t.at,
             t.to,
             match (&t.channel, &t.template) {

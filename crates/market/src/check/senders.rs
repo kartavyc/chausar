@@ -395,7 +395,7 @@ impl Senders {
         };
         let files = attached(&c, &i).await?;
         let p = json!({"channel": channel, "to": to, "text": text, "subject": i["subject"], "reply_to_thread": thread,
-                       "purpose": i["purpose"], "about": i["about"], "from": i["from"]});
+                       "purpose": i["purpose"], "about": i["about"], "from": i["from"], "send_key": i["key"]});
         let v = c.k.ctx(Actor::system("inbox"), Some(c.workspace()?)).call("outreach.preflight", p).await?;
         if v["ok"] != true {
             return Err(Error::new(Code::Denied, "Not sent.").data(json!({"blocks": v["blocks"]})));
