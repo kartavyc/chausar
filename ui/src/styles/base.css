@@ -86,9 +86,10 @@
   .pad-safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
-  /* Enter and leave for menus, dialogs and sheets. */
+  /* Tooltips leave the keyboard layer stack immediately when dismissed. */
   .anim-pop[data-state="open"],
-  .anim-pop[data-state="delayed-open"] {
+  .anim-pop[data-state="delayed-open"],
+  .anim-tip[data-state="delayed-open"] {
     animation: pop-in 120ms var(--ease-out);
   }
   .anim-pop[data-state="closed"] {

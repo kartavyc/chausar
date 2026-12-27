@@ -29,7 +29,7 @@ export function Tip({
           side={side}
           sideOffset={6}
           collisionPadding={8}
-          className="anim-pop z-50 max-w-72 rounded-sm bg-fg px-2 py-1 text-sm text-bg [&_kbd]:text-inherit"
+          className="anim-tip z-50 max-w-72 rounded-sm bg-fg px-2 py-1 text-sm text-bg [&_kbd]:text-inherit"
         >
           {text}
         </T.Content>

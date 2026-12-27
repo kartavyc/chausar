@@ -177,7 +177,8 @@ test("a viewer walks the workspace and is offered nothing to change", async ({ b
   await expect(page.getByText("You can look here. Only people who may work here can write.")).toBeVisible();
   await expect(page.getByRole("textbox", { name: /Message/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "More for this conversation" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Files and results", exact: true }).click();
+  const resultsButton = page.getByRole("button", { name: "Files and results", exact: true });
+  await resultsButton.click();
   const usage = page.getByRole("dialog", { name: "Chat history and AI usage" });
   const checkUsage = async () => {
     await page.getByRole("button", { name: "Chat history and AI usage", exact: true }).click();
@@ -198,11 +199,25 @@ test("a viewer walks the workspace and is offered nothing to change", async ({ b
   await checkUsage();
   const prior = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Files and results", exact: true }).click();
+  await resultsButton.click();
   await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
+  await expect(resultsButton).toBeFocused();
   await expect(page.getByRole("button", { name: "More for this conversation" })).toHaveCount(0);
+
+  // With animations on, a just-dismissed tooltip can still be in the keyboard layer stack.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const usageButton = page.getByRole("button", { name: "Chat history and AI usage", exact: true });
+  await usageButton.focus();
+  await expect(page.getByRole("tooltip", { name: "Chat history and AI usage" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(usage.getByRole("button", { name: "Close" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(usage).toHaveCount(0);
+  await expect(usageButton).toBeFocused();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
   await checkUsage();
   await page.setViewportSize(prior);
   const said = page.getByRole("article").first();
