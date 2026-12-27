@@ -68,13 +68,14 @@ const access = [
   "market.installation",
   "agents.list",
   "agents.get",
-  "messages.send",
-  "conversations.create",
+  "messages.start_with_skills",
 ] as const;
 export function SetDraft(props: Props) {
   const can = useCan();
   const supported = useHasAll(access);
-  if (!supported || !access.every(can))
+  if (!supported)
+    return <p className="text-sm text-fg2">{t("Update Chausar to start a chat with a skill set.")}</p>;
+  if (!access.every(can))
     return (
       <p className="text-sm text-fg2">
         {t("Ask the owner for access to the installed skills and chat to use this set.")}

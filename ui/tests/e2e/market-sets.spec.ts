@@ -11,7 +11,8 @@ test("review and install selected skills without replacing work or sending an ex
   page.on("websocket", (socket) =>
     socket.on("framesent", ({ payload }) => {
       const text = payload.toString();
-      if (text.includes('"market.install"') || text.includes('"messages.send"')) writes.push(text);
+      if (["market.install", "messages.send", "messages.start_with_skills"].includes(JSON.parse(text).op))
+        writes.push(text);
     }),
   );
   const mine = async (id = ws) =>

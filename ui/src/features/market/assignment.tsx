@@ -1,14 +1,14 @@
 /** Give the installed agent a job, or try an installed skill with someone who may already use it.
  * Neither an example nor an install ever sends a message or switches on a routine. */
 import { CalendarClock, MessageSquarePlus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Agent, RoutineRow, Skill } from "@/contracts";
 import { EngineError, useCall, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { hasSkill } from "@/features/agents/skill-access";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { works } from "@/features/ai/ask";
-import { Composer } from "@/features/chat/composer";
+import { Composer, type ComposerHandle } from "@/features/chat/composer";
 import { draftStore, useDraftKey, useHasDraft } from "@/features/chat/drafts";
 import { useStartChat } from "@/features/chat/send";
 import { EditRoutine } from "@/features/routines/edit";
@@ -137,6 +137,7 @@ export function Task({
   );
   const call = useCall();
   const start = useStartChat();
+  const composer = useRef<ComposerHandle>(null);
   const asleep = useAsleep();
   const owner = useOwner();
   const can = useCan();
@@ -313,6 +314,7 @@ export function Task({
             </div>
           )}
           <Composer
+            ref={composer}
             draftKey={area}
             team={[a]}
             recipients={[a]}
@@ -324,8 +326,24 @@ export function Task({
                 (draft.skills?.length || draft.requested_tool || draft.to.some((id) => id !== a.id))
               )
                 throw changed(true);
-              if (skill && requested.length !== jobs.length) throw changed(!!group);
+              if ((group || skill) && requested.length !== jobs.length) throw changed(!!group);
               await verify();
+              if (group) {
+                const files = draft.expect_files ?? [];
+                if (files.length !== draft.files.length || files.some((f, i) => f.id !== draft.files[i]))
+                  throw changed(true);
+                const chat = await call("messages.start_with_skills", {
+                  agent_id: a.id,
+                  text: draft.text,
+                  skills: requested.map((s) => s.id),
+                  expect_skills: requested.map((s) => s.revision),
+                  files,
+                  choice: draft.choice,
+                });
+                // A late receipt still clears its parked draft if the person has left.
+                if (composer.current) go("/chat/" + chat.id);
+                return;
+              }
               await start(
                 {
                   ...draft,

@@ -108,3 +108,82 @@ async fn legacy_queued_skill_arrays_still_deliver_to_an_authorised_agent() {
     assert!(d.heard().contains("use the skill recap"));
     assert_eq!(d.ok("messages.queue", json!({"conversation_id":chat})).await, json!([]));
 }
+
+const START: &str = "messages.start_with_skills";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn starting_with_skills_commits_the_reviewed_message_and_model_or_nothing() {
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Vani").await;
+    let a = save(&d, "recap", "Read notes.").await;
+    let b = save(&d, "outline", "Suggest an outline.").await;
+    let existing = d.ok("conversations.create", json!({"agent_ids":[agent],"title":"Keep my notes"})).await;
+    let base = json!({
+        "agent_id":agent, "text":"Review Monday's notes", "skills":[a["id"],b["id"]],
+        "expect_skills":[a["current"]["id"],b["current"]["id"]],
+        "choice":{"provider_id":"scripted","model":"review-model"}
+    });
+    for bad in [
+        json!({"skills":[],"expect_skills":[]}),
+        json!({"expect_skills":[a["current"]["id"],a["current"]["id"]]}),
+        json!({"choice":{"provider_id":"missing"}}),
+        json!({"conversation_id":existing["id"]}),
+        json!({"text":" "}),
+    ] {
+        let mut request = base.clone();
+        request.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        d.call(START, request).await.unwrap_err();
+    }
+    d.ok("agents.update", json!({"id":agent,"skills":[a["id"]]})).await;
+    assert_eq!(d.call(START, base.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(
+        d.ok("conversations.list", json!({"include_archived":true,"include_work":true})).await,
+        json!([existing])
+    );
+    assert_eq!(d.ok("runs.list", json!({})).await, json!([]));
+    assert!(d.brain.seen().is_empty());
+
+    d.ok("agents.update", json!({"id":agent,"skills":[a["id"],b["id"]]})).await;
+    let chat = d.ok(START, base).await;
+    assert_ne!(chat["id"], existing["id"]);
+    d.until(&text(&chat["active"][0], "id"), "done").await;
+    assert_eq!(d.brain.seen().len(), 1);
+    assert_eq!(d.brain.last().unwrap().model.as_deref(), Some("review-model"));
+    assert!(d.heard().contains("use the skill recap"));
+    assert!(d.heard().contains("use the skill outline"));
+    assert_eq!(d.ok("conversations.get", json!({"id":existing["id"]})).await, existing);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_cannot_launch_a_skill_set_as_a_person() {
+    use chausar_kernel::{Reach, Role, testkit};
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d.agent("Vani").await;
+    let caller = d.agent("Kiran").await;
+    let skill = save(&d, "recap", "Read notes.").await;
+    let request = json!({
+        "agent_id":agent, "text":"Review Monday's notes", "skills":[skill["id"]],
+        "expect_skills":[skill["current"]["id"]]
+    });
+    for level in ["suggest", "prepare", "within_limits", "autonomous"] {
+        d.ok("agents.update", json!({"id":caller,"autonomy":level})).await;
+        let by_agent = testkit::agent(&d.k, &caller);
+        let workflow = d.owner().with_actor(Actor::Workflow {
+            workflow_id: "wf_notes".into(),
+            run_id: "run_notes".into(),
+            step: None,
+            reach: Some(Reach {
+                autonomy: by_agent.autonomy().unwrap(),
+                agents: vec![caller.clone()],
+                tools: None,
+                author: None,
+            }),
+        });
+        for actor in [by_agent, workflow] {
+            assert_eq!(actor.call(START, request.clone()).await.unwrap_err().code, Code::Denied);
+        }
+    }
+    let viewer = d.owner().with_actor(Actor::Person { device_id: "reader".into(), role: Role::Viewer });
+    assert_eq!(viewer.call(START, request).await.unwrap_err().code, Code::Denied);
+    assert_eq!(d.ok("conversations.list", json!({})).await, json!([]));
+}

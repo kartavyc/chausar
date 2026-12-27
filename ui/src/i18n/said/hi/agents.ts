@@ -379,6 +379,8 @@ export const hi: Words = {
   "Set your plan": "अपनी योजना तय करें",
   "Show a table, chart or form": "तालिका, चार्ट या फ़ॉर्म दिखाएँ",
   "Start a conversation": "बातचीत शुरू करें",
+  "Start a chat with selected skills": "चुने हुए कौशल के साथ चैट शुरू करें",
+  "Check your access to this chat and the selected AI.": "इस चैट और चुने गए AI के लिए अपनी पहुँच जाँचें।",
   "Stop work": "काम रोकें",
   "Take a message out of the queue": "कतार से एक संदेश निकालें",
   "Take some out of the queue first.": "पहले कतार से कुछ निकालें।",

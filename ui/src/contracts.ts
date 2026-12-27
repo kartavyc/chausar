@@ -13007,6 +13007,16 @@ export type SkillAccept = {
   description?: string | null;
 };
 
+export type SkillChat = {
+  agent_id: string;
+  text: string;
+  skills: string[];
+  /** Exact revision IDs in the same order as the reviewed skills. */
+  expect_skills: string[];
+  files?: AttachmentRevision[];
+  choice?: Choice | null;
+};
+
 /** A file that comes with a skill, such as a template or checklist. */
 export type SkillFile = {
   path: string;
@@ -17739,6 +17749,8 @@ export interface Ops {
   "messages.send": { input: MessageSend; output: MessageSent };
   /** What an answer rests on (read) */
   "messages.sources": { input: SourcesOf; output: Sources };
+  /** Start a chat with selected skills (write) */
+  "messages.start_with_skills": { input: SkillChat; output: Conversation };
   /** List connected tools for this agent (read) */
   "messages.tool_choices": { input: ChoicesFor; output: RequestedTool[] };
   /** Check the tool chosen for a message (read) */

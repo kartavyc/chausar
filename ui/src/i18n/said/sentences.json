@@ -2885,6 +2885,10 @@
       "crate": "server"
     },
     {
+      "text": "Check your access to this chat and the selected AI.",
+      "crate": "agents"
+    },
+    {
       "text": "Check your internet connection. If other sites open, the trouble is with {name}: try again later.",
       "crate": "providers"
     },
@@ -12135,6 +12139,10 @@
     {
       "text": "Split this report into smaller sections with fewer nested lists or tables.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Start a chat with selected skills",
+      "crate": "agents"
     },
     {
       "text": "Start a conversation",

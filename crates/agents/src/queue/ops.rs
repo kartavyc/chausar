@@ -115,6 +115,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<QueueMachine>();
     super::route::register(s);
     super::request::register(s);
+    super::skills::register(s);
     let o = &mut s.ops;
     o.add(
         Op::write("messages.send", "Send a message")

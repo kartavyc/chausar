@@ -7,6 +7,7 @@ export const hi = {
   "The set or agent changed. Reopen the set to check access and versions. Your message was not sent.":
     "समूह या एजेंट बदल गया है। पहुँच और संस्करण जाँचने के लिए समूह फिर खोलें। आपका संदेश नहीं भेजा गया।",
   "Use set in chat": "समूह के साथ चैट करें",
+  "Update Chausar to start a chat with a skill set.": "कौशल समूह के साथ चैट शुरू करने के लिए चौसर अपडेट करें।",
   "Skill versions": "कौशल के संस्करण",
   "Install all {n} skills to try them together in a draft.":
     "एक ड्राफ़्ट में साथ आज़माने के लिए सभी {n} कौशल इंस्टॉल करें।",

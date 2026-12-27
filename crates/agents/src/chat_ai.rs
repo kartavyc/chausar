@@ -66,6 +66,11 @@ fn validate(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> R
     Ok(())
 }
 
+pub(crate) fn choose_now(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
+    validate(c, tx, chat, choice)?;
+    apply(tx, chat, choice)
+}
+
 fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
     let ws = c.workspace()?;
     c.write(|tx| {
@@ -79,8 +84,7 @@ fn choose(c: Ctx, i: ChooseAi) -> Result<Conversation> {
         if !chat.active.is_empty() || chat.queued > 0 {
             return Err(Error::conflict("Finish or remove pending messages before switching AI."));
         }
-        validate(&c, tx, &chat, i.choice.as_ref())?;
-        apply(tx, &chat, i.choice.as_ref())?;
+        choose_now(&c, tx, &chat, i.choice.as_ref())?;
         conversation::get(tx, &i.id)
     })
 }

@@ -414,8 +414,7 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
     Ok(false)
 }
 
-pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
-    let ws = c.workspace()?.to_string();
+async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
     let text = i.text.trim().to_string();
     if text.is_empty() && i.files.is_empty() {
         return Err(Error::invalid("Write something or attach a file."));
@@ -433,11 +432,9 @@ pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
         }
         files.push(Part::WebExcerpt { text: quote.to_owned() });
     }
-    let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
-    let mode = i.mode.unwrap_or_default();
-    let mut m = QueuedMessage {
+    Ok(QueuedMessage {
         id: new_id("msg"),
-        conversation_id: i.conversation_id.clone(),
+        conversation_id: i.conversation_id,
         text,
         files,
         skills: i.skills,
@@ -450,7 +447,14 @@ pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
         sender: Sender::of(&c.actor),
         actor: Some(c.actor.clone()),
         to: i.to,
-    };
+    })
+}
+
+pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
+    let ws = c.workspace()?.to_string();
+    let mode = i.mode.unwrap_or_default();
+    let mut m = prepare(c, i).await?;
+    let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
         let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
         conversation::reopen(tx, &conv)?;

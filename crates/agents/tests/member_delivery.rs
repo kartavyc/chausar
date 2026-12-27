@@ -83,3 +83,24 @@ async fn a_member_cannot_join_an_owners_reply_even_after_review() {
     assert_eq!(own["delivery"], "steered");
     d.until(&text(reply, "id"), "done").await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_can_start_a_skill_chat_only_with_current_access_and_without_a_model_override() {
+    let (d, member, _, _) = team().await;
+    let agent = d.lead().await;
+    let skill = d.ok("skills.save", json!({"name":"recap","description":"Recap","body":"Read notes."})).await;
+    let op = "messages.start_with_skills";
+    let request = json!({
+        "agent_id":agent["id"], "text":"Read the minutes", "skills":[skill["id"]],
+        "expect_skills":[skill["current"]["id"]]
+    });
+    let mut with_model = request.clone();
+    with_model["choice"] = json!({"provider_id":"scripted","model":"another-model"});
+    assert_eq!(member.call(op, with_model).await.unwrap_err().code, Code::Denied);
+    let lost = d.owner().with_actor(Actor::Person { device_id: "removed".into(), role: Role::Member });
+    assert_eq!(lost.call(op, request.clone()).await.unwrap_err().code, Code::Denied);
+    let chat = member.call(op, request).await.unwrap();
+    assert_eq!(chat["active"][0]["requested_by"]["device_id"], "a");
+    assert_eq!(d.ok("conversations.list", json!({})).await.as_array().unwrap().len(), 2);
+    d.ok("runs.stop", json!({"conversation_id":chat["id"]})).await;
+}

@@ -1,4 +1,4 @@
-import type { Agent, MessageSend, Skill } from "../../src/contracts";
+import type { Agent, Message, Skill, SkillChat } from "../../src/contracts";
 import { test, expect, type Stage } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -8,11 +8,11 @@ const ids = ["role-fit", "resume-evidence", "interview-practice"];
 async function setup(app: Stage, page: Page, lang = "en") {
   const ws = await app.workspace("Local career coaching");
   const lead = ((await app.call("agents.list", {}, ws)) as Agent[]).find((a) => a.lead)!;
-  const sent: MessageSend[] = [];
+  const sent: SkillChat[] = [];
   page.on("websocket", (socket) =>
     socket.on("framesent", ({ payload }) => {
       const frame = JSON.parse(String(payload));
-      if (frame.op === "messages.send") sent.push(frame.input);
+      if (frame.op === "messages.start_with_skills" || frame.op === "messages.send") sent.push(frame.input);
     }),
   );
   const hi = lang === "hi";
@@ -84,7 +84,7 @@ test("first chat requests the whole reviewed set with the right agent and exact 
   expect(sent).toMatchObject([
     {
       text: "Compare the role and my CV, then ask one practice question.",
-      to: [agent.id],
+      agent_id: agent.id,
       skills: skills.map((s) => s.id),
       expect_skills: skills.map((s) => s.current!.id),
     },
@@ -167,51 +167,69 @@ test("a Hindi set fits on a phone and cancellation preserves the ordinary draft"
 });
 
 for (const change of ["revision", "access"] as const) {
-  test(`a last-moment change to skill ${change} rejects the complete request after chat creation`, async ({
+  test(`a last-moment change to skill ${change} keeps the draft through reload and one reviewed retry`, async ({
     app,
     page,
   }, info) => {
-    // Pause just the outgoing frame, after the UI preflight has succeeded.
-    // The same engine receives the edit and the original, unchanged frame.
+    // Let the real preflight finish, then change one dependency before the
+    // engine sees the original request. Never intercept its answer.
     let release: (() => void) | undefined;
-    const attempts: MessageSend[] = [];
+    const attempts: SkillChat[] = [];
+    const otherWrites: string[] = [];
     await page.routeWebSocket("**/rpc", (socket) => {
       const host = socket.connectToServer();
       socket.onMessage((raw) => {
         const frame = JSON.parse(String(raw));
-        if (frame.op === "messages.send") {
+        if (frame.op === "messages.start_with_skills") {
           attempts.push(frame.input);
           if (!release) {
             release = () => host.send(raw);
             return;
           }
         }
+        if (
+          ["messages.send", "conversations.create", "conversations.remove", "conversations.archive"].includes(
+            frame.op,
+          )
+        )
+          otherWrites.push(frame.op);
         host.send(raw);
       });
     });
-    const { ws, lead, skills, use, edit, group } = await setup(app, page);
-    await use.click();
+    const { ws, lead, skills, use, edit, group, show } = await setup(app, page);
+    const chats = () => app.call("conversations.list", { include_archived: true, include_work: true }, ws);
     const box = edit.locator("textarea");
+    const send = edit.getByRole("button", { name: "Send", exact: true });
     const task = "Check my application against the reviewed criteria.";
+    const request = {
+      text: task,
+      agent_id: lead.id,
+      skills: skills.map((s) => s.id),
+      expect_skills: skills.map((s) => s.current!.id),
+    };
+    await use.click();
     await box.fill(task);
-    await edit.getByRole("button", { name: "Send", exact: true }).click();
-    await expect
-      .poll(() => attempts)
-      .toMatchObject([
-        {
-          text: task,
-          to: [lead.id],
-          skills: skills.map((s) => s.id),
-          expect_skills: skills.map((s) => s.current!.id),
-        },
-      ]);
-    const id = attempts[0]!.conversation_id!;
-    expect(await app.call("conversations.get", { id }, ws)).toMatchObject({ id, active: [], queued: 0 });
+    await edit.locator('input[type="file"][multiple]').setInputFiles({
+      name: "application.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("I organised the school science fair."),
+    });
+    await expect(send).not.toHaveAttribute("aria-disabled", "true");
+    await send.click();
+    await expect.poll(() => attempts).toMatchObject([request]);
+    const [file] = attempts[0]!.files!;
+    expect(file).toMatchObject({ id: expect.any(String), version: 1, sha256: expect.any(String) });
+    expect(await chats()).toEqual([]);
+    const old = skills[1]!;
     if (change === "revision") {
-      const { id, name, description } = skills[1]!;
       await app.call(
         "skills.save",
-        { id, name, description, body: "A revised checklist for the hiring desk." },
+        {
+          id: old.id,
+          name: old.name,
+          description: old.description,
+          body: "A revised checklist for the hiring desk.",
+        },
         ws,
       );
     } else {
@@ -220,20 +238,79 @@ for (const change of ["revision", "access"] as const) {
     }
     release!();
     await expect(notices(page).getByText(/This skill or the agent’s access changed/)).toBeVisible();
-    if (change === "access") {
-      await app.call("agents.update", { id: lead.id, skills: lead.skills ?? [] }, ws);
-      await group.getByRole("button", { name: "Resume task draft" }).click();
-    }
-    await expect(box).toHaveValue(task);
+    expect(await chats()).toEqual([]);
+    expect(await app.call("runs.list", {}, ws)).toEqual([]);
+    if (change === "revision") await expect(box).toHaveValue(task);
+
+    await page.reload();
+    await show.click();
+    const resume = group.getByRole("button", { name: "Resume task draft" });
+    await expect(
+      group.getByText(change === "revision" ? /instructions differ/ : /No active agent/),
+    ).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    await expect(use).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("rejected-" + change + ".png") });
-    const input = { conversation_id: id };
-    expect(await app.call("messages.list", input, ws)).toEqual([]);
-    expect(await app.call("messages.queue", input, ws)).toEqual([]);
-    expect(await app.call("conversations.get", { id }, ws)).toMatchObject({
-      active: [],
-      queued: 0,
-      preview: "",
-    });
+    // The owner restores the reviewed setup. Neither recovery nor opening the
+    // draft retries anything, even though all three skills are available again.
+    if (change === "revision") {
+      await app.call("skills.rollback", { id: old.id, version: old.current!.version }, ws);
+      await group.getByRole("button", { name: "Check again" }).click();
+    } else {
+      await app.call("agents.update", { id: lead.id, skills: lead.skills ?? [] }, ws);
+    }
+    await resume.click();
+    await expect(box).toHaveValue(task);
+    await expect(edit.getByRole("button", { name: "Remove application.txt" })).toBeVisible();
+    await expect(edit).toContainText(lead.name);
+    await edit.getByText("Skill versions", { exact: true }).click();
+    await expect(edit.getByText(/Revision 1/)).toHaveCount(3);
+    await expect(edit.getByText(/Revision 1/).first()).toBeVisible();
     expect(attempts).toHaveLength(1);
+    expect(await chats()).toEqual([]);
+    expect(await app.call("runs.list", {}, ws)).toEqual([]);
+
+    const reply = "I checked the three application skills.";
+    app.ai.turns.push({
+      when: task,
+      steps: [
+        ...ids.map((name) => () => ({ tool: { name: "skills.read", input: { name } } })),
+        () => ({ text: reply }),
+      ],
+    });
+    await send.click();
+    await expect(page).toHaveURL(/\/chat\/[^/?]+$/);
+    await expect(page.getByRole("log", { name: "Conversation" }).getByText(reply)).toBeVisible();
+    const id = new URL(page.url()).pathname.split("/").at(-1)!;
+    await expect
+      .poll(() => app.call("runs.list", {}, ws))
+      .toMatchObject([{ conversation_id: id, agent_id: lead.id, state: "done" }]);
+    const input = { conversation_id: id };
+    expect(await chats()).toMatchObject([
+      { id, agent_ids: [lead.id], kind: "direct", state: "open", queued: 0 },
+    ]);
+    expect(await app.call("messages.queue", input, ws)).toEqual([]);
+    const history = (await app.call("messages.list", input, ws)) as Message[];
+    expect(history.filter((m) => m.sender.kind === "owner")).toMatchObject([
+      {
+        state: "complete",
+        parts: [
+          { type: "text", text: task },
+          { type: "file", file_id: file!.id, version: file!.version, sha256: file!.sha256 },
+        ],
+      },
+    ]);
+    for (const skill of skills)
+      expect(await app.call("skills.get", { id: skill.id }, ws)).toMatchObject({
+        uses: 1,
+        current: { id: skill.current!.id },
+      });
+    await page.goto(app.url + "/market?kind=skill");
+    await show.click();
+    await expect(use).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    expect(attempts).toMatchObject([request, request]);
+    expect(attempts[1]!.files).toEqual([file]);
+    expect(otherWrites).toEqual([]);
   });
 }

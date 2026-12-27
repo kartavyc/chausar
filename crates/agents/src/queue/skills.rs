@@ -1,10 +1,78 @@
 //! Keep explicit skill requests on exactly the reviewed agent and revision.
 //! A saved draft or queued message can outlive an installation or a grant.
-use super::{Conversation, QueuedMessage, check_recipient, speakers};
-use crate::{agent, skill};
+use super::{Conversation, MessageSend, QueuedMessage, check_recipient, speakers};
+use crate::{agent, chat_ai, conversation, run::flow, skill, types::AttachmentRevision};
 use chausar_kernel::tool_choice::RequestedTool;
-use chausar_kernel::{Code, Error, Result, Tx};
+use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Setup, Tx};
+use chausar_providers::Choice;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SkillChat {
+    agent_id: String,
+    text: String,
+    skills: Vec<String>,
+    /// Exact revision IDs in the same order as the reviewed skills.
+    expect_skills: Vec<String>,
+    #[serde(default)]
+    files: Vec<AttachmentRevision>,
+    choice: Option<Choice>,
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::write("messages.start_with_skills", "Start a chat with selected skills").ui_only().for_team(),
+        start,
+    );
+}
+
+// The marketplace review can go stale while the first request is in flight.
+// Create the direct chat, bind every skill and start work in one transaction.
+// A rejection leaves nothing to clean up or rediscover after a reload.
+async fn start(c: Ctx, i: SkillChat) -> Result<Conversation> {
+    let ws = c.workspace()?;
+    let mut message = super::prepare(
+        &c,
+        MessageSend {
+            text: i.text,
+            files: i.files.iter().map(|f| f.id.clone()).collect(),
+            expect_files: Some(i.files),
+            skills: i.skills,
+            expect_skills: Some(i.expect_skills),
+            to: vec![i.agent_id.clone()],
+            ..Default::default()
+        },
+    )
+    .await?;
+    c.write(|tx| {
+        let allowed = match &c.actor {
+            Actor::Owner => true,
+            Actor::Person { device_id, .. } => i.choice.is_none() && tx.member_can_write(device_id, ws)?,
+            _ => false,
+        };
+        if !allowed {
+            return Err(Error::new(Code::Denied, "Check your access to this chat and the selected AI."));
+        }
+        if agent::in_workspace(tx, ws, &i.agent_id)?.hidden {
+            return Err(changed());
+        }
+        let chat = conversation::create(
+            tx,
+            ws,
+            conversation::ConversationCreate { agent_ids: vec![i.agent_id], ..Default::default() },
+        )?;
+        message.conversation_id = chat.id.clone();
+        bind(tx, &chat, &mut message, &chat.agent_ids)?;
+        if let Some(choice) = &i.choice {
+            chat_ai::choose_now(&c, tx, &chat, Some(choice))?;
+        }
+        super::deliver(tx, &chat, &message)?;
+        flow::next(tx, &chat.id)?;
+        conversation::get_for(tx, &chat.id, conversation::reader(&c, tx)?.as_ref())
+    })
+}
 
 /// Existing queue rows contain only a list. Preserve that shape when no
 /// skill was requested; new selections also retain immutable revision IDs.
