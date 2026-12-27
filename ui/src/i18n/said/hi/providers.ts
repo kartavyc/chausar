@@ -37,7 +37,6 @@ export const hi: Words = {
   "There is already an AI with that name. Choose a different name.": "इस नाम की AI सेवा पहले से है। दूसरा नाम चुनें।",
   "This AI connection is not allowed in this workspace.": "इस कार्यक्षेत्र में इस AI कनेक्शन की अनुमति नहीं है।",
   "Choose a connected AI.": "जुड़ा हुआ AI चुनें।",
-  "Choose an AI that is ready to answer.": "ऐसा AI चुनें जो जवाब देने के लिए तैयार हो।",
   "That thinking level is not available for this model.": "इस मॉडल में सोचने का वह स्तर उपलब्ध नहीं है।",
   "This AI no longer lists that model.": "अब इस AI की सूची में वह मॉडल नहीं है।",
   '"{h}" is not an address Chausar can allow.': '"{h}" ऐसा पता नहीं है जिसकी Chausar अनुमति दे सके।',
