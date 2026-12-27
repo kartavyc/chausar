@@ -607,7 +607,9 @@ impl Connector for Mail {
                         continue;
                     }
                     high = high.max(uid);
-                    if let Some(msg) = email::read(&body, format!("{validity}:{uid}"), None, &k.address) {
+                    if let Some(mut msg) = email::read(&body, format!("{validity}:{uid}"), None, &k.address) {
+                        // This UID was fetched from EXAMINE INBOX above.
+                        msg.meta["folder_ids"] = json!(["INBOX"]);
                         items.push(msg);
                     }
                 }

@@ -11,13 +11,15 @@ impl Module for Inbox {
         "letters"
     }
     fn register(&self, s: &mut Setup) {
-        s.ops.add(Op::read("inbox.thread","A test conversation"),|_:Ctx,i:Value|async move{
-            let id=&i["id"];
-            let route=if id=="reconnected" {"other"} else {"same"};
-            let attachments=if id=="empty" {json!([])} else {json!([{"name":"quote.pdf"}])};
-            Ok::<_,Error>(json!({"route":route,"thread":{"connection_id":"email_one"},
+        s.ops.add(Op::read("inbox.thread", "A test conversation"), |_: Ctx, i: Value| async move {
+            let id = &i["id"];
+            let route = if id == "reconnected" { "other" } else { "same" };
+            let attachments = if id == "empty" { json!([]) } else { json!([{"name":"quote.pdf"}]) };
+            let ids = if id == "changed" { json!(["Label_8"]) } else { json!(["INBOX", "Label_7"]) };
+            Ok::<_, Error>(json!({"route":route,"thread":{"connection_id":"email_one"},
                 "person":{"asked_forgotten":id=="held"},
-                "messages":[{"id":id,"direction":"in","text":"I need your estimate","attachments":attachments}]}))
+                "messages":[{"id":id,"direction":"in","text":"I need your estimate","attachments":attachments,
+                    "meta":{"folder_ids":ids,"automatic":id=="stored-auto"}}]}))
         });
         s.ops.add(Op::read("connections.get", "A test mailbox"), |_: Ctx, _: Value| async move {
             Ok::<_, Error>(json!({"state":"ready","connector":"gmail","account":{"id":"chosen"}}))
@@ -183,5 +185,87 @@ async fn sharing_a_step_clears_local_senders_and_the_settings_behind_them() {
     let other = &d["nodes"][2]["config"]["input"]["input"];
     assert_eq!(other["accounts"][0], json!({"connection_id":"","account_id":""}));
     assert_eq!(other["from"]["connection_id"], "{{ settings.outgoing.box }}");
+    b.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_matches_exactly_on_the_received_message_and_original_account() {
+    let b = bench().await;
+    start(
+        &b,
+        json!({"on":"message","mailbox":{"connection_id":"email_one","account_id":"chosen"},
+          "folder_id":"Label_7","sender":"pat@shop.test","subject":"May","has_files":true}),
+    )
+    .await;
+    let labeled = json!({"folder_ids":["INBOX","Label_7"]});
+    for (name, extra) in [
+        ("no-folder", json!({})),
+        ("wrong-case", json!({"folder_ids":["label_7"]})),
+        ("substring", json!({"folder_ids":["Label_70"]})),
+        ("malformed", json!({"folder_ids":"Label_7"})),
+        ("changed", labeled.clone()),
+        ("stored-auto", labeled.clone()),
+        ("reconnected", labeled.clone()),
+        ("wrong-connection", json!({"folder_ids":["INBOX","Label_7"],"connection_id":"email_two"})),
+        ("wrong-sender", json!({"folder_ids":["INBOX","Label_7"],"from":"other@shop.test"})),
+        ("chat", json!({"folder_ids":["INBOX","Label_7"],"channel":"telegram"})),
+        ("auto", json!({"folder_ids":["INBOX","Label_7"],"automatic":true})),
+        ("precedence", json!({"folder_ids":["INBOX","Label_7"],"precedence":" Auto-Reply "})),
+        ("right", labeled),
+    ] {
+        send(&b, name, extra);
+    }
+    testkit::eventually("matching message", || {
+        b.sql("SELECT id FROM workflow_runs WHERE json_extract(input,'$.thread_id')='right'").len() == 1
+    })
+    .await;
+    testkit::eventually("all message checks", || {
+        b.sql("SELECT id FROM jobs WHERE kind='workflows.fire' AND state NOT IN ('done','failed')").is_empty()
+    })
+    .await;
+    assert_eq!(b.sql("SELECT json_extract(input,'$.thread_id') FROM workflow_runs"), ["right"]);
+    b.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn importing_a_folder_requires_an_explicit_choice_even_after_selecting_an_account() {
+    let b = bench().await;
+    let mailbox = json!({"connection_id":"email_one","account_id":"chosen"});
+    let def = json!({
+        "nodes":[node("arrived","trigger",json!({"on":"message","mailbox":mailbox,"folder_id":"Label_private"})),
+            tool("put","shop.put",json!({"text":"Quote"}))],
+        "edges":lines("arrived>put")
+    });
+    let id = b.live(def.clone()).await;
+    let mut file = b.op("workflows.export", json!({"id":id})).await;
+    assert_eq!(file["definition"]["nodes"][0]["config"]["folder_id"], "");
+    assert!(!file.to_string().contains("Label_private"));
+    // An old or hand-written file can arrive with IDs still populated.
+    file["definition"] = def.clone();
+    let copy = b.op("workflows.import", file).await;
+    assert!(
+        copy["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["field"] == "folder_id" && p["severity"] == "error")
+    );
+    assert!(b.owner().call("workflows.publish", json!({"id":copy["id"]})).await.is_err());
+
+    let mut edited = def;
+    for bad in [json!(""), json!("  "), Value::Null] {
+        edited["nodes"][0]["config"]["folder_id"] = bad;
+        assert_eq!(b.op("workflows.validate", json!({"definition":edited})).await["ok"], false);
+    }
+    edited["nodes"][0]["config"]["folder_id"] = json!("Label_7");
+    edited["nodes"][0]["config"].as_object_mut().unwrap().remove("mailbox");
+    assert_eq!(b.op("workflows.validate", json!({"definition":edited})).await["ok"], false);
+    edited["nodes"][0]["config"]["mailbox"] = mailbox;
+    let saved = b
+        .op("workflows.save", json!({"id":copy["id"],"revision":copy["revision"],"definition":edited}))
+        .await;
+    b.op("workflows.publish", json!({"id":copy["id"],"hash":saved["hash"]})).await;
+    edited["nodes"][0]["config"].as_object_mut().unwrap().remove("folder_id");
+    assert_eq!(b.op("workflows.validate", json!({"definition":edited})).await["ok"], true);
     b.k.shutdown().await;
 }

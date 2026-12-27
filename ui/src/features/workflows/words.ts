@@ -323,6 +323,11 @@ export function detail(n: Step, def: Def, names: Names = {}): string {
           const parts = [
             c.channel === "any_email" ? t("Any email account") : c.channel,
             c.mailbox ? t("One account") : null,
+            c.folder_id !== undefined
+              ? c.folder_id
+                ? t("Folder or label {id}", { id: String(c.folder_id) })
+                : t("Choose a folder or label")
+              : null,
             c.sender,
             c.from,
             c.subject,

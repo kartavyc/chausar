@@ -277,7 +277,7 @@ impl Connector for Outlook {
         let primed_before = cursor.as_ref().is_some_and(|v| v["primed"].as_bool() == Some(true));
         let url = cursor.as_ref().and_then(|v| v["link"].as_str().map(str::to_string)).unwrap_or_else(|| {
             format!(
-                "{}/me/mailFolders/inbox/messages/delta?$select=id,conversationId,receivedDateTime",
+                "{}/me/mailFolders/inbox/messages/delta?$select=id,conversationId,receivedDateTime,parentFolderId",
                 c.base()
             )
         });
@@ -288,7 +288,7 @@ impl Connector for Outlook {
                 if m.get("@removed").is_some() {
                     continue;
                 }
-                if let Some(x) = mime(
+                if let Some(mut x) = mime(
                     c,
                     m["id"].as_str().unwrap_or_default(),
                     &addr,
@@ -296,6 +296,13 @@ impl Connector for Outlook {
                 )
                 .await?
                 {
+                    // Graph's well-known folder ID is stable, including on existing Inbox
+                    // delta links predating parentFolderId. Keep the opaque ID too when supplied.
+                    let mut ids = vec!["inbox"];
+                    if let Some(id) = m["parentFolderId"].as_str().filter(|s| !s.trim().is_empty()) {
+                        ids.push(id);
+                    }
+                    x.meta["folder_ids"] = json!(ids);
                     items.push(x);
                 }
             }

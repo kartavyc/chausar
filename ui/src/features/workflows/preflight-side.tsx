@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import type { WorkflowChecked, WorkflowEdge, WorkflowView } from "@/contracts";
 import { useHas, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, ErrorNote, IconButton, Segmented, Select, StateIcon, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
 import { fairName } from "./hands";
@@ -233,7 +234,7 @@ function Report({
               const words = (
                 <>
                   <span className="font-medium">{p.severity === "error" ? t("Fix this") : t("Warning")}</span>{" "}
-                  · {p.message} {p.fix}
+                  · {said(p.message)} {said(p.fix)}
                 </>
               );
               return step ? (

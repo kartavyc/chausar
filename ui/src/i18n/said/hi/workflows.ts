@@ -18,6 +18,9 @@ export const hi: Words = {
   "Stop checking at {end}.": "{end} पर जाँच बंद करें।",
   "Test in a separate conversation": "अलग बातचीत में आज़माएँ",
   "This routine has ended.": "यह नियमित काम समाप्त हो गया है।",
+  "This folder filter is incomplete.": "फ़ोल्डर का फ़िल्टर अधूरा है।",
+  "Choose an email account and a folder or label, or remove the folder filter.":
+    "ईमेल खाता और फ़ोल्डर या लेबल चुनें या फ़ोल्डर का फ़िल्टर हटाएँ।",
   "This step needs an account.": "इस चरण के लिए एक खाता चाहिए।",
   "Choose an account in this workspace.": "इस वर्कस्पेस में कोई खाता चुनें।",
   "A date cannot change who or what the check can access.":

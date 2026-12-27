@@ -6,13 +6,14 @@ import {
   type Line,
   addStep,
   canConnect,
+  configure,
   copy,
   outline,
   paste,
   remove,
 } from "@/features/workflows/model";
 import { partsOf, scheduleOf } from "@/features/workflows/schedule";
-import { needsYou, runState, stepState } from "@/features/workflows/words";
+import { detail, needsYou, runState, stepState } from "@/features/workflows/words";
 
 const lines = (text: string) =>
   text.split(",").map((l) => {
@@ -149,4 +150,21 @@ describe("schedules", () => {
     ])
       expect(scheduleOf(partsOf(s)), JSON.stringify(s)).toMatchObject(s);
   });
+});
+
+it("keeps a folder requirement through a mailbox change until the owner chooses again", () => {
+  const initial = configure(def({ start: "trigger" }, ""), "start", {
+    on: "message",
+    mailbox: { connection_id: "first", account_id: "desk" },
+    folder_id: "Label_7",
+    sender: "@shop.test",
+  });
+  expect(detail(initial.nodes[0]!, initial)).toContain("Label_7");
+  for (const mailbox of [undefined, { connection_id: "first", account_id: "replacement" }]) {
+    const changed = configure(initial, "start", { mailbox });
+    expect(changed.nodes[0]!.config).toMatchObject({ folder_id: "", sender: "@shop.test" });
+    expect(detail(changed.nodes[0]!, changed)).toContain("Choose a folder or label");
+    const cleared = configure(changed, "start", { folder_id: undefined });
+    expect(cleared.nodes[0]!.config).not.toHaveProperty("folder_id");
+  }
 });

@@ -333,10 +333,14 @@ fn fits(t: &TriggerConfig, e: &Event, now: Ms) -> bool {
             }
             kinds.contains(&e.kind) && mine
         }
-        TriggerConfig::Message { channel, from, sender, mailbox, subject, has_files, .. } => {
+        TriggerConfig::Message { channel, from, sender, mailbox, folder_id, subject, has_files, .. } => {
             // Out-of-office replies, bounces and mailing lists would answer each other for ever.
-            let robot = !matches!(text("auto_submitted").trim(), "" | "no")
-                || matches!(text("precedence").trim(), "bulk" | "junk" | "auto_reply" | "list")
+            let robot = e.data["automatic"] == true
+                || !matches!(text("auto_submitted").trim(), "" | "no")
+                || matches!(
+                    text("precedence").trim(),
+                    "bulk" | "junk" | "auto_reply" | "auto-reply" | "autoreply" | "list"
+                )
                 || !text("x_autoreply").is_empty()
                 || e.data["delivery_failure"] == true;
             let via = text("channel");
@@ -352,6 +356,12 @@ fn fits(t: &TriggerConfig, e: &Event, now: Ms) -> bool {
                     !a.connection_id.is_empty()
                         && !a.account_id.is_empty()
                         && e.data["connection_id"] == a.connection_id
+                })
+                && folder_id.as_deref().is_none_or(|id| {
+                    email
+                        && mailbox.is_some()
+                        && !id.trim().is_empty()
+                        && e.data["folder_ids"].as_array().is_some_and(|ids| ids.iter().any(|v| v == id))
                 })
                 && has("from", from)
                 && sender
@@ -415,7 +425,7 @@ impl JobHandler for FireJob {
                     e.data.get("changed").or_else(|| e.data.get("fields")).cloned().unwrap_or(json!([]));
                 (Source::Object, json!({"event": e.kind, "object": o, "changed": changed}))
             }
-            TriggerConfig::Message { contains, mailbox, has_files, .. } => {
+            TriggerConfig::Message { contains, mailbox, folder_id, has_files, .. } => {
                 // A queued start may outlive an edit, an erased message, or a change of account.
                 if !t.enabled
                     || e.workspace_id.as_deref() != Some(&t.workspace_id)
@@ -423,7 +433,9 @@ impl JobHandler for FireJob {
                 {
                     return Outcome::done();
                 }
-                let Some(m) = message(&house, e, mailbox.as_ref()).await? else { return Outcome::done() };
+                let Some(m) = message(&house, e, mailbox.as_ref(), folder_id.is_some()).await? else {
+                    return Outcome::done();
+                };
                 if has_files
                     .is_some_and(|want| m["attachments"].as_array().is_some_and(|a| !a.is_empty()) != want)
                 {
@@ -576,6 +588,7 @@ async fn message(
     house: &chausar_kernel::Ctx,
     e: &Event,
     mailbox: Option<&crate::def::InboxAccountFilter>,
+    check_folder: bool,
 ) -> Result<Option<Value>> {
     let thread = match house.call("inbox.thread", json!({"id": e.entity_id})).await {
         Ok(t) => t,
@@ -594,6 +607,12 @@ async fn message(
     else {
         return Ok(None);
     };
+    // Check the same filed message, never the latest message or a thread-wide label.
+    if full["meta"]["automatic"] == true
+        || (check_folder && full["meta"]["folder_ids"] != e.data["folder_ids"])
+    {
+        return Ok(None);
+    }
     if let Some(expected) = mailbox {
         if thread["thread"]["connection_id"] != expected.connection_id
             || !thread["route"].is_string()
@@ -607,6 +626,7 @@ async fn message(
             Err(e) => return Err(e),
         };
         if c["state"] != "ready"
+            || c["orphaned"] == true
             || c["account"]["id"] != expected.account_id
             || c["connector"] != e.data["channel"]
         {
@@ -616,6 +636,7 @@ async fn message(
     Ok(Some(json!({
         "thread_id": e.entity_id, "message_id": id, "channel": e.data["channel"], "from": e.data["from"],
         "connection_id":e.data["connection_id"],"subject": e.data["subject"], "text":full["text"], "person_id": e.data["person_id"],
+        "folder_ids": e.data["folder_ids"].as_array().cloned().unwrap_or_default(),
         "attachments": full.get("attachments").cloned().unwrap_or(json!([])), "event": e.data,
     })))
 }

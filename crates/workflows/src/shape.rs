@@ -413,7 +413,7 @@ pub fn trigger(def: &Definition, t: &TriggerConfig, cat: &Catalog) -> Shape {
             )
         }
         TriggerConfig::Message { .. } => Shape::new(
-            json!({"type": "object", "properties": {"thread_id": text(), "message_id": text(), "channel": text(), "connection_id": {"type":["string","null"]}, "from": {"type": ["string", "null"]}, "subject": {"type": ["string", "null"]}, "text": text(), "person_id": {"type": ["string", "null"]}, "attachments": {"type": "array"}, "event": crate::events::data("inbox", Some("received"))}}),
+            json!({"type": "object", "properties": {"thread_id": text(), "message_id": text(), "channel": text(), "connection_id": {"type":["string","null"]}, "from": {"type": ["string", "null"]}, "subject": {"type": ["string", "null"]}, "text": text(), "person_id": {"type": ["string", "null"]}, "folder_ids": {"type": "array", "items": text()}, "attachments": {"type": "array"}, "event": crate::events::data("inbox", Some("received"))}}),
             true,
         ),
         TriggerConfig::Event { topic, event_kind, .. } => {

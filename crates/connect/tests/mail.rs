@@ -239,6 +239,7 @@ async fn imap_and_smtp_read_reply_and_never_send_twice() {
     let view = ctx.call("inbox.thread", json!({ "id": t })).await.unwrap();
     assert_eq!(view["messages"].as_array().unwrap().len(), 1);
     assert_eq!(view["person"]["name"], "Meera");
+    assert_eq!(view["messages"][0]["meta"]["folder_ids"], json!(["INBOX"]));
 
     // Reply: threaded headers, dot-stuffed body.
     let r = ctx

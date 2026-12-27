@@ -360,6 +360,10 @@ pub enum TriggerConfig {
         sender: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mailbox: Option<InboxAccountFilter>,
+        /// Exact provider folder or Gmail label ID within the selected mailbox at arrival.
+        /// Omit for all incoming mail. An empty ID needs a new choice after sharing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder_id: Option<String>,
         /// Literal words in the subject, regardless of case.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject: Option<String>,

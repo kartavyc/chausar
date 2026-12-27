@@ -137,6 +137,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             let h = |k: &str| it.meta.get(k).cloned().unwrap_or(Value::Null);
             // Bind account-specific workflow starts to this exact route. No mailbox address
             // or access token is copied into the event.
+            // Imports may carry arbitrary metadata. Only a poll that rechecked this account
+            // can attest to a message's folder membership at arrival.
+            let folder_ids = if polled { it.meta["folder_ids"].as_array() } else { None };
             let thread = super::thread(tx, ws, &thread_id)?;
             let route = super::routing::check(tx, &thread, None).ok();
             tx.emit(NewEvent::new(
@@ -151,6 +154,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
                     "external_id": it.external_id, "rfc_message_id": h("message_id"),
                     "in_reply_to": h("in_reply_to"), "references": h("references"),
                     "auto_submitted": h("auto_submitted"), "precedence": h("precedence"), "x_autoreply": h("x_autoreply"),
+                    "folder_ids": folder_ids, "automatic": it.meta["automatic"] == true,
                     "delivery_failure": is_bounce(it),
                     "group": it.group, "opted_out": opted_out, "untrusted": true,
                     "preview": it.text.chars().take(200).collect::<String>(),

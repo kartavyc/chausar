@@ -117,6 +117,12 @@ pub struct ReadMsg {
     pub id: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct Labels {
+    /// The Gmail account whose label IDs the workflow will use.
+    account_id: String,
+}
+
 impl Gmail {
     pub fn new() -> Self {
         let mut m = manifest(
@@ -142,6 +148,12 @@ impl Gmail {
                 .recipient("to")
                 .words("text")
                 .subject("subject"),
+                verb::<Labels>(
+                    "labels",
+                    "Load Gmail labels",
+                    Effect::Fetch,
+                    "Label IDs and untrusted names for this account. Use the ID for a workflow folder filter.",
+                ),
                 verb::<Search>(
                     "search",
                     "Search email",
@@ -218,6 +230,11 @@ async fn gmail_message(c: &Conn, id: &str, me: &str) -> Result<Option<Inbound>> 
         email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, direct);
     if let Some(m) = &mut m {
         m.ours = m.ours || labels.contains(&"SENT");
+        // The history query is scoped to Inbox, but labels can change before the fetch.
+        // Never infer membership from the query, MIME headers or another message in the thread.
+        if v["id"] == id {
+            m.meta["folder_ids"] = json!(labels);
+        }
         if let Some(ms) = ms {
             m.sent_at = ms;
         }
@@ -257,6 +274,29 @@ impl Connector for Gmail {
                     ));
                 }
                 Ok(json!({ "id": v["id"], "thread": v["threadId"] }))
+            }
+            "labels" => {
+                let expected: Labels = parse(input)?;
+                if expected.account_id.trim().is_empty()
+                    || c.row.account.as_ref().is_none_or(|a| a.id != expected.account_id)
+                {
+                    return Err(Error::conflict("Check the original email account."));
+                }
+                let v = gmail_get(c, "labels", &[("fields", "labels(id,name,type)".into())]).await?;
+                let labels = v["labels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|label| {
+                        let id = label["id"].as_str()?;
+                        let name = label["name"].as_str()?;
+                        (!id.trim().is_empty() && !name.trim().is_empty())
+                            .then(|| json!({"id":id, "name":name, "type":label["type"]}))
+                    })
+                    .collect::<Vec<_>>();
+                Ok(
+                    json!({"account_id": c.row.account.as_ref().map(|a| &a.id), "labels":labels, "untrusted":true}),
+                )
             }
             "search" => {
                 let s: Search = parse(input)?;

@@ -375,6 +375,15 @@ export const configure = (def: Def, id: string, change: Config): Def => {
   const n = find(def, id);
   if (!n) return def;
   const config = { ...(n.config as Config), ...change };
+  // A different mailbox can have the same label ID. Preserve the requirement for
+  // a folder until the owner explicitly chooses a new one or removes the filter.
+  if (
+    config.on === "message" &&
+    "mailbox" in change &&
+    !("folder_id" in change) &&
+    config.folder_id !== undefined
+  )
+    config.folder_id = "";
   for (const k of Object.keys(config)) if (config[k] === undefined) delete config[k];
   return patch(def, id, { config: config as Step["config"] });
 };

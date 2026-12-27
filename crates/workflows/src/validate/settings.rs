@@ -38,6 +38,11 @@ pub(super) fn settings(c: &mut Check, i: usize) {
     let empty = |s: &str| s.trim().is_empty();
     match n.kind {
         Kind::Trigger => match config!(TriggerConfig) {
+            TriggerConfig::Message { .. } => {
+                if let Err(e) = crate::portable::check_folder(&n.config) {
+                    c.error(MissingInput, i, "folder_id", e.message, e.recovery.unwrap_or_default());
+                }
+            }
             TriggerConfig::Schedule { schedule, .. } => {
                 if let Err(e) = schedule.check(&c.cat.timezone, 0) {
                     c.error(

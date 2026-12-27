@@ -110,7 +110,7 @@ async fn delta(State(m): S, h: HeaderMap, Query(q): Query<HashMap<String, String
     let base = m.url.lock().unwrap().clone();
     *m.delta_calls.lock().unwrap() += 1;
     let link = |k: &str, v: &str| format!("{base}/me/mailFolders/inbox/messages/delta?{k}={v}");
-    let item = |id: &str| json!({ "id": id, "conversationId": format!("conv-{id}"), "receivedDateTime": "2026-01-05T04:00:00Z" });
+    let item = |id: &str| json!({ "id": id, "conversationId": format!("conv-{id}"), "parentFolderId":"opaque-ID", "receivedDateTime": "2026-01-05T04:00:00Z" });
     (
         StatusCode::OK,
         axum::Json(match (q.get("$skiptoken"), q.get("$deltatoken")) {
@@ -335,6 +335,9 @@ async fn outlook_mail_signs_in_with_a_code_files_only_new_mail_and_sends_mime() 
     let texts = inbox(&k);
     assert_eq!(texts.len(), 1, "old mail is never filed: {texts:?}");
     assert!(texts[0].contains("forty sarees"));
+    let threads = owner.call("inbox.threads", json!({})).await.unwrap();
+    let view = owner.call("inbox.thread", json!({"id":threads[0]["id"]})).await.unwrap();
+    assert_eq!(view["messages"][0]["meta"]["folder_ids"], json!(["inbox", "opaque-ID"]));
 
     // Sending: raw MIME, base64, as the connected address; found again by Message-ID.
     owner

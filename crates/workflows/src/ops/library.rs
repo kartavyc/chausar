@@ -673,11 +673,12 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("workflows.import", "Import a workflow")
             .describe("Creates a draft from an exported file. Nothing runs until you publish it."),
-        |c: Ctx, f: WorkflowFile| async move {
+        |c: Ctx, mut f: WorkflowFile| async move {
             if f.format != FORMAT || f.version != 1 {
                 return Err(Error::invalid("This is not a workflow file that this Chausar can read.")
                     .recovery("Export it again from an up to date Chausar."));
             }
+            crate::portable::clear_folders(&mut f.definition);
             // Whoever wrote the file is not the owner until the owner has looked and published it.
             let mut from = vec![Hand::new("import", Part::Wrote, Autonomy::Prepare)];
             for who in &f.written_by {

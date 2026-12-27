@@ -3,7 +3,20 @@ use crate::{def::Definition, expr};
 use chausar_kernel::{Error, Result};
 use serde_json::{Map, Value, json};
 
+// A label ID can exist in another account with a completely different meaning.
+// Even a file made by hand must leave this choice to the receiving workspace.
+pub(crate) fn clear_folders(def: &mut Definition) {
+    for node in &mut def.nodes {
+        if node.config.get("on").and_then(Value::as_str) == Some("message")
+            && let Some(folder) = node.config.get_mut("folder_id")
+        {
+            *folder = json!("");
+        }
+    }
+}
+
 pub(crate) fn clear_accounts(def: &mut Definition) {
+    clear_folders(def);
     let settings = &mut def.settings.values;
     // An installed playbook injects all the owner's answers, even into steps that never use them.
     // Its installer will supply its own values for the same expressions in the next workspace.
@@ -66,6 +79,21 @@ fn clear_fields(fields: &mut Map<String, Value>, references: &mut Vec<String>) {
             nested(value, references);
         }
     }
+}
+
+/// Only an omitted filter means all folders. In particular, null and a cleared
+/// ID in an imported draft require a deliberate choice before publication.
+pub(crate) fn check_folder(fields: &Map<String, Value>) -> Result<()> {
+    let Some(folder) = fields.get("folder_id") else { return Ok(()) };
+    let channel = fields.get("channel").and_then(Value::as_str);
+    if folder.as_str().is_none_or(|id| id.trim().is_empty())
+        || fields.get("mailbox").is_none_or(|v| !v.is_object())
+        || !matches!(channel, None | Some("any_email" | "gmail" | "mail" | "outlook"))
+    {
+        return Err(Error::invalid("This folder filter is incomplete.")
+            .recovery("Choose an email account and a folder or label, or remove the folder filter."));
+    }
+    Ok(())
 }
 
 /// Empty account choices are distinct from omitted, optional fields (which may select automatically).

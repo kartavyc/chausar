@@ -3345,6 +3345,10 @@
       "crate": "plans"
     },
     {
+      "text": "Choose an email account and a folder or label, or remove the folder filter.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose an existing mail folder other than Inbox.",
       "crate": "connect"
     },
@@ -17167,6 +17171,10 @@
     {
       "text": "This file was made by another version of Chausar.",
       "crate": "server"
+    },
+    {
+      "text": "This folder filter is incomplete.",
+      "crate": "workflows"
     },
     {
       "text": "This follow-up has already started or ended.",

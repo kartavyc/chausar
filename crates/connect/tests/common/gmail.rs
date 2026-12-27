@@ -109,6 +109,9 @@ async fn api(
             g.sent.lock().unwrap().push(v);
             j(json!({ "id": "m-out-1", "threadId": "t-1", "labelIds": ["SENT"] }))
         }
+        ("GET", "/gmail/v1/users/me/labels") => j(json!({
+            "labels":[{"id":"Label_7","name":"Quotes","type":"user"}]
+        })),
         ("GET", "/gmail/v1/users/me/history") => {
             g.starts.lock().unwrap().push(q["startHistoryId"].clone());
             if g.expire_once.swap(false, std::sync::atomic::Ordering::SeqCst) {
@@ -152,7 +155,7 @@ async fn api(
             }
             let raw = "From: Asha Rao <asha@example.test>\r\nTo: owner@example.test\r\nSubject: Re: Quote\r\nMessage-ID: <their-2@example.test>\r\nIn-Reply-To: <ours-1@example.test>\r\nReferences: <ours-1@example.test>\r\nAuto-Submitted: auto-replied\r\nDate: Mon, 05 Jan 2026 04:00:00 +0000\r\n\r\nI am out of office until Monday.\r\n";
             j(
-                json!({ "id": p.rsplit('/').next(), "threadId": "t-1", "labelIds": ["INBOX"], "internalDate": "1767585600000",
+                json!({ "id": p.rsplit('/').next(), "threadId": "t-1", "labelIds": ["INBOX","Label_7"], "internalDate": "1767585600000",
                 "raw": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw) }),
             )
         }

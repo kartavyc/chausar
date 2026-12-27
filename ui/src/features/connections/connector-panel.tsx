@@ -220,7 +220,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
             {c.verbs.map((v) => (
               <Row
                 key={v.tool}
-                title={v.title}
+                title={t(v.title)}
                 sub={effectWords(v.effect)}
                 meta={<code className="text-xs text-mute">{v.tool}</code>}
               />

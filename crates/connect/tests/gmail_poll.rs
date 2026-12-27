@@ -290,3 +290,29 @@ async fn only_the_owner_of_this_workspace_can_refresh_a_direct_gmail_account() {
     assert!(g.starts.lock().unwrap().is_empty());
     k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn label_names_are_for_display_and_the_event_uses_provider_ids() {
+    let (k, g, id) = mailbox().await;
+    let c = testkit::owner(&k);
+    assert!(c.call("gmail.labels", json!({"connection_id":id,"account_id":"different"})).await.is_err());
+    let choices = c
+        .call("tools.call", json!({"name":"gmail.labels","input":{"connection_id":id,"account_id":"g-1"}}))
+        .await
+        .unwrap();
+    assert_eq!(choices["account_id"], "g-1");
+    assert_eq!(choices["labels"][0], json!({"id":"Label_7","name":"Quotes","type":"user"}));
+    *g.history.lock().unwrap() = vec!["labeled".into()];
+    c.call(CHECK, json!({"id":id})).await.unwrap();
+    let event = c
+        .read(|db| {
+            Ok(db.query_row("SELECT data FROM events WHERE topic='inbox' AND kind='received'", [], |r| {
+                r.get::<_, String>(0)
+            })?)
+        })
+        .unwrap();
+    let event: Value = serde_json::from_str(&event).unwrap();
+    assert_eq!(event["folder_ids"], json!(["INBOX", "Label_7"]));
+    assert_eq!(event["automatic"], true);
+    k.shutdown().await;
+}

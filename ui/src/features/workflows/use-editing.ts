@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WorkflowProblem, WorkflowView } from "@/contracts";
+import { said } from "@/i18n/said";
 import { type EngineError, useCall } from "@/engine";
 import { type Def, defOf, sameDef } from "./model";
 
@@ -203,7 +204,7 @@ export function useEditing(view: WorkflowView): Editing {
     canRedo: h.future.length > 0,
     saving,
     error,
-    problems,
+    problems: problems.map((p) => ({ ...p, message: said(p.message), fix: said(p.fix) })),
     flush,
     hash,
     settle,

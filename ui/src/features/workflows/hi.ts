@@ -66,6 +66,18 @@ export const hi = {
     "केवल दी गई शर्तों वाले संदेशों से काम शुरू होता है। अपने आप आए जवाब, डिलीवरी रिपोर्ट और संपर्क से मना कर चुके लोगों के संदेश छोड़ दिए जाते हैं।",
   "This older rule misses Gmail, Outlook and other mailboxes. Choose an email option above and publish the change to include them.":
     "इस पुराने नियम में Gmail, Outlook और अन्य मेल खाते शामिल नहीं हैं। इन्हें शामिल करने के लिए ऊपर ईमेल का विकल्प चुनें और बदलाव लागू करें।",
+  "Folder or label": "फ़ोल्डर या लेबल",
+  "Folder or label {id}": "फ़ोल्डर या लेबल {id}",
+  "Choose one email account to filter by folder or Gmail label.":
+    "फ़ोल्डर या Gmail लेबल से छाँटने के लिए एक ईमेल खाता चुनें।",
+  "Choose a folder or label": "फ़ोल्डर या लेबल चुनें",
+  "No folder filter": "फ़ोल्डर से न छाँटें",
+  "Load Gmail labels": "Gmail लेबल लाएँ",
+  "Only new Inbox mail with the selected label starts this workflow.":
+    "इनबॉक्स में चुने हुए लेबल वाली नई ईमेल से ही यह वर्कफ़्लो शुरू होगा।",
+  "This account checks only Inbox for new mail.": "यह खाता नई ईमेल के लिए सिर्फ़ इनबॉक्स देखता है।",
+  "This folder or label is unavailable. Choose another or remove the filter.":
+    "यह फ़ोल्डर या लेबल उपलब्ध नहीं है। कोई दूसरा चुनें या फ़िल्टर हटाएँ।",
   "Receiving account": "जिस खाते में संदेश आया",
   "This account cannot receive matching messages. Reconnect it or choose a matching account.":
     "इस खाते पर इन शर्तों वाले संदेश नहीं मिल सकते। इसे फिर जोड़ें या सही खाता चुनें।",
