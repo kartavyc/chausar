@@ -81,6 +81,11 @@ async function setup(page: Page, desktop = true) {
         socket.send(JSON.stringify({ id: req.id, ok: { connected: false } }));
         return;
       }
+      // The owner can check for a ring without ever opening a microphone.
+      if (req.op === "voice.incoming_calls" && JSON.stringify(req.input) === "{}") {
+        server.send(raw);
+        return;
+      }
       if (req.op?.startsWith("voice.") || req.op === "messages.send" || req.op === "computer.open_settings") {
         writes.push(req.op);
         return;
