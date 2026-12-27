@@ -61,7 +61,6 @@ export const hi: Words = {
   "Prepare a sequence of messages": "संदेशों का सिलसिला तैयार करें",
   "Prepare {n} {value} to {to}. Each is sent only after a person approves its text.":
     "{to} को {n} {value} तैयार करें। हर एक तभी भेजा जाता है जब कोई व्यक्ति उसका पाठ मंज़ूर कर दे।",
-  "Read it again and approve what it says now.": "इसे फिर पढ़ें और जो अब लिखा है उसे मंज़ूर करें।",
   "Record one purpose at a time, in the words they agreed to.":
     "एक बार में एक मकसद दर्ज करें, उन्हीं शब्दों में जिनमें उन्होंने सहमति दी।",
   'Record that {text} {value} "{text2}"': 'दर्ज करें कि {text} {value} "{text2}"',
@@ -123,8 +122,6 @@ export const hi: Words = {
     "उन्होंने भुलाए जाने को कहा है, इसलिए उनकी कोई सहमति नहीं रखी जाती और उनसे संपर्क नहीं किया जाता।",
   "They can still write to you, and you can read what they wrote.":
     "वे अब भी आपको लिख सकते हैं, और आप पढ़ सकते हैं कि उन्होंने क्या लिखा।",
-  "This changed after you read it, so it was not approved.":
-    "आपके पढ़ने के बाद यह बदल गया, इसलिए मंज़ूर नहीं किया गया।",
   "This message is not waiting for approval.": "यह संदेश मंज़ूरी के इंतज़ार में नहीं है।",
   "This message may not be sent: {why}": "यह संदेश नहीं भेजा जा सकता: {why}",
   "This reply is already dealt with.": "इस जवाब पर काम पहले ही हो चुका है।",

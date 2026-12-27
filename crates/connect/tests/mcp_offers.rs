@@ -438,9 +438,14 @@ async fn nobody_but_the_owner_can_offer_set_up_take_back_or_look() {
             step: None,
             reach: None,
         };
-        let person = Actor::Person { device_id: "dev_test".into(), role: Role::Admin };
+        let person = |role| Actor::Person { device_id: "dev_test".into(), role };
         let ws = shop.workspace().ok();
-        for who in [agent(&shop), w.k.ctx(workflow, ws), w.k.ctx(person, ws)] {
+        for who in [
+            agent(&shop),
+            w.k.ctx(workflow, ws),
+            w.k.ctx(person(Role::Member), ws),
+            w.k.ctx(person(Role::Viewer), ws),
+        ] {
             let create =
                 json!({ "id": w.source["id"], "tools": [pick(&w.source, "wipe")], "workspaces": [ws] });
             let assign = json!({ "id": o["id"], "workspaces": [], "future": true, "seen": o["version"] });
