@@ -157,7 +157,7 @@ pub(crate) fn action(c: &Ctx, kind: &str, i: &crate::ops::ActIn) -> Result<()> {
             || kind == "scroll"
             || (matches!(kind, "key" | "type") && !native(c)?.0.targets_keyboard()))
     {
-        return Err(Error::new(Code::Denied, "Use a control from computer.tree in the selected app."));
+        return Err(Error::new(Code::Denied, "Choose a button or field in the selected app."));
     }
     Ok(())
 }

@@ -22,8 +22,7 @@ export const hi: Words = {
   "This task can only use the open app you selected.":
     "इस काम के लिए केवल वही खुला ऐप इस्तेमाल हो सकता है जिसे आपने चुना था।",
   "Start a new computer task and select the app again.": "कंप्यूटर पर नया काम शुरू करें और ऐप फिर से चुनें।",
-  "Use a control from computer.tree in the selected app.":
-    "चुने हुए ऐप में computer.tree का कोई नियंत्रण इस्तेमाल करें।",
+  "Choose a button or field in the selected app.": "चुने हुए ऐप में कोई बटन या फ़ील्ड चुनें।",
   "Start a task in the selected app": "चुने हुए ऐप में काम शुरू करें",
   "The picture is too large. Make the window smaller and try again.":
     "तस्वीर बहुत बड़ी है। विंडो छोटी करके फिर से कोशिश करें।",

@@ -3077,6 +3077,10 @@
       "crate": "market"
     },
     {
+      "text": "Choose a button or field in the selected app.",
+      "crate": "computer"
+    },
+    {
       "text": "Choose a connected AI.",
       "crate": "providers"
     },
@@ -3299,6 +3303,10 @@
     {
       "text": "Choose an AI that is ready to answer.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose an account in this workspace.",
+      "crate": "workflows"
     },
     {
       "text": "Choose an active agent in this workspace.",
@@ -17653,6 +17661,10 @@
       "crate": "business"
     },
     {
+      "text": "This step needs an account.",
+      "crate": "workflows"
+    },
+    {
       "text": "This step's instructions cannot be read.",
       "crate": "workflows"
     },
@@ -21417,11 +21429,6 @@
     {
       "text": "Use Undo merge (objects.unmerge).",
       "crate": "business",
-      "why": "names an operation or shows code: written for an agent"
-    },
-    {
-      "text": "Use a control from computer.tree in the selected app.",
-      "crate": "computer",
       "why": "names an operation or shows code: written for an agent"
     },
     {

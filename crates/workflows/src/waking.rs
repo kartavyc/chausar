@@ -71,8 +71,18 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
 }
 
 pub fn wake(tx: &Tx, ws: &str, _keep: &Keep) -> Result<()> {
-    for r in crate::routines::list(tx, ws, false)? {
-        if r.state != crate::machines::RoutineState::Finished && !crate::routines::deadline::expire(tx, &r)? {
+    // Only routines with an explicit deadline need a second job. Older
+    // workspaces may contain bodies the newer editor cannot deserialize.
+    let dated = {
+        let mut q = tx.prepare(
+            "SELECT id FROM routines WHERE workspace_id=? AND state NOT IN ('removed','finished')
+             AND json_extract(body, '$.ends_at') IS NOT NULL",
+        )?;
+        q.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for id in dated {
+        let r = crate::routines::get(tx, ws, &id)?;
+        if !crate::routines::deadline::expire(tx, &r)? {
             crate::routines::deadline::arm(tx, ws, &r.id, r.body.ends_at)?;
         }
     }
