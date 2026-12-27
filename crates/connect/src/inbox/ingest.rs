@@ -142,6 +142,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
                     &thread_id,
                     json!({
                         "message_id": id, "thread_id": thread_id, "channel": c.connector, "person_id": person_id,
+                    "identity_id": identity_id,
                         "why": "asked_to_be_forgotten",
                     }),
                 ))?;
@@ -162,6 +163,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
                 &thread_id,
                 json!({
                     "message_id": id, "thread_id": thread_id, "channel": c.connector, "person_id": person_id,
+                    "identity_id": identity_id,
                     "connection_id": c.id, "reply_route": route, "has_files": !it.attachments.is_empty(),
                     "from": rules_address(&c.connector, &it.from), "subject": it.subject,
                     "external_id": it.external_id, "rfc_message_id": h("message_id"),

@@ -24,7 +24,7 @@ const HEARD: &str =
     "message_id thread_id reply:bounce|auto|complaint|stop|reply sequence_id about:any purpose";
 #[rustfmt::skip]
 const KNOWN: &[Row] = &[
-    ("inbox", "received", "A message comes in", "message_id thread_id channel connection_id reply_route has_files:flag folder_ids:ids automatic:flag person_id from subject external_id rfc_message_id in_reply_to:any references:any auto_submitted precedence x_autoreply delivery_failure:flag group:flag opted_out:flag untrusted:flag preview"),
+    ("inbox", "received", "A message comes in", "message_id thread_id channel connection_id reply_route has_files:flag folder_ids:ids automatic:flag person_id identity_id from subject external_id rfc_message_id in_reply_to:any references:any auto_submitted precedence x_autoreply delivery_failure:flag group:flag opted_out:flag untrusted:flag preview"),
     ("inbox", "sent", "A message is sent", "thread_id message_id connection_id channel"),
     ("inbox", "delivery", "There is news about a sent message", "message_id thread_id external_id status delivery_failure:flag"),
     ("inbox", "opted_out", "Someone asks not to be written to", "note"),

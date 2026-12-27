@@ -314,5 +314,15 @@ async fn label_names_are_for_display_and_the_event_uses_provider_ids() {
     let event: Value = serde_json::from_str(&event).unwrap();
     assert_eq!(event["folder_ids"], json!(["INBOX", "Label_7"]));
     assert_eq!(event["automatic"], true);
+    let identity = c
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT identity_id FROM inbox_messages WHERE id = ?",
+                [event["message_id"].as_str().unwrap()],
+                |row| row.get::<_, String>(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(event["identity_id"], identity);
     k.shutdown().await;
 }
