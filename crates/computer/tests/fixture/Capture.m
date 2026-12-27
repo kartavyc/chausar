@@ -10,12 +10,28 @@
 @property BOOL isOnScreen, isActive;
 @property (copy) NSString *title;
 @property pid_t processID;
+@property BOOL isTerminated;
 @property (copy) NSString *bundleIdentifier;
 @end
 
 @implementation Fixture
+- (pid_t)processIdentifier { return self.processID; }
 - (instancetype)owningApplication { return self; }
 @end
+
+static void applicationIdentity(void) {
+    Fixture *first = [Fixture new];
+    Fixture *replacement = [Fixture new];
+    first.processID = replacement.processID = 42;
+    first.bundleIdentifier = replacement.bundleIdentifier = @"dev.example.fixture";
+    assert(sameOwner((id)first, (id)first, 42, first.bundleIdentifier));
+    assert(!sameOwner((id)first, (id)replacement, 42, first.bundleIdentifier));
+    assert(!sameOwner((id)first, nil, 42, first.bundleIdentifier));
+    assert(!sameOwner((id)first, (id)first, 42, @"dev.example.other"));
+    assert(!sameOwner((id)first, (id)first, 41, first.bundleIdentifier));
+    first.isTerminated = YES;
+    assert(!sameOwner((id)first, (id)first, 42, first.bundleIdentifier));
+}
 
 API_AVAILABLE(macos(14.2))
 static void selection(void) {
@@ -56,6 +72,7 @@ static void selection(void) {
 
 int main(void) {
     @autoreleasepool {
+        applicationIdentity();
         if (@available(macOS 14.2, *)) selection();
         assert(!fits(0, 10) && !fits(INFINITY, 10) && !fits(16384, 16384));
         CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();

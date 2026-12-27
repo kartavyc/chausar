@@ -4,7 +4,7 @@
 //! is told why. The same rule keeps a secret field's value out of every list.
 
 use crate::keys;
-use crate::platform::{App, Capture, Computer, Node, Window};
+use crate::platform::{App, Computer, Node, Window};
 use chausar_kernel::{Code, Error, Result};
 use image::{ImageFormat, Rgba, RgbaImage};
 
@@ -94,8 +94,13 @@ pub fn safe_picture(
     screened(c, pid, area, false, take)
 }
 
-pub(crate) fn screened_window(c: &dyn Computer, app: &App, window: &Window) -> Result<Vec<u8>> {
-    screened(c, app.pid, window.bounds, true, || c.screenshot(Capture::Window(app, window)))
+pub(crate) fn screened_window(
+    c: &dyn Computer,
+    app: &App,
+    window: &Window,
+    take: impl FnOnce() -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    screened(c, app.pid, window.bounds, true, take)
 }
 
 fn screened(

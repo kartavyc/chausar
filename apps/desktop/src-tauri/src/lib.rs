@@ -376,7 +376,12 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>) {
                 (0, 0, 0) => "Nothing running".to_string(),
                 _ => format!("{running} running, {queued} waiting, {needs} need you"),
             };
-            let control = use_of_computer.observe(e.call("computer.sessions", json!({})));
+            let sessions = e.call("computer.sessions", json!({}));
+            #[cfg(target_os = "macos")]
+            if let Some(reading) = sessions.as_ref() {
+                activity::mac::sharing(&app, reading);
+            }
+            let control = use_of_computer.observe(sessions);
             #[cfg(target_os = "macos")]
             activity::mac::publish(&app, Some((&h, &control)));
             if control.notify {

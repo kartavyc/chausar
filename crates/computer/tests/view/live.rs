@@ -196,3 +196,78 @@ async fn restart_discards_the_live_grant_and_its_uncollected_pixels() {
     assert_eq!(app.did(), ["picture", "picture"]);
     restarted.shutdown().await;
 }
+
+#[tokio::test]
+async fn approval_requires_a_visible_stop_and_cannot_be_replayed_when_it_returns() {
+    let (k, local, app) = host().await;
+    let viewer = paired(&k, &local);
+    let yes = review(&local, &viewer, &app).await;
+    app.0.lock().unwrap().indicator = false;
+    assert!(local.call("computer.view_allow", yes.clone()).await.is_err());
+    app.0.lock().unwrap().indicator = true;
+    assert!(local.call("computer.view_allow", yes.clone()).await.is_err());
+    assert!(viewer.call("computer.view_frame", yes["request"].clone()).await.is_err());
+    assert_eq!(app.did(), ["picture"]);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_stop_or_lost_grant_while_inspecting_prevents_even_starting_the_capture() {
+    for cause in ["stop", "revoke", "expired", "hidden", "replacement"] {
+        let (k, local, app) = host().await;
+        let viewer = paired(&k, &local);
+        let yes = begin(&local, &viewer, &app).await;
+        k.clock().advance(1000);
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let (resume, paused) = std::sync::mpsc::channel();
+        app.0.lock().unwrap().during_windows = Some(Box::new(move || {
+            entered.send(()).unwrap();
+            paused.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        }));
+        let host = local.clone();
+        let input = yes.clone();
+        let worker = tokio::spawn(async move { host.call("computer.view_update", input).await });
+        waiting.await.unwrap();
+        match cause {
+            "stop" => {
+                local.call("computer.view_end", json!({"id":yes["request"]["id"]})).await.unwrap();
+            }
+            "revoke" => {
+                local.call("devices.revoke", json!({"id":"dev_mira"})).await.unwrap();
+            }
+            "expired" => k.clock().advance(2000),
+            "hidden" => app.0.lock().unwrap().indicator = false,
+            _ => app.0.lock().unwrap().generation = Some(2),
+        }
+        resume.send(()).unwrap();
+        assert!(worker.await.unwrap().is_err(), "{cause}");
+        assert_eq!(app.did(), ["picture"], "only the reviewed preview was captured for {cause}");
+        assert!(viewer.call("computer.view_frame", yes["request"].clone()).await.is_err());
+        assert!(sessions(&local).await["view"].is_null());
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_live_preview_cannot_take_a_picture_after_window_lookup_returns() {
+    let (k, local, app) = host().await;
+    let viewer = paired(&k, &local);
+    app.0.lock().unwrap().generation = Some(1);
+    let request = viewer.call("computer.view_request", json!({"live":true})).await.unwrap();
+    let mut input = preview(&request);
+    input["live"] = json!(true);
+    let (entered, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = std::sync::mpsc::channel();
+    app.0.lock().unwrap().during_windows = Some(Box::new(move || {
+        entered.send(()).unwrap();
+        paused.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    }));
+    let host = local.clone();
+    let worker = tokio::spawn(async move { host.call("computer.view_preview", input).await });
+    waiting.await.unwrap();
+    viewer.call("computer.view_end", json!({"id":request["id"]})).await.unwrap();
+    resume.send(()).unwrap();
+    assert!(worker.await.unwrap().is_err());
+    assert!(app.did().is_empty());
+    k.shutdown().await;
+}

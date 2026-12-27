@@ -1209,7 +1209,9 @@ pub(crate) fn window_picture(
         return Err(Error::invalid("The region must lie inside the app's window."));
     }
     let bytes = if strict {
-        crate::pictures::screened_window(computer, app, win)?
+        crate::pictures::screened_window(computer, app, win, || {
+            computer.screenshot(Capture::Window(app, win))
+        })?
     } else {
         crate::pictures::safe_picture(computer, pid, win.bounds, || {
             computer.screenshot(Capture::Window(app, win))

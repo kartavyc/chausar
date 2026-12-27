@@ -1,13 +1,13 @@
 //! One non-activating utility panel. AppKit owns the controls, accessibility
 //! and drag behaviour. Only main-thread code touches Objective-C objects.
-use super::{Counts, labels, set_from_mac};
+use super::{Counts, labels, set_from_mac, sharing::Sharing};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSButton, NSColor, NSFloatingWindowLevel, NSFont, NSPanel, NSScreen,
     NSTextField, NSWindowCollectionBehavior as Behavior, NSWindowSharingType, NSWindowStyleMask as Style,
     NSWindowTitleVisibility, NSWorkspace, NSWorkspaceScreensDidSleepNotification,
     NSWorkspaceScreensDidWakeNotification, NSWorkspaceSessionDidBecomeActiveNotification,
-    NSWorkspaceSessionDidResignActiveNotification,
+    NSWorkspaceSessionDidResignActiveNotification, NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{NSNotification, NSObject, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -17,6 +17,16 @@ struct Actions {
     app: AppHandle,
     inactive: Cell<bool>,
     asleep: Cell<bool>,
+    sharing: RefCell<Option<Sharing>>,
+    hindi: Cell<bool>,
+}
+
+impl Actions {
+    fn stop_sharing(&self, report: bool) {
+        if let Some(share) = self.sharing.borrow().as_ref() {
+            share.stop(&self.app, self.hindi.get(), report);
+        }
+    }
 }
 
 define_class!(
@@ -40,9 +50,18 @@ define_class!(
         fn dismiss(&self, _sender: &NSButton) {
             set_from_mac(&self.ivars().app, false);
         }
+        #[unsafe(method(stopSharing:))]
+        fn stop(&self, _sender: &NSButton) {
+            self.ivars().stop_sharing(true);
+        }
+        #[unsafe(method(willSleep:))]
+        fn will_sleep(&self, _note: &NSNotification) {
+            self.ivars().stop_sharing(false);
+        }
         #[unsafe(method(sleepDisplay:))]
         fn sleep(&self, _note: &NSNotification) {
             self.ivars().asleep.set(true);
+            self.ivars().stop_sharing(false);
             hide();
         }
         #[unsafe(method(wakeDisplay:))]
@@ -52,6 +71,7 @@ define_class!(
         #[unsafe(method(pauseSession:))]
         fn pause(&self, _note: &NSNotification) {
             self.ivars().inactive.set(true);
+            self.ivars().stop_sharing(false);
             hide();
         }
         #[unsafe(method(resumeSession:))]
@@ -89,6 +109,7 @@ struct Panel {
     status: Retained<NSTextField>,
     review: Retained<NSButton>,
     dismiss: Retained<NSButton>,
+    stop: Retained<NSButton>,
     target: Retained<Target>,
     last: Option<(Option<Counts>, bool)>,
 }
@@ -145,6 +166,8 @@ impl Panel {
             app: app.clone(),
             inactive: Cell::new(false),
             asleep: Cell::new(false),
+            sharing: RefCell::default(),
+            hindi: Cell::new(false),
         });
         // SAFETY: initialize the NSObject superclass after setting our Rust ivars.
         let target: Retained<Target> = unsafe { msg_send![super(actions), init] };
@@ -159,9 +182,10 @@ impl Panel {
         content.addSubview(&status);
         // SAFETY: selectors match the exact signatures above. The panel owns
         // the target until all buttons and notification registrations are gone.
-        let (review, dismiss) = unsafe {
+        let (review, dismiss, stop) = unsafe {
             let center = NSWorkspace::sharedWorkspace().notificationCenter();
             for (notice, selector) in [
+                (NSWorkspaceWillSleepNotification, sel!(willSleep:)),
                 (NSWorkspaceScreensDidSleepNotification, sel!(sleepDisplay:)),
                 (NSWorkspaceScreensDidWakeNotification, sel!(wakeDisplay:)),
                 (NSWorkspaceSessionDidResignActiveNotification, sel!(pauseSession:)),
@@ -177,21 +201,34 @@ impl Panel {
                     mtm,
                 )
             };
-            (button("Open", sel!(openActivity:)), button("Hide", sel!(hideActivity:)))
+            (
+                button("Open", sel!(openActivity:)),
+                button("Hide", sel!(hideActivity:)),
+                button("Stop sharing", sel!(stopSharing:)),
+            )
         };
         review.setFrame(rect(266., 13., 73., 33.));
         dismiss.setFrame(rect(338., 13., 72., 33.));
         content.addSubview(&review);
         content.addSubview(&dismiss);
-        Some(Self { window, title, status, review, dismiss, target, last: None })
+        stop.setFrame(rect(266., 13., 144., 33.));
+        content.addSubview(&stop);
+        Some(Self { window, title, status, review, dismiss, stop, target, last: None })
     }
 
-    fn show(&mut self, mtm: MainThreadMarker, counts: Option<Counts>, hindi: bool) {
+    fn show(&mut self, mtm: MainThreadMarker, counts: Option<Counts>, hindi: bool, share: Option<Sharing>) {
+        let actions = self.target.ivars();
+        let previous = actions.sharing.replace(share.clone());
+        actions.hindi.set(hindi);
         if self.target.ivars().asleep.get()
             || self.target.ivars().inactive.get()
             || NSApplication::sharedApplication(mtm).isHidden()
         {
+            if previous != share || self.last.is_some() {
+                actions.stop_sharing(false);
+            }
             self.window.orderOut(None);
+            self.last = None;
             return;
         }
         // A remembered position may still be valid on a secondary display.
@@ -201,17 +238,29 @@ impl Panel {
             let Some(screen) = NSScreen::mainScreen(mtm) else { return };
             self.window.setFrameOrigin(place(screen.visibleFrame()));
         }
-        if self.last != Some((counts, hindi)) {
-            let (heading, detail) = labels(counts, hindi);
+        if previous != share || self.last != Some((counts, hindi)) {
+            let (heading, detail) = share.as_ref().map_or_else(|| labels(counts, hindi), |s| s.labels(hindi));
+            self.review.setHidden(share.is_some());
+            self.dismiss.setHidden(share.is_some());
+            self.stop.setHidden(share.is_none());
+            self.stop.setTitle(&NSString::from_str(if hindi {
+                "साझा करना रोकें"
+            } else {
+                "Stop sharing"
+            }));
             self.title.setStringValue(&NSString::from_str(&heading));
             self.status.setStringValue(&NSString::from_str(&detail));
             self.review.setTitle(&NSString::from_str(if hindi { "खोलें" } else { "Open" }));
             self.dismiss.setTitle(&NSString::from_str(if hindi { "छिपाएँ" } else { "Hide" }));
-            self.status.setToolTip(Some(&NSString::from_str(if hindi {
-                "इस Mac के सभी कार्यस्थलों के कुल आँकड़े"
+            if share.is_some() {
+                self.status.setToolTip(None);
             } else {
-                "Totals across all workspaces on this Mac"
-            })));
+                self.status.setToolTip(Some(&NSString::from_str(if hindi {
+                    "इस Mac के सभी कार्यस्थलों के कुल आँकड़े"
+                } else {
+                    "Totals across all workspaces on this Mac"
+                })));
+            }
             self.dismiss.setToolTip(Some(&NSString::from_str(if hindi {
                 "गतिविधि पट्टी बंद करें"
             } else {
@@ -239,8 +288,18 @@ pub fn hide() {
     });
 }
 
-pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: bool) {
+pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: bool, share: Option<Sharing>) {
     if !visible {
+        if share.is_none() {
+            PANEL.with(|cell| {
+                if let Ok(mut current) = cell.try_borrow_mut()
+                    && let Some(panel) = current.as_mut()
+                {
+                    panel.target.ivars().sharing.take();
+                    panel.last = None;
+                }
+            });
+        }
         return hide();
     }
     let Some(mtm) = MainThreadMarker::new() else { return };
@@ -250,7 +309,7 @@ pub fn render(app: &AppHandle, visible: bool, counts: Option<Counts>, hindi: boo
             *panel = Panel::new(app, mtm);
         }
         if let Some(panel) = panel.as_mut() {
-            panel.show(mtm, counts, hindi);
+            panel.show(mtm, counts, hindi, share);
         }
     });
 }

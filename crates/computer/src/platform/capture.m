@@ -2,6 +2,7 @@
 // thread. Late completions own their storage and cannot start another capture.
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <ImageIO/ImageIO.h>
+#import <AppKit/NSRunningApplication.h>
 
 static BOOL fits(double width, double height) {
     return width >= 1 && height >= 1 && width <= 16384 && height <= 16384
@@ -67,8 +68,21 @@ static SCShareableContent *onScreen(void) {
     return content;
 }
 
+// NSRunningApplication specifies isEqual: for process identity. The PID,
+// bundle, window number and title can all be identical after a relaunch.
+// This pins the application across one picture only. Neither this comparison
+// nor a picker filter attests continuous window identity or AX completeness.
+static BOOL sameOwner(NSRunningApplication *pinned, NSRunningApplication *current,
+                      pid_t pid, NSString *bundle) {
+    return pinned && current && !pinned.isTerminated && !current.isTerminated
+        && pinned.processIdentifier == pid && current.processIdentifier == pid
+        && [pinned isEqual:current]
+        && (!bundle.length || [bundle isEqualToString:current.bundleIdentifier]);
+}
+
 API_AVAILABLE(macos(14.2))
-static NSData *windowPicture(CGWindowID number, pid_t pid, CGRect bounds, NSString *bundle, NSString *title) {
+static NSData *windowPicture(CGWindowID number, pid_t pid, CGRect bounds, NSString *bundle,
+                             NSString *title, NSRunningApplication *owner) {
     SCWindow *window = selectedWindow(onScreen().windows, number, pid, bounds, bundle, title);
     if (!window) return nil;
     SCContentFilter *filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
@@ -90,10 +104,36 @@ static NSData *windowPicture(CGWindowID number, pid_t pid, CGRect bounds, NSStri
     config.shouldBeOpaque = YES;
     config.colorSpaceName = kCGColorSpaceSRGB;
     config.scalesToFit = YES;
-    if (!config || !CGPreflightScreenCaptureAccess()) return nil;
+    if (!config || !CGPreflightScreenCaptureAccess()
+        || !sameOwner(owner, [NSRunningApplication runningApplicationWithProcessIdentifier:pid],
+                      pid, bundle)) return nil;
     return picture(config.width, config.height, ^(Completion finish) {
         [SCScreenshotManager captureImageWithFilter:filter configuration:config completionHandler:finish];
     });
+}
+
+static NSData *singleWindow(CGWindowID number, pid_t pid, CGRect bounds, NSString *bundle,
+                            NSString *title, NSRunningApplication *owner) {
+    if (@available(macOS 14.2, *)) {
+        return windowPicture(number, pid, bounds, bundle, title, owner);
+    }
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < 140200
+    // IncludingWindow alone means exactly this ID. On 14.0 and 14.1
+    // this is deprecated but still supported. ScreenCaptureKit gained
+    // explicit child-window exclusion in 14.2.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    CGImageRef image = CGWindowListCreateImage(CGRectNull, kCGWindowListOptionIncludingWindow,
+        number, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution);
+#pragma clang diagnostic pop
+    if (!image) return nil;
+    NSData *data = CGImageGetWidth(image) == bounds.size.width && CGImageGetHeight(image) == bounds.size.height
+        ? png(image) : nil;
+    CGImageRelease(image);
+    return data;
+#else
+    return nil;
+#endif
 }
 
 CFDataRef ChausarCopyWindowPNG(CGWindowID number, pid_t pid, CGRect bounds,
@@ -101,26 +141,13 @@ CFDataRef ChausarCopyWindowPNG(CGWindowID number, pid_t pid, CGRect bounds,
     @autoreleasepool {
         if (!number || pid <= 0 || !fits(bounds.size.width, bounds.size.height)
             || NSThread.isMainThread || !CGPreflightScreenCaptureAccess()) return NULL;
-        if (@available(macOS 14.2, *)) {
-            return CFBridgingRetain(windowPicture(number, pid, bounds,
-                (__bridge NSString *)bundle, (__bridge NSString *)title));
-        }
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < 140200
-        // IncludingWindow alone means exactly this ID. On 14.0 and 14.1
-        // this is deprecated but still supported. ScreenCaptureKit gained
-        // explicit child-window exclusion in 14.2.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        CGImageRef image = CGWindowListCreateImage(CGRectNull, kCGWindowListOptionIncludingWindow,
-            number, kCGWindowImageBoundsIgnoreFraming | kCGWindowImageNominalResolution);
-#pragma clang diagnostic pop
-        if (!image) return NULL;
-        NSData *data = CGImageGetWidth(image) == bounds.size.width && CGImageGetHeight(image) == bounds.size.height
-            ? png(image) : nil;
-        CGImageRelease(image);
+        NSString *identifier = (__bridge NSString *)bundle;
+        NSRunningApplication *owner = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if (!sameOwner(owner, owner, pid, identifier)) return NULL;
+        NSData *data = singleWindow(number, pid, bounds, identifier, (__bridge NSString *)title, owner);
+        if (!data || !sameOwner(owner, [NSRunningApplication runningApplicationWithProcessIdentifier:pid],
+                                pid, identifier)) return NULL;
         return CFBridgingRetain(data);
-#endif
-        return NULL;
     }
 }
 

@@ -114,10 +114,17 @@ pub struct MenuCmd {
 /// inspection and a continuously attended local review surface. A generation
 /// must never repeat after replacement, loss of foreground/visibility, lock,
 /// sleep, a privacy gap or a change of identity, even between two samples.
-/// During delivery the local sharing indicator and Stop must also be visible.
-/// Nonblocking, no prompts or capture. A PID and a window number do not suffice.
+/// The local sharing indicator and Stop must be visible from approval
+/// through delivery. A PID and a window number do not suffice.
 pub trait LiveView {
+    /// Nonblocking, no prompts or capture. A failed observation retires the
+    /// generation permanently, even if the same surface later becomes visible.
     fn generation(&self, app: &App, window: &Window, sharing: bool) -> Option<u64>;
+
+    /// On the capture worker only. Revalidate the pinned generation at the
+    /// native capture boundary. Never resolve a new source from an old ID or
+    /// fall back to an ordinary screenshot, a region or a display.
+    fn capture_window(&self, app: &App, window: &Window, generation: u64, sharing: bool) -> Result<Vec<u8>>;
 }
 
 pub trait Computer: Send + Sync {

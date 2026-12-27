@@ -128,6 +128,13 @@ impl LiveView for Fake {
         }
         w.generation
     }
+
+    fn capture_window(&self, app: &App, window: &Window, generation: u64, sharing: bool) -> Result<Vec<u8>> {
+        if self.generation(app, window, sharing) != Some(generation) {
+            return Err(Error::unavailable("fixture window changed"));
+        }
+        self.screenshot(Capture::Window(app, window))
+    }
 }
 
 impl Computer for Fake {

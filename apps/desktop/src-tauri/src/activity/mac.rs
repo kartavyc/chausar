@@ -11,6 +11,8 @@ use tauri_plugin_dialog::DialogExt;
 
 #[path = "panel.rs"]
 mod panel;
+#[path = "sharing.rs"]
+mod sharing;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 struct Counts {
@@ -96,6 +98,7 @@ struct Control {
     hindi: AtomicBool,
     capture: AtomicBool,
     reading: Mutex<Reading>,
+    sharing: Mutex<sharing::Indicator>,
 }
 const ON: &[u8] = b"on";
 
@@ -122,6 +125,7 @@ pub fn install(app: &AppHandle, menu: &Menu<Wry>, home: &Path) -> tauri::Result<
         hindi: AtomicBool::new(false),
         capture: AtomicBool::new(false),
         reading: Mutex::default(),
+        sharing: Mutex::default(),
     });
     Ok(())
 }
@@ -134,13 +138,25 @@ pub fn publish(app: &AppHandle, data: Option<(&Value, &computer::State)>) {
     }
 }
 
+pub fn sharing(app: &AppHandle, sessions: &Value) {
+    let c = app.state::<Control>();
+    let mut indicator = c.sharing.lock().unwrap_or_else(|p| p.into_inner());
+    let was_sharing = indicator.present();
+    indicator.observe(sessions, Instant::now());
+    if was_sharing || indicator.present() {
+        drop(indicator);
+        refresh(app);
+    }
+}
+
 pub fn capturing(app: &AppHandle) -> bool {
     app.state::<Control>().capture.load(Ordering::Relaxed)
 }
 
 pub fn tick(app: &AppHandle) {
     crate::picture::mac::expire(app);
-    if app.state::<Control>().enabled.load(Ordering::Relaxed) {
+    let c = app.state::<Control>();
+    if c.enabled.load(Ordering::Relaxed) || c.sharing.lock().is_ok_and(|s| s.present()) {
         refresh(app);
     }
 }
@@ -150,9 +166,13 @@ fn refresh(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         let c = handle.state::<Control>();
         let enabled = c.enabled.load(Ordering::Relaxed);
-        let visible = enabled && !c.capture.load(Ordering::Relaxed);
-        let reading = c.reading.lock().ok().and_then(|r| r.fresh(Instant::now()));
-        panel::render(&handle, visible, reading, c.hindi.load(Ordering::Relaxed));
+        let now = Instant::now();
+        let share = c.sharing.lock().ok().and_then(|mut s| s.current(now));
+        // Sharing has its own Stop even when the activity strip is disabled.
+        // No job counts or other activity appear in this mode.
+        let visible = (enabled || share.is_some()) && !c.capture.load(Ordering::Relaxed);
+        let reading = c.reading.lock().ok().and_then(|r| r.fresh(now));
+        panel::render(&handle, visible, reading, c.hindi.load(Ordering::Relaxed), share);
     });
 }
 

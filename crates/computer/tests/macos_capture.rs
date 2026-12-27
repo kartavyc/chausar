@@ -7,7 +7,7 @@ fn native_window_selection_and_in_memory_png_use_only_simulated_content() {
     let build = Command::new("clang")
         .args(["-fobjc-arc", "-fblocks", "-Wall", "-Wextra", "-Werror", "tests/fixture/Capture.m"])
         .args(["-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "ImageIO"])
-        .args(["-framework", "ScreenCaptureKit", "-o"])
+        .args(["-framework", "AppKit", "-framework", "ScreenCaptureKit", "-o"])
         .arg(&out)
         .status()
         .unwrap();

@@ -30,16 +30,19 @@ pub(super) async fn take(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
         if let Some(why) = safety::blocked(&app) {
             return Err(Error::new(Code::Denied, why));
         }
-        guard.read(|db| {
-            let s = check(&guard, db, &pending, waiting)?;
-            if !sessions::allowed(db, &s.ws, &app_key)? {
-                return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
-            }
-            Ok(())
-        })?;
+        let authorize = || {
+            guard.read(|db| {
+                let s = check(&guard, db, &pending, waiting)?;
+                if !sessions::allowed(db, &s.ws, &app_key)? {
+                    return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
+                }
+                Ok(())
+            })
+        };
+        authorize()?;
         let target = live.then(|| live::Target::pin(computer, &app, window)).transpose()?;
         let picture = match &target {
-            Some(t) => t.picture(computer, false),
+            Some(t) => t.picture(computer, false, authorize),
             None => {
                 ops::window_picture(computer, &app, Some(window), None, pending.id.starts_with("review_"))
             }

@@ -26,7 +26,7 @@ fn main() {
         let dir = String::from_utf8(resource.stdout).expect("Clang resource directory");
         println!("cargo:rustc-link-search=native={}/lib/darwin", dir.trim());
         println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
-        for framework in ["Foundation", "ScreenCaptureKit", "ImageIO"] {
+        for framework in ["Foundation", "AppKit", "ScreenCaptureKit", "ImageIO"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }

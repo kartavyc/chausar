@@ -57,9 +57,25 @@ impl Target {
         Ok(())
     }
 
-    pub(super) fn picture(&self, computer: &dyn Computer, sharing: bool) -> Result<Vec<u8>> {
+    pub(super) fn picture(
+        &self,
+        computer: &dyn Computer,
+        sharing: bool,
+        authorize: impl FnOnce() -> Result<()>,
+    ) -> Result<Vec<u8>> {
         self.inspect(computer, sharing)?;
-        let bytes = crate::pictures::screened_window(computer, &self.app, &self.window)?;
+        let bytes = crate::pictures::screened_window(computer, &self.app, &self.window, || {
+            // Listing windows and reading the accessibility tree can block.
+            // Stop, expiry or revocation during either must prevent capture,
+            // even if the native window and the review surface are unchanged.
+            authorize()?;
+            computer.live_view().ok_or_else(changed)?.capture_window(
+                &self.app,
+                &self.window,
+                self.generation,
+                sharing,
+            )
+        })?;
         self.inspect(computer, sharing)?;
         if bytes.len() > 12 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(changed());
@@ -93,7 +109,7 @@ pub(super) fn valid(k: &Kernel, db: &Connection, s: &Session) -> Result<bool> {
 }
 
 pub(super) fn allow(c: &Ctx, tx: &Tx, s: &Session, target: Target, preview: String) -> Result<()> {
-    if !c.k.ext::<ops::Native>().is_some_and(|n| target.current(&*n.0, false)) {
+    if !c.k.ext::<ops::Native>().is_some_and(|n| target.current(&*n.0, true)) {
         return Err(changed());
     }
     tx.advance::<ViewMachine>(&s.id, ViewEvent::AllowLive, None)?;
@@ -130,8 +146,12 @@ pub(super) async fn update(c: &Ctx, i: ViewApproval) -> Result<()> {
     let n = ops::native(c)?;
     // Never hold the writer or the picture slot across native work. A stop
     // that races this frame deletes the session before the second check.
+    let guard = c.clone();
+    let request = i.request.clone();
     let result = crate::desktop::read(c, move || {
-        let bytes = target.picture(&*n.0, true);
+        let bytes = target.picture(&*n.0, true, || {
+            guard.read(|db| check(&guard, db, &request, ViewState::Live).map(|_| ()))
+        });
         n.0.put_back();
         Ok(base64::engine::general_purpose::STANDARD.encode(bytes?))
     })
