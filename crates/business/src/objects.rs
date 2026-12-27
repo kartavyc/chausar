@@ -665,16 +665,16 @@ pub fn patch(
 
 /// Move a data-machine object through its lifecycle.
 pub fn move_state(
+    c: &chausar_kernel::Ctx,
     tx: &Tx,
     ws: &str,
     id: &str,
     event: &str,
     reason: Option<&str>,
-    managed: Managed,
 ) -> Result<Object> {
     let o = load(tx, ws, id)?;
     let t = types::get(tx, ws, &o.type_)?;
-    refuse_managed(&t, managed)?;
+    refuse_managed(&t, Managed::No)?;
     let m = t.states.as_ref().ok_or_else(|| Error::invalid(format!("{} have no stages.", t.plural)))?;
     let from = o.state.clone().unwrap_or_default();
     let to = m.next(&from, event).ok_or_else(|| {
@@ -688,6 +688,17 @@ pub fn move_state(
             },
         )
     })?;
+    c.k.check_record_stage(
+        tx,
+        ws,
+        &chausar_kernel::RecordStage {
+            actor: &c.actor,
+            type_: &o.type_,
+            fields: &o.fields,
+            event: Some(event),
+            to,
+        },
+    )?;
     set_state(tx, ws, &o, &t, &from, event, to, reason)
 }
 

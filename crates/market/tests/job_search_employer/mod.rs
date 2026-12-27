@@ -2,7 +2,7 @@
 
 use super::{modules, playbook, shown};
 use chausar_connect::inbox::direct_email::SenderAuthentication;
-use chausar_kernel::{Clock, Code, Ctx, HOUR, Migration, Module, Setup, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, HOUR, Migration, Module, Setup, testkit};
 use chausar_market::check::{self, senders::Senders, standins};
 use chausar_market::format::DEFAULT_TODAY;
 use serde_json::{Value, json};
@@ -76,6 +76,35 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
     files.retain(|name, _| !name.starts_with("tests/") || name == "tests/the-story.yaml");
     let story = files.get_mut("tests/the-story.yaml").unwrap();
     story.truncate(story.find("  # The exact employer draft already exists").expect("draft checkpoint"));
+    let first_employer_draft = story.find("  # A first text says").expect("employer draft checkpoint");
+    let mut blocked = String::new();
+    for outstanding in ["profile", "papers"] {
+        blocked.push_str(&format!(
+            r#"  - call:
+      op: objects.update
+      input: {{"id": "$record:js_client:Nisha Rao", "fields": {{"asked": "{outstanding}", "asked_on": "2026-12-17"}}}}
+      expect: {{}}
+  - workflow:
+      id: write-to-employer
+      input: {{"client_id": "$record:js_client:Nisha Rao", "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": "{RECIPIENT}"}}
+      answers: {{"draft": {{"subject": "Product Manager, Payments", "text": "Hello Dev Menon. I ran the billing product for 3 years. Nisha Rao"}}}}
+      choices: {{"wait_for_answer": "noted"}}
+      expect: {{"output": {{"steps": [{{"node_id": "wait_for_answer"}}]}}}}
+  - call:
+      op: objects.query
+      input: {{"type": "js_email"}}
+      expect: {{"output": {{"total": 0}}}}
+"#,
+        ));
+    }
+    blocked.push_str(
+        r#"  - call:
+      op: objects.update
+      input: {"id": "$record:js_client:Nisha Rao", "fields": {"asked": "nothing"}}
+      expect: {}
+"#,
+    );
+    story.insert_str(first_employer_draft, &blocked);
     let last_expect = story.rfind("      expect: {}").unwrap();
     story.insert_str(last_expect, "      choices: {\"owner_question\": \"noted\"}\n");
     let report = check::check(&k, &files, &[]).await;
@@ -111,6 +140,43 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
     let release = json!({"id": draft["id"], "step": step["id"], "fingerprint": step["fingerprint"]});
     assert_eq!(c.call("outreach.approve", release).await.unwrap_err().code, Code::NotAllowedNow);
     assert_eq!(call(&c, "sandbox.outbox", json!({"to": RECIPIENT})).await["count"], 0);
+
+    let automation = c.clone().with_actor(Actor::Workflow {
+        workflow_id: "wf_other".into(),
+        run_id: "run_other".into(),
+        step: Some("move".into()),
+        reach: None,
+    });
+    // Copying the draft's words into an editable field does not prove the candidate saw them.
+    call(&c, "objects.update", json!({"id": email["id"], "fields": {"shown_text": fields["text"]}})).await;
+    for (state, events) in
+        [("drafted", &["show", "confirm", "answer"][..]), ("shown", &["agree", "confirm", "answer"][..])]
+    {
+        // The second case models rows already in this state when the engine upgrades.
+        c.write(|tx| {
+            tx.execute("UPDATE objects SET state=? WHERE id=?", [state, email["id"].as_str().unwrap()])?;
+            Ok(())
+        })
+        .unwrap();
+        for event in events {
+            let change = json!({"id": email["id"], "event": event});
+            assert_eq!(c.call("objects.move", change.clone()).await.unwrap_err().code, Code::Denied);
+            assert_eq!(automation.call("objects.move", change).await.unwrap_err().code, Code::NotAllowedNow);
+            assert_eq!(call(&c, "objects.get", json!({"id": email["id"]})).await["state"], state);
+        }
+    }
+    c.write(|tx| {
+        tx.execute("UPDATE objects SET state='drafted' WHERE id=?", [email["id"].as_str().unwrap()])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        c.call("objects.create", json!({"type": "js_email", "state": "agreed", "fields": fields}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Denied
+    );
 
     let mut direct = target.clone();
     direct["direct"] = true.into();

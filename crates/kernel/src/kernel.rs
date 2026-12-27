@@ -319,6 +319,16 @@ impl Withheld {
     }
 }
 
+/// A record's proposed stage, checked in the same transaction as the change.
+pub struct RecordStage<'a> {
+    pub actor: &'a Actor,
+    pub type_: &'a str,
+    pub fields: &'a serde_json::Map<String, Value>,
+    /// Absent when the record is being created in this stage.
+    pub event: Option<&'a str>,
+    pub to: &'a str,
+}
+
 /// A feature area. Implement in its own crate and list it in `chausar-cli`'s engine assembly.
 #[async_trait::async_trait]
 pub trait Module: Send + Sync {
@@ -400,6 +410,7 @@ pub trait Module: Send + Sync {
 type DefaultAutonomy = Arc<dyn Fn(&Kernel, &Actor, &str) -> Result<Autonomy> + Send + Sync>;
 type Hands = Arc<dyn Fn(&Connection, &Actor) -> Result<Vec<String>> + Send + Sync>;
 type Gate = Arc<dyn Fn(&Connection, &Actor) -> Result<Option<Error>> + Send + Sync>;
+type StageCheck = fn(&Connection, &str, &RecordStage<'_>) -> Result<()>;
 
 #[derive(Default)]
 pub struct Setup {
@@ -412,6 +423,7 @@ pub struct Setup {
     autonomy: Option<DefaultAutonomy>,
     hands: Option<Hands>,
     gate: Option<Gate>,
+    stage_checks: Vec<StageCheck>,
     people: Option<crate::people::PeopleFn>,
     member_write: Option<crate::db::MemberWrite>,
     agent_scope: Option<crate::people::agents::AgentScopeFn>,
@@ -446,6 +458,10 @@ impl Setup {
     /// Worked out from the record at every call that would, however the call got here.
     pub fn gate(&mut self, f: impl Fn(&Connection, &Actor) -> Result<Option<Error>> + Send + Sync + 'static) {
         self.gate = Some(Arc::new(f));
+    }
+    /// Register a module's rules for record stages backed by its own data.
+    pub fn record_stage(&mut self, check: StageCheck) {
+        self.stage_checks.push(check);
     }
     /// Which agents had a hand in what an agent is doing now (the agents module owns this).
     /// Which workspaces a paired device may see (the server owns devices). `Ok(None)` for a device
@@ -604,6 +620,13 @@ impl Kernel {
             }
         }
         Ok(None)
+    }
+
+    pub fn check_record_stage(&self, tx: &crate::Tx, ws: &str, stage: &RecordStage<'_>) -> Result<()> {
+        for check in &self.0.setup.stage_checks {
+            check(tx, ws, stage)?;
+        }
+        Ok(())
     }
 
     /// Recover interrupted work, then start subscribers, modules and the job runner.

@@ -51,8 +51,8 @@ pub use external::{Dispatch, Receipt};
 pub use forget::{Forget, Forgotten, Kept, Known};
 pub use job::{JobCtx, JobHandler, NewJob, Outcome};
 pub use kernel::{
-    Actor, Ctx, Drafted, Home, Kernel, Module, Options, Reach, Releasing, Role, Setup, Subscriber, Withheld,
-    Writing,
+    Actor, Ctx, Drafted, Home, Kernel, Module, Options, Reach, RecordStage, Releasing, Role, Setup,
+    Subscriber, Withheld, Writing,
 };
 pub use machine::Machine;
 pub use money::Money;

@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Use the job search workflow to record this employer email stage.":
+    "नियोक्ता के ईमेल का यह चरण दर्ज करने के लिए नौकरी खोज का वर्कफ़्लो इस्तेमाल करें।",
+  "The linked email does not have the exact question or approval needed for this stage.":
+    "लिंक किए गए ईमेल के लिए इस चरण में ज़रूरी वही सवाल या मंज़ूरी दर्ज नहीं है।",
+  "The linked employer email has no reply yet.": "लिंक किए गए नियोक्ता के ईमेल का जवाब अभी नहीं आया है।",
   "Verify the candidate's private service email and confirm it in their Candidate file before preparing a new message.":
     "नया संदेश तैयार करने से पहले उम्मीदवार के निजी सेवा ईमेल की जाँच करें और उनकी उम्मीदवार फ़ाइल में उसकी पुष्टि करें।",
   "Choose the subject of exactly one sent sandbox email.": "सैंडबॉक्स से भेजे गए किसी एक ईमेल का विषय चुनें।",

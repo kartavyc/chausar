@@ -83,6 +83,58 @@
     }
    },
    {
+    "id": "may_ask",
+    "kind": "tool",
+    "title": "Check whether the candidate can be asked now",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_ask",
+      "record": "{{ nodes.client.output.id }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": -160
+    }
+   },
+   {
+    "id": "can_ask",
+    "kind": "condition",
+    "title": "Is the candidate ready for another question?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.may_ask.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": -160
+    }
+   },
+   {
+    "id": "wait_for_answer",
+    "kind": "human",
+    "title": "Wait before asking about the employer email",
+    "config": {
+     "question": "{{ nodes.client.output.title }} cannot be asked about this email yet. Check their confirmed service email and whether the last letter or its answer is still pending, then run this again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": -160
+    }
+   },
+   {
     "id": "job",
     "kind": "tool",
     "title": "The job",
@@ -198,6 +250,40 @@
     "position": {
      "x": 480,
      "y": 160
+    }
+   },
+   {
+    "id": "check_again",
+    "kind": "tool",
+    "title": "Check again before preparing the employer email",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_ask",
+      "record": "{{ nodes.client.output.id }}"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 320
+    }
+   },
+   {
+    "id": "still_can_ask",
+    "kind": "condition",
+    "title": "Is there still room for the approval question?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.check_again.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
+     "y": 320
     }
    },
    {
@@ -447,8 +533,22 @@
    },
    {
     "from": "is_chosen",
+    "to": "may_ask",
+    "port": "yes"
+   },
+   {
+    "from": "may_ask",
+    "to": "can_ask"
+   },
+   {
+    "from": "can_ask",
     "to": "job",
     "port": "yes"
+   },
+   {
+    "from": "can_ask",
+    "to": "wait_for_answer",
+    "port": "no"
    },
    {
     "from": "job",
@@ -468,8 +568,22 @@
    },
    {
     "from": "sound",
+    "to": "check_again",
+    "port": "yes"
+   },
+   {
+    "from": "check_again",
+    "to": "still_can_ask"
+   },
+   {
+    "from": "still_can_ask",
     "to": "approach",
     "port": "yes"
+   },
+   {
+    "from": "still_can_ask",
+    "to": "wait_for_answer",
+    "port": "no"
    },
    {
     "from": "approach",

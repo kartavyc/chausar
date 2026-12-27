@@ -13,11 +13,5 @@ steps:
   # Her yes was to other words than the email now holds.
   - transition: {record: changed-email, event: agree, expect: refused}
   - transition: {record: same-email, event: agree, expect: agreed}
-  - call:
-      op: "playbooks.run_check"
-      input: {"installation": "$installation", "check": "no_promises", "record": "$fixture:picked", "text": "Hello. We found a job for you, and an interview is guaranteed within a month."}
-      expect: {"output": {"pass": false}}
-  - call:
-      op: "playbooks.run_check"
-      input: {"installation": "$installation", "check": "no_promises", "record": "$fixture:picked", "text": "Hello. We found a job you may want to look at."}
-      expect: {"output": {"pass": true}}
+  - check: {id: no_promises, with: {text: "Hello. We found a job for you, and an interview is guaranteed within a month."}, expect: fail}
+  - check: {id: no_promises, with: {text: "Hello. We found a job you may want to look at."}, expect: pass}

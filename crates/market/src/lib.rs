@@ -24,6 +24,7 @@ pub mod store;
 pub mod template;
 pub mod whose;
 
+mod employer_email;
 mod final_notice;
 mod service_email;
 
@@ -69,6 +70,7 @@ impl Module for Market {
         service_email::withheld(c, ws, m)
     }
     fn register(&self, s: &mut Setup) {
+        s.record_stage(employer_email::check_stage);
         ops::register(s, self.modules.clone());
         live::register(s);
         whose::register(s);

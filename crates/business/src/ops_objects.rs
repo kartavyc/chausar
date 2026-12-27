@@ -4,7 +4,7 @@ use crate::objects::{self, Change, Fields, Link, Managed, NewObject, Source};
 use crate::projection::{self, Project, Projected};
 use crate::query::{self, Query, QueryResult};
 use crate::types::{self, TypeDef, TypeSave};
-use chausar_kernel::{ById, Ctx, Effect, Error, Facts, Op, Setup};
+use chausar_kernel::{ById, Ctx, Effect, Error, Facts, Op, RecordStage, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,7 +145,13 @@ pub fn register(s: &mut Setup) {
                     origin: i.origin.or_else(|| Some(c.actor.to_string())),
                     state: i.state,
                 };
-                objects::create(tx, &ws, n, &Source { source: i.source }, Managed::No)
+                let record = objects::create(tx, &ws, n, &Source { source: i.source }, Managed::No)?;
+                if let Some(to) = &record.state {
+                    c.k.check_record_stage(tx, &ws, &RecordStage {
+                        actor: &c.actor, type_: &record.type_, fields: &record.fields, event: None, to,
+                    })?;
+                }
+                Ok(record)
             })
         },
     );
@@ -209,7 +215,7 @@ pub fn register(s: &mut Setup) {
             .facts(|v| object_fact(&id_of(v, "id"), format!("Move a record: {}", id_of(v, "event")))),
         |c: Ctx, i: Move| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::move_state(tx, &ws, &i.id, &i.event, i.reason.as_deref(), Managed::No))
+            c.write(|tx| objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref()))
         },
     );
     o.add(
