@@ -128,8 +128,11 @@ workspace is the unit, because its agents share its data and nothing keeps two c
 ## Containers
 
 `deploy/Containerfile` builds a `FROM scratch` image around the static binary and the app's pages.
-See the comments in it; keep the published port on `127.0.0.1` and use one of the ways above to
-reach it.
+For Linux Docker, follow the [seccomp and AppArmor guide](docker.md) to check the host,
+run the headless engine as an ordinary user and verify confinement. Run
+`python3 -B scripts/docker_engine_test.py` for the offline deployment checks.
+The rootless Podman example in the Containerfile and the systemd install above remain separate.
+Keep the published port on `127.0.0.1` and use one of the ways above to reach it.
 
 ## Tried on this computer
 
