@@ -5,6 +5,7 @@
 //! Its correspondence is kept in docs/verification/playbooks/job-search-service/.
 
 mod job_search_employer;
+mod job_search_manual;
 mod written;
 
 use chausar_market::check::{self, CheckReport, Verdict};

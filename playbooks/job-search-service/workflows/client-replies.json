@@ -1005,20 +1005,44 @@
     }
    },
    {
-    "id": "review_profile",
-    "kind": "condition",
-    "title": "Were they checking their profile?",
+    "id": "review_client",
+    "kind": "tool",
+    "title": "Read the current candidate file",
     "config": {
-     "rules": [
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.client.output.id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 820
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "review_question",
+    "kind": "switch",
+    "title": "Which question is still pending?",
+    "config": {
+     "value": "{{ nodes.review_client.output.fields.asked if nodes.review_client.output.type == 'js_client' and not nodes.review_client.output.archived and nodes.review_client.output.fields.candidate and nodes.review_client.output.fields.candidate == nodes.client.output.fields.candidate and nodes.review_client.output.fields.asked == nodes.client.output.fields.asked and nodes.review_client.output.fields.asked_about and nodes.review_client.output.fields.asked_version and nodes.review_client.output.state in ['joining', 'active'] else '' }}",
+     "cases": [
       {
-       "value": "{{ nodes.client.output.fields.asked }}",
+       "id": "profile",
+       "label": "The profile card",
        "op": "eq",
        "to": "profile"
+      },
+      {
+       "id": "papers",
+       "label": "The application pack",
+       "op": "eq",
+       "to": "papers"
       }
      ]
     },
     "position": {
-     "x": 1680,
+     "x": 1920,
      "y": 820
     }
    },
@@ -1029,12 +1053,12 @@
     "config": {
      "tool": "careers.profile_confirmation",
      "input": {
-      "candidate_id": "{{ nodes.client.output.fields.candidate }}",
-      "card_id": "{{ nodes.client.output.fields.asked_about }}"
+      "candidate_id": "{{ nodes.review_client.output.fields.candidate }}",
+      "card_id": "{{ nodes.review_client.output.fields.asked_about }}"
      }
     },
     "position": {
-     "x": 1920,
+     "x": 2160,
      "y": 820
     },
     "on_error": "branch"
@@ -1048,12 +1072,148 @@
       {
        "value": "{{ nodes.candidate_after_review.output.confirmed }}",
        "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.review_client.output.fields.asked_about }}",
+       "op": "eq",
+       "to": "{{ nodes.review_client.output.fields.asked_version }}"
       }
      ]
     },
     "position": {
-     "x": 2160,
+     "x": 2400,
      "y": 820
+    }
+   },
+   {
+    "id": "papers_after_review",
+    "kind": "tool",
+    "title": "Read the application after review",
+    "config": {
+     "tool": "careers.application",
+     "input": {
+      "id": "{{ nodes.review_client.output.fields.asked_about }}"
+     }
+    },
+    "position": {
+     "x": 2160,
+     "y": 1000
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "review_papers_confirmed",
+    "kind": "condition",
+    "title": "Is this version of the pack approved?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.papers_after_review.output.candidate_id }}",
+       "op": "eq",
+       "to": "{{ nodes.review_client.output.fields.candidate }}"
+      },
+      {
+       "value": "{{ nodes.papers_after_review.output.fingerprint }}",
+       "op": "eq",
+       "to": "{{ nodes.review_client.output.fields.asked_version }}"
+      },
+      {
+       "value": "{{ nodes.papers_after_review.output.approved }}",
+       "op": "eq",
+       "to": "{{ nodes.review_client.output.fields.asked_version }}"
+      },
+      {
+       "value": "{{ nodes.papers_after_review.output.state in ['withdrawn', 'closed'] }}",
+       "op": "is_false"
+      }
+     ]
+    },
+    "position": {
+     "x": 2400,
+     "y": 1000
+    }
+   },
+   {
+    "id": "clear_reviewed",
+    "kind": "tool",
+    "title": "Clear the question the candidate answered",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.review_client.output.id }}",
+      "fields": {
+       "asked": "nothing",
+       "asked_about": "",
+       "asked_version": "",
+       "asked_sequence": "",
+       "asked_message_version": ""
+      },
+      "version": "{{ nodes.review_client.output.version }}"
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 820
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "reviewed_profile_needs_start",
+    "kind": "condition",
+    "title": "Is the confirmed profile ready to start?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.review_client.output.fields.asked }}",
+       "op": "eq",
+       "to": "profile"
+      },
+      {
+       "value": "{{ nodes.clear_reviewed.output.state }}",
+       "op": "eq",
+       "to": "joining"
+      }
+     ]
+    },
+    "position": {
+     "x": 2880,
+     "y": 820
+    }
+   },
+   {
+    "id": "start_reviewed_profile",
+    "kind": "tool",
+    "title": "Begin to look for them",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.review_client.output.id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 3120,
+     "y": 820
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "review_recovery",
+    "kind": "human",
+    "title": "Check the candidate file",
+    "config": {
+     "question": "{% if nodes.clear_reviewed.output.error.code | default('') == 'conflict' %}The Candidate file changed while this reply was being checked. {% endif %}Open the Candidate file and Job search again. Clear the pending question only if it matches the approval recorded in Job search. For a matching profile approval, move the file to Active if it is still Joining. If a different card or pack is pending, check that version with the candidate.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "I have checked the file"
+      }
+     ]
+    },
+    "position": {
+     "x": 2880,
+     "y": 1000
     }
    },
    {
@@ -2655,18 +2815,32 @@
    },
    {
     "from": "review_version",
-    "to": "review_profile",
+    "to": "review_client",
     "port": "recorded"
    },
    {
-    "from": "review_profile",
-    "to": "candidate_after_review",
-    "port": "yes"
+    "from": "review_client",
+    "to": "review_question"
    },
    {
-    "from": "review_profile",
-    "to": "done",
-    "port": "no"
+    "from": "review_client",
+    "to": "review_recovery",
+    "port": "error"
+   },
+   {
+    "from": "review_question",
+    "to": "candidate_after_review",
+    "port": "profile"
+   },
+   {
+    "from": "review_question",
+    "to": "papers_after_review",
+    "port": "papers"
+   },
+   {
+    "from": "review_question",
+    "to": "review_recovery",
+    "port": "other"
    },
    {
     "from": "candidate_after_review",
@@ -2674,18 +2848,70 @@
    },
    {
     "from": "candidate_after_review",
-    "to": "done",
+    "to": "review_recovery",
     "port": "error"
    },
    {
     "from": "review_confirmed",
-    "to": "profile_in",
+    "to": "clear_reviewed",
     "port": "yes"
    },
    {
     "from": "review_confirmed",
+    "to": "review_recovery",
+    "port": "no"
+   },
+   {
+    "from": "papers_after_review",
+    "to": "review_papers_confirmed"
+   },
+   {
+    "from": "papers_after_review",
+    "to": "review_recovery",
+    "port": "error"
+   },
+   {
+    "from": "review_papers_confirmed",
+    "to": "clear_reviewed",
+    "port": "yes"
+   },
+   {
+    "from": "review_papers_confirmed",
+    "to": "review_recovery",
+    "port": "no"
+   },
+   {
+    "from": "clear_reviewed",
+    "to": "reviewed_profile_needs_start"
+   },
+   {
+    "from": "clear_reviewed",
+    "to": "review_recovery",
+    "port": "error"
+   },
+   {
+    "from": "reviewed_profile_needs_start",
+    "to": "start_reviewed_profile",
+    "port": "yes"
+   },
+   {
+    "from": "reviewed_profile_needs_start",
     "to": "done",
     "port": "no"
+   },
+   {
+    "from": "start_reviewed_profile",
+    "to": "done"
+   },
+   {
+    "from": "start_reviewed_profile",
+    "to": "review_recovery",
+    "port": "error"
+   },
+   {
+    "from": "review_recovery",
+    "to": "done",
+    "port": "done"
    },
    {
     "from": "profile_in",
