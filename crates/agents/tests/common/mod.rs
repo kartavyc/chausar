@@ -26,6 +26,8 @@ pub struct World {
     pub posted: AtomicUsize,
     /// Whether the other side answers it. Until then it acts and says nothing.
     pub answers: AtomicBool,
+    /// Whether the answer leaves the dispatch unconfirmed.
+    pub post_unknown: AtomicBool,
     /// What `fixture.page` gives back.
     pub page: Mutex<String>,
 }
@@ -73,7 +75,11 @@ impl Module for Fixture {
                     while !w.answers.load(Ordering::SeqCst) {
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     }
-                    Dispatch::Confirmed(json!({ "reference": format!("ref-{n}") }))
+                    if w.post_unknown.load(Ordering::SeqCst) {
+                        Dispatch::Unknown("The confirmation was lost".into())
+                    } else {
+                        Dispatch::Confirmed(json!({ "reference": format!("ref-{n}") }))
+                    }
                 });
                 Ok(json!({ "answer": sent.await?.response }))
             }

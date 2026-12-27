@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Agent, HandoffOptions, Task, TaskHandoff } from "@/contracts";
-import { asError, type EngineError, useAction, useCall, useWorkspace } from "@/engine";
+import { asError, type EngineError, useAction, useCall, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Textarea, Time, Waiting, date } from "@/kit";
@@ -29,6 +29,13 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
   const follow = review.expected_state === "done";
   const pending = send.isPending;
   const target = review.agent_id;
+  const providers = useOp(
+    "providers.list",
+    {},
+    { enabled: Boolean(next?.provider_id), topics: ["providers"] },
+  );
+  const provider = providers.data?.find((entry) => entry.id === next?.provider_id);
+  const configuredAi = provider && [provider.name, next?.model].filter(Boolean).join(" · ");
   const stale = changed || !next || task.workspace_id !== ws.id || send.error?.code === "conflict";
   // Freeze the exact excerpts on screen. A fresh read in the write transaction
   // catches a removed source or an edited task, including another window.
@@ -117,6 +124,9 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
             <p className="text-sm text-fg2">
               {ws.name} · {task.title}
             </p>
+            {configuredAi && (
+              <p className="text-sm text-fg2">{t("Configured AI · {ai}", { ai: configuredAi })}</p>
+            )}
             {follow ? (
               <p className="text-sm text-fg2">
                 {t("The original stays complete. People with access to Work can see the new task.")}

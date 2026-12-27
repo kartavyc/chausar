@@ -1,13 +1,13 @@
 //! The account that actually receives a question, including what happens after a tool ran.
 mod common;
-use chausar_kernel::Code;
+use chausar_kernel::{Code, Error, MINUTE, testkit::START};
 use chausar_providers::{
     ProviderHub,
     testkit::{Scripted, Step, answer, call, fail},
 };
 use common::*;
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering};
 
 async fn with_backup(steps: Vec<Step>, pinned: bool) -> (Desk, Arc<Scripted>, String) {
     let main = Scripted::new(steps);
@@ -56,6 +56,77 @@ async fn an_interruption_after_a_tool_never_reissues_the_action_on_a_backup() {
     assert_eq!(d.brain.seen().len(), 1);
     assert!(b.seen().is_empty());
     assert!(result["error"]["recovery"].as_str().unwrap().contains("Check the steps"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_quota_needs_manual_review_after_a_dispatch() {
+    let limit = || {
+        Step::Fail(
+            Error::new(Code::RateLimited, "Daily quota reached").data(json!({"retry_at":START + MINUTE})),
+        )
+    };
+    let post = |words| call("fixture.post", json!({"to":"asha", "text":words}));
+    for (receipt_state, unknown) in [("confirmed", false), ("uncertain", true)] {
+        let main = Scripted::new([post("First note"), limit()]);
+        // A fresh attempt could submit the same work in different words with a new receipt.
+        main.then([post("The note again"), answer("Submitted again")]);
+        let backup = Scripted::new([post("The note on backup"), answer("Submitted on backup")]);
+        let hub = ProviderHub::empty();
+        hub.add("first", "First", main.clone());
+        hub.add("second", "Second", backup.clone());
+        let d = Desk::on(hub, main.clone()).await;
+        d.world.answers.store(true, Ordering::SeqCst);
+        d.world.post_unknown.store(unknown, Ordering::SeqCst);
+        let agent = id(&d
+            .ok(
+                "agents.create",
+                json!({
+                    "name":"Dispatcher", "autonomy":"autonomous", "provider_id":"first",
+                    "fallbacks":[{"provider_id":"second"}]
+                }),
+            )
+            .await);
+        let task = d.ok("tasks.create", json!({"title":"Post a note", "agent_id":agent})).await;
+        let run_id = text(&task, "run_id");
+        let run = d.until(&run_id, "failed").await;
+        assert_eq!(run["error"]["code"], "uncertain", "{run:#}");
+        assert!(run["error"]["recovery"].as_str().unwrap().contains("Check the steps"));
+        assert_eq!(run["waiting"], json!([]));
+        let saved = d.ok("tasks.get", json!({"id":task["id"]})).await;
+        assert_eq!(saved["state"], "failed");
+        assert_eq!(saved["attempts"], 1);
+        assert_eq!(saved["run_id"], run_id);
+        let calls = d.ok("runs.calls", json!({"id":run_id})).await;
+        assert_eq!(calls.as_array().unwrap().len(), 1);
+        assert_eq!(calls[0]["name"], "fixture.post");
+        let receipts = d.ok("receipts.list", json!({})).await;
+        assert_eq!(receipts.as_array().unwrap().len(), 1);
+        assert_eq!(receipts[0]["state"], receipt_state);
+        assert_eq!(receipts[0]["attempts"], 1);
+        assert_eq!(d.world.posted.load(Ordering::SeqCst), 1);
+        assert_eq!(main.seen().len(), 1);
+        assert!(backup.seen().is_empty());
+        d.k.shutdown().await;
+    }
+
+    let main = Scripted::new([limit()]);
+    main.then([answer("Finished after the quota reset")]);
+    let d = Desk::new(main.clone()).await;
+    let lead = id(&d.lead().await);
+    let task = d.ok("tasks.create", json!({"title":"Review the draft", "agent_id":lead})).await;
+    let run_id = text(&task, "run_id");
+    let waiting = d.until(&run_id, "waiting").await;
+    assert_eq!(waiting["waiting"][0]["kind"], "provider");
+    assert_eq!(waiting["waiting"][0]["until"], START + MINUTE);
+    assert_eq!(main.seen().len(), 1);
+    d.clock.advance(2 * MINUTE);
+    let done = d.until(&run_id, "done").await;
+    assert_eq!(done["result"], "Finished after the quota reset");
+    let saved = d.ok("tasks.get", json!({"id":task["id"]})).await;
+    assert_eq!(saved["state"], "done");
+    assert_eq!(saved["attempts"], 1);
+    assert_eq!(main.seen().len(), 2);
+    d.k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

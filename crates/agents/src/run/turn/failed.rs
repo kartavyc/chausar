@@ -88,7 +88,10 @@ pub(super) fn failed(
             if reopen::routine(run) {
                 return drive::fail(tx, &now, &reopen::uncertain());
             }
-            let stop = e.clone().recovery("A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.");
+            // A transient provider error would let the task start a fresh attempt, without
+            // the completed and uncertain calls recorded against this run.
+            let stop = Error { code: Code::Uncertain, ..e.clone() }
+                .recovery("A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.");
             return drive::fail(tx, &now, &stop);
         }
         if removal && let Some(r) = removed::back(hub, tx, &now, client)? {

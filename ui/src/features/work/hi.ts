@@ -10,6 +10,7 @@ export const hi = {
   "Open original task": "मूल काम खोलें",
   "Earlier result": "पहले का नतीजा",
   "For {agent}": "{agent} के लिए",
+  "Configured AI · {ai}": "चुना गया AI · {ai}",
   "The original stays complete. People with access to Work can see the new task.":
     "मूल काम पूरा ही रहेगा। जिन्हें यहाँ काम देखने की अनुमति है, वे नया काम भी देख सकेंगे।",
   "Results from required tasks still go with the brief.": "पहले ज़रूरी कामों के नतीजे भी निर्देशों के साथ जाएँगे।",
