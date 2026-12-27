@@ -206,7 +206,7 @@ pub async fn summarise(
     let ws = c.workspace()?;
     c.write(|tx| {
         if forget::since(tx, ws, mark)?
-            || message::image::excluded_since(tx, conversation, mark)?
+            || conversation::history_changed_since(tx, conversation, mark)?
             || needs_continuity(tx, conversation)?
         {
             return Ok(false);

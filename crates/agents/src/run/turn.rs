@@ -420,7 +420,7 @@ fn open(
             text: "Carry on.".into(),
         });
     }
-    waits::private_results(ctx, tx, &mut inputs);
+    waits::private_results(ctx, tx, &mut inputs)?;
     let told = context::assemble(tx, &run, &a, &s, &inputs)?;
     for i in &inputs {
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
@@ -490,7 +490,7 @@ impl Turn<'_> {
         usage: Option<&Usage>,
     ) -> Result<()> {
         let chat = &self.run.conversation_id;
-        if message::image::excluded_since(tx, chat, told.history_mark)? {
+        if conversation::history_changed_since(tx, chat, told.history_mark)? {
             return id.map_or(Ok(()), |id| {
                 session::leave(tx, &self.run.workspace_id, &self.r.provider_id, id, Some(chat))
             });

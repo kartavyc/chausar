@@ -297,6 +297,15 @@ fn seat(tx: &Tx, id: &str, agents: &[String]) -> Result<()> {
     }
     Ok(())
 }
+/// A provider can finish after a private session was discarded. Its late
+/// response must not restore that session or a summary for the new audience.
+pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> Result<bool> {
+    Ok(message::image::excluded_since(db, chat, mark)? || db.prepare_cached(
+        "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations' AND kind='updated'
+            AND json_extract(data,'$.audience_changed')=1"
+    )?.exists(params![mark,chat])?)
+}
+
 pub fn last_seq(c: &Connection, id: &str) -> Result<i64> {
     Ok(c.query_row("SELECT coalesce(max(seq),0) FROM messages WHERE conversation_id=?", [id], |r| r.get(0))?)
 }
@@ -541,6 +550,10 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let old = in_workspace(tx, &ws, &i.id)?;
+                // A direct session may know a private tool result absent from the transcript.
+                let audience_changed = old.kind == ConversationKind::Direct
+                    && (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids)
+                        || old.about.is_none() && i.about.is_some());
                 if let Some(ids) = &i.agent_ids {
                     if ids.is_empty() || ids.len() > 12 {
                         return Err(Error::invalid("A conversation needs between 1 and 12 agents."));
@@ -564,7 +577,13 @@ pub(crate) fn register(s: &mut Setup) {
                         i.id
                     ],
                 )?;
-                tx.emit(NewEvent::new(&ws, "conversations", "updated", &i.id, json!({})))?;
+                let data = if audience_changed {
+                    message::forget_sessions(tx, &i.id, 0)?;
+                    json!({"audience_changed":true})
+                } else {
+                    json!({})
+                };
+                tx.emit(NewEvent::new(&ws, "conversations", "updated", &i.id, data))?;
                 get_for(tx, &i.id, reader(&c, tx)?.as_ref())
             })
         },

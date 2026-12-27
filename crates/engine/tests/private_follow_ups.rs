@@ -312,12 +312,24 @@ async fn an_approved_read_and_change_resume_only_the_original_owner_chat() {
     .await;
     assert!(agent.call(LIST, json!({})).await.is_err());
     assert_eq!(home(c, 2).await.as_array().unwrap().len(), 1);
+    // The next turn in a group must use the visible transcript, never a
+    // runtime session whose earlier prompts contained a private page.
+    assert!(d.brain.last().unwrap().session.is_some());
+    ok(c, "conversations.update", json!({"id":chat,"agent_ids":[d.primary,d.first]})).await;
+    d.brain.then([answer("Group reply.")]);
+    let sent =
+        ok(c, "messages.send", json!({"conversation_id":chat,"to":[d.primary],"text":"New topic"})).await;
+    eventually("group reply", || d.brain.seen().iter().any(|s| s.run_id == sent["run_id"].as_str().unwrap()))
+        .await;
+    let group = d.brain.last().unwrap();
+    assert!(group.session.is_none());
+    assert!(!group.text().contains("Ceramic sample"));
     c.k.shutdown().await;
 }
 
 // An approval can land before the provider gives back the current turn.
 // Keep delivery pending until the original chat has changed or restarted.
-async fn queued_page() -> (Desk, String, Value, String) {
+async fn queued_page(approved: bool) -> (Desk, String, Value, String) {
     let d = Desk::new("suggest").await;
     let c = &d.c;
     ok(
@@ -332,7 +344,12 @@ async fn queued_page() -> (Desk, String, Value, String) {
     let chat = ok(c, "runs.get", json!({"id":run})).await["conversation_id"].clone();
     let pending = ok(c, "approvals.list", json!({"state":"pending"})).await;
     let id = pending[0]["id"].as_str().unwrap();
-    approve(c, json!({"id":id,"approve":true,"note":"Private owner detail","seen":testkit::seen(id)})).await;
+    let decision = json!({"id":id,"approve":approved,"note":"Private owner detail","seen":testkit::seen(id)});
+    if approved {
+        approve(c, decision).await;
+    } else {
+        ok(c, "approvals.answer", decision).await;
+    }
     let key = format!("approval:{id}");
     eventually("the approved page is queued", || {
         c.read(|db| {
@@ -343,9 +360,23 @@ async fn queued_page() -> (Desk, String, Value, String) {
         .unwrap()
     })
     .await;
-    let approved = c.read(|db| chausar_kernel::approval::get(db, id)).unwrap().result.unwrap();
-    assert!(approved.to_string().contains("Ceramic sample"));
-    let handle = approved["items"][0]["id"].as_str().unwrap().to_owned();
+    let handle = if approved {
+        let result = c.read(|db| chausar_kernel::approval::get(db, id)).unwrap().result.unwrap();
+        assert!(result.to_string().contains("Ceramic sample"));
+        result["items"][0]["id"].as_str().unwrap().to_owned()
+    } else {
+        // Simulate the previous engine queuing the owner's note after a refusal.
+        c.write(|tx| {
+            let n = tx.execute(
+                "UPDATE run_inputs SET text='Private owner detail' WHERE run_id=? AND ref=? AND turn IS NULL",
+                [&run, &key],
+            )?;
+            assert_eq!(n, 1);
+            Ok(())
+        })
+        .unwrap();
+        "legacy-handle".into()
+    };
     d.brain.then([answer("No changes.")]);
     (d, run, chat, handle)
 }
@@ -376,7 +407,7 @@ async fn redelivery(c: &Ctx, brain: &Scripted, run: &str, handle: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_private_page_approved_before_a_teammate_joins_never_reaches_the_group() {
-    let (d, run, chat, handle) = queued_page().await;
+    let (d, run, chat, handle) = queued_page(true).await;
     ok(&d.c, "conversations.update", json!({"id":chat,"agent_ids":[d.primary,d.first]})).await;
     let sent = ok(
         &d.c,
@@ -390,7 +421,16 @@ async fn a_private_page_approved_before_a_teammate_joins_never_reaches_the_group
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_approved_private_page_cannot_be_replayed_after_restart() {
-    let (d, run, _, handle) = queued_page().await;
+    check_restart(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_legacy_decline_note_does_not_reach_the_next_turn() {
+    check_restart(false).await;
+}
+
+async fn check_restart(approved: bool) {
+    let (d, run, _, handle) = queued_page(approved).await;
     let home = testkit::power_cut(&d.c.k).home(&d.c.k).await;
     let k = testkit::open(
         home,

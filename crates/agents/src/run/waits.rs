@@ -392,9 +392,26 @@ impl JobHandler for Watch {
 const PRIVATE_READ: &str =
     "The earlier selection is no longer available. Only list again in a new private request from the owner.";
 
+fn private_notice(a: &Approval) -> Option<&'static str> {
+    match (a.tool.as_str(), a.state) {
+        (crate::toolbox::FOLLOW_UPS, ApprovalState::Done) => Some(PRIVATE_READ),
+        (crate::toolbox::CHANGE_FOLLOW_UP, ApprovalState::Done) => {
+            Some("The owner approved the change and it was made. Do not repeat it.")
+        }
+        (crate::toolbox::FOLLOW_UPS | crate::toolbox::CHANGE_FOLLOW_UP, _) => {
+            Some("The private request was not completed. Do not try it again.")
+        }
+        _ => None,
+    }
+}
+
 /// Only the approval reference travels across turns. Resolve it in memory,
 /// after opening the turn, including for news requeued by crash recovery.
-pub(super) fn private_results(ctx: &chausar_kernel::Ctx, tx: &Tx, inputs: &mut [crate::context::Told]) {
+pub(super) fn private_results(
+    ctx: &chausar_kernel::Ctx,
+    tx: &Tx,
+    inputs: &mut [crate::context::Told],
+) -> Result<()> {
     for input in inputs.iter_mut().filter(|i| i.kind == kind::NEWS) {
         let Some(id) = input.reference.as_deref().and_then(|key| key.strip_prefix("approval:")) else {
             continue;
@@ -404,6 +421,13 @@ pub(super) fn private_results(ctx: &chausar_kernel::Ctx, tx: &Tx, inputs: &mut [
             input.text = "The original review is unavailable. Do not repeat the action.".into();
             continue;
         };
+        let Some(notice) = private_notice(&a) else { continue };
+        // Rows written before this check could include a private note even
+        // when a read was declined or a change produced no result.
+        if input.text != notice {
+            tx.execute("UPDATE run_inputs SET text=? WHERE id=?", params![notice, input.id])?;
+            input.text = notice.into();
+        }
         if a.tool != crate::toolbox::FOLLOW_UPS || a.state != ApprovalState::Done {
             continue;
         }
@@ -416,6 +440,7 @@ pub(super) fn private_results(ctx: &chausar_kernel::Ctx, tx: &Tx, inputs: &mut [
                 None => PRIVATE_READ.into(),
             };
     }
+    Ok(())
 }
 
 /// Requests hold the run that made them, and answers go back to it.
@@ -440,11 +465,7 @@ impl Subscriber for Approvals {
             let asked = inline("your request", &a.summary);
             let text = match a.state {
                 ApprovalState::Pending | ApprovalState::Approved => return Ok(()),
-                ApprovalState::Done if a.tool == crate::toolbox::FOLLOW_UPS => PRIVATE_READ.into(),
-                ApprovalState::Done if a.tool == crate::toolbox::CHANGE_FOLLOW_UP =>
-                    "The owner approved the change and it was made. Do not repeat it.".into(),
-                _ if matches!(a.tool.as_str(), crate::toolbox::FOLLOW_UPS | crate::toolbox::CHANGE_FOLLOW_UP) =>
-                    "The private request was not completed. Do not try it again.".into(),
+                _ if let Some(notice) = private_notice(&a) => notice.into(),
                 ApprovalState::Done => {
                     let result = crate::toolbox::shown(&a.tool, a.result.as_ref().unwrap_or(&Value::Null));
                     format!("The owner said yes and it has been done: {asked}.{note} Do not do it again. Result:\n{result}")
