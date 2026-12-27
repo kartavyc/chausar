@@ -21,7 +21,9 @@ pub struct BillingSnapshot {
     pub revision: i64,
     pub as_of: i64,
     /// Time left before this report expires, measured by the engine.
-    #[serde(skip_deserializing)]
+    // This value is always overwritten by verify before it reaches a client.
+    #[serde(default)]
+    #[schemars(required)]
     pub remaining_ms: i64,
     pub live: bool,
     pub subscription: SubscriptionStatus,

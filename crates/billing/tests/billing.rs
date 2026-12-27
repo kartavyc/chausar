@@ -88,6 +88,7 @@ async fn read_only_review_is_pinned_to_the_verified_terms() {
     let query = json!({"connection":id});
     let v = c.call("billing.snapshot", query.clone()).await.unwrap();
     assert_eq!(v["server_credits"], 3);
+    assert_eq!(v["remaining_ms"], 60000);
     assert_eq!(v["referrals"]["earned_credits"], 2);
     assert_eq!(v["plans"][0]["included_tax"]["minor"], 12);
     assert_eq!(v["usage"][0]["used"], 4);
@@ -236,6 +237,8 @@ async fn live_update_changes_the_report_without_scheduling_spending() {
     {
         let mut v = p.data.lock().unwrap();
         v["revision"] = json!(2);
+        v["remaining_ms"] = json!(86400000);
+        c.k.clock().advance(15000);
         v["server_credits"] = json!(0);
         v["personal_credits"] = Value::Null;
         v["fallback"] = json!("exhausted");
@@ -245,6 +248,7 @@ async fn live_update_changes_the_report_without_scheduling_spending() {
     p.release.notify_one();
     let v = c.call("billing.snapshot", json!({"connection":id,"after":1})).await.unwrap();
     assert_eq!(v["subscription"], "cancelled");
+    assert_eq!(v["remaining_ms"], 45000);
     assert!(v["personal_credits"].is_null());
     assert_eq!(v["server_credits"], 0);
     assert_eq!(v["fallback"], "exhausted");

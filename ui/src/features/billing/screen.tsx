@@ -171,7 +171,14 @@ function Live({ connection, refresh }: Refresh & { connection: BillingConnection
       try {
         const data = await call("billing.snapshot", { connection: connection.id, after }, request.signal);
         if (request.signal.aborted) return;
-        if (data.account !== connection.account || data.server !== connection.server) {
+        if (
+          data.account !== connection.account ||
+          data.server !== connection.server ||
+          data.remaining_ms == null ||
+          !Number.isSafeInteger(data.remaining_ms) ||
+          data.remaining_ms <= 0 ||
+          data.remaining_ms > 60_000
+        ) {
           throw new EngineError({ code: "conflict", message: t("Refresh to check the billing account.") });
         }
         clearTimeout(expiry);

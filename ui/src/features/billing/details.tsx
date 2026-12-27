@@ -26,7 +26,12 @@ function Review({ action, connection, view, onError }: Props & { action: Billing
     const controller = new AbortController();
     setPending(controller);
     try {
-      const request = { connection: connection.id, revision: view.revision, ...action };
+      const request = {
+        connection: connection.id,
+        revision: view.revision,
+        kind: action.kind,
+        plan: action.plan,
+      };
       const result = await call("billing.review", request, controller.signal);
       const url = reviewPage(result, connection, request);
       if (!url)
