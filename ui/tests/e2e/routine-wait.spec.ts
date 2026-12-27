@@ -79,6 +79,9 @@ test("a person waits for a routine in a chat and follows it through a restart", 
   await expect(card(page)).toHaveCount(1);
 
   await fresh.call("routines.run_now", { id: routine.id }, ws);
+  // A workflow also waits while its agent is still working. Crash only once the
+  // question has been persisted and the provider has finished its turn.
+  await expect.poll(() => runs(fresh, ws, reports.id)).toMatchObject([{ state: "waiting" }]);
   await expect(state(page)).toHaveText("Waiting");
   await restart(fresh, page);
   await expect(state(page)).toHaveText("Waiting");
@@ -141,15 +144,15 @@ test("an agent's wait goes on after a restart, and a question nobody waits for s
   await composer.fill("Plan the beds after the count");
   await composer.press("Enter");
   await expect(state(page)).toHaveText("Not started yet");
-  await expect(page.getByText("I will carry on once it has run.")).toBeVisible();
+  await expect(page.getByRole("log").getByText("I will carry on once it has run.")).toBeVisible();
 
   await page.goto(`${fresh.url}/chat/${herbs.id}`);
   await composer.fill("Plan the herb beds");
   await composer.press("Enter");
-  await expect(page.getByText("Waiting for your answer.")).toBeVisible();
+  await expect(page.getByRole("log").getByText("Waiting for your answer.")).toBeVisible();
   await composer.fill("Never mind, start with the mint");
   await composer.press("Enter");
-  await expect(page.getByText("Starting with the mint.")).toBeVisible();
+  await expect(page.getByRole("log").getByText("Starting with the mint.")).toBeVisible();
   await expect(page.getByText(CLOSED)).toBeVisible();
 
   await restart(fresh, page);
@@ -162,7 +165,7 @@ test("an agent's wait goes on after a restart, and a question nobody waits for s
   await fresh.call("routines.run_now", { id: routine.id }, ws);
   await expect(state(page)).toHaveText("Done", { timeout: 15_000 });
   await expect(card(page)).toContainText("Six seedlings.");
-  await expect(page.getByText("Planned for six.")).toBeVisible();
+  await expect(page.getByRole("log").getByText("Planned for six.")).toBeVisible();
   await expect(card(page)).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("agent-wait.png") });
   expect((await runs(fresh, ws, planting.id)).map((r) => r.state)).toEqual(["done"]);
