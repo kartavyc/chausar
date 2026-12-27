@@ -15,18 +15,18 @@ import { isOver, useCandidateRecord } from "./record";
 import { useTheirWords } from "./their-words";
 import { TOPICS, first } from "./words";
 
-type QuestionInput = {
+type EmployerApprovalQuestionInput = {
   sequence_id: string;
   step: number | null;
   fingerprint: string;
   language: "en" | "hi";
   direct: boolean;
 };
-type Question = { id: string; subject: string; text: string; code: string | null };
+type EmployerApprovalQuestion = { id: string; subject: string; text: string; code: string | null };
 
 declare module "@/contracts" {
   interface Ops {
-    "careers.approach_question": { input: QuestionInput; output: Question };
+    "careers.approach_question": { input: EmployerApprovalQuestionInput; output: EmployerApprovalQuestion };
   }
 }
 
