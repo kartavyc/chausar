@@ -28,6 +28,7 @@ const close = () => ui.set((v) => (v.search === false ? v : { ...v, search: fals
 export function SearchDialog() {
   const initial = useStore(ui, (v) => v.search);
   const [op, setOp] = useState<OperationInfo | null>(null);
+  const afterClose = useRef<(() => void) | null>(null);
   const returnFocus = useRef<HTMLElement>(null);
   const can = useCan();
   const online = useStatus().state === "online";
@@ -45,13 +46,18 @@ export function SearchDialog() {
         <D.Content
           aria-describedby={undefined}
           onOpenAutoFocus={() => {
+            afterClose.current = null;
             const active = document.activeElement;
             returnFocus.current = active instanceof HTMLElement ? active : null;
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (!document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
-              returnFocus.current?.focus();
+            const run = afterClose.current;
+            afterClose.current = null;
+            if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
+              return;
+            returnFocus.current?.focus();
+            run?.();
           }}
           className={cx(
             panelLook,
@@ -63,6 +69,9 @@ export function SearchDialog() {
             start={(initial || "").trim()}
             open={initial !== false}
             close={close}
+            afterClose={(run) => {
+              afterClose.current = run;
+            }}
             onOperation={setOp}
           />
         </D.Content>
@@ -75,11 +84,13 @@ function Palette({
   start,
   open,
   close,
+  afterClose,
   onOperation,
 }: {
   start: string;
   open: boolean;
   close: () => void;
+  afterClose: (run: () => void) => void;
   onOperation: (o: OperationInfo) => void;
 }) {
   const [text, setText] = useState(start);
@@ -216,7 +227,7 @@ function Palette({
                     // Let the palette return focus before moving it to a local control.
                     const here = document.querySelector("#main");
                     const url = location.href;
-                    requestAnimationFrame(() => {
+                    afterClose(() => {
                       if (here?.isConnected && location.href === url && (!c.available || c.available()))
                         c.run({ go });
                     });
