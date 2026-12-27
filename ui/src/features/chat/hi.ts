@@ -27,6 +27,16 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Local file request": "स्थानीय फ़ाइल का अनुरोध",
+  "Choose local file": "स्थानीय फ़ाइल चुनें",
+  "Decline request": "अनुरोध अस्वीकार करें",
+  "Share this file once?": "यह फ़ाइल एक बार साझा करें?",
+  "The agent’s AI can read this file for the requested reply.": "इस जवाब के लिए एजेंट का एआई यह फ़ाइल पढ़ सकता है।",
+  "UTF-8 text up to {size}. Expires at {time}.": "{size} तक की UTF-8 टेक्स्ट फ़ाइल। अनुरोध {time} बजे तक है।",
+  "Choose the file named in the request.": "अनुरोध में बताए गए नाम की फ़ाइल चुनें।",
+  "Choose a UTF-8 text file up to 200 KB.": "200 KB तक की UTF-8 टेक्स्ट फ़ाइल चुनें।",
+  "This local file request expired.": "स्थानीय फ़ाइल के इस अनुरोध की समय-सीमा खत्म हो गई है।",
+  "This local file request is no longer open.": "स्थानीय फ़ाइल का यह अनुरोध अब खुला नहीं है।",
   "Some of this result was left out.": "इस नतीजे का कुछ हिस्सा छोड़ दिया गया।",
   "Some images could not be shown.": "कुछ तस्वीरें नहीं दिखाई जा सकीं।",
   "Image from the tool": "टूल से मिली तस्वीर",

@@ -48,6 +48,7 @@ pub enum WaitKind {
 /// Kinds of input a run can be given. Stored as text because it is also what the agent reads.
 pub mod kind {
     pub const MESSAGE: &str = "message";
+    pub const LOCAL_FILE: &str = "local_file";
     /// A pointer to an open question, never a message that resets the unattended turn limit.
     pub const QUESTION: &str = "teammate_question";
     pub const NEWS: &str = "news";
@@ -231,16 +232,24 @@ struct Timer;
 impl JobHandler for Timer {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let id = job.payload::<TimerOf>()?.id;
-        job.k.db().write(|tx| {
-            let row: Option<(String, String, String, String, Ms)> = tx
+        let mut local_file = false;
+        let outcome = job.k.db().write(|tx| {
+            let row: Option<(String, String, String, String, Ms, String)> = tx
                 .query_row(
-                    "SELECT run_id, kind, title, key, until FROM run_waits
-                     WHERE id=? AND workspace_id=? AND state='open' AND until IS NOT NULL",
+                    "SELECT run_id, kind, title, key, until, state FROM run_waits
+                     WHERE id=? AND workspace_id=? AND until IS NOT NULL",
                     params![id, job.workspace()?],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
                 )
                 .optional()?;
-            let Some((run, kind, title, key, at)) = row else { return Outcome::done() };
+            let Some((run, kind, title, key, at, state)) = row else { return Outcome::done() };
+            local_file = key.strip_prefix("question:").is_some_and(crate::own::local_file::is_request);
+            if state != "open" {
+                if local_file && tx.now < at {
+                    return Ok(Outcome::Again { at });
+                }
+                return Outcome::done();
+            }
             if tx.now < at {
                 if kind != "provider" {
                     return Ok(Outcome::Again { at });
@@ -258,6 +267,18 @@ impl JobHandler for Timer {
                     return Ok(Outcome::Wait { key: format!("provider-limit:{provider}"), until: Some(at) });
                 }
             }
+            if local_file {
+                crate::own::local_file::expire(tx, &run, &key)?;
+                tx.advance::<WaitMachine>(&id, WaitEvent::Drop, None)?;
+                tell(
+                    tx,
+                    &run,
+                    kind::NEWS,
+                    Some(&key),
+                    "The local file request expired. No file was shared.",
+                )?;
+                return Outcome::done();
+            }
             let text = match kind.as_str() {
                 "time" => {
                     format!("The time you were waiting for has come: {}.", inline("you, earlier", &title))
@@ -274,7 +295,11 @@ impl JobHandler for Timer {
             tx.advance::<WaitMachine>(&id, WaitEvent::Meet, Some(why))?;
             tell(tx, &run, kind::NEWS, Some(&id), &text)?;
             Outcome::done()
-        })
+        })?;
+        if local_file {
+            crate::own::local_file::purge_expired(&job.k);
+        }
+        Ok(outcome)
     }
 }
 

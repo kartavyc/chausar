@@ -120,6 +120,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("messages.start_with_skills", Agents(Chat)),
         ("messages.post_to_team", Agents(Chat)),
         ("messages.answer", Agents(Chat)),
+        ("messages.local_file_request", Agents(Chat)),
+        ("messages.answer_local_file", Agents(Chat)),
         ("messages.edit", Agents(Chat)),
         ("messages.react", Agents(Chat)),
         ("messages.pin", Agents(Chat)),

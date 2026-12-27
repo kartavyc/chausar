@@ -19,6 +19,7 @@ use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod local_file;
 pub(crate) mod question;
 
 /// What to do next, in words a model can act on.
@@ -71,6 +72,9 @@ pub struct OutputRead {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MessageAsk {
     pub question: String,
+    /// In the first turn of a paired member's direct chat, request one local UTF-8 text file by basename.
+    /// The person chooses whether to share it. Never include a path.
+    pub file_name: Option<String>,
     /// Keep the question with people, even on delegated work.
     #[serde(default)]
     pub person_only: bool,
@@ -203,6 +207,7 @@ fn pass_on(c: &Ctx, i: AgentMessage) -> Result<Told> {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(local_file::PendingFiles::default()));
     let o = &mut s.ops;
     o.add(
         Op::read("runs.plan", "Set your plan").describe("Show your steps to the owner and keep them current. Pass the whole list each time, with one step `active`. If the owner requires a plan first, this asks for their yes, and nothing that changes anything works until they give it."),
@@ -275,6 +280,7 @@ pub(crate) fn register(s: &mut Setup) {
         },
     );
     question::register(o);
+    local_file::register(o);
     o.add(
         Op::write("agents.message", "Message a teammate").describe("Tell or ask another agent something. Set wait when you need the reply. For a piece of work with a result, use tasks.delegate."),
         |c: Ctx, i: AgentMessage| async move { pass_on(&c, i) },

@@ -243,6 +243,7 @@ pub struct Assembled {
     pub memories: Vec<String>,
     /// Keep a slot for older, unversioned attachments so they cannot be silently substituted.
     pub files: Vec<Option<AttachmentRevision>>,
+    pub local_file: Option<String>,
 }
 const HISTORY_TOKENS: usize = 40_000;
 
@@ -552,6 +553,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         upto: last,
         memories,
         files,
+        local_file: inputs.iter().find(|i| i.kind == kind::LOCAL_FILE).and_then(|i| i.reference.clone()),
     })
 }
 /// What the work must achieve, in the voice of whoever wrote that down.

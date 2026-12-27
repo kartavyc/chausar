@@ -157,6 +157,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !scoped {
         input.extend(context::attachments(&ctx, &told.files).await);
     }
+    if let Some(key) = &told.local_file {
+        input.push(crate::own::local_file::take(&ctx, &run, key, &r.provider_id).unwrap_or_else(|| {
+            Input::Text {
+                text: "[From Chausar] The one-time local file is unavailable. Continue without its contents."
+                    .into(),
+            }
+        }));
+    }
     let system = k.db().read(|c| context::system(c, &run, &a))?;
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };

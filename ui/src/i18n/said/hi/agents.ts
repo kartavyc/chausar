@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review a local file request": "स्थानीय फ़ाइल का अनुरोध देखें",
+  "Answer a local file request": "स्थानीय फ़ाइल के अनुरोध का जवाब दें",
+  "Local file submitted once.": "स्थानीय फ़ाइल एक बार भेज दी गई है।",
+  "Local file request declined.": "स्थानीय फ़ाइल का अनुरोध अस्वीकार कर दिया गया है।",
+  "This local file request expired.": "स्थानीय फ़ाइल के इस अनुरोध की समय-सीमा खत्म हो गई है।",
+  "This local file request is no longer open.": "स्थानीय फ़ाइल का यह अनुरोध अब खुला नहीं है।",
+  "Choose the file named in the request.": "अनुरोध में बताए गए नाम की फ़ाइल चुनें।",
+  "Choose a UTF-8 text file up to 200 KB.": "200 KB तक की UTF-8 टेक्स्ट फ़ाइल चुनें।",
+  "Request one file by its name, including the extension if it has one.":
+    "एक फ़ाइल उसके नाम से माँगें। नाम में एक्सटेंशन हो तो उसे भी लिखें।",
+  "Ask for one local file in the first reply to a paired member's direct message.":
+    "जुड़े हुए सदस्य के सीधे संदेश के पहले जवाब में एक स्थानीय फ़ाइल माँगें।",
+  "Other local file shares are waiting. Try again shortly.":
+    "कुछ और स्थानीय फ़ाइलें भेजी जानी बाकी हैं। थोड़ी देर में फिर कोशिश करें।",
   "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
   "Start side work and return the result": "अलग चैट में काम शुरू करें और नतीजा वापस भेजें",
   "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",

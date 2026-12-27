@@ -25,6 +25,9 @@ fn ask(c: &Ctx, i: MessageAsk) -> Result<Told> {
         return Err(Error::not_found("run", &run.id));
     }
     let text = needed(&i.question, "Write the question.")?;
+    if let Some(name) = i.file_name {
+        return super::local_file::ask(c, &run, &text, name);
+    }
     if i.options.len() > 8 {
         return Err(Error::invalid("Offer up to 8 options."));
     }
@@ -104,17 +107,17 @@ fn requester(db: &Connection, child: &Run) -> Result<Option<String>> {
     Ok(allowed.then_some(parent.id))
 }
 
-struct Question {
-    wait: String,
-    child: Run,
-    message: String,
-    index: u32,
-    part: Part,
+pub(super) struct Question {
+    pub(super) wait: String,
+    pub(super) child: Run,
+    pub(super) message: String,
+    pub(super) index: u32,
+    pub(super) part: Part,
 }
 
-fn open(db: &Connection, ws: &str, id: &str) -> Result<Question> {
+pub(super) fn open(db: &Connection, ws: &str, id: &str) -> Result<Question> {
     let missing = || Error::not_found("question", id);
-    if !id.starts_with("qst_") {
+    if !id.starts_with("qst_") && !super::local_file::is_request(id) {
         return Err(missing());
     }
     let (wait, run, message, index, part) = db
@@ -191,7 +194,15 @@ const CLOSED: &str = "This question is closed. Send a new message if it still ma
 /// Nobody waits for the answer any more: newer instructions came, or the work ended. The card says
 /// so for good instead of offering an answer that nothing would hear.
 pub(crate) fn close(tx: &Tx, run: &str, key: &str) -> Result<()> {
-    let Some(id) = key.strip_prefix("question:").filter(|s| s.starts_with("qst_")) else { return Ok(()) };
+    close_with(tx, run, key, CLOSED)
+}
+
+pub(super) fn close_with(tx: &Tx, run: &str, key: &str, reason: &str) -> Result<()> {
+    let Some(id) =
+        key.strip_prefix("question:").filter(|s| s.starts_with("qst_") || super::local_file::is_request(s))
+    else {
+        return Ok(());
+    };
     let found = tx
         .query_row(
             "SELECT m.workspace_id,m.conversation_id,m.id,p.idx,p.body FROM messages m
@@ -210,7 +221,7 @@ pub(crate) fn close(tx: &Tx, run: &str, key: &str) -> Result<()> {
         .optional()?;
     let Some((ws, conversation, message, index, mut part)) = found else { return Ok(()) };
     let Part::Question { answer: None, gone: gone @ None, .. } = &mut part else { return Ok(()) };
-    *gone = Some(CLOSED.into());
+    *gone = Some(reason.into());
     message::set_part(tx, &message, index, &part)?;
     message::index(tx, &message)?;
     let of = json!({ "conversation_id": conversation });
@@ -278,6 +289,9 @@ fn permitted(db: &Connection, c: &Ctx, id: &str) -> Result<Question> {
 }
 
 fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
+    if super::local_file::is_request(&i.id) {
+        return Err(Error::not_found("question", &i.id));
+    }
     if !teammate && plan::is_one(&i.id) {
         return plan::answer(c, &i);
     }
@@ -337,7 +351,7 @@ fn review(c: &Ctx, v: &Value) -> Result<Question> {
 
 pub(super) fn register(o: &mut Registry) {
     o.add(
-        Op::read("messages.ask", "Ask the owner a question").describe("Ask for missing information. On delegated work the requesting agent may also answer. Use person_only for private questions or decisions only a person can make. Offer options when you can, best first. End your turn when you need the answer."),
+        Op::read("messages.ask", "Ask the owner a question").describe("Ask for missing information. On delegated work the requesting agent may also answer. Use person_only for questions only a person can answer. In the first turn of a paired member's direct chat, use file_name with one local UTF-8 text file's basename and question with why you need it. A person chooses whether to share it. End your turn when you need the answer."),
         |c: Ctx, i: MessageAsk| async move { ask(&c, i) },
     );
     o.add(

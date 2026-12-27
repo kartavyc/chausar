@@ -78,6 +78,7 @@ export const SCOPED = [
   { file: "agents/src/run/deliverables.rs", calls: {}, lets: [], constants: ["DELIVERY_WARNING"] },
   // Left on a question card that nobody can answer any more.
   { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
+  { file: "agents/src/own/local_file.rs", calls: {}, lets: [], constants: ["EXPIRED", "SUBMITTED", "DECLINED"] },
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },
   { file: "kernel/src/policy.rs", calls: { say: [2] }, lets: ["why", "asks"], constants: ["NO_PERMISSION"] },
   // "3 items, 4 MB": how much an "all of it" call takes away.

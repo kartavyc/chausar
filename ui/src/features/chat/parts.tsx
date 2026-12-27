@@ -44,6 +44,7 @@ import { ToolTable } from "./tool-table";
 import { PaidOrder } from "./paid-media";
 import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
+import { LocalFileRequest } from "./local-file-request";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -103,11 +104,13 @@ export function Parts({
   visual = false,
   messageId,
   authored,
+  requestingChat,
 }: {
   parts: Part[];
   visual?: boolean;
   messageId?: string;
   authored?: Message;
+  requestingChat?: string;
 }) {
   return blocksOf(parts).map((b, i) =>
     b.kind === "steps" ? (
@@ -130,6 +133,10 @@ export function Parts({
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (
         <Suggestion key={i} reference={b.part.id} message={messageId} />
+      ) : null
+    ) : b.part.type === "question" && b.part.id.startsWith("lfr_") ? (
+      requestingChat && messageId ? (
+        <LocalFileRequest key={b.part.id} part={b.part} chat={requestingChat} message={messageId} />
       ) : null
     ) : (
       <One
