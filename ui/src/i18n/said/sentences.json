@@ -981,6 +981,10 @@
       "crate": "business"
     },
     {
+      "text": "Accept shared workspace naming",
+      "crate": "server"
+    },
+    {
       "text": "Accept the assigned skill before exporting this agent.",
       "crate": "agents"
     },
@@ -2129,6 +2133,10 @@
       "crate": "content"
     },
     {
+      "text": "Bring new one-to-one Teams text messages into Inbox and review replies before sending.",
+      "crate": "connect"
+    },
+    {
       "text": "Bring the agent back first, or ask another one.",
       "crate": "agents"
     },
@@ -2257,6 +2265,10 @@
       "crate": "social"
     },
     {
+      "text": "Cancel a shared workspace naming offer",
+      "crate": "server"
+    },
+    {
       "text": "Cancel an event",
       "crate": "connect"
     },
@@ -2271,6 +2283,10 @@
     {
       "text": "Cancel the existing follow-up before scheduling another.",
       "crate": "connect"
+    },
+    {
+      "text": "Cancel the open naming offer before making another.",
+      "crate": "server"
     },
     {
       "text": "Candidate",
@@ -2609,6 +2625,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Chausar asks the provider to delete its copy. Some providers archive it or keep a copy.",
+      "crate": "agents"
+    },
+    {
       "text": "Chausar at {url} is not answering.",
       "crate": "server"
     },
@@ -2917,6 +2937,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check for newly installed AI programs",
+      "crate": "providers"
+    },
+    {
       "text": "Check on-device transcription",
       "crate": "content"
     },
@@ -3033,6 +3057,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the app's credentials and permissions, then repair the connection.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the billing connection",
       "crate": "billing"
     },
@@ -3059,6 +3087,10 @@
     {
       "text": "Check the current choice and try again.",
       "crate": "agents"
+    },
+    {
+      "text": "Check the desk record, the linked candidate and the last letter, then start erasure again.",
+      "crate": "market"
     },
     {
       "text": "Check the device and both workspaces before confirming this person.",
@@ -3107,6 +3139,14 @@
     {
       "text": "Check the interview with {company} before counting it.",
       "crate": "careers"
+    },
+    {
+      "text": "Check the latest Feishu or Lark conversation and review the reply again.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the latest Teams conversation and connected account, then review the reply again.",
+      "crate": "connect"
     },
     {
       "text": "Check the latest WhatsApp conversation and linked number, then review the reply again.",
@@ -3201,6 +3241,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the service, App ID, Open ID and credentials for this bot.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the site and profile again before clearing data.",
       "crate": "browser"
     },
@@ -3267,6 +3311,10 @@
     {
       "text": "Check whether this profile card was confirmed",
       "crate": "careers"
+    },
+    {
+      "text": "Check which Microsoft account is connected.",
+      "crate": "connect"
     },
     {
       "text": "Check who can read workspace chats",
@@ -3365,6 +3413,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a confirmed team member device and a different email account already verified on this server.",
+      "crate": "server"
+    },
+    {
       "text": "Choose a connected AI.",
       "crate": "providers"
     },
@@ -3379,6 +3431,10 @@
     {
       "text": "Choose a connected Recall.ai account in this workspace.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose a connected member device with access to this workspace.",
+      "crate": "server"
     },
     {
       "text": "Choose a deadline in the future.",
@@ -3613,6 +3669,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose a workspace name of up to 80 characters.",
+      "crate": "server"
+    },
+    {
       "text": "Choose a year from 1970 through this year.",
       "crate": "agents"
     },
@@ -3745,6 +3805,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose at least one bot for this model client key.",
+      "crate": "server"
+    },
+    {
       "text": "Choose at least one tool to offer.",
       "crate": "connect"
     },
@@ -3767,6 +3831,10 @@
     {
       "text": "Choose between one and four pictures.",
       "crate": "content"
+    },
+    {
+      "text": "Choose bots this member can chat with in this workspace.",
+      "crate": "server"
     },
     {
       "text": "Choose each AI account only once.",
@@ -4341,6 +4409,10 @@
       "crate": "agents"
     },
     {
+      "text": "Connect the original Microsoft Teams work or school account.",
+      "crate": "connect"
+    },
+    {
       "text": "Connect this browser securely to Chausar to save private notes.",
       "crate": "server"
     },
@@ -4889,6 +4961,10 @@
       "crate": "connect"
     },
     {
+      "text": "Disconnect this bot before changing its service, app or personal account.",
+      "crate": "connect"
+    },
+    {
       "text": "Discount",
       "crate": "business"
     },
@@ -5177,6 +5253,10 @@
       "crate": "server"
     },
     {
+      "text": "Email a shared workspace naming code",
+      "crate": "server"
+    },
+    {
       "text": "Email a sign-in code",
       "crate": "server"
     },
@@ -5373,12 +5453,20 @@
       "crate": "careers"
     },
     {
+      "text": "Erase a departing candidate",
+      "crate": "market"
+    },
+    {
       "text": "Erase fields from records",
       "crate": "business"
     },
     {
       "text": "Erase fields from records for good",
       "crate": "business"
+    },
+    {
+      "text": "Erasure",
+      "crate": "market"
     },
     {
       "text": "Event",
@@ -5559,6 +5647,18 @@
     {
       "text": "FFmpeg could not make this part of the video.",
       "crate": "content"
+    },
+    {
+      "text": "Feishu or Lark could not verify this bot connection.",
+      "crate": "connect"
+    },
+    {
+      "text": "Feishu or Lark did not confirm the request.",
+      "crate": "connect"
+    },
+    {
+      "text": "Feishu or Lark refused this reply. Check the bot's messaging permission.",
+      "crate": "connect"
     },
     {
       "text": "Field",
@@ -6833,6 +6933,10 @@
       "crate": "business"
     },
     {
+      "text": "Issue a model client key",
+      "crate": "server"
+    },
+    {
       "text": "Issue an invoice",
       "crate": "business"
     },
@@ -7445,6 +7549,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Last letter",
+      "crate": "market"
+    },
+    {
       "text": "Last ran",
       "crate": "workflows"
     },
@@ -7755,6 +7863,10 @@
     {
       "text": "List messages that wait for their time",
       "crate": "careers"
+    },
+    {
+      "text": "List model client keys",
+      "crate": "server"
     },
     {
       "text": "List open questions",
@@ -8493,6 +8605,14 @@
       "crate": "connect"
     },
     {
+      "text": "Microsoft Teams did not return a usable chat response. Try again shortly.",
+      "crate": "connect"
+    },
+    {
+      "text": "Microsoft Teams returned too many pages to check in one pass.",
+      "crate": "connect"
+    },
+    {
       "text": "Missed times",
       "crate": "workflows"
     },
@@ -9157,6 +9277,10 @@
       "crate": "connect"
     },
     {
+      "text": "Offer shared workspace naming",
+      "crate": "server"
+    },
+    {
       "text": "Offer up to 8 options.",
       "crate": "agents"
     },
@@ -9653,6 +9777,10 @@
       "crate": "business"
     },
     {
+      "text": "Only the owner can connect or reply on Feishu or Lark.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can continue a handoff that reached its limit.",
       "crate": "agents"
     },
@@ -9715,6 +9843,10 @@
     {
       "text": "Only the owner can make a link that follows the newest version.",
       "crate": "files"
+    },
+    {
+      "text": "Only the owner can manage Teams inbox sync and replies.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can manage a linked WhatsApp device.",
@@ -9933,6 +10065,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner on this computer can hand off shared workspace naming.",
+      "crate": "server"
+    },
+    {
       "text": "Only the owner on this computer can manage Chrome access.",
       "crate": "server"
     },
@@ -9942,6 +10078,10 @@
     },
     {
       "text": "Only the owner on this computer can manage directories.",
+      "crate": "server"
+    },
+    {
+      "text": "Only the owner on this computer can manage model client keys.",
       "crate": "server"
     },
     {
@@ -10525,6 +10665,10 @@
       "crate": "server"
     },
     {
+      "text": "Permanently erase this person's records, files and correspondence across Chausar. Issued invoices and a do-not-contact fingerprint are kept.",
+      "crate": "market"
+    },
+    {
       "text": "Personal integrations are switched off for this team.",
       "crate": "connect"
     },
@@ -10857,6 +11001,14 @@
       "crate": "plans"
     },
     {
+      "text": "Provider history",
+      "crate": "agents"
+    },
+    {
+      "text": "Provider history may still be available.",
+      "crate": "agents"
+    },
+    {
       "text": "Publish a read-only copy of a module's record",
       "crate": "business"
     },
@@ -11037,6 +11189,10 @@
       "crate": "connect"
     },
     {
+      "text": "Read Teams inbox sync status",
+      "crate": "connect"
+    },
+    {
       "text": "Read a brand kit",
       "crate": "content"
     },
@@ -11193,6 +11349,10 @@
       "crate": "server"
     },
     {
+      "text": "Read new messages from your one-to-one chats.",
+      "crate": "connect"
+    },
+    {
       "text": "Read one desktop page",
       "crate": "dashboards"
     },
@@ -11239,6 +11399,10 @@
     {
       "text": "Read the commercial terms",
       "crate": "careers"
+    },
+    {
+      "text": "Read the desktop page question",
+      "crate": "dashboards"
     },
     {
       "text": "Read the field. Type only what is missing.",
@@ -11362,6 +11526,10 @@
     },
     {
       "text": "Receive and answer Telegram messages through your own bot.",
+      "crate": "connect"
+    },
+    {
+      "text": "Receive direct text from one Feishu or Lark account and review each bot reply in Inbox.",
       "crate": "connect"
     },
     {
@@ -11829,6 +11997,10 @@
       "crate": "market"
     },
     {
+      "text": "Rename the shared workspace",
+      "crate": "server"
+    },
+    {
       "text": "Rename this file before attaching it.",
       "crate": "connect"
     },
@@ -11907,6 +12079,10 @@
     {
       "text": "Request one file by its name, including the extension if it has one.",
       "crate": "agents"
+    },
+    {
+      "text": "Requires a work or school account with Microsoft Teams access.",
+      "crate": "connect"
     },
     {
       "text": "Requires your own WAHA installation with the GOWS engine.",
@@ -12001,6 +12177,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review a direct Feishu or Lark reply",
+      "crate": "connect"
+    },
+    {
       "text": "Review a direct WhatsApp reply",
       "crate": "connect"
     },
@@ -12021,8 +12201,16 @@
       "crate": "agents"
     },
     {
+      "text": "Review a one-to-one Microsoft Teams reply",
+      "crate": "connect"
+    },
+    {
       "text": "Review a project",
       "crate": "content"
+    },
+    {
+      "text": "Review a shared workspace naming offer",
+      "crate": "server"
     },
     {
       "text": "Review a timeline edit",
@@ -12039,6 +12227,14 @@
     {
       "text": "Review and change who does a task",
       "crate": "agents"
+    },
+    {
+      "text": "Review and send a direct Feishu or Lark reply from Inbox.",
+      "crate": "connect"
+    },
+    {
+      "text": "Review and send one-to-one Teams replies from Inbox.",
+      "crate": "connect"
     },
     {
       "text": "Review changes to device access",
@@ -12145,6 +12341,10 @@
       "crate": "computer"
     },
     {
+      "text": "Review this reply again.",
+      "crate": "connect"
+    },
+    {
       "text": "Review which AI would draft from this meeting",
       "crate": "connect"
     },
@@ -12155,6 +12355,10 @@
     {
       "text": "Revise it first, or make a new offer.",
       "crate": "business"
+    },
+    {
+      "text": "Revoke a model client key",
+      "crate": "server"
     },
     {
       "text": "Ring the owner in Chausar for a voice chat.",
@@ -13177,6 +13381,10 @@
       "crate": "content"
     },
     {
+      "text": "Send a reviewed reply as you.",
+      "crate": "connect"
+    },
+    {
       "text": "Send a test enquiry",
       "crate": "content"
     },
@@ -13229,6 +13437,14 @@
       "crate": "connect"
     },
     {
+      "text": "Send one reviewed Feishu or Lark reply",
+      "crate": "connect"
+    },
+    {
+      "text": "Send one reviewed Microsoft Teams reply",
+      "crate": "connect"
+    },
+    {
       "text": "Send one reviewed WhatsApp reply",
       "crate": "connect"
     },
@@ -13237,12 +13453,12 @@
       "crate": "server"
     },
     {
-      "text": "Send replies to this chat from its model client.",
-      "crate": "agents"
-    },
-    {
       "text": "Send something from an app",
       "crate": "computer"
+    },
+    {
+      "text": "Send text only in this conversation.",
+      "crate": "agents"
     },
     {
       "text": "Send the approved application for {title} at {company}.",
@@ -13409,12 +13625,20 @@
       "crate": "careers"
     },
     {
+      "text": "Set up Teams using the Microsoft sign-in form.",
+      "crate": "connect"
+    },
+    {
       "text": "Set up WhatsApp using the local WAHA form.",
       "crate": "connect"
     },
     {
       "text": "Set up a company network on the computer hosting Chausar.",
       "crate": "browser"
+    },
+    {
+      "text": "Set up a personal Feishu or Lark bot using its connection form.",
+      "crate": "connect"
     },
     {
       "text": "Set up an offered tool server here",
@@ -13617,6 +13841,10 @@
       "crate": "connect"
     },
     {
+      "text": "Sign in again and check the delegated permissions in Microsoft Entra.",
+      "crate": "connect"
+    },
+    {
       "text": "Sign in before checking this connection.",
       "crate": "connect"
     },
@@ -13631,6 +13859,10 @@
     {
       "text": "Sign in to an app through Composio",
       "crate": "connect"
+    },
+    {
+      "text": "Sign in to the email account on this computer before offering a handoff.",
+      "crate": "server"
     },
     {
       "text": "Sign in with an email code",
@@ -14261,6 +14493,10 @@
       "crate": "files"
     },
     {
+      "text": "Switch Teams inbox sync on or off",
+      "crate": "connect"
+    },
+    {
       "text": "Switch a plan on",
       "crate": "plans"
     },
@@ -14381,6 +14617,10 @@
       "crate": "careers"
     },
     {
+      "text": "Take back shared workspace naming",
+      "crate": "server"
+    },
+    {
       "text": "Take in a file made by Chausar",
       "crate": "files"
     },
@@ -14451,6 +14691,10 @@
     {
       "text": "Teammate",
       "crate": "agents"
+    },
+    {
+      "text": "Teams inbox sync is already on for this account in this workspace.",
+      "crate": "connect"
     },
     {
       "text": "Telegram no longer accepts this bot token.",
@@ -16285,6 +16529,14 @@
       "crate": "careers"
     },
     {
+      "text": "The departing candidate needs a confirmed send receipt for their exact last letter.",
+      "crate": "market"
+    },
+    {
+      "text": "The departing candidate or their last letter changed after approval.",
+      "crate": "market"
+    },
+    {
       "text": "The device sign-in was not started.",
       "crate": "connect"
     },
@@ -16561,6 +16813,14 @@
       "crate": "careers"
     },
     {
+      "text": "The job search desk asks before permanently erasing a candidate.",
+      "crate": "market"
+    },
+    {
+      "text": "The job search desk must check the last letter before erasing a candidate.",
+      "crate": "careers"
+    },
+    {
       "text": "The key file can be read by other people on this computer.",
       "crate": "cli"
     },
@@ -16779,6 +17039,14 @@
     {
       "text": "The offer counts as accepted and an order opens at these prices. Nothing is sent or billed.",
       "crate": "business"
+    },
+    {
+      "text": "The offer expired.",
+      "crate": "server"
+    },
+    {
+      "text": "The offer was cancelled.",
+      "crate": "server"
     },
     {
       "text": "The old do-not-contact list has an entry that cannot be read: {value}",
@@ -17297,6 +17565,10 @@
       "crate": "content"
     },
     {
+      "text": "The provider’s local history could not be removed.",
+      "crate": "agents"
+    },
+    {
       "text": "The public tool directory did not answer. Try again later.",
       "crate": "connect"
     },
@@ -17581,6 +17853,10 @@
       "crate": "agents"
     },
     {
+      "text": "The team member accepted.",
+      "crate": "server"
+    },
+    {
       "text": "The team or chat changed. Review it before posting.",
       "crate": "agents"
     },
@@ -17743,6 +18019,10 @@
     {
       "text": "The workspace instruction file must be private to its owner.",
       "crate": "providers"
+    },
+    {
+      "text": "The workspace name changed. Review it before saving.",
+      "crate": "server"
     },
     {
       "text": "The zip cannot be opened.",
@@ -18365,6 +18645,10 @@
       "crate": "providers"
     },
     {
+      "text": "This Feishu or Lark bot is linked to a personal account.",
+      "crate": "connect"
+    },
+    {
       "text": "This Office file is damaged.",
       "crate": "files"
     },
@@ -18629,8 +18913,16 @@
       "crate": "cli"
     },
     {
+      "text": "This desktop page is already waiting for an answer.",
+      "crate": "agents"
+    },
+    {
       "text": "This desktop page is no longer available.",
       "crate": "dashboards"
+    },
+    {
+      "text": "This device already holds naming control. Take it back before making a new offer to this device.",
+      "crate": "server"
     },
     {
       "text": "This device does not see that workspace.",
@@ -18807,6 +19099,10 @@
     {
       "text": "This form is not taking enquiries.",
       "crate": "content"
+    },
+    {
+      "text": "This handoff is no longer available. Ask the owner to review it again.",
+      "crate": "server"
     },
     {
       "text": "This has changed since you opened it, so nothing was done.",
@@ -20013,6 +20309,10 @@
       "crate": "market"
     },
     {
+      "text": "Update the job search playbook and run the erasure workflow again.",
+      "crate": "careers"
+    },
+    {
       "text": "Update the older one: chausar deploy for a server, or update this app.",
       "crate": "server"
     },
@@ -20087,6 +20387,10 @@
     {
       "text": "Use a file shared from a Chausar marketplace.",
       "crate": "market"
+    },
+    {
+      "text": "Use a model client key.",
+      "crate": "server"
     },
     {
       "text": "Use a name like Asia/Kolkata.",
@@ -20329,6 +20633,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use the job search workflow to erase a departing candidate.",
+      "crate": "market"
+    },
+    {
       "text": "Use the job search workflow to record this employer email stage.",
       "crate": "market"
     },
@@ -20355,6 +20663,10 @@
     {
       "text": "Use the secret made for this address.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use the shared workspace naming control to change this name.",
+      "crate": "server"
     },
     {
       "text": "Use this computer or a securely connected owner device for agent calls.",
@@ -20385,12 +20697,20 @@
       "crate": "agents"
     },
     {
+      "text": "Use your personal Open ID instead of the bot's Open ID.",
+      "crate": "connect"
+    },
+    {
       "text": "Uses the AI you connected.",
       "crate": "market"
     },
     {
       "text": "Uses the browser",
       "crate": "market"
+    },
+    {
+      "text": "Uses your Feishu or Lark account.",
+      "crate": "connect"
     },
     {
       "text": "Uses your account",
@@ -20455,6 +20775,10 @@
     {
       "text": "View integration inventory",
       "crate": "connect"
+    },
+    {
+      "text": "View shared workspace naming",
+      "crate": "server"
     },
     {
       "text": "View team integration settings",
@@ -20583,6 +20907,10 @@
     {
       "text": "Waiting for the owner: {summary}",
       "crate": "kernel"
+    },
+    {
+      "text": "Waiting for the team member.",
+      "crate": "server"
     },
     {
       "text": "Waiting for your yes to look.",
@@ -21195,6 +21523,14 @@
     {
       "text": "Workspace instructions need owned folders and regular files without links.",
       "crate": "providers"
+    },
+    {
+      "text": "Write a Feishu or Lark reply of up to 4,000 characters.",
+      "crate": "connect"
+    },
+    {
+      "text": "Write a Teams reply of up to 4,000 characters.",
+      "crate": "connect"
     },
     {
       "text": "Write a WhatsApp reply of up to 4,000 characters.",
@@ -22017,6 +22353,10 @@
       "crate": "providers"
     },
     {
+      "text": "{name} archived its own copy of a conversation that was cleared here. The archive still exists in {name}.",
+      "crate": "agents"
+    },
+    {
       "text": "{name} cannot be billed yet: it needs {lacks}.",
       "crate": "market"
     },
@@ -22059,6 +22399,10 @@
     {
       "text": "{name} could not be read as a picture.",
       "crate": "content"
+    },
+    {
+      "text": "{name} could not delete its own copy of a conversation that was cleared here. A copy may still be available in {name}.",
+      "crate": "agents"
     },
     {
       "text": "{name} could not finish. It asked for addresses Chausar does not let it reach: {all}.",
@@ -23532,6 +23876,11 @@
     },
     {
       "text": "{id}/{path}",
+      "crate": "market",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{name} <{recipient}>",
       "crate": "market",
       "why": "too little fixed text"
     },

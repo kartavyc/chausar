@@ -13,7 +13,6 @@ export const hi: Words = {
     "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाने के लिए नौकरी खोज वर्कफ़्लो इस्तेमाल करें।",
   "The departing candidate or their last letter changed after approval.":
     "मंज़ूरी के बाद सेवा छोड़ रहे उम्मीदवार या उनके आख़िरी पत्र में बदलाव हुआ।",
-  Candidate: "उम्मीदवार",
   Erasure: "डेटा मिटाना",
   "Last letter": "आख़िरी पत्र",
   "Permanently erase this person's records, files and correspondence across Chausar. Issued invoices and a do-not-contact fingerprint are kept.":

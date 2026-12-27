@@ -67,6 +67,8 @@ export const CALLS = {
 };
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
+  { file: "agents/src/gone.rs", calls: {}, lets: [], constants: ["PROVIDER_HISTORY"] },
+  { file: "agents/src/session.rs", calls: {}, lets: ["text"] },
   { file: "agents/src/queue/openai.rs", calls: {}, lets: [], constants: ["CLIENT_TITLE", "DISCONNECTED"] },
   { file: "server/src/audit_forwarding.rs", calls: {}, lets: [], constants: ["FORWARDING_DESCRIPTION", "DELIVERY_UNCONFIRMED"] },
   { file: "server/src/account/handoff.rs", calls: {}, lets: [], states: ["OfferState"] },
