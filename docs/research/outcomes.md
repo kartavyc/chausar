@@ -108,6 +108,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. | browser-elements | 4 | picker.png phone-hi.png |
 | Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
+| Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
 | Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Select one direct chat, explicitly import its incoming text and check that unlinking ends access. Uses a local bridge stand-in. | whatsapp-device | 1 | |
@@ -129,6 +130,8 @@ node scripts/check-outcomes.mjs "$out/results.json" "$out/files"
 node scripts/check-outcomes.mjs --references --markdown "$out/results.json" "$out/files" > "$out/references.md"
 node scripts/check-outcomes.mjs --scenarios --markdown "$out/results.json" "$out/files" > "$out/scenarios.md"
 ```
+
+Use the development engine for the simulated Recall participant and recovery checks. A release engine rejects their loopback provider. To check that boundary, point `CHAUSAR_BIN` at the bundled engine and `CHAUSAR_UI` at its matching UI build, then run `CHAUSAR_TEST_RELEASE=1 node_modules/.bin/playwright test meeting-region.spec.ts` from the UI directory. Both attempts must leave the local test server untouched.
 
 Use `node scripts/check-outcomes.mjs --files` to list just the test files above. For a release, check the whole suite. Ask someone else to break each new promise with a change of account, a late response, a restart or a cancellation. Record the failing case before changing the product. Keep real-provider checks, OS permissions, signed distribution and commercial outcomes separate. No automated local result establishes those.
 
