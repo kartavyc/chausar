@@ -1,6 +1,6 @@
 # No job fits one person yet, and the next one is still written to
 
-Scenario `one-has-to-wait` (tests/one-has-to-wait.yaml), 23 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
+Scenario `one-has-to-wait` (tests/one-has-to-wait.yaml), 25 steps passed. Every message below left a stand-in mailbox in the playbook check; nothing was sent to anyone real.
 
 Who wrote what: the letters come from the playbook's own templates, filled in by code from the records. The assistant writes three things in them: why a job may fit and what may be missing, the note to an employer, and the lines of a CV and its letter. Here no model wrote those either: they are scripted in the scenario file, as is what each reply was taken to mean. They show what code lets through, not how well a model writes. Every approval and every choice was made by the scenario in place of the owner; that is a test, not the owner's yes.
 
@@ -13,8 +13,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Meera Pillai
 - Purpose: service
-- Prepared by: step 4: the workflow desk-round ran
-- Released by: step 5: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 5: the workflow desk-round ran
+- Released by: step 6: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Meera Pillai,
 >
@@ -43,8 +43,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Meera Pillai
 - Purpose: reply
-- Prepared by: step 6: meera@pillai.example wrote back
-- Released by: step 7: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 7: meera@pillai.example wrote back
+- Released by: step 8: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Meera Pillai,
 >
@@ -73,8 +73,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Meera Pillai
 - Purpose: reply
-- Prepared by: step 9: the scenario chose "store" at client-replies's step confirm_answers in place of the owner (a test choice, not the owner's)
-- Released by: step 10: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 10: the scenario chose "store" at client-replies's step confirm_answers in place of the owner (a test choice, not the owner's)
+- Released by: step 11: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Meera Pillai,
 >
@@ -84,7 +84,7 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 > - Roles: Accountant
 > - Cities: Kochi
 >
-> Please read it slowly. If all of it is true and nothing important is missing, answer "yes".
+> Please read it slowly. If all of it is true and nothing important is missing, reply directly to this email with "yes".
 >
 > If a line is wrong or missing, tell us which and how it should read. We will change it and show it to you again.
 >
@@ -101,8 +101,8 @@ Who wrote what: the letters come from the playbook's own templates, filled in by
 - From: con_desk
 - About: js_client Danish Mirza
 - Purpose: service
-- Prepared by: step 15: the workflow desk-round ran
-- Released by: step 16: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
+- Prepared by: step 17: the workflow desk-round ran
+- Released by: step 18: the scenario approved every waiting text in place of the owner (a test approval, not the owner's)
 
 > Hello Danish Mirza,
 >
