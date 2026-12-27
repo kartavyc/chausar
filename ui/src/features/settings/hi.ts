@@ -2,7 +2,9 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
+import { legacyErasureHi } from "./legacy-erasure-hi";
 export const hi = {
+  ...legacyErasureHi,
   ...clientKeysHi,
   "Choose a computer, then reopen Settings.": "कोई कंप्यूटर चुनें, फिर सेटिंग्स दोबारा खोलें।",
   "Shared workspace naming": "साझा कार्यक्षेत्र का नाम",

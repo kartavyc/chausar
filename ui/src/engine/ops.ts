@@ -17,7 +17,9 @@ export type ChatBrowserHandoff = {
 type BrowserHandoffMatch = { conversation_id: string; request: string };
 type BrowserHandoffInput = { tab: string; handoff?: BrowserHandoffMatch };
 
-/** New fields while using the checked-in engine contracts. */
+export type LegacyErasureRecord = { record: string; archived_at: number };
+
+/** Operations and fields awaiting generated engine contracts. */
 export type Ops = EngineOps & {
   "browser.chat_handoffs": {
     input: { conversation_id: string };
@@ -36,6 +38,14 @@ export type Ops = EngineOps & {
   "routines.move_timezone": {
     input: { change: DeviceTimezoneChange; revision: string };
     output: number;
+  };
+  "playbooks.list_departing_client_erasures": {
+    input: { before?: number | null };
+    output: { records: LegacyErasureRecord[]; next?: number | null };
+  };
+  "playbooks.finish_departing_client_erasure": {
+    input: { record: string; archived_at?: number | null };
+    output: { removed: boolean };
   };
 };
 export type OpName = keyof Ops & string;

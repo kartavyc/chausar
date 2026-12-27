@@ -10,6 +10,7 @@ import { draftCount, useDraftKeys } from "@/features/chat/drafts";
 import { meetingCount, meetingScope } from "@/features/chat/meeting-store";
 import { notebookKey, readBook } from "@/features/work/notebook";
 import { useCan } from "@/shell/role";
+import { LegacyErasure } from "./legacy-erasure";
 import { TrustedChatSites } from "./trusted-chat-sites";
 
 export function Privacy() {
@@ -82,6 +83,7 @@ export function Privacy() {
           />
         </List>
       </Section>
+      <LegacyErasure owner={!me.error && me.data?.role === "owner"} device={id} />
       {me.data?.role === "owner" && (
         <>
           <Section title={t("Anonymous usage counts")}>

@@ -15,6 +15,9 @@ export const hi: Words = {
   "The departing candidate or their last letter changed after approval.":
     "मंज़ूरी के बाद सेवा छोड़ रहे उम्मीदवार या उनके आख़िरी पत्र में बदलाव हुआ।",
   "Finish a past candidate erasure": "उम्मीदवार का डेटा मिटाने की पिछली प्रक्रिया पूरी करें",
+  "Review past candidate erasures": "उम्मीदवारों का डेटा मिटाने की पिछली प्रक्रियाओं की समीक्षा करें",
+  "Only the workspace owner can review past candidate erasures.":
+    "उम्मीदवारों का डेटा मिटाने की पिछली प्रक्रियाओं की समीक्षा सिर्फ़ कार्यक्षेत्र का मालिक कर सकता है।",
   "Only the workspace owner can finish a past candidate erasure.":
     "उम्मीदवार का डेटा मिटाने की पिछली प्रक्रिया सिर्फ़ वर्कस्पेस का मालिक पूरी कर सकता है।",
   "This Desk record could not be matched to a completed erasure and its issued invoice.":

@@ -1,10 +1,11 @@
 use super::{EMAIL, call};
 use chausar_kernel::forget::GONE;
-use chausar_kernel::rusqlite::params;
+use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Reach, Role, testkit};
 use serde_json::{Value, json};
 
 const FINISH: &str = "playbooks.finish_departing_client_erasure";
+const LIST: &str = "playbooks.list_departing_client_erasures";
 const DECOY: &str = "obj_same_time_different_desk";
 
 pub(super) async fn check(
@@ -38,7 +39,7 @@ pub(super) async fn check(
     let other_customer = archived_customer(&other).await;
     let local_customer = archived_customer(c).await;
 
-    let seq = c.write(|tx| {
+    let (seq, at) = c.write(|tx| {
         // Replay the Desk row and single history entry produced by the old Business hook.
         // The completed approval, erasure event, tombstone, bill and invoice all came from the
         // real workflow above. A same-time decoy also has a bill but no approval for its ID.
@@ -48,7 +49,9 @@ pub(super) async fn check(
             params![ws, candidate],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        for id in [desk, DECOY] {
+        // Enough lookalikes to force discovery to continue after an empty first page.
+        let ids = (0..19).map(|n| format!("obj_legacy_lookalike_{n}")).collect::<Vec<_>>();
+        for id in [desk, DECOY].into_iter().chain(ids.iter().map(String::as_str)) {
             tx.execute(
                 "INSERT INTO objects(id,workspace_id,type,title,fields,state,version,lineage,archived_at,created_at,updated_at)
                  VALUES(?1,?2,'js_client','Nisha Rao','{\"name\":\"Nisha Rao\"}','leaving',5,'{}',?3,?3-1,?3)",
@@ -73,8 +76,16 @@ pub(super) async fn check(
         let seq: i64 = tx.query_row("SELECT seq FROM objects WHERE id=?", [desk], |row| row.get(0))?;
         // Include a stale search entry to verify that the repair clears it too.
         tx.execute("INSERT INTO objects_fts(rowid,title,body) VALUES(?,'Nisha Rao','')", [seq])?;
-        Ok(seq)
+        Ok((seq, at))
     }).unwrap();
+
+    let first = call(c, LIST, json!({})).await;
+    assert_eq!(first["records"], json!([]));
+    assert!(first["next"].is_number(), "{first}");
+    let page = call(c, LIST, json!({"before": first["next"]})).await;
+    assert_eq!(page, json!({"records": [{"record": desk, "archived_at": at}], "next": null}));
+    assert_eq!(call(&other, LIST, json!({})).await, json!({"records": [], "next": null}));
+    assert_eq!(c.call(LIST, json!({"limit": 10000})).await.unwrap_err().code, Code::InvalidInput);
 
     let input = json!({"record": desk});
     for autonomy in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
@@ -84,14 +95,24 @@ pub(super) async fn check(
             step: None,
             reach: Some(Reach { autonomy, agents: vec![], tools: None, author: None }),
         };
-        assert_eq!(
-            c.k.ctx(actor, Some(ws)).call(FINISH, input.clone()).await.unwrap_err().code,
-            Code::Denied
-        );
+        let workflow = c.k.ctx(actor, Some(ws));
+        assert_eq!(workflow.call(FINISH, input.clone()).await.unwrap_err().code, Code::Denied);
+        assert_eq!(workflow.call(LIST, json!({})).await.unwrap_err().code, Code::Denied);
     }
-    let member = c.k.ctx(Actor::Person { device_id: "dev_cleanup".into(), role: Role::Member }, Some(ws));
-    assert_eq!(member.call(FINISH, input.clone()).await.unwrap_err().code, Code::Denied);
+    for role in [Role::Member, Role::Viewer] {
+        let person = c.k.ctx(Actor::Person { device_id: "dev_cleanup".into(), role }, Some(ws));
+        assert_eq!(person.call(FINISH, input.clone()).await.unwrap_err().code, Code::Denied);
+        assert_eq!(person.call(LIST, json!({})).await.unwrap_err().code, Code::Denied);
+    }
+    let agent =
+        c.k.ctx(Actor::Agent { agent_id: "agt_cleanup".into(), run_id: "run_cleanup".into() }, Some(ws));
+    assert_eq!(agent.call(FINISH, input.clone()).await.unwrap_err().code, Code::Denied);
+    assert_eq!(agent.call(LIST, json!({})).await.unwrap_err().code, Code::Denied);
     assert_eq!(call(&other, FINISH, input.clone()).await, json!({"removed": false}));
+
+    let stale = c.call(FINISH, json!({"record": desk, "archived_at": at - 1})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert!(stale.data.is_none());
 
     for id in [DECOY, local_customer["id"].as_str().unwrap()] {
         let err = c.call(FINISH, json!({"record": id})).await.unwrap_err();
@@ -116,6 +137,7 @@ pub(super) async fn check(
         })
         .unwrap();
     assert_eq!(c.call(FINISH, input.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(call(c, LIST, json!({"before": first["next"]})).await["records"], json!([]));
     c.write(|tx| {
         tx.execute(
             "UPDATE objects SET fields=? WHERE workspace_id=? AND id=?",
@@ -125,9 +147,20 @@ pub(super) async fn check(
     })
     .unwrap();
 
-    assert_eq!(call(c, FINISH, input.clone()).await, json!({"removed": true}));
-    assert_eq!(call(c, FINISH, input).await, json!({"removed": false}));
+    // Another reader pins a pre-cleanup WAL snapshot. The Desk removal commits even though
+    // physical cleanup must be retried. The retry uses the same review after the row is gone.
+    let reader = Connection::open(c.k.db().path()).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    reader.query_row("SELECT seq FROM objects WHERE id=?", [desk], |row| row.get::<_, i64>(0)).unwrap();
+    let reviewed = json!({"record": desk, "archived_at": at});
+    let checkpoint = c.call(FINISH, reviewed.clone()).await.unwrap_err();
+    assert_eq!(checkpoint.code, Code::Conflict);
+    assert_eq!(checkpoint.data, Some(json!({"stage": "checkpoint"})));
+    reader.execute_batch("ROLLBACK").unwrap();
+    drop(reader);
     assert_eq!(c.call("objects.get", json!({"id": desk})).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(call(c, FINISH, reviewed).await, json!({"removed": false}));
+    assert_eq!(call(c, LIST, json!({})).await, json!({"records": [], "next": null}));
     let remnants: (i64, i64) = c
         .read(|db| {
             Ok(db.query_row(
