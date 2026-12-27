@@ -36,12 +36,13 @@ export function VoiceMode({
     <D.Root open={open} onOpenChange={setOpen}>
       <D.Trigger asChild>
         <Button
+          kind="ghost"
           size="sm"
           disabled={disabled}
           icon={AudioLines}
           aria-label={t("Voice mode")}
           title={t("Voice mode")}
-          className="rounded-full border-transparent bg-accent-soft text-accent-text @max-[24rem]/controls:px-2!"
+          className="rounded-full! bg-accent-soft! text-accent-text! hover:not-disabled:border-accent-text active:not-disabled:border-accent-text @max-[24rem]/controls:px-2! [&>svg]:size-4"
         >
           <span className="hidden @min-[24rem]/controls:inline">{t("Voice mode")}</span>
         </Button>
@@ -155,7 +156,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [controls]);
-  const hasDraft = hasContents(useStore(target.source));
+  const hasDraft = useStore(target.source, (draft) => hasContents({ ...draft, text: draft.text.trim() }));
   const mode = live
     ? t("OpenAI live audio")
     : consent?.listen === "openai"
@@ -171,6 +172,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
       : "";
   const problem = v.error || (!typing && (onDevice.error?.message || (!personal && normal.error?.message)));
   const loading = onDevice.isPending || normal.isPending;
+  const needsSetup = !loading && !denied && !live && !available;
   const welcome = ready && allowed && !settings;
   const playback = live || hasVoice || !!v.reading;
   return (
@@ -203,6 +205,12 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             allowed={!!allowed}
             hasVoice={hasVoice}
           />
+          {hasDraft && (ready || typing) && (
+            <p className="mt-3 text-center text-sm text-fg2">
+              {welcome && <>{t("Your spoken words appear as text in chat.")} </>}
+              {t("Your draft and attachments stay in the composer.")}
+            </p>
+          )}
         </div>
         {problem && (
           <p role="alert" className="pt-3 text-center text-sm text-fail">
@@ -226,16 +234,31 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
               welcome && "mb-auto",
             )}
           >
+            {canRecord && ((settings && !live) || needsSetup) && (
+              <div className="w-full text-sm">
+                <DictationLanguage disabled={checking} value={v.language} choose={v.setLanguage} />
+              </div>
+            )}
+            {!canRecord ? (
+              <p>{t("This browser cannot use a microphone.")}</p>
+            ) : loading ? null : denied ? (
+              <p>{t("Only the owner can send voice to OpenAI.")}</p>
+            ) : needsSetup ? (
+              consent?.ready && !consent.hindi ? (
+                <p className="text-sm text-fg2">
+                  {t("For now, Chausar’s on-device transcription supports English only.")}
+                </p>
+              ) : (
+                <VoiceSetup call={v} checking={checking} />
+              )
+            ) : null}
             {canRecord && (settings || allowed) && (
               <VoiceInput
-                language={v.language}
-                setLanguage={v.setLanguage}
                 nameFirst={nameFirst}
                 setNameFirst={setNameFirst}
                 canName={start.recipients.length === 1 || (!!v.room && start.recipients.length > 0)}
                 talkKey={v.talkKey}
                 setKey={v.setKey}
-                live={live}
                 showDevices={settings}
                 settings={v.settings}
                 change={v.change}
@@ -255,40 +278,18 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
                 }}
               />
             )}
-            {!canRecord ? (
-              <p>{t("This browser cannot use a microphone.")}</p>
-            ) : loading ? null : denied ? (
-              <p>{t("Only the owner can send voice to OpenAI.")}</p>
-            ) : !available && !live ? (
-              consent?.ready && !consent.hindi ? (
-                <div className="space-y-3 text-sm text-fg2">
-                  <p>{t("For now, Chausar’s on-device transcription supports English only.")}</p>
-                  {!settings && <DictationLanguage value={v.language} choose={v.setLanguage} />}
-                </div>
-              ) : !settings ? (
-                <VoiceSetup call={v} />
-              ) : null
-            ) : (
-              !settings && (
-                <div className="space-y-3 text-center text-sm text-fg2">
-                  {hasDraft && (
-                    <p>
-                      {t(
-                        "Your spoken words appear as text in chat. Your draft and attachments stay in the composer.",
-                      )}
-                    </p>
-                  )}
-                  {!hold && <p>{t("Say “pause reading”, “resume reading” or “mute microphone”.")}</p>}
-                  <details>
-                    <summary className="mx-auto w-fit cursor-pointer rounded px-2 py-1 hover:bg-hover">
-                      {t("Keyboard shortcuts")}
-                    </summary>
-                    {hold
-                      ? t("Alt + I to interrupt. Esc to end.")
-                      : t("Alt + M to mute or unmute. Alt + I to interrupt. Esc to end.")}
-                  </details>
-                </div>
-              )
+            {welcome && (
+              <div className="space-y-3 text-center text-sm text-fg2">
+                {!hold && <p>{t("Say “pause reading”, “resume reading” or “mute microphone”.")}</p>}
+                <details>
+                  <summary className="mx-auto w-fit cursor-pointer rounded px-2 py-1 hover:bg-hover">
+                    {t("Keyboard shortcuts")}
+                  </summary>
+                  {hold
+                    ? t("Alt + I to interrupt. Esc to end.")
+                    : t("Alt + M to mute or unmute. Alt + I to interrupt. Esc to end.")}
+                </details>
+              </div>
             )}
             {!live &&
               owner &&

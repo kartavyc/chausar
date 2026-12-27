@@ -198,8 +198,8 @@ export const voiceHi = {
   "Pause after a sentence to send it.": "वाक्य के बाद रुकें, वह भेज दिया जाएगा।",
   "This browser cannot use a microphone.": "इस ब्राउज़र में माइक का इस्तेमाल नहीं हो सकता।",
   "Only the owner can send voice to OpenAI.": "सिर्फ़ मालिक ही OpenAI पर आवाज़ भेज सकते हैं।",
-  "Your spoken words appear as text in chat. Your draft and attachments stay in the composer.":
-    "आपकी बोली हुई बात चैट में टेक्स्ट के रूप में दिखेगी। ड्राफ़्ट और फ़ाइलें लिखने वाली जगह पर ही रहेंगी।",
+  "Your spoken words appear as text in chat.": "आपकी बोली हुई बात चैट में टेक्स्ट के रूप में दिखेगी।",
+  "Your draft and attachments stay in the composer.": "ड्राफ़्ट और फ़ाइलें लिखने वाली जगह पर ही रहेंगी।",
   "Connection lost. Your microphone is off.": "कनेक्शन टूट गया। आपका माइक बंद है।",
   "Next reply": "अगला जवाब",
   "Recordings are saved.": "रिकॉर्डिंग सहेजी जाती हैं।",

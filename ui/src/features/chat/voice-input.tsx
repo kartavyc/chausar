@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { t } from "@/i18n";
 import { Button, Segmented, store } from "@/kit";
 import { Ear, micProblem, speechLanguage, type SpeechLanguage } from "./voice";
-import { DictationLanguage } from "./speech-language";
 import { MicHelp } from "../settings/media-access";
 
 export function microphoneError(err: unknown) {
@@ -101,21 +100,17 @@ export function useVoiceInput() {
 const selectStyle = "min-w-0 max-w-full rounded-md border border-line bg-surface px-2 py-1 text-fg";
 
 export function VoiceInput({
-  language,
-  setLanguage,
   talkKey,
   setKey,
   nameFirst,
   setNameFirst,
   canName,
-  live,
   showDevices,
   settings,
   change,
   checking,
   setChecking,
-}: ReturnType<typeof useVoiceInput> & {
-  live: boolean;
+}: Pick<ReturnType<typeof useVoiceInput>, "talkKey" | "setKey" | "settings" | "change"> & {
   nameFirst: boolean;
   setNameFirst: (value: boolean) => void;
   canName: boolean;
@@ -190,7 +185,6 @@ export function VoiceInput({
             checking={checking}
             setChecking={setChecking}
           />
-          {!live && <DictationLanguage disabled={checking} value={language} choose={setLanguage} />}
         </div>
       )}
     </div>

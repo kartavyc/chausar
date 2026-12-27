@@ -15,7 +15,7 @@ async function setup(
   app: Stage,
   workspace: string,
   shell: boolean | Pick<Stage, "url" | "token">,
-  hindi = false,
+  hindiTheme?: "light" | "dark",
 ) {
   await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const picked: Call[] = [];
@@ -45,8 +45,8 @@ async function setup(
   });
   const local = typeof shell === "boolean" ? app : shell;
   await page.addInitScript(
-    ({ url, token, shell, hindi }) => {
-      if (hindi) localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme: "dark" }));
+    ({ url, token, shell, theme }) => {
+      if (theme) localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi", theme }));
       navigator.mediaDevices.getUserMedia = async () => {
         sessionStorage.setItem("microphone", "opened");
         throw new DOMException("blocked", "NotAllowedError");
@@ -69,7 +69,7 @@ async function setup(
         },
       });
     },
-    { url: local.url, token: local.token, shell: !!shell, hindi },
+    { url: local.url, token: local.token, shell: !!shell, theme: hindiTheme },
   );
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
@@ -105,6 +105,7 @@ async function setup(
     });
   });
   await app.open(page, "/", workspace);
+  const hindi = !!hindiTheme;
   const start = button(page, hindi ? "वॉइस मोड" : "Voice mode");
   await expect(start).toBeEnabled();
   await start.focus();
@@ -210,7 +211,7 @@ test("Hindi setup can choose English on the device without enabling paid speech"
 }, info) => {
   const ws = await app.workspace("Studio");
   await page.setViewportSize({ width: 390, height: 760 });
-  const { dialog, picker, picked, select, forbidden } = await setup(page, app, ws, true, true);
+  const { dialog, picker, picked, select, forbidden } = await setup(page, app, ws, true, "dark");
   await expect(dialog).toContainText("अभी डिवाइस पर Chausar सिर्फ़ अंग्रेज़ी समझता है।");
   await expect(picker).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: /148 MB/ })).toHaveCount(0);
@@ -251,3 +252,94 @@ test("a desktop connected to another engine never offers its host model picker",
   expect(picked).toEqual([]);
   expect(forbidden).toEqual([]);
 });
+
+for (const [width, theme] of [
+  [360, "light"],
+  [390, "dark"],
+] as const) {
+  test.describe(`Hindi phone at ${width}px`, () => {
+    test.use({ hasTouch: true, viewport: { width, height: 740 } });
+
+    test("voice setup, language fallback and typing keep the composer draft private", async ({
+      fresh: app,
+      page,
+    }, info) => {
+      await page.addInitScript(() => {
+        navigator.mediaDevices.enumerateDevices = async () => [];
+        Object.defineProperty(speechSynthesis, "getVoices", {
+          value: () => [{ lang: "hi-IN", name: "Test", voiceURI: "test", localService: true }],
+        });
+      });
+      const ws = await app.workspace("Studio");
+      const { dialog, picker, select, forbidden } = await setup(page, app, ws, true, theme);
+      const note = dialog.getByText("ड्राफ़्ट और फ़ाइलें लिखने वाली जगह पर ही रहेंगी।");
+      const explanation = dialog.getByText(/अभी डिवाइस पर Chausar सिर्फ़ अंग्रेज़ी समझता है।/);
+      const language = dialog.getByRole("combobox", { name: "बोलने की भाषा" });
+      const draft = "Private composer words";
+      const checkDraft = async () => {
+        await expect(note).toBeInViewport({ ratio: 1 });
+        await expect(dialog).not.toContainText(draft);
+        expect(
+          await dialog.evaluate((box) =>
+            [box, ...box.querySelectorAll("header, footer, [class*=overflow-auto]")].every(
+              (el) => el.scrollWidth <= el.clientWidth + 1,
+            ),
+          ),
+        ).toBe(true);
+      };
+      await expect(explanation).toBeVisible();
+      await expect(note).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      const composer = page.getByRole("textbox").first();
+      await composer.fill(draft);
+      const mode = button(page, "वॉइस मोड");
+      await expect(mode).toBeInViewport({ ratio: 1 });
+      const accent = await mode.evaluate((el) => {
+        const sample = document.createElement("span");
+        sample.style.cssText = "color:var(--accent-text);background:var(--accent-soft)";
+        el.append(sample);
+        const { color, backgroundColor } = getComputedStyle(sample);
+        sample.remove();
+        return { color, backgroundColor };
+      });
+      await expect(mode).toHaveCSS("color", accent.color);
+      await expect(mode).toHaveCSS("background-color", accent.backgroundColor);
+      await expect(button(page, "बोलकर लिखें")).not.toHaveCSS("color", accent.color);
+      await page.screenshot({ path: info.outputPath("composer-hi.png") });
+      await mode.click();
+      await checkDraft();
+      await button(page, "ऑडियो सेटिंग").click();
+      await checkDraft();
+      await expect(explanation).toBeInViewport({ ratio: 1 });
+      await expect(language).toHaveValue("app");
+      await expect(picker).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: /148 MB/ })).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("settings-hi.png") });
+      await button(page, "बोलने की भाषा अंग्रेज़ी करें").click();
+      await expect(language).toHaveValue("en");
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      await expect(dialog.getByRole("button", { name: /148 MB/ })).toBeInViewport({ ratio: 1 });
+      await checkDraft();
+      await page.screenshot({ path: info.outputPath("english-model-hi.png") });
+      select(async () => 27);
+      await picker.click();
+      await expect(button(page, "बात शुरू करें")).toBeVisible();
+      await language.selectOption("hi");
+      await expect(explanation).toBeVisible();
+      await checkDraft();
+      await button(page, "कॉल पर लौटें").click();
+      await expect(explanation).toBeInViewport({ ratio: 1 });
+      await checkDraft();
+      await button(page, "लिखें और सुनें").click();
+      const typed = dialog.getByRole("textbox", { name: "अपना संदेश लिखें" });
+      await expect(typed).toBeFocused();
+      await expect(typed).toHaveValue("");
+      await checkDraft();
+      await page.screenshot({ path: info.outputPath("typing-hi.png") });
+      await page.keyboard.press("Escape");
+      await expect(composer).toHaveValue(draft);
+      expect(forbidden).toEqual([]);
+      expect(await page.evaluate(() => sessionStorage.getItem("microphone"))).toBeNull();
+    });
+  });
+}

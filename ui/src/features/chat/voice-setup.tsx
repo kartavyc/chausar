@@ -10,7 +10,9 @@ import { DictationLanguage } from "./speech-language";
 
 export function VoiceSetup({
   call,
+  checking,
 }: {
+  checking?: boolean;
   call?: { language: SpeechLanguage; setLanguage: (language: SpeechLanguage) => void };
 }) {
   const saved = useStore(speechLanguage).value;
@@ -43,7 +45,7 @@ export function VoiceSetup({
       }
     >
       {!call && <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>}
-      <DictationLanguage value={language} choose={call?.setLanguage} />
+      {!call && <DictationLanguage value={language} />}
       {!local && <p className="text-fg2">{t("Audio goes to {host} for transcription.", { host })}</p>}
       <Segmented
         label={t("Where speech is written down")}
@@ -89,6 +91,7 @@ export function VoiceSetup({
               </p>
               <Button
                 size="sm"
+                disabled={checking}
                 onClick={() => {
                   speechLanguage.set({ value: "en" });
                   call?.setLanguage("en");
