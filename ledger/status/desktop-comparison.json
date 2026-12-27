@@ -185,9 +185,9 @@
       },
       {
         "id": "OB-agents-031",
-        "status": "missing",
-        "file": "crates/agents/src/run/waits.rs",
-        "note": "Waits return answers to the originating run. No equivalent relay was found for a requesting agent to answer an open teammate question by ID while a person can still answer it."
+        "status": "tested",
+        "file": "crates/agents/tests/question_relay.rs",
+        "note": "An open question wakes the agent that assigned the work. The first eligible answer wins across restart and concurrent replies. Person-only questions stay with people. A different run or workspace cannot answer."
       },
       {
         "id": "OB-agents-032",
@@ -701,9 +701,9 @@
       },
       {
         "id": "OB-providers-025",
-        "status": "missing",
-        "file": "crates/agents/tests/import_history.rs",
-        "note": "Reviewed history import exists. No automatic repair of a missed response from the owning account was found. Verify session ownership first and avoid duplicate replies or a fallback to another person’s sign-in."
+        "status": "partial",
+        "file": "crates/agents/tests/codex_recovery.rs",
+        "note": "Two simulated sign-ins recover their own completed direct text replies once, after checking the original account, user, session and turn. Older sessions without receipts and ambiguous accounts cannot be repaired. No live logins were used."
       },
       {
         "id": "OB-providers-026",
@@ -917,15 +917,15 @@
       },
       {
         "id": "OB-computer_use-013",
-        "status": "missing",
-        "file": "crates/computer/src/platform/windows.rs",
-        "note": "The Windows adapter reports screen pictures unavailable. Before enabling them, distinguish window pixels from desktop copies and suppress unsafe pictures and their metadata if the session locks during capture."
+        "status": "partial",
+        "file": "crates/computer/tests/windows.rs",
+        "note": "A locked or unverifiable session blocks desktop reads and drops cached pictures and control references. Chausar withholds window text too. Simulated lock transitions passed. Native Windows pictures remain unavailable."
       },
       {
         "id": "OB-computer_use-014",
-        "status": "unverified",
-        "file": "crates/computer/src/ops.rs",
-        "note": "Control operations have timeouts. Check a slow native input that lands after timeout, invalidate old control references and show that the result is uncertain before any further action."
+        "status": "tested",
+        "file": "crates/computer/tests/windows.rs",
+        "note": "A simulated late Windows input returns an uncertain result after ten seconds. The worker must finish and the app must be read again before another input. Tests reject old approvals. Native input timing still needs a Windows run."
       },
       {
         "id": "OB-marketplace-001",
@@ -1649,9 +1649,9 @@
       },
       {
         "id": "OB-onboarding-009",
-        "status": "missing",
-        "file": "ui/tests/e2e/first-choice.spec.ts",
-        "note": "Setup prepares an editable request from the selected goal. No history-based specialist picker was found. It would need an explicit disclosure, bounded sampling, a template fallback and a way to skip without creating anyone."
+        "status": "tested",
+        "file": "ui/tests/e2e/specialists.spec.ts",
+        "note": "An owner chooses a local history file and can remove requests from a bounded preview. Sharing with a selected AI requires consent and uses no tools. Simulated suggestions, editable templates, keyboard use and skipping without creation passed."
       },
       {
         "id": "OB-settings-001",
