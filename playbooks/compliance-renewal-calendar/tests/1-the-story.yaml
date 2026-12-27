@@ -1,0 +1,316 @@
+# The deciding scenario. Every model answer and agent answer is scripted and says so in the correspondence; every approval and choice is the scenario's, standing in for the owner as a test. The client, the accountant, the dates and the numbers are all invented, and so are the pages the dates are said to be read on.
+id: the-story
+title: An accountant introduces a client, and the desk keeps the client's dates for a month
+kind: normal
+fixtures: [fixtures/found-accountants.yaml]
+model:
+  - {when: "- not_now:", step: 3, data: {intent: interested, summary: "Introduces Sunrise Packaging Works and asks us to write to Meena Kulkarni.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 3, data: {intent: introduces_client, summary: "Introduces Sunrise Packaging Works and asks us to write to Meena Kulkarni.", asks_to_stop: false}}
+  - when: "has introduced a client to us"
+    step: 3
+    data: {"business_name": "Sunrise Packaging Works", "contact_name": "Meena Kulkarni", "email": "meena@sunrisepack.example", "said": "Makes cartons in Chakan and keeps missing licence dates."}
+  - {when: "- not_now:", step: 7, data: {intent: interested, summary: "A partnership with 14 people holding GST, a shop licence, provident fund and fire safety, with the certificates at hand.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 7, data: {intent: tells_about_business, summary: "A partnership with 14 people holding GST, a shop licence, provident fund and fire safety, with the certificates at hand.", asks_to_stop: false}}
+  - when: "A prospect has described their business"
+    step: 7
+    data: {"entity_type": "partnership", "staff_count": 14, "registrations_text": "GST, shop and establishment licence, provident fund registration, fire safety certificate", "certificates_at_hand": true, "wants_us_to_file": false}
+  - {when: "- not_now:", step: 10, data: {intent: interested, summary: "Agrees to go ahead.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 10, data: {intent: accepts, summary: "Agrees to go ahead.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 13, data: {intent: interested, summary: "Answers the six onboarding questions.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 13, data: {intent: answers_questions, summary: "Answers the six onboarding questions.", asks_to_stop: false}}
+  - when: "A new client has answered our onboarding questions"
+    step: 13
+    data: {"contact_name": "Meena Kulkarni", "region": "Maharashtra", "ca_name": "Deshpande and Co", "ca_email": "accounts@deshpande-co.example", "ca_may_be_written": true, "address": "Plot 14, Chakan industrial area, Pune 410501"}
+  - {when: "- not_now:", step: 80, data: {intent: interested, summary: "Says the GST return was filed today and gives acknowledgement ARN-0119-7741.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 80, data: {intent: reports_done, summary: "Says the GST return was filed today and gives acknowledgement ARN-0119-7741.", asks_to_stop: false}}
+  - when: "A client has answered a reminder about one item"
+    step: 80
+    data: {"about": "Says the GST return was filed today, acknowledgement ARN-0119-7741.", "done_on": "2027-01-19", "reference": "ARN-0119-7741", "new_date": "", "notification": ""}
+steps:
+  - workflow:
+      id: find-referrers
+      answers: {"search": {"recorded": 2}}
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "anand@joshikulkarni.example"
+      text: "Thank you for writing. One of my clients, Sunrise Packaging Works, makes cartons in Chakan and keeps missing their licence dates. Please write to Meena Kulkarni at meena@sunrisepack.example and mention my name."
+      expect: reply
+  - answer: {workflow: referrer-replies, step: agree, choice: write}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "meena@sunrisepack.example"
+      text: "Hello, thank you. We are a partnership with 14 people making cartons in Chakan. We hold GST, a shop and establishment licence, a provident fund registration and a fire safety certificate, and I have all the certificates and last acknowledgements here."
+      expect: reply
+  - answer: {workflow: client-replies, step: send_q, choice: send}
+  - approve: {expect: 1}
+  - reply:
+      from: "meena@sunrisepack.example"
+      text: "This is what we need. Please go ahead."
+      expect: reply
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "meena@sunrisepack.example"
+      text: "1. Meena Kulkarni. 2. Maharashtra. 3. Deshpande and Co. 4. accounts@deshpande-co.example. 5. Yes, you may write to them. 6. Plot 14, Chakan industrial area, Pune 410501. The list is attached."
+      expect: reply
+  - answer: {workflow: client-replies, step: confirm_answers, choice: store}
+  - call:
+      op: files.write
+      input: {"path": "sunrise/register.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nMonthly GST return,GST portal,filing,monthly,20/01/2027,GSTIN on file,sales and purchase registers\nShop and establishment licence,Municipal shops office,licence,yearly,10/01/2027,SE/2024/118,\"last licence, rent receipt, staff list\"\nQuarterly TDS return,Income tax department,filing,quarterly,31/01/2027,TAN on file,challans for the quarter\nProvident fund return,Provident fund office,filing,monthly,15/01/2027,PF/PUN/0042,wage register\nFire safety certificate,Fire office,licence,yearly,31/03/2027,FS-2021-044,last inspection report\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+        path: "sunrise/register.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+        path: "sunrise/register.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$record:rc_client:Sunrise Packaging Works"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 5}}]}}
+  - workflow:
+      id: start-client
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+      choices: {"not_ready": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$record:rc_client:Sunrise Packaging Works"}
+      expect: {"output": {"state": "onboarding"}}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$record:rc_item:Monthly GST return"
+        source_url: "https://gst-calendar.example/returns"
+        read_on: "2026-12-18"
+        due_on: "2027-01-20"
+      choices: {"sure": "checked"}
+      expect: {}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$record:rc_item:Shop and establishment licence"
+        source_url: "https://shops.example/renewal"
+        read_on: "2026-12-18"
+        due_on: "2027-01-10"
+      choices: {"sure": "checked"}
+      expect: {}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$record:rc_item:Quarterly TDS return"
+        source_url: "https://tds-dates.example/quarter"
+        read_on: "2026-06-01"
+        due_on: "2027-01-31"
+      choices: {"sure": "checked"}
+      expect: {}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$record:rc_item:Provident fund return"
+        source_url: "https://pf-dates.example/monthly"
+        read_on: "2026-12-18"
+        due_on: "2027-01-15"
+      choices: {"sure": "checked"}
+      expect: {}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$record:rc_item:Fire safety certificate"
+        source_url: "https://fire-office.example/renewal"
+        read_on: "2026-12-18"
+        due_on: "2027-03-31"
+      choices: {"sure": "checked"}
+      expect: {}
+  - workflow:
+      id: start-client
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+      choices: {"not_ready": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$record:rc_client:Sunrise Packaging Works"}
+      expect: {"output": {"state": "onboarding"}}
+  - workflow:
+      id: register-agreed
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+      choices: {"agree": "agreed"}
+      expect: {}
+  - workflow:
+      id: start-client
+      input:
+        client_id: "$record:rc_client:Sunrise Packaging Works"
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$record:rc_client:Sunrise Packaging Works"}
+      expect: {"output": {"state": "active"}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "read_recently", "record": "$record:rc_item:Monthly GST return"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "read_recently", "record": "$record:rc_item:Quarterly TDS return"}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "stale_page", "record": "$record:rc_item:Quarterly TDS return"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "stale_page", "record": "$record:rc_item:Monthly GST return"}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "item_checked", "record": "$record:rc_item:Fire safety certificate"}
+      expect: {"output": {"pass": true}}
+  - next_day: {days: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$record:rc_item:Shop and establishment licence"
+        done_on: "2026-12-21"
+        ack_reference: "SE-2027-0771"
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$record:rc_client:Sunrise Packaging Works"}, {"field": "what", "op": "eq", "value": "Shop and establishment licence"}, {"field": "state", "op": "eq", "value": "done"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - approve: {expect: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "meena@sunrisepack.example", "contains": "Shop and establishment licence"}
+      expect: {"output": {"count": 0}}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - sent: {expect: 6}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "meena@sunrisepack.example", "contains": "Monthly GST return"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "meena@sunrisepack.example", "contains": "Provident fund return"}
+      expect: {"output": {"count": 1}}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - sent: {expect: 6}
+  - next_day: {days: 10}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 4}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 4}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 2}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 2}
+  - call:
+      op: objects.get
+      input: {"id": "$record:rc_item:Provident fund return"}
+      expect: {"output": {"state": "overdue"}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "accounts@deshpande-co.example", "contains": "Provident fund return"}
+      expect: {"output": {"count": 1}}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - next_day: {days: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "meena@sunrisepack.example"
+      text: "We filed the GST return today. The acknowledgement number is ARN-0119-7741."
+      expect: reply
+  - answer: {workflow: item-replies, step: record, choice: done}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$record:rc_item:Monthly GST return"
+        done_on: "2027-01-19"
+        ack_reference: "ARN-0119-7741"
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$record:rc_client:Sunrise Packaging Works"}, {"field": "what", "op": "eq", "value": "Monthly GST return"}, {"field": "state", "op": "eq", "value": "draft"}], "limit": 5}
+      expect: {"output": {"total": 1, "rows": [{"fields": {"due_on": "2027-02-20", "rule_due_on": "2027-02-20"}}]}}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - next_day: {days: 12}
+  - workflow:
+      id: month-view
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "meena@sunrisepack.example", "contains": "Not yet checked, so we send no reminder on them"}
+      expect: {"output": {"count": 1}}
+  - next_day: {days: 1}
+  - workflow:
+      id: monthly-billing
+      choices: {"issue_q": "hold"}
+      expect: {}
+  - workflow:
+      id: monthly-billing
+      choices: {"issue_q": "issue", "issue": "approve"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.move
+      input: {"id": "$record:rc_client:Sunrise Packaging Works", "event": "end"}
+      expect: {}

@@ -1,0 +1,13 @@
+note: Invented businesses, people and addresses, for the main scenario. None is real.
+records:
+  - ref: aroma
+    type: ic_brand
+    state: found
+    fields:
+      business_name: Aroma Chai Co
+      contact_name: Nisha Rao
+      email: nisha@aromachai.example
+      city: Jaipur
+      found_at: https://aromachai.example/shop
+      found_through: "your website's shop page, which lists the Winter Spice gift boxes"
+      category: food_drink

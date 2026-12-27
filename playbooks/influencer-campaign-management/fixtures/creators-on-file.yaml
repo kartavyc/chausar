@@ -1,0 +1,17 @@
+note: One invented creator already on file, for the scenario about the same person arriving twice. None is real.
+records:
+  - ref: meera-listed
+    type: ic_creator
+    state: listed
+    fields:
+      handle: "@meera.makes"
+      name: Meera Joshi
+      email: meera@meeramakes.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 24000
+      avg_likes: 900
+      avg_comments: 60
+      figures_as_of: 2026-12-10
+      figures_source: public_page

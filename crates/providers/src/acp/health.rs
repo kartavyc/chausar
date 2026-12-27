@@ -1,0 +1,164 @@
+//! Whether an ACP program is there and signed in, found out without opening a session.
+
+use super::{Acp, Errand, QUICK};
+use crate::backend::*;
+use crate::manage::TEST;
+use crate::private::only_ours;
+use async_trait::async_trait;
+use chausar_kernel::{Code, Error, Result, new_id};
+use serde_json::json;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Where the owner signs in to a program that gets a home of its own. A new one each time: what an
+/// earlier run left behind must not be started by the owner, who has no sandbox around them.
+const ENTRANCE: &str = "sign-in";
+
+impl Acp {
+    fn not_installed(&self) -> Health {
+        let mut fix = Fix::new(FixKind::Install, format!("Install {}", self.about.name));
+        if let Some(c) = &self.about.install {
+            fix = fix.command(c);
+        }
+        if let Some(u) = &self.about.help {
+            fix = fix.url(u);
+        }
+        Health::new(Found::NotInstalled)
+            .because(format!("{} is not installed on this computer.", self.about.name), fix)
+    }
+    fn to_sign_in(&self) -> Fix {
+        let fix = Fix::new(FixKind::SignIn, format!("Sign in to {}", self.about.name));
+        match &self.about.sign_in {
+            // Shut in, it needs a place made for it first: `providers.sign_in`.
+            Some(c) if !self.shut_in() => fix.command(c),
+            _ => fix,
+        }
+    }
+    fn entrances(&self) -> Vec<PathBuf> {
+        let all = std::fs::read_dir(&self.place).into_iter().flatten().flatten().map(|e| e.path());
+        all.filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(ENTRANCE))).collect()
+    }
+    fn to_test(&self) -> Fix {
+        Fix::new(FixKind::Test, format!("Test {}", self.about.name))
+    }
+}
+
+#[async_trait]
+impl Backend for Acp {
+    async fn glance(&self) -> Health {
+        match self.launch().await {
+            Some(_) => {
+                let mut h = Health::new(Found::Unproven);
+                h.models = self.known().models; // what a conversation showed
+                h.because(
+                    format!("{} is on this computer, but not tried yet.", self.about.name),
+                    self.to_test(),
+                )
+            }
+            None => self.not_installed(),
+        }
+    }
+    async fn check(&self) -> Health {
+        let mut live = match self.open(Errand::default()).await {
+            Ok(l) => l,
+            Err(e) if e.code == Code::Missing => return self.not_installed(),
+            Err(e) if e.code == Code::AuthRequired => {
+                return Health::new(Found::NeedsSignIn).because(e.message, self.to_sign_in());
+            }
+            Err(e) => return Health::broken(&e),
+        };
+        let mut h = Health::new(Found::Unproven);
+        h.version = live.hello["agentInfo"]["version"].as_str().map(Into::into);
+        h.capabilities = Some(self.able(&live.hello));
+        h.models = self.known().models;
+        let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
+        if live.hello["agentCapabilities"]["auth"]["status"].is_object()
+            && let Ok(v) = Self::call(&mut live, "auth/status", json!({}), QUICK).await
+        {
+            match v["state"].as_str() {
+                Some("unauthenticated") => {
+                    h.found = Found::NeedsSignIn;
+                    return h.because(
+                        format!("{} is installed but not signed in.", self.about.name),
+                        self.to_sign_in(),
+                    );
+                }
+                // The protocol says this does not mean the sign-in still works.
+                Some("authenticated") => {
+                    why = format!("{} is signed in, but not tried yet.", self.about.name)
+                }
+                _ => {}
+            }
+        }
+        live.peer.finish(Duration::from_secs(5)).await;
+        h.because(why, self.to_test())
+    }
+    async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
+        if self.launch().await.is_none() {
+            return Err(self.missing());
+        }
+        let Some(command) = &self.about.sign_in else {
+            let name = &self.about.name;
+            return Err(Error::new(
+                Code::NotAllowedNow,
+                format!("Chausar does not know how to sign in to {name}."),
+            )
+            .recovery(format!("Sign in with {name} itself, then press Check again.")));
+        };
+        if !self.shut_in() {
+            let note = "Run this in a terminal and follow its steps. Then press Connect.";
+            return Ok(SignIn::Command { command: command.clone(), note: note.into() });
+        }
+        for old in self.entrances() {
+            std::fs::remove_dir_all(old)?;
+        }
+        let home = only_ours(&self.place.join(new_id(ENTRANCE)))?;
+        let home = home.to_string_lossy().replace('\'', "'\\''");
+        let note = format!(
+            "Run this in a terminal and follow its steps. Then press Connect. {} gets a sign-in of its own for Chausar, and the one you have stays as it is.",
+            self.about.name
+        );
+        Ok(SignIn::Command { command: format!("HOME='{home}' {command}"), note })
+    }
+    async fn signed_in(&self) -> Result<()> {
+        let used = |p: &PathBuf| std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_some());
+        let Some(new) = self.entrances().into_iter().find(used) else { return Ok(()) };
+        if self.home().exists() {
+            std::fs::remove_dir_all(self.home())?;
+        }
+        Ok(std::fs::rename(new, self.home())?)
+    }
+    fn caution(&self) -> Option<String> {
+        let name = &self.about.name;
+        let what = if self.about.elsewhere {
+            format!(
+                "{name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first."
+            )
+        } else if self.shut_in() {
+            format!(
+                "{name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service."
+            )
+        } else {
+            format!(
+                "{name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first."
+            )
+        };
+        Some(format!("{what} It does no work for a business until you allow that."))
+    }
+    fn before(&self) -> Option<String> {
+        let name = &self.about.name;
+        if self.about.elsewhere {
+            return Some(format!(
+                "Connecting sends {name} one message: \"{TEST}\" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history."
+            ));
+        }
+        (!self.shut_in()).then(|| {
+            format!(
+                "Connecting starts {name} and sends it one message: \"{TEST}\" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have."
+            )
+        })
+    }
+    async fn clear(&self) {
+        let _ = std::fs::remove_dir_all(&self.place);
+    }
+}

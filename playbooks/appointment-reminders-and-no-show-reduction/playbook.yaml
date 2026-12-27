@@ -1,0 +1,136 @@
+format: 1
+id: appointment-reminders-and-no-show-reduction
+version: 0.1.0
+title: Appointment reminder desk
+summary: Remind a practice's booked clients two hours before their appointment from the practice's own number, and report its no-show rate each week against its own baseline.
+category: operations
+tags: [appointments, no-shows, clinics, salons]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: calendar
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your reminder desk called, as practices will see it?
+    kind: text
+    sample: Slotkeep
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Ravi Menon
+  - id: desk_mailbox
+    question: Which of your mailboxes should notes to practices come from?
+    kind: connection
+    sample: con_desk
+  - id: city
+    question: In which city or area do you look for practices?
+    kind: text
+    sample: Kochi
+  - id: monthly_fee
+    question: What do you charge a practice each month?
+    kind: money
+    sample: "2500"
+  - id: part_months
+    question: For the month a practice starts and the month it leaves, do you charge the full month or only the days you worked?
+    help: "Full month charges the whole month; By days charges the share of the month's days the practice was active."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: payment_terms_days
+    question: How many days do practices have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should practices pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice.
+    kind: text
+    sample: "Slotkeep, UPI slotkeep@okicici"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices?
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+  - id: report_day
+    question: On which day should practices get their weekly report?
+    kind: select
+    options: [monday, tuesday, wednesday, thursday, friday, saturday]
+    default: monday
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public listings when looking for practices
+    why: The weekly search reads practices' own pages and public map listings. It only reads.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends a message itself
+    why: Every message goes through outreach, which checks consent, quiet hours and holds the exact text for approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, reply-reader]
+
+sources:
+  - id: sms-meta-analysis
+    title: Mobile phone text messaging for promoting adherence to appointments (meta-analysis of randomised trials)
+    publisher: PubMed, US National Library of Medicine
+    url: https://pubmed.ncbi.nlm.nih.gov/22091980/
+    checked: "2026-12-16"
+    review_by: "2027-12-16"
+    supports: Text reminders raise attendance (pooled ratio 1.48). Read from a search summary; the abstract page did not load.
+  - id: nsw-bi
+    title: Using reminders to cut missed hospital appointments
+    publisher: NSW Government, Behavioural Insights Unit
+    url: https://www.nsw.gov.au/departments-and-agencies/behavioural-insights-unit/blog/using-reminders-to-cut-missed-hospital-appointments
+    checked: "2026-12-16"
+    review_by: "2027-12-16"
+    supports: Reminders that stated the cost of a missed appointment cut no-shows by about a third at two hospitals.
+  - id: slottwise
+    title: Slottwise listing
+    publisher: Capterra
+    url: https://www.capterra.com/p/10046549/Slottwise/
+    checked: "2026-12-16"
+    review_by: "2027-06-16"
+    supports: Reminder software for Indian practices is sold at INR 500 to 1,500 a month.
+
+  - id: dpdp-act
+    title: India's DPDP Act and Rules, analysis
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    checked: "2026-12-16"
+    review_by: "2027-05-13"
+    supports: Consent notice duties under the DPDP Rules begin 13 May 2027. A secondary source; see check before relying.
+  - id: aisensy-pricing
+    title: WhatsApp pricing update, October 2026
+    publisher: AiSensy
+    url: https://m.aisensy.com/blog/whatsapp-pricing-update-october-2026/
+    checked: "2026-12-16"
+    review_by: "2027-06-16"
+    supports: Business messages are billed per delivered template message; templates need approval.
+
+changes: ["0.1.0: a trial draft from the research note, written by following docs/guides/playbook-author.md."]

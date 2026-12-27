@@ -1,0 +1,314 @@
+import { type KeyboardEvent, useId, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { type Agent, type Skill, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { cx, Menu, IconButton, useStore } from "@/kit";
+import { BookOpen, X } from "lucide-react";
+import { useMay } from "@/shell/role";
+import { hasSkill } from "@/features/agents/skill-access";
+import type { DraftStore } from "./drafts";
+import { selectedSkill } from "./use-here";
+import { Face } from "@/features/agents/use-agents";
+import { agentName } from "@/features/agents/names";
+
+import { unfinishedSearch } from "./reserved";
+import { useToolChoice } from "./use-tool-choice";
+import type { RequestedTool } from "@/contracts";
+import { useComposerActions, type ComposerActions, type Shortcut } from "./suggest-actions";
+
+type Option = Shortcut & { skill?: Skill; request?: RequestedTool };
+/** `@` brings in a teammate, `/` at the start names a way of working (a skill). */
+export function useSuggest(
+  text: string,
+  setText: (v: string) => void,
+  area: React.RefObject<HTMLTextAreaElement | null>,
+  team: Agent[],
+  sideAllowed: boolean,
+  draft: DraftStore,
+  target: Agent | undefined,
+  disabled: boolean,
+  actions: ComposerActions,
+) {
+  const listId = useId();
+  const pin = useStore(draft, (d) => d.skill);
+  const may = useMay("skills.list");
+  const skills = useOp("skills.list", {}, { enabled: may && !!target, topics: ["skills", "skill_versions"] });
+  const eligible =
+    target && target.state === "active" && !target.hidden && may
+      ? (skills.data ?? []).filter((s) => s.workspace_id === target.workspace_id && hasSkill(target, s))
+      : [];
+  const picked =
+    pin &&
+    eligible.find(
+      (s) =>
+        s.id === pin.id && s.current?.id === pin.revision && s.name === pin.name && target?.id === pin.agent,
+    );
+  const unavailable = !!pin && (!picked || disabled || !!skills.error);
+  function select(s: Skill, next = text) {
+    if (!target || pin || disabled || skills.error) return;
+    draft.set((d) =>
+      d.text !== text || d.skill || d.tool ? d : { ...d, text: next, skill: selectedSkill(s, target) },
+    );
+    requestAnimationFrame(() => area.current?.focus());
+  }
+  const [caret, setCaret] = useState(0);
+  const [at, setAt] = useState(0);
+  const [closed, setClosed] = useState("");
+  // Restore the insertion point in the same render. Waiting for an animation frame
+  // can move the cursor behind the next keystroke when someone types quickly.
+  const pending = useRef<{ draft: DraftStore; text: string; position: number } | null>(null);
+  function place(value: string, position: number) {
+    pending.current = { draft, text: value, position };
+    setCaret(position);
+    setAt(0);
+    setClosed("");
+  }
+  useLayoutEffect(() => {
+    const item = pending.current;
+    if (!item) return;
+    pending.current = null;
+    if (item.draft !== draft || item.text !== text) return;
+    area.current?.focus();
+    area.current?.setSelectionRange(item.position, item.position);
+  });
+  const before = text.slice(0, caret);
+  const found = /(?:^|\s)([@/])([^\s@/]{0,72})$/.exec(before);
+  const mark = found?.[1];
+  const typed = found?.[2]?.toLowerCase() ?? "";
+  const start = found ? caret - (found[2]?.length ?? 0) - 1 : 0;
+  const dismissed = closed === `${start}${mark}`;
+  const shortcuts = useComposerActions(draft, actions, dismissed ? undefined : mark, typed, start, () =>
+    area.current?.focus(),
+  );
+  const tools = useToolChoice(
+    draft,
+    target,
+    actions.direct && !pin && !disabled,
+    dismissed ? undefined : mark,
+    typed,
+    start,
+    () => area.current?.focus(),
+  );
+  const search = unfinishedSearch(text);
+  const blocked = unavailable || tools.blocked || !!search;
+  const waiting = shortcuts.waiting || tools.pending;
+  const options: Option[] = !found
+    ? []
+    : mark === "@"
+      ? team
+          .filter((a) => a.name.toLowerCase().includes(typed))
+          .map((a) => ({
+            key: a.id,
+            insert: `@${a.name} `,
+            title: agentName(a),
+            sub: a.role,
+            lead: <Face agent={a} size={22} />,
+          }))
+      : start === 0 && !pin && !tools.chosen && !disabled && !skills.error
+        ? eligible
+            .filter((s: Skill) => s.name.toLowerCase().includes(typed))
+            .map((s: Skill) => ({ key: s.id, insert: "", skill: s, title: s.name, sub: s.description }))
+        : [];
+  if (!pin && !tools.chosen && sideAllowed && mark === "/" && start === 0 && "btw".startsWith(typed)) {
+    if (typed === "btw") options.length = 0;
+    else
+      options.unshift({
+        key: "side-chat",
+        insert: "/btw ",
+        title: "/btw",
+        sub: t("Ask something on the side"),
+      });
+  }
+  // Reserve space for shortcuts without taking Enter away from an existing person or skill.
+  if (shortcuts.fileMode || tools.mode) options.length = 0;
+  options.splice(Math.min(1, options.length), 0, ...shortcuts.items, ...tools.items);
+  const shown = dismissed ? [] : options.slice(0, 8);
+  const active = Math.min(at, shown.length - 1);
+  useEffect(() => {
+    if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, listId, typed]);
+  const choose = (o: Option) => {
+    if (draft.get().text !== text) return;
+    const next = text.slice(0, start) + o.insert + text.slice(caret);
+    if (!o.dialog) place(next, start + o.insert.length);
+    if (o.request)
+      draft.set((d) => (d.skill || d.tool || d.text !== text ? d : { ...d, tool: o.request, text: next }));
+    else if (o.skill) select(o.skill, next);
+    else setText(next);
+    o.pick?.();
+  };
+  return {
+    dialog: shortcuts.dialog ?? tools.dialog,
+    tool: tools.chosen,
+    toolChip: tools.chip,
+    canChoose: tools.canChoose && !tools.chosen,
+    unfinished: search && !(start === search.start && (shortcuts.fileMode || tools.mode)) && (
+      <div
+        role="status"
+        className="flex flex-wrap items-center gap-2 border-b border-line py-1 pl-3 pr-1 text-sm"
+      >
+        <span className="min-w-0 flex-1 text-wait-strong">
+          {search.kind === "tool"
+            ? t("Choose a tool or remove the unfinished search.")
+            : t("Attach a file or remove the unfinished search.")}
+        </span>
+        {(search.kind === "tool" ? tools.canChoose && !tools.chosen : shortcuts.canSearch) && (
+          <button
+            type="button"
+            className="text-accent-text hover:underline"
+            onClick={() => {
+              const el = area.current;
+              el?.focus();
+              el?.setSelectionRange(search.end, search.end);
+              setCaret(search.end);
+              setClosed("");
+              setAt(0);
+            }}
+          >
+            {t("Resume search")}
+          </button>
+        )}
+        <IconButton
+          icon={X}
+          label={t("Remove unfinished search")}
+          onClick={() => {
+            const next = text.slice(0, search.start) + text.slice(search.end);
+            place(next, search.start);
+            setText(next);
+          }}
+        />
+      </div>
+    ),
+    pin,
+    blocked,
+    menu: !pin && !tools.chosen && !disabled && eligible.length > 0 && !skills.error && (
+      <Menu
+        label={t("Use a skill")}
+        trigger={<IconButton icon={BookOpen} label={t("Use a skill")} />}
+        items={eligible.map((s) => ({ label: s.name, hint: s.description, onSelect: () => select(s) }))}
+      />
+    ),
+    chip: pin && (
+      <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-sm">
+        <BookOpen size={15} aria-hidden className="shrink-0 text-accent-text" />
+        <span className="min-w-0 flex-1 break-words" role="status">
+          {t("Requested skill")} · <strong>{pin.name}</strong>
+          {blocked ? (
+            <span className="block text-xs text-wait-strong">
+              {t("This skill changed or is unavailable here. Remove it to continue.")}
+            </span>
+          ) : (
+            target && <span className="text-xs text-mute"> · {agentName(target)}</span>
+          )}
+        </span>
+        <IconButton
+          icon={X}
+          label={t("Remove requested skill")}
+          onClick={() => {
+            draft.set((d) => ({ ...d, skill: undefined }));
+            area.current?.focus();
+          }}
+        />
+      </div>
+    ),
+    open: (m: string) => {
+      const el = area.current;
+      const pos = el?.selectionStart ?? text.length;
+      const gap = pos > 0 && !/\s/.test(text[pos - 1] ?? "") ? " " : "";
+      const next = text.slice(0, pos) + gap + m + text.slice(pos);
+      place(next, pos + gap.length + m.length);
+      setText(next);
+    },
+    onSelect: (e: { currentTarget: HTMLTextAreaElement }) => {
+      if (
+        closed &&
+        !/(?:^|\s)[@/][^\s@/]*$/.test(e.currentTarget.value.slice(0, e.currentTarget.selectionStart))
+      )
+        setClosed("");
+      setCaret(e.currentTarget.selectionStart);
+      setAt(0);
+    },
+    onKeyDown: (e: KeyboardEvent): boolean => {
+      if (waiting && (e.key === "Enter" || e.key === "Escape")) {
+        if (e.key === "Escape") setClosed(`${start}${mark}`);
+        e.preventDefault();
+        e.stopPropagation();
+        return true;
+      }
+      if (!shown.length) return false;
+      const move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      if (move) setAt((active + move + shown.length) % shown.length);
+      else if (e.key === "Enter" || e.key === "Tab") {
+        const o = shown[active];
+        if (o) choose(o);
+      } else if (e.key === "Escape") setClosed(`${start}${mark}`);
+      else return false;
+      e.preventDefault();
+      e.stopPropagation();
+      return true;
+    },
+    aria: shown.length
+      ? ({
+          role: "combobox",
+          "aria-expanded": true,
+          "aria-controls": listId,
+          "aria-activedescendant": `${listId}-${active}`,
+        } as const)
+      : {},
+    list: waiting ? (
+      <div
+        role="status"
+        className="absolute bottom-full left-0 z-20 mb-1.5 rounded-lg border border-line bg-surface p-2 text-sm text-mute shadow-lift"
+      >
+        {tools.pending ? t("Checking tools…") : t("Looking for files…")}
+      </div>
+    ) : (
+      shown.length > 0 && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={
+            tools.mode
+              ? t("Choose a connected tool")
+              : shortcuts.fileMode
+                ? t("Attach a workspace file")
+                : mark === "@"
+                  ? t("People, files and apps")
+                  : t("Skills and shortcuts")
+          }
+          className="absolute bottom-full left-0 z-20 mb-1.5 max-h-[min(18rem,42dvh)] w-96 max-w-full overflow-auto rounded-lg border border-line bg-surface p-1 shadow-lift"
+        >
+          {shown.map((o, i) => (
+            <button
+              type="button"
+              key={o.key}
+              id={`${listId}-${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === active}
+              onPointerMove={(e) => {
+                if (e.pointerType === "mouse") setAt(i);
+              }}
+              onPointerDown={(e) => {
+                if (e.pointerType === "mouse") e.preventDefault();
+              }}
+              onClick={() => choose(o)}
+              title={o.request?.tool ?? o.sub}
+              className={cx(
+                "flex w-full text-left cursor-pointer items-center gap-2.5 rounded-sm px-2 py-1.5",
+                i === active && "bg-hover",
+              )}
+            >
+              {o.lead}
+              <span className="min-w-0">
+                <bdi className={cx("block font-medium", o.request ? "wrap-anywhere" : "truncate")}>
+                  {o.title}
+                </bdi>
+                {o.sub && <span className="block text-xs text-mute wrap-anywhere line-clamp-2">{o.sub}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )
+    ),
+  };
+}

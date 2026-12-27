@@ -1,0 +1,449 @@
+import type { Words } from "../../said-match";
+
+/** What the market crate says to the owner, in Hindi. */
+export const hi: Words = {
+  "Create the missing record type or fields in Records, then check again.":
+    "रिकॉर्ड में ज़रूरी प्रकार या फ़ील्ड जोड़ें और दोबारा जाँचें।",
+  "People who can edit records can also change one field from this table.":
+    "रिकॉर्ड बदलने की अनुमति वाले लोग तालिका से एक फ़ील्ड बदल सकते हैं।",
+  "Reads the record name and chosen fields in this workspace.":
+    "इस वर्कस्पेस में रिकॉर्ड का नाम और चुने गए फ़ील्ड पढ़ता है।",
+  "Remove private links, chat pins and personal search filters before sharing this dashboard.":
+    "इस डैशबोर्ड को साझा करने से पहले निजी लिंक, पिन की हुई चैट और निजी खोज के फ़िल्टर हटाएँ।",
+  "Suggest a marketplace package in chat": "चैट में मार्केटप्लेस के पैकेज का सुझाव दें",
+  "Choose a built-in skill, workflow, dashboard or tool server from the marketplace.":
+    "मार्केटप्लेस से चौसर का कोई हुनर, वर्कफ़्लो, डैशबोर्ड या टूल सर्वर चुनें।",
+  "This package cannot keep automatic AI switching off.": "यह पैकेज AI खाते का अपने आप बदलना बंद नहीं रख सकता।",
+  "Export this agent from Agents to keep its backup settings.":
+    "वैकल्पिक खातों की सेटिंग रखने के लिए इस एजेंट को एजेंट पेज से निर्यात करें।",
+  "A version is waiting for review. Withdraw it before submitting another.":
+    "एक संस्करण समीक्षा की प्रतीक्षा में है। दूसरा भेजने से पहले उसे वापस लें।",
+  "Check the original for private records, account details or secrets before sharing.":
+    "साझा करने से पहले देखें कि मूल प्रति में कोई निजी रिकॉर्ड, खाते का विवरण या गोपनीय जानकारी तो नहीं है।",
+  "Choose a skill, agent, workflow, dashboard or playbook.": "कौशल, एजेंट, कार्यप्रवाह, डैशबोर्ड या प्लेबुक चुनें।",
+  "Decide whether to share this version": "तय करें कि यह संस्करण साझा करना है या नहीं",
+  "Describe this version in 1 to 280 characters.": "1 से 280 अक्षरों में इस संस्करण का विवरण दें।",
+  "Only the owner on the host can review submissions.":
+    "समीक्षा सिर्फ़ उस कंप्यूटर पर मालिक कर सकते हैं जहाँ चौसर चलता है।",
+  "Preview what will be shared": "देखें कि क्या साझा होगा",
+  "Read the submitted files": "भेजी गई फ़ाइलें पढ़ें",
+  "Review sharing history": "साझा करने का इतिहास देखें",
+  "Share this version with all workspaces on this service": "यह संस्करण इस सेवा के सभी कार्यस्थलों के साथ साझा करें",
+  "Submit a version for review": "संस्करण समीक्षा के लिए भेजें",
+  "This package failed its safety or compatibility checks. Review the original before sharing.":
+    "यह पैकेज सुरक्षा या संगतता की जाँच में विफल रहा। साझा करने से पहले मूल प्रति देखें।",
+  "This playbook asks for permissions it cannot use.":
+    "यह प्लेबुक ऐसी अनुमतियाँ माँगती है जिनका यह उपयोग नहीं कर सकती।",
+  "This version changed or is no longer available. Open the list again.":
+    "यह संस्करण बदल गया है या अब उपलब्ध नहीं है। सूची फिर खोलें।",
+  "Use a newer version number for this release.": "इस बार बड़ी संस्करण संख्या दें।",
+  "Use a version like 1.0.0.": "1.0.0 जैसी संस्करण संख्या दें।",
+  "Withdraw a shared version": "साझा संस्करण वापस लें",
+  "This package cannot keep the agent’s skill restrictions.":
+    "इस पैकेज में एजेंट की स्किल पर लगी पाबंदियाँ नहीं रखी जा सकतीं।",
+  "Export the agent from Agents to keep its skill settings.":
+    "स्किल की सेटिंग बनाए रखने के लिए एजेंट को एजेंट सेक्शन से एक्सपोर्ट करें।",
+  '"{t}" is not a way of adding tax. Answer none, single, igst, cgst_sgst or zero_rated_lut.':
+    '"{t}" टैक्स जोड़ने का तरीका नहीं है। none, single, igst, cgst_sgst या zero_rated_lut में से जवाब दें।',
+  "A sandbox answer arrives": "सैंडबॉक्स का जवाब आता है",
+  "A source is a folder or an address.": "स्रोत फ़ोल्डर या पता होता है।",
+  "A {kind} package needs {file}.": "{kind} पैकेज को {file} चाहिए।",
+  "A {k} cannot be exported as a package.": "{k} को पैकेज के रूप में निर्यात नहीं किया जा सकता।",
+  "A {k} is added through its own steps.": "{k} अपने ही कदमों से जोड़ा जाता है।",
+  "Add a source of packages": "पैकेज का स्रोत जोड़ें",
+  "Add sandbox mailboxes": "सैंडबॉक्स मेलबॉक्स जोड़ें",
+  "Add {title} first.": "पहले {title} जोड़ें।",
+  "All {count} steps of the sequence have been used.": "क्रम के सभी {count} कदम इस्तेमाल हो चुके हैं।",
+  "Already installed.": "पहले से इंस्टॉल है।",
+  "An agent package needs a name and instructions.": "एजेंट पैकेज को नाम और निर्देश चाहिए।",
+  "Another run is drafting this bill now.": "एक और रन इस बिल का मसौदा अभी बना रहा है।",
+  "Answer these first: {missing}.": "पहले इनके जवाब दें: {missing}।",
+  "Ask whoever made the package for a corrected copy.": "पैकेज बनाने वाले से सही प्रति माँगें।",
+  "Bring in a package file": "पैकेज फ़ाइल लाएँ",
+  "Call web addresses": "वेब पते बुलाएँ",
+  "Can be started from the internet by anyone who has its address":
+    "जिसके पास इसका पता है वह कोई भी इसे इंटरनेट से शुरू कर सकता है",
+  "Cannot {event} from {from}: {why}.": "{from} से {event} नहीं हो सकता: {why}।",
+  "Carry on installing": "इंस्टॉल करना जारी रखें",
+  "Check a playbook": "प्लेबुक जाँचें",
+  "Check onboarding answers": "ऑनबोर्डिंग के जवाब जाँचें",
+  "Check the address and that you are online.": "पता जाँचें, और यह भी कि आप ऑनलाइन हैं।",
+  "Choose the folder again.": "फ़ोल्डर फिर चुनें।",
+  "Compare billed months with payments since": "बिल किए गए महीनों की तुलना उसके बाद के भुगतानों से करें",
+  "Connect an AI": "AI जोड़ें",
+  "Connect an AI first, in Settings.": "पहले सेटिंग में AI जोड़ें।",
+  "Connect {title}. You are asked once it is installed.":
+    "{title} जोड़ें। इंस्टॉल होने के बाद आपसे एक बार पूछा जाएगा।",
+  "Download one file, checked against its published checksum":
+    "एक फ़ाइल डाउनलोड करें, जो उसके प्रकाशित चेकसम से जाँची जाए",
+  "Draft the month's invoices to clients": "महीने के ग्राहकों के बिलों का मसौदा बनाएँ",
+  "Fill in what the server needs first.": "पहले वह भरें जो सर्वर को चाहिए।",
+  "Give a folder path or the files.": "फ़ोल्डर का रास्ता या फ़ाइलें दें।",
+  "Give a playbook folder or its files.": "प्लेबुक का फ़ोल्डर या उसकी फ़ाइलें दें।",
+  "Give a record or its fields.": "कोई रिकॉर्ड या उसके फ़ील्ड दें।",
+  "Give both from and to.": "from और to दोनों दें।",
+  "Give the name others will see, up to 80 characters.": "वह नाम दें जो दूसरे देखेंगे, 80 अक्षरों तक।",
+  "Give your agents steps to follow. The skill itself adds no tool; anything installed with it is listed with its own powers.":
+    "अपने एजेंट को चलने के लिए कदम दें। यह स्किल खुद कोई टूल नहीं जोड़ता; इसके साथ जो भी इंस्टॉल होता है, वह अपनी अनुमतियों के साथ अलग से लिखा है।",
+  "Go back to the version before": "पिछले संस्करण पर लौटें",
+  "Go back to the version before the last update": "पिछले अपडेट से पहले के संस्करण पर लौटें",
+  "How many reminders were sent is not known, so the next one cannot be chosen.":
+    "पता नहीं कितने रिमाइंडर भेजे गए, इसलिए अगला चुना नहीं जा सकता।",
+  "Install a playbook": "प्लेबुक इंस्टॉल करें",
+  "Install from the marketplace": "मार्केटप्लेस से इंस्टॉल करें",
+  "Installed first, from the same place.": "पहले उसी जगह से इंस्टॉल किया गया।",
+  "Installed playbooks": "इंस्टॉल की गई प्लेबुक",
+  "It is already up to date.": "यह पहले से नया है।",
+  "Keep the version you have.": "जो संस्करण आपके पास है उसे रखें।",
+  "Keep the version you have. If the publisher really changed, remove it and install the new one after reading its page.":
+    "जो संस्करण आपके पास है उसे रखें। अगर प्रकाशक सच में बदला है, तो इसे हटाएँ और उसका पेज पढ़कर नया इंस्टॉल करें।",
+  "Keep yours, or remove it and install this version fresh.": "अपना रखें, या इसे हटाकर यह संस्करण नया इंस्टॉल करें।",
+  "Keep yours, or remove the skill and install this version fresh.":
+    "अपना रखें, या कौशल हटाकर यह संस्करण नया इंस्टॉल करें।",
+  "Look at one package": "एक पैकेज देखें",
+  "Look at the records it counts and correct the currency, or count them separately.":
+    "जिन रिकॉर्ड को यह गिनता है उन्हें देखें और मुद्रा सुधारें, या उन्हें अलग-अलग गिनें।",
+  "Look for it in the marketplace again; its source may have changed.":
+    "इसे मार्केटप्लेस में फिर खोजें; हो सकता है इसका स्रोत बदल गया हो।",
+  "Look in the marketplace": "मार्केटप्लेस में खोजें",
+  "Look it over and publish it": "इसे देखें और प्रकाशित करें",
+  "Make a key for sharing": "साझा करने के लिए कुंजी बनाएँ",
+  "Move a record after checking the playbook's rules": "प्लेबुक के नियम जाँचने के बाद रिकॉर्ड को आगे बढ़ाएँ",
+  "Name a message, or a sequence.": "कोई संदेश या क्रम बताएँ।",
+  "Name an installation, or give the playbook's files.": "कोई इंस्टॉलेशन बताएँ, या प्लेबुक की फ़ाइलें दें।",
+  "Not sent.": "भेजा नहीं गया।",
+  "Not switched on: {problems}.": "चालू नहीं किया गया: {problems}।",
+  "Onboarding answers are stored only after the owner has confirmed them.":
+    "ऑनबोर्डिंग के जवाब तभी सहेजे जाते हैं जब मालिक उन्हें पक्का कर दें।",
+  "One installed package": "एक इंस्टॉल किया पैकेज",
+  "One installed playbook": "एक इंस्टॉल की गई प्लेबुक",
+  "Only a finished install can be updated. Resume or remove it first.":
+    "सिर्फ़ पूरा हो चुका इंस्टॉल अपडेट हो सकता है। पहले उसे जारी रखें या हटाएँ।",
+  "Only a person can say whose a mailbox is.": "मेलबॉक्स किसका है, यह सिर्फ़ कोई व्यक्ति बता सकता है।",
+  "Only packages from files have dependencies.": "सिर्फ़ फ़ाइलों से आए पैकेज की निर्भरताएँ होती हैं।",
+  "Open a conversation": "बातचीत खोलें",
+  "Open it again and agree to what it shows now.": "इसे फिर खोलें और जो अब दिखता है उस पर सहमत हों।",
+  "Packages read without encryption could be changed on the way.":
+    "बिना एन्क्रिप्शन पढ़े गए पैकेज रास्ते में बदले जा सकते हैं।",
+  "Pause a playbook": "प्लेबुक रोकें",
+  "Payments recorded since leave nothing to bill for this month.":
+    "बाद में दर्ज भुगतानों के बाद इस महीने बिल करने को कुछ नहीं बचता।",
+  "Preview a playbook": "प्लेबुक का प्रीव्यू देखें",
+  "Preview it again and agree to what it shows now.": "प्रीव्यू फिर देखें और जो अब दिखता है उस पर सहमत हों।",
+  "Print a page (stand-in)": "पेज छापें (जाँच का स्थानापन्न)",
+  "Read a source again": "स्रोत फिर पढ़ें",
+  "Remove a playbook": "प्लेबुक हटाएँ",
+  "Remove a source": "स्रोत हटाएँ",
+  "Remove an installed package": "इंस्टॉल किया पैकेज हटाएँ",
+  "Remove that first.": "पहले उसे हटाएँ।",
+  "Rename or remove yours first, so neither is overwritten.":
+    "पहले अपना वाला नाम बदलें या हटाएँ, ताकि कोई भी ओवरराइट न हो।",
+  "Run a quality check": "गुणवत्ता जाँच चलाएँ",
+  "Run the dry run again and agree to what it shows now.": "ड्राई रन फिर चलाएँ और जो अब दिखता है उस पर सहमत हों।",
+  "Run the playbooks' daily clock": "प्लेबुक की रोज़ की घड़ी चलाएँ",
+  "Runs by itself on a schedule once you publish it": "प्रकाशित करने के बाद तय समय पर अपने आप चलता है",
+  "Runs the program {text} on this computer, outside Chausar's own limits":
+    "इस कंप्यूटर पर प्रोग्राम {text} चलाता है, Chausar की अपनी सीमाओं के बाहर",
+  "SKILL.md has no name.": "SKILL.md में कोई नाम नहीं है।",
+  "Sandbox mailbox": "सैंडबॉक्स मेलबॉक्स",
+  "Say which installed package, or which of your own, to export.":
+    "बताएँ कि कौन सा इंस्टॉल किया पैकेज, या आपका अपना कौन सा, निर्यात करना है।",
+  "Say which record and which billing rule to bring up to date.":
+    "बताएँ कि कौन सा रिकॉर्ड और कौन सा बिल नियम नया करना है।",
+  "Say which record the answers belong to.": "बताएँ कि जवाब किस रिकॉर्ड के हैं।",
+  "Say whose a sandbox mailbox is": "बताएँ कि सैंडबॉक्स मेलबॉक्स किसका है",
+  "Scenario test: chosen by the playbook check, not by the owner.":
+    "परिदृश्य जाँच: प्लेबुक की जाँच चुनती है, मालिक नहीं।",
+  "Score a prospect": "किसी संभावित ग्राहक को अंक दें",
+  "Send a message to a sandbox mailbox": "सैंडबॉक्स मेलबॉक्स को संदेश भेजें",
+  "Sends what agents give it to {value}": "एजेंट जो देते हैं उसे {value} को भेजता है",
+  "Share as a file": "फ़ाइल के रूप में साझा करें",
+  "Show the answers to the owner (a person's step in the workflow) and store them from there.":
+    "जवाब मालिक को दिखाएँ (वर्कफ़्लो में किसी व्यक्ति का कदम) और वहीं से सहेजें।",
+  "Sign in": "साइन इन करें",
+  "Start it and list its tools": "इसे शुरू करें और इसके टूल की सूची देखें",
+  "Store confirmed onboarding answers": "पक्के किए गए ऑनबोर्डिंग जवाब सहेजें",
+  "Switch a playbook on": "प्लेबुक चालू करें",
+  "Tax cannot be added: {why}.": "टैक्स जोड़ा नहीं जा सकता: {why}।",
+  "Tax is to be added, but no answer gives its rate.": "टैक्स जोड़ा जाना है, पर कोई जवाब उसकी दर नहीं देता।",
+  "That address answered {res}.": "उस पते ने {res} जवाब दिया।",
+  "That address did not answer.": "उस पते ने जवाब नहीं दिया।",
+  "That address does not hold a list of Chausar packages.": "उस पते पर Chausar पैकेज की कोई सूची नहीं है।",
+  "That billing rule no longer exists.": "वह बिल नियम अब नहीं है।",
+  "That file is not a Chausar package this version can read.":
+    "वह फ़ाइल ऐसा Chausar पैकेज नहीं है जिसे यह संस्करण पढ़ सके।",
+  "That file is not a Chausar package.": "वह फ़ाइल Chausar पैकेज नहीं है।",
+  "That installation no longer exists.": "वह इंस्टॉलेशन अब नहीं है।",
+  "That installed package no longer exists.": "वह इंस्टॉल किया पैकेज अब नहीं है।",
+  "That is not a folder on this computer.": "यह इस कंप्यूटर पर कोई फ़ोल्डर नहीं है।",
+  "That package no longer exists.": "वह पैकेज अब नहीं है।",
+  "That record is not of the type named.": "वह रिकॉर्ड बताए गए प्रकार का नहीं है।",
+  "That source no longer exists.": "वह स्रोत अब नहीं है।",
+  "That thread no longer exists.": "वह थ्रेड अब नहीं है।",
+  "The check prints only inside its own home.": "जाँच सिर्फ़ अपने ही फ़ोल्डर के भीतर छापती है।",
+  "The invoice for {value} has been issued, and the client now owes {value2} less. A negative invoice cannot be drafted: agree a credit or refund with the client.":
+    "{value} का बिल जारी हो चुका है, और ग्राहक पर अब {value2} कम बकाया है। नकारात्मक बिल का मसौदा नहीं बन सकता: ग्राहक से क्रेडिट या रिफ़ंड तय करें।",
+  "The list at that address is larger than 8 MB.": "उस पते की सूची 8 MB से बड़ी है।",
+  "The new version changed since you looked at it.": "आपके देखने के बाद नया संस्करण बदल गया।",
+  "The playbook or the answers changed since the preview the owner agreed to.":
+    "मालिक ने जो प्रीव्यू मंज़ूर किया था, उसके बाद प्लेबुक या जवाब बदल गए।",
+  "The rules could not be evaluated: {problems}": "नियमों का मूल्यांकन नहीं हो सका: {problems}",
+  "The update or the answers changed since the dry run the owner agreed to.":
+    "मालिक ने जो ड्राई रन मंज़ूर किया था, उसके बाद अपडेट या जवाब बदल गए।",
+  "There is no earlier version to go back to.": "लौटने के लिए कोई पिछला संस्करण नहीं है।",
+  "There is no metric {id}.": "कोई मेट्रिक {id} नहीं है।",
+  "There is no newer version.": "कोई नया संस्करण नहीं है।",
+  "There is no price component {comp_id}.": "कोई कीमत का हिस्सा {comp_id} नहीं है।",
+  "These answers need fixing: {invalid}.": "इन जवाबों को ठीक करना होगा: {invalid}।",
+  "This package, or something it brings with it, changed since you looked at it.":
+    "आपके देखने के बाद यह पैकेज, या इसके साथ आने वाला कुछ, बदल गया।",
+  "This playbook needs engine {engine}; this engine is {value}.":
+    "इस प्लेबुक को इंजन {engine} चाहिए; यह इंजन {value} है।",
+  "This update is not from {text}, who made the version you have.":
+    "यह अपडेट {text} से नहीं है, जिसने आपका मौजूदा संस्करण बनाया था।",
+  "This version also needs {dep}. Install it first.": "इस संस्करण को {dep} भी चाहिए। पहले उसे इंस्टॉल करें।",
+  "This version asks for more than a playbook may: {refusals}":
+    "यह संस्करण उससे ज़्यादा माँगता है जितना प्लेबुक माँग सकती है: {refusals}",
+  "This version asks new questions: {missing}.": "यह संस्करण नए सवाल पूछता है: {missing}।",
+  "This version cannot be installed: {blocked}": "यह संस्करण इंस्टॉल नहीं हो सकता: {blocked}",
+  "This version needs engine {engine}.": "इस संस्करण को इंजन {engine} चाहिए।",
+  "Update a playbook to a new version": "प्लेबुक को नए संस्करण में अपडेट करें",
+  "Update an installed package": "इंस्टॉल किया पैकेज अपडेट करें",
+  "Update it from its page instead.": "इसकी जगह इसके पेज से अपडेट करें।",
+  "Use a file shared from a Chausar marketplace.": "Chausar मार्केटप्लेस से साझा की गई फ़ाइल इस्तेमाल करें।",
+  "Use an https address.": "https पता इस्तेमाल करें।",
+  "Use every tool Chausar has": "Chausar के पास जितने भी टूल हैं, सब इस्तेमाल करें",
+  "Uses the AI you connected.": "आपके जोड़े गए AI का इस्तेमाल करता है।",
+  "Uses your {title} account.": "आपके {title} खाते का इस्तेमाल करता है।",
+  "Version {version} from the marketplace": "मार्केटप्लेस से संस्करण {version}",
+  "What is installed from the marketplace": "मार्केटप्लेस से क्या इंस्टॉल है",
+  "What left the sandbox mailboxes": "सैंडबॉक्स मेलबॉक्स से क्या बाहर गया",
+  "Where packages come from": "पैकेज कहाँ से आते हैं",
+  "Work out a playbook metric": "प्लेबुक की मेट्रिक निकालें",
+  "Work out the unit economics": "यूनिट इकोनॉमिक्स निकालें",
+  "Write a message from its template": "टेम्पलेट से संदेश लिखें",
+  "You already have a key for sharing.": "साझा करने की कुंजी आपके पास पहले से है।",
+  "You already have a skill called {name}.": "आपके पास {name} नाम का कौशल पहले से है।",
+  "You changed this dashboard since it was installed.": "इंस्टॉल होने के बाद आपने यह डैशबोर्ड बदला है।",
+  "You changed this skill since it was installed.": "इंस्टॉल होने के बाद आपने यह कौशल बदला है।",
+  "Your name for sharing": "साझा करने के लिए आपका नाम",
+  "{dep} is not a package.": "{dep} पैकेज नहीं है।",
+  "{id} cannot be worked out: it found {e}.": "{id} निकाला नहीं जा सकता: उसे {e} मिला।",
+  "{id} cannot be written yet: {e}": "{id} अभी लिखा नहीं जा सकता: {e}",
+  "{id} has no query.": "{id} की कोई क्वेरी नहीं है।",
+  "{id} is not counted per period.": "{id} को प्रति अवधि नहीं गिना जाता।",
+  "{id} is not counted per record.": "{id} को प्रति रिकॉर्ड नहीं गिना जाता।",
+  "{id} needs a quantity metric.": "{id} को मात्रा वाली मेट्रिक चाहिए।",
+  "{id} with a filter can count or sum only.": "फ़िल्टर वाला {id} सिर्फ़ गिन सकता है या जोड़ सकता है।",
+  "{kind}/{id} needs itself through its dependencies.": "{kind}/{id} अपनी ही निर्भरताओं से खुद को चाहता है।",
+  "{label} cannot be billed: {why}.": "{label} का बिल नहीं बन सकता: {why}।",
+  "{period} is not a month such as 2026-11.": "{period} 2026-11 जैसा महीना नहीं है।",
+  "{prog} is not on this computer. Install it before starting this.":
+    "{prog} इस कंप्यूटर पर नहीं है। इसे शुरू करने से पहले इंस्टॉल करें।",
+  "{p} is not a month such as 2026-12.": "{p} 2026-12 जैसा महीना नहीं है।",
+  "{text} has no {f}, so there is nobody to bill. Fill it in.":
+    "{text} में {f} नहीं है, इसलिए बिल करने को कोई नहीं है। इसे भरें।",
+  "{title} cannot be installed: {blocked}": "{title} इंस्टॉल नहीं हो सकता: {blocked}",
+  "{title} for {value} is negative ({base}): refunds are larger than what was counted. Nothing was drafted; agree a credit with the client.":
+    "{value} के लिए {title} नकारात्मक है ({base}): रिफ़ंड गिनी हुई रकम से बड़े हैं। मसौदा नहीं बना; ग्राहक से क्रेडिट तय करें।",
+  "{title} is a package, not a playbook.": "{title} पैकेज है, प्लेबुक नहीं।",
+  "{title} is added through its own steps, not as a package.":
+    "{title} अपने ही कदमों से जोड़ा जाता है, पैकेज के रूप में नहीं।",
+  "{title} is already installed.": "{title} पहले से इंस्टॉल है।",
+  "{title} needs {conn}, which this Chausar cannot connect to.":
+    "{title} को {conn} चाहिए, जिससे यह Chausar जुड़ नहीं सकता।",
+  "{value} has not ended yet. Bill it from {value2}, when every payment of the month can be counted.":
+    "{value} अभी खत्म नहीं हुआ है। इसे {value2} से बिल करें, जब महीने के हर भुगतान को गिना जा सके।",
+  "{value} was not billed under {rule_id}; bill it instead.":
+    "{value} को {rule_id} के तहत बिल नहीं किया गया था; इसकी जगह इसे बिल करें।",
+  "{name} is on this computer.": "{name} इस कंप्यूटर पर है।",
+  "A report since the last one is about a record: give record.":
+    "पिछली रिपोर्ट के बाद की रिपोर्ट किसी रिकॉर्ड के बारे में है: record दें।",
+  "{id} is worked out from other metrics, so it lists no records.":
+    "{id} दूसरी मेट्रिक से निकाला जाता है, इसलिए इसमें कोई रिकॉर्ड नहीं गिने जाते।",
+  "Disconnect a sandbox mailbox": "सैंडबॉक्स मेलबॉक्स को अलग करें",
+  "Only the owner can disconnect a mailbox.": "मेलबॉक्स को सिर्फ़ मालिक अलग कर सकते हैं।",
+  "{label} cannot be billed: the answer to {p} (full month or by days) is missing.":
+    "{label} का बिल नहीं बन सकता: {p} का जवाब (पूरा महीना या दिनों के हिसाब से) नहीं है।",
+  "Client record types": "क्लाइंट के रिकॉर्ड के प्रकार",
+  "{id} is worked out from other metrics, so another metric cannot use it. Use the metrics that count records instead.":
+    "{id} दूसरे आँकड़ों से निकाला जाता है, इसलिए कोई और आँकड़ा इसे इस्तेमाल नहीं कर सकता। इसकी जगह वे आँकड़े इस्तेमाल करें जो रिकॉर्ड गिनते हैं।",
+  "Agents ask you first unless you allow it.": "जब तक आप अनुमति न दें, एजेंट पहले आपसे पूछते हैं।",
+  "Asks you first: it starts out asking before anything leaves Chausar.":
+    "पहले आपसे पूछता है: शुरू में Chausar से कुछ भी बाहर जाने से पहले यह पूछता है।",
+  "Change things in the service or on this computer": "सेवा में या इस कंप्यूटर पर चीज़ें बदलना",
+  "Chausar counts each of its tools as sending until you say otherwise, so agents ask you first.":
+    "जब तक आप कुछ और न कहें, Chausar इसके हर टूल को भेजना मानता है, इसलिए एजेंट पहले आपसे पूछते हैं।",
+  "Delete things in the service": "सेवा में चीज़ें मिटाना",
+  "Move or spend money": "पैसे भेजना या खर्च करना",
+  "Nothing runs until you publish it. Until then it is a draft from outside.":
+    "जब तक आप इसे प्रकाशित न करें, कुछ नहीं चलता। तब तक यह बाहर से आया एक ड्राफ़्ट है।",
+  "Read from the service or this computer": "सेवा से या इस कंप्यूटर से पढ़ना",
+  "Run code it is given": "दिया गया कोड चलाना",
+  "Send, post or publish through the service": "सेवा के ज़रिए भेजना, पोस्ट करना या प्रकाशित करना",
+  "Ask whoever shared it for a corrected copy.": "जिसने इसे साझा किया, उससे सुधरी हुई कॉपी माँगें।",
+  "It changed since you looked, or you have not looked yet.":
+    "आपके देखने के बाद यह बदल गया, या आपने अभी देखा नहीं है।",
+  "It was removed, so there is nothing of yours to take along.":
+    "यह हटा दिया गया था, इसलिए साथ ले जाने को आपका कुछ नहीं है।",
+  "Look at what goes in the file again, then save it.": "फ़ाइल में क्या जाएगा, उसे फिर से देखें, फिर सहेजें।",
+  "Say which business to look at.": "बताएँ कि कौन सा कारोबार देखना है।",
+  "See what sharing a business would put in the file": "देखें कि कारोबार साझा करने पर फ़ाइल में क्या जाएगा",
+  "Something in it must not leave Chausar. Change it where it is, then look again.":
+    "इसमें कुछ ऐसा है जो Chausar से बाहर नहीं जाना चाहिए। उसे वहीं बदलें जहाँ वह है, फिर दोबारा देखें।",
+  "That is not a business playbook.": "यह कारोबार प्लेबुक नहीं है।",
+  "The business in this file could not be read.": "इस फ़ाइल का कारोबार पढ़ा नहीं जा सका।",
+  Installs: "इंस्टॉल होगा",
+  "Installs with it": "साथ में इंस्टॉल होगा",
+  "It may": "यह कर सकता है",
+  'The {kind} "{title}" {version}, by {name}, from {title2}.':
+    '{kind} "{title}" {version}, {name} का, {title2} से।',
+  "Needed by": "जिन्हें इसकी ज़रूरत है",
+  Package: "पैकेज",
+  "Taken away with it": "इसके साथ हटाया जाएगा",
+  "That is not a kind of package.": "यह किसी तरह का पैकेज नहीं है।",
+  "The newer version could not be read.": "नया वर्शन पढ़ा नहीं जा सका।",
+  'The {kind} "{title}", by {by}, from {from}': '{kind} "{title}", {by} का, {from} से',
+  "There is no version before this one to go back to.": "इससे पहले का कोई वर्शन नहीं है जिस पर लौटा जा सके।",
+  '"{name}" ({lang}) is not an approved template on this WhatsApp number.':
+    '"{name}" ({lang}) इस WhatsApp नंबर पर मंज़ूर टेम्पलेट नहीं है।',
+  "A Telegram bot can only write to someone who has written to it first.":
+    "Telegram बॉट सिर्फ़ उसी को लिख सकता है जिसने पहले उसे लिखा हो।",
+  "A Telegram message holds at most {telegram_text} characters.":
+    "एक Telegram संदेश में ज़्यादा से ज़्यादा {telegram_text} अक्षर आते हैं।",
+  "A WhatsApp message holds at most {whatsapp_text} characters.":
+    "एक WhatsApp संदेश में ज़्यादा से ज़्यादा {whatsapp_text} अक्षर आते हैं।",
+  "A filled template holds at most {whatsapp_template} characters.":
+    "भरे हुए टेम्पलेट में ज़्यादा से ज़्यादा {whatsapp_template} अक्षर आते हैं।",
+  "Ask them to open the bot and press Start.": "उनसे कहें कि बॉट खोलकर Start दबाएँ।",
+  "Chausar has no SMS connection yet, so nothing can be sent by SMS.":
+    "Chausar में अभी SMS का कनेक्शन नहीं है, इसलिए SMS से कुछ नहीं भेजा जा सकता।",
+  "Create it in WhatsApp Manager and wait for Meta to approve it, then use its exact name.":
+    "इसे WhatsApp Manager में बनाएँ और Meta की मंज़ूरी का इंतज़ार करें, फिर इसका ठीक वही नाम इस्तेमाल करें।",
+  "Give at least three letters to look for.": "खोजने के लिए कम से कम तीन अक्षर दें।",
+  "Messages to people do not go out on {other}.": "लोगों को संदेश {other} से नहीं जाते।",
+  "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to).":
+    "{from} को कुछ नहीं भेजा गया था, इसलिए जवाब देने को कुछ नहीं है। पहले लिखने के लिए खाता बताएँ (to)।",
+  "Scenario test: answered by the playbook check, not by the owner.":
+    "परिदृश्य की जाँच: जवाब प्लेबुक की जाँच ने दिया, मालिक ने नहीं।",
+  "Search the whole store for words": "पूरे भंडार में शब्द खोजें",
+  "The mailbox the messages went through keeps its own copies; it is the client's.":
+    "जिस मेलबॉक्स से संदेश गए, वह अपनी प्रतियाँ रखता है; वह ग्राहक का है।",
+  'The template "{name}" filled in reads "{out}", but the text that was approved reads "{text}". What leaves must be what was approved.':
+    'भरा हुआ टेम्पलेट "{name}" यह कहता है: "{out}", लेकिन मंज़ूर किया गया लेख यह है: "{text}"। जो जाए, वह वही होना चाहिए जो मंज़ूर हुआ था।',
+  "{to} is not a WhatsApp number. Write it with the country code, such as +919800000000.":
+    "{to} WhatsApp नंबर नहीं है। इसे देश के कोड के साथ लिखें, जैसे +919800000000।",
+  "Allows without asking you": "आपसे पूछे बिना होने देता है",
+  Changes: "बदलाव",
+  Dashboard: "डैशबोर्ड",
+  "Name the installation and the new version.": "इंस्टॉलेशन और नया संस्करण बताएँ।",
+  Needs: "चाहिए",
+  "Nothing changes in what it made.": "इसने जो बनाया, उसमें कुछ नहीं बदलता।",
+  "Nothing starts now: everything is made switched off. Switching it on is a question of its own.":
+    "अभी कुछ शुरू नहीं होता: सब कुछ बंद हालत में बनता है। इसे चालू करना अलग सवाल है।",
+  "Only a finished install that is not on can be switched on.":
+    "केवल पूरा हुआ इंस्टॉल, जो चालू न हो, चालू किया जा सकता है।",
+  Playbook: "प्लेबुक",
+  "Reaches outside": "बाहर तक पहुँचता है",
+  Records: "रिकॉर्ड",
+  Routine: "रूटीन",
+  "Rule switched on": "नियम चालू हुआ",
+  Skill: "कौशल",
+  Starts: "शुरू होता है",
+  "Starts running": "चलना शुरू होता है",
+  "Stays off": "बंद रहता है",
+  "This playbook asks for more than a playbook may: {refusals}":
+    "यह प्लेबुक उससे ज़्यादा माँगती है जितना प्लेबुक माँग सकती है: {refusals}",
+  "Uses your account": "आपका खाता इस्तेमाल करता है",
+  Workflow: "वर्कफ़्लो",
+  'Workflow "{title}", when it is started': 'वर्कफ़्लो "{title}", जब इसे शुरू किया जाए',
+  "Your changes and the new version differ in {value}; settle them first.":
+    "आपके बदलाव और नया संस्करण {value} में अलग हैं; पहले इन्हें सुलझाएँ।",
+  '{title}: works at "{level}"; may use {may}; the commands it runs have no internet':
+    '{title}: "{level}" पर काम करता है; {may} इस्तेमाल कर सकता है; इसके चलाए आदेशों को इंटरनेट नहीं मिलता',
+  '{value} "{title}": you turn it on yourself': '{value} "{title}": इसे आप ख़ुद चालू करते हैं',
+  "{value}, used by {used_by}: a rule above allows it":
+    "{value}, {used_by} इस्तेमाल करता है: ऊपर का एक नियम इसकी अनुमति देता है",
+  "{value}, used by {used_by}: asks you each time unless a rule above allows it":
+    "{value}, {used_by} इस्तेमाल करता है: हर बार आपसे पूछता है, जब तक ऊपर का कोई नियम अनुमति न दे",
+  "Ask again, so the owner can read what is there now.": "फिर से पूछें, ताकि मालिक अभी जो है उसे पढ़ सके।",
+  "The playbook's files are not the ones the owner said yes to.":
+    "प्लेबुक की फ़ाइलें वे नहीं हैं जिन पर मालिक ने हाँ कहा था।",
+  "Cannot be judged": "आँका नहीं जा सकता",
+  "Sends to": "यहाँ भेजता है",
+  Step: "कदम",
+  "Changes, and is off until you switch it on": "बदलता है, और जब तक आप इसे चालू न करें, बंद रहता है",
+  "Runs from now on": "अब से चलता है",
+  "Stays as it is": "जैसा है वैसा रहता है",
+  New: "नया",
+  "Stays removed": "हटा ही रहता है",
+  "Yours stays": "आपका वाला रहता है",
+  "Starts when": "तब शुरू होता है जब",
+  "Asks an agent": "एक एजेंट से पूछता है",
+  "Asks a model": "एक मॉडल से पूछता है",
+  "Asks a person": "एक व्यक्ति से पूछता है",
+  "Starts a workflow": "एक वर्कफ़्लो शुरू करता है",
+  "Uses the browser": "ब्राउज़र इस्तेमाल करता है",
+  "Controls an app on this computer": "इस कंप्यूटर पर एक ऐप चलाता है",
+  "Makes images, sound or video": "तस्वीरें, आवाज़ या वीडियो बनाता है",
+  "Runs code, with no internet": "कोड चलाता है, बिना इंटरनेट के",
+  "Reshapes data": "डेटा का रूप बदलता है",
+  "Chooses a way": "एक रास्ता चुनता है",
+  "Repeats for each": "हर एक के लिए दोहराता है",
+  Waits: "इंतज़ार करता है",
+  Ends: "ख़त्म होता है",
+  "Put to use": "इस्तेमाल में आएगा",
+  "New, starts off": "नया, शुरू में बंद",
+  "One of your connected accounts, by its id.": "आपके जुड़े हुए खातों में से एक, उसकी id से।",
+  'Skill "{title}", by the agents it is given to': 'स्किल "{title}", उन एजेंट के लिए जिन्हें यह दी गई है',
+  "Something that looks like {what}.": "कुछ ऐसा जो {what} जैसा दिखता है।",
+  "The email address {m}.": "ईमेल पता {m}।",
+  "The phone number {m}.": "फ़ोन नंबर {m}।",
+  "The skill {title}": "स्किल {title}",
+  "This part could not be read, so it could not be checked.":
+    "यह हिस्सा पढ़ा नहीं जा सका, इसलिए इसे जाँचा नहीं जा सका।",
+  "What {title} is told": "{title} को क्या बताया जाता है",
+  "Your own answer to “{question}”.": "“{question}” का आपका अपना जवाब।",
+  "Your records could not all be read ({why}), so the file could not be checked against them.":
+    "आपके सभी रिकॉर्ड पढ़े नहीं जा सके ({why}), इसलिए फ़ाइल को उनसे मिलाकर जाँचा नहीं जा सका।",
+  "{id} (not found here)": "{id} (यहाँ नहीं मिला)",
+  "{title}, as its author describes it": "{title}, जैसा इसके लेखक ने बताया है",
+  '{value} "{title}": you changed it, so it stays': '{value} "{title}": आपने इसे बदला है, इसलिए यह रहता है',
+  '{value} "{title}": you changed it, so yours stays; the other version is only offered: {await}':
+    '{value} "{title}": आपने इसे बदला है, इसलिए आपका वाला रहता है; दूसरा संस्करण सिर्फ़ सुझाया गया है: {await}',
+  "{value}, with the skill {title}": "{value}, स्किल {title} के साथ",
+  "{workflow}: its steps could not be read: {def}": "{workflow}: इसके चरण पढ़े नहीं जा सके: {def}",
+  "“{shown}” may be about one of {n} names on your records with “{as_is}” in them.":
+    "“{shown}” शायद आपके रिकॉर्ड के उन {n} नामों में से किसी एक के बारे में है जिनमें “{as_is}” आता है।",
+  "“{shown}” may be about {value}, on one of your {what} records.":
+    "“{shown}” शायद {value} के बारे में है, जो आपके {what} रिकॉर्ड में से एक पर है।",
+  "“{value}” is on one of your {what} records.": "“{value}” आपके {what} रिकॉर्ड में से एक पर है।",
+  "dashboard.json needs a title and pages.": "dashboard.json में शीर्षक और पेज होने चाहिए।",
+  "workflow.json is not a Chausar workflow file.": "workflow.json Chausar की वर्कफ़्लो फ़ाइल नहीं है।",
+  "Beside yours": "आपकी स्किल के साथ",
+  "Going back did not finish: {note}": "पिछले संस्करण पर लौटना पूरा नहीं हुआ: {note}",
+  "Narrow the metric's query, or group it by a longer period.":
+    "मीट्रिक की क्वेरी को सीमित करें, या लंबी अवधि के हिसाब से समूह बनाएँ।",
+  "{id} makes {n} groups, more than the {count} a metric can list, so it is not counted.":
+    "{id} से {n} समूह बनते हैं, जो एक मीट्रिक में दिखाए जा सकने वाले {count} से ज़्यादा हैं, इसलिए इसे गिना नहीं गया।",
+  "The file {id} is not in the workspace, so nothing was sent.":
+    "फ़ाइल {id} वर्कस्पेस में नहीं है, इसलिए कुछ नहीं भेजा गया।",
+  "{text} is not the file that was agreed to, so nothing was sent.":
+    "{text} वह फ़ाइल नहीं है जिसकी मंज़ूरी दी गई थी, इसलिए कुछ नहीं भेजा गया।",
+  "In full": "पूरा",
+  Makes: "बनाता है",
+  "Nothing: every part is made already.": "कुछ नहीं: हर हिस्सा पहले से बना है।",
+  "Only a playbook that is not on and not busy can be removed. Pause it first.":
+    "केवल वही प्लेबुक हटाई जा सकती है जो चालू न हो और किसी काम में न लगी हो। पहले इसे रोकें।",
+  "Only a playbook that is not on and not busy can carry on installing.":
+    "केवल वही प्लेबुक इंस्टॉल होना जारी रख सकती है जो चालू न हो और किसी काम में न लगी हो।",
+  "Taken away": "हटाया जाता है",
+  "The parts are taken away newest first. If one cannot be, the older ones stay and you are told which.":
+    "हिस्से सबसे नए से शुरू करके हटाए जाते हैं। अगर कोई न हट सके, तो उससे पुराने रहते हैं और आपको बताया जाता है कि कौन सा।",
+  "These record types, with every record in them: {kept}": "ये रिकॉर्ड प्रकार, अपने हर रिकॉर्ड के साथ: {kept}",
+  "{name} cannot be billed yet: it needs {lacks}.": "{name} का बिल अभी नहीं बन सकता: इसके लिए {lacks} चाहिए।",
+  "{name} is in another state, so CGST and SGST do not apply, but GST is added as CGST and SGST. Change how GST is added, or bill this client by hand.":
+    "{name} दूसरे राज्य में है, इसलिए CGST और SGST लागू नहीं होते, पर GST CGST और SGST के रूप में जोड़ा जा रहा है। GST जोड़ने का तरीका बदलिए, या इस ग्राहक का बिल हाथ से बनाइए।",
+  "{name} is in the same state as you, so IGST does not apply, but GST is added as IGST. Change how GST is added, or bill this client by hand.":
+    "{name} आपके ही राज्य में है, इसलिए IGST लागू नहीं होता, पर GST IGST के रूप में जोड़ा जा रहा है। GST जोड़ने का तरीका बदलिए, या इस ग्राहक का बिल हाथ से बनाइए।",
+};

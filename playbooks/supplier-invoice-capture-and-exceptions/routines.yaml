@@ -1,0 +1,21 @@
+routines:
+  - id: find-firms
+    title: Find accountants and bookkeepers to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-firms}
+    why: A weekly batch of a few firms keeps each note personal and leaves you time to read it before it goes.
+  - id: open-months
+    title: Open last month for every active client
+    schedule: {monthly: 1, at: "08:00"}
+    do: {workflow: open-months}
+    why: A month opens the day it ends, so its files have somewhere to go and the desk knows when they are late.
+  - id: daily-close
+    title: Check the months whose files are in, and ask for the ones that are not
+    schedule: {working_days: true, at: "10:30"}
+    do: {workflow: close-month}
+    why: A morning run on working days checks a month the day its last file is accepted, and asks for missing files once a week rather than daily.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the first, from the registers reported in the month, keeps every figure on your invoice traceable.

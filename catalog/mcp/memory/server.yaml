@@ -1,0 +1,26 @@
+name: memory
+transport:
+  kind: stdio
+  command: npx
+  args:
+    - "-y"
+    - "@modelcontextprotocol/server-memory@2.2.3"
+  env: {}
+sign_in: none
+values:
+  - name: MEMORY_FILE_PATH
+    question: Where should it keep its file? Give the full path, ending in .jsonl.
+tools:
+  reads:
+    - read_graph
+    - search_nodes
+    - open_nodes
+  changes:
+    - create_entities
+    - create_relations
+    - add_observations
+  deletes:
+    - delete_entities
+    - delete_observations
+    - delete_relations
+fetches: npm @modelcontextprotocol/server-memory@2.2.3

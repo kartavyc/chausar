@@ -1,0 +1,18 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly review desk
+    every: month
+    for: {type: rv_business, bill_to: customer, if: "state == 'active'"}
+    components: [retainer]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. Each invoice names the requests sent and the drafts prepared in the month it covers.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - Requests and drafts are never held back to press for payment.
+disputes: A business that says a month was not served writes to you; you check the requests and drafts of that month against the invoice's counts and, if a month was not served, issue a credit note.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each business's state.

@@ -1,0 +1,37 @@
+# A home marked handed over with no version, and a room with no photo. Invented.
+{
+ "note": "A home marked handed over with no version and no yes from the people living there, and a room with no place in the walk. Invented.",
+ "records": [
+  {
+   "ref": "kothrud",
+   "type": "pw_property",
+   "state": "handed",
+   "fields": {
+    "client": "sunrise",
+    "ref": "kothrud-2bhk",
+    "kind": "apartment",
+    "configuration": "2 BHK",
+    "locality": "Kothrud",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false,
+    "photos_own": true,
+    "people_cleared": true,
+    "lived_in": true
+   }
+  },
+  {
+   "ref": "kothrud-hall",
+   "type": "pw_room",
+   "fields": {
+    "listing": "kothrud",
+    "broker": "sunrise",
+    "room_id": "hall",
+    "position": 0,
+    "room": "living",
+    "name": "Hall",
+    "photo": "asset_missing"
+   }
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: daily-brief
+version: 1.0.0
+title: Daily brief
+summary: Sorts deadlines, waiting decisions and blockers into a short working agenda.
+category: coordination
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [coordination]

@@ -1,0 +1,12 @@
+note: Invented business and person, for the scenario about a request the desk refuses. None is real.
+records:
+  - ref: vitalis
+    type: ll_client
+    state: found
+    fields:
+      business_name: Vitalis Wellness Supplements
+      contact_name: Rohan Gupta
+      email: rohan@vitaliswellness.example
+      city: Pune
+      found_at: https://vitaliswellness.example/contact
+      found_through: the contact page of your website

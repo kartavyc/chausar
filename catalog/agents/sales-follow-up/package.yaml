@@ -1,0 +1,30 @@
+format: chausar.package/1
+kind: agent
+id: sales-follow-up
+version: 1.0.0
+title: Sales follow-up
+summary: Watches open offers and deals and drafts the follow-ups that keep them moving.
+description: |
+  A teammate for the pipeline. It looks at offers that were sent and not answered and deals that
+  have not moved, says which ones need a nudge, and drafts each follow-up for you to read. It
+  changes a deal's notes, never its price, and it never sends.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+may:
+  - objects.query
+  - objects.get
+  - objects.update
+  - inbox.draft
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: offer
+  - records: opportunity
+tags: [sales, offers, follow-up]

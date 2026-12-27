@@ -1,0 +1,132 @@
+//! A turn that failed: another provider, a wait, or an honest end.
+
+use super::MAX_FAILURES;
+use crate::agent::Agent;
+use crate::message;
+use crate::run::live;
+use crate::run::waits::{self, WaitKind};
+use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get};
+use crate::session;
+use crate::types::*;
+use chausar_kernel::{Code, Error, Kernel, Ms, Result};
+use chausar_providers::{Choice, ProviderHub, Resolved};
+use rusqlite::params;
+
+/// The provider broke, refused or ran out. Try another if the owner allowed one, wait if waiting
+/// helps, and otherwise say so plainly.
+pub(super) fn failed(
+    k: &Kernel,
+    hub: &ProviderHub,
+    run: &Run,
+    a: &Agent,
+    provider: &str,
+    e: Error,
+    provider_activity: bool,
+) -> Result<()> {
+    tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
+    let mut tried = run.tried.clone();
+    if !tried.iter().any(|t| t == provider) {
+        tried.push(provider.to_string());
+    }
+    let switchable = ProviderHub::worth_falling_back(&e);
+    let other = if switchable && !provider_activity && !a.profile.wait_for_ai {
+        fallback(k, hub, a, &tried, &e)?
+    } else {
+        None
+    };
+    let failures = run.failures + 1;
+    let r = k.db().write(|tx| {
+        let now = get(tx, &run.id)?;
+        if now.state != RunState::Working {
+            return Ok(now);
+        }
+        if now.turn_open {
+            drive::interrupted(tx, &now, "The model was cut off.")?;
+        }
+        if let Some(why) = flow::over_limit(tx, &now)? {
+            return drive::exhaust(tx, &now, &why);
+        }
+        // The runtime may stop before reporting a tool event. The host also records calls
+        // independently. A failed turn with any such work needs a human check before retry.
+        if now.turn_open && (switchable || e.code == Code::Internal) && (provider_activity
+            || tx.query_row("SELECT EXISTS(SELECT 1 FROM run_calls WHERE run_id=? AND turn=?)",
+                params![run.id,run.turn], |r| r.get::<_,bool>(0))?) {
+            let stop = e.clone().recovery("A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.");
+            return drive::fail(tx, &now, &stop);
+        }
+        let current = crate::agent::get(tx, &run.agent_id)?;
+        if let Some(o) = &other
+            && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
+            let choice =
+                Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
+            flow::set_json(tx, &run.id, "choice", &choice)?;
+            flow::set_json(tx, &run.id, "tried", &tried)?;
+            message::note(
+                tx,
+                &run.workspace_id,
+                &run.conversation_id,
+                vec![Part::note(format!("{} Continuing with {}.", e.message, o.provider_name))],
+            )?;
+            return get(tx, &run.id);
+        }
+        tx.execute("UPDATE runs SET failures=? WHERE id=?", params![failures, run.id])?;
+        let wait = |title: String, until: Option<Ms>| -> Result<Run> {
+            waits::on(tx, &now, WaitKind::Provider, &format!("provider:{provider}"), &title, until)?;
+            tx.advance::<RunMachine>(&run.id, RunEvent::Wait, Some(&title))?;
+            flow::next(tx, &run.conversation_id)?;
+            get(tx, &run.id)
+        };
+        let shown = Part::Error { error: Error { detail: None, ..e.clone() } };
+        match e.code {
+            Code::AuthRequired | Code::Missing => {
+                message::note(tx, &run.workspace_id, &run.conversation_id, vec![shown])?;
+                wait(e.message.clone(), None)
+            }
+            Code::RateLimited => {
+                let at = e.data.as_ref().and_then(|d| d["retry_at"].as_i64()).filter(|t| *t > tx.now);
+                let at = at.unwrap_or(tx.now + flow::patience(failures));
+                if failures == 1 {
+                    message::note(
+                        tx,
+                        &run.workspace_id,
+                        &run.conversation_id,
+                        vec![Part::note(format!(
+                            "{} It continues by itself when the limit resets.",
+                            e.message
+                        ))],
+                    )?;
+                }
+                wait(e.message.clone(), Some(at))
+            }
+            Code::Unavailable | Code::Timeout if failures <= MAX_FAILURES => {
+                wait(format!("{} Trying again soon.", e.message), Some(tx.now + flow::patience(failures)))
+            }
+            Code::Internal if failures <= 1 => {
+                // Possibly a broken session. Once more, from the history.
+                session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
+                get(tx, &run.id)
+            }
+            _ => drive::fail(tx, &now, &e),
+        }
+    })?;
+    live::signal(k, &r, None);
+    Ok(())
+}
+/// The agent's own list first, then the owner's.
+fn fallback(
+    k: &Kernel,
+    hub: &ProviderHub,
+    a: &Agent,
+    tried: &[String],
+    e: &Error,
+) -> Result<Option<Resolved>> {
+    for c in &a.profile.fallbacks {
+        if c.provider_id.as_ref().is_some_and(|p| !tried.contains(p))
+            && k.db().read(|db| hub.check_pick(db, &a.workspace_id, c)).is_ok()
+            && let Ok(r) = hub.resolve(k, &a.workspace_id, c)
+        {
+            return Ok(Some(r));
+        }
+    }
+    hub.fallback(k, &a.workspace_id, tried, e)
+}

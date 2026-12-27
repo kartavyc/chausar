@@ -1,0 +1,179 @@
+customer:
+  who: Owners of local service businesses, a clinic, salon, workshop or restaurant, with real customers every day, a Google Business Profile they manage themselves, and few reviews or reviews nobody has answered.
+  size: One to five locations, ten to a few hundred customers a week, and a front desk that already writes down each visit.
+  where: India, found through the business's own public page and through local traders' and professionals' groups that allow a reply with a method.
+  buyer: The owner decides, and the person at the front desk is the one who keeps the visit list.
+  signals:
+    - A harsh review appeared and nobody replied to it.
+    - A competitor down the road shows many times the reviews that the owner has.
+    - The owner is tidying their Google profile and finds reviews from months ago with no reply.
+    - A new branch opened and has almost no reviews.
+  not_for:
+    - Owners who want only the happy customers asked, or a reward, discount or gift for a review. Both are refused whatever the reason.
+    - Owners who want us to write reviews, post as customers, or push an honest bad review off the profile.
+    - Businesses with no record of who visited, or whose customers never agreed to hear from them after a visit.
+    - Owners who want us to post replies ourselves or to sign in to their profile. The owner posts.
+
+problem:
+  statement: "A business with good work has few reviews because nobody asks, and the reviews it does have go unanswered or get the same stock thanks. Owners also believe a small reward for a review is harmless; the platform's own policy says it is not."
+  cost: Customers choose a place by its reviews and its replies, and a review nobody answers reads as a business that does not care. An owner who buys or steers reviews breaks the platform's own policy for reviews.
+  alternatives:
+    - The owner asks customers across the counter now and then, and replies when they remember.
+    - Review software on a monthly subscription, whose price is in the nicejob-compare source; it sends requests but the replies are still written by the owner.
+    - A freelancer from a marketplace who may promise a number of reviews, which is the one thing nobody can honestly promise.
+    - Nothing.
+
+outcome:
+  statement: Every customer who really visited and agreed to be contacted gets the same honest request for a review after the visit, every review the business sends us gets a draft reply the owner can approve and post, and each month the owner sees what was asked, what was not asked and why, and how the reviews and replies stand.
+  measured_by: [requests_sent, held_back, reviews_in, replies_posted]
+
+offer:
+  name: Review requests and reply drafts
+  summary: You send the visit list your desk already keeps. We ask each real, consenting customer for an honest review, the same words to everyone, from your own mailbox. You send us the reviews that arrive and we draft a reply to each. You approve and post. Nothing is posted by us.
+  deliverables:
+    - what: A request for an honest review to every customer on your lists who visited, agreed to be contacted and is not staff or family, within the days you set after the visit, from your own mailbox, the same words for everyone and approved by us word for word before it goes.
+      by: [ask]
+    - what: A list of who was not asked and why, so a missing customer is never a silence.
+      by: [ask, report]
+    - what: A draft reply to each review you send us, a plain thanks that confirms nothing where a review names a health or private matter, in a letter that waits for your approval. You post it yourself.
+      by: [draft]
+    - what: What you decide about each draft recorded, a reply posted, a change wanted or none.
+      by: [decide]
+    - what: A letter on the first of each month showing requests sent, customers not asked and why, reviews received by stars, and where each reply stands.
+      by: [report]
+  includes:
+    - what: A monthly invoice from us, with the requests sent and the drafts prepared in the month it covers.
+      by: [monthly]
+  excludes:
+    - Posting a review or a reply, signing in to your profile, or holding a password.
+    - Rewards, discounts or gifts for a review, and any request that treats customers differently by how happy they seem.
+    - Writing reviews, asking friends or staff to write them, or pressing anyone to remove an honest review.
+    - A promise of a number of reviews or stars. We ask; customers decide what to write.
+    - Replies to a clinical matter. A review that names health is answered by you, in your own words.
+  cycle: Requests are prepared each working morning for customers whose visit is within your days; reviews are drafted each working morning; a letter goes on the first of each month.
+  pilot: Two real reviews are drafted free before you pay, so you can read the tone against your own.
+
+pricing:
+  model: A monthly fee for each business, for the requests, the drafts and the report. Never a fee per review or per star.
+  components:
+    - id: retainer
+      label: Monthly review desk
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every business that was active during it; a month they start or leave partway through is charged as the owner chose.
+  guidance:
+    - Price the work of asking and replying, which is the same in a month when no new review came.
+    - Weigh how many customers a week the business sees and how many reviews arrive to draft for.
+    - A fee that rises with reviews or stars pays you for what customers write, so it is never offered.
+
+economics:
+  assumptions:
+    - id: reviews_per_month
+      label: Reviews a business sends us in a month
+      value: 8
+      unit: reviews
+      source: estimate
+      note: Not measured. Count them for the first three businesses.
+    - id: draft_minutes
+      label: Owner minutes to read and approve one draft reply
+      value: 4
+      unit: minutes
+      source: estimate
+      note: Time the first twenty drafts.
+    - id: request_minutes
+      label: Owner minutes to look over one day's requests
+      value: 5
+      unit: minutes
+      source: estimate
+      note: One look at a day's batch; replace after a month.
+    - id: working_days
+      label: Working days in a month
+      value: 24
+      unit: days
+      source: estimate
+      note: Set to your own days.
+    - id: report_minutes
+      label: Owner minutes to read and approve the monthly report
+      value: 15
+      unit: minutes
+      source: estimate
+      note: Time the first three.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure.
+    - id: compute_cost
+      label: Messaging and model cost per business per month
+      value: 300
+      unit: rupees
+      source: estimate
+      note: Check the provider's usage report after the first month.
+  formulas:
+    - id: monthly_minutes
+      label: Owner minutes per business per month
+      expr: a.reviews_per_month * a.draft_minutes + a.working_days * a.request_minutes + a.report_minutes
+      unit: minutes
+    - id: monthly_cost
+      label: Cost per business per month
+      expr: a.compute_cost + f.monthly_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: monthly_margin
+      label: Margin per business per month
+      expr: params.monthly_fee - f.monthly_cost
+      unit: rupees
+  sensitivity:
+    - The minutes spent on a day's requests decide how many businesses one person can run; approve a day's batch in one look.
+    - A business that sends many reviews costs more drafting time than the flat fee covers.
+    - The fee has to stand without any promise about reviews or stars.
+
+limits:
+  - id: no-reward
+    kind: platform
+    rule: A reward, discount, gift or payment for a review is not allowed by the platform's policy, and neither is a reward for changing or removing one.
+    handling: The request has no offer in it and the check refuses any request that has one. An owner who asks for a reward is refused in writing.
+    sources: [google-contribution-policy, google-reviews-help]
+    enforced_by: [request_no_reward]
+  - id: no-gating
+    kind: platform
+    rule: A business may not choose to ask only the customers likely to be positive, or discourage negative reviews. Everyone who may be asked gets the same request.
+    handling: The visit list has no field for how a customer felt, a column that is not read is named to the owner, the request words say nothing of rating, and the only reasons a customer is not asked are the ones in the list of reasons.
+    sources: [google-contribution-policy]
+    enforced_by: [request_neutral, customer_agreed, customer_not_related, visit_proved, visit_recent, contact_known]
+  - id: real-customers
+    kind: platform
+    rule: A review has to come from a real experience, so only a person with a visit on the business's own list, with its bill or booking number, is asked, and never staff, family or friends of staff.
+    handling: A visit with no number, no date, or marked staff or family is not asked and is counted in the report.
+    sources: [google-contribution-policy, bis-online-reviews]
+    enforced_by: [visit_proved, customer_not_related]
+  - id: consent-and-stop
+    kind: privacy
+    rule: A customer is written to only if they agreed to be contacted after the visit, asked once, and never again after they say stop. India's data protection rules for consent notices are still coming into force and are for the owner's own advisor.
+    handling: The list carries each person's agreement; a person with none is not asked. One request to a person, ever; a stop is kept for good and stops that person on every later list.
+    sources: [google-reviews-help]
+    enforced_by: [customer_agreed, contact_known]
+  - id: public-replies
+    kind: privacy
+    rule: A reply is public, so it carries no number, address, health detail, price or visit detail of the customer, and does not accuse or admit fault.
+    handling: A draft is checked in code for digits, addresses, health words, offers and words of blame. A review that names a health or private matter gets only a plain thanks that confirms nothing, for the owner to rewrite.
+    sources: [google-reviews-help]
+    enforced_by: [reply_no_private_facts, reply_no_offer, reply_no_blame, reply_length]
+  - id: owner-posts
+    kind: platform
+    rule: The desk never signs in to a profile, never posts a reply and never holds a password. Replies are posted by the owner.
+    handling: No tool of the desk posts; a permission refuses any agent a browser that could. The owner tells us the day they posted.
+    sources: [google-reviews-help]
+  - id: one-a-day
+    kind: platform
+    rule: One message a day reaches one person, and a yes you gave to a message runs out three days after its turn.
+    handling: All drafts for a business go in one letter a day. A request whose yes ran out comes back for approval and is not sent without it.
+    sources: [google-reviews-help]
+
+check_before_relying:
+  - "The wording of the platform's policy changes. Two Google pages were read directly on 17 December 2026; a third, on the consequences for a profile, was seen only as a search listing and is not relied on. A person must read the current pages before a business is told what is allowed."
+  - "Whether a review request counts as a transactional or a promotional message under India's telecom and data protection rules. Nothing in this playbook states it. Requests go by email from the business's own mailbox to customers who agreed to be contacted; the owner's advisor should confirm that this agreement is enough."
+  - "Whether IS 19000:2022 on online reviews has become binding. It was read in a secondary summary dated December 2022 as voluntary at first. It is not stated to any customer."
+  - "Medical advertising and confidentiality rules for clinics. The desk never replies to a clinical matter and never confirms that a reviewer was a patient; what a clinic may say publicly is for its own council or lawyer."
+  - "Every business, review, customer and date in the tests is invented."

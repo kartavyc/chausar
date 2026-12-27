@@ -1,0 +1,19 @@
+format: chausar.package/1
+kind: skill
+id: weekly-summary
+version: 1.0.0
+title: Weekly summary
+summary: The shape of a one-screen weekly report on money, sales and what needs attention.
+category: reports
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+tags: [reports]

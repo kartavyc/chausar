@@ -1,0 +1,146 @@
+types:
+  - name: rc_referrer
+    title: Accountant
+    plural: Accountants
+    icon: users
+    description: "A chartered accountant or company secretary who looks after small businesses, found by the weekly search and written to once, who may introduce clients."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: name, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page the firm is listed on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the accountant would recognise, such as their firm's own website."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our one note to this firm is prepared or sent; no second note follows.}
+        - {name: talking, explain: They answered.}
+        - {name: referring, explain: They have introduced a client., final: true}
+        - {name: declined, explain: "They said no, asked us not to write, or were already on file.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: answered, to: talking, by: [system]}
+        - {from: written, event: introduced, to: referring, by: [system]}
+        - {from: talking, event: introduced, to: referring, by: [system]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: talking, event: decline, to: declined, by: [system, owner]}
+
+  - name: rc_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: "A small business that hires the desk to keep its renewals and filing dates, from the first introduction to the end of the engagement."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Who receives the reminders, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - name: source
+        title: How they came to us
+        kind: select
+        options: [referrer, trade_group, asked_us, own_network]
+      - {name: referred_by, title: Introduced by, kind: relation, to: rc_referrer}
+      - name: entity_type
+        title: Kind of business
+        kind: select
+        options: [proprietorship, partnership, llp, private_limited, other]
+      - {name: staff_count, title: Staff, kind: integer}
+      - {name: registrations_text, title: What they say they hold, kind: long_text, help: "In their own words: GST, shop licence, FSSAI, provident fund and so on."}
+      - {name: certificates_at_hand, title: They have the certificates and last acknowledgements, kind: boolean}
+      - {name: wants_us_to_file, title: Asked us to sign in to a portal or file for them, kind: boolean, help: "Set only when they ask us to use their login or to file. Asking us to remind them is not that."}
+      - {name: ca_name, title: Their accountant, kind: text}
+      - {name: ca_email, title: Their accountant's email, kind: text, sensitive: true, help: "An address, or the word none."}
+      - {name: ca_may_be_written, title: We may send their accountant the date that has passed, kind: boolean}
+      - {name: register_agreed, title: The client has read their register and agrees with it, kind: boolean}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: "The organisation your invoices to this client are made out to."}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+    states:
+      states:
+        - {name: prospect, explain: "Introduced or found; we have written once and wait for their answer."}
+        - {name: qualified, explain: Their situation fits the service; a proposal is waiting for the owner.}
+        - {name: proposed, explain: Proposal sent; waiting for their answer.}
+        - {name: onboarding, explain: "They agreed; collecting their answers and their list of registrations."}
+        - {name: active, explain: Reminders running and the monthly letter going out.}
+        - {name: declined, explain: "Not a fit, or they said no. Nothing more is sent.", final: true}
+        - {name: ended, explain: The engagement has finished and no reminder is sent., final: true}
+      transitions:
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_us_to_file", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "fields.register_agreed and not empty(fields.contact_name)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: rc_item
+    title: Registration, licence or filing
+    plural: Registrations, licences and filings
+    icon: calendar
+    description: "One date a client must meet: a filing, or the end of a licence. It is read on an official page before anything is sent about it, reminded as the date comes near, and closed with the acknowledgement the client gives."
+    title_field: what
+    fields:
+      - {name: client, title: Client, kind: relation, to: rc_client, required: true}
+      - {name: what, title: What it is, kind: text, required: true, help: "In the client's words, with the form or licence named."}
+      - {name: authority, title: Who it is filed with or issued by, kind: text, required: true}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [filing, licence]
+      - name: repeat
+        title: How often it comes round
+        kind: select
+        options: [none, monthly, quarterly, half yearly, yearly]
+      - {name: reference, title: Registration or licence number, kind: text}
+      - {name: documents_needed, title: What the client gets ready, kind: long_text}
+      - {name: due_on, title: The date, kind: date, required: true}
+      - {name: rule_due_on, title: "The date by the rule, before any extension", kind: date}
+      - {name: extension_note, title: The notification that moved the date, kind: text}
+      - {name: source_url, title: The official page the date was read on, kind: url}
+      - {name: read_on, title: The day that page was read, kind: date}
+      - {name: ask_ca, title: To be confirmed with the client's accountant, kind: boolean}
+      - {name: reminders_sent, title: Reminders sent for this date, kind: integer}
+      - {name: done_on, title: Done on, kind: date}
+      - {name: done_month, title: Month it was done, kind: text, help: "Like 2027-01."}
+      - {name: ack_reference, title: Acknowledgement number, kind: text}
+      - {name: days_left, title: Days to the date, kind: computed, expr: "days_until(fields.due_on)"}
+    states:
+      states:
+        - {name: draft, explain: "From the client's list; no official page read yet. Never reminded; listed in the monthly letter as not yet checked."}
+        - {name: checked, explain: "The date was read on an official page. Reminders run."}
+        - {name: overdue, explain: "The date passed and no acknowledgement is recorded."}
+        - {name: done, explain: The client gave an acknowledgement., final: true}
+        - {name: withdrawn, explain: "It does not apply, or the engagement ended.", final: true}
+      transitions:
+        - {from: draft, event: check, to: checked, guard: "not empty(fields.source_url) and not empty(fields.read_on)", by: [owner, system]}
+        - {from: checked, event: lapse, to: overdue, guard: "days_since(fields.due_on) >= 1", by: [system]}
+        - {from: checked, event: done, to: done, guard: "not empty(fields.ack_reference) and not empty(fields.done_on)", by: [owner, system]}
+        - {from: overdue, event: done, to: done, guard: "not empty(fields.ack_reference) and not empty(fields.done_on)", by: [owner, system]}
+        - {from: draft, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: checked, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: overdue, event: withdraw, to: withdrawn, by: [owner]}
+
+  - name: rc_reminder
+    title: Reminder
+    plural: Reminders
+    icon: bell
+    description: One reminder prepared for one item. It counts, and appears on the month's invoice, only once outreach shows it was sent.
+    title_field: label
+    fields:
+      - {name: label, title: Label, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: rc_client, required: true}
+      - {name: item, title: Item, kind: relation, to: rc_item, required: true}
+      - {name: month, title: Month, kind: text, help: "Like 2027-01."}
+      - {name: sent_on, title: Day it was seen to have left, kind: date}
+      - {name: sequence, title: The message in outreach, kind: text}
+      - {name: before, title: Reminders the item had had before this one, kind: integer, help: "Kept so a reminder that did not go can be tried again."}
+      - {name: due_on_then, title: The date it was prepared for, kind: date}
+      - {name: sent, title: It really left, kind: boolean, help: "Set only when outreach shows the message was sent. A reminder you did not approve, or one held back because the item changed, is never counted."}
+      - {name: dropped, title: It will not go, kind: boolean, help: "Set when its item was closed or changed before the message left."}
+      - {name: days_before, title: Days before the date, kind: integer}

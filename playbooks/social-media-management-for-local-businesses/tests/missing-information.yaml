@@ -1,0 +1,24 @@
+# What is missing or wrong is said, never filled in. Times are in Nashik.
+id: missing-information
+title: No picture, another shop's picture, and a clinic's post nobody licensed has read
+kind: missing_information
+fixtures: [fixtures/shops.yaml, fixtures/protections.yaml]
+steps:
+  # No picture at all: the post is not ready and cannot be written.
+  - check: {id: post_ready, record: glow-no-picture, expect: fail}
+  - transition: {record: glow-no-picture, event: write, expect: refused}
+  # A picture that is another shop's, though the name looks right.
+  - check: {id: picture_is_theirs, record: glow-leaf-picture, expect: fail}
+  - check: {id: post_ready, record: glow-leaf-picture, expect: fail}
+  - transition: {record: glow-leaf-picture, event: write, expect: refused}
+  # Its own picture is fine.
+  - check: {id: picture_is_theirs, record: glow-own-picture, expect: pass}
+  - check: {id: post_ready, record: glow-own-picture, expect: pass}
+  - transition: {record: glow-own-picture, event: write, expect: drafted}
+  # A clinic's post is not shown as ready until its own licensed person has read it.
+  - check: {id: professional_read, record: clinic-unread, expect: fail}
+  - check: {id: professional_read, record: clinic-read, expect: pass}
+  - transition: {record: clinic-unread, event: yes, expect: refused}
+  # Words that promise a result are held and shown to the owner; the post stays as it was.
+  - workflow: {id: write-post, input: {post_id: $fixture:glow-claims}, answers: {write: {caption: "Guaranteed hair growth in a week, 100% results.", alt: "A salon chair by a mirror."}}, choices: {held: noted}, expect: {}}
+  - call: {op: objects.get, input: {id: $fixture:glow-claims}, expect: {output: {state: planned}}}

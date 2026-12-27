@@ -1,0 +1,33 @@
+# The researcher reads the same price page twice in a month, or the monthly look is run twice. The second capture is set aside with its reason,
+# nothing is added by a second look, and a second run of the brief makes no second brief. Every approval and choice is the scenario's, standing in for the owner as a test.
+id: same-capture-twice
+title: "The same page read twice is kept once, and a month has one brief"
+kind: duplicate
+fixtures:
+  - fixtures/tara.yaml
+model: []
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Spice: tiffin price, read 1", "client": "$fixture:tara", "competitor": "$fixture:spice", "kind": "price", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The weekday tiffin is listed at 160 rupees.", "before": "It was listed at 150 rupees.", "first_look": false, "price_number": 160, "price_currency": "INR", "source_url": "https://spicebox.example/menu", "captured_on": "2026-12-30", "snapshot_ref": "saved/tara/2026-12/spice-menu-1.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Spice: tiffin price, read 2", "client": "$fixture:tara", "competitor": "$fixture:spice", "kind": "price", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The weekday tiffin is listed at 160 rupees.", "before": "It was listed at 150 rupees.", "first_look": false, "price_number": 160, "price_currency": "INR", "source_url": "https://spicebox.example/menu", "captured_on": "2026-12-30", "snapshot_ref": "saved/tara/2026-12/spice-menu-2.txt"}}, "expect": {}}}
+  - {"workflow": {"id": "check-month", "answers": {"draft": {"written": 0}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}, {"field": "state", "op": "eq", "value": "rejected"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}, {"field": "reject_reason", "op": "eq", "value": "The same page, kind and month were already kept."}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  # Run again: nothing is waiting, so nothing changes.
+  - {"workflow": {"id": "check-month", "answers": {"draft": {"written": 0}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"workflow": {"id": "collect-month", "answers": {"collect": {"recorded": 0}}, "expect": {}}}
+  - {"workflow": {"id": "collect-month", "answers": {"collect": {"recorded": 0}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  # Run again at once.
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_brief", "where": [{"field": "client", "op": "eq", "value": "$fixture:tara"}], "limit": 200}, "expect": {"output": {"total": 1}}}}

@@ -1,0 +1,131 @@
+note: Invented brokers, people, registrations and addresses. They stand for what the weekly search records from public pages and what brokers send; none is real.
+records:
+  - ref: godavari
+    type: re_broker
+    state: found
+    fields:
+      firm: Godavari Homes
+      contact_name: Anil Patwardhan
+      email: anil@godavarihomes.example
+      city: Nashik
+      found_at: https://godavarihomes.example/
+      found_through: your own website, which lists flats on Gangapur Road without their registration numbers
+      old_site: https://godavarihomes.example/
+  - ref: trimbak
+    type: re_broker
+    state: found
+    fields:
+      firm: Trimbak Road Properties
+      contact_name: Sunita Kale
+      email: sunita@trimbakprops.example
+      city: Nashik
+      found_at: https://trimbakprops.example/contact
+      found_through: your page on a business directory you keep yourself
+  - ref: trimbak-old
+    type: re_broker
+    state: written
+    fields:
+      firm: Trimbak Road Properties (Satpur office)
+      contact_name: Sunita Kale
+      email: sunita@trimbakprops.example
+      city: Nashik
+  - ref: nikhil
+    type: re_broker
+    state: onboarding
+    fields:
+      firm: Nashik Road Realty
+      contact_name: Nikhil Bhosale
+      email: nikhil@nashikroadrealty.example
+      phone: "+91 90000 33333"
+      office: Bytco Point, Nashik Road
+      city: Nashik
+      state_name: Maharashtra
+      listings_count: 8
+      answers_within_hours: 6
+  - ref: nikhil-launch
+    type: re_listing
+    fields:
+      broker: nikhil
+      ref: deolali-2bhk
+      project: Deolali Meadows
+      kind: apartment
+      configuration: 2 BHK
+      locality: Deolali Camp
+      city: Nashik
+      status: new_launch
+      needs_rera: true
+  - ref: room-ok
+    type: re_room
+    fields:
+      listing: nikhil-launch
+      broker: nikhil
+      room_id: living
+      position: 1
+      room: living_room
+      photo: asset_fixture_living
+  - ref: room-unplaced
+    type: re_room
+    fields:
+      listing: nikhil-launch
+      broker: nikhil
+      room_id: kitchen
+      position: 0
+      room: kitchen
+      photo: asset_fixture_kitchen
+  - ref: pushy
+    type: re_broker
+    state: written
+    fields:
+      firm: Shreeji Spaces
+      contact_name: Mahesh Rathi
+      email: mahesh@shreejispaces.example
+      city: Nashik
+      found_through: your own website, which lists flats at Mumbai Naka
+      listings_count: 20
+      agent_rera: A51700009915
+      answers_within_hours: 12
+      owns_photos: true
+      wants_banned_claims: true
+  - ref: kalyani
+    type: re_broker
+    state: onboarding
+    fields:
+      firm: Kalyani Estates
+      contact_name: Pooja Kalyani
+      email: pooja@kalyaniestates.example
+      phone: "+91 90000 44444"
+      office: Canada Corner, Nashik
+      city: Nashik
+      state_name: Maharashtra
+      agent_rera: A51700012040
+      rera_authority: MahaRERA
+      rera_site: https://maharera.maharashtra.gov.in
+      listings_count: 6
+      answers_within_hours: 4
+  - ref: deccan
+    type: re_broker
+    state: live
+    fields:
+      firm: Deccan Nest Realtors
+      contact_name: Farah Shaikh
+      email: farah@deccannest.example
+      city: Nashik
+  - ref: enq-sorted
+    type: re_enquiry
+    state: passed_on
+    fields:
+      broker: kalyani
+      enquiry_id: enq_fixture_0001
+      listing_ref: canada-2bhk
+      timeline: 6m
+      visit: "yes"
+      loan: "no"
+      tier: warm
+      received_on: "2026-12-16"
+  - ref: enq-unsorted
+    type: re_enquiry
+    state: new
+    fields:
+      broker: kalyani
+      enquiry_id: enq_fixture_0002
+      listing_ref: no listing named

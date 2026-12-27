@@ -1,0 +1,143 @@
+customer:
+  who: Brokers, channel partners and small developers who sell or let homes and want a visitor to see the inside of one before driving across town for a visit.
+  size: One to twenty people. Whoever shows homes also takes the photos on their own phone.
+  where: India. Clients come by introduction from other clients and from the brokers' meetings in your city.
+  buyer: The broker or the developer's sales head; the person who shows the home usually takes the photos.
+  signals:
+    - Buyers ask for "more photos" or a video call before they agree to a visit.
+    - A home is far from the city centre, so a wasted visit costs half a day.
+    - A launch needs its sample flat shown on the developer's own page with its registration beside it.
+    - The client already has their own site or listing page and wants something to link to from it.
+  not_for:
+    - Anyone who wants a 3D model, a 360 tour you can turn around in, or drone footage. This service joins flat photos; it says so before taking money.
+    - A home where the people living in it have not agreed in writing to photos of their rooms being published.
+    - Photos from another flat, a brochure or a stock library passed off as this home.
+    - A project that needs a registration to be advertised and has none.
+
+problem:
+  statement: A buyer scrolling a listing sees six unrelated photos and cannot tell which room leads to which, how big the kitchen is next to the living room, or whether the photos are of this flat at all. They either drive out to see a home that does not suit them or do not ask about it.
+  cost: Half-days lost on visits that were never going to end in a sale, and buyers who never ask because the listing told them too little.
+  alternatives:
+    - A 360 capture by a specialist with a special camera; better for turning around in a room, and priced and booked accordingly.
+    - A video walk on WhatsApp, which is gone once the call ends and shows nothing to the next buyer.
+    - A photo album with no order, which most listings already have.
+    - Nothing.
+
+outcome:
+  statement: The client gets pages for one home, in English and Hindi when chosen, that walk a visitor through it room by room in the order the client walks it, with the ways from each room to the next marked on the photo, the floor plan with each room on it, the client's registration and the project's, and call and WhatsApp buttons. The pages work from a folder without a connection and are the client's to keep and put wherever they like.
+  measured_by: [walks_handed_over, walks_in_hand, corrections_asked]
+
+offer:
+  name: A walkthrough of one home
+  summary: You take a photo of each room on your phone as you walk the home and fill in a short room sheet. We turn them into pages that walk a buyer through it room by room, check every page, show you the result, make one round of corrections and hand the pages over for you to keep.
+  deliverables:
+    - what: Your photos taken into the library as yours, for the web only, and your room sheet read in code; a sheet that names a missing photo, a room that is not there or a spot off the photo is sent back with the row.
+      by: [rooms]
+    - what: Pages for the home, room by room with the ways between rooms marked on each photo, the floor plan when you send one, the home's and your registrations, and call and WhatsApp buttons; they work with a tap, the keyboard and with no script at all.
+      by: [make]
+    - what: A first version to look at, one round of corrections, and the final version handed over as a folder and a zip with notes for whoever puts it online.
+      by: [show, corrections, hand]
+  includes:
+    - what: Our invoices, half after your yes and half after the handover.
+      by: [first-half, second-half]
+  excludes:
+    - A 3D model, a 360 tour, drone or video work, or photographing the home ourselves. The walkthrough is made of your flat photos.
+    - Putting the pages online, a domain or hosting. They are files; your web person or listing page takes them.
+    - Retouching that changes what a room looks like, furniture added by a computer, or photos of any other home.
+    - Legal advice on what an advertisement must show. Your advocate decides that.
+  cycle: About a week from the photos to the handover, most of it waiting for the room sheet to be right and for your look at the first version.
+  pilot: One home of yours, at the same price, so you can see a buyer's reaction before you order more.
+
+pricing:
+  model: A price for each home, in two halves.
+  components:
+    - id: first_half
+      label: Walkthrough of one home, first half
+      kind: fixed
+      price: first_half
+      when: Billed on the first of the month after the client says yes to this home.
+    - id: second_half
+      label: Walkthrough of one home, second half
+      kind: fixed
+      price: second_half
+      when: Billed on the first of the month after the client says the walkthrough is right.
+  guidance:
+    - Time your first three homes from the first photo to the handover, and price from those hours, not from what a 360 capture costs.
+    - A home with more than ten rooms, or a whole project with amenities, is a separate price you quote yourself before the yes.
+    - Say the price and the halves before any photo is sent; a client who feels surprised by an invoice does not order a second home.
+
+economics:
+  assumptions:
+    - id: owner_hours_walk
+      label: Owner hours on one home, from the first photo to the handover
+      value: 3
+      unit: hours
+      source: estimate
+      note: Mostly getting the room sheet right with the client and the round of corrections. Time the first three homes and replace this.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 700
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure.
+    - id: compute_cost
+      label: Model and messaging cost for one home
+      value: 60
+      unit: rupees
+      source: estimate
+      note: A model only reads the client's emails; check the provider's usage after the first month.
+    - id: homes_per_month
+      label: Homes walked through in a month
+      value: 6
+      unit: homes
+      source: estimate
+      note: What one owner can do beside other work; the handed-over count shows the real figure after a quarter.
+  formulas:
+    - id: price_per_home
+      label: What one home pays in all
+      expr: params.first_half + params.second_half
+      unit: rupees
+    - id: margin_per_home
+      label: Left from one home after the owner's time and running cost
+      expr: f.price_per_home - a.owner_hours_walk * a.owner_hour_value - a.compute_cost
+      unit: rupees
+    - id: month_margin
+      label: Left from a month's homes
+      expr: f.margin_per_home * a.homes_per_month
+      unit: rupees
+  sensitivity:
+    - Rounds of corrections decide the hours. A client who sends a new sheet three times costs three times the time; the corrections_asked count shows who.
+    - The service is worth what a buyer's skipped visit is worth to the client. If clients do not order a second home, the price or the pages are wrong.
+
+limits:
+  - id: registration-shown
+    kind: law
+    rule: A home that needs a registration to be advertised shows the project's RERA number and the authority's website on its pages, and gets no walkthrough without one.
+    handling: The intake asks for both registrations; you read them on the authority's register; the make step refuses a home marked as needing one that has none, and tells the client.
+    sources: [maharera-ads, completed-projects]
+    enforced_by: [registration_for_this_home]
+  - id: own-photos-only
+    kind: ethics
+    rule: Only photos of this home that the client took or holds in writing, nothing staged by a computer, and no photo used for two homes.
+    handling: Each photo goes into the library as the client's, for the web only; the site refuses a staged or AI-made picture; the make step refuses a photo that already stands in another home's walkthrough.
+    sources: [maharera-ads]
+    enforced_by: [rooms_from_this_home]
+  - id: people-in-photos
+    kind: privacy
+    rule: No face, name, family picture or document can be made out, and a home someone lives in is shown only with their written yes.
+    handling: The intake asks; a job whose answers are not all a plain yes cannot move to building, and the make step names what is missing.
+    sources: [dpdp-phasing]
+    enforced_by: [photos_cleared]
+  - id: not-3d
+    kind: professional
+    rule: The walkthrough is never called 3D, 360 or virtual reality.
+    handling: The price note, the pages and the handover say what it is; a client who needs a capture is told to find a specialist.
+    sources: [maharera-ads]
+    enforced_by: [plain_letter]
+
+check_before_relying:
+  - "MahaRERA's circular on advertisements, word for word, with the client's advocate. Only news reports were read. The pages show the project's number and the authority's website; Chausar draws no QR code."
+  - "Whether a completed home still needs its registration in your state. The intake asks for it anyway."
+  - "Whether the people living in a resale or rented home have agreed in writing; the client must hold that yes, not you."
+  - "What 'one round of corrections' covers, in your own words, before the first client: a new photo of a room and changed ways are in it; a new home is not."
+  - "That this is flat photos joined together. A walk you can turn around in needs a 360 camera or a capture service, which this playbook does not have; the content studio's 360 page is not part of the handed-over pages."

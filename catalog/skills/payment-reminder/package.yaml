@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: skill
+id: payment-reminder
+version: 1.0.0
+title: Payment reminder
+summary: Writes a polite, firm reminder for a late invoice, matched to how late it is.
+description: |
+  Steps an agent follows to write a reminder for an unpaid invoice: what to check first, three
+  tones by how late it is, what every reminder must say, and when to stop and hand it to the
+  owner instead. The reminder is always a draft.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+tags: [invoices, reminders, collections]

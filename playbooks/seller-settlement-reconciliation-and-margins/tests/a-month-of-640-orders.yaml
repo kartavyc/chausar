@@ -1,0 +1,36 @@
+# An invented tea seller with 640 orders in October: 630 settled, ten never paid, eighty with a fee above the fee card and six with tax collected at source above the rate. The expected figures were worked out outside the playbook, in plain arithmetic, by the script that made the fixtures; the playbook matches the month and must come to the same figures. The records are fixtures, not a file read through the intake: the intake is exercised by the other scenarios, and a scenario file may not exceed 256 KB, which a 5,000-row settlement report does.
+id: a-month-of-640-orders
+title: A month of 640 orders is matched and reported whole
+kind: normal
+fixtures: [fixtures/meera-month.yaml, fixtures/meera-orders.yaml, fixtures/meera-lines-1.yaml, fixtures/meera-lines-2.yaml]
+steps:
+  - check: {id: files_complete, record: meera-oct, expect: pass}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:meera-oct"}
+      expect: {"output": {"state": "reported", "fields": {"orders_count": 640, "orders_paid": 630, "orders_unpaid": 10, "orders_waiting": 0, "findings_count": 96, "expected_total": {"minor": 20498803, "currency": "INR"}, "settled_total": {"minor": 19985814, "currency": "INR"}, "bridge_unpaid": {"minor": 321889, "currency": "INR"}, "bridge_fee": {"minor": 188800, "currency": "INR"}, "bridge_tax": {"minor": 2300, "currency": "INR"}, "bridge_unknown": {"minor": 0, "currency": "INR"}, "bridge_not_explained": {"minor": 0, "currency": "INR"}, "closing_gap": {"minor": 0, "currency": "INR"}, "payouts_total": {"minor": 19985814, "currency": "INR"}, "bank_total": {"minor": 19985814, "currency": "INR"}}}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_finding", "where": [{"field": "kind", "op": "eq", "value": "fee_over_card"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 80}}]}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_finding", "where": [{"field": "kind", "op": "eq", "value": "unpaid_order"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 10}}]}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_finding", "where": [{"field": "kind", "op": "eq", "value": "tcs_mismatch"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 6}}]}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "bridge_adds_up", "record": "$fixture:meera-oct"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "meera@meeratea.example", "contains": "and 50 smaller items"}
+      expect: {"output": {"count": 1}}

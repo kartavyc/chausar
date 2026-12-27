@@ -1,0 +1,506 @@
+{
+ "id": "bill-agreed-fees",
+ "title": "Bill agreed fees",
+ "summary": "Once a month is over, code drafts one invoice for every candidate who agreed to the fee and has none yet. It drafts nothing while no price is decided, or while the price under Job search, Terms differs from the amount in this playbook. You issue each invoice with your own yes, and the letter is written from the issued invoice with its PDF.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "terms",
+    "kind": "tool",
+    "title": "What you decided",
+    "config": {
+     "tool": "careers.terms",
+     "input": {}
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "decided",
+    "kind": "condition",
+    "title": "Is a price decided?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.terms.output | selectattr('term', 'eq', 'price') | selectattr('is_set') | list) | length }}",
+       "op": "gt",
+       "to": 0
+      },
+      {
+       "value": "{{ settings.params.service_fee | default('') }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_price",
+    "kind": "end",
+    "title": "No price has been decided, so nothing is billed",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "condition",
+    "title": "The same amount in both places?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ ((nodes.terms.output | selectattr('term', 'eq', 'price') | selectattr('is_set') | list) | first).value.minor }}",
+       "op": "eq",
+       "to": "{{ (settings.params.service_fee | default(0) | float * 100) | round | int }}"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "differ",
+    "kind": "human",
+    "title": "Two different prices",
+    "config": {
+     "question": "The price under Job search, Terms and the amount in this playbook are not the same, so no invoice was drafted. Candidates agreed to the sentence under Terms. Correct the one that is wrong.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "bill",
+    "kind": "tool",
+    "title": "Draft what is due",
+    "config": {
+     "tool": "playbooks.bill",
+     "input": {
+      "installation": "{{ settings.playbook }}"
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each draft",
+    "config": {
+     "items": "{{ nodes.bill.output.installations.0.to_go_on }}"
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "Their file",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.record }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "draft",
+    "kind": "tool",
+    "title": "The invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   },
+   {
+    "id": "is_draft",
+    "kind": "condition",
+    "title": "Still a draft?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.draft.output.state }}",
+       "op": "eq",
+       "to": "draft"
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "issue_q",
+    "kind": "human",
+    "title": "Issue this invoice?",
+    "config": {
+     "question": "Issue the invoice for {{ nodes.client.output.title }}, {{ nodes.draft.output.fields.total.minor / 100 }} {{ nodes.draft.output.fields.total.currency }} in all? They agreed on {{ nodes.client.output.fields.fee_agreed_on }}. Issuing gives it its number and cannot be taken back.",
+     "choices": [
+      {
+       "id": "issue",
+       "label": "Issue it"
+      },
+      {
+       "id": "hold",
+       "label": "Not yet"
+      }
+     ],
+     "details": "{{ nodes.client.output.fields.fee_words }}"
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "held",
+    "kind": "end",
+    "title": "Not issued, so no letter",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   },
+   {
+    "id": "issue",
+    "kind": "tool",
+    "title": "Issue it",
+    "config": {
+     "tool": "money.invoice_issue",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 160
+    }
+   },
+   {
+    "id": "invoice",
+    "kind": "tool",
+    "title": "The issued invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 160
+    }
+   },
+   {
+    "id": "issued",
+    "kind": "condition",
+    "title": "Issued?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.invoice.output.state }}",
+       "op": "eq",
+       "to": "issued"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 160
+    }
+   },
+   {
+    "id": "not_issued",
+    "kind": "end",
+    "title": "It was not issued, so there is no letter",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 160
+    }
+   },
+   {
+    "id": "pdf",
+    "kind": "tool",
+    "title": "Its PDF",
+    "config": {
+     "tool": "money.document_file",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 320
+    }
+   },
+   {
+    "id": "is_pdf",
+    "kind": "condition",
+    "title": "Finished, with everything on it?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.pdf.output.draft }}",
+       "op": "is_false"
+      },
+      {
+       "value": "{{ nodes.pdf.output.format }}",
+       "op": "eq",
+       "to": "pdf"
+      },
+      {
+       "value": "{{ nodes.pdf.output.missing }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 240,
+     "y": 320
+    }
+   },
+   {
+    "id": "no_pdf",
+    "kind": "human",
+    "title": "The invoice has no finished PDF",
+    "config": {
+     "question": "Invoice {{ nodes.invoice.output.fields.number }} for {{ nodes.client.output.title }} has no finished PDF, so no letter was prepared. Still missing: {{ nodes.pdf.output.missing }}. Finish it in Money and send it yourself.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 320
+    }
+   },
+   {
+    "id": "note_text",
+    "kind": "tool",
+    "title": "Write the letter: the invoice",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.record }}",
+      "message": "our-invoice",
+      "with": {
+       "invoice": "{{ nodes.invoice.output }}"
+      }
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 320
+    }
+   },
+   {
+    "id": "note_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.client.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.note_text.output.subject }}",
+        "text": "{{ nodes.note_text.output.body }}",
+        "files": [
+         "{{ nodes.pdf.output.file_id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.client.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 320
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Letters wait for your approval",
+    "config": {},
+    "position": {
+     "x": 1200,
+     "y": 320
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "note_text",
+    "to": "note_send"
+   },
+   {
+    "from": "start",
+    "to": "terms"
+   },
+   {
+    "from": "terms",
+    "to": "decided"
+   },
+   {
+    "from": "decided",
+    "to": "same",
+    "port": "yes"
+   },
+   {
+    "from": "same",
+    "to": "bill",
+    "port": "yes"
+   },
+   {
+    "from": "bill",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "client",
+    "port": "item"
+   },
+   {
+    "from": "client",
+    "to": "draft"
+   },
+   {
+    "from": "draft",
+    "to": "is_draft"
+   },
+   {
+    "from": "issue_q",
+    "to": "issue",
+    "port": "issue"
+   },
+   {
+    "from": "issue",
+    "to": "invoice"
+   },
+   {
+    "from": "invoice",
+    "to": "issued"
+   },
+   {
+    "from": "issued",
+    "to": "pdf",
+    "port": "yes"
+   },
+   {
+    "from": "pdf",
+    "to": "is_pdf"
+   },
+   {
+    "from": "is_pdf",
+    "to": "note_text",
+    "port": "yes"
+   },
+   {
+    "from": "decided",
+    "to": "no_price",
+    "port": "no"
+   },
+   {
+    "from": "same",
+    "to": "differ",
+    "port": "no"
+   },
+   {
+    "from": "issue_q",
+    "to": "held",
+    "port": "hold"
+   },
+   {
+    "from": "issued",
+    "to": "not_issued",
+    "port": "no"
+   },
+   {
+    "from": "is_pdf",
+    "to": "no_pdf",
+    "port": "no"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "is_draft",
+    "to": "issue_q",
+    "port": "yes"
+   },
+   {
+    "from": "is_draft",
+    "to": "invoice",
+    "port": "no"
+   }
+  ]
+ }
+}

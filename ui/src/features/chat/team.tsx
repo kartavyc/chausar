@@ -1,0 +1,303 @@
+import { Search, Users } from "lucide-react";
+import { useState } from "react";
+import type { ActiveRun, Conversation } from "@/contracts";
+import { useAction } from "@/engine";
+import { agentName } from "@/features/agents/names";
+import { useAgents } from "@/features/agents/use-agents";
+import { useTaskSearch } from "@/features/work/task-search";
+import { ChecklistEntry, CheckItem, checklistItem } from "./checklist";
+import { NewTask } from "@/features/work/new-task";
+import { taskWords } from "@/features/work/words";
+import { t } from "@/i18n";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorNote,
+  Field,
+  IconButton,
+  Input,
+  List,
+  Load,
+  Row,
+  StateLabel,
+} from "@/kit";
+import { useAsleep } from "@/shell/asleep";
+import { openPanel } from "@/shell/panel";
+import { useCan } from "@/shell/role";
+import { go } from "@/shell/router";
+import { progress, progressLabel } from "./progress";
+
+/** The first agent answers unless the message names a teammate. Each linked task has its own owner. */
+export function TeamButton({ conversation: c }: { conversation?: Conversation }) {
+  const [show, setShow] = useState<"team" | "task" | null>(null);
+  const can = useCan();
+  const { team } = useAgents();
+  if (!c && (!can("conversations.create") || team.length < 2)) return null;
+  if (c?.kind === "work" || c?.kind === "side") return null;
+  const close = () => setShow(null);
+  return (
+    <>
+      {c ? (
+        <IconButton icon={Users} label={t("Team and tasks")} onClick={() => setShow("team")} />
+      ) : (
+        <Button size="sm" icon={Users} onClick={() => setShow("team")}>
+          {t("New team chat")}
+        </Button>
+      )}
+      {show === "team" && <Team c={c} close={close} newTask={() => setShow("task")} />}
+      {show === "task" && c && <NewTask conversation={c} onClose={close} />}
+    </>
+  );
+}
+
+function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newTask: () => void }) {
+  const can = useCan();
+  const { team, lead, byId, query } = useAgents();
+  const [name, setName] = useState("");
+  const [original] = useState(c?.agent_ids ?? (lead ? [lead.id] : []));
+  const [ids, setIds] = useState(original);
+  const starting = useAction("conversations.create", { quiet: true });
+  const saving = useAction("conversations.update", { quiet: true });
+  const busy = starting.isPending || saving.isPending;
+  const members = Array.from(new Set([...ids, ...team.map((a) => a.id)]));
+  const changed = ids.join() !== original.join();
+  const stale = Boolean(c && original.join() !== c.agent_ids.join());
+  const waiting = Boolean(c && c.queued > 0);
+  const editable = !c || (can("conversations.update") && c.state !== "archived");
+  const disabled = !editable || busy || stale || waiting;
+  const valid =
+    !disabled &&
+    ids.length > 0 &&
+    ids.length <= 12 &&
+    !c?.active.some((r) => !ids.includes(r.agent_id)) &&
+    (c ? changed : ids.length >= 2 && name.trim().length > 0);
+  const submit = () => {
+    if (!valid) return;
+    if (c) saving.mutate({ id: c.id, agent_ids: ids }, { onSuccess: close });
+    else
+      starting.mutate(
+        { title: name.trim(), kind: "group", agent_ids: ids },
+        {
+          onSuccess: (created) => {
+            close();
+            go("/chat/" + created.id);
+          },
+        },
+      );
+  };
+  const error = starting.error ?? saving.error;
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && close()}
+      title={c ? t("Team and tasks") : t("New team chat")}
+      actions={
+        <>
+          <Button onClick={close}>{c && !changed ? t("Done") : t("Cancel")}</Button>
+          {editable && (
+            <Button kind="primary" busy={busy} disabled={!valid} onClick={submit}>
+              {c ? t("Save team") : t("Create team chat")}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-5">
+        {!c && (
+          <Field label={t("Chat name")}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
+          </Field>
+        )}
+        <div className="space-y-2">
+          <p className="text-sm text-fg2">
+            {t("The first agent answers by default. Use @name for one agent or @everyone for the group.")}
+          </p>
+          {editable && <p className="text-sm text-fg2">{t("Agents you add can read earlier messages.")}</p>}
+          {stale ? (
+            <p role="alert">{t("The team changed elsewhere. Reopen to see the latest team.")}</p>
+          ) : (
+            waiting && (
+              <p role="status">{t("Clear or deliver queued messages before changing who receives them.")}</p>
+            )
+          )}
+          {query.error && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
+          <ul className="max-h-56 overflow-y-auto px-2">
+            {members.map((id) => {
+              const agent = byId.get(id);
+              const checked = ids.includes(id);
+              if (!checked && !editable) return null;
+              const active = c?.active.some((r) => r.agent_id === id);
+              const name = agentName(agent);
+              return (
+                <li key={id} className="flex min-h-10 items-center gap-2 py-1 wrap-anywhere">
+                  <Checkbox
+                    label={name}
+                    checked={checked}
+                    disabled={disabled || active || (!checked && ids.length >= 12)}
+                    onChange={(on) => setIds(on ? [...ids, id] : ids.filter((item) => item !== id))}
+                  />
+                  {agent?.state === "paused" && <span className="text-sm text-mute">{t("Paused")}</span>}
+                  {agent?.state === "archived" && <span className="text-sm text-mute">{t("Archived")}</span>}
+                  {checked &&
+                    (ids[0] === id ? (
+                      <span className="ml-auto text-sm text-mute">{t("Answers first")}</span>
+                    ) : (
+                      editable && (
+                        <Button
+                          size="sm"
+                          kind="ghost"
+                          className="ml-auto"
+                          disabled={disabled || agent?.state !== "active"}
+                          aria-label={t("Let {name} answer first", { name })}
+                          onClick={() => setIds([id, ...ids.filter((item) => item !== id)])}
+                        >
+                          {t("Make first")}
+                        </Button>
+                      )
+                    ))}
+                </li>
+              );
+            })}
+          </ul>
+          {!c && ids.length < 2 && <p className="text-sm text-mute">{t("Choose at least two agents.")}</p>}
+          {ids.length === 12 && <p className="text-sm text-mute">{t("A group can have up to 12 agents.")}</p>}
+          {error && <ErrorNote error={error} />}
+        </div>
+        {c && c.active.length > 0 && (
+          <section aria-label={t("Current work")} className="space-y-2">
+            <h3 className="font-medium">{t("Current work")}</h3>
+            {c.active.map((run) => (
+              <Current key={run.id} run={run} c={c} close={close} />
+            ))}
+          </section>
+        )}
+        {c && can("tasks.board") && (
+          <ChatTasks key={c.id} c={c} disabled={busy || changed || stale} close={close} newTask={newTask} />
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+function Current({ run, c, close }: { run: ActiveRun; c: Conversation; close: () => void }) {
+  const { byId } = useAgents();
+  const can = useCan();
+  const stop = useAction("runs.stop");
+  const state = progress({ ...c, active: [run] }, useAsleep(), byId).state;
+  const name = agentName(byId.get(run.agent_id));
+  return (
+    <div className="flex items-center gap-2">
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        {name} · {progressLabel(state)}
+        {run.waiting_for.length > 0 && <p className="text-sm text-fg2">{run.waiting_for.join(", ")}</p>}
+      </div>
+      {can("runs.get") && (
+        <Button
+          size="sm"
+          onClick={() => {
+            close();
+            openPanel("run", run.id);
+          }}
+        >
+          {t("View progress")}
+        </Button>
+      )}
+      {can("runs.stop") && (
+        <Button
+          size="sm"
+          busy={stop.isPending}
+          aria-label={t("Stop {name}", { name })}
+          onClick={() => stop.mutate({ id: run.id })}
+        >
+          {t("Stop")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ChatTasks({
+  c,
+  disabled,
+  close,
+  newTask,
+}: {
+  c: Conversation;
+  disabled: boolean;
+  close: () => void;
+  newTask: () => void;
+}) {
+  const { tasks, controls, pager, filtered } = useTaskSearch(undefined, c.id);
+  const [search, showSearch] = useState(false);
+  const expanded = search || filtered;
+  const { byId } = useAgents();
+  const can = useCan();
+  const open = (id: string) => {
+    if (!can("tasks.get") || disabled) return;
+    close();
+    openPanel("task", id);
+  };
+  return (
+    <section aria-label={t("Tasks for this chat")}>
+      <header className="flex items-center justify-between gap-2">
+        <h3 className="mr-auto font-medium">{t("Tasks for this chat")}</h3>
+        <IconButton
+          icon={Search}
+          label={t("Search and filter tasks")}
+          size="sm"
+          aria-expanded={expanded}
+          disabled={filtered}
+          onClick={() => showSearch(!search)}
+        />
+        {can("tasks.create") && c.state !== "archived" && (
+          <Button size="sm" disabled={disabled} onClick={newTask}>
+            {t("New task")}
+          </Button>
+        )}
+      </header>
+      {tasks.data?.tasks.some(
+        (task) => !!task.agent_id && !["done", "cancelled", "failed"].includes(task.state),
+      ) && (
+        <p className="mt-2 text-sm text-fg2">
+          {t("These tasks run separately. Pausing or archiving the chat leaves them running.")}
+        </p>
+      )}
+      <ChecklistEntry room={c} disabled={disabled} open={open} visible={tasks.data?.tasks} />
+      {expanded && controls}
+      {pager}
+      <Load query={tasks}>
+        {({ tasks: rows }) =>
+          rows.length === 0 ? (
+            <p className="mt-3 text-sm text-mute">{filtered ? t("No matching tasks") : t("No tasks yet")}</p>
+          ) : (
+            <>
+              {c.state !== "archived" &&
+                can("tasks.update") &&
+                rows.some((x) => x.state === "todo" && checklistItem(x, c)) && (
+                  <p className="mt-3 mb-1 text-xs text-fg2">
+                    {t("Checking an item marks it done and may start tasks that depend on it.")}
+                  </p>
+                )}
+              <List>
+                {rows.map((task) =>
+                  checklistItem(task, c) ? (
+                    <CheckItem key={task.id} task={task} room={c} disabled={disabled} open={open} />
+                  ) : (
+                    <Row
+                      key={task.id}
+                      title={task.title}
+                      sub={task.agent_id ? agentName(byId.get(task.agent_id)) : t("Nobody yet")}
+                      meta={<StateLabel state={task.state} words={taskWords} />}
+                      onOpen={can("tasks.get") && !disabled ? () => open(task.id) : undefined}
+                    />
+                  ),
+                )}
+              </List>
+            </>
+          )
+        }
+      </Load>
+    </section>
+  );
+}

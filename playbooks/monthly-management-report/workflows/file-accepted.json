@@ -1,0 +1,357 @@
+{
+ "id": "file-accepted",
+ "title": "Note a file you accepted on its month",
+ "summary": "When you accept a client's file on Client files, code notes it on its month: which file was read in and its name. A newer file of the same kind replaces the earlier one, whose lines are archived so they never count twice. A trial balance that names another business is never noted on the month, even if accepted.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Start",
+    "config": {
+     "on": "event",
+     "topic": "objects",
+     "event": "imported",
+     "where": [
+      {
+       "field": "type",
+       "op": "in",
+       "value": [
+        "mm_ledger",
+        "mm_bank"
+       ]
+      }
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "first",
+    "kind": "tool",
+    "title": "The first line of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ trigger.data.import }}",
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "month",
+    "kind": "tool",
+    "title": "Its month",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.first.output.lines.0.fields.month }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "Its client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.month.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "what",
+    "kind": "code",
+    "title": "What it changes",
+    "config": {
+     "code": "// What an accepted file changes on its month: the flag, the file read in and its name.\nconst kinds = { mm_ledger: ['has_tb', 'tb_import', 'tb_file'], mm_bank: ['has_bank', 'bank_import', 'bank_file'] };\nconst k = kinds[input.type];\nconst imp = input.import || {};\nconst norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');\nconst above = ((imp.notes || {}).above || []).map((s) => String(s).trim()).filter(Boolean);\nconst first = above[0] || '';\nconst named = input.type === 'mm_ledger' && first && !/trial\\s*balance/i.test(first) ? first : '';\nconst books = String(input.books_name || '').trim() || String(input.business_name || '').trim();\nconst want = norm(books);\nconst same = !!named && !!want && (norm(named).includes(want) || want.includes(norm(named)));\nconst wrong = !!named && !!want && !same;\nconst fields = {};\nfields[k[0]] = !wrong;\nfields[k[1]] = wrong ? (input.month_fields || {})[k[1]] || '' : imp.id;\nfields[k[2]] = wrong ? (input.month_fields || {})[k[2]] || '' : imp.filename || '';\nif (input.type === 'mm_ledger' && !wrong) fields.tb_names_client = same;\nconst old = (input.month_fields || {})[k[1]] || '';\nreturn { fields, wrong, named, books, old: !wrong && old && old !== imp.id ? old : '' };",
+     "input": {
+      "type": "{{ trigger.data.type }}",
+      "import": "{{ nodes.first.output.import }}",
+      "month_fields": "{{ nodes.month.output.fields }}",
+      "books_name": "{{ nodes.client.output.fields.books_name | default(\"\") }}",
+      "business_name": "{{ nodes.client.output.fields.business_name | default(\"\") }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "wrong",
+    "kind": "condition",
+    "title": "Names another business",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.what.output.result.wrong }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "wrong_note",
+    "kind": "human",
+    "title": "Not used",
+    "config": {
+     "question": "You accepted a trial balance that names \"{{ nodes.what.output.result.named }}\", and {{ nodes.client.output.title }} keeps books as \"{{ nodes.what.output.result.books }}\". It is not noted on {{ nodes.month.output.fields.month }} and nothing is worked out from it. Ask the client for their own.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "replaces",
+    "kind": "condition",
+    "title": "Replaces an earlier file",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.what.output.result.old }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "old_0",
+    "kind": "tool",
+    "title": "Lines of the earlier file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.what.output.result.old }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "old_1",
+    "kind": "tool",
+    "title": "Lines of the earlier file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.what.output.result.old }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "old_2",
+    "kind": "tool",
+    "title": "Lines of the earlier file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.what.output.result.old }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "ids",
+    "kind": "code",
+    "title": "Records of the earlier file",
+    "config": {
+     "code": "// The records an earlier file of this kind made, to be archived now that a newer file replaces it.\nlet ids = [];\nfor (const p of [input.p0, input.p1, input.p2]) for (const l of p || []) if (l.record_id) ids.push(l.record_id);\nreturn { ids };",
+     "input": {
+      "p0": "{{ nodes.old_0.output.lines }}",
+      "p1": "{{ nodes.old_1.output.lines }}",
+      "p2": "{{ nodes.old_2.output.lines }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_old",
+    "kind": "each",
+    "title": "Each record of the earlier file",
+    "config": {
+     "items": "{{ nodes.ids.output.result.ids }}"
+    },
+    "position": {
+     "x": 0,
+     "y": 140
+    }
+   },
+   {
+    "id": "archive",
+    "kind": "tool",
+    "title": "Archive it",
+    "config": {
+     "tool": "objects.archive",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 140
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Note it on the month",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": "{{ nodes.what.output.result.fields }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 140
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 660,
+     "y": 140
+    }
+   },
+   {
+    "id": "not_used",
+    "kind": "end",
+    "title": "Not used",
+    "config": {},
+    "position": {
+     "x": 880,
+     "y": 140
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "first"
+   },
+   {
+    "from": "first",
+    "to": "month"
+   },
+   {
+    "from": "month",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "what"
+   },
+   {
+    "from": "what",
+    "to": "wrong"
+   },
+   {
+    "from": "wrong",
+    "to": "wrong_note",
+    "port": "yes"
+   },
+   {
+    "from": "wrong_note",
+    "to": "not_used"
+   },
+   {
+    "from": "wrong",
+    "to": "replaces",
+    "port": "no"
+   },
+   {
+    "from": "replaces",
+    "to": "old_0",
+    "port": "yes"
+   },
+   {
+    "from": "replaces",
+    "to": "note",
+    "port": "no"
+   },
+   {
+    "from": "old_0",
+    "to": "old_1"
+   },
+   {
+    "from": "old_1",
+    "to": "old_2"
+   },
+   {
+    "from": "old_2",
+    "to": "ids"
+   },
+   {
+    "from": "ids",
+    "to": "each_old"
+   },
+   {
+    "from": "each_old",
+    "to": "archive",
+    "port": "item"
+   },
+   {
+    "from": "each_old",
+    "to": "note",
+    "port": "done"
+   },
+   {
+    "from": "note",
+    "to": "done"
+   }
+  ]
+ }
+}

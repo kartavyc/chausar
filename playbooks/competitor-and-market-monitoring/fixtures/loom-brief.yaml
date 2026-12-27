@@ -1,0 +1,14 @@
+note: Invented business, rival and page. None is real.
+records:
+  - ref: hemp
+    type: cm_client
+    state: active
+    fields: {"business_name": "Hemp Hearth", "contact_name": "Nina Joshi", "email": "nina@hemphearth.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to run a winter offer", "competitors_named": 1}
+  - ref: rival
+    type: cm_competitor
+    state: watching
+    fields: {"name": "Cotton Cove", "client": "hemp", "website": "https://cottoncove.example"}
+  - ref: line
+    type: cm_capture
+    state: checked
+    fields: {"label": "Cove: banner", "client": "hemp", "competitor": "rival", "kind": "offer", "what": "The banner says the winter offer is a scam on its competitors.", "before": "There was no banner.", "first_look": false, "source_url": "https://cottoncove.example/", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "month": "2026-12"}

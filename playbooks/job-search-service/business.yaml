@@ -1,0 +1,161 @@
+customer:
+  who: People in India with two to fifteen years of work who have a job and want a better or different one, and who have neither the evenings nor the heart to search, rewrite their CV and chase answers alone.
+  size: One person at a time. Most will find the desk through somebody who knows them.
+  where: India, by email, with a phone call when the person wants one.
+  buyer: The candidate. Nobody else pays, and no employer pays, so the desk works for one side only.
+  signals:
+    - Says they have been meaning to look for months and have applied to a handful of jobs with no answer.
+    - Wants to move into a different kind of work and does not know how to say what carries over.
+    - Uses one CV for every job, written when they last moved.
+    - Is tired of calls about jobs that have nothing to do with what they do.
+  not_for:
+    - Anybody who wants experience, a title or a certificate written in that they do not have. The desk declines.
+    - Anybody under 18.
+    - Anybody who wants to be told they will get a job, or an interview by a date. Nobody can honestly sell that.
+    - People who need work this week. Local employment exchanges and staffing firms are quicker.
+
+problem:
+  statement: Somebody with a full-time job searches late at night, sends the same CV to twenty places, and hears nothing. They do not know which of the jobs were real, what their CV left out, or whom to ask. After a few weeks they stop, and stay where they are.
+  cost: Months in a job they have outgrown, and the slow belief that nobody wants them.
+  alternatives:
+    - Applying alone on job platforms. It is free, and most people do it; the time goes on jobs that do not fit and forms that nobody reads.
+    - A recruiter. Recruiters are paid by employers and put forward the few people who match what they are filling this month.
+    - A CV writer. One better document, the same for every job, and then the person is alone again.
+    - Programs that apply to hundreds of jobs in a person's account. Platforms forbid them, accounts are restricted for it, and employers learn to ignore the name.
+
+outcome:
+  statement: The candidate has a profile that is true and that they confirmed, a short list of real jobs with the reasons each one fits, papers written for each job they chose, and a weekly page that says what was done, what came back and what is waiting for whom.
+  measured_by: [active_candidates, waiting_for_them, emails_answered, fees_agreed]
+
+offer:
+  name: The job search desk
+  summary: We find jobs that fit you, prepare your papers for the ones you choose, and keep track of everything. You decide about each job, you approve every word, and you send every application yourself.
+  deliverables:
+    - what: A profile made from your own answers, sent to you to check line by line. Nothing is used until you say it is right.
+      by: [answers, profile]
+    - what: Short lists of open jobs read on employers' own pages, each with why it fits and what you may lack. Jobs you turned down, and jobs at the place you work now, are kept off them.
+      by: [find-jobs, shortlist]
+    - what: A CV and a letter written for each job you choose, where every line rests on something you confirmed, and the link to send them.
+      by: [papers, hand-over]
+    - what: If you want it, one short email in your name to a person at the employer. You read it first, and it leaves from your own mailbox.
+      by: [write-employer]
+    - what: Interview times arranged around you, and notes for the conversation made from the job's own words and your own facts.
+      by: [interview]
+    - what: Each week, one page made from our records of what was done, what came back and what is waiting.
+      by: [report]
+  includes:
+    - what: A person reads every question, worry and complaint. They are never answered by a program.
+      by: [person]
+    - what: You can stop with one sentence, and have your details erased. The letter you get says what is removed and what has to be kept.
+      by: [leave, forget]
+  excludes:
+    - Sending applications for you. No way to do that ships with this desk, and most platforms forbid it. You get the finished papers and the link, and you press send.
+    - A job, an interview, or either of them by a date. We do the work and show it to you.
+    - Invented or improved experience.
+    - Signing in to your accounts on job platforms, or asking for your passwords.
+    - Visas, contracts and salary negotiations for you. We can suggest what to ask.
+  cycle: Week by week until you find a job or tell us to stop.
+
+pricing:
+  model: One fee for each person, which you set. Until you decide it no letter names a price, nobody is asked to agree to one and no invoice is drafted.
+  components:
+    - id: service
+      label: Job search service
+      kind: fixed
+      price: service_fee
+      when: Drafted once, after you decided the price and the person agreed to it in writing.
+  guidance:
+    - Decide the price, and with it the interview promise, the deadline, the guarantee, the refund and the renewal, on the Job search screen under Terms. Each has one sentence, in your words, and that sentence is the only way it is ever said to anybody.
+    - Do not tie the price to getting a job unless a lawyer has told you that you may. In many countries a placement agency may not charge the person it places.
+    - A fee asked for before any work is done looks like the frauds job seekers are warned about. This desk asks only once the profile is confirmed and the first jobs have been shown.
+    - Whatever you decide about refunds, write it down before the first person pays.
+
+economics:
+  assumptions:
+    - id: hours_first
+      label: Your hours on a person in the first two weeks
+      value: 3
+      unit: hours
+      source: estimate
+      note: Choosing them, reading their answers, approving letters and a first call. Time it with the first three people.
+    - id: hours_week
+      label: Your hours on a person in each later week
+      value: 0.75
+      unit: hours
+      source: estimate
+      note: Approving papers and letters, and answering questions. Papers take the most.
+    - id: weeks
+      label: Weeks a person stays
+      value: 10
+      unit: weeks
+      source: estimate
+      note: Unknown until the first ten people have left. Read it from the dates on their files.
+    - id: hour_value
+      label: What an hour of your time is worth
+      value: 300
+      unit: rupees per hour
+      source: estimate
+      note: Your own figure. Put in what you would earn doing other paid work.
+    - id: model_cost
+      label: AI and sending cost for one person
+      value: 250
+      unit: rupees
+      source: estimate
+      note: Grading jobs is most of it. Compare it with the usage page after the first month.
+  formulas:
+    - id: hours_person
+      label: Your hours for one person in all
+      expr: a.hours_first + a.hours_week * (a.weeks - 2)
+      unit: hours
+    - id: cost_person
+      label: What one person costs you
+      expr: f.hours_person * a.hour_value + a.model_cost
+      unit: rupees
+    - id: margin_person
+      label: Left from one person, if a fee is set
+      expr: coalesce(params.service_fee, 0) - f.cost_person
+      unit: rupees
+    - id: people_at_once
+      label: People one owner can help with twenty hours a week
+      expr: round(20 / a.hours_week, 0)
+      unit: people
+  sensitivity:
+    - Weeks per person decide everything. Somebody who stays twenty weeks costs nearly twice as much as somebody who stays ten.
+    - If papers take you longer to read than a few minutes, the hours in each later week double. Look at what you keep changing and tell the writer once.
+    - With no fee set the margin shows only what a person costs you. That is the figure to have in front of you when you decide the price.
+
+limits:
+  - id: platforms
+    kind: platform
+    rule: LinkedIn does not permit outside programs that copy its pages or act in an account. Naukri's terms are reported to forbid automated crawling. Sending an application through a job board's programming interface needs the employer's own key.
+    handling: Jobs are read on employers' own pages or boards that publish them openly. Nobody's account is used, no password is asked for, and every application is handed to the candidate to send.
+    sources: [linkedin-automation, naukri-terms, greenhouse-board]
+    enforced_by: [no_promises]
+  - id: charging-job-seekers
+    kind: law
+    rule: ILO Convention 181 says private employment agencies shall not charge workers, with exceptions a country may authorise. Whether this service counts as a placement agency in India, and what your state asks of one, is not settled here.
+    handling: The desk sells help with a search and never a job, takes nothing from employers, and states no price until you set one. Ask a lawyer before you do.
+    sources: [ilo-c181]
+  - id: money-for-a-job
+    kind: ethics
+    rule: Job seekers are warned that being asked for money in return for a job is a sign of fraud.
+    handling: No letter links the fee to a job or an interview. A job whose page asks applicants for money is never recorded. The fee is asked for only after work the person has seen.
+    sources: [naukri-fraud]
+    enforced_by: [no_promises]
+  - id: truth-in-papers
+    kind: ethics
+    rule: A CV that claims what did not happen can cost the person the job later, and it deceives the employer.
+    handling: Every line of a CV or letter names the confirmed fact it rests on, and code refuses a line that has none, or a figure the person did not give. Somebody who asks for invented experience is declined.
+    sources: [linkedin-automation]
+  - id: personal-data
+    kind: privacy
+    rule: The DPDP Rules were notified on 14 November 2025, and the rules on keeping and erasing data apply from May 2027.
+    handling: The form's words and the person's yes are kept with the date. Their present employer is never written to. When they leave they are told what is erased and what is kept, and it is done.
+    sources: [dpdp-rules]
+
+check_before_relying:
+  - Whether a service paid by job seekers is a placement agency where you are, whether it needs a licence, and whether it may charge them. We found no official text that settles it for India.
+  - Price, interview promise, deadline, guarantee, refund and renewal are not decided. The desk stops and says so at each point where one of them is needed.
+  - Naukri's terms and its advice on fraud were read in search results only; both pages refused us.
+  - The text of ILO Convention 181 was read in a search result from a copy, not on the ILO's own site.
+  - How long invoices must be kept. The last letter states the number of years you answer, not the law.

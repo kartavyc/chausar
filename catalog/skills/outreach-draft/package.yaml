@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: outreach-draft
+version: 1.0.0
+title: First contact draft
+summary: Drafts a personal introduction from a verified need and a relevant example.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [sales]

@@ -1,0 +1,204 @@
+steps:
+  - id: register
+    title: Read the client's list of registrations
+    owner: owner
+    consumes: [the client's list as they sent it, rc_client]
+    produces: [rc_item.client, rc_item.what, rc_item.authority, rc_item.kind, rc_item.repeat, rc_item.reference, rc_item.documents_needed, rc_item.due_on, rc_item.rule_due_on]
+    workflow: take-register#read
+    how: "Save the sheet as the client sent it, then give its place to the intake. It is read with the layout confirmed for this client: every column must be known and every row must fit, or the sheet is refused whole and the client gets a note naming the row and column. A sheet that fits is shown to you on the Client files screen and is used only when you accept it. The same sheet twice is not read twice."
+    if_fails: A refused sheet is listed in the client's note and nothing from it is kept. If the same kind of sheet keeps failing, ask for a screen share and read the header together, then propose the layout again and confirm it.
+  - id: verify
+    title: Read each date on an official page
+    owner: owner
+    consumes: [an item in the register, the official page of its authority]
+    produces: [rc_item.source_url, rc_item.read_on, rc_item.due_on, rc_item.rule_due_on, rc_item.ask_ca]
+    workflow: verify-item#check
+    checks: [item_checked]
+    how: For each line, open the authority's own page or notification, read the date and the form, and give the page address, the day you read it and the date it states. The item becomes checked only with all three. A line you are unsure of is marked to confirm with the client's accountant and stays unchecked.
+    if_fails: An item with no page and no day is refused and stays not yet checked; the monthly letter says so.
+  - id: agree
+    title: The client reads the register and agrees
+    owner: owner
+    consumes: [the register as sent back to the client, the client's answer]
+    produces: [rc_client.register_agreed]
+    workflow: register-agreed#agree
+    how: Send the client the register; when they answer yes, or the lines are corrected and they answer yes, record it. The calendar does not start before that.
+    if_fails: The client stays in onboarding and nothing is reminded.
+  - id: start
+    title: Start the client
+    owner: owner
+    consumes: [rc_client, the checked items]
+    produces: [rc_client.customer, rc_client.address, rc_client.region, rc_client.gstin]
+    workflow: start-client#begin
+    how: Check that the client agreed the register and has at least one checked item, then start them. The start is refused and says what is missing.
+    if_fails: A client with no checked item is not started; the owner is told how many items still wait to be read.
+  - id: remind
+    title: Remind the client as each date comes near, and when it has passed
+    owner: owner
+    consumes: [rc_item]
+    produces: [rc_item.reminders_sent, rc_reminder.label, rc_reminder.client, rc_reminder.item, rc_reminder.month, rc_reminder.sent_on, rc_reminder.days_before]
+    workflow: reminder-run#prepare
+    checks: [reminder_due, read_recently, no_advice_words, item_named]
+    approval: true
+    how: Each working day code finds checked items whose date has come within thirty, fourteen, seven or one day and writes each reminder from the item. An item whose date was read longer ago than the days you set is not reminded; you are told. Outreach holds each reminder for your approval, and takes it back if the item is closed or its date moves before it leaves.
+    if_fails: A reminder that fails its checks is not prepared and you are asked to look at it.
+  - id: passed
+    title: Tell the client when a date has passed with nothing on file
+    owner: owner
+    consumes: [rc_item, rc_client]
+    produces: [rc_item.state]
+    workflow: reminder-run#lapse
+    checks: [lapsed]
+    approval: true
+    how: The day after a date, an item with no acknowledgement becomes overdue, and a letter names it to the client and, if they allowed it, to their accountant. It says only that nothing has reached us.
+    if_fails: A letter that fails its checks is not prepared and you are asked to look at it.
+  - id: close
+    title: Record the acknowledgement
+    owner: owner
+    consumes: [the client's word that it was done, with the acknowledgement or licence number]
+    produces: [rc_item.done_on, rc_item.done_month, rc_item.ack_reference]
+    workflow: record-done#close
+    checks: [evidence_on_done]
+    how: When the client says an item is done, record the day and the acknowledgement as they gave it. An item with no acknowledgement is not closed. A repeating item gets its next date, worked out from the date by the rule, and starts not yet checked.
+    if_fails: An item the client says is done but gives no number for stays open and the client is asked once for the number.
+  - id: extend
+    title: Record a date a notification moved
+    owner: owner
+    consumes: [the client's word or your own reading that a notification moved a date, the notification's number or page]
+    produces: [rc_item.extension_note, rc_item.due_on, rc_item.reminders_sent]
+    workflow: record-extension#set
+    how: Record the new date with the notification's number on the item. The reminders for it start again from the new date; the next date of a repeating item still follows the rule.
+    if_fails: A new date given without the notification is not recorded and the item keeps the date by the rule.
+  - id: view
+    title: Send the month's letter
+    owner: owner
+    consumes: [rc_item, rc_client]
+    produces: [the monthly letter to the client]
+    workflow: month-view#send
+    approval: true
+    how: "On the first of the month, one letter per active client names every item in the register in four groups: dates in the next ninety days, dates passed, items not yet checked, and later dates."
+    if_fails: A client with nothing in the register gets no letter.
+
+checks:
+  - id: item_checked
+    title: A checked item names its page and the day it was read
+    applies_to: rc_item
+    kind: rule
+    rule: "not empty(fields.source_url) and not empty(fields.read_on) and not empty(fields.due_on)"
+    severity: block
+    fail: The item has no official page, no day it was read, or no date. It stays not yet checked.
+  - id: read_recently
+    title: The page was read recently enough
+    applies_to: rc_item
+    kind: rule
+    rule: "not empty(fields.read_on) and days_since(fields.read_on) <= params.recheck_days"
+    severity: block
+    fail: The page was read longer ago than the days you set, so no reminder goes on this item until the date is read again.
+  - id: reminder_due
+    title: A reminder is due for this item
+    applies_to: rc_item
+    kind: rule
+    rule: "state == 'checked' and not empty(fields.read_on) and days_since(fields.read_on) <= params.recheck_days and ((days_until(fields.due_on) <= 30 and coalesce(fields.reminders_sent, 0) < 1) or (days_until(fields.due_on) <= 14 and coalesce(fields.reminders_sent, 0) < 2) or (days_until(fields.due_on) <= 7 and coalesce(fields.reminders_sent, 0) < 3) or (days_until(fields.due_on) <= 1 and coalesce(fields.reminders_sent, 0) < 4))"
+    severity: block
+    fail: Not now. The item is not checked, its page was read too long ago, or the reminder for this distance was sent.
+  - id: lapsed
+    title: The date has passed with nothing on file
+    applies_to: rc_item
+    kind: rule
+    rule: "state == 'checked' and days_since(fields.due_on) >= 1"
+    severity: block
+    fail: The date has not passed, or the item is no longer open.
+  - id: stale_page
+    title: A checked item whose page was read too long ago
+    applies_to: rc_item
+    kind: rule
+    rule: "state == 'checked' and not empty(fields.read_on) and days_since(fields.read_on) > params.recheck_days"
+    severity: block
+    fail: The item's page was read recently enough.
+  - id: evidence_on_done
+    title: A closed item has its day and its acknowledgement
+    applies_to: rc_item
+    kind: rule
+    rule: "state != 'done' or (not empty(fields.ack_reference) and not empty(fields.done_on))"
+    severity: block
+    fail: The item is closed but has no acknowledgement number or no day it was done.
+  - id: no_advice_words
+    title: The text names a date and an item, and gives no advice or promise
+    applies_to: message
+    kind: rule
+    rule: "not any_of(text, ['guarantee', 'we will file', 'you will avoid', 'you should claim', 'tax advice', 'legal advice', 'no penalty'])"
+    severity: block
+    fail: The text promises a result or gives advice. Reminders name the date and the document and nothing more.
+  - id: item_named
+    title: A reminder names the item it is about
+    applies_to: message
+    kind: rule
+    rule: "empty(fields.what) or contains(lower(text), lower(fields.what))"
+    severity: block
+    fail: The reminder does not name the item. A reminder that says only that something is due tells the client nothing to do.
+  - id: plain_words
+    title: The letter reads plainly
+    applies_to: message
+    kind: judge
+    rubric:
+      - Every item is named with its authority and its date, in words the owner of a small business would use.
+      - Nothing is stated as certain that depends on the authority, and no result is promised.
+      - An item not yet checked is said to be not yet checked and is never shown as a date to rely on.
+    severity: warn
+    fail: The reviewer found the letter unclear or too certain; change it before approving.
+
+evidence:
+  - id: item-source
+    what: Each item with the official page its date was read on and the day it was read.
+    proves: That a date in a reminder was read from the authority and when, and not copied from a list.
+    kind: record
+    required_for: [verify, remind]
+  - id: acknowledgements
+    what: Each closed item with the day it was done and the acknowledgement the client gave.
+    proves: That an item was closed on the client's own evidence, and what the month's invoice lists.
+    kind: record
+    required_for: [close]
+  - id: reminders-kept
+    what: Each reminder that was prepared, with its item, its day and how many days before the date it was.
+    proves: What the month's invoice says was sent.
+    kind: record
+    required_for: [remind]
+
+exceptions:
+  - id: date-passed
+    when: A date passed and the client has not given an acknowledgement.
+    handled_by: owner
+    action: The client is told once that nothing has reached us. You ask them whether it was done and, if it was, record the acknowledgement. If it was not, say plainly that their accountant is the one to ask what follows; we give no view on penalties.
+    raise_after_hours: 48
+    detect: {type: rc_item, state: overdue}
+  - id: page-too-old
+    when: A checked item's page was read longer ago than the days you set.
+    handled_by: owner
+    action: Read the page again and give the item's page and day again. Until you do, no reminder goes on it and the monthly letter says it is to be read again.
+    raise_after_hours: 72
+    detect: {type: rc_item, if: "state == 'checked' and days_since(fields.read_on) > params.recheck_days"}
+  - id: notification-moves-date
+    when: A notification moves a date.
+    handled_by: owner
+    action: Record the new date with the notification's number on the item. The next date of a repeating item still follows the rule, not the moved date.
+  - id: asked-to-file
+    when: A client asks us to sign in to a portal, send a login or file for them.
+    handled_by: owner
+    action: Decline in writing. We keep dates and remind; their accountant files.
+    raise_after_hours: 24
+    detect: {type: rc_client, if: "fields.wants_us_to_file and state != 'declined'"}
+  - id: no-number
+    when: A client says an item is done and gives no acknowledgement number.
+    handled_by: owner
+    action: Ask once for the number or the licence. Until it is given the item stays open and reminders stop only when it is closed.
+  - id: unreadable-sheet
+    when: A client's sheet is refused again and again.
+    handled_by: owner
+    action: Read the header with the client on a call and propose the layout again from it, then confirm it before the next sheet.
+
+first_delivery:
+  - Answer the install questions, including your fee and how many days a page may stay unread; nothing is sent until you approve it.
+  - Read the accountant note the first weekly search prepares and change it until you would sign it.
+  - With your first client, ask for their certificates and last acknowledgements and build the register from their sheet together, then read three dates on the official pages in front of them.
+  - "Approve the first reminder yourself and read it as the client would: does it say what to do and what to bring?"
+  - After three months, compare the minutes you spent reading dates with the assumptions in the economics and replace the estimates.

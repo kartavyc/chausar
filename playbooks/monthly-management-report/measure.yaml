@@ -1,0 +1,87 @@
+metrics:
+  - id: reports_sent
+    title: Reports sent
+    definition: "For one client and one period: the months whose report was prepared in the period."
+    query: {type: mm_month, measures: [{fn: count, as: total}]}
+    per: client
+    period: reported_on
+    filter: "state == 'reported'"
+    unit: count
+    good: up
+  - id: exceptions_listed
+    title: Items asked about
+    definition: "For one client and one period: how many items the work asked about, dated by the day they were found."
+    query: {type: mm_exception, measures: [{fn: count, as: count}]}
+    per: client
+    period: found_on
+    unit: count
+    good: down
+  - id: months_reported
+    title: Months reported
+    definition: Months whose report has been prepared for the client.
+    query: {type: mm_month, where: [{field: state, op: eq, value: reported}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: months_waiting
+    title: Months waiting for files
+    definition: Months with at least one file still missing.
+    query: {type: mm_month, where: [{field: state, op: eq, value: waiting}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: months_stopped
+    title: Months that stopped for you
+    definition: Months the work stopped with a reason for you to look at.
+    query: {type: mm_month, where: [{field: state, op: eq, value: needs_owner}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: files_refused
+    title: Files refused
+    definition: Files a client sent that were not read, with the reason.
+    query: {type: mm_refused, measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: active_clients
+    title: Active clients
+    definition: Clients whose months are being reported.
+    query: {type: mm_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: firms_written
+    title: Firms written to
+    definition: Accountants and bookkeepers that have had our first note.
+    query: {type: mm_firm, where: [{field: state, op: in, value: [written, talking, referring]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Report desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: clients, kind: stat, title: Active clients, metric: active_clients, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: waiting, kind: stat, title: Months waiting for files, metric: months_waiting, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: stopped, kind: stat, title: Months that stopped for you, metric: months_stopped, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: reported, kind: stat, title: Months reported, metric: months_reported, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - id: open_items
+            kind: queue
+            title: Items waiting for the client
+            query: {type: mm_exception, where: [{field: state, op: eq, value: open}], sort: [{field: found_on, dir: desc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: monthly-review
+    cadence: monthly
+    reads: [exceptions_listed, files_refused, reports_sent]
+    question: Which kinds of item do clients answer, which are explained away every month, and which files are refused most often and why?
+    who: owner
+    may_change:
+      - The wording of the file-refused note, which you approve before it replaces the message.
+      - The amounts at which a bank difference or a moved ledger is asked about, when the same ones are explained away month after month.
+  - id: economics-check
+    cadence: quarterly
+    reads: [reports_sent, months_reported, active_clients]
+    question: Do your own minutes per client match the assumptions behind your price?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured figures.
+      - Prices change only when you set new answers.

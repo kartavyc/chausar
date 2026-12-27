@@ -1,0 +1,187 @@
+format: 1
+id: seller-settlement-reconciliation-and-margins
+version: 1.0.1
+title: Marketplace settlement and margin desk
+summary: Match a marketplace seller's settlement, order, returns and bank files row by row in code, list what was underpaid or charged wrongly, and show the margin of each product.
+category: e-commerce
+tags: [marketplace, settlement, reconciliation, margin, sellers]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: scale
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your reconciliation business called, as sellers and practitioners will see it?
+    kind: text
+    sample: Tallyfold Seller Desk
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Isha Kulkarni
+    shareable: false
+  - id: city
+    question: Which city do you look for GST practitioners in?
+    help: The weekly search for practitioners who file for marketplace sellers looks here.
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to practitioners and sellers?
+    help: Your own mailbox. Everything this desk sends is to a practitioner or a seller, so nothing ever leaves from a seller's address.
+    kind: connection
+    sample: con_desk
+  - id: monthly_fee
+    question: What do you charge a seller each month for each month's reconciliation and margin report?
+    help: Weigh how many marketplaces and how many orders the seller has, and how many minutes the owner spends on rows that match nothing. What accountants charge is in the sources.
+    kind: money
+    sample: "9000"
+  - id: success_share
+    question: What share do you charge of money a seller actually gets back on findings you listed, in percent? Enter 0 for none.
+    help: Counted only from recoveries the seller or you record against a finding, with the date and the marketplace's reference.
+    kind: percent
+    sample: "10"
+  - id: part_months
+    question: When a seller starts or leaves partway through a month, how is that month's fee charged?
+    help: "Full month: the whole monthly fee. By days: only the days they were with you."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: tolerance
+    question: Up to what amount, in rupees, is a difference on one order treated as rounding and left out of the findings?
+    help: The marketplaces round each fee line, so a rupee or two is normal. Set it low and you will see more small findings.
+    kind: money
+    sample: "2"
+  - id: tcs_rate
+    question: At what rate, in percent, does your seller's accountant say tax collected at source applies to the taxable value of sales?
+    help: Ask the seller's CA and write it down. The desk checks the amounts the marketplace took against this rate; it does not decide the rate. See check before relying.
+    kind: percent
+    sample: "1"
+  - id: unpaid_after_days
+    question: How many days after the order date should a shipped order still unpaid be listed as unpaid?
+    help: Marketplaces pay in cycles, so a shipped order is not unpaid on the day after. The orders report has no delivery date, so the days are counted from the order date. Allow for delivery and the payment cycle.
+    kind: integer
+    default: 21
+  - id: chase_after_days
+    question: How many days after a month's files were due should the desk ask the seller for what is missing?
+    kind: integer
+    default: 3
+  - id: payment_terms_days
+    question: How many days do your sellers have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should sellers pay you? Give the account name and UPI id or bank details exactly as they should appear on the note that goes with your invoice.
+    help: Never a password or a card number.
+    kind: text
+    sample: "Tallyfold Seller Desk, UPI tallyfold@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for sellers in another state, or CGST and SGST for sellers in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    sample: igst
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public web pages when looking for practitioners
+    why: The weekly search reads firms' own public pages and professional listings. It only reads; it never fills in forms or signs in, and it never goes near a marketplace.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, reply-reader]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a seller
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: unicommerce-guide
+    title: Amazon and Flipkart payment reconciliation guide
+    publisher: Unicommerce
+    url: https://unicommerce.com/blog/amazon-flipkart-payment-reconciliation-guide/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Sellers see payouts that differ from expected because of discounts, taxes and price adjustments, and Flipkart is reported to set payment timing by seller performance. A vendor guide; the timing claim is unverified.
+  - id: base-reconciliation
+    title: Marketplace reconciliation blog
+    publisher: Base.com
+    url: https://base.com/en-IN/blog/?p=21960
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A vendor's claim that tax collected at source is often double counted or missed in manual reconciliation and that lost-inventory units can sit unnoticed in settlement reports. Vendor framing, not independent evidence.
+  - id: amazon-settlement-attributes
+    title: Settlement reports attributes
+    publisher: Amazon Selling Partner API documentation
+    url: https://developer-docs.amazon.com/sp-api/docs/settlement-reports-attributes
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The V2 settlement flat file is tab delimited, one row per money movement, with amount type, amount description and amount columns, settlement id, deposit date, total amount and order id. Whether a SKU column is present was not confirmed.
+  - id: flipkart-reports-api
+    title: Report types
+    publisher: Flipkart Seller API documentation
+    url: https://seller.flipkart.com/api-docs/reports-api-docs/ReportTypes.html
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Flipkart describes settlement and orders reports at order item level. The exact column names and the sheet layout of the downloadable payment report were not confirmed from an official page.
+  - id: cleartax-tcs
+    title: TCS under GST
+    publisher: ClearTax
+    url: https://cleartax.in/s/tcs-under-goods-and-services-tax
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: Marketplace operators collect tax at source on the net taxable value of supplies under section 52 of the CGST Act; the rate is reported as one percent by most guides. A commercial guide, not the statute.
+  - id: taxaj-tcs
+    title: GST on e-commerce operators, TCS under section 52
+    publisher: Taxaj
+    url: https://www.taxaj.com/learn/gst-on-e-commerce-operators-tcs-under-section-52-step-by-step-guide/
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: The same section 52 mechanism with operator and seller matching; one guide of this set gave a different rate, which is why the rate is the owner's answer.
+  - id: gstr8-faq
+    title: GSTR-8 frequently asked questions
+    publisher: Goods and Services Tax Network
+    url: https://tutorial.gst.gov.in/userguide/returns/FAQs_GSTR-8.htm
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The operator files its collections in GSTR-8, which the seller sees as credit. The desk does not file or read returns; the seller's CA ties the credit.
+  - id: accounting-costs
+    title: Accounting outsourcing cost in India
+    publisher: RegisterKaro
+    url: https://www.registerkaro.in/post/accounting-outsourcing-cost-india
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: What a virtual accountant covering bookkeeping, GST, TDS and payroll charges each month in India, and the entry plans for small turnover; the price of the nearest alternative a seller already pays.
+
+changes:
+  - "1.0.0: first release."

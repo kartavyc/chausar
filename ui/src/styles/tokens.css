@@ -1,0 +1,232 @@
+/*
+ * The whole palette, named by what each colour means. Screens use the names, never a hex value.
+ * Values are the ones Chausar already had (the owner's choice), light and dark.
+ *
+ * accent  Jade: the main action, and work going on now     wait  only "needs you"     fail  only trouble
+ * sales mkt prod money ops   a side of the business, where it must be told apart. Never a status
+ * The bright mint of the app icon is only for the icon.
+ */
+:root {
+  color-scheme: light;
+  --bg: #fbfbfa;
+  --surface: #ffffff;
+  --inner: #f6f7f8;
+  --wash: #f3f4f5;
+  --hover: #eceef0;
+  --press: #e3e5e8;
+  --line: #e3e5e8;
+  --line-soft: #eceef0;
+  --line-strong: #d5d8dc;
+  /* Outline of a field or checkbox. 3:1 on every ground, so the control can be found. */
+  --field: #8b9198;
+  --fg: #16181b;
+  --fg2: #3d4146;
+  --mute: #5c6168;
+  --dim: #6e737a;
+  --link: #2f5bd3;
+  --link-hover: #1f45b0;
+
+  --brand-jade: #2fb67c;
+  --accent: var(--brand-jade);
+  --accent-strong: #29a56f;
+  --accent-ink: #0b0d0e;
+  --accent-soft: #e6f6ef;
+  --accent-text: #0b7a45;
+  --accent-line: #cee4da;
+
+  --wait: #b45309;
+  --wait-strong: #a84d08;
+  --wait-ring: #f2a93b;
+  --wait-soft: #fdf1e3;
+  --fail: #b42318;
+  --fail-ring: #f04438;
+  --fail-soft: #feecea;
+  --fail-line: #f4c7c1;
+
+  --selected: #16181b;
+  --on-selected: #ffffff;
+
+  --sales: #2f5bd3;
+  --sales-tint: #e8eefc;
+  --sales-line: #d5e0fa;
+  --mkt: #7c3aed;
+  --mkt-tint: #f1eafe;
+  --mkt-line: #e4d6fc;
+  --prod: #0f766e;
+  --prod-tint: #e3f4f2;
+  --prod-line: #cbe8e4;
+  --money: #0b7a45;
+  --money-tint: #e6f6ec;
+  --money-line: #cdebd8;
+  --ops: #475467;
+  --ops-tint: #eef0f3;
+  --ops-line: #dde1e7;
+
+  /* One series is ink. Several use these in order, checked for colour blindness on --surface. */
+  --chart-ink: #16181b;
+  --chart-rest: #868c93;
+  --c1: #2f5bd3;
+  --c2: #b8621c;
+  --c3: #7c3aed;
+  --c4: #6b7f1a;
+  --c5: #b03d78;
+
+  --focus: #2f5bd3;
+  --scrim: rgb(17 18 20 / 0.36);
+  --lift: 0 1px 2px rgb(16 24 40 / 0.08), 0 10px 28px -8px rgb(16 24 40 / 0.22);
+  --select: #cdeedd;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111214;
+  --surface: #17181a;
+  --inner: #1d1f21;
+  --wash: #232528;
+  --hover: #1f2123;
+  --press: #2a2d31;
+  --line: #2a2d31;
+  --line-soft: #222427;
+  --line-strong: #3a3e43;
+  --field: #6b7178;
+  --fg: #eceef0;
+  --fg2: #c4c8cc;
+  --mute: #9aa0a6;
+  --dim: #858b92;
+  --link: #8fb4ff;
+  --link-hover: #b5ccff;
+
+  --accent-strong: #45c78e;
+  --accent-soft: #1b312a;
+  --accent-text: #2fb67c;
+  --accent-line: #1f4f3c;
+
+  --wait: #e5a54b;
+  --wait-strong: #e5a54b;
+  --wait-soft: #362c1f;
+  --fail: #f97066;
+  --fail-soft: #3a1f1f;
+  --fail-line: #6e2a26;
+
+  --selected: #eceef0;
+  --on-selected: #111214;
+
+  --sales: #8aa8f5;
+  --sales-tint: #1b2337;
+  --sales-line: #2a3756;
+  --mkt: #b99af7;
+  --mkt-tint: #251c37;
+  --mkt-line: #3a2d57;
+  --prod: #5fcdbf;
+  --prod-tint: #14282a;
+  --prod-line: #214043;
+  --money: #5fcf94;
+  --money-tint: #152a20;
+  --money-line: #224232;
+  --ops: #848e9d;
+  --ops-tint: #1f2329;
+  --ops-line: #30363f;
+
+  --chart-ink: #eceef0;
+  --chart-rest: #6b7178;
+  --c1: #6488e0;
+  --c2: #c77d3f;
+  --c3: #9a7bea;
+  --c4: #8b9b33;
+  --c5: #cf6390;
+
+  --focus: #8fb4ff;
+  --scrim: rgb(0 0 0 / 0.6);
+  --lift: 0 0 0 1px var(--line-strong), 0 12px 32px rgb(0 0 0 / 0.5);
+  --select: #1f4f3c;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-inner: var(--inner);
+  --color-wash: var(--wash);
+  --color-hover: var(--hover);
+  --color-press: var(--press);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-field: var(--field);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-mute: var(--mute);
+  --color-dim: var(--dim);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-accent-line: var(--accent-line);
+  --color-wait: var(--wait);
+  --color-wait-strong: var(--wait-strong);
+  --color-wait-ring: var(--wait-ring);
+  --color-wait-soft: var(--wait-soft);
+  --color-fail: var(--fail);
+  --color-fail-ring: var(--fail-ring);
+  --color-fail-soft: var(--fail-soft);
+  --color-fail-line: var(--fail-line);
+  --color-selected: var(--selected);
+  --color-on-selected: var(--on-selected);
+  --color-sales: var(--sales);
+  --color-sales-tint: var(--sales-tint);
+  --color-sales-line: var(--sales-line);
+  --color-mkt: var(--mkt);
+  --color-mkt-tint: var(--mkt-tint);
+  --color-mkt-line: var(--mkt-line);
+  --color-prod: var(--prod);
+  --color-prod-tint: var(--prod-tint);
+  --color-prod-line: var(--prod-line);
+  --color-money: var(--money);
+  --color-money-tint: var(--money-tint);
+  --color-money-line: var(--money-line);
+  --color-ops: var(--ops);
+  --color-ops-tint: var(--ops-tint);
+  --color-ops-line: var(--ops-line);
+  --color-focus: var(--focus);
+  --color-scrim: var(--scrim);
+
+  --font-sans: "Geist", "Anek Devanagari", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Anek Devanagari", ui-monospace, Menlo, Consolas, monospace;
+
+  /* 12 facts, 13 dense, 14 default, 15 reading, then headings. */
+  --text-*: initial;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.1875rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.3125rem;
+  --text-read: 0.9375rem;
+  --text-read--line-height: 1.5rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+
+  --radius-*: initial;
+  --radius-xs: 3px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 999px;
+
+  --shadow-*: initial;
+  --shadow-lift: var(--lift);
+
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: var(--ease-out);
+}

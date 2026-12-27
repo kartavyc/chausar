@@ -1,0 +1,1193 @@
+{
+ "id": "check-bid",
+ "title": "Check every document and the price sheet",
+ "summary": "Code checks each document received for a bid and the price sheet. A document that fails is sent back with the reason, once. When every document and the price sheet are checked, the bid moves to ready.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bid",
+    "kind": "tool",
+    "title": "The bid",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.bid_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.bid.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "recv",
+    "kind": "tool",
+    "title": "Documents received",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "received"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each document",
+    "config": {
+     "items": "{{ nodes.recv.output.rows }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "end",
+    "title": "Done with this document",
+    "config": {},
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "reject",
+    "kind": "tool",
+    "title": "Move: reject",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "reject"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "pass",
+    "kind": "tool",
+    "title": "Move: check",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "c0",
+    "kind": "tool",
+    "title": "Check: doc_attached",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "doc_attached",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok0",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c0.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "why0",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "No file has been recorded for it, or its type is not known.",
+       "told": "pending"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "c1",
+    "kind": "tool",
+    "title": "Check: doc_format",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "doc_format",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok1",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c1.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "why1",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "It is not a PDF, or its size is missing or larger than the portal's limit.",
+       "told": "pending"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "c2",
+    "kind": "tool",
+    "title": "Check: doc_current",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "doc_current",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok2",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c2.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "why2",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "It expires before the day the bid closes plus the days it must stay valid.",
+       "told": "pending"
+      }
+     }
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "c3",
+    "kind": "tool",
+    "title": "Check: doc_name_matches",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "doc_name_matches",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok3",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c3.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "why3",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The name on it differs from the name on your registration papers.",
+       "told": "pending"
+      }
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "c4",
+    "kind": "tool",
+    "title": "Check: doc_same_client",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "doc_same_client",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok4",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c4.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "why4",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "It is recorded against another client's bid, not this one.",
+       "told": "pending"
+      }
+     }
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "pending",
+    "kind": "tool",
+    "title": "Documents sent back and not yet told",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "told",
+        "op": "eq",
+        "value": "pending"
+       }
+      ],
+      "limit": 100
+     }
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "any_back",
+    "kind": "condition",
+    "title": "Any to tell?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.pending.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "back",
+    "kind": "tool",
+    "title": "Write the letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "message": "document-returned",
+      "with": {
+       "client": "{{ nodes.client.output }}",
+       "docs": "{{ nodes.pending.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell",
+    "kind": "tool",
+    "title": "Prepare the letter",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.back.output.subject }}",
+        "text": "{{ nodes.back.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "told",
+    "kind": "each",
+    "title": "For each one told",
+    "config": {
+     "items": "{{ nodes.pending.output.rows }}"
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark",
+    "kind": "tool",
+    "title": "Remember it was told",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "told": "yes"
+      }
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark_end",
+    "kind": "end",
+    "title": "Told",
+    "config": {},
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "prices",
+    "kind": "tool",
+    "title": "Price sheets waiting",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_price",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "drafted"
+       }
+      ],
+      "limit": 20
+     }
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_price",
+    "kind": "each",
+    "title": "For each sheet",
+    "config": {
+     "items": "{{ nodes.prices.output.rows }}"
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "p0",
+    "kind": "tool",
+    "title": "Check: price_adds_up",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "price_adds_up",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "pok0",
+    "kind": "condition",
+    "title": "Adds up?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.p0.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "p1",
+    "kind": "tool",
+    "title": "Check: price_is_clients",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "price_is_clients",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "pok1",
+    "kind": "condition",
+    "title": "The client's own?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.p1.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "pwhy0",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The lines do not add up to the total the client chose."
+      }
+     }
+    },
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   },
+   {
+    "id": "pwhy1",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The client has not said that it chose these prices."
+      }
+     }
+    },
+    "position": {
+     "x": 8140,
+     "y": 0
+    }
+   },
+   {
+    "id": "preject",
+    "kind": "tool",
+    "title": "Move: reject",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "reject"
+     }
+    },
+    "position": {
+     "x": 8360,
+     "y": 0
+    }
+   },
+   {
+    "id": "ppass",
+    "kind": "tool",
+    "title": "Move: check",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 8580,
+     "y": 0
+    }
+   },
+   {
+    "id": "pleft",
+    "kind": "end",
+    "title": "Done with this sheet",
+    "config": {},
+    "position": {
+     "x": 8800,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Documents not yet checked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "asked",
+         "received",
+         "rejected"
+        ]
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 9020,
+     "y": 0
+    }
+   },
+   {
+    "id": "okdocs",
+    "kind": "tool",
+    "title": "Documents checked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "okprice",
+    "kind": "tool",
+    "title": "Price sheets checked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_price",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 9460,
+     "y": 0
+    }
+   },
+   {
+    "id": "totals",
+    "kind": "tool",
+    "title": "Write the counts on the bid",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.bid_id }}",
+      "fields": {
+       "docs_open": "{{ nodes.open.output.rows | length }}",
+       "docs_ok": "{{ nodes.okdocs.output.rows | length }}",
+       "price_ok": "{{ (nodes.okprice.output.rows | length) > 0 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 9680,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_working",
+    "kind": "condition",
+    "title": "Still being worked on?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.bid.output.state }}",
+       "op": "eq",
+       "to": "working"
+      }
+     ]
+    },
+    "position": {
+     "x": 9900,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_in",
+    "kind": "condition",
+    "title": "Everything checked?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.open.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      },
+      {
+       "value": "{{ nodes.okdocs.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      },
+      {
+       "value": "{{ nodes.okprice.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 10120,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Move: ready",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "event": "ready"
+     }
+    },
+    "position": {
+     "x": 10340,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not ready yet",
+    "config": {},
+    "position": {
+     "x": 10560,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Ready",
+    "config": {},
+    "position": {
+     "x": 10780,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "each",
+    "to": "c0",
+    "port": "item"
+   },
+   {
+    "from": "c0",
+    "to": "ok0"
+   },
+   {
+    "from": "ok0",
+    "to": "why0",
+    "port": "no"
+   },
+   {
+    "from": "why0",
+    "to": "reject"
+   },
+   {
+    "from": "ok0",
+    "to": "c1",
+    "port": "yes"
+   },
+   {
+    "from": "c1",
+    "to": "ok1"
+   },
+   {
+    "from": "ok1",
+    "to": "why1",
+    "port": "no"
+   },
+   {
+    "from": "why1",
+    "to": "reject"
+   },
+   {
+    "from": "ok1",
+    "to": "c2",
+    "port": "yes"
+   },
+   {
+    "from": "c2",
+    "to": "ok2"
+   },
+   {
+    "from": "ok2",
+    "to": "why2",
+    "port": "no"
+   },
+   {
+    "from": "why2",
+    "to": "reject"
+   },
+   {
+    "from": "ok2",
+    "to": "c3",
+    "port": "yes"
+   },
+   {
+    "from": "c3",
+    "to": "ok3"
+   },
+   {
+    "from": "ok3",
+    "to": "why3",
+    "port": "no"
+   },
+   {
+    "from": "why3",
+    "to": "reject"
+   },
+   {
+    "from": "ok3",
+    "to": "c4",
+    "port": "yes"
+   },
+   {
+    "from": "c4",
+    "to": "ok4"
+   },
+   {
+    "from": "ok4",
+    "to": "why4",
+    "port": "no"
+   },
+   {
+    "from": "why4",
+    "to": "reject"
+   },
+   {
+    "from": "ok4",
+    "to": "pass",
+    "port": "yes"
+   },
+   {
+    "from": "reject",
+    "to": "left"
+   },
+   {
+    "from": "pass",
+    "to": "left"
+   },
+   {
+    "from": "start",
+    "to": "bid"
+   },
+   {
+    "from": "bid",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "recv"
+   },
+   {
+    "from": "recv",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "pending",
+    "port": "done"
+   },
+   {
+    "from": "pending",
+    "to": "any_back"
+   },
+   {
+    "from": "any_back",
+    "to": "back",
+    "port": "yes"
+   },
+   {
+    "from": "any_back",
+    "to": "prices",
+    "port": "no"
+   },
+   {
+    "from": "back",
+    "to": "tell"
+   },
+   {
+    "from": "tell",
+    "to": "told"
+   },
+   {
+    "from": "told",
+    "to": "mark",
+    "port": "item"
+   },
+   {
+    "from": "told",
+    "to": "prices",
+    "port": "done"
+   },
+   {
+    "from": "mark",
+    "to": "mark_end"
+   },
+   {
+    "from": "prices",
+    "to": "each_price"
+   },
+   {
+    "from": "each_price",
+    "to": "p0",
+    "port": "item"
+   },
+   {
+    "from": "each_price",
+    "to": "open",
+    "port": "done"
+   },
+   {
+    "from": "p0",
+    "to": "pok0"
+   },
+   {
+    "from": "pok0",
+    "to": "p1",
+    "port": "yes"
+   },
+   {
+    "from": "pok0",
+    "to": "pwhy0",
+    "port": "no"
+   },
+   {
+    "from": "pwhy0",
+    "to": "preject"
+   },
+   {
+    "from": "p1",
+    "to": "pok1"
+   },
+   {
+    "from": "pok1",
+    "to": "ppass",
+    "port": "yes"
+   },
+   {
+    "from": "pok1",
+    "to": "pwhy1",
+    "port": "no"
+   },
+   {
+    "from": "pwhy1",
+    "to": "preject"
+   },
+   {
+    "from": "preject",
+    "to": "pleft"
+   },
+   {
+    "from": "ppass",
+    "to": "pleft"
+   },
+   {
+    "from": "open",
+    "to": "okdocs"
+   },
+   {
+    "from": "okdocs",
+    "to": "okprice"
+   },
+   {
+    "from": "okprice",
+    "to": "totals"
+   },
+   {
+    "from": "totals",
+    "to": "is_working"
+   },
+   {
+    "from": "is_working",
+    "to": "all_in",
+    "port": "yes"
+   },
+   {
+    "from": "is_working",
+    "to": "waiting",
+    "port": "no"
+   },
+   {
+    "from": "all_in",
+    "to": "ready",
+    "port": "yes"
+   },
+   {
+    "from": "all_in",
+    "to": "waiting",
+    "port": "no"
+   },
+   {
+    "from": "ready",
+    "to": "done"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "bid_id",
+    "label": "Bid",
+    "kind": "text",
+    "required": true
+   }
+  ]
+ }
+}

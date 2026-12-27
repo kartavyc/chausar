@@ -1,0 +1,348 @@
+//! What can be asked of agents, what the owner is shown when one is to be changed, and what an agent
+//! may change by itself.
+
+use super::{
+    Agent, AgentEvent, AgentMachine, Avatar, Notify, advance, create, free_name, get, in_workspace,
+    in_workspace_for, lead_for, list_for, read_key, update,
+};
+use crate::plan::free::Bar;
+use crate::types::*;
+use chausar_kernel::{Autonomy, ById, Ctx, DONE, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
+use chausar_providers::Choice;
+use chausar_providers::runtime::Effort;
+use rusqlite::params;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+/// A new agent. Only the name is needed; the rest has sensible defaults.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AgentCreate {
+    pub name: String,
+    pub role: Option<String>,
+    pub description: Option<String>,
+    pub instructions: Option<String>,
+    pub personality: Option<String>,
+    pub avatar: Option<Avatar>,
+    /// Optional #rrggbb for this agent's replies. Empty restores the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_color: Option<String>,
+    pub folder: Option<String>,
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub fallbacks: Vec<Choice>,
+    /// Keep the assigned AI when it cannot reply. This also disables installation-wide backups.
+    #[serde(default)]
+    pub wait_for_ai: bool,
+    pub autonomy: Option<Autonomy>,
+    pub tools: Vec<String>,
+    /// Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs.
+    pub skills: Vec<String>,
+    pub network: bool,
+    pub extra_dirs: Vec<String>,
+    pub browser_profile: Option<String>,
+    pub budget: Option<Budget>,
+    pub notify: Option<Notify>,
+    /// An explicit choice takes precedence over the owner’s workspace default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_first: Option<bool>,
+    pub steer: Option<bool>,
+    pub origin: Option<String>,
+}
+/// Leave a field out to keep it. An empty text clears it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AgentUpdate {
+    pub id: String,
+    pub name: Option<String>,
+    pub role: Option<String>,
+    pub description: Option<String>,
+    pub instructions: Option<String>,
+    pub personality: Option<String>,
+    pub avatar: Option<Avatar>,
+    /// Optional #rrggbb for this agent's replies. Empty restores the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_color: Option<String>,
+    pub folder: Option<String>,
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub fallbacks: Option<Vec<Choice>>,
+    pub wait_for_ai: Option<bool>,
+    pub autonomy: Option<Autonomy>,
+    pub tools: Option<Vec<String>>,
+    /// Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs.
+    pub skills: Option<Vec<String>>,
+    pub network: Option<bool>,
+    pub extra_dirs: Option<Vec<String>>,
+    pub browser_profile: Option<String>,
+    pub budget: Option<Budget>,
+    pub notify: Option<Notify>,
+    pub plan_first: Option<bool>,
+    pub steer: Option<bool>,
+    pub pinned: Option<bool>,
+    pub hidden: Option<bool>,
+    /// Reject a stale edit if the saved selection no longer matches what the owner saw.
+    pub expected_skills: Option<Vec<String>>,
+    /// Required with chat_color. Use the agent's current colour, or empty for the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_chat_color: Option<String>,
+    // Only compare the fields being edited. Changes to another field can safely coexist.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_role: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_instructions: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_personality: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_folder: Option<String>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AgentsList {
+    pub include_archived: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentsArrange {
+    /// Agent ids in the order to show them.
+    pub ids: Vec<String>,
+    /// Move them all into this folder. Empty takes them out of folders.
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentDuplicate {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// What an agent may change about itself or a teammate without the owner: how it looks in the list.
+/// Every other setting changes what an agent can do, what it is told or what the owner hears of it,
+/// and one added later counts as such until it is listed here.
+const LOOKS: [&str; 5] = ["id", "avatar", "folder", "expected_folder", "pinned"];
+
+/// What is being set, with the words themselves, so the owner sees what they say yes to.
+fn settings(v: &Value, but: &[&str]) -> Vec<String> {
+    let set = |x: &Value| !x.is_null() && *x != json!("") && *x != json!([]) && *x != json!({});
+    let all = v.as_object().into_iter().flatten();
+    all.filter(|(k, x)| !k.starts_with("expected_") && !but.contains(&k.as_str()) && set(x))
+        .map(|(k, x)| {
+            if k == "skills" && *x == json!([super::NO_SKILLS]) {
+                return "Skills: None".into();
+            }
+            let x = x.as_str().map_or_else(|| x.to_string(), str::to_string);
+            format!("{}: {}", k.replace('_', " "), brief(&x, 400))
+        })
+        .collect()
+}
+fn update_facts(v: &Value) -> Facts {
+    // Emptying a field changes it too, so only a missing one or null is no change.
+    let touched =
+        v.as_object().is_none_or(|o| o.iter().any(|(k, x)| !LOOKS.contains(&k.as_str()) && !x.is_null()));
+    let what = settings(v, &LOOKS);
+    Facts {
+        object_id: v["id"].as_str().map(Into::into),
+        effect: touched.then_some(Effect::Admin),
+        summary: touched.then(|| match what.is_empty() {
+            true => "Change what an agent is told or may do".into(),
+            false => format!("Change an agent. {}", what.join(". ")),
+        }),
+        ..Default::default()
+    }
+}
+/// The input only names it, so the settings copied must still be the ones the owner agreed to.
+fn copy_facts(a: Option<Agent>) -> Facts {
+    let all = a.as_ref().map(|a| json!([a.name, a.profile]).to_string());
+    Facts {
+        effect: Some(Effect::Admin),
+        summary: Some(format!(
+            "Copy {} with all it is told and may do",
+            a.map_or_else(|| "an agent".into(), |a| a.name)
+        )),
+        content: all.map(|s| hex::encode(Sha256::digest(s))),
+        ..Default::default()
+    }
+}
+/// A new agent is always the owner's decision: all that is written about it is told to it, and to the
+/// others, as the owner's own word.
+fn create_facts(v: &Value) -> Facts {
+    let who =
+        v["name"].as_str().map_or_else(|| "without a name".into(), |n| format!("called {}", brief(n, 60)));
+    let what = settings(v, &["name", "avatar", "folder", "pinned", "origin"]);
+    let more = if what.is_empty() { String::new() } else { format!(". {}", what.join(". ")) };
+    Facts {
+        effect: Some(Effect::Admin),
+        summary: Some(format!("Add an agent {who}{more}")),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(chausar_kernel::base::WorkspaceLead(|tx, ws| {
+        super::lead(tx, ws).map(|_| ())
+    })));
+    super::defaults::register(s);
+    s.machine::<AgentMachine>();
+    let o = &mut s.ops;
+    o.add(
+        Op::new(Effect::Admin, "agents.create", "Add an agent")
+            .describe("Add a teammate with a name, role and standing instructions. Give it only what it needs. It starts with the same autonomy rules as everyone: it asks before anything leaves Chausar.")
+            .facts(create_facts)
+            .shows_or(super::yes::create),
+        |c: Ctx, i: AgentCreate| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                let mut i = i;
+                // Requests made on someone's behalf use the exact profile shown on the approval.
+                if matches!(c.actor, chausar_kernel::Actor::Owner) && c.approval().is_none() {
+                    super::defaults::prefill(tx, &ws, &mut i)?;
+                }
+                create(tx, &ws, i, false)
+            })
+        },
+    );
+    o.add(
+        Op::write("agents.update", "Change an agent")
+            .describe("Change an agent's name, look, role, instructions, model or limits. Anything that changes what it may do or what it is told needs the owner's yes.")
+            .facts(update_facts)
+            .facts_in(|c, v| async move {
+                let mut f = update_facts(&v);
+                let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());
+                if let Some((a, s)) = who.filter(|a| Some(a.workspace_id.as_str()) == c.workspace().ok()).zip(f.summary.as_mut()) {
+                    *s = s.replacen("an agent", &a.name, 1);
+                }
+                f
+            })
+            .shows_or(super::yes::update),
+        |c: Ctx, i: AgentUpdate| async move {
+            let ws = c.workspace()?.to_string();
+            // Plan first holds from the moment it is saved, so a program that works with tools of
+            // its own is stopped before that. Its work goes on without them.
+            let _bar = match i.plan_first == Some(true)
+                && !c.read(|db| in_workspace(db, &ws, &i.id))?.profile.plan_first
+            {
+                true => Some(Bar::put(&c.k, &i.id).await?),
+                false => None,
+            };
+            c.write(|tx| update(tx, &ws, i, read_key(&c, tx)?.as_deref()))
+        },
+    );
+    o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {
+        let ws = c.workspace()?.to_string();
+        c.read(|db| in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref()))
+    });
+    o.add(
+        Op::read("agents.list", "List agents")
+            .describe("Everyone on the team here, what each is for and whether they are busy."),
+        |c: Ctx, i: AgentsList| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| list_for(db, &ws, i.include_archived, read_key(&c, db)?.as_deref()))
+        },
+    );
+    o.add(
+        Op::read("agents.lead", "Get the lead agent")
+            .describe("The built-in agent called Chausar that leads this workspace."),
+        |c: Ctx, _: Empty| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| lead_for(tx, &ws, read_key(&c, tx)?.as_deref()))
+        },
+    );
+    o.add(
+        Op::new(Effect::Admin, "agents.duplicate", "Duplicate an agent")
+            .describe("Make a copy with the same settings, its own folder and no history.")
+            .facts(|_| copy_facts(None))
+            .facts_in(|c, v| async move {
+                let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());
+                copy_facts(who.filter(|a| Some(a.workspace_id.as_str()) == c.workspace().ok()))
+            }),
+        |c: Ctx, i: AgentDuplicate| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                let a = in_workspace(tx, &ws, &i.id)?;
+                let name = free_name(tx, &ws, &i.name.unwrap_or_else(|| format!("{} copy", a.name)))?;
+                create(tx, &ws, crate::bundle::as_create(&a, name), false)
+            })
+        },
+    );
+    o.add(
+        Op::write("agents.arrange", "Arrange agents").ui_only().for_team(),
+        |c: Ctx, i: AgentsArrange| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                for (n, id) in i.ids.iter().enumerate() {
+                    in_workspace(tx, &ws, id)?;
+                    tx.execute("UPDATE agents SET position=? WHERE id=?", params![n as i64, id])?;
+                    if let Some(f) = &i.folder {
+                        let f = Some(f.trim()).filter(|f| !f.is_empty());
+                        tx.execute("UPDATE agents SET folder=? WHERE id=?", params![f, id])?;
+                    }
+                }
+                tx.emit(NewEvent::new(
+                    &ws,
+                    "agents",
+                    "updated",
+                    i.ids.first().map_or("", String::as_str),
+                    json!({"arranged": true}),
+                ))?;
+                list_for(tx, &ws, false, read_key(&c, tx)?.as_deref())
+            })
+        },
+    );
+    // An agent may stop a teammate. Setting one going again that was stopped is the owner's to decide.
+    for (name, title, event, effect) in [
+        ("agents.pause", "Pause an agent", AgentEvent::Pause, Effect::Write),
+        ("agents.resume", "Resume an agent", AgentEvent::Resume, Effect::Admin),
+        ("agents.archive", "Archive an agent", AgentEvent::Archive, Effect::Write),
+        ("agents.restore", "Bring back an agent", AgentEvent::Restore, Effect::Admin),
+    ] {
+        let op = match event {
+            // Setting a stopped agent going again: the agent as it will work, and what starts at once.
+            AgentEvent::Resume => Op::new(effect, name, title).shows_or(super::yes::resume),
+            _ => Op::new(effect, name, title),
+        };
+        o.add(op, move |c: Ctx, i: ById| async move { advance(&c, &i.id, event) });
+    }
+    o.add(
+        Op::new(Effect::Delete, "agents.remove", "Delete an agent")
+            .describe("Delete an agent for good, with its direct conversations and what only it remembered. Its folder of files stays.")
+            .shows_or(|c: Ctx, v: serde_json::Value| async move {
+                crate::gone::agent_shown(&c, v["id"].as_str().unwrap_or_default())
+            }),
+        |c: Ctx, i: ById| async move {
+            let ws = c.workspace()?.to_string();
+            let agreed = c.agreed()?;
+            c.write(|tx| {
+                let a = in_workspace(tx, &ws, &i.id)?;
+                if a.lead {
+                    return Err(Error::invalid("Chausar stays. You can hide it instead."));
+                }
+                // Exactly what the owner's yes named goes, or nothing.
+                chausar_kernel::shown::hold_to_all(agreed.as_ref(), crate::gone::GONE, &crate::gone::agent_gone(tx, &a.id)?)?;
+                crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
+                let mut q = tx.prepare("SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id WHERE x.agent_id=? AND c.kind IN ('direct','side','work')")?;
+                let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                for id in ids {
+                    crate::conversation::remove(tx, &id)?;
+                }
+                tx.execute("DELETE FROM conversation_agents WHERE agent_id=?", [&a.id])?;
+                let mut q = tx.prepare("SELECT id FROM memories WHERE agent_id=?")?;
+                let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+                for id in ids {
+                    crate::memory::erase(tx, &id)?;
+                }
+                tx.execute("UPDATE tasks SET agent_id=NULL WHERE agent_id=?", [&a.id])?;
+                tx.execute("DELETE FROM agents WHERE id=?", [&a.id])?;
+                tx.emit(NewEvent::new(&ws, "agents", "deleted", &a.id, json!({"name": a.name})))?;
+                Ok(DONE)
+            })
+        },
+    );
+}

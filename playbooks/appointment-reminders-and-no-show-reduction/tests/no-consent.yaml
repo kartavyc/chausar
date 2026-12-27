@@ -1,0 +1,10 @@
+# Something needed is missing: a booking without agreement to reminders and one without a phone.
+# Nothing is guessed; neither is reminded.
+id: no-consent
+title: Bookings without agreement or without a phone are never reminded
+kind: missing_information
+fixtures: [fixtures/practices.yaml]
+steps:
+  - call: {op: objects.move, input: {id: $fixture:smile, event: write}, expect: {}}
+  - check: {id: reminder_due, record: no-phone, expect: fail}
+  - check: {id: reminder_due, record: no-agree, expect: fail}

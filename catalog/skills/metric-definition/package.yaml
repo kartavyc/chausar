@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: metric-definition
+version: 1.0.0
+title: Metric definition
+summary: Defines the population, time window and exclusions behind a business measure.
+category: data
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [data]

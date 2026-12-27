@@ -1,0 +1,421 @@
+{
+ "id": "campaign-billing",
+ "title": "Invoice a finished campaign",
+ "summary": "While a campaign is in its report stage, code drafts the desk's invoice for it, once: the campaign fee and the per-creator fee for each creator who completed every post, counted from the records. Each draft is issued only with your yes, which gives it its number, date and due date. The covering note is written from the issued invoice, never before, and waits for your approval; the invoice goes with it as its PDF. If Money has no finished PDF, nothing is prepared and you are told. Creator fees are not on it.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bill",
+    "kind": "tool",
+    "title": "Draft the invoices",
+    "config": {
+     "tool": "playbooks.bill",
+     "input": {
+      "installation": "{{ settings.playbook }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each draft",
+    "config": {
+     "items": "{{ nodes.bill.output.installations.0.to_go_on }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.record }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft",
+    "kind": "tool",
+    "title": "The draft invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_draft",
+    "kind": "condition",
+    "title": "Still a draft?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.draft.output.state }}",
+       "op": "eq",
+       "to": "draft"
+      }
+     ]
+    },
+    "position": {
+     "x": 1460,
+     "y": 240
+    }
+   },
+   {
+    "id": "issue_q",
+    "kind": "human",
+    "title": "Issue the invoice?",
+    "config": {
+     "question": "Issue {{ nodes.campaign.output.title }}'s invoice, {{ nodes.draft.output.fields.total.minor / 100 }} {{ nodes.draft.output.fields.total.currency }} in all? Issuing gives it its number and due date, and cannot be undone.",
+     "choices": [
+      {
+       "id": "issue",
+       "label": "Issue it"
+      },
+      {
+       "id": "hold",
+       "label": "Not yet"
+      }
+     ],
+     "details": "{{ nodes.draft.output.fields.lines }}"
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "issue",
+    "kind": "tool",
+    "title": "Issue it",
+    "config": {
+     "tool": "money.invoice_issue",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "invoice",
+    "kind": "tool",
+    "title": "The issued invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_issued",
+    "kind": "condition",
+    "title": "Issued?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.invoice.output.state }}",
+       "op": "eq",
+       "to": "issued"
+      }
+     ]
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "pdf",
+    "kind": "tool",
+    "title": "The invoice as a PDF",
+    "config": {
+     "tool": "money.document_file",
+     "input": {
+      "id": "{{ item.invoice }}"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_pdf",
+    "kind": "condition",
+    "title": "A finished PDF with everything on it?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.pdf.output.draft }}",
+       "op": "is_false"
+      },
+      {
+       "value": "{{ nodes.pdf.output.format }}",
+       "op": "eq",
+       "to": "pdf"
+      },
+      {
+       "value": "{{ nodes.pdf.output.missing }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_pdf",
+    "kind": "human",
+    "title": "No finished PDF",
+    "config": {
+     "question": "Invoice {{ nodes.invoice.output.fields.number }} for {{ nodes.campaign.output.title }} has no finished PDF with everything on it, so no note was prepared. Still missing: {{ nodes.pdf.output.missing }}. {{ nodes.pdf.output.note | default('') }} Open the invoice in Money, make its PDF and send it with a covering note yourself.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the covering note from the issued invoice",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.record }}",
+      "message": "brand-invoice-note",
+      "with": {
+       "bill": "{{ item }}",
+       "invoice": "{{ nodes.invoice.output }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ item.record }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}",
+        "files": [
+         "{{ nodes.pdf.output.file_id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ nodes.campaign.output.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "held",
+    "kind": "end",
+    "title": "Left as a draft",
+    "config": {},
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_issued",
+    "kind": "end",
+    "title": "Not issued",
+    "config": {},
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Invoices issued; notes wait for your approval",
+    "config": {},
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "bill"
+   },
+   {
+    "from": "bill",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "campaign",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "draft"
+   },
+   {
+    "from": "draft",
+    "to": "is_draft"
+   },
+   {
+    "from": "is_draft",
+    "to": "issue_q",
+    "port": "yes"
+   },
+   {
+    "from": "is_draft",
+    "to": "invoice",
+    "port": "no"
+   },
+   {
+    "from": "issue_q",
+    "to": "issue",
+    "port": "issue"
+   },
+   {
+    "from": "issue_q",
+    "to": "held",
+    "port": "hold"
+   },
+   {
+    "from": "issue",
+    "to": "invoice"
+   },
+   {
+    "from": "invoice",
+    "to": "is_issued"
+   },
+   {
+    "from": "is_issued",
+    "to": "pdf",
+    "port": "yes"
+   },
+   {
+    "from": "is_issued",
+    "to": "not_issued",
+    "port": "no"
+   },
+   {
+    "from": "pdf",
+    "to": "is_pdf"
+   },
+   {
+    "from": "is_pdf",
+    "to": "note",
+    "port": "yes"
+   },
+   {
+    "from": "is_pdf",
+    "to": "no_pdf",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "send"
+   }
+  ]
+ }
+}

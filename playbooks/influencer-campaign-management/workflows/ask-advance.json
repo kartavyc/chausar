@@ -1,0 +1,628 @@
+{
+ "id": "ask-advance",
+ "title": "Ask the brand for the creators' advance",
+ "summary": "When every creator you asked has agreed, or when you close recruiting, code adds up what the agreements say: the creators' fees in all, how much is needed now, by which day and what is asked later. The request names handles and one total, never one creator's fee unless that creator agreed to show it, and waits for your approval. No creator is told to start and none is paid until the advance has reached you.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.campaign_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "recruiting",
+    "kind": "condition",
+    "title": "Still recruiting?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.campaign.output.state }}",
+       "op": "eq",
+       "to": "recruiting"
+      }
+     ]
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Creators still being asked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ nodes.campaign.output.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "shortlisted",
+         "invited",
+         "talking",
+         "terms_sent"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_in",
+    "kind": "condition",
+    "title": "Has every creator asked answered?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.open.output.rows | length) == 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "close_q",
+    "kind": "human",
+    "title": "Some creators have not answered",
+    "config": {
+     "question": "{{ nodes.open.output.rows | length }} creators have not agreed yet. Ask the brand for the advance of those who have, and close recruiting here, or wait for the others?",
+     "choices": [
+      {
+       "id": "ask",
+       "label": "Ask for the advance now"
+      },
+      {
+       "id": "wait",
+       "label": "Wait for the others"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreed",
+    "kind": "tool",
+    "title": "Creators who agreed",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ nodes.campaign.output.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "agreed",
+         "working"
+        ]
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "name",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "Their posts",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ nodes.campaign.output.id }}"
+       },
+       {
+        "field": "state",
+        "op": "ne",
+        "value": "cancelled"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "draft_due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "figures",
+    "kind": "code",
+    "title": "Work out what is asked, in code",
+    "config": {
+     "code": "\n// What the brand is asked to pay, worked out in code from the creators' agreements. Nothing is estimated:\n// each figure is a sum of what the agreements say. A creator's own fee is named only when that creator\n// agreed in the terms that the brand may see it; otherwise only the total is given.\nconst rows = (input.agreements || []).filter((a) => a && a.fields);\nconst posts = (input.deliverables || []).filter((d) => d && d.fields);\nconst mode = input.mode;\nconst lead = Number(input.lead_days || 0);\nconst wait = Number(input.balance_days || 0);\nconst minor = (m) => (m && m.minor ? Number(m.minor) : 0);\nconst handle = (a) => String(a.fields.name || '').split(' for ')[0];\nconst day = (s) => { const t = Date.parse(String(s) + 'T00:00:00Z'); return Number.isNaN(t) ? null : t; };\nconst iso = (t) => new Date(t).toISOString().slice(0, 10);\nconst DAY = 86400000;\nconst today = day(input.today);\nif (!rows.length) return {ok: false, reason: 'No creator has agreed yet, so there is nothing to ask the brand for.'};\nlet total = 0, now = 0, rest = 0;\nconst handles = [], shared = [], hidden = [];\nfor (const a of rows) {\n  const f = a.fields;\n  total += minor(f.fee); now += minor(f.advance_amount); rest += minor(f.balance_amount);\n  handles.push(handle(a));\n  if (f.brand_sees === 'posts_results_and_fee') shared.push({handle: handle(a), fee: minor(f.fee) / 100});\n  else for (const m of [f.fee, f.advance_amount, f.balance_amount]) if (m && m.minor) hidden.push(minor(m) / 100);\n}\nconst alone = rows.length === 1 && shared.length === 0;\n// The day the first advance is due: the earliest first draft any agreed creator owes. The brand is asked to\n// have paid some days before it, and never for a day already gone.\nconst drafts = posts.map((p) => day(p.fields.draft_due_on)).filter((t) => t !== null).sort((x, y) => x - y);\nlet by = null;\nif (drafts.length) by = Math.max(today, drafts[0] - lead * DAY);\n// The day the first balance is due: after a creator's last post, the days the owner promised.\nconst lasts = rows.map((a) => {\n  const mine = posts.filter((p) => p.fields.agreement === a.id).map((p) => day(p.fields.due_on)).filter((t) => t !== null);\n  return mine.length ? Math.max(...mine) + wait * DAY : null;\n}).filter((t) => t !== null).sort((x, y) => x - y);\nlet restBy = null;\nif (lasts.length) restBy = Math.max(today, lasts[0] - lead * DAY);\nif (mode === 'advance' && by === null) return {ok: false, reason: 'No post has a first draft date, so no date can be given for the advance.'};\nif (mode === 'balance' && restBy === null) return {ok: false, reason: 'No post has a date, so no date can be given for the balance.'};\nconst western = (n) => String(Math.round(n)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\nconst indian = (n) => { const t = String(Math.round(n)); const last = t.slice(-3); const head = t.slice(0, -3); return head ? head.replace(/\\B(?=(\\d{2})+(?!\\d))/g, ',') + ',' + last : last; };\nconst leak = [...new Set(hidden)].flatMap((n) => [String(n), western(n), indian(n)]);\nreturn {ok: true, reason: '', alone_private: alone, leak,\n  ask_now: restBy !== null && today >= restBy - 7 * DAY,\n  request: {handles, count: handles.length, total: total / 100, now: now / 100, rest: rest / 100,\n    by: by === null ? '' : iso(by), rest_by: restBy === null ? '' : iso(restBy), shared}};\n",
+     "input": {
+      "agreements": "{{ nodes.agreed.output.rows }}",
+      "deliverables": "{{ nodes.posts.output.rows }}",
+      "mode": "advance",
+      "today": "{{ today }}",
+      "lead_days": "{{ settings.params.brand_pay_lead_days }}",
+      "balance_days": "{{ settings.params.balance_days }}"
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "worked",
+    "kind": "condition",
+    "title": "Could it be worked out?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.figures.output.result.ok }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "nothing",
+    "kind": "human",
+    "title": "Nothing to ask yet",
+    "config": {
+     "question": "{{ nodes.figures.output.result.reason }}",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "shared_ok",
+    "kind": "condition",
+    "title": "More than one creator, or one who allows the fee to be shown?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.figures.output.result.alone_private }}",
+       "op": "is_false"
+      }
+     ]
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "alone_q",
+    "kind": "human",
+    "title": "Only one creator, who has not agreed to show the fee",
+    "config": {
+     "question": "Only one creator has agreed, and has not agreed that the brand may see the fee. The amount asked for would be that creator's fee, so nothing was prepared. Wait for another creator, or ask the creator.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "text",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.campaign.output.id }}",
+      "message": "advance-request",
+      "with": {
+       "request": "{{ nodes.figures.output.result.request }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "scan",
+    "kind": "code",
+    "title": "Take our own payment details out, look for any private amount",
+    "config": {
+     "code": "\n// The words as they will go, with the owner's own payment details taken out (they name an account on purpose),\n// and with every amount a creator did not agree to show looked for in what is left.\nconst details = String(input.details || '').trim();\nlet text = String(input.body || '');\nif (details) text = text.split(details).join('');\nconst found = (input.leak || []).filter((n) => new RegExp('(^|[^0-9,.])' + String(n).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|[^0-9,])').test(text));\nreturn {text, fees_ok: found.length === 0, found};\n",
+     "input": {
+      "body": "{{ nodes.text.output.body }}",
+      "details": "{{ settings.params.payment_details }}",
+      "leak": "{{ nodes.figures.output.result.leak }}"
+     }
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ nodes.campaign.output.id }}",
+      "text": "{{ nodes.scan.output.result.text }}"
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.scan.output.result.fees_ok }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ nodes.campaign.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.text.output.subject }}",
+        "text": "{{ nodes.text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ nodes.campaign.output.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark",
+    "kind": "tool",
+    "title": "Note that the brand was asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.campaign.output.id }}",
+      "fields": {
+       "advance_asked_on": "{{ today }}",
+       "advance_due_by": "{{ nodes.figures.output.result.request.by }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The request failed a check",
+    "config": {
+     "question": "The request for the advance failed a check, so it was not prepared. Look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.text.output.body }}"
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_now",
+    "kind": "human",
+    "title": "Not recruiting",
+    "config": {
+     "question": "The campaign is not recruiting, so the brand is not asked for an advance now.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Waiting for the others",
+    "config": {},
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The request waits for your approval",
+    "config": {},
+    "position": {
+     "x": 6440,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Nothing prepared",
+    "config": {},
+    "position": {
+     "x": 6720,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "recruiting"
+   },
+   {
+    "from": "recruiting",
+    "to": "open",
+    "port": "yes"
+   },
+   {
+    "from": "recruiting",
+    "to": "not_now",
+    "port": "no"
+   },
+   {
+    "from": "not_now",
+    "to": "stopped"
+   },
+   {
+    "from": "open",
+    "to": "all_in"
+   },
+   {
+    "from": "all_in",
+    "to": "agreed",
+    "port": "yes"
+   },
+   {
+    "from": "all_in",
+    "to": "close_q",
+    "port": "no"
+   },
+   {
+    "from": "close_q",
+    "to": "agreed",
+    "port": "ask"
+   },
+   {
+    "from": "close_q",
+    "to": "waiting",
+    "port": "wait"
+   },
+   {
+    "from": "agreed",
+    "to": "posts"
+   },
+   {
+    "from": "posts",
+    "to": "figures"
+   },
+   {
+    "from": "figures",
+    "to": "worked"
+   },
+   {
+    "from": "worked",
+    "to": "shared_ok",
+    "port": "yes"
+   },
+   {
+    "from": "worked",
+    "to": "nothing",
+    "port": "no"
+   },
+   {
+    "from": "nothing",
+    "to": "stopped"
+   },
+   {
+    "from": "shared_ok",
+    "to": "text",
+    "port": "yes"
+   },
+   {
+    "from": "shared_ok",
+    "to": "alone_q",
+    "port": "no"
+   },
+   {
+    "from": "alone_q",
+    "to": "stopped"
+   },
+   {
+    "from": "text",
+    "to": "scan"
+   },
+   {
+    "from": "scan",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "fix",
+    "to": "stopped"
+   },
+   {
+    "from": "send",
+    "to": "mark"
+   },
+   {
+    "from": "mark",
+    "to": "done"
+   }
+  ]
+ }
+}

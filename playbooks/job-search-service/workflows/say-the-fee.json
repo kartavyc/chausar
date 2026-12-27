@@ -1,0 +1,286 @@
+{
+ "id": "say-the-fee",
+ "title": "Tell a candidate the fee",
+ "summary": "Asks the Job search screen for the one sentence you approved for the price. While none is decided it stops and says so, and nothing is written to anybody. Otherwise the sentence goes to the candidate, word for word, with a question that needs a yes.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "Their file",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "say",
+    "kind": "tool",
+    "title": "The sentence you approved",
+    "config": {
+     "tool": "careers.terms_say",
+     "input": {
+      "term": "price",
+      "candidate_id": "{{ nodes.client.output.fields.candidate }}"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "decided",
+    "kind": "condition",
+    "title": "Is a price decided?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.say.output.is_set }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_decided",
+    "kind": "human",
+    "title": "No price has been decided yet",
+    "config": {
+     "question": "No price has been decided, so {{ nodes.client.output.title }} was told nothing. Decide it under Job search, Terms, with the one sentence that may be used for it, and write the same amount in this playbook's answers. The interview promise, the deadline, the guarantee, the refund and the renewal are undecided too until you set them there.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "free",
+    "kind": "tool",
+    "title": "Is there room for a question?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_ask",
+      "record": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_free",
+    "kind": "condition",
+    "title": "Have they answered the last one?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.free.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "wait",
+    "kind": "human",
+    "title": "Not now",
+    "config": {
+     "question": "{{ nodes.client.output.title }} has another letter or question open. Run this again when they have answered.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "fee_text",
+    "kind": "tool",
+    "title": "Write the letter: the fee",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "message": "fee-note",
+      "with": {
+       "said": "{{ nodes.say.output.text }}"
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "fee_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.client.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.fee_text.output.subject }}",
+        "text": "{{ nodes.fee_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.client.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   },
+   {
+    "id": "asked",
+    "kind": "tool",
+    "title": "Note what they were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "asked": "fee",
+       "asked_on": "{{ now | date('%Y-%m-%d') }}",
+       "asked_about": "",
+       "fee_words": "{{ nodes.say.output.text }}"
+      }
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The letter waits for your approval",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "fee_text",
+    "to": "fee_send"
+   },
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "say"
+   },
+   {
+    "from": "say",
+    "to": "decided"
+   },
+   {
+    "from": "decided",
+    "to": "free",
+    "port": "yes"
+   },
+   {
+    "from": "free",
+    "to": "is_free"
+   },
+   {
+    "from": "is_free",
+    "to": "fee_text",
+    "port": "yes"
+   },
+   {
+    "from": "fee_send",
+    "to": "asked"
+   },
+   {
+    "from": "asked",
+    "to": "done"
+   },
+   {
+    "from": "decided",
+    "to": "not_decided",
+    "port": "no"
+   },
+   {
+    "from": "is_free",
+    "to": "wait",
+    "port": "no"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Candidate file",
+    "kind": "text",
+    "required": true
+   }
+  ]
+ }
+}

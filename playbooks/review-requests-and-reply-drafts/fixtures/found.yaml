@@ -1,0 +1,12 @@
+note: An invented business for the story. Nobody here is real.
+records:
+  - ref: bright
+    type: rv_business
+    state: found
+    fields:
+      name: Bright Smile Dental Clinic
+      contact_name: Dr Neha Hegde
+      email: neha@brightsmile.example
+      found_at: https://brightsmile.example/contact
+      found_through: your clinic's own website
+      kind: clinic

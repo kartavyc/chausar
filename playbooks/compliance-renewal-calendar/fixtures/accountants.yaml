@@ -1,0 +1,130 @@
+note: Invented clients and items. None is real.
+records:
+  - ref: allowed
+    type: rc_client
+    state: active
+    fields:
+      business_name: Alder Foods
+      contact_name: Asha Verma
+      email: asha@alderfoods.example
+      source: asked_us
+      entity_type: partnership
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: Alder Foods accountants
+      ca_email: books@alderca.example
+      ca_may_be_written: true
+      register_agreed: true
+  - ref: quiet
+    type: rc_client
+    state: active
+    fields:
+      business_name: Birch Textiles
+      contact_name: Bhavin Shah
+      email: bhavin@birchtex.example
+      source: asked_us
+      entity_type: partnership
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: Birch Textiles accountants
+      ca_email: books@birchca.example
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: nomail
+    type: rc_client
+    state: active
+    fields:
+      business_name: Cedar Tools
+      contact_name: Chetan Rao
+      email: chetan@cedartools.example
+      source: asked_us
+      entity_type: partnership
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: Cedar Tools accountants
+      ca_email: none
+      ca_may_be_written: true
+      register_agreed: true
+  - ref: careful
+    type: rc_client
+    state: active
+    fields:
+      business_name: Dune Plastics
+      contact_name: Deepa Iyer
+      email: deepa@duneplastics.example
+      source: asked_us
+      entity_type: partnership
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: Dune Plastics accountants
+      ca_email: none
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: i-allowed
+    type: rc_item
+    state: checked
+    fields:
+      client: allowed
+      what: Trade permit Alder
+      authority: Municipal permits office
+      kind: licence
+      repeat: none
+      due_on: "2027-03-01"
+      rule_due_on: "2027-03-01"
+      source_url: https://permits.example/page
+      read_on: "2027-03-15"
+      reminders_sent: 0
+  - ref: i-quiet
+    type: rc_item
+    state: checked
+    fields:
+      client: quiet
+      what: Trade permit Birch
+      authority: Municipal permits office
+      kind: licence
+      repeat: none
+      due_on: "2027-03-01"
+      rule_due_on: "2027-03-01"
+      source_url: https://permits.example/page
+      read_on: "2027-03-15"
+      reminders_sent: 0
+  - ref: i-nomail
+    type: rc_item
+    state: checked
+    fields:
+      client: nomail
+      what: Trade permit Cedar
+      authority: Municipal permits office
+      kind: licence
+      repeat: none
+      due_on: "2027-03-01"
+      rule_due_on: "2027-03-01"
+      source_url: https://permits.example/page
+      read_on: "2027-03-15"
+      reminders_sent: 0
+  - ref: i-words
+    type: rc_item
+    state: checked
+    fields:
+      client: careful
+      what: No penalty waiver
+      authority: Municipal permits office
+      kind: licence
+      repeat: none
+      due_on: "2027-04-05"
+      rule_due_on: "2027-04-05"
+      source_url: https://permits.example/page
+      read_on: "2027-03-15"
+      reminders_sent: 0
+  - ref: i-draft
+    type: rc_item
+    state: draft
+    fields:
+      client: careful
+      what: Draft permit Dune
+      authority: Municipal permits office
+      kind: licence
+      repeat: none
+      due_on: "2027-04-05"
+      rule_due_on: "2027-04-05"
+      reminders_sent: 0

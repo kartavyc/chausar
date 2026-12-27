@@ -1,0 +1,314 @@
+//! Any program that speaks the Agent Client Protocol, version 1: one process per turn, its sessions
+//! resumed by id.
+//!
+//! Protocol facts this relies on, from agentclientprotocol.com on 2026-12-16
+//! (`docs/verification/providers.md`):
+//! - There is no place for instructions, so they go in front of the first message, and again when
+//!   they change. Our session id carries a mark of the ones it was told.
+//! - `session/load` repeats the whole conversation before it answers; `session/resume` does not.
+//! - A prompt cannot be added to while it runs, so steering waits for the next turn.
+//! - Every program must take a tool server it starts itself, and may take one by address. Ours is at
+//!   an address; `bridge.rs` stands in for the others.
+//! - Nothing tells whether a reported cost is paid or covered by a plan, so it stays unknown.
+//! - Only a session shows a program's models, and opening one can have effects (Hermes opens it in
+//!   its live service), so they are read from the first real turn and never from a check.
+
+pub mod catalog;
+mod cell;
+mod health;
+mod options;
+mod story;
+mod turn;
+
+use crate::bridge;
+use crate::gate::Seen;
+use crate::process::Launch;
+use crate::rpc::{CallError, Incoming, Peer, RpcError};
+use crate::runtime::*;
+use crate::{fault, paths};
+use async_trait::async_trait;
+use catalog::Program;
+use cell::{Cell, Errand};
+use chausar_kernel::{Code, Error, Result};
+use options::{can, deletes};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+const QUICK: Duration = Duration::from_secs(60);
+/// Restoring a long conversation can take a while.
+const RESTORE: Duration = Duration::from_secs(180);
+/// The owner is asked on their phone too, but a program cannot wait for ever.
+const ASK_FOR: Duration = Duration::from_secs(30 * 60);
+const TURN: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// What a program said about itself, kept between turns.
+#[derive(Default, Clone)]
+struct Known {
+    hello: Option<Value>,
+    models: Vec<ModelInfo>,
+}
+pub struct Acp {
+    about: Program,
+    /// A fixed start, for tests. Otherwise the program is looked for.
+    fixed: Option<Launch>,
+    /// What it starts to reach Chausar's tools when it takes no address.
+    bridge: Option<Launch>,
+    /// Its own folder in Chausar's home, with the home it lives in when it is shut in.
+    place: PathBuf,
+    known: Mutex<Known>,
+    /// How long the program may wait for the owner to answer one of its requests.
+    ask_for: Duration,
+}
+
+struct Live {
+    peer: Arc<Peer>,
+    news: mpsc::Receiver<Incoming>,
+    hello: Value,
+    /// Chausar's tools, at the address it can reach.
+    tools: Option<McpAddress>,
+    /// Goes with the program.
+    _cell: Option<Cell>,
+}
+/// Never leave a program behind, however the turn ends.
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.peer.stop();
+    }
+}
+
+/// FNV-1a: only says whether the instructions changed.
+fn mark(text: &str) -> String {
+    let h =
+        text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{:08x}", h as u32)
+}
+/// Ends the name of a session that was kept from its own tools.
+const HELD: &str = "!held";
+fn split(session: &str) -> (&str, &str) {
+    session.rsplit_once('#').unwrap_or((session, ""))
+}
+
+impl Acp {
+    /// `place` is where it may keep things between turns.
+    pub fn new(about: Program, fixed: Option<Launch>, place: PathBuf) -> Self {
+        Self { about, fixed, bridge: bridge::ours(), place, known: Mutex::default(), ask_for: ASK_FOR }
+    }
+    /// Another wait for the owner's answer, for tests.
+    pub fn with_ask_for(mut self, wait: Duration) -> Self {
+        self.ask_for = wait;
+        self
+    }
+    /// Another start of the bridge, for tests.
+    pub fn with_bridge(mut self, l: Launch) -> Self {
+        self.bridge = Some(l);
+        self
+    }
+    /// Whether it runs shut in on this computer.
+    fn shut_in(&self) -> bool {
+        !self.about.elsewhere && cell::can()
+    }
+    fn home(&self) -> PathBuf {
+        self.place.join("home")
+    }
+    fn able(&self, hello: &Value) -> Capabilities {
+        let mut c = can(hello);
+        c.tools |= self.bridge.is_some();
+        c
+    }
+    pub fn about(&self) -> &Program {
+        &self.about
+    }
+    fn known(&self) -> Known {
+        self.known.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+    async fn launch(&self) -> Option<Launch> {
+        if let Some(l) = &self.fixed {
+            return Some(l.clone());
+        }
+        paths::load(false).await;
+        let program = self.about.binaries.iter().find_map(|b| paths::find(b))?;
+        let mut l = Launch::new(program, &[]);
+        l.args.clone_from(&self.about.args);
+        Some(l)
+    }
+    fn missing(&self) -> Error {
+        fault::not_installed(&self.about.id, &self.about.name)
+    }
+
+    /// Start it and introduce ourselves. No session, no account, no effects.
+    async fn open(&self, mut errand: Errand) -> Result<Live> {
+        let mut l = self.launch().await.ok_or_else(|| self.missing())?;
+        l.cwd = errand.cwd.clone().or(l.cwd);
+        let (mut tools, mut cell) = (errand.tools.clone(), None);
+        if self.shut_in() {
+            errand.bridge = self.bridge.as_ref().map(|b| b.program.clone());
+            let (inside, c) = cell::shut_in(l, &self.home(), &self.about.hosts, errand).await?;
+            (l, tools, cell) = (inside, c.gate.tools(), Some(c));
+        }
+        let (peer, news) = Peer::start(&l, true).map_err(|e| match e.code {
+            Code::Missing => self.missing(),
+            _ => e,
+        })?;
+        let mut live = Live { peer, news, hello: Value::Null, tools, _cell: cell };
+        let hello = json!({
+            "protocolVersion": 1,
+            // It reads, writes and runs things itself, so we offer no files and no terminal.
+            "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+            "clientInfo": { "name": "chausar", "title": "Chausar", "version": env!("CARGO_PKG_VERSION") },
+        });
+        live.hello = self.ask(&mut live, "initialize", hello, QUICK).await?;
+        if live.hello["protocolVersion"] != 1 {
+            let said = format!("protocol version {}", live.hello["protocolVersion"]);
+            return Err(fault::protocol(&self.about.id, &self.about.name, said));
+        }
+        self.known.lock().unwrap_or_else(|p| p.into_inner()).hello = Some(live.hello.clone());
+        Ok(live)
+    }
+
+    /// Call while nothing else is expected. What it sends meanwhile is the past being repeated.
+    async fn call(
+        live: &mut Live,
+        method: &str,
+        params: Value,
+        limit: Duration,
+    ) -> std::result::Result<Value, CallError> {
+        let Live { peer, news, .. } = live;
+        let answer = {
+            let mut call = std::pin::pin!(peer.call(method, params, limit));
+            loop {
+                tokio::select! {
+                    r = &mut call => break r,
+                    Some(m) = news.recv() => Self::decline(peer, m).await,
+                }
+            }
+        };
+        while let Ok(m) = news.try_recv() {
+            Self::decline(peer, m).await;
+        }
+        answer
+    }
+    async fn decline(peer: &Peer, m: Incoming) {
+        if let Incoming::Ask { id, .. } = m {
+            peer.refuse(id, -32601, "not supported").await;
+        }
+    }
+    async fn ask(&self, live: &mut Live, method: &str, params: Value, limit: Duration) -> Result<Value> {
+        match Self::call(live, method, params, limit).await {
+            Ok(v) => Ok(v),
+            Err(e) => Err(self.explain(live, e).await),
+        }
+    }
+
+    async fn explain(&self, live: &Live, e: CallError) -> Error {
+        let (id, name) = (&*self.about.id, &*self.about.name);
+        match e {
+            CallError::Refused(e) => self.sort(&e),
+            CallError::Timeout => fault::down(id, name).detail("no answer in time"),
+            CallError::Gone => {
+                live.peer.ended().await;
+                let words = live.peer.last_words();
+                let low = words.to_lowercase();
+                let e = if low.contains("not logged in")
+                    || low.contains("please log in")
+                    || low.contains("login required")
+                {
+                    fault::auth(id, name)
+                } else {
+                    fault::lost(id, name)
+                };
+                e.detail(fault::scrub(&words))
+            }
+        }
+    }
+    /// A program that could not reach its service rarely says so.
+    fn or_shut_out(&self, e: Error, seen: &Seen) -> Error {
+        let hosts = seen.refused();
+        let puzzling = matches!(e.code, Code::Unavailable | Code::Timeout | Code::InvalidInput)
+            && fault::why(&e) != Some(fault::reason::CONTEXT_FULL);
+        if hosts.is_empty() || !puzzling {
+            return e;
+        }
+        let other = fault::shut_out(&self.about.id, &self.about.name, &hosts);
+        other.detail(format!("{} {}", e.message, e.detail.unwrap_or_default()))
+    }
+    /// The protocol names only a missing sign-in. The rest is in each program's own words.
+    fn sort(&self, e: &RpcError) -> Error {
+        let (id, name) = (&*self.about.id, &*self.about.name);
+        let all = format!("{} {}", e.message, e.data).to_lowercase();
+        let has = |w: &[&str]| w.iter().any(|w| all.contains(w));
+        let detail = fault::scrub(&CallError::Refused(e.clone()).to_string());
+        if e.code == -32000
+            || has(&[
+                "unauthorized",
+                "unauthenticated",
+                "invalid api key",
+                "api key not",
+                "not logged in",
+                "\"401\"",
+                "401 ",
+            ])
+        {
+            fault::auth(id, name)
+        } else if has(&["insufficient_quota", "insufficient credit", "credit balance", "billing"]) {
+            fault::spent(id, name)
+        } else if has(&[
+            "rate limit",
+            "rate_limit",
+            "resource_exhausted",
+            "quota",
+            "too many requests",
+            "usage limit",
+        ]) {
+            fault::limited(id, name, None)
+        } else if has(&[
+            "context length",
+            "context window",
+            "prompt is too long",
+            "maximum context",
+            "context_length",
+        ]) {
+            fault::too_long(id)
+        } else if has(&["overloaded", "unavailable", "timed out", "econnre", "enotfound", "bad gateway"]) {
+            fault::down(id, name)
+        } else {
+            return fault::rejected(id, name, detail);
+        }
+        .detail(detail)
+    }
+}
+
+#[async_trait]
+impl Runtime for Acp {
+    fn capabilities(&self) -> Capabilities {
+        // Before it was ever started, promise little.
+        self.able(&self.known().hello.unwrap_or_default())
+    }
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        Ok(self.known().models)
+    }
+
+    async fn turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        crate::jail::extra_folders(&mut req, &events).await;
+        let seen = Seen::default();
+        self.work(req, events, &seen).await.map_err(|e| self.or_shut_out(e, &seen))
+    }
+
+    async fn forget(&self, session: &str) -> Result<bool> {
+        if self.known().hello.is_some_and(|h| !deletes(&h)) {
+            return Ok(false); // It has no way to be told.
+        }
+        let mut live = self.open(Errand::default()).await?;
+        if !deletes(&live.hello) {
+            return Ok(false);
+        }
+        let id = split(session).0;
+        match Self::call(&mut live, "session/delete", json!({ "sessionId": id }), QUICK).await {
+            Ok(_) => Ok(true),
+            Err(CallError::Refused(e)) if e.code == -32002 => Ok(true),
+            Err(e) => Err(self.explain(&live, e).await),
+        }
+    }
+}

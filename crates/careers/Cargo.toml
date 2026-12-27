@@ -1,0 +1,36 @@
+[package]
+name = "chausar-careers"
+description = "The job-search domain: candidates, evidence, role sources, matching, tailored documents, applications, interviews, reports and the Hermes migration."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+chausar-connect = { path = "../connect" }
+chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
+chausar-server.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+hex.workspace = true
+regex = "1"
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1"
+uuid.workspace = true
+
+[dev-dependencies]
+chausar-business = { path = "../business" }
+chausar-outreach = { path = "../outreach" }
+rusqlite.workspace = true

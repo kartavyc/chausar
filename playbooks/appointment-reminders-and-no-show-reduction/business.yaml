@@ -1,0 +1,146 @@
+customer:
+  who: Small appointment-based practices in India where an empty slot is lost income, such as dental and physiotherapy clinics, salons, tutors and driving schools, taking at least twenty bookings a week.
+  size: One to fifteen people; the owner or a receptionist keeps the diary.
+  where: India, starting with practices the owner can reach in person in one city.
+  buyer: The owner or practice manager decides; the receptionist shares the diary and answers questions.
+  signals:
+    - Complains of a bad week of empty slots, or an expensive slot missed.
+    - A receptionist has just left and nobody has time to ring clients before their appointments.
+    - Has started taking bookings on WhatsApp or online.
+  not_for:
+    - Practices with fewer than twenty appointments a week; the fee is more than the slots are worth.
+    - Practices that do not record their clients' phone numbers, or whose clients have not agreed to reminders.
+    - Anyone who wants to send offers to people who did not book, or to a purchased list.
+    - Anyone who wants diagnoses, test results or treatment details in messages.
+
+problem:
+  statement: Booked clients forget or quietly skip their appointments, and the practice finds out when the chair is empty. Nobody has time to remind each client a few hours before, so no-shows cost real money every week and nobody measures how much.
+  cost: Each missed slot is the price of that appointment, and an expensive procedure or a bridal booking missed is a whole day's margin. Studies of reminders show no-shows can fall by roughly a fifth to a half.
+  alternatives:
+    - The receptionist rings clients when there is time; it stops on busy days.
+    - Low-cost reminder software sends automatic messages (see the slottwise source for prices), but nobody reads the replies or tells the practice who cancelled.
+    - Nothing at all, accepting the empty slots.
+
+outcome:
+  statement: Every booked client gets a reminder two hours before from the practice's own number, replies are read and the diary updated, and the practice sees its no-show rate each week against its own baseline.
+  measured_by: [no_show_rate, no_shows, appointments_held, active_practices]
+
+offer:
+  name: Appointment reminder desk
+  summary: We remind your booked clients two hours before their appointment from your own number, read their answers, tell you who cancelled, and show you each week how many did not come.
+  deliverables:
+    - what: Your diary imported, with appointments missing a phone number or consent set aside.
+      by: [import]
+    - what: A reminder two hours before each booked appointment, from your own number, approved before it goes. If the appointment is moved or cancelled after you approved it, the reminder does not go.
+      by: [remind]
+    - what: Replies read the day they arrive; confirmations and cancellations recorded, and you told of each cancellation so you can refill the slot.
+      by: [read-replies]
+    - what: A weekly report of appointments held, cancelled and missed since the last report, with the no-show rate.
+      by: [report]
+  includes:
+    - what: The day-before reminder for every booked appointment with a phone number and consent.
+      by: [remind]
+    - what: Reading replies and recording confirmations and cancellations.
+      by: [read-replies]
+    - what: A weekly report.
+      by: [report]
+  excludes:
+    - Booking, rescheduling or refilling slots ourselves; the practice does that.
+    - Any message about health, test results or treatment.
+    - Offers or messages to people who did not book.
+  cycle: Monthly, with a weekly report.
+  pilot: A first month with the baseline measured from your own diary of the last eight weeks.
+
+pricing:
+  model: A flat monthly fee.
+  components:
+    - id: retainer
+      label: Monthly reminders
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every practice active during it.
+  guidance:
+    - Reminder software alone is cheap (see the slottwise source); the desk reads replies and reports, so it can charge more, but name what it does that the software does not.
+    - Never promise a no-show rate. Show the measured rate against the practice's own baseline after a month.
+
+economics:
+  assumptions:
+    - id: weekly_appointments
+      label: Appointments a week per practice
+      value: 60
+      unit: appointments
+      source: estimate
+      note: The research note's dental clinic; replace with each practice's own diary.
+    - id: baseline_no_show_pct
+      label: No-show rate before reminders
+      value: 15
+      unit: percent
+      source: estimate
+      note: Measure from the practice's last eight weeks.
+    - id: relative_reduction_pct
+      label: Relative fall in no-shows with reminders
+      value: 25
+      unit: percent
+      source: estimate
+      note: Studies show roughly 20 to 50 percent; measured by no_show_rate after a month.
+    - id: slot_value
+      label: Average appointment value
+      value: 800
+      unit: rupees
+      source: estimate
+      note: Ask the practice.
+    - id: owner_minutes
+      label: Owner minutes per practice per month
+      value: 120
+      unit: minutes
+      source: estimate
+      note: Approvals and cancellations; time it with the first practice.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure.
+  formulas:
+    - id: slots_recovered
+      label: Appointments kept each month that would have been missed
+      expr: a.weekly_appointments * 4.3 * a.baseline_no_show_pct / 100 * a.relative_reduction_pct / 100
+      unit: appointments
+    - id: value_to_practice
+      label: What those appointments are worth to the practice each month
+      expr: f.slots_recovered * a.slot_value
+      unit: rupees
+    - id: cost_per_practice
+      label: Owner time per practice each month
+      expr: a.owner_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_practice
+      label: Margin per practice per month
+      expr: params.monthly_fee - f.cost_per_practice
+      unit: rupees
+  sensitivity:
+    - The baseline no-show rate decides everything; measure it from the practice's own diary before quoting value.
+
+limits:
+  - id: consent
+    kind: privacy
+    rule: A reminder goes only to a client who gave the practice their number and agreed to reminders. The DPDP Act's consent notice duties apply from May 2027; consent is recorded now.
+    handling: Each appointment records whether the client agreed to reminders; an appointment without it is never reminded.
+    sources: [dpdp-act]
+    enforced_by: [reminder_due]
+  - id: no-health-detail
+    kind: professional
+    rule: Messages carry no diagnosis, test result or treatment detail; clinical matters stay with the clinician.
+    handling: The reminder names only the practice, the day and the time. A rule check refuses a reminder that names the service.
+    sources: [nsw-bi]
+    enforced_by: [no_service_named]
+  - id: whatsapp-templates
+    kind: platform
+    rule: Business messages on WhatsApp after 24 hours of silence need a template approved by Meta.
+    handling: The reminder wording is the template; the practice submits it once through its WhatsApp Business provider.
+    sources: [aisensy-pricing]
+
+check_before_relying:
+  - The TRAI rules on commercial SMS (TCCCPR, amended 3 September and 4 November 2026) were read only as snippets. Reminders go on WhatsApp, not SMS, until they have been read.
+  - Meta's WhatsApp prices for utility messages in India (about INR 0.115 each) come from news summaries; the official rate card did not open.

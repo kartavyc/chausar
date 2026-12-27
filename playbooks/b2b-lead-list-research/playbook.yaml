@@ -1,0 +1,169 @@
+format: 1
+id: b2b-lead-list-research
+version: 1.0.0
+title: Business lead list desk
+summary: Build a small B2B seller a list of fitting companies and the business contact points they publish, with the page and the date beside every row, and say plainly what could not be found.
+category: research
+tags: [leads, b2b, research, prospecting, data-protection]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: search
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your research business called, as clients will see it?
+    kind: text
+    sample: Rowline Research
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    help: Used on emails from your desk to clients.
+    kind: text
+    sample: Ishaan Verma
+    shareable: false
+  - id: city
+    question: Which city do you work from and look for clients in?
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to clients?
+    help: Your own mailbox. Every message waits for your approval before it leaves.
+    kind: connection
+    sample: con_desk
+  - id: setup_fee
+    question: What do you charge for setting up one list, agreeing who it is for and what it holds?
+    help: Weigh the hours of the first conversation and the checks. What freelancers and tools say they charge is in the sources.
+    kind: money
+    sample: "3000"
+  - id: price_per_row
+    question: What do you charge for each row that is delivered and stays on the list?
+    help: A row is one company with one named business contact point. A row that bounces and is not replaced is not charged. Measure your own minutes per row on the first fifty before you fix this.
+    kind: money
+    sample: "30"
+  - id: sample_size
+    question: How many rows do you look at yourself before a list goes to the client?
+    help: The rows are picked by code, oldest first. A failed row stops the list until you decide.
+    kind: integer
+    default: 10
+  - id: source_fresh_days
+    question: How many days old may the page a row was found on be when the list is delivered?
+    help: A row found longer ago than this is looked at again before it is delivered.
+    kind: integer
+    default: 60
+  - id: replace_days
+    question: Within how many days do you replace a row that bounced or named the wrong person?
+    kind: integer
+    default: 14
+  - id: payment_terms_days
+    question: How many days does a client have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice note.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Rowline Research, UPI rowline@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: read-public-pages
+    title: The researcher may read public company pages
+    why: Finding companies and the business contact points they publish means reading their own websites, public member lists and public registers. It only reads; it never fills in a form, signs in, or opens a social network.
+    rule: allow
+    tools: [browser.read]
+    agents: [researcher]
+    count_per_day: 200
+  - id: no-clicking-through
+    title: The researcher never opens a page in a window
+    why: Acting on a page (typing, clicking, uploading) could sign in to somebody else's site or fill in a form. Reading is all this work needs.
+    rule: deny
+    tools: [browser.open, browser.screenshot]
+    agents: [researcher, client-liaison]
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [researcher, client-liaison]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a client
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: fiverr-lists
+    title: Targeted B2B lead lists with verified decision-maker emails
+    publisher: Fiverr (a freelancer's listing)
+    url: https://fiverr.com/falconcuffy/build-a-targeted-b2b-saas-lead-list-with-verified-decision-maker-emails
+    review_by: "2027-06-30"
+    supports: A freelancer sells lists with a promised low bounce rate, which shows that bounces are the buyer's first worry. One seller's listing, not a market rate. Read on 16 December 2026.
+  - id: fiverr-price
+    title: B2B lead generation and targeted email list building
+    publisher: Fiverr (a freelancer's listing)
+    url: https://www.fiverr.com/mobasshar_leads/do-b2b-lead-generation-and-targeted-email-list-building
+    review_by: "2027-03-31"
+    supports: One listing shows a few hundred dollars for about a thousand contacts in four days. A single data point, not a going rate; the price in rupees is unknown and must be tested. Read on 16 December 2026.
+  - id: apollo-pricing
+    title: Apollo pricing, plan by plan
+    publisher: eesel.ai
+    url: https://www.eesel.ai/blog/apollo-pricing
+    review_by: "2027-03-31"
+    supports: A tool's monthly plans per user, with credits that cost extra beyond a limit. Written by a third party; the plan page of the vendor is the source to check. Read on 16 December 2026.
+  - id: lusha-pricing
+    title: Lusha pricing plans, credits and costs
+    publisher: Activepieces
+    url: https://www.activepieces.com/blog/lusha-pricing-plans-credits-costs-in-2026
+    review_by: "2027-03-31"
+    supports: A tool's monthly plans and credit costs as reported in November 2026. Confirm on the vendor's own page. Read on 16 December 2026.
+  - id: dpdp-analysis
+    title: India's data protection act and rules, an analysis
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-03-31"
+    supports: A secondary analysis saying that a named person's business email is personal data, that processing needs a lawful basis, and that the notice and consent duties start on 13 May 2027. Not legal advice; a lawyer must confirm. Read on 16 December 2026.
+  - id: trai-tcccpr
+    title: Telecom commercial communications customer preference regulations
+    publisher: Telecom Regulatory Authority of India
+    url: https://www.trai.gov.in/sites/default/files/2026-11/Regulation_TCCCPR_04112026.pdf
+    review_by: "2027-06-30"
+    supports: The regulator's rules for commercial calls and messages to numbers on the do-not-disturb register. Listed by the research note and not read in full by the author; the client sends, and the client must confirm.
+  - id: changedetection
+    title: changedetection.io, a tool that watches public pages for changes
+    publisher: dgtlmoon, on GitHub
+    url: https://github.com/dgtlmoon/changedetection.io
+    review_by: "2027-06-30"
+    supports: An open-source tool (Apache-2.0) that can watch a public directory for new entries. Named by the research note for monthly refreshes; nothing here uses it yet.
+
+changes:
+  - "1.0.0: first release."

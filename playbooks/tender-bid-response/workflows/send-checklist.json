@@ -1,0 +1,289 @@
+{
+ "id": "send-checklist",
+ "title": "Say go or no-go and write the checklist",
+ "summary": "You decide go or no-go on a bid you have read. On go, code writes the checklist letter from the bid, the gaps and the documents asked for, and prepares it for your approval. On no-go, the bid is turned down and nothing is sent.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bid",
+    "kind": "tool",
+    "title": "The bid",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.bid_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.bid.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "docs",
+    "kind": "tool",
+    "title": "Documents asked for",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "asked"
+       }
+      ],
+      "limit": 100
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "go_q",
+    "kind": "human",
+    "title": "Go or no-go?",
+    "config": {
+     "question": "{{ nodes.bid.output.title }} closes on {{ nodes.bid.output.fields.deadline }}. The scout found {{ nodes.bid.output.fields.gaps_count | default(0) }} gaps. Go on with this bid?",
+     "choices": [
+      {
+       "id": "go",
+       "label": "Go"
+      },
+      {
+       "id": "no_go",
+       "label": "No-go"
+      }
+     ],
+     "details": "{{ nodes.bid.output.fields.gaps }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "go",
+    "kind": "tool",
+    "title": "Move: go",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "event": "go"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter",
+    "kind": "tool",
+    "title": "Write the checklist letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "message": "bid-checklist",
+      "with": {
+       "client": "{{ nodes.client.output }}",
+       "docs": "{{ nodes.docs.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare the letter",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter.output.subject }}",
+        "text": "{{ nodes.letter.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "why",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.bid_id }}",
+      "fields": {
+       "turned_down_why": "Turned down by the owner after the gaps were read."
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "no",
+    "kind": "tool",
+    "title": "Move: turn down",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "event": "turn_down"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Checklist waits for your approval",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Turned down",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "bid"
+   },
+   {
+    "from": "bid",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "docs"
+   },
+   {
+    "from": "docs",
+    "to": "go_q"
+   },
+   {
+    "from": "go_q",
+    "to": "go",
+    "port": "go"
+   },
+   {
+    "from": "go_q",
+    "to": "why",
+    "port": "no_go"
+   },
+   {
+    "from": "go",
+    "to": "letter"
+   },
+   {
+    "from": "letter",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "why",
+    "to": "no"
+   },
+   {
+    "from": "no",
+    "to": "stopped"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "bid_id",
+    "label": "Bid",
+    "kind": "text",
+    "required": true
+   }
+  ]
+ }
+}

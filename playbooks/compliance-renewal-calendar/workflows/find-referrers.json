@@ -1,0 +1,281 @@
+{
+ "id": "find-referrers",
+ "title": "Find accountants to write to",
+ "summary": "Each week the desk lead looks for chartered accountants and company secretaries in your city on their own public pages and records the new ones. Code drops any firm already on file, and each new firm gets one note that waits for your approval.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Firms already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_referrer",
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "search",
+    "kind": "agent",
+    "title": "Find up to five chartered accountants or company s",
+    "config": {
+     "agent_id": "desk-lead",
+     "prompt": "Find up to five chartered accountants or company secretaries in {{ settings.params.city }} whose own pages show that they look after small businesses. Record each new one as an accountant with objects.create: the firm, the person named on the page, the email address the firm publishes for enquiries, the city, the page you read and, in a few plain words the firm would recognise, how we found it. Leave out any firm already on file. Never guess an email address. Answer with how many firms you recorded.",
+     "context": {
+      "firms_we_already_have": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Firms recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Firms found, not yet written to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_referrer",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each new firm",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Same address on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_referrer",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "unique",
+    "kind": "condition",
+    "title": "Only one firm with this address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the first note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "referrer-intro"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_referrer",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "partnership",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Note it was written",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Drop the repeat",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done; the notes wait for your approval",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "search"
+   },
+   {
+    "from": "search",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "same",
+    "to": "unique"
+   },
+   {
+    "from": "unique",
+    "to": "note",
+    "port": "yes"
+   },
+   {
+    "from": "unique",
+    "to": "drop",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "prepare"
+   },
+   {
+    "from": "prepare",
+    "to": "written"
+   }
+  ]
+ }
+}

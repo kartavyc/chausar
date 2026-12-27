@@ -1,0 +1,9 @@
+{
+  "id": "chausar-chat",
+  "name": "Chausar Chat",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Ask a Chausar agent about selected text or a note and continue the conversation.",
+  "author": "Chausar",
+  "isDesktopOnly": true
+}

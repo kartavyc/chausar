@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: decision-check
+version: 1.0.0
+title: Decision check
+summary: Tests a proposed decision against alternatives, constraints and evidence that could change it.
+category: research
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [research]

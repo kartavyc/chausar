@@ -1,0 +1,383 @@
+{
+ "id": "invoice-intake",
+ "title": "Import a client's invoice list",
+ "summary": "You paste the spreadsheet a client emailed. Code reads each row into an overdue invoice, ties it to the client, and marks any invoice number already on file for that client as a duplicate, which is never reminded. The client then gets the list back, as we hold it, to say whose contacts we may write to.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The invoice list, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Read the rows in code",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "od_invoice",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Invoice": "number",
+       "Customer": "debtor_name",
+       "Contact": "debtor_contact",
+       "Email": "debtor_email",
+       "Business": "debtor_is_business",
+       "Date": "issued_on",
+       "Due": "due_on",
+       "Amount": "amount",
+       "Paid": "paid_before",
+       "PO": "po_reference",
+       "Proof": "delivery_proof"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each imported invoice, in the order of the list",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "row",
+    "kind": "tool",
+    "title": "The invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "earlier",
+    "kind": "tool",
+    "title": "Same number already on file for this client",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       },
+       {
+        "field": "number",
+        "op": "eq",
+        "value": "{{ nodes.row.output.fields.number }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeat",
+    "kind": "condition",
+    "title": "Already on file?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.earlier.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "duplicate",
+    "kind": "tool",
+    "title": "Keep it as a duplicate",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "client": "{{ trigger.client_id }}",
+       "duplicate_of": "{{ nodes.earlier.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "set_aside",
+    "kind": "tool",
+    "title": "Set it aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "set_aside"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the client",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "client": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "shared",
+    "kind": "tool",
+    "title": "Note that the list is in",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "ledger_shared": true
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "list",
+    "kind": "tool",
+    "title": "The client's invoices",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       }
+      ],
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "back",
+    "kind": "tool",
+    "title": "Write the list back to the client",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "message": "confirm-contacts",
+      "with": {
+       "invoices": "{{ nodes.list.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "od_client",
+       "id": "{{ trigger.client_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.back.output.subject }}",
+        "text": "{{ nodes.back.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_client",
+       "id": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Imported; the list waits for your approval",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "port": "item",
+    "to": "row"
+   },
+   {
+    "from": "rows",
+    "port": "done",
+    "to": "shared"
+   },
+   {
+    "from": "row",
+    "to": "earlier"
+   },
+   {
+    "from": "earlier",
+    "to": "repeat"
+   },
+   {
+    "from": "repeat",
+    "port": "yes",
+    "to": "duplicate"
+   },
+   {
+    "from": "duplicate",
+    "to": "set_aside"
+   },
+   {
+    "from": "repeat",
+    "port": "no",
+    "to": "tie"
+   },
+   {
+    "from": "shared",
+    "to": "list"
+   },
+   {
+    "from": "list",
+    "to": "back"
+   },
+   {
+    "from": "back",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   }
+  ]
+ }
+}

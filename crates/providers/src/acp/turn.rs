@@ -1,0 +1,481 @@
+//! What happens between the owner's message and the answer.
+
+use super::cell::Errand;
+use super::options::{deletes, level, models, option, quiet};
+use super::story::{Story, Verdict};
+use super::{Acp, HELD, Live, QUICK, RESTORE, TURN, mark, split};
+use crate::gate::Seen;
+use crate::private::Private;
+use crate::rpc::{CallError, Incoming, Peer};
+use crate::runtime::*;
+use crate::{attach, bridge, fault, schema};
+use chausar_kernel::{Error, Result};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+impl Acp {
+    /// Continue the old session, or start a new one. Also says whether it knows the past.
+    async fn session(
+        &self,
+        live: &mut Live,
+        req: &TurnRequest,
+        folder: &Private,
+    ) -> Result<(String, Value, bool)> {
+        let can = live.hello["agentCapabilities"].clone();
+        let servers = match (&live.tools, &self.bridge) {
+            (Some(m), _) if can["mcpCapabilities"]["http"] == true => json!([{
+                "type": "http", "name": "chausar", "url": m.url,
+                "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.token) }],
+            }]),
+            (Some(m), Some(b)) => json!([bridge::server(b, m, folder)?]),
+            _ => json!([]),
+        };
+        let mut params = json!({ "cwd": req.cwd, "mcpServers": servers });
+        if can["sessionCapabilities"]["additionalDirectories"].is_object() && !req.extra_dirs.is_empty() {
+            params["additionalDirectories"] = json!(req.extra_dirs);
+        }
+        let method = if can["sessionCapabilities"]["resume"].is_object() {
+            Some("session/resume")
+        } else if can["loadSession"] == true {
+            Some("session/load")
+        } else {
+            None
+        };
+        if let (Some(method), Some(old)) = (method, &req.session) {
+            let id = split(old).0;
+            let mut params = params.clone();
+            params["sessionId"] = id.into();
+            match Self::call(live, method, params, RESTORE).await {
+                Ok(v) => return Ok((id.into(), v, true)),
+                Err(CallError::Refused(e)) if e.code != -32000 => {
+                    tracing::info!(
+                        provider = self.about.id,
+                        error = e.message,
+                        "its session is gone, starting a new one from our history"
+                    );
+                }
+                Err(e) => return Err(self.explain(live, e).await),
+            }
+        }
+        let v = self.ask(live, "session/new", params, RESTORE).await?;
+        let Some(id) = v["sessionId"].as_str() else {
+            return Err(fault::protocol(&self.about.id, &self.about.name, "a session without an id"));
+        };
+        Ok((id.into(), v.clone(), false))
+    }
+
+    /// Choose the model and how hard it thinks, where the program offers that.
+    async fn choose(
+        &self,
+        live: &mut Live,
+        session: &str,
+        about: &Value,
+        req: &TurnRequest,
+    ) -> Result<Option<String>> {
+        let found = models(about, &live.hello);
+        if !found.is_empty() {
+            self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clone_from(&found);
+        }
+        let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());
+        let mut options = about["configOptions"].clone();
+        if let Some(want) = req.model.as_deref().filter(|m| *m != "default" && current.as_deref() != Some(*m))
+        {
+            if !found.iter().any(|m| m.id == want) {
+                return Err(fault::no_model(&self.about.id, &self.about.name, Some(want)));
+            }
+            let set = match option(&options, "model") {
+                Some(o) => {
+                    let p = json!({ "sessionId": session, "configId": o["id"], "value": want });
+                    self.ask(live, "session/set_config_option", p, QUICK).await?
+                }
+                None => {
+                    self.ask(
+                        live,
+                        "session/set_model",
+                        json!({ "sessionId": session, "modelId": want }),
+                        QUICK,
+                    )
+                    .await?
+                }
+            };
+            if set["configOptions"].is_array() {
+                options = set["configOptions"].clone(); // each model has its own thinking levels
+            }
+            current = Some(want.into());
+        }
+        if let (Some(effort), Some(o)) = (req.effort, option(&options, "thought_level"))
+            && let Some(value) = level(o, effort)
+            && o["currentValue"] != value
+        {
+            let p = json!({ "sessionId": session, "configId": o["id"], "value": value });
+            if let Err(e) = Self::call(live, "session/set_config_option", p, QUICK).await {
+                tracing::debug!(provider = self.about.id, %e, "kept its own thinking level");
+            }
+        }
+        Ok(current)
+    }
+
+    /// Keep it from using its own tools, as far as it lets us. There is no switch for that in the
+    /// protocol, and not every program asks before it acts, so one without such a mode is refused.
+    async fn hold(&self, live: &mut Live, session: &str, about: &Value) -> Result<String> {
+        let Some((option, mode)) = quiet(about) else {
+            return Err(fault::no_restraint(&self.about.id, &self.about.name));
+        };
+        let (method, params) = match option {
+            Some(o) => {
+                ("session/set_config_option", json!({ "sessionId": session, "configId": o, "value": mode }))
+            }
+            None => ("session/set_mode", json!({ "sessionId": session, "modeId": mode })),
+        };
+        match Self::call(live, method, params, QUICK).await {
+            Ok(_) => Ok(mode),
+            Err(CallError::Refused(e)) => {
+                Err(fault::no_restraint(&self.about.id, &self.about.name).detail(fault::scrub(&e.message)))
+            }
+            Err(e) => Err(self.explain(live, e).await),
+        }
+    }
+
+    async fn prompt(
+        &self,
+        live: &mut Live,
+        session: &str,
+        blocks: Value,
+        req: &TurnRequest,
+        events: &mpsc::Sender<TurnEvent>,
+        story: &mut Story,
+    ) -> Result<()> {
+        let Live { peer, news, .. } = live;
+        let params = json!({ "sessionId": session, "prompt": blocks });
+        let mut stopping = None::<tokio::time::Instant>;
+        let mut asks = Asks::default();
+        let answer = {
+            let mut call = std::pin::pin!(peer.call("session/prompt", params, TURN));
+            loop {
+                let give_up = stopping.unwrap_or_else(|| tokio::time::Instant::now() + TURN);
+                if let Some(what) = &story.broke_out {
+                    asks.withdraw(peer).await;
+                    peer.stop();
+                    let e = fault::no_restraint(&self.about.id, &self.about.name);
+                    return Err(e.detail(format!("it did \"{what}\" although it was told not to act")));
+                }
+                tokio::select! {
+                    biased;
+                    Some(m) = news.recv() => {
+                        if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
+                            asks.add(ask, req.tools.clone(), self.ask_for);
+                        }
+                    }
+                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events).await,
+                    r = &mut call => break r,
+                    _ = req.cancel.cancelled(), if stopping.is_none() => {
+                        // Every question still open is withdrawn, and the program hears so.
+                        asks.withdraw(peer).await;
+                        peer.note("session/cancel", json!({ "sessionId": session })).await;
+                        stopping = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+                    }
+                    _ = tokio::time::sleep_until(give_up) => {
+                        asks.withdraw(peer).await;
+                        // The turn is over only when the program is: it may have tools of its own.
+                        peer.finish(Duration::ZERO).await;
+                        return Err(fault::stopped());
+                    }
+                }
+            }
+        };
+        asks.withdraw(peer).await;
+        while let Ok(m) = news.try_recv() {
+            if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
+                peer.reply(ask.id, cancelled()).await; // the turn is over
+            }
+        }
+        if req.cancel.is_cancelled() {
+            return Err(fault::stopped());
+        }
+        let end = match answer {
+            Ok(v) => v,
+            Err(e) => return Err(self.explain(live, e).await),
+        };
+        let early = match end["stopReason"].as_str().unwrap_or_default() {
+            "end_turn" => return Ok(()),
+            "refusal" => return Err(fault::refused(&self.about.id, &self.about.name)),
+            "cancelled" => {
+                return Err(
+                    fault::down(&self.about.id, &self.about.name).detail("it cancelled the turn by itself")
+                );
+            }
+            "max_tokens" => "the answer reached the model's length limit",
+            "max_turn_requests" => "it reached its own limit of steps",
+            _ => return Ok(()),
+        };
+        let text = format!("{} stopped early because {early}.", self.about.name);
+        let _ = events.send(TurnEvent::Notice { text }).await;
+        Ok(())
+    }
+    /// What the program said. A question for the owner is handed back, to be waited for beside the
+    /// loop; everything else is answered here.
+    async fn hear(
+        peer: &Peer,
+        session: &str,
+        m: Incoming,
+        req: &TurnRequest,
+        events: &mpsc::Sender<TurnEvent>,
+        story: &mut Story,
+    ) -> Option<Ask> {
+        match m {
+            Incoming::Note { method, params } => {
+                // Helpers it starts have sessions of their own. Their words are not its answer.
+                if method == "opencode/session/child_update" {
+                    if let Some(e) = story.child_update(session, &params) {
+                        let _ = events.send(e).await;
+                    }
+                } else if method == "session/update" && params["sessionId"] == session {
+                    for e in story.on(&params["update"]) {
+                        let _ = events.send(e).await;
+                    }
+                }
+                None
+            }
+            Incoming::Ask { id, method, params } if method == "session/request_permission" => {
+                if req.cancel.is_cancelled() {
+                    peer.reply(id, cancelled()).await;
+                    return None;
+                }
+                let options = params["options"].clone();
+                match story.allows(&params["toolCall"]) {
+                    Verdict::Yes => peer.reply(id, choose(&options, true)).await,
+                    Verdict::No(text) => {
+                        peer.reply(id, choose(&options, false)).await;
+                        let _ = events.send(TurnEvent::Notice { text }).await;
+                    }
+                    Verdict::Ask(act) => return Some(Ask { id, options, act }),
+                }
+                None
+            }
+            Incoming::Ask { .. } => {
+                Self::decline(peer, m).await;
+                None
+            }
+        }
+    }
+
+    async fn blocks(parts: &[Input], images: bool, attached: &Private) -> Result<Vec<Value>> {
+        let link = |name: &str, mime: &str, path: &PathBuf| {
+            let uri = reqwest::Url::from_file_path(path).map(|u| u.to_string()).unwrap_or_default();
+            json!({ "type": "resource_link", "name": name, "mimeType": mime, "uri": uri })
+        };
+        let mut out = vec![];
+        for p in parts {
+            out.push(match p {
+                Input::Text { text } => json!({ "type": "text", "text": text }),
+                Input::Image { path, mime } if images => {
+                    json!({ "type": "image", "mimeType": mime, "data": attach::encode(path).await? })
+                }
+                Input::Image { path, mime } => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    link(&name, mime, &attached.copy(&name, path).await?)
+                }
+                Input::File { path, name, mime } => link(name, mime, &attached.copy(name, path).await?),
+            });
+        }
+        Ok(out)
+    }
+
+    /// One turn, from the start of the program to its end.
+    pub(super) async fn work(
+        &self,
+        mut req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        seen: &Seen,
+    ) -> Result<Ended> {
+        std::fs::create_dir_all(&req.cwd)?;
+        // Links in the path would make our own folder look like another.
+        req.cwd = req.cwd.canonicalize()?;
+        // A session may or may not keep the mode it was put in. So held work always gets a new one,
+        // and ordinary work never goes on in one that was held.
+        let given_up = req.session.take_if(|s| !req.own_tools || s.ends_with(HELD));
+        let cancel = req.cancel.clone();
+        let attached = Private::new()?;
+        let start = async {
+            let errand =
+                Errand { read: vec![attached.path().into()], seen: seen.clone(), ..Errand::of(&req) };
+            let mut live = self.open(errand).await?;
+            let (id, about, knows) = self.session(&mut live, &req, &attached).await?;
+            let mode = match req.own_tools {
+                true => None,
+                false => Some(self.hold(&mut live, &id, &about).await?),
+            };
+            let model = self.choose(&mut live, &id, &about, &req).await?;
+            if let Some(old) = given_up.filter(|_| deletes(&live.hello)) {
+                let old = json!({ "sessionId": split(&old).0 });
+                let _ = Self::call(&mut live, "session/delete", old, QUICK).await;
+            }
+            Ok::<_, Error>((live, id, knows, model, mode))
+        };
+        let (mut live, id, knows, model, mode) = tokio::select! {
+            r = start => r?,
+            _ = cancel.cancelled() => return Err(fault::stopped()),
+        };
+        let told = mark(&req.system) + if req.own_tools { "" } else { HELD };
+        let able = self.able(&live.hello);
+        let keep = able.sessions.then(|| format!("{id}#{told}"));
+        let _ = events.send(TurnEvent::Started { session: keep.clone(), model: model.clone() }).await;
+
+        let mut story = Story::default();
+        story.network = req.network;
+        story.confined = self.shut_in();
+        story.program.clone_from(&self.about.name);
+        if let Some(mode) = mode {
+            story.held = true;
+            let text = format!(
+                "{} cannot put its own tools away, so it was kept in its \"{mode}\" mode and every request to act was refused.",
+                self.about.name
+            );
+            let _ = events.send(TurnEvent::Notice { text }).await;
+        }
+        story.roots.push(req.cwd.clone());
+        story.roots.extend(req.extra_dirs.iter().cloned());
+        if req.mcp.is_some() {
+            let tools = req.tools.tools().await?;
+            if able.tools {
+                story.ours = tools;
+            } else if !knows && !tools.is_empty() {
+                let with = if req.own_tools { "with its own" } else { "without any" };
+                let text = format!("{} cannot use Chausar's tools, so it works {with}.", self.about.name);
+                let _ = events.send(TurnEvent::Notice { text }).await;
+            }
+        }
+
+        let mut first = vec![];
+        let text = |t: String| json!({ "type": "text", "text": t });
+        let heard = req.session.as_deref().map(|s| split(s).1).unwrap_or_default();
+        if !req.system.is_empty() && !(knows && heard == told) {
+            let new = if knows { " They replace the earlier ones." } else { "" };
+            first.push(text(format!(
+                "<instructions>\n{}\n</instructions>\nFollow these instructions in this conversation.{new}",
+                req.system
+            )));
+        }
+        if !knows && let Some(t) = attach::retell(&req.history) {
+            first.push(text(t));
+        }
+        first.extend(Self::blocks(&req.input, able.images, &attached).await?);
+        if let Some(s) = &req.output_schema {
+            first.push(text(schema::instruct(s)));
+        }
+        self.prompt(&mut live, &id, first.into(), &req, &events, &mut story).await?;
+        let mut data = None;
+        if let Some(s) = &req.output_schema {
+            let mut got = schema::answer(&story.answer(), s);
+            if let Err(wrong) = &got {
+                // One chance to correct itself.
+                if let Some(e) = story.release(false) {
+                    let _ = events.send(e).await;
+                }
+                let again = format!("That answer does not fit: {wrong}. {}", schema::instruct(s));
+                self.prompt(&mut live, &id, json!([text(again)]), &req, &events, &mut story).await?;
+                got = schema::answer(&story.answer(), s);
+            }
+            data = got.inspect_err(|e| tracing::warn!(e, "the answer does not match")).ok();
+        }
+        let answer = story.answer();
+        if let Some(e) = story.release(true) {
+            let _ = events.send(e).await;
+        }
+        // Only the gate sees whether it ever came for them.
+        if self.shut_in() && !knows && !story.ours.is_empty() && !seen.took_tools() {
+            let text =
+                format!("{} did not take Chausar's tools, so it worked with its own.", self.about.name);
+            let _ = events.send(TurnEvent::Notice { text }).await;
+        }
+        let late = leftover(&mut req.steer);
+        // Let it save the conversation before anyone resumes it.
+        live.peer.finish(Duration::from_secs(5)).await;
+        Ok(Ended { session: keep, model, text: answer, data, usage: story.usage, leftover: late })
+    }
+}
+
+/// One answer to a permission request. Never "always": each request is decided anew.
+fn choose(options: &Value, yes: bool) -> Value {
+    let kind = if yes { "allow_once" } else { "reject_once" };
+    let choice = options.as_array().into_iter().flatten().find(|o| o["kind"] == kind);
+    match choice {
+        Some(o) => json!({ "outcome": { "outcome": "selected", "optionId": o["optionId"] } }),
+        None => cancelled(),
+    }
+}
+fn cancelled() -> Value {
+    json!({ "outcome": { "outcome": "cancelled" } })
+}
+
+/// A request the owner decides.
+pub(super) struct Ask {
+    id: Value,
+    options: Value,
+    act: OwnAct,
+}
+/// The requests being decided while the turn goes on. Each is answered on its own, in the order
+/// the answers come.
+#[derive(Default)]
+struct Asks {
+    open: tokio::task::JoinSet<(Ask, Option<Permit>)>,
+    /// The ids still waiting, so they can be told when the wait is withdrawn.
+    ids: Vec<Value>,
+}
+impl Asks {
+    fn add(&mut self, ask: Ask, host: std::sync::Arc<dyn ToolHost>, wait: Duration) {
+        self.ids.push(ask.id.clone());
+        self.open.spawn(async move {
+            let got = match tokio::time::timeout(wait, host.permit(&ask.act)).await {
+                Ok(Ok(p)) => Some(p),
+                Ok(Err(e)) => {
+                    tracing::warn!(error = %e.message, "a permission could not be asked for");
+                    Some(Permit::No)
+                }
+                Err(_) => None,
+            };
+            (ask, got)
+        });
+    }
+    fn any(&self) -> bool {
+        !self.open.is_empty()
+    }
+    async fn next(&mut self) -> Option<(Ask, Option<Permit>)> {
+        loop {
+            match self.open.join_next().await? {
+                Ok(done) => return Some(done),
+                Err(e) => tracing::warn!(%e, "a permission wait ended without an answer"),
+            }
+        }
+    }
+    async fn answer(
+        &mut self,
+        peer: &Peer,
+        (ask, got): (Ask, Option<Permit>),
+        events: &mpsc::Sender<TurnEvent>,
+    ) {
+        self.ids.retain(|i| *i != ask.id);
+        let yes = got == Some(Permit::Yes);
+        peer.reply(ask.id, choose(&ask.options, yes)).await;
+        let why = match got {
+            Some(Permit::Yes) => return,
+            Some(Permit::No) => "the owner did not allow it",
+            None => "nobody answered in time",
+        };
+        let what = match ask.act.kind {
+            OwnKind::Command => format!("The command \"{}\"", ask.act.what),
+            _ => format!("\"{}\"", ask.act.what),
+        };
+        let _ = events.send(TurnEvent::Notice { text: format!("{what} was not done, because {why}.") }).await;
+    }
+    /// Stop waiting for every open request, and tell the program each was cancelled.
+    async fn withdraw(&mut self, peer: &Peer) {
+        self.open.abort_all();
+        while self.open.join_next().await.is_some() {}
+        for id in std::mem::take(&mut self.ids) {
+            peer.reply(id, cancelled()).await;
+        }
+    }
+}

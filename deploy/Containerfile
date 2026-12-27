@@ -1,0 +1,22 @@
+# A Chausar engine in a container. Build the static binary first (scripts/build-linux.sh) and the
+# app's pages (cd ui && npm run build), then:
+#   podman build -f deploy/Containerfile --build-arg ARCH=x86_64 -t chausar .
+#   podman run -d --name chausar -p 127.0.0.1:4680:4680 -v chausar-data:/data chausar
+# The engine listens on all interfaces inside the container only; publish the port on loopback and
+# reach it through an ssh tunnel or a TLS proxy (deploy/README.md).
+FROM scratch
+ARG ARCH=x86_64
+COPY dist/chausar-${ARCH}-linux-musl /chausar
+# The whole app at /, so a phone or browser paired with it gets the app and not the built-in page.
+COPY ui/dist /ui
+# The businesses in the marketplace; the engine looks for them next to itself.
+COPY playbooks /playbooks
+ENV CHAUSAR_UI=/ui CHAUSAR_HOME=/data CHAUSAR_KEY=file CHAUSAR_HEADLESS=1 SSL_CERT_DIR=/etc/ssl/certs
+# Root certificates for outgoing HTTPS (model providers, connectors). Copy from the build host:
+#   cp -L /etc/ssl/certs/ca-certificates.crt deploy/ca-certificates.crt
+COPY deploy/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+VOLUME ["/data"]
+EXPOSE 4680
+# Run it rootless (podman as a normal user), so root in here is not root on the host.
+HEALTHCHECK --interval=30s --timeout=5s CMD ["/chausar", "--home", "/data", "status"]
+ENTRYPOINT ["/chausar", "serve", "--addr", "0.0.0.0:4680", "--allow-remote"]

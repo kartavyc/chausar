@@ -1,0 +1,44 @@
+[package]
+name = "chausar-providers"
+description = "AI runtimes and model APIs behind one streaming contract, with discovery, health and usage."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chausar-confine = { path = "../confine" }
+chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
+chrono.workspace = true
+chrono-tz.workspace = true
+flate2 = "1"
+futures.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar = "0.4"
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Safe wrappers for signalling a process group, so nothing a runtime started is left behind.
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true
+
+[features]
+# Tests that use the programs and accounts really installed on this machine.
+live = []

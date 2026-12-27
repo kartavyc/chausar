@@ -1,0 +1,16 @@
+note: Invented seller and orders, made in a fixed pattern by a script outside the playbook. The seller, the month with every file accepted, the fee card, the costs, the payouts and the bank credits.
+records:
+  - {ref: meera, type: ss_seller, state: active, fields: {business_name: Meera Tea Traders, contact_name: Meera Joshi, email: "meera@meeratea.example", source: asked_us, monthly_orders: 640, downloads_reports: true, gst_registered: true, main_marketplace: amazon, claims_input_credit: false, gst_filed_by: Joshi and Co}}
+  - {ref: meera-oct, type: ss_month, state: ready, fields: {client: meera, month: "2026-10", marketplace: amazon, due_on: "2026-11-20", has_settlement: true, has_orders: true, has_bank: true}}
+  - {ref: m-p-S-6001, type: ss_payout, fields: {client: "meera", month: "meera-oct", settlement_id: "S-6001", deposit_on: "2026-11-12", amount: 66110.24}}
+  - {ref: m-p-S-6002, type: ss_payout, fields: {client: "meera", month: "meera-oct", settlement_id: "S-6002", deposit_on: "2026-11-22", amount: 64853.78}}
+  - {ref: m-p-S-6003, type: ss_payout, fields: {client: "meera", month: "meera-oct", settlement_id: "S-6003", deposit_on: "2026-12-02", amount: 68894.12}}
+  - {ref: m-b-S-6001, type: ss_bank, fields: {client: "meera", month: "meera-oct", credit_date: "2026-11-12", amount: 66110.24, reference: "UTRM6001", narration: "AMZN PAYOUT"}}
+  - {ref: m-b-S-6002, type: ss_bank, fields: {client: "meera", month: "meera-oct", credit_date: "2026-11-22", amount: 64853.78, reference: "UTRM6002", narration: "AMZN PAYOUT"}}
+  - {ref: m-b-S-6003, type: ss_bank, fields: {client: "meera", month: "meera-oct", credit_date: "2026-12-02", amount: 68894.12, reference: "UTRM6003", narration: "AMZN PAYOUT"}}
+  - {ref: m-r-TEA-ASSAM-01, type: ss_rate, fields: {client: "meera", marketplace: "amazon", sku: "TEA-ASSAM-01", commission_pct: "10", fixed_fee: 20.0, shipping_fee: 45.0, reverse_shipping_fee: 55.0, fee_tax_pct: "18"}}
+  - {ref: m-r-TEA-GREEN-02, type: ss_rate, fields: {client: "meera", marketplace: "amazon", sku: "TEA-GREEN-02", commission_pct: "12", fixed_fee: 20.0, shipping_fee: 45.0, reverse_shipping_fee: 55.0, fee_tax_pct: "18"}}
+  - {ref: m-r-TEA-CHAI-03, type: ss_rate, fields: {client: "meera", marketplace: "amazon", sku: "TEA-CHAI-03", commission_pct: "15", fixed_fee: 20.0, shipping_fee: 40.0, reverse_shipping_fee: 50.0, fee_tax_pct: "18"}}
+  - {ref: m-c-TEA-ASSAM-01, type: ss_cost, fields: {client: "meera", sku: "TEA-ASSAM-01", landed_cost: 300.0}}
+  - {ref: m-c-TEA-GREEN-02, type: ss_cost, fields: {client: "meera", sku: "TEA-GREEN-02", landed_cost: 240.0}}
+  - {ref: m-c-TEA-CHAI-03, type: ss_cost, fields: {client: "meera", sku: "TEA-CHAI-03", landed_cost: 150.0}}

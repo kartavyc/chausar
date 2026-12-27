@@ -1,0 +1,32 @@
+# Three new reviews. One names a root canal, so no draft is written for it at all and the plain thanks is used. One has a scripted draft that wanders into a health word, so it fails its check and is replaced by the plain thanks. One is a clean draft. The letter to the owner carries each. Also two reviews already marked posted: the one with no day fails its check and the one with a day passes.
+id: "a-review-names-a-medical-fact"
+title: "A review names a treatment; only a plain thanks is drafted, and a written draft that repeats a health word is replaced"
+kind: "edge"
+fixtures: ["fixtures/oak.yaml", "fixtures/reviews.yaml"]
+steps:
+  - {"check": {"id": "review_names_private_matter", "record": "rv-medical", "expect": "pass"}}
+  - {"check": {"id": "posted_has_day", "record": "rv-posted-no-day", "expect": "fail"}}
+  - {"check": {"id": "posted_has_day", "record": "rv-posted-day", "expect": "pass"}}
+  - {"check": {"id": "reply_no_private_facts", "record": "rv-medical", "with": {"text": "Dear Nandini, we are sorry your root canal was painful and that nobody called you after the visit."}, "expect": "fail"}}
+  - {"check": {"id": "reply_no_offer", "record": "rv-medical", "with": {"text": "Dear Kabir, thank you for writing. Come back soon and we will give you a free trim on your next colour."}, "expect": "fail"}}
+  - {"check": {"id": "reply_no_blame", "record": "rv-medical", "with": {"text": "Dear Kabir, thank you for writing. It was our fault that the wait was long and we apologise for it entirely."}, "expect": "fail"}}
+  - {"check": {"id": "reply_length", "record": "rv-medical", "with": {"text": "Thanks for writing."}, "expect": "fail"}}
+  - {"check": {"id": "reply_no_private_facts", "record": "rv-medical", "with": {"text": "Dear Nandini, thank you for taking the time to write about us. We would like to hear more from you, so please contact us directly through our profile."}, "expect": "pass"}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "expect": {}}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nKabir S,3,2027-01-04,The colour was good but the wait was long.,https://g.example/r/o2\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Kabir, thank you for telling us about the colour and the wait. We hope the colour held up well and that your infection of impatience, if we may say so, passed. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nZoya T,5,2027-01-04,Lovely stylists and a calm room.,https://g.example/r/o3\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Zoya, thank you for the kind words about our stylists and the calm of the room. It means a great deal to the whole team. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nLena W,5,2027-01-04,Lovely stylists and a calm room again.,https://g.example/r/o6\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Zoya, thank you for the kind words about our stylists and the calm of the room. It means a great deal to the whole team. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_review", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "held"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 3}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_review", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "drafted"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:rv-bare"}, "expect": {"output": {"state": "new"}}}}
+  - {"workflow": {"id": "send-drafts", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_hours": {"hours": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "mala@oakstreet.example", "contains": "calm of the room"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "mala@oakstreet.example", "contains": "infection of impatience"}, "expect": {"output": {"count": 0}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "mala@oakstreet.example", "contains": "taking the time to write about Oak Street Hair Studio"}, "expect": {"output": {"count": 1}}}}

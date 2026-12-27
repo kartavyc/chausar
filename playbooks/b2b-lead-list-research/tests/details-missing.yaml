@@ -1,0 +1,51 @@
+# Things a person must supply are missing or wrong: a client that has not said where it is, how it will
+# reach people or whether its messages can be opted out of; a row with no page, a site that forbids
+# reading, a page read months ago, a personal mailbox, a named person with no reason, a guessed
+# address with no verifier report, an address on the suppression list; a brief that does not say what
+# is never collected and a letter that carries a contact point. Nothing is guessed: each check fails
+# and says what is missing.
+id: details-missing
+title: Missing answers, and rows that fail each check
+kind: missing_information
+fixtures: [fixtures/running-order.yaml]
+steps:
+  - form: {answers: {sells: "Payroll software"}, expect: {missing: [contact_name, channel, address, region, has_optout]}}
+  - check: {id: row_has_source, record: no-source-row, expect: fail}
+  - check: {id: row_has_source, record: good-row, expect: pass}
+  - check: {id: source_allowed, record: forbidden-row, expect: fail}
+  - check: {id: source_allowed, record: good-row, expect: pass}
+  - check: {id: source_fresh, record: stale-row, expect: fail}
+  - check: {id: source_fresh, record: good-row, expect: pass}
+  - check: {id: contact_is_business, record: gmail-row, expect: fail}
+  - check: {id: contact_is_business, record: good-row, expect: pass}
+  - check: {id: reason_for_named_contact, record: named-no-reason-row, expect: fail}
+  - check: {id: reason_for_named_contact, record: good-row, expect: pass}
+  - check: {id: guess_is_verified, record: guess-row, expect: fail}
+  - check: {id: guess_is_verified, record: guess-verified-row, expect: pass}
+  - check: {id: not_suppressed, record: suppressed-row, expect: fail}
+  - check: {id: not_suppressed, record: good-row, expect: pass}
+  - check: {id: brief_names_limits, message: order-brief, record: nashik-order, expect: pass}
+  - check: {id: brief_names_limits, message: client-questions, record: lekha-client, expect: fail}
+  - check:
+      id: letter_has_no_contacts
+      message: list-delivery
+      record: nashik-order
+      with:
+        client: {contact_name: Anil Kulkarni}
+        sampled: []
+        with_contact:
+          - fields: {company: Kale Precision Parts, city: Nashik, contact_kind: role_email, source_url: "https://kaleprecision.example/contact", found_on: "2026-12-14", verifier_status: unchecked}
+        no_contact: []
+        left_out: []
+      expect: pass
+  - check:
+      id: letter_has_no_contacts
+      message: list-csv
+      record: nashik-order
+      with:
+        rows:
+          - fields: {company: Kale Precision Parts, contact_kind: role_email, contact: "hr@kaleprecision.example", source_url: "https://kaleprecision.example/contact", found_on: "2026-12-14", terms_checked_on: "2026-12-14", verifier_status: unchecked}
+      expect: fail
+  - transition: {record: good-row, event: deliver, expect: refused}
+  - transition: {record: good-row, event: accept, expect: refused}
+  - transition: {record: good-row, event: replace, expect: refused}

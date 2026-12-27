@@ -1,0 +1,25 @@
+# A client's files for one bid fail in different ways: no file, a picture instead of a PDF, a file over the portal's limit, and a document recorded on another firm's bid.
+# Two price sheets fail: lines that do not add up, and a sheet the client did not choose. Each is rejected with its reason, one letter names the documents, and the bid is not ready.
+# Every approval is the scenario's, standing in for the owner as a test.
+id: bad-files
+title: "Files and price sheets that fail are sent back one by one, in one letter"
+kind: edge
+fixtures:
+  - fixtures/bad-files.yaml
+model: []
+steps:
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$fixture:poly-bid"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:poly-bid"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:poly-bid"}, {"field": "state", "op": "eq", "value": "rejected"}], "limit": 200}, "expect": {"output": {"total": 4}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:f-nofile"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "No file has been recorded for it, or its type is not known."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:f-jpg"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "It is not a PDF, or its size is missing or larger than the portal's limit."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:f-big"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "It is not a PDF, or its size is missing or larger than the portal's limit."}}}}}
+  # The document is recorded for another client, so the bid's own client does not match and it is not used.
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:f-wrongclient"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "It is recorded against another client's bid, not this one."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:s-sum"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "The lines do not add up to the total the client chose."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:s-undecided"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "The client has not said that it chose these prices."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:poly-bid"}, "expect": {"output": {"state": "working", "fields": {"docs_ok": 1, "price_ok": false}}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "poly@punepolymers.example", "contains": "Pune Polymers PAN card: No file has been recorded"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:poly-bid", "event": "lapse"}, "expect": {}}}

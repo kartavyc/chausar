@@ -1,0 +1,313 @@
+//! Messages and their parts: storage, edits, reactions, search and paging.
+
+use crate::types::*;
+use chausar_kernel::{Error, Ms, NewEvent, Result, Tx, enum_col, json_col, new_id};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+mod ops;
+pub(crate) use ops::register;
+pub use ops::{
+    MessageEdit, MessageEditRow, MessageHit, MessagePin, MessageReact, MessagesList, MessagesSearch,
+};
+
+chausar_kernel::machine! {
+    /// One message from first word to finished.
+    MessageMachine: "message" on "messages";
+    states MessageState {
+        Writing = "writing" ("Being written."),
+        Complete = "complete" final ("Finished."),
+        Stopped = "stopped" final ("Stopped before it was finished."),
+        Failed = "failed" final ("It could not be finished."),
+    }
+    events MessageEvent { Finish = "finish", Stop = "stop", Fail = "fail" }
+    Writing: Finish => Complete, Stop => Stopped, Fail => Failed;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Reaction {
+    pub emoji: String,
+    /// `owner` or agent ids.
+    pub by: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Message {
+    pub id: String,
+    /// Position in time. Larger is newer.
+    pub seq: i64,
+    pub workspace_id: String,
+    pub conversation_id: String,
+    pub sender: Sender,
+    pub state: MessageState,
+    pub parts: Vec<Part>,
+    pub reply_to: Option<String>,
+    pub run_id: Option<String>,
+    /// Set on every message an agent wrote.
+    pub provenance: Option<Provenance>,
+    pub pinned: bool,
+    pub reactions: Vec<Reaction>,
+    pub edited_at: Option<Ms>,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+}
+
+/// The stored columns back into who said it. Anything unclear is never taken for the owner.
+pub(crate) fn sender(kind: &str, agent: Option<String>, device: Option<String>) -> Sender {
+    match (kind, agent, device) {
+        ("owner", _, _) => Sender::Owner,
+        ("agent", Some(agent_id), _) => Sender::Agent { agent_id },
+        ("person", _, Some(device_id)) => Sender::Person { device_id },
+        _ => Sender::Chausar,
+    }
+}
+pub fn parts(c: &Connection, id: &str) -> Result<Vec<Part>> {
+    let mut q = c.prepare_cached("SELECT body FROM message_parts WHERE message_id=? ORDER BY idx")?;
+    Ok(q.query_map([id], |r| json_col(r, "body"))?.collect::<rusqlite::Result<_>>()?)
+}
+fn load(c: &Connection, r: &Row) -> Result<Message> {
+    let id: String = r.get("id")?;
+    let mut q =
+        c.prepare_cached("SELECT emoji, actor FROM message_reactions WHERE message_id=? ORDER BY at")?;
+    let mut reactions: Vec<Reaction> = vec![];
+    for row in q.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (emoji, by) = row?;
+        match reactions.iter_mut().find(|x| x.emoji == emoji) {
+            Some(x) => x.by.push(by),
+            None => reactions.push(Reaction { emoji, by: vec![by] }),
+        }
+    }
+    let sender = sender(&r.get::<_, String>("sender")?, r.get("agent_id")?, r.get("device_id")?);
+    Ok(Message {
+        parts: parts(c, &id)?,
+        seq: r.get("seq")?,
+        workspace_id: r.get("workspace_id")?,
+        conversation_id: r.get("conversation_id")?,
+        state: enum_col(r, "state")?,
+        reply_to: r.get("reply_to")?,
+        run_id: r.get("run_id")?,
+        provenance: matches!(sender, Sender::Agent { .. })
+            .then(|| {
+                Ok::<_, rusqlite::Error>(Provenance { provider: r.get("provider")?, model: r.get("model")? })
+            })
+            .transpose()?,
+        sender,
+        pinned: r.get("pinned")?,
+        reactions,
+        edited_at: r.get("edited_at")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+        id,
+    })
+}
+pub fn get(c: &Connection, id: &str) -> Result<Message> {
+    let mut q = c.prepare_cached("SELECT * FROM messages WHERE id=?")?;
+    let mut rows = q.query([id])?;
+    match rows.next()? {
+        Some(r) => load(c, r),
+        None => Err(Error::not_found("message", id)),
+    }
+}
+fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Message> {
+    let m = get(c, id)?;
+    if m.workspace_id == ws { Ok(m) } else { Err(Error::not_found("message", id)) }
+}
+/// Messages of a conversation between two positions, oldest first.
+pub fn range(
+    c: &Connection,
+    conversation: &str,
+    after: i64,
+    upto: i64,
+    limit: usize,
+) -> Result<Vec<Message>> {
+    // The newest `limit`, then put back in order.
+    let mut q = c.prepare_cached(
+        "SELECT * FROM messages WHERE conversation_id=? AND seq>? AND seq<=? ORDER BY seq DESC LIMIT ?",
+    )?;
+    let mut rows = q.query(params![conversation, after, upto, limit as i64])?;
+    let mut out = vec![];
+    while let Some(r) = rows.next()? {
+        out.push(load(c, r)?);
+    }
+    out.reverse();
+    Ok(out)
+}
+
+pub struct NewMessage<'a> {
+    pub id: Option<String>,
+    pub workspace_id: &'a str,
+    pub conversation_id: &'a str,
+    pub sender: &'a Sender,
+    pub state: MessageState,
+    pub parts: Vec<Part>,
+    pub reply_to: Option<String>,
+    pub run: Option<(&'a str, u32)>,
+    pub provenance: Provenance,
+}
+impl<'a> NewMessage<'a> {
+    pub fn new(
+        workspace_id: &'a str,
+        conversation_id: &'a str,
+        sender: &'a Sender,
+        parts: Vec<Part>,
+    ) -> Self {
+        NewMessage {
+            id: None,
+            workspace_id,
+            conversation_id,
+            sender,
+            state: MessageState::Complete,
+            parts,
+            reply_to: None,
+            run: None,
+            provenance: Provenance::default(),
+        }
+    }
+}
+pub fn insert(tx: &Tx, m: NewMessage) -> Result<String> {
+    let id = m.id.unwrap_or_else(|| new_id("msg"));
+    let kind = match m.sender {
+        Sender::Owner => "owner",
+        Sender::Agent { .. } => "agent",
+        Sender::Person { .. } => "person",
+        Sender::Chausar => "chausar",
+    };
+    let device = match m.sender {
+        Sender::Person { device_id } => Some(device_id.as_str()),
+        _ => None,
+    };
+    tx.execute(
+        "INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,device_id,state,reply_to,run_id,turn,provider,model,text,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?13,?6,?7,?8,?9,?10,?11,'',?12,?12)",
+        params![id, m.workspace_id, m.conversation_id, kind, m.sender.agent_id(), m.state.as_str(), m.reply_to, m.run.map(|r| r.0), m.run.map(|r| r.1), m.provenance.provider, m.provenance.model, tx.now, device],
+    )?;
+    for (n, p) in m.parts.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO message_parts(message_id,idx,body) VALUES(?,?,?)",
+            params![id, n as i64, serde_json::to_string(p)?],
+        )?;
+    }
+    if !m.parts.is_empty() {
+        index(tx, &id)?;
+    }
+    tx.execute(
+        "UPDATE conversations SET last_at=?1, updated_at=?1 WHERE id=?2",
+        params![tx.now, m.conversation_id],
+    )?;
+    tx.emit(NewEvent::new(
+        m.workspace_id,
+        "messages",
+        "created",
+        &id,
+        json!({"conversation_id": m.conversation_id, "sender": kind}),
+    ))?;
+    Ok(id)
+}
+/// Add a part at the end. Returns its position.
+pub fn append(tx: &Tx, id: &str, item: Option<&str>, part: &Part) -> Result<u32> {
+    let n: u32 =
+        tx.query_row("SELECT coalesce(max(idx)+1,0) FROM message_parts WHERE message_id=?", [id], |r| {
+            r.get(0)
+        })?;
+    tx.execute(
+        "INSERT INTO message_parts(message_id,idx,item,body) VALUES(?,?,?,?)",
+        params![id, n, item, serde_json::to_string(part)?],
+    )?;
+    Ok(n)
+}
+pub fn set_part(tx: &Tx, id: &str, index: u32, part: &Part) -> Result<()> {
+    tx.execute(
+        "UPDATE message_parts SET body=? WHERE message_id=? AND idx=?",
+        params![serde_json::to_string(part)?, id, index],
+    )?;
+    Ok(())
+}
+/// Refresh the searchable text after the parts changed.
+pub fn index(tx: &Tx, id: &str) -> Result<()> {
+    let text = plain(&parts(tx, id)?);
+    let seq: i64 = tx.query_row("SELECT seq FROM messages WHERE id=?", [id], |r| r.get(0))?;
+    tx.execute("UPDATE messages SET text=?, updated_at=? WHERE id=?", params![text, tx.now, id])?;
+    tx.execute("DELETE FROM messages_fts WHERE rowid=?", [seq])?;
+    if !text.is_empty() {
+        tx.execute("INSERT INTO messages_fts(rowid,text) VALUES(?,?)", params![seq, text])?;
+    }
+    Ok(())
+}
+pub fn writing(c: &Connection, id: &str) -> Result<bool> {
+    let state: Option<String> =
+        c.query_row("SELECT state FROM messages WHERE id=?", [id], |r| r.get(0)).optional()?;
+    Ok(state.as_deref() == Some(MessageState::Writing.as_str()))
+}
+/// Finish a message that was being written. One with nothing in it disappears.
+pub fn close(tx: &Tx, id: &str, e: MessageEvent, reason: Option<&str>) -> Result<bool> {
+    if !writing(tx, id)? {
+        return Ok(false);
+    }
+    if parts(tx, id)?.is_empty() {
+        let ws: String = tx.query_row("SELECT workspace_id FROM messages WHERE id=?", [id], |r| r.get(0))?;
+        tx.execute("DELETE FROM messages WHERE id=?", [id])?;
+        tx.emit(NewEvent::new(&ws, "messages", "deleted", id, json!({})))?;
+        return Ok(false);
+    }
+    index(tx, id)?;
+    tx.advance::<MessageMachine>(id, e, reason)?;
+    Ok(true)
+}
+pub fn note(tx: &Tx, ws: &str, conversation: &str, parts: Vec<Part>) -> Result<String> {
+    insert(tx, NewMessage::new(ws, conversation, &Sender::Chausar, parts))
+}
+
+/// Copy finished messages up to `upto` into another conversation.
+pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {
+    let mut q = tx.prepare(
+        "SELECT id FROM messages WHERE conversation_id=? AND seq<=? AND state<>'writing' ORDER BY seq",
+    )?;
+    let ids: Vec<String> =
+        q.query_map(params![from, upto], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut map = std::collections::HashMap::new();
+    for old in ids {
+        let id = new_id("msg");
+        let reply: Option<String> =
+            tx.query_row("SELECT reply_to FROM messages WHERE id=?", [&old], |r| r.get(0))?;
+        let reply = reply.and_then(|r| map.get(&r).cloned());
+        tx.execute(
+            "INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,device_id,state,reply_to,provider,model,text,pinned,edited_at,created_at,updated_at)
+             SELECT ?1,workspace_id,?2,sender,agent_id,device_id,state,?3,provider,model,text,pinned,edited_at,created_at,updated_at FROM messages WHERE id=?4",
+            params![id, to, reply, old],
+        )?;
+        tx.execute("INSERT INTO message_parts(message_id,idx,item,body) SELECT ?1,idx,item,body FROM message_parts WHERE message_id=?2", params![id, old])?;
+        tx.execute(
+            "INSERT INTO messages_fts(rowid,text) SELECT seq,text FROM messages WHERE id=? AND text<>''",
+            [&id],
+        )?;
+        map.insert(old, id);
+    }
+    Ok(())
+}
+/// The past changed, so runtimes must not keep working from their own copy of it.
+pub fn forget_sessions(tx: &Tx, conversation: &str, from_seq: i64) -> Result<()> {
+    crate::session::drop_all(tx, conversation, None, None)?;
+    tx.execute(
+        "UPDATE conversations SET summary=NULL, summary_upto=0 WHERE id=? AND summary_upto>=?",
+        params![conversation, from_seq],
+    )?;
+    Ok(())
+}
+
+/// Turn typed words into a safe FTS5 query: every word must appear, the last may be unfinished.
+pub fn fts_query(text: &str, all: bool) -> Option<String> {
+    let words: Vec<String> = text
+        .split(|c: char| !(c.is_alphanumeric() || is_mark(c)))
+        .filter(|w| !w.is_empty())
+        .take(24)
+        .map(|w| format!("\"{w}\""))
+        .collect();
+    let last = words.len().checked_sub(1)?;
+    let words: Vec<String> =
+        words.into_iter().enumerate().map(|(n, w)| if n == last { w + "*" } else { w }).collect();
+    Some(words.join(if all { " " } else { " OR " }))
+}
+/// Combining marks used inside Indic words. `char` has no class for them.
+fn is_mark(c: char) -> bool {
+    matches!(c as u32, 0x0300..=0x036F | 0x0900..=0x0903 | 0x093A..=0x094F | 0x0951..=0x0957 | 0x0962..=0x0963 | 0x0980..=0x0DFF | 0x200C..=0x200D)
+}

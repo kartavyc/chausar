@@ -1,0 +1,560 @@
+//! Claude Code through `claude -p` with JSON lines in and out: one program per turn, its
+//! conversations resumed by id.
+//!
+//! Protocol facts this relies on, from code.claude.com/docs on 2026-12-16
+//! (`docs/verification/providers.md`):
+//! - Totals in a result count the whole session, so our session id carries what came before.
+//! - A message sent while Claude works is picked up between tools, or else starts another turn in
+//!   the same program. Results name the messages they answered, which is how we know the end.
+//! - Calls to HTTP MCP servers are cut off after a minute unless `MCP_TOOL_TIMEOUT` is raised.
+//! - The sandbox is off unless asked for, and lets commands retry outside unless told not to.
+
+mod health;
+pub use health::SIGNED_OUT;
+mod start;
+mod stream;
+mod trouble;
+
+use crate::private::Private;
+use crate::process::{Launch, Process};
+use crate::runtime::*;
+use crate::{attach, fault, paths, schema};
+use async_trait::async_trait;
+use chausar_kernel::{Code, Error, Result, new_id};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+use stream::{Story, Totals, wire_name};
+use tokio::sync::mpsc;
+use trouble::explain;
+
+pub const ID: &str = "claude";
+pub const NAME: &str = "Claude Code";
+/// Pictures above this go by their place on disk.
+const BIGGEST_PICTURE: u64 = 4 * 1024 * 1024;
+
+pub(crate) fn capabilities() -> Capabilities {
+    Capabilities {
+        tools: true,
+        images: true,
+        files: true,
+        reasoning: true,
+        steer: true,
+        sessions: true,
+        compact: true,
+        structured: true,
+        executes: true,
+    }
+}
+
+pub struct Claude {
+    /// A fixed program, for tests and odd installs. Otherwise it is looked for.
+    program: Option<Launch>,
+    /// Its own settings folder, never the owner's `~/.claude`: everything there shows up in the
+    /// owner's own lists, and its sign-in would be theirs.
+    home: Home,
+    busy: Arc<Mutex<HashSet<String>>>,
+    /// Which installed program was found too old, or not.
+    age: Mutex<Option<(SystemTime, bool)>>,
+}
+enum Home {
+    /// Inside Chausar's own home.
+    Kept(PathBuf),
+    /// Gone with this value: tests, and anything built without a place.
+    Passing(Private),
+}
+impl Default for Claude {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+
+/// Marks a conversation held in Chausar's own folder. One without it is from the owner's
+/// `~/.claude`, from before Chausar had a folder of its own: never looked for, never claimed deleted.
+const OURS: &str = "@chausar";
+/// `{session id}@chausar#{input}.{cached}.{output}.{millionths of a dollar}`, the totals so far.
+fn join(id: &str, t: &Totals) -> String {
+    format!("{id}{OURS}#{}.{}.{}.{}", t.input, t.cached, t.output, t.micros)
+}
+fn split(session: &str) -> (&str, Totals) {
+    let (id, t) = session.split_once('#').unwrap_or((session, ""));
+    let id = id.strip_suffix(OURS).unwrap_or(id);
+    let mut n = t.split('.').map(|x| x.parse().unwrap_or(0));
+    let mut next = || n.next().unwrap_or(0);
+    (id, Totals { input: next(), cached: next(), output: next(), micros: next() })
+}
+fn ours(session: &str) -> bool {
+    session.split('#').next().is_some_and(|id| id.ends_with(OURS))
+}
+
+/// One program per conversation at a time, whatever happens to the turn.
+struct Busy(Arc<Mutex<HashSet<String>>>, String);
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
+    }
+}
+
+/// How one run of the program ended.
+enum End {
+    /// Claude Code's result message.
+    Result(Value),
+    /// It ended without one. Its last words.
+    Silent(String),
+}
+
+impl Claude {
+    /// With an empty folder of its own that goes when this does.
+    pub fn new(program: Option<Launch>) -> Self {
+        let home = match Private::new() {
+            Ok(p) => Home::Passing(p),
+            Err(_) => Home::Kept(std::env::temp_dir().join(new_id("claude"))),
+        };
+        Self { program, home, busy: Arc::default(), age: Mutex::default() }
+    }
+    /// With its folder at `home`, made when first needed and closed to other users of this computer.
+    pub fn at(program: Option<Launch>, home: PathBuf) -> Self {
+        Self { program, home: Home::Kept(home), busy: Arc::default(), age: Mutex::default() }
+    }
+    /// Its folder: `CLAUDE_CONFIG_DIR`, with its sign-in, settings and conversations.
+    pub fn home(&self) -> &Path {
+        match &self.home {
+            Home::Kept(p) => p,
+            Home::Passing(p) => p.path(),
+        }
+    }
+    /// Where the Anthropic tools' profiles are looked for: an empty place inside ours, so the
+    /// owner's `ant` sign-in in `~/.config/anthropic` is never picked up or signed out.
+    fn profiles(&self) -> PathBuf {
+        self.home().join("anthropic")
+    }
+    /// Its folders, whatever the program was given or the environment says.
+    fn folders(&self) -> [(&'static str, String); 2] {
+        [
+            ("CLAUDE_CONFIG_DIR", self.home().to_string_lossy().into_owned()),
+            ("ANTHROPIC_CONFIG_DIR", self.profiles().to_string_lossy().into_owned()),
+        ]
+    }
+    /// The program, ready to start in its own folder.
+    async fn launch(&self) -> Result<Launch> {
+        let mut l = self.program().await?;
+        crate::private::only_ours(self.home())?;
+        crate::private::only_ours(&self.profiles())?;
+        l.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR" && k != "ANTHROPIC_CONFIG_DIR");
+        l.env.extend(self.folders().map(|(k, v)| (k.to_string(), v)));
+        Ok(l)
+    }
+    async fn program(&self) -> Result<Launch> {
+        if let Some(p) = &self.program {
+            return Ok(p.clone());
+        }
+        paths::load(false).await;
+        paths::find("claude").map(|p| Launch::new(p, &[])).ok_or_else(|| fault::not_installed(ID, NAME))
+    }
+
+    /// Run the program once, from the first message to its last result.
+    #[allow(clippy::too_many_arguments)]
+    async fn run(
+        &self,
+        launch: &Launch,
+        first: Vec<Value>,
+        req: &mut TurnRequest,
+        events: &mpsc::Sender<TurnEvent>,
+        story: &mut Story,
+        late: &mut Vec<Input>,
+        receipts: &mut Steering,
+        attached: &Private,
+    ) -> Result<End> {
+        let (p, mut news) = Process::start(launch).map_err(|e| match e.code {
+            Code::Missing => fault::not_installed(ID, NAME),
+            _ => e,
+        })?;
+        // Messages nobody has answered yet.
+        let mut open: Vec<(String, Vec<Input>, Option<usize>)> = vec![];
+        let id = uuid::Uuid::new_v4().to_string();
+        p.send(&message(&id, first)).await;
+        open.push((id, vec![], None));
+        let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
+        loop {
+            let give_up =
+                stopping.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(86_400));
+            tokio::select! {
+                v = news.recv() => {
+                    let Some(v) = v else {
+                        p.ended().await;
+                        return if req.cancel.is_cancelled() { Err(fault::stopped()) } else { Ok(End::Silent(p.last_words())) };
+                    };
+                    if v["type"] != "result" {
+                        let known = story.session.is_some();
+                        for mut e in story.on(&v) {
+                            if let TurnEvent::Started { session, .. } = &mut e {
+                                let before = req.session.as_deref().map(|s| split(s).1).unwrap_or_default();
+                                *session = story.session.as_deref().map(|id| join(id, &before));
+                            }
+                            let _ = events.send(e).await;
+                        }
+                        if !known && story.session.is_some() {
+                            tracing::debug!("Claude Code started");
+                        }
+                        if story.error.is_some() && stopping.is_none() {
+                            // It would keep retrying with credentials that cannot work.
+                            stopping = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+                            p.interrupt();
+                        }
+                        continue;
+                    }
+                    if v["origin"]["kind"] == "task-notification" {
+                        continue;
+                    }
+                    if req.cancel.is_cancelled() {
+                        p.finish(Duration::from_secs(5)).await;
+                        return Err(fault::stopped());
+                    }
+                    story.ended(&v);
+                    let answered: Vec<&str> = match v["user_message_uuids"].as_array() {
+                        Some(a) => a.iter().filter_map(Value::as_str).collect(),
+                        None => v["user_message_uuid"].as_str().into_iter().collect(),
+                    };
+                    let failed = v["is_error"] == true || v["subtype"] != "success";
+                    // Older programs answer in order. Newer ones name the exact messages,
+                    // which may exclude an earlier one even if both have the same text.
+                    let mut first = answered.is_empty();
+                    open.retain(|(id, _, ticket)| {
+                        let matched = std::mem::take(&mut first) || answered.contains(&id.as_str());
+                        if matched && !failed && let Some(ticket) = ticket {
+                            receipts.confirm(*ticket);
+                        }
+                        !matched
+                    });
+                    if !open.is_empty() && !failed {
+                        // What we sent meanwhile starts another turn by itself.
+                        if let Some(e) = story.release(false) {
+                            let _ = events.send(e).await;
+                        }
+                        continue;
+                    }
+                    if let Some(e) = story.release(!failed) {
+                        let _ = events.send(e).await;
+                    }
+                    late.extend(open.into_iter().flat_map(|(_, parts, _)| parts));
+                    late.extend(leftover(&mut req.steer));
+                    // Let it save the conversation before anyone resumes it.
+                    p.finish(Duration::from_secs(5)).await;
+                    return Ok(End::Result(v));
+                }
+                more = req.steer.recv(), if steering => match more {
+                    Some(parts) => {
+                        let ticket = receipts.received();
+                        let id = uuid::Uuid::new_v4().to_string();
+                        let sent = match content(&parts, attached).await {
+                            Ok(c) => p.send(&message(&id, c)).await,
+                            Err(e) => {
+                                tracing::warn!(error = %e.message, "could not pass on an attachment");
+                                false
+                            }
+                        };
+                        if sent { open.push((id, parts, Some(ticket))) } else { late.extend(parts) }
+                    }
+                    None => steering = false,
+                },
+                _ = req.cancel.cancelled(), if stopping.is_none() => {
+                    stopping = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+                    p.interrupt();
+                }
+                _ = tokio::time::sleep_until(give_up) => {
+                    // The turn is over only when the program is: it may have tools of its own.
+                    p.finish(Duration::ZERO).await;
+                    if req.cancel.is_cancelled() {
+                        return Err(fault::stopped());
+                    }
+                    return Ok(End::Silent(p.last_words()));
+                }
+            }
+        }
+    }
+}
+
+fn message(id: &str, content: Vec<Value>) -> Value {
+    json!({
+        "type": "user", "uuid": id, "parent_tool_use_id": null,
+        "message": { "role": "user", "content": content }
+    })
+}
+/// Message blocks. What Claude has to open itself is copied into `attached`: it may read nothing
+/// beyond its folders, and the owner's original stays as it is whatever happens to the copy.
+async fn content(parts: &[Input], attached: &Private) -> Result<Vec<Value>> {
+    let by_path = async |name: &str, mime: &str, path: &Path| -> Result<Value> {
+        let copy = attached.copy(name, path).await?;
+        let text = format!("Attached file \"{name}\" ({mime}) is at {}", copy.display());
+        Ok(json!({ "type": "text", "text": text }))
+    };
+    let mut out = vec![];
+    for p in parts {
+        out.push(match p {
+            Input::Text { text } => json!({ "type": "text", "text": text }),
+            Input::Image { path, mime } => {
+                if tokio::fs::metadata(path).await?.len() > BIGGEST_PICTURE {
+                    by_path(&path.file_name().unwrap_or_default().to_string_lossy(), mime, path).await?
+                } else {
+                    json!({ "type": "image", "source": {
+                        "type": "base64", "media_type": mime, "data": attach::encode(path).await?
+                    } })
+                }
+            }
+            Input::File { path, name, mime } => by_path(name, mime, path).await?,
+        });
+    }
+    Ok(out)
+}
+
+#[async_trait]
+impl Runtime for Claude {
+    fn capabilities(&self) -> Capabilities {
+        capabilities()
+    }
+    /// Claude Code has no list to ask for. These names always mean its newest model of that size.
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        let model = |id: &str, name: &str, what: &str, is_default| ModelInfo {
+            id: id.into(),
+            name: name.into(),
+            description: Some(what.into()),
+            context_window: None,
+            max_output: None,
+            efforts: vec![Effort::Low, Effort::Medium, Effort::High, Effort::Max],
+            hosted: None,
+            is_default,
+            capabilities: capabilities(),
+        };
+        Ok(vec![
+            model("default", "Default", "The model your account uses by default.", true),
+            model("opus", "Opus", "The latest Opus, for demanding work.", false),
+            model("sonnet", "Sonnet", "The latest Sonnet, for everyday work.", false),
+            model("haiku", "Haiku", "The latest Haiku, fast and cheap.", false),
+        ])
+    }
+
+    async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.turn_tracked(req, events, &mut None).await
+    }
+    async fn turn_tracked(
+        &self,
+        mut req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+    ) -> Result<Ended> {
+        let receipts = receipts.insert(Steering::default());
+        std::fs::create_dir_all(&req.cwd)?;
+        req.cwd = req.cwd.canonicalize()?;
+        crate::jail::extra_folders(&mut req, &events).await;
+        let program = self.launch().await?;
+        // An older one would ignore the limits it is given here without a word.
+        if self.too_old(&program).await? {
+            return Err(fault::no_rules(ID, NAME));
+        }
+        req.model = req.model.take().filter(|m| m != "default");
+        // A conversation from the owner's own folder is not ours to go on with: a new one is told
+        // our messages instead.
+        if let Some(old) = req.session.take_if(|s| !ours(s)) {
+            tracing::info!(
+                old = split(&old).0,
+                "a Claude Code conversation from before its own folder, starting anew"
+            );
+        }
+        let mut resume = req.session.clone();
+        let _busy = match &resume {
+            Some(s) => {
+                let id = split(s).0.to_string();
+                if !self.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone()) {
+                    return Err(Error::conflict("Claude Code is already working in this conversation."));
+                }
+                Some(Busy(self.busy.clone(), id))
+            }
+            None => None,
+        };
+        let names: Vec<_> = match &req.mcp {
+            Some(_) => req.tools.tools().await?,
+            None => vec![],
+        };
+        let attached = Private::new()?;
+        let input = content(&req.input, &attached).await?;
+        let mut late = vec![];
+        loop {
+            let private = Private::new()?;
+            let id = resume.as_deref().map(|s| split(s).0);
+            let launch = start::launch(program.clone(), &req, id, attached.path(), &private)?;
+            let mut first = input.clone();
+            if resume.is_none()
+                && let Some(t) = attach::retell(&req.history)
+            {
+                first.insert(0, json!({ "type": "text", "text": t }));
+            }
+            let mut story = Story::default();
+            story.names =
+                names.iter().map(|t| (wire_name(&t.name), (t.name.clone(), t.title.clone()))).collect();
+            let end = self
+                .run(&launch, first, &mut req, &events, &mut story, &mut late, receipts, &attached)
+                .await?;
+            let (result, said) = match &end {
+                End::Result(v) => {
+                    let errors = v["errors"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                    let errors = errors.collect::<Vec<_>>().join("\n");
+                    (
+                        v.clone(),
+                        if errors.is_empty() {
+                            v["result"].as_str().unwrap_or_default().into()
+                        } else {
+                            errors
+                        },
+                    )
+                }
+                End::Silent(words) => (Value::Null, words.clone()),
+            };
+            let no_answer = result["subtype"] == "error_max_structured_output_retries";
+            if !no_answer && (result["is_error"] != false || result["subtype"] != "success") {
+                if resume.is_some() && said.contains("No conversation found") {
+                    tracing::info!(
+                        "the Claude Code conversation is gone, starting a new one from our history"
+                    );
+                    resume = None;
+                    req.session = None;
+                    continue;
+                }
+                return Err(explain(&story, &said, &result, req.model.as_deref()));
+            }
+            let before = resume.as_deref().map(|s| split(s).1).unwrap_or_default();
+            let grew = story.totals.since(&before);
+            let mut usage = story.usage.clone();
+            (usage.input_tokens, usage.cached_tokens, usage.output_tokens) =
+                (grew.input, grew.cached, grew.output);
+            // On a plan the figure is what it would have cost elsewhere, not what anyone pays.
+            usage.cost_micros = story.metered.then_some(grew.micros);
+            let mut text = if story.answer.is_empty() {
+                result["result"].as_str().unwrap_or_default().to_string()
+            } else {
+                story.answer.clone()
+            };
+            let data = req.output_schema.as_ref().and_then(|s| {
+                let given = result["structured_output"].clone();
+                if !given.is_null() && schema::check(&given, s).is_ok() {
+                    return Some(given);
+                }
+                schema::answer(&text, s)
+                    .inspect_err(|e| tracing::warn!(e, "Claude Code's answer does not match"))
+                    .ok()
+            });
+            if text.is_empty()
+                && let Some(d) = &data
+            {
+                text = d.to_string();
+            }
+            let id = result["session_id"].as_str().map(str::to_string).or(story.session.clone());
+            return Ok(Ended {
+                session: id.map(|id| join(&id, &story.totals)),
+                model: story.model.clone(),
+                text,
+                data,
+                usage,
+                leftover: late,
+            });
+        }
+    }
+
+    async fn compact(&self, session: &str) -> Result<Option<String>> {
+        if !ours(session) {
+            return Ok(None);
+        }
+        let (_keep, steer) = mpsc::channel(1);
+        let (id, _) = split(session);
+        let program = self.launch().await?;
+        // The conversation belongs to the folder it was held in.
+        let cwd =
+            transcript(id, self.home()).await.and_then(|t| place(&t)).unwrap_or_else(std::env::temp_dir);
+        let mut req = TurnRequest {
+            run_id: new_id("run"),
+            model: None,
+            effort: None,
+            system: String::new(),
+            input: vec![],
+            history: vec![],
+            session: Some(session.into()),
+            cwd,
+            extra_dirs: vec![],
+            mcp: None,
+            tools: Arc::new(Nothing),
+            output_schema: None,
+            network: false,
+            own_tools: false, // it only shortens
+            cancel: Default::default(),
+            steer,
+        };
+        let private = Private::new()?;
+        let attached = Private::new()?;
+        let launch = start::launch(program, &req, Some(id), attached.path(), &private)?;
+        let (events, mut ignored) = mpsc::channel(64);
+        tokio::spawn(async move { while ignored.recv().await.is_some() {} });
+        let mut story = Story::default();
+        let ask = vec![json!({ "type": "text", "text": "/compact" })];
+        let mut late = vec![];
+        let mut receipts = Steering::default();
+        let run = self.run(&launch, ask, &mut req, &events, &mut story, &mut late, &mut receipts, &attached);
+        let end = tokio::time::timeout(Duration::from_secs(600), run).await;
+        match end.map_err(|_| fault::down(ID, NAME).detail("compaction took over ten minutes"))?? {
+            End::Result(v) if v["is_error"] == false => {
+                let id = v["session_id"].as_str().unwrap_or(id);
+                Ok(Some(join(id, &story.totals)))
+            }
+            End::Result(v) => Err(explain(&story, v["result"].as_str().unwrap_or_default(), &v, None)),
+            End::Silent(w) => Err(explain(&story, &w, &Value::Null, None)),
+        }
+    }
+
+    /// Claude Code has no command for this, so remove the file it keeps the conversation in.
+    async fn forget(&self, session: &str) -> Result<bool> {
+        // One from the owner's own folder is still there, and they are told so.
+        if !ours(session) {
+            return Ok(false);
+        }
+        let (id, _) = split(session);
+        if let Some(t) = transcript(id, self.home()).await {
+            tokio::fs::remove_file(&t).await?;
+            let _ = tokio::fs::remove_dir_all(t.with_extension("")).await; // its helpers' conversations
+        }
+        Ok(true)
+    }
+}
+
+/// The file of one conversation. Only a real id is looked for, never a path.
+async fn transcript(id: &str, home: &Path) -> Option<PathBuf> {
+    if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return None;
+    }
+    let mut dirs = tokio::fs::read_dir(home.join("projects")).await.ok()?;
+    while let Ok(Some(d)) = dirs.next_entry().await {
+        let p = d.path().join(format!("{id}.jsonl"));
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+/// The folder a conversation was held in, from its first lines.
+fn place(transcript: &Path) -> Option<PathBuf> {
+    use std::io::BufRead;
+    let f = std::io::BufReader::new(std::fs::File::open(transcript).ok()?);
+    f.lines().take(50).map_while(std::result::Result::ok).find_map(|l| {
+        let v: Value = serde_json::from_str(&l).ok()?;
+        v["cwd"].as_str().map(PathBuf::from).filter(|p| p.is_dir())
+    })
+}
+struct Nothing;
+#[async_trait]
+impl ToolHost for Nothing {
+    async fn tools(&self) -> Result<Vec<chausar_kernel::ToolSpec>> {
+        Ok(vec![])
+    }
+    async fn call(&self, name: &str, _: Value) -> Result<Value> {
+        Err(Error::not_found("tool", name))
+    }
+}

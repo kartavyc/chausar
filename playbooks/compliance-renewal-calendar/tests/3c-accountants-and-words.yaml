@@ -1,0 +1,56 @@
+# Three clients each have a licence whose date passed with nothing on file. The one who allowed it has their accountant written to as well; the one who did not allow it, and the one with no accountant address, are not. A fourth client holds an item whose name contains a phrase the desk may not put in a letter, and one that has not been checked, and neither is reminded. The clients and the dates are invented.
+id: accountants-and-words
+title: A date passes, and only the accountant a client allowed is written to; an item named with a forbidden phrase and one not yet checked are not reminded
+kind: normal
+fixtures: [fixtures/accountants.yaml]
+steps:
+  - workflow:
+      id: reminder-run
+      choices: {"fix": "seen"}
+      expect: {}
+  - approve: {expect: 4}
+  - next_day: {days: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "asha@alderfoods.example", "contains": "Trade permit Alder"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "bhavin@birchtex.example", "contains": "Trade permit Birch"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "chetan@cedartools.example", "contains": "Trade permit Cedar"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "books@alderca.example", "contains": "Trade permit Alder"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "books@birchca.example", "contains": "Trade permit Birch"}
+      expect: {"output": {"count": 0}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "deepa@duneplastics.example", "contains": "No penalty waiver"}
+      expect: {"output": {"count": 0}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "deepa@duneplastics.example", "contains": "Draft permit Dune"}
+      expect: {"output": {"count": 0}}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:allowed", "event": "end"}
+      expect: {}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:quiet", "event": "end"}
+      expect: {}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:nomail", "event": "end"}
+      expect: {}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:careful", "event": "end"}
+      expect: {}

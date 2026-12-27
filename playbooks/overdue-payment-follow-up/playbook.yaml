@@ -1,0 +1,220 @@
+format: 1
+id: overdue-payment-follow-up
+version: 2.0.1
+title: Overdue invoice follow-up desk
+summary: Follow up a small business's overdue invoices to other businesses with reminders the owner approves, record replies and payments, report each week, and bill the client from what was really collected.
+category: professional-services
+tags: [receivables, collections, msme, cash-flow]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: receipt
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your follow-up business called, as clients and accountants will see it?
+    kind: text
+    sample: Ledgerline Services
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    help: Used on emails from your desk to accountants and clients. Reminders to your clients' customers are signed by the client's own accounts person.
+    kind: text
+    sample: Priya Nair
+    shareable: false
+  - id: city
+    question: Which city or industrial area do you serve?
+    help: The weekly search for accountants looks here.
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to accountants and clients?
+    help: Your mailbox, never a client's. Reminders to a client's customers leave from the client's own mailbox, which they connect during onboarding.
+    kind: connection
+    sample: con_desk
+  - id: monthly_fee
+    question: What do you charge a client each month for the follow-up?
+    help: Weigh how many invoices a client has and how much of your time disputes and approvals take. What agencies charge is in the sources.
+    kind: money
+    sample: "4000"
+  - id: accounts_kept_years
+    question: For how many years do you keep your business accounts?
+    help: "Ask your accountant. The ending letter tells a client that the invoice numbers, amounts and dates their bill was worked out from are kept this long. See 'check before relying' for what the GST rules are reported to require."
+    kind: integer
+    sample: "8"
+  - id: part_months
+    question: When a client starts or leaves partway through a month, how is that month's fee charged?
+    help: "Full month: the whole monthly fee for that month, whatever the day. By days: only the days they were with you, for example 14 of 31 days for a client who starts on the 18th. The proposal tells the client which."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: success_share
+    question: What share do you charge of money your clients' customers pay after your first reminder, in percent? Enter 0 for none.
+    kind: percent
+    sample: "5"
+  - id: payment_terms_days
+    question: How many days do your clients have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Ledgerline Services, UPI ledgerline@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this; it depends on your registration and the client's state.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+  - id: first_gap_days
+    question: How many days after the first reminder should the second one wait?
+    kind: integer
+    default: 7
+  - id: later_gap_days
+    question: How many days should each later reminder wait after the one before?
+    kind: integer
+    default: 10
+  - id: max_reminders
+    question: After how many reminders without payment should an invoice come to you for a decision?
+    kind: integer
+    default: 4
+  - id: report_day
+    question: On which day should clients get their weekly report?
+    kind: select
+    options: [monday, tuesday, wednesday, thursday, friday]
+    default: monday
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public web pages when looking for accountants
+    why: The weekly search for accountants reads firms' own public pages and professional listings. It only reads; it never fills in forms or signs in.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval. An agent sending directly would skip all of that.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, reminder-writer]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a client
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: msmed-act
+    title: The Micro, Small and Medium Enterprises Development Act, 2006 (Gazette of India Extraordinary No. 31, 16 June 2006)
+    publisher: Government of India, copy on the Department of Industries, Government of NCT of Delhi
+    url: https://industries.delhi.gov.in/sites/default/files/generic_multiple_files/msmed2006.pdf
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Sections 2(b), 15 and 16 (payment within the agreed period, never more than 45 days, or 15 days where nothing was agreed; compound interest with monthly rests at three times the RBI bank rate) and section 18 (reference to the Micro and Small Enterprises Facilitation Council).
+  - id: samadhaan
+    title: MSME Samadhaan
+    publisher: Ministry of Micro, Small and Medium Enterprises
+    url: https://samadhaan.msme.gov.in/
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: New delayed payment applications are now filed on the MSME ODR portal, not on Samadhaan.
+  - id: msme-odr
+    title: MSME Online Dispute Resolution portal
+    publisher: Ministry of Micro, Small and Medium Enterprises
+    url: https://odr.msme.gov.in/
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: Where a micro or small supplier files a delayed payment case today. The page itself did not open for us (certificate error); the start date of 15 October 2025 comes only from search results and is not used in anything a customer reads.
+  - id: rbi-bank-rate
+    title: Monetary Policy Statement, 2026-27, meeting of 2 to 4 December 2026
+    publisher: Reserve Bank of India
+    url: https://www.rbi.org.in/scripts/BS_PressReleaseDisplay.aspx?prid=64116
+    checked: "2026-12-16"
+    review_by: "2027-02-28"
+    supports: The Bank Rate is 6.25 percent from 4 December 2026, so interest under section 16 is three times that. The desk never works interest out for a customer; this is for the client's adviser.
+  - id: income-tax-2025
+    title: Income-tax Act, 2025, section 37
+    publisher: Income Tax Department, Government of India
+    url: https://www.incometaxindia.gov.in/w/section-37-169
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: The 2025 Act replaced the 1961 Act from 1 April 2026; section 37(2)(g) is reported to carry over old section 43B(h). The page refused us (HTTP 403), so this rests on the search snippet only and is never quoted to customers.
+  - id: udyam
+    title: Udyam Registration
+    publisher: Ministry of Micro, Small and Medium Enterprises
+    url: https://udyamregistration.gov.in/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Micro and small enterprises are classified by investment and turnover (micro up to 2.5 crore and 10 crore, small up to 25 crore and 100 crore, from 1 April 2025); registration is what lets a supplier rely on the MSMED Act's payment rules.
+  - id: google-linked-apps
+    title: Manage links between your Google Account and apps from other developers
+    publisher: Google Account Help
+    url: https://support.google.com/accounts/answer/13533235
+    checked: "2026-12-16"
+    review_by: "2027-06-16"
+    supports: "A Google Account holder removes an app's access at myaccount.google.com/linkedapps: Access to your Google Account, the app, See details, Remove access, Confirm. The ending letter gives these steps."
+  - id: dpdp-rules
+    title: Lok Sabha unstarred question 2761, answered 5 August 2026, on the Digital Personal Data Protection Rules, 2025
+    publisher: Lok Sabha Secretariat
+    url: https://sansad.in/getFile/lsapps/loksabhaquestions/annex/188/AU2761_XHV1Ez.pdf
+    checked: "2026-12-16"
+    review_by: "2027-05-31"
+    supports: The DPDP Rules were notified on 14 November 2025 and the rules on keeping and erasing data apply from May 2027. The desk removes contacts when an engagement ends already.
+  - id: oddcoll-pricing
+    title: Debt collection service terms
+    publisher: Oddcoll
+    url: https://oddcoll.com/?p=569
+    checked: "2026-12-01"
+    review_by: "2027-03-31"
+    supports: What an Indian business-to-business collection agency charges as commission (a vendor's own claim).
+  - id: gov-au-collectors
+    title: How to use debt collection services
+    publisher: Australian Government, business.gov.au
+    url: https://www.business.gov.au/People/Disputes/How-to-use-debt-collection-services
+    checked: "2026-12-01"
+    review_by: "2027-06-30"
+    supports: Commission ranges charged by debt collectors, from a government guide, for comparison.
+  - id: allianz-india
+    title: Collection complexity, India
+    publisher: Allianz Trade
+    url: https://www.allianz-trade.com/en_global/economic-research/collection-complexity/india.html
+    checked: "2026-12-01"
+    review_by: "2027-06-30"
+    supports: Collection costs are generally not recoverable from the debtor in India, which is why early, polite follow-up matters.
+  - id: scc-138
+    title: Section 138 NI Act cheque bounce notice
+    publisher: SCC Online
+    url: https://www.scconline.com/blog/post/2025/11/15/section-138-ni-act-cheque-bounce-notice/
+    checked: "2026-12-01"
+    review_by: "2027-06-30"
+    supports: Cheque dishonour has strict timelines that an advocate handles, not this desk. The official text of the Negotiable Instruments Act was not opened; the desk only passes a bounced cheque to the client the same day.
+
+changes:
+  - "2.0.0: rewritten after the review of 16 December 2026. The desk now looks for accountants itself, onboards from emailed answers, imports lists in code, counts money only from recorded payments, gives each reminder step its own gap, writes separately after a part payment and a missed promise, bills from what was paid after the first reminder, and removes contacts when an engagement ends. Law checked against official sources as of December 2026."
+  - "1.0.0: first release."

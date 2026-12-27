@@ -1,0 +1,32 @@
+# One client, 120 items spread over a year. Figures worked out outside the engine: three items are 2, 14 and 26 days away; the rest are 40 + 4n days away for n from 0 to 116. So 3 fall within thirty days, 16 within ninety, and the other 104 are later.
+id: a-register-of-120-items
+title: A client with 120 items, reminders for those within thirty days and one letter that lists them all
+kind: normal
+fixtures: [fixtures/big-register.yaml]
+steps:
+  - workflow:
+      id: month-view
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "zoya@harbourfoods.example", "contains": "Licence 120"}
+      expect: {"output": {"count": 1}}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "rc_reminder", "where": [{"field": "client", "op": "eq", "value": "$fixture:harbour"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - approve: {expect: 3}
+  - next_day: {days: 4}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "zoya@harbourfoods.example", "contains": "Licence 001"}
+      expect: {"output": {"count": 2}}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:harbour", "event": "end"}
+      expect: {}

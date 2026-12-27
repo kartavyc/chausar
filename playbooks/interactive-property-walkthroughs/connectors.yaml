@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Notes, prices, the intake questions, walkthroughs and invoices leave from it after your yes.
+    tools: []
+    manual: Until your mailbox is connected nothing is sent; you can send the approved texts yourself.

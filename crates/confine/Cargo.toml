@@ -1,0 +1,12 @@
+[package]
+name = "chausar-confine"
+description = "Run a command confined: it reads only what it is given, writes only its work folders, and reaches no network unless told."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

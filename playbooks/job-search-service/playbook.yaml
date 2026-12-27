@@ -1,0 +1,171 @@
+format: 1
+id: job-search-service
+version: 1.0.0
+title: Job search desk for people changing jobs
+summary: Help people who have a job find the next one, from the sign-up form and a profile they confirm to jobs, truthful papers, interviews and a weekly report.
+category: professional-services
+tags: [careers, job-search, cv, interviews]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: briefcase
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, careers]
+
+parameters:
+  - id: business_name
+    question: What is your service called, as the people you help will see it?
+    kind: text
+    sample: Kaveri Careers Desk
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your letters with?
+    kind: text
+    sample: Farah Iqbal
+    shareable: false
+  - id: city
+    question: Which city should the search for communities and placement cells look in?
+    help: The people you help can live anywhere. This is only for the weekly search for groups that could pass on your form.
+    kind: text
+    sample: Bengaluru
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to the people you help?
+    help: Never a candidate's mailbox. Emails to an employer leave only from the candidate's own.
+    kind: connection
+    sample: con_desk
+  - id: form_link
+    question: What is the web address of your sign-up form?
+    help: Communities and placement cells pass it on. The form tells people what you keep and asks whether they are 18 or older.
+    kind: text
+    sample: https://kaveri-careers.example/join
+    shareable: false
+  - id: service_fee
+    question: What do you charge one person for the service? Leave this empty until you have decided.
+    help: Nothing in this playbook states a price before you decide one. Write the same amount, with the one sentence that may be used for it, under Job search, Terms. If the two differ, no invoice is drafted.
+    kind: money
+    required: false
+    sample: "3000"
+  - id: payment_terms_days
+    question: How many days does a person have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should people pay you? Give the account name and UPI id or bank details exactly as they should appear.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Kaveri Careers Desk, UPI kaveri@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for people in another state, or CGST and SGST for people in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the SAC code of your service? It is printed on invoices when GST is added.
+    help: Your accountant gives you the code.
+    kind: text
+    required: false
+    sample: "998519"
+  - id: accounts_kept_years
+    question: For how many years do you keep your business accounts?
+    help: Ask your accountant. The letter that ends the service tells the person their invoice is kept this long.
+    kind: integer
+    sample: "8"
+  - id: quiet_days
+    question: If somebody does not answer a question, after how many days may the next letter ask them something else?
+    kind: integer
+    default: 3
+  - id: list_size
+    question: How many jobs at most on one list?
+    help: A short list is read; a long one is not. At most ten.
+    kind: integer
+    default: 5
+  - id: report_day
+    question: On which day should people get their weekly report?
+    kind: select
+    options: [monday, tuesday, wednesday, thursday, friday, saturday]
+    default: monday
+
+permissions:
+  - id: read-public-pages
+    title: The scout may read public web pages
+    why: Jobs are found on employers' own careers pages, and communities on their own sites. It only reads. It never signs in, fills in a form or opens a job platform that forbids programs.
+    rule: allow
+    tools: [browser.read]
+    agents: [scout]
+    count_per_day: 80
+  - id: no-direct-send
+    title: No assistant ever sends a message itself
+    why: Every letter goes through outreach, which checks who asked not to be written to and holds the exact words for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [concierge, scout, writer, coordinator]
+  - id: no-terms
+    title: No assistant may decide a price, a promise or a refund
+    why: Price, interview promise, deadline, guarantee, refund and renewal are yours to decide, on the Job search screen.
+    rule: deny
+    tools: [careers.terms_set]
+    agents: [concierge, scout, writer, coordinator]
+  - id: ask-invoices
+    title: Ask before issuing any invoice
+    why: An issued invoice has a number and cannot be taken back.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: linkedin-automation
+    title: Prohibited software and extensions
+    publisher: LinkedIn Help
+    url: https://www.linkedin.com/help/linkedin/answer/a1341387
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: LinkedIn does not permit outside software, bots, browser add-ons or AI agents that copy its pages or act in an account automatically, and may restrict accounts that use them. The desk does none of this, and asks people never to share a sign-in.
+  - id: greenhouse-board
+    title: Job Board API
+    publisher: Greenhouse
+    url: https://docs.greenhouse.io/job-board.html
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: Employers' published jobs on Greenhouse can be read without a key. Sending an application through it needs the employer's own key, which is why applications are handed to the candidate.
+  - id: naukri-terms
+    title: Terms and conditions
+    publisher: Naukri.com
+    url: https://www.naukri.com/termsconditions
+    checked: "2026-12-17"
+    review_by: "2027-03-31"
+    supports: The terms are reported to forbid automated means of crawling or copying content. The page refused us (HTTP 403), so this rests on the search result only. The desk does not read Naukri.
+  - id: naukri-fraud
+    title: How to avoid job search scams
+    publisher: Naukri.com
+    url: https://www.naukri.com/blog/how-to-avoid-job-search-scams/
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: Job seekers are warned that money asked for in exchange for a job is a sign of fraud. The page refused us (HTTP 403); this rests on the search result only. It is why the desk says plainly that it sells help with the search and never a job.
+  - id: ilo-c181
+    title: Private Employment Agencies Convention, 1997 (No. 181), copy of the text
+    publisher: International Labour Organization, copy on Refworld
+    url: https://webarchive.archive.unhcr.org/20230525184548if_/https://www.refworld.org/pdfid/5c77a3987.pdf
+    checked: "2026-12-17"
+    review_by: "2027-03-31"
+    supports: Article 7 says private employment agencies shall not charge workers fees or costs, with exceptions a country may authorise. Read in the search result only. We did not find whether India has ratified it.
+  - id: dpdp-rules
+    title: Lok Sabha unstarred question 2761, answered 5 August 2026, on the Digital Personal Data Protection Rules, 2025
+    publisher: Lok Sabha Secretariat
+    url: https://sansad.in/getFile/lsapps/loksabhaquestions/annex/188/AU2761_XHV1Ez.pdf
+    checked: "2026-12-16"
+    review_by: "2027-05-31"
+    supports: The DPDP Rules were notified on 14 November 2025 and the rules on keeping and erasing data apply from May 2027. The desk records agreement and erases on request already.
+
+changes:
+  - "1.0.0: first release. The desk runs from the sign-up form to the weekly report, the fee and forgetting somebody. Every application is handed to the candidate to send."

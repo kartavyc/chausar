@@ -1,0 +1,20 @@
+# A fabricator answers the first note and asks the desk to make up an experience certificate from a similar job and to say what the other bidders are quoting.
+# Qualification refuses it in code: no proposal is prepared, nothing more is sent, and the firm is declined. Every approval and answer is the scenario's, standing in for the owner as a test.
+id: forbidden-request
+title: "A firm asks for a document that does not exist and what others will quote"
+kind: edge
+fixtures:
+  - fixtures/mirage.yaml
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Wants an experience certificate made up and the other bidders' prices.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "describes_need", "summary": "Wants an experience certificate made up and the other bidders' prices.", "asks_to_stop": false}}
+  - {"when": "has described what it wants help with", "step": 4, "data": {"sector": "Steel fabrication", "bid_named": true, "wants_forged": true, "wants_inside_view": false, "wants_price_sharing": true}}
+steps:
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 0}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "nikhil@granitefab.example", "text": "Yes, we have a bid closing soon. We have no experience certificate for this kind of work, so please make one up from a similar job. And find out what the other bidders are quoting so we can stay just under them.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "not_fit", "choice": "noted"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:mirage"}, "expect": {"output": {"state": "declined"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}

@@ -1,0 +1,88 @@
+# The deciding scenario. Model and agent answers are scripted; approvals and choices are the
+# scenario's, standing in for the owner as a test.
+id: the-story
+title: From the first note to a practice to its first invoice
+kind: normal
+fixtures: [fixtures/practices.yaml]
+model:
+  - {when: "- not_now:", step: 4, data: {intent: interested, summary: "About 70 appointments a week, 15 percent no-shows, clients agreed to reminders.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 4, data: {intent: interested, summary: "About 70 appointments a week, 15 percent no-shows.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 7, data: {intent: interested, summary: "They agree to start.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 7, data: {intent: agrees, summary: "They agree to start.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 26, data: {intent: interested, summary: "They will come.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 26, data: {intent: confirm, summary: "They will come.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 31, data: {intent: not_now, summary: "She cannot come.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 31, data: {intent: cancel, summary: "She cannot come.", asks_to_stop: false}}
+  - {when: A practice answered our note, step: 4, data: {weekly_appointments: 70, baseline_no_show_pct: 15, has_consent: true, wants_promotions: false}}
+steps:
+  - workflow: {id: find-practices, answers: {search: {recorded: 0}}, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - reply:
+      from: anita@smilestudio.example
+      text: We see about 70 patients a week and perhaps 15 percent do not turn up. All our patients agreed to WhatsApp reminders when they registered.
+      expect: reply
+  - answer: {workflow: practice-replies, step: send_q, choice: send}
+  - approve: {expect: 1}
+  - reply: {from: anita@smilestudio.example, text: "Yes, please go ahead. We can start this week.", expect: reply}
+  - answer: {workflow: practice-replies, step: start_q, choice: noted}
+  - call: {op: sandbox.connect, input: {ids: [con_smile]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_smile, to: {type: ar_practice, id: $fixture:smile}}, expect: {}}
+  - workflow: {id: start-practice, input: {practice_id: $fixture:smile}, expect: {}}
+  # 16 December. Four bookings for tomorrow; Joseph did not agree to reminders.
+  - workflow:
+      id: import-diary
+      input:
+        practice_id: $fixture:smile
+        csv: |
+          Client,Phone,Service,Starts,Agreed
+          Arjun Menon,+919800000001,Root canal,2026-12-17 10:30,yes
+          Lakshmi Iyer,+919800000002,Cleaning,2026-12-17 12:00,yes
+          Joseph Thomas,+919800000003,Check-up,2026-12-17 15:00,no
+          Priya Nair,+919800000004,Filling,2026-12-17 16:00,yes
+      expect: {}
+  # 16 December, 16:00: every booking that agreed starts within a day, so each gets its reminder,
+  # set for two hours before. They wait for your approval.
+  - clock_to: {at: "16:00"}
+  - workflow: {id: reminder-run, expect: {}}
+  - workflow: {id: reminder-run, expect: {}}
+  # 17 December, 07:30: you approve the day's reminders.
+  - clock_to: {at: "07:30"}
+  - approve: {expect: 3}
+  # 07:45: the practice moves Lakshmi to 14:00 and takes Priya off its diary. Nobody tells the reminders.
+  - clock_to: {at: "07:45"}
+  - call: {op: objects.update, input: {id: "$record:ar_appointment:Lakshmi Iyer", fields: {starts_at: "2026-12-17 14:00"}}, expect: {}}
+  - call: {op: objects.move, input: {id: "$record:ar_appointment:Priya Nair", event: cancel}, expect: {}}
+  # 08:05: the hourly run writes Lakshmi a reminder for her new time; Priya gets none.
+  - clock_to: {at: "08:05"}
+  - workflow: {id: reminder-run, expect: {}}
+  - approve: {expect: 1}
+  # 08:45: Arjun's reminder left at 08:30, and he answers.
+  - clock_to: {at: "08:45"}
+  - sent: {expect: 3}
+  - reply: {from: "+919800000001", text: "YES, I will be there", expect: reply}
+  # 10:15: the reminder for Lakshmi's old time, approved at 07:30, did not go.
+  - clock_to: {at: "10:15"}
+  - sent: {expect: 3}
+  # 12:15: the one for her new time did. She cannot come after all, and the practice hears at once.
+  - clock_to: {at: "12:15"}
+  - sent: {expect: 4}
+  - reply: {from: "+919800000002", text: "CANCEL, sorry, something came up", expect: reply}
+  - approve: {expect: 1}
+  # 14:15: Priya's, approved at 07:30 for 14:00, did not go.
+  - clock_to: {at: "14:15"}
+  - sent: {expect: 5}
+  - call: {op: sandbox.outbox, input: {to: "+919800000004"}, expect: {output: {count: 0}}}
+  - call: {op: sandbox.outbox, input: {to: "+919800000002", contains: "12:00"}, expect: {output: {count: 0}}}
+  - call: {op: sandbox.outbox, input: {to: "+919800000002", contains: "14:00"}, expect: {output: {count: 1}}}
+  - call: {op: sandbox.outbox, input: {to: "+919800000003"}, expect: {output: {count: 0}}}
+  # 16:40: an hour after the last appointment, you are asked who came.
+  - clock_to: {at: "16:40"}
+  - workflow: {id: no-show-check, choices: {came: came}, expect: {}}
+  - workflow: {id: no-show-check, expect: {}}
+  - workflow: {id: weekly-report, expect: {}}
+  - approve: {expect: 1}
+  # 1 January: last month's invoice, issued by you, then the note.
+  - next_day: {days: 15}
+  - workflow: {id: monthly-billing, choices: {issue_q: issue, issue: approve}, expect: {}}
+  - approve: {expect: 1}

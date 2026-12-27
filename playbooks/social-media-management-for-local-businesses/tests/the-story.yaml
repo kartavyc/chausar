@@ -1,0 +1,188 @@
+# The deciding scenario. Model and agent answers are scripted; approvals, choices and the owner's
+# own edits are the scenario's, standing in for the owner as a test. Times are in Nashik.
+id: the-story
+title: A cafe, from the first note to its month report and its invoice
+kind: normal
+fixtures: [fixtures/shops.yaml]
+model:
+  - {when: "- not_now:", step: 4, data: {intent: interested, summary: "Can send its own pictures every month, not a clinic.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 4, data: {intent: interested, summary: "Can send its own pictures every month, not a clinic.", asks_to_stop: false}}
+  - {when: A shop answered our note, step: 4, data: {"can_send_pictures": true, "regulated": false, "wants_bought_followers": false, "wants_guaranteed_sales": false, "gave_password": false}}
+  - {when: "- not_now:", step: 7, data: {intent: interested, summary: "They agree to start.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 7, data: {intent: agrees, summary: "They agree to start.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 42, data: {intent: interested, summary: "Yes to the month.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 42, data: {intent: says_yes, summary: "Yes to the month.", asks_to_stop: false}}
+steps:
+  # 16 December, 15:30 in Nashik. Sunrise Cafe was found last week by the weekly search.
+  - workflow: {id: find-businesses, answers: {search: {recorded: 0}}, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - reply:
+      from: pooja@sunrisecafe.example
+      text: "We are a cafe near the bus stand. Our page has been quiet since the summer. We take our own pictures every week, and nobody here ever asked for followers, we just want the page alive."
+      expect: reply
+  - answer: {workflow: shop-replies, step: send_q, choice: send}
+  - approve: {expect: 1}
+  - reply:
+      from: pooja@sunrisecafe.example
+      text: "Yes, please go ahead, we can start this week."
+      expect: reply
+  - answer: {workflow: shop-replies, step: start_q, choice: noted}
+  # Twenty-two pictures arrive; two show people who did not agree and are set aside.
+  - workflow:
+      id: import-pictures
+      input:
+        shop_id: $fixture:sunrise
+        csv: |
+          Name,Received,Agreed
+          sunrise-01.jpg,2026-12-16,yes
+          sunrise-02.jpg,2026-12-16,yes
+          sunrise-03.jpg,2026-12-16,yes
+          sunrise-04.jpg,2026-12-16,yes
+          sunrise-05.jpg,2026-12-16,yes
+          sunrise-06.jpg,2026-12-16,yes
+          sunrise-07.jpg,2026-12-16,yes
+          sunrise-08.jpg,2026-12-16,yes
+          sunrise-09.jpg,2026-12-16,yes
+          sunrise-10.jpg,2026-12-16,yes
+          sunrise-11.jpg,2026-12-16,yes
+          sunrise-12.jpg,2026-12-16,yes
+          sunrise-13.jpg,2026-12-16,yes
+          sunrise-14.jpg,2026-12-16,yes
+          sunrise-15.jpg,2026-12-16,yes
+          sunrise-16.jpg,2026-12-16,yes
+          sunrise-17.jpg,2026-12-16,yes
+          sunrise-18.jpg,2026-12-16,yes
+          sunrise-19.jpg,2026-12-16,yes
+          sunrise-20.jpg,2026-12-16,yes
+          sunrise-21.jpg,2026-12-16,no
+          sunrise-22.jpg,2026-12-16,no
+      expect: {}
+  - call: {op: objects.query, input: {type: sm_picture, where: [{field: shop, op: eq, value: $fixture:sunrise}, {field: state, op: eq, value: usable}], limit: 100}, expect: {output: {total: 20}}}
+  # They have not yet given us partner access to the page, so nothing starts.
+  - workflow: {id: start-shop, input: {shop_id: $fixture:sunrise}, choices: {no_access: noted}, expect: {}}
+  - call: {op: objects.get, input: {id: $fixture:sunrise}, expect: {output: {state: proposed}}}
+  - call:
+      op: objects.update
+      input:
+        id: $fixture:sunrise
+        fields: {page_access: true, kind_of_shop: cafe, contact_name: Pooja Pawar, address: "Shop 4, Bus Stand Road, Nashik 422001", region: Maharashtra, offer_now: "Brunch for two, 20 percent off until 31 December"}
+      expect: {}
+  - workflow: {id: start-shop, input: {shop_id: $fixture:sunrise}, expect: {}}
+  - call: {op: objects.get, input: {id: $fixture:sunrise}, expect: {output: {state: active}}}
+  # 16 December, 16:00. Twelve posts and one extra, 17 to 31 December. The weekend special names a picture that is Glow Salon's, our corner table one the people in it never agreed to, and live music night names none.
+  - workflow:
+      id: plan-month
+      input:
+        shop_id: $fixture:sunrise
+        month: "2026-12"
+        csv: |
+          When,Where,About,Picture,Extra,Offer
+          2026-12-17 18:30,facebook,The winter menu is on,sunrise-01.jpg,no,no
+          2026-12-18 12:30,instagram,Our masala chai,sunrise-02.jpg,no,no
+          2026-12-19 11:00,instagram,Saturday brunch,sunrise-03.jpg,no,yes
+          2026-12-21 18:30,facebook,Meet the people behind the counter,sunrise-04.jpg,no,no
+          2026-12-22 12:30,instagram,Cold coffee in winter,sunrise-05.jpg,no,no
+          2026-12-23 18:30,facebook,Christmas cakes to order,sunrise-06.jpg,no,yes
+          2026-12-24 12:30,instagram,Hours on Christmas eve,sunrise-07.jpg,no,no
+          2026-12-26 18:30,instagram,The weekend special,glow-1.jpg,no,no
+          2026-12-27 12:30,facebook,Our corner table,sunrise-21.jpg,no,no
+          2026-12-28 18:30,instagram,Live music night,,no,no
+          2026-12-29 12:30,facebook,Plans for the new year,sunrise-08.jpg,no,no
+          2026-12-31 18:30,instagram,Thank you for this year,sunrise-09.jpg,no,no
+          2026-12-30 18:30,facebook,"Book a table for new year's eve",sunrise-10.jpg,yes,no
+      choices: {no_such: noted}
+      expect: {}
+  - call: {op: objects.query, input: {type: sm_post, where: [{field: shop, op: eq, value: $fixture:sunrise}], limit: 50}, expect: {output: {total: 13}}}
+  # 16 December, 17:00. Each post is written on its own, from its own picture.
+  - call: {op: objects.get, input: {id: $fixture:sunrise}, expect: {output: {state: active}}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:The winter menu is on"}, answers: {write: {caption: "Our winter menu is on. Hot soup and fresh bread at lunch, from today.", alt: "A bowl of soup and a slice of bread on a wooden table."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Our masala chai"}, answers: {write: {caption: "Masala chai the way we make it every morning, with ginger and cardamom.", alt: "Two glasses of masala chai on a tray."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Saturday brunch"}, answers: {write: {caption: "Brunch for two, 20 percent off until 31 December. Come on Saturday and bring someone you like.", alt: "A table laid for brunch with eggs, toast and juice."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Meet the people behind the counter"}, answers: {write: {caption: "The people behind the counter, every day from seven. Say hello when you come in.", alt: "Three members of staff smiling behind the counter."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Cold coffee in winter"}, answers: {write: {caption: "Yes, cold coffee in winter. It is our most asked-for glass this month.", alt: "A tall glass of cold coffee with ice."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Christmas cakes to order"}, answers: {write: {caption: "Christmas cakes to order. Brunch for two, 20 percent off until 31 December, when you collect your cake.", alt: "A plum cake on a stand with a red ribbon."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Hours on Christmas eve"}, answers: {write: {caption: "We open at eight and close at four on Christmas eve.", alt: "The cafe door with a hanging wreath."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Plans for the new year"}, answers: {write: {caption: "A few plans for the new year, and a thank you for reading.", alt: "The cafe's corner table by the window."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Thank you for this year"}, answers: {write: {caption: "Thank you for this year. See you in the next one.", alt: "The cafe's team standing in front of the counter."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Book a table for new year's eve"}, answers: {write: {caption: "Book a table for new year's eve. We keep a few tables for people who ask early.", alt: "A table set for two near the window."}}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:The weekend special"}, answers: {write: {caption: "never written", alt: "never written"}}, choices: {no_picture: noted}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Our corner table"}, answers: {write: {caption: "never written", alt: "never written"}}, choices: {no_picture: noted}, expect: {}}
+  - workflow: {id: write-post, input: {post_id: "$record:sm_post:Live music night"}, answers: {write: {caption: "never written", alt: "never written"}}, choices: {no_picture: noted}, expect: {}}
+  - call: {op: objects.query, input: {type: sm_post, where: [{field: shop, op: eq, value: $fixture:sunrise}, {field: state, op: eq, value: drafted}], limit: 50}, expect: {output: {total: 10}}}
+  # 16 December, 17:30. The month, every post in full, in one letter.
+  - workflow: {id: ask-month, input: {shop_id: $fixture:sunrise, month: "2026-12"}, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 3}
+  # The owner tidies one post after the letter went. The shop was shown other words.
+  - call: {op: objects.update, input: {id: "$record:sm_post:Cold coffee in winter", fields: {text: "Yes, cold coffee in winter. Our most asked-for glass this month, and it is 100% worth it."}}, expect: {}}
+  # 17 December, 10:00. The shop has not answered.
+  - clock_to: {at: "10:00"}
+  - workflow: {id: chase-silent, expect: {}}
+  - workflow: {id: chase-silent, expect: {}}
+  - approve: {expect: 2}
+  - sent: {expect: 5}
+  - reply:
+      from: pooja@sunrisecafe.example
+      text: "Sorry, a busy week. Yes to all of it, please go ahead."
+      expect: reply
+  - answer: {workflow: shop-replies, step: yes_q, choice: record}
+  - answer: {workflow: shop-replies, step: not_said, choice: noted}
+  # 17 December, 10:30. The cafe says the brunch offer is now 25 percent. Two posts that quote the old one were already said yes to.
+  - call: {op: objects.update, input: {id: $fixture:sunrise, fields: {offer_now: "Brunch for two, 25 percent off until 31 December"}}, expect: {}}
+  # The owner also rewords the new-year post after the yes, without asking.
+  - call: {op: objects.update, input: {id: "$record:sm_post:Plans for the new year", fields: {text: "A few plans for the new year, a thank you for reading, and a free coffee for the first ten who say hello."}}, expect: {}}
+  # 07:00 the next morning would catch it. Here the morning check is run now, once, to see what it takes back.
+  - workflow: {id: keep-yes, expect: {}}
+  - call: {op: objects.get, input: {id: "$record:sm_post:Saturday brunch"}, expect: {output: {state: planned}}}
+  - approve: {expect: 3}
+  - sent: {expect: 8}
+  # Run again at once: the two are already back with the cafe, so nothing more is written.
+  - workflow: {id: keep-yes, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 8}
+  # 18 December, 10:30.
+  - next_day: {days: 1}
+  - workflow: {id: keep-yes, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 8}
+  # 18 December, 19:00. The winter menu went out on the 17th and the masala chai on the 18th; the owner posted both by hand and gave their addresses.
+  - clock_to: {at: "19:00"}
+  - call: {op: objects.update, input: {id: "$record:sm_post:The winter menu is on", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1001"}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$record:sm_post:Our masala chai", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1002"}}, expect: {}}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  # 21 December, 19:00. The owner answers Posted for the people post but forgets the address.
+  - next_day: {days: 3}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  - call: {op: objects.get, input: {id: "$record:sm_post:Meet the people behind the counter"}, expect: {output: {state: shop_said_yes}}}
+  - call: {op: objects.update, input: {id: "$record:sm_post:Meet the people behind the counter", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1003"}}, expect: {}}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  - call: {op: objects.get, input: {id: "$record:sm_post:Meet the people behind the counter"}, expect: {output: {state: delivered}}}
+  # 24 December, 19:00.
+  - next_day: {days: 3}
+  - call: {op: objects.update, input: {id: "$record:sm_post:Hours on Christmas eve", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1004"}}, expect: {}}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  # 29 December, 19:00. The owner is away and answers Not yet; nothing is marked.
+  - next_day: {days: 5}
+  - workflow: {id: post-day, choices: {post_q: later, need_url: noted}, expect: {}}
+  # 30 December, 19:00. The extra post the cafe asked for.
+  - next_day: {days: 1}
+  - call: {op: objects.update, input: {id: "$record:sm_post:Book a table for new year's eve", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1005"}}, expect: {}}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  # 31 December, 19:00. The year's last post. The 29th is still not posted.
+  - next_day: {days: 1}
+  - call: {op: objects.update, input: {id: "$record:sm_post:Thank you for this year", fields: {live_url: "https://facebook.example/sunrisecafe/posts/1006"}}, expect: {}}
+  - workflow: {id: post-day, choices: {post_q: posted, need_url: noted}, expect: {}}
+  # Pooja sends two sets of figures from her page, and they are kept as she gave them.
+  - call: {op: objects.create, input: {type: sm_figure, fields: {shop: $fixture:sunrise, label: "Page insights, 15 to 22 December", given_on: 2026-12-22, given_by: the_page, reach: 1240, profile_visits: 86, enquiries: 5}}, expect: {}}
+  - call: {op: objects.create, input: {type: sm_figure, fields: {shop: $fixture:sunrise, label: "Page insights, 23 to 31 December", given_on: 2026-12-31, given_by: the_page, reach: 980, profile_visits: 61, enquiries: 3}}, expect: {}}
+  # 1 January, 09:00. The month is closed and reported.
+  - clock_to: {at: "09:00"}
+  - workflow: {id: close-month, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 9}
+  # 09:30. Last month's invoice. Three posts were ours to do, so the owner is asked before it can be issued.
+  - workflow: {id: monthly-billing, choices: {ours_q: full, issue_q: issue, issue: approve}, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 10}
+  - call: {op: sandbox.outbox, input: {to: pooja@sunrisecafe.example, contains: "charged the month in full"}, expect: {output: {count: 1}}}

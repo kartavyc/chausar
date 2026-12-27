@@ -1,0 +1,2232 @@
+{
+  "OpenBot": {
+    "repository": "openbot-hub/openbot",
+    "revision": "686e46b3b180e8599d558ef58b52c6fbd9721053",
+    "checks": [
+      {
+        "id": "OB-agents-001",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-teammate.spec.ts",
+        "note": "Review and edit a teammate in an ordinary chat, including initials, instructions and an unsent first assignment. The local checks use a scripted reply and cover a second owner, retry and restricted members."
+      },
+      {
+        "id": "OB-agents-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-profile-edit.spec.ts",
+        "note": "The profile editor compares text before saving and preserves conflicting edits for review. Requesting every change through conversation and provider-generated avatars still need work."
+      },
+      {
+        "id": "OB-agents-003",
+        "status": "partial",
+        "file": "crates/agents/src/agent.rs",
+        "note": "Standing instructions live in the profile. There is no dedicated editor for a workspace instruction file."
+      },
+      {
+        "id": "OB-agents-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-replies.spec.ts",
+        "note": "Set an exact colour for an agent’s replies separately from its portrait and initials. Readability was checked in both themes. Shared chat colours for people are still missing."
+      },
+      {
+        "id": "OB-agents-005",
+        "status": "tested",
+        "file": "ui/tests/e2e/check-ins.spec.ts",
+        "note": "A new specialist offers first tasks and a blank option. Choosing one starts an editable draft. If the specialist leaves, that draft cannot go to a replacement."
+      },
+      {
+        "id": "OB-agents-006",
+        "status": "partial",
+        "file": "crates/agents/src/bundle.rs",
+        "note": "A copy keeps settings and skill choices but does not copy routines."
+      },
+      {
+        "id": "OB-agents-007",
+        "status": "partial",
+        "file": "ui/src/features/agents/details.tsx",
+        "note": "A hidden agent keeps working and can be shown again. Continued routing across external channels is unverified."
+      },
+      {
+        "id": "OB-agents-008",
+        "status": "partial",
+        "file": "ui/src/features/agents/agent.tsx",
+        "note": "The agent menu offers archiving and deletion. History and summarising are managed separately in chat."
+      },
+      {
+        "id": "OB-agents-009",
+        "status": "partial",
+        "file": "ui/src/features/agents/powers.tsx",
+        "note": "Autonomy and tool limits are explicit. Switching access does not automatically answer pending requests."
+      },
+      {
+        "id": "OB-agents-010",
+        "status": "tested",
+        "file": "crates/agents/tests/authority.rs",
+        "note": "Tests reject protected folders and indirect links. The profile caps extra folders at 32 and checks real paths."
+      },
+      {
+        "id": "OB-agents-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-model.spec.ts",
+        "note": "An active or queued turn locks the picker. There is no pending change for the next turn."
+      },
+      {
+        "id": "OB-agents-012",
+        "status": "partial",
+        "file": "crates/agents/src/conversation.rs",
+        "note": "Separate chats and side questions exist. Background work returning into named tabs is incomplete."
+      },
+      {
+        "id": "OB-agents-013",
+        "status": "tested",
+        "file": "crates/agents/tests/talk.rs",
+        "note": "Branching copies history through the selected message and leaves the original intact."
+      },
+      {
+        "id": "OB-agents-014",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-controls.spec.ts",
+        "note": "A side question keeps the context and gets its answer while the original turn continues."
+      },
+      {
+        "id": "OB-agents-015",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-names.spec.ts",
+        "note": "See reported steps and filter by tool name without opening private inputs. Providers vary in what they report and there is no complete live view of their own helpers."
+      },
+      {
+        "id": "OB-agents-016",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-settings.spec.ts",
+        "note": "The owner can require a plan before changes. Provider step counters and plan previews vary."
+      },
+      {
+        "id": "OB-agents-017",
+        "status": "partial",
+        "file": "ui/src/features/agents/agent.tsx",
+        "note": "Plan first requires an answer. There is no separate switch for a short acknowledgement without a pause."
+      },
+      {
+        "id": "OB-agents-018",
+        "status": "tested",
+        "file": "ui/tests/e2e/check-ins.spec.ts",
+        "note": "An agent has its own recurring check-in with a local-time preview and a pause control. Scheduling was tested with a simulated service."
+      },
+      {
+        "id": "OB-agents-019",
+        "status": "partial",
+        "file": "crates/agents/tests/team.rs",
+        "note": "Teammates can reply and delegate with loop protection. Rich attachments and reactions across agent chats need coverage."
+      },
+      {
+        "id": "OB-agents-020",
+        "status": "partial",
+        "file": "crates/agents/tests/hands.rs",
+        "note": "Tests preserve limits when a member delegates. Restrictions per member on which agents may be reached are unproven."
+      },
+      {
+        "id": "OB-agents-021",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-sharing.spec.ts",
+        "note": "Marketplace releases can be shared and withdrawn. No dedicated publish button packages an existing agent with its routines."
+      },
+      {
+        "id": "OB-agents-022",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-transfer.spec.ts",
+        "note": "Import a plain profile from AGENTS.md or SOUL.md and edit it before saving. Full archives, MCP configuration and provider history are not transferred with a profile."
+      },
+      {
+        "id": "OB-agents-023",
+        "status": "partial",
+        "file": "crates/server/src/transfer/pack.rs",
+        "note": "An export moves a workspace. There is no single archive for every agent and server setting across hosts."
+      },
+      {
+        "id": "OB-agents-024",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-tables.spec.ts",
+        "note": "Agents can own the structure of new record tables. Workspace owners can install live dashboard views. Access is through Chausar’s record operations. Arbitrary SQL is unavailable."
+      },
+      {
+        "id": "OB-agents-025",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-usage.spec.ts",
+        "note": "Inspect recorded costs and missing prices by agent, workspace and model. A workflow-specific entry remains unverified."
+      },
+      {
+        "id": "OB-agents-026",
+        "status": "partial",
+        "file": "ui/src/features/agents/powers.tsx",
+        "note": "The owner can cap turns per task. Server-wide agent counts and hourly command caps are missing."
+      },
+      {
+        "id": "OB-agents-027",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-window.spec.ts",
+        "note": "Use the command menu or Option or Alt + Shift + S outside a text field. Confirmation covers only the work shown. New work needs a fresh confirmation. The shortcut can be changed and is not a system-wide command."
+      },
+      {
+        "id": "OB-agents-028",
+        "status": "partial",
+        "file": "crates/agents/tests/goals.rs",
+        "note": "Goal checks can require more work. Ordinary replies lack a background duplicate and completeness check."
+      },
+      {
+        "id": "OB-messaging-001",
+        "status": "tested",
+        "file": "crates/agents/tests/talk.rs",
+        "note": "The test reorders, edits and cancels waiting messages, restarts the engine and checks delivery order."
+      },
+      {
+        "id": "OB-messaging-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-queue-conflict.spec.ts",
+        "note": "Edits survive reload, check wording and state on save, and preserve unsaved text when another window changes or removes the queued message. Another editor can still remove a held message, with recovery in the first window."
+      },
+      {
+        "id": "OB-messaging-003",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
+        "note": "You can guide work while it runs, including moving a waiting message into the current reply. Specific assignments can receive a correction for that attempt."
+      },
+      {
+        "id": "OB-messaging-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
+        "note": "Use an immediate correction or hold a follow-up. Teammates cannot assume another writer’s access. Coverage across every AI provider remains open."
+      },
+      {
+        "id": "OB-messaging-005",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
+        "note": "An owner can interrupt the intended reply and send a specific waiting message next. The checks cover changed text, active turns, multiple participants and stopped messages."
+      },
+      {
+        "id": "OB-messaging-006",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-queue-steer.spec.ts",
+        "note": "Move a waiting message to a new chat without bringing the earlier transcript or changing the author."
+      },
+      {
+        "id": "OB-messaging-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-choice.spec.ts",
+        "note": "The queue explains changes in recipients, skill access and requested accounts. You can change the tool on a held message without sending it. Warnings after a provider restart remain unverified."
+      },
+      {
+        "id": "OB-messaging-008",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-choice.spec.ts",
+        "note": "Select a teammate, skill, exact workspace file or a connected tool in the composer. Tool selection is for owners in direct chats, one tool per request. Names of agents remain editable text."
+      },
+      {
+        "id": "OB-messaging-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-drafts.spec.ts",
+        "note": "Uploads survive reload and interrupted ones need replacement. Remote streaming and count limits are unverified."
+      },
+      {
+        "id": "OB-messaging-010",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-next.spec.ts",
+        "note": "Direct chats offer an optional question using the same AI. Click or press Tab to draft it. Escape dismisses it. Automatic suggestions are off initially."
+      },
+      {
+        "id": "OB-messaging-011",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-delivery.spec.ts",
+        "note": "People can quote prior replies. The tests exercise person, assistant and imported quotations, preserving source labels."
+      },
+      {
+        "id": "OB-messaging-012",
+        "status": "partial",
+        "file": "ui/src/features/chat/message.tsx",
+        "note": "The menu covers reactions, pins, editing, branching and reading aloud. Backdrops and forwarding to a channel are absent."
+      },
+      {
+        "id": "OB-messaging-013",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-delivery.spec.ts",
+        "note": "A scripted agent reacts and the person adds and withdraws the same reaction. Active teammates are identified by name."
+      },
+      {
+        "id": "OB-messaging-014",
+        "status": "tested",
+        "file": "ui/tests/e2e/find-here.spec.ts",
+        "note": "The pinned view lists only the selected messages in the current chat."
+      },
+      {
+        "id": "OB-messaging-015",
+        "status": "partial",
+        "file": "crates/agents/src/message/ops.rs",
+        "note": "Only owners can delete. Ordinary members cannot remove their own messages."
+      },
+      {
+        "id": "OB-messaging-016",
+        "status": "partial",
+        "file": "ui/src/features/chat/parts.tsx",
+        "note": "Replies can contain questions and approvals. Phone pushes and browser handoff inside the same card are incomplete."
+      },
+      {
+        "id": "OB-messaging-017",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-business.spec.ts",
+        "note": "Chat supports forms, tables, diagrams, charts, editable monthly estimates and three rendered post alternatives. Interactive controls are from a limited set of reviewed components."
+      },
+      {
+        "id": "OB-messaging-018",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-business.spec.ts",
+        "note": "Open poster proofs in Content and adjust a business estimate in chat. Rich previews support specific formats. They cannot run arbitrary HTML or installed app scripts."
+      },
+      {
+        "id": "OB-messaging-019",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-picture.spec.ts",
+        "note": "Move the exact version of an attached picture to Content after reviewing visibility. A variation has its own quote. Paid generation and time-limited recovery copies remain unverified."
+      },
+      {
+        "id": "OB-messaging-020",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-usage.spec.ts",
+        "note": "See measured input and reuse, and choose when the agent condenses older turns. Missing provider limits are left unknown. Other providers may report different numbers."
+      },
+      {
+        "id": "OB-messaging-021",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-navigation.spec.ts",
+        "note": "Workspace search finds dashboards, pages and charts. Saved boards and templates can be searched in place. Every upstream result and shortcut has yet to be checked."
+      },
+      {
+        "id": "OB-messaging-022",
+        "status": "partial",
+        "file": "crates/agents/tests/read_positions.rs",
+        "note": "Read state follows verified linked screens in one workspace while editing stays device-specific. Native phone badges still need testing."
+      },
+      {
+        "id": "OB-messaging-023",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-reading.spec.ts",
+        "note": "A conversation restores its exact reading position and keeps newer replies unread until the reader catches up. Separate browser windows can share one device identity."
+      },
+      {
+        "id": "OB-messaging-024",
+        "status": "partial",
+        "file": "ui/src/features/chat/team.tsx",
+        "note": "Active work lists who is awaited. I found no restart test restoring the visible list."
+      },
+      {
+        "id": "OB-messaging-025",
+        "status": "partial",
+        "file": "ui/src/features/chat/working-line.tsx",
+        "note": "The live status offers reconnection or another AI. It lacks a direct credit purchase option."
+      },
+      {
+        "id": "OB-messaging-026",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-deliverable.spec.ts",
+        "note": "Direct chat can deliver the actual revision the agent wrote, with a preview and download. Stopping the reply or changing the draft prevents delivery. It cannot stage arbitrary files from other systems."
+      },
+      {
+        "id": "OB-messaging-027",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-import.spec.ts",
+        "note": "Import selected text from a local ChatGPT export or a Codex or Claude JSONL. The app does not continuously sync provider sessions or import Grok."
+      },
+      {
+        "id": "OB-workspace-001",
+        "status": "partial",
+        "file": "ui/src/shell/sidebar.tsx",
+        "note": "The sidebar links to business and agent tools. Usage and server choices sit elsewhere, and dedicated credits and pricing pages are missing."
+      },
+      {
+        "id": "OB-workspace-002",
+        "status": "partial",
+        "file": "ui/src/features/agents/screen.tsx",
+        "note": "Agents can be pinned, moved or hidden. There is no unified three-level folder tree for agents, channels and people."
+      },
+      {
+        "id": "OB-workspace-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-settings.spec.ts",
+        "note": "Mute, group and pin agents. The row menu does not combine duplication, marking as read, publishing and copying IDs in one place."
+      },
+      {
+        "id": "OB-workspace-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-computers.spec.ts",
+        "note": "All computers shows unread counts per agent on expansion. Use Control and Command with a number on Mac, Control and Shift elsewhere, or click Switch. Tested on two local servers. A permanent draggable server strip and real remote key delivery are still unverified."
+      },
+      {
+        "id": "OB-workspace-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/panel-tabs.spec.ts",
+        "note": "Keep related tasks and runs in reorderable side tabs. Return with drafts intact or use the separate resizable pane for interactive replies. No arbitrary multiway pane layout."
+      },
+      {
+        "id": "OB-workspace-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-window.spec.ts",
+        "note": "Keep a direct chat open beside the main app. Switch people in one floating window. An unsent draft has one writer at a time. Independent windows for every agent at once are absent."
+      },
+      {
+        "id": "OB-workspace-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "Team chat supports multiple agents, choosing the first responder and restoring a chat. Channel pictures, folders and alert controls are incomplete."
+      },
+      {
+        "id": "OB-workspace-008",
+        "status": "partial",
+        "file": "ui/tests/e2e/task-guide.spec.ts",
+        "note": "Task assignment can use an AI recommendation. Direct mentions stay with their recipients. Group messages without a mention do not automatically choose a specialist."
+      },
+      {
+        "id": "OB-workspace-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "Team chat tests cover delegation, reassignment and stopping one agent. Task-level archive and restore are missing."
+      },
+      {
+        "id": "OB-workspace-010",
+        "status": "partial",
+        "file": "crates/agents/src/context.rs",
+        "note": "Turns include a summary and recent messages. The same channel task snapshot and text budget are unconfirmed."
+      },
+      {
+        "id": "OB-workspace-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-shared.spec.ts",
+        "note": "Group follow-ups stay in their conversation. I found no shared channel memory connected to external messaging accounts."
+      },
+      {
+        "id": "OB-workspace-012",
+        "status": "tested",
+        "file": "ui/tests/e2e/direct-chat.spec.ts",
+        "note": "Two local users exchanged messages outside AI and group chat history. Replies, switching people, linked tabs, a missing delivery confirmation and loss of access were exercised."
+      },
+      {
+        "id": "OB-workspace-013",
+        "status": "partial",
+        "file": "ui/tests/e2e/task-guide.spec.ts",
+        "note": "Search and filter across all tasks. Compare agents and review a handoff. Side conversations remain in Chat."
+      },
+      {
+        "id": "OB-workspace-014",
+        "status": "partial",
+        "file": "ui/src/features/customers/screen.tsx",
+        "note": "Customers are searchable by state and open detailed records. The combined lead, plan, payment and source view is incomplete."
+      },
+      {
+        "id": "OB-workspace-015",
+        "status": "partial",
+        "file": "crates/business/tests/briefing.rs",
+        "note": "A daily briefing covers business records. It does not provide a selectable period across all agents on a server."
+      },
+      {
+        "id": "OB-workspace-016",
+        "status": "partial",
+        "file": "crates/content/tests/site_publish.rs",
+        "note": "A checked site can be published, replaced and revoked on Chausar. Public hosting with account quotas and link previews is missing."
+      },
+      {
+        "id": "OB-workspace-017",
+        "status": "partial",
+        "file": "ui/tests/e2e/year-review.spec.ts",
+        "note": "An annual summary uses workspace activity and supports a shareable image. Animated recap video is missing."
+      },
+      {
+        "id": "OB-providers-001",
+        "status": "partial",
+        "file": "crates/providers/src/codex/mod.rs",
+        "note": "Chausar drives the Codex app server with a fresh tool connection each turn. It keeps a separate login."
+      },
+      {
+        "id": "OB-providers-002",
+        "status": "partial",
+        "file": "crates/providers/src/claude/mod.rs",
+        "note": "Claude runs through its command line with resumable sessions. The desktop login and prompt caching setup differ."
+      },
+      {
+        "id": "OB-providers-003",
+        "status": "partial",
+        "file": "crates/providers/src/acp/catalog.rs",
+        "note": "Grok is recognised with login instructions. Its specialised media results and search progress are missing."
+      },
+      {
+        "id": "OB-providers-004",
+        "status": "partial",
+        "file": "crates/providers/src/acp/catalog.rs",
+        "note": "An existing OpenCode installation can be used. Managed downloads and distinct Free and Go setup are absent."
+      },
+      {
+        "id": "OB-providers-005",
+        "status": "partial",
+        "file": "crates/providers/src/acp/catalog.rs",
+        "note": "Google Gemini is supported through a different program. The Antigravity subscription login is missing."
+      },
+      {
+        "id": "OB-providers-006",
+        "status": "partial",
+        "file": "crates/providers/src/acp/catalog.rs",
+        "note": "All six programs have launch entries. Installation and version selection remain with the user."
+      },
+      {
+        "id": "OB-providers-007",
+        "status": "partial",
+        "file": "crates/providers/src/acp/mod.rs",
+        "note": "Hermes models are discovered on a real turn. There is no installer or up-front list of signed-in providers."
+      },
+      {
+        "id": "OB-providers-008",
+        "status": "partial",
+        "file": "crates/providers/tests/models.rs",
+        "note": "Direct models stream and invoke tools. The complete provider list and OpenRouter speed tiers differ."
+      },
+      {
+        "id": "OB-providers-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-accounts.spec.ts",
+        "note": "A local Chat Completions service can advertise models or use a model name you enter. Tests cover an actual reply from a simulated service, access boundaries and removing credentials when switching servers. Discovery and logs still need wider checks."
+      },
+      {
+        "id": "OB-providers-010",
+        "status": "partial",
+        "file": "crates/providers/tests/manage.rs",
+        "note": "Owners can register a local program and constrain its connections. There is no public registry installer."
+      },
+      {
+        "id": "OB-providers-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/codex-copies.spec.ts",
+        "note": "A Mac owner can check for a private Codex copy, cancel, switch while idle, revert and remove it. Tests used a simulated release. Other programs and automatic checks remain outside this flow."
+      },
+      {
+        "id": "OB-providers-012",
+        "status": "partial",
+        "file": "ui/tests/e2e/model-list.spec.ts",
+        "note": "Connect, sign in, check and disconnect providers. Hide or restore models per workspace. The model list does not expose all provider cache settings."
+      },
+      {
+        "id": "OB-providers-013",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-accounts.spec.ts",
+        "note": "Owners can name separate OpenAI, Anthropic, Gemini and OpenRouter API accounts, choose one, order backups, or pin one to an agent. There is no automatic quota balancing or pool of CLI sign-ins."
+      },
+      {
+        "id": "OB-providers-014",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-accounts.spec.ts",
+        "note": "The owner can compare reported plan limits and reset times when choosing an AI for a chat. Old and unavailable readings are labelled. Automatic checks before a waiting task resumes are unverified."
+      },
+      {
+        "id": "OB-providers-015",
+        "status": "missing",
+        "file": "",
+        "note": "There is no Chausar credit balance for continuing when a subscription runs out."
+      },
+      {
+        "id": "OB-providers-016",
+        "status": "partial",
+        "file": "ui/tests/e2e/model-list.spec.ts",
+        "note": "People can pin, hide and restore models and choose an exact local model. Availability still depends on the installed provider."
+      },
+      {
+        "id": "OB-providers-017",
+        "status": "partial",
+        "file": "crates/providers/src/codex/mod.rs",
+        "note": "Codex unloads after every turn and resumes by ID. A matching one-time stream recovery is unverified."
+      },
+      {
+        "id": "OB-providers-018",
+        "status": "partial",
+        "file": "ui/tests/e2e/requested-account.spec.ts",
+        "note": "The agent can request setup for supported services. Credentials stay out of the chat. Chausar does not give agents a file containing keys."
+      },
+      {
+        "id": "OB-providers-019",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-from-afar.spec.ts",
+        "note": "Remote owners see where sign-in runs. Passing the login back from another computer and signing out one account are incomplete."
+      },
+      {
+        "id": "OB-providers-020",
+        "status": "partial",
+        "file": "ui/src/features/chat/voice-mode.tsx",
+        "note": "Voice mode sends the transcript to chat. It does not also attach the recording to hearing-capable models."
+      },
+      {
+        "id": "OB-providers-021",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-accounts.spec.ts",
+        "note": "Settings gives account guidance for subscriptions and keys, with provider links. Each provider decides whether a particular plan permits the intended use."
+      },
+      {
+        "id": "OB-browser-001",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "Tabs and notes survive a browser restart. The app renders streamed Chrome frames instead of a native browser view per agent."
+      },
+      {
+        "id": "OB-browser-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-reader.spec.ts",
+        "note": "Read a page by heading, search and copy the text, or return to live control. Agents can also click, type, wait, scroll and capture pages. Incremental snapshots, a page script tool and repairs for malformed commands remain gaps."
+      },
+      {
+        "id": "OB-browser-003",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "Agents can replay recorded steps, but cannot supply a new sequence of browser actions in one call."
+      },
+      {
+        "id": "OB-browser-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-selection.spec.ts",
+        "note": "Choose or create a named profile as you open a tab. Labels make sessions visible. There is no confirmed one-off anonymous mode."
+      },
+      {
+        "id": "OB-browser-005",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "Tests cover watching a sign-in tab and handing it back. They do not cover a takeover alert on a phone."
+      },
+      {
+        "id": "OB-browser-006",
+        "status": "partial",
+        "file": "crates/browser/src/ops.rs",
+        "note": "Sign-in can be handed to a person. The browser lacks a saved-login picker and protected password filling for agents."
+      },
+      {
+        "id": "OB-browser-007",
+        "status": "missing",
+        "file": "",
+        "note": "No flow links a checkout approval to a matching bank code in an email tab."
+      },
+      {
+        "id": "OB-browser-008",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "A viewer receives a final frame after scrolling. Selecting a tab explicitly restores interaction while passive viewers stay passive. Slow network and remote tests remain."
+      },
+      {
+        "id": "OB-browser-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-browser.spec.ts",
+        "note": "Choose a tab or open a new one beside chat and take over without leaving your draft. Sharing by mention, timed busy indicators and separate channel tabs remain gaps."
+      },
+      {
+        "id": "OB-browser-010",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "An agent can attach a note to an element reference. In chat people can select a frozen region of the page to share. That picture cannot retarget a live element."
+      },
+      {
+        "id": "OB-browser-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-lesson.spec.ts",
+        "note": "A live or recorded task can become a reviewed skill. Typed values are hidden. Replay runs under current permissions. A general learner for any business website is still unverified."
+      },
+      {
+        "id": "OB-browser-012",
+        "status": "partial",
+        "file": "crates/browser/tests/browser.rs",
+        "note": "Native page prompts show the decision and exact text immediately. Download and file upload tests pass locally. Site-level HTTP authentication remains unverified."
+      },
+      {
+        "id": "OB-browser-013",
+        "status": "partial",
+        "file": "crates/browser/src/hub.rs",
+        "note": "Idle profiles stop after a configurable delay. Individual tabs do not sleep sooner under memory pressure or expire after an hour."
+      },
+      {
+        "id": "OB-browser-014",
+        "status": "missing",
+        "file": "",
+        "note": "No dedicated browser identity layer aligns the reported browser and language across requests."
+      },
+      {
+        "id": "OB-browser-015",
+        "status": "partial",
+        "file": "crates/browser/tests/network.rs",
+        "note": "Separate profile proxies survive restart and avoid a direct fallback. I found no option to route traffic through a joined host."
+      },
+      {
+        "id": "OB-browser-016",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-picture.spec.ts",
+        "note": "Watch an active browser tab in a floating window. Mac window controls and Hindi layout are covered locally. Remote hosts and other native platforms still need validation."
+      },
+      {
+        "id": "OB-browser-017",
+        "status": "partial",
+        "file": "crates/browser/src/ops.rs",
+        "note": "Agents can read visit history. I found no switch to recall past browsing automatically on later visits."
+      },
+      {
+        "id": "OB-browser-018",
+        "status": "partial",
+        "file": "ui/tests/e2e/chrome-panel.spec.ts",
+        "note": "The Chrome panel can pair, chat and share a page excerpt. It does not give an agent control of the member’s Chrome tabs."
+      },
+      {
+        "id": "OB-computer_use-001",
+        "status": "partial",
+        "file": "crates/computer/src/lib.rs",
+        "note": "Native controls cover the Mac. The Windows and Linux adapters are explicitly unverified."
+      },
+      {
+        "id": "OB-computer_use-002",
+        "status": "partial",
+        "file": "crates/computer/src/ops.rs",
+        "note": "Control is handed to one agent or the owner. Agents lack independent named cursors, coloured window edges and coordinated typing."
+      },
+      {
+        "id": "OB-computer_use-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/computer-home.spec.ts",
+        "note": "The Mac tray includes an emergency stop for all sessions. Tests cover controls in the app. A full hardware test is outstanding."
+      },
+      {
+        "id": "OB-computer_use-004",
+        "status": "partial",
+        "file": "crates/computer/tests/computer.rs",
+        "note": "Computer control has instructions and Mac settings links for each permission. It has no separate setup helper. Real permissions and live computer access were outside these tests."
+      },
+      {
+        "id": "OB-computer_use-005",
+        "status": "partial",
+        "file": "ui/src/features/chat/ask-screen.tsx",
+        "note": "The Mac can select and mark up a screen region for chat. The same shortcut and capture path are missing elsewhere."
+      },
+      {
+        "id": "OB-computer_use-006",
+        "status": "missing",
+        "file": "",
+        "note": "There is no live host desktop viewer with a timed local consent prompt for each session."
+      },
+      {
+        "id": "OB-computer_use-007",
+        "status": "missing",
+        "file": "",
+        "note": "The Linux adapter expects an existing desktop. Server deployments do not start a dedicated agent display."
+      },
+      {
+        "id": "OB-computer_use-008",
+        "status": "missing",
+        "file": "",
+        "note": "A joined server cannot request control of the member’s own machine for each action."
+      },
+      {
+        "id": "OB-computer_use-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/computer-home.spec.ts",
+        "note": "Review recent actions without key contents, take over a session and return it deliberately. Mac tests cover source and handoff controls. Remote machine activity is not aggregated."
+      },
+      {
+        "id": "OB-marketplace-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-goals.spec.ts",
+        "note": "Marketplace starts from common business goals and directs people to relevant apps, skills and agents. Equivalent coverage on other clients is unverified."
+      },
+      {
+        "id": "OB-marketplace-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/plugin-file.spec.ts",
+        "note": "Import reviewed web plugin files. In an offline scan 259 of 269 setup files were recognized. Local programs and loopback services were excluded. This does not prove sign-in or tool operation."
+      },
+      {
+        "id": "OB-marketplace-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-sets.spec.ts",
+        "note": "40 individual skills and 11 sets. Review the instructions, choose a subset and recover from conflicts without replacing your own work. OpenBot’s larger coding bundle and automatic copies into provider folders are absent."
+      },
+      {
+        "id": "OB-marketplace-004",
+        "status": "partial",
+        "file": "crates/market/tests/install.rs",
+        "note": "Tests cover installing, removing and rolling back packages. Copying skills into both providers’ folders is unverified."
+      },
+      {
+        "id": "OB-marketplace-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-sharing.spec.ts",
+        "note": "Owners can share an exact release across workspaces. Public preview pages and app install links are missing."
+      },
+      {
+        "id": "OB-marketplace-006",
+        "status": "partial",
+        "file": "crates/agents/src/skill.rs",
+        "note": "Users can review skill versions and limit who can use them. Importing and repairing entire folders of skills is unverified."
+      },
+      {
+        "id": "OB-marketplace-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/teach-correction.spec.ts",
+        "note": "Owners can turn reviews off, teach a correction directly or ask for suggestions after work. Suggestions still need a person to accept them. Automatic skill changes are not enabled."
+      },
+      {
+        "id": "OB-marketplace-008",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-skill-request.spec.ts",
+        "note": "Choose an installed skill, keep a pending question and send it with the reviewed skill version. A changed or unavailable selection is blocked. Imported skills may need different tools."
+      },
+      {
+        "id": "OB-marketplace-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-table.spec.ts",
+        "note": "Named tool logins are separate. Only verified model-visible definitions are advertised, and tools reserved for an app stay hidden from the model. Account relay and universal hosted setup remain open."
+      },
+      {
+        "id": "OB-marketplace-010",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/dev.rs",
+        "note": "GitHub sign-in by device code exists alongside Google tools. The password managers, wallet and T3 Code connections are missing."
+      },
+      {
+        "id": "OB-marketplace-011",
+        "status": "tested",
+        "file": "ui/tests/e2e/market.spec.ts",
+        "note": "The Bookkeeper listing is previewed, installed with its skill, asked a question, updated and rolled back."
+      },
+      {
+        "id": "OB-marketplace-012",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-market.spec.ts",
+        "note": "Chat can recommend an exact package for review and insert an installed skill in a draft. Hosted catalog rankings and account-specific recommendations still differ."
+      },
+      {
+        "id": "OB-communications-001",
+        "status": "partial",
+        "file": "crates/connect/tests/chat.rs",
+        "note": "Slack receives messages and posts replies. I found no approval buttons or automatic consultation with teammates in Slack."
+      },
+      {
+        "id": "OB-communications-002",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/chat.rs",
+        "note": "Discord watches selected channels and posts text. Server permissions, direct message routing and file handling differ."
+      },
+      {
+        "id": "OB-communications-003",
+        "status": "partial",
+        "file": "crates/connect/tests/telegram_inbox.rs",
+        "note": "Telegram receives and replies through a configured bot. The shared bot with one-time chat linking is absent."
+      },
+      {
+        "id": "OB-communications-004",
+        "status": "missing",
+        "file": "",
+        "note": "WhatsApp Business support does not pair the app to a phone as a linked device."
+      },
+      {
+        "id": "OB-communications-005",
+        "status": "partial",
+        "file": "crates/connect/src/inbox/rules.rs",
+        "note": "Inbox checks group mentions, quiet hours and opt-outs. Connection-specific roles and group history controls are incomplete."
+      },
+      {
+        "id": "OB-communications-006",
+        "status": "partial",
+        "file": "crates/engine/tests/incoming_requests.rs",
+        "note": "A limit on active agent requests per person and per agent covers supported message-driven workflows, with explicit recovery and inbox preservation. Hosted wake-up and buffering are separate."
+      },
+      {
+        "id": "OB-communications-007",
+        "status": "partial",
+        "file": "crates/connect/tests/google.rs",
+        "note": "Messaging supports posts and email attachments. Unsupported chat channels reject files instead of delivering them."
+      },
+      {
+        "id": "OB-communications-008",
+        "status": "partial",
+        "file": "ui/tests/e2e/gmail-sync.spec.ts",
+        "note": "Direct Gmail Inbox reports gaps when history expires and stops after disconnect. Direct email replies can include prechecked files, saved replies and signatures. Full folder and live-server coverage is incomplete."
+      },
+      {
+        "id": "OB-communications-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-assist.spec.ts",
+        "note": "Agents read conversations, draft replies and request sends. The owner manages shared replies and signatures per account. Mailbox organisation and agent editing of signatures are incomplete."
+      },
+      {
+        "id": "OB-communications-010",
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-assist.spec.ts",
+        "note": "Inbox can suggest, revise and undo a draft and offers a microphone. Suggestion and stale draft protection were tested. Live accounts and microphones were excluded."
+      },
+      {
+        "id": "OB-communications-011",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-gmail.spec.ts",
+        "note": "Both direct and connected-tool previews show sender certainty and distinguish direct recipients, CC and BCC. Tests include narrow Hindi, changed drafts and account checks. Mixed tool batches use the full tool review. No real email was sent."
+      },
+      {
+        "id": "OB-communications-012",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-hold.spec.ts",
+        "note": "Switch language, select and check a microphone and set a hold key during a call. Real microphone permission prompts and an uninterrupted live call remain unverified."
+      },
+      {
+        "id": "OB-communications-013",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-field.spec.ts",
+        "note": "Read messages and selections aloud, pause, repeat or skip sentences. Review local dictation in text fields before applying it. Tests use sample audio. Live microphone input and system voices vary by device."
+      },
+      {
+        "id": "OB-communications-014",
+        "status": "partial",
+        "file": "ui/tests/e2e/notice-routing.spec.ts",
+        "note": "Alerts hide private content and recheck the destination when opened. Mac click routing was simulated. Mobile push and real OS delivery remain unverified."
+      },
+      {
+        "id": "OB-communications-015",
+        "status": "partial",
+        "file": "ui/tests/e2e/obsidian.spec.ts",
+        "note": "Obsidian shares a note or selection with a paired local engine. It cannot connect through an account relay."
+      },
+      {
+        "id": "OB-communications-016",
+        "status": "partial",
+        "file": "ui/tests/e2e/event-routine.spec.ts",
+        "note": "Each reviewed routine gets its own event address, exact filters, a replaceable secret and replay checks. The owner can retrieve the secret. Hosted relay and automatic secret delivery remain open."
+      },
+      {
+        "id": "OB-remote-001",
+        "status": "partial",
+        "file": "ui/src/engine/client.ts",
+        "note": "A single connection carries calls and event replay. It does not negotiate separate streams for files and desktop video."
+      },
+      {
+        "id": "OB-remote-002",
+        "status": "partial",
+        "file": "ui/src/engine/react.tsx",
+        "note": "The app checks which actions a server offers. I found no negotiated range of supported host and client versions."
+      },
+      {
+        "id": "OB-remote-003",
+        "status": "partial",
+        "file": "scripts/remote-proof.sh",
+        "note": "A local test checks ordered replay after disconnection and a server restart. It does not sync collection changes to an encrypted mobile cache."
+      },
+      {
+        "id": "OB-remote-004",
+        "status": "missing",
+        "file": "",
+        "note": "There is no managed server purchase, sizing, automatic sleep or wake service."
+      },
+      {
+        "id": "OB-remote-005",
+        "status": "partial",
+        "file": "crates/cli/src/deploy.rs",
+        "note": "The command installs a Linux service, checks health and issues a pairing code. Host setup and management still require the command line."
+      },
+      {
+        "id": "OB-remote-006",
+        "status": "partial",
+        "file": "deploy/Containerfile",
+        "note": "A container definition exists. I found no matching service stack, AWS or Umbrel bundle, or Nix desktop build."
+      },
+      {
+        "id": "OB-remote-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "Join from the desktop or browser, see access before accepting, keep prior logins, reject reused or expired links and leave. Tests use local simulated hosts. Physical QR scans and remote networks remain untested."
+      },
+      {
+        "id": "OB-remote-008",
+        "status": "partial",
+        "file": "crates/server/tests/devices.rs",
+        "note": "Pairing and revocation are tested. Access levels apply to workspaces and devices, without custom levels per agent or an ownership transfer."
+      },
+      {
+        "id": "OB-remote-009",
+        "status": "partial",
+        "file": "crates/server/src/devices.rs",
+        "note": "Joining and changing access create events. There is no dedicated owner view of the last 500 membership changes."
+      },
+      {
+        "id": "OB-remote-010",
+        "status": "missing",
+        "file": "",
+        "note": "Companies cannot connect a sign-in directory to add or remove server members automatically."
+      },
+      {
+        "id": "OB-remote-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/desktop-updates.spec.ts",
+        "note": "Mac desktop updates can wait for idle and check the download again. Server upgrades still use the command line. A hosted production update service was not tested."
+      },
+      {
+        "id": "OB-remote-012",
+        "status": "partial",
+        "file": "scripts/remote-proof.sh",
+        "note": "Two local engines with separate data folders and ports are tested. The app does not manage extra local servers or restore a deleted default server."
+      },
+      {
+        "id": "OB-remote-013",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "The tray and background engine can keep work running. There is no separate Mac host manager with its own updates."
+      },
+      {
+        "id": "OB-remote-014",
+        "status": "missing",
+        "file": "",
+        "note": "Direct server addresses do not provide a private-only peer network or a selectable signalling service."
+      },
+      {
+        "id": "OB-remote-015",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "The desktop offers a backup restore or fresh start while retaining damaged data. It lacks the host database inspection window."
+      },
+      {
+        "id": "OB-remote-016",
+        "status": "partial",
+        "file": "crates/server/src/pwa.rs",
+        "note": "A shared browser client is served at the site root. Sign-in is by device pairing and there is no hosted account login at the app route."
+      },
+      {
+        "id": "OB-remote-017",
+        "status": "partial",
+        "file": "ui/src/features/settings/servers.tsx",
+        "note": "An owner can inspect linked servers and workers. There is no hosted storage plan purchase or combined view of agent files and disk usage."
+      },
+      {
+        "id": "OB-remote-018",
+        "status": "unverified",
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "Chausar uses explicit invites. The cited OpenBot mobile screen lets an owner add another server on a known host. Automatic network discovery could not be confirmed for this comparison."
+      },
+      {
+        "id": "OB-workflows-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-recorded-run.spec.ts",
+        "note": "Navigate a vertical workflow by name, step, status or zoom. Saved browser work is linked to a revision and checked again. Not every upstream editing gesture is covered."
+      },
+      {
+        "id": "OB-workflows-002",
+        "status": "partial",
+        "file": "crates/workflows/tests/runs.rs",
+        "note": "Tests cover model steps without tools, branching, approvals and loops. Retrying with changed settings is unverified."
+      },
+      {
+        "id": "OB-workflows-003",
+        "status": "tested",
+        "file": "crates/workflows/tests/runs.rs",
+        "note": "A test rejects an invalid answer, retries once and checks the corrected field. Claude receives the requested answer format."
+      },
+      {
+        "id": "OB-workflows-004",
+        "status": "tested",
+        "file": "ui/tests/e2e/workflow-schedule.spec.ts",
+        "note": "The test schedules work, verifies timing, starts a run and checks overlapping work."
+      },
+      {
+        "id": "OB-workflows-005",
+        "status": "tested",
+        "file": "crates/workflows/tests/triggers.rs",
+        "note": "Tests check signed requests, reject replays and verify repeated and concurrent deliveries start one run."
+      },
+      {
+        "id": "OB-workflows-006",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/dev.rs",
+        "note": "GitHub tools open issues and comment. Automatic runs per issue or pull request and deduplicated reviews are missing."
+      },
+      {
+        "id": "OB-workflows-007",
+        "status": "partial",
+        "file": "crates/workflows/src/trigger.rs",
+        "note": "A new Inbox message can start a run with attachment details. The complete three-platform file and reply flow is unverified."
+      },
+      {
+        "id": "OB-workflows-008",
+        "status": "partial",
+        "file": "crates/workflows/tests/inbox_filters.rs",
+        "note": "Inbox triggers can match selected accounts, sender, domain, subject and attachment presence. Folder-specific routing is missing."
+      },
+      {
+        "id": "OB-workflows-009",
+        "status": "partial",
+        "file": "crates/workflows/tests/drafts.rs",
+        "note": "Agents can draft and correct a workflow. The live cursor showing each change on the canvas is absent."
+      },
+      {
+        "id": "OB-workflows-010",
+        "status": "partial",
+        "file": "ui/tests/e2e/workflow-history.spec.ts",
+        "note": "Users can follow a run and filter its history. I found no equivalent switch to pause one branch at a node."
+      },
+      {
+        "id": "OB-workflows-011",
+        "status": "partial",
+        "file": "crates/workflows/src/ops/library.rs",
+        "note": "Workflows have folders and file sharing. Exports strip outreach files, but I found no reset of the selected mailbox."
+      },
+      {
+        "id": "OB-workflows-012",
+        "status": "partial",
+        "file": "crates/workflows/tests/surfaces.rs",
+        "note": "Paid media steps wait for approval and run once. Estimates in credits for each model on the canvas are unverified."
+      },
+      {
+        "id": "OB-dashboards-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-navigation.spec.ts",
+        "note": "Search, switch boards or start from eight template layouts. Pin tables, charts or selected rows with access checks. Unrestricted live data sources are unavailable."
+      },
+      {
+        "id": "OB-dashboards-002",
+        "status": "partial",
+        "file": "crates/dashboards/src/doc.rs",
+        "note": "Dashboards use checked widgets and can export a page. Agents cannot supply arbitrary HTML or Markdown tabs."
+      },
+      {
+        "id": "OB-dashboards-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-present.spec.ts",
+        "note": "A dashboard link can be opened, protected by a passcode and revoked. Public hosted domains and account plans differ."
+      },
+      {
+        "id": "OB-dashboards-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-pin.spec.ts",
+        "note": "Twelve chart formats in completed text replies can be pinned. Charts in public copies become tables. Native dashboard builders and phones do not yet cover every format."
+      },
+      {
+        "id": "OB-dashboards-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/ai-programs.spec.ts",
+        "note": "Choose a local period or custom dates, group costs or tokens by day, provider, model and agent, and export CSV. Provider-reported plan limits and reset windows are shown separately in AI settings."
+      },
+      {
+        "id": "OB-dashboards-006",
+        "status": "deferred",
+        "file": "ui/tests/e2e/dashboard-present.spec.ts",
+        "note": "The browser test covers a phone-sized screen. A native phone dashboard with adjustable widgets remains separate work."
+      },
+      {
+        "id": "OB-dashboards-007",
+        "status": "partial",
+        "file": "catalog/agents/weekly-reporter/instructions.md",
+        "note": "A weekly reporter is bundled. I could not verify the complete set of external research and briefing agents with sourced figures."
+      },
+      {
+        "id": "OB-files-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-results.spec.ts",
+        "note": "Files and results can be searched per conversation. Tests cover pinned revisions, older results, summaries and returning to the same search. Preview formats differ."
+      },
+      {
+        "id": "OB-files-002",
+        "status": "partial",
+        "file": "ui/src/features/files/screen.tsx",
+        "note": "There is a workspace file library. A server-wide collection with per-device saved rows is unverified."
+      },
+      {
+        "id": "OB-files-003",
+        "status": "partial",
+        "file": "crates/agents/src/agent.rs",
+        "note": "Agents have their own folders and additional access. Their settings lack a browser for one common shared folder."
+      },
+      {
+        "id": "OB-files-004",
+        "status": "partial",
+        "file": "ui/src/features/files/terminal.tsx",
+        "note": "A terminal opens inside the chosen Files folder. There is no dedicated terminal on an agent’s chat panel."
+      },
+      {
+        "id": "OB-files-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-attachment-revision.spec.ts",
+        "note": "Tests bind uploads to the reviewed version. Retrying failed cleanup and large remote transfers need separate proof."
+      },
+      {
+        "id": "OB-files-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-deliverable.spec.ts",
+        "note": "Open Files and results to see saved and attached versions in one thread. Look up folders, review moves and copies, and return to the message. Only changes recorded in that chat appear. Unverified paths have no download action."
+      },
+      {
+        "id": "OB-files-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/files-browser.spec.ts",
+        "note": "Folders have tested zip export. I found no single account menu for data and sanitised diagnostics."
+      },
+      {
+        "id": "OB-automation-001",
+        "status": "partial",
+        "file": "crates/workflows/src/ops/routines.rs",
+        "note": "Routines support scheduling, manual runs, history, pause and removal. A separate trial in a dedicated routine chat is unconfirmed."
+      },
+      {
+        "id": "OB-automation-002",
+        "status": "partial",
+        "file": "crates/workflows/tests/routines.rs",
+        "note": "Quiet checks skip the model and repeated failures slow down. An agent reporting a failure without failing its turn is unconfirmed."
+      },
+      {
+        "id": "OB-automation-003",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "A read-only check can skip an agent turn. Users cannot select a workspace script as the check."
+      },
+      {
+        "id": "OB-automation-004",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "Routines have catch-up rules and failure handling. Retries after the computer clock changes are unverified."
+      },
+      {
+        "id": "OB-automation-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/routine-week.spec.ts",
+        "note": "A week groups schedules and runs, with device and workspace time. Settings groups routines across workspaces. External calendar subscriptions need separate checks."
+      },
+      {
+        "id": "OB-automation-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/routine-calendar.spec.ts",
+        "note": "Users can download a calendar for the week. A calendar subscription that stays updated is missing."
+      },
+      {
+        "id": "OB-automation-007",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "A routine can launch a multi-agent workflow. A direct handoff between agent routines is not exposed."
+      },
+      {
+        "id": "OB-automation-008",
+        "status": "tested",
+        "file": "ui/tests/e2e/local-script.spec.ts",
+        "note": "Local scripts can ask an agent and check results, handle a timeout or answer a question without losing the run."
+      },
+      {
+        "id": "OB-automation-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/event-routine.spec.ts",
+        "note": "Owner chats can prepare a draft from authenticated app events. A person can edit exact filters, set or replace the secret, review and activate. No hosted relay, channel setup or automatic handoff of secrets to senders."
+      },
+      {
+        "id": "OB-automation-010",
+        "status": "partial",
+        "file": "crates/workflows/src/engine/store.rs",
+        "note": "Workflow history records manual, scheduled and webhook starts. Routine history does not distinguish all script and chat sources."
+      },
+      {
+        "id": "OB-automation-011",
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-server.spec.ts",
+        "note": "A local owner can list, filter, review, change, pause, resume or remove routines across workspaces. A second operator's newer version is protected. Teammates cannot open the owner panel."
+      },
+      {
+        "id": "OB-automation-012",
+        "status": "partial",
+        "file": "ui/tests/e2e/files-browser.spec.ts",
+        "note": "A browser demonstration becomes a draft workflow. Chat does not offer the same menu to teach a general task or skill."
+      },
+      {
+        "id": "OB-automation-013",
+        "status": "partial",
+        "file": "ui/tests/e2e/keep-awake.spec.ts",
+        "note": "Awake settings cover power and battery. Installation waits for active work. Testing a signed release service remains outstanding."
+      },
+      {
+        "id": "OB-memory-001",
+        "status": "partial",
+        "file": "crates/agents/tests/memory.rs",
+        "note": "Agents save, find and forget memories. A configurable per-agent memory ceiling is missing."
+      },
+      {
+        "id": "OB-memory-002",
+        "status": "partial",
+        "file": "crates/agents/src/learn.rs",
+        "note": "Learning starts after ten quiet minutes. Turn thresholds and a review on closing a thread are absent."
+      },
+      {
+        "id": "OB-memory-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/outside-notes.spec.ts",
+        "note": "A person can select a note from Mem0 or Hindsight and save it to an agent. Provider sign-in and searches were simulated. Continuous external memory is unavailable."
+      },
+      {
+        "id": "OB-memory-004",
+        "status": "partial",
+        "file": "crates/agents/src/context.rs",
+        "note": "Workspace instructions reach every agent. Personality is set individually."
+      },
+      {
+        "id": "OB-memory-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-assist.spec.ts",
+        "note": "Reply guidance can be kept separately for each inbox account. Automatic learning across every conversation remains limited."
+      },
+      {
+        "id": "OB-memory-006",
+        "status": "tested",
+        "file": "crates/agents/tests/talk.rs",
+        "note": "Search covers the workspace or a single conversation and respects edits."
+      },
+      {
+        "id": "OB-memory-007",
+        "status": "tested",
+        "file": "crates/agents/tests/chat_ai.rs",
+        "note": "Switching AI carries the opening request and newest corrections across a long conversation without including outside excerpts."
+      },
+      {
+        "id": "OB-onboarding-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/continue-plan.spec.ts",
+        "note": "Choose an AI and resume an unfinished earning conversation. Review the first delivery and goals without starting work. The first launch and hosted account setup differ."
+      },
+      {
+        "id": "OB-onboarding-002",
+        "status": "partial",
+        "file": "ui/src/features/start/first.tsx",
+        "note": "Setup lists installed AI programs and key-based options. There is no equivalent free plan or managed download progress."
+      },
+      {
+        "id": "OB-onboarding-003",
+        "status": "partial",
+        "file": "ui/src/features/settings/servers.tsx",
+        "note": "People can pair a host and revisit workspaces. A separate welcome for each returning server is missing."
+      },
+      {
+        "id": "OB-onboarding-004",
+        "status": "partial",
+        "file": "ui/src/features/agents/powers.tsx",
+        "note": "Chausar asks when expanding an agent’s access. It does not start with blanket full-access consent."
+      },
+      {
+        "id": "OB-onboarding-005",
+        "status": "missing",
+        "file": "",
+        "note": "No first-use choice and settings switch for anonymous usage reporting."
+      },
+      {
+        "id": "OB-onboarding-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-screen.spec.ts",
+        "note": "Shortcut conflicts and private screen selection are tested. First-run recording permission guidance is incomplete."
+      },
+      {
+        "id": "OB-onboarding-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/try-example.spec.ts",
+        "note": "Explore an interview schedule before connecting an AI. Compare conflicting times, then use your own draft once an AI has replied. The interactive example runs inside Chausar. There is no separate hosted demo."
+      },
+      {
+        "id": "OB-onboarding-008",
+        "status": "missing",
+        "file": "",
+        "note": "There is no timed commercial licence reminder."
+      },
+      {
+        "id": "OB-settings-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/display-privacy.spec.ts",
+        "note": "Set the send shortcut and choose whether to show chat excerpts and attached photos across this app or browser profile. Titles remain visible. Chat ordering, link destination options and analytics differ."
+      },
+      {
+        "id": "OB-settings-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/palette.spec.ts",
+        "note": "Choose a palette or import and export accent colours. Full theme files, transparency and independent bubble and background controls are incomplete."
+      },
+      {
+        "id": "OB-settings-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/palette.spec.ts",
+        "note": "Choose, preview, import and export colour accents. Desktop reads named theme files and picks up changes. The file format covers the accent and derives readable variants. Importing a whole theme remains open."
+      },
+      {
+        "id": "OB-settings-004",
+        "status": "partial",
+        "file": "ui/src/i18n/index.ts",
+        "note": "English and Hindi are available. The other language packs and right-to-left interface are missing."
+      },
+      {
+        "id": "OB-settings-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/display-privacy.spec.ts",
+        "note": "Review notification previews separately from chat excerpts, and jump to the notification settings with the keyboard. Physical operating system alerts and sound choices are unverified."
+      },
+      {
+        "id": "OB-settings-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-hold.spec.ts",
+        "note": "Choose and test a microphone locally, set a pause or hold to speak, and save playback speed. A global configurable shortcut and hardware checks are outstanding."
+      },
+      {
+        "id": "OB-settings-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-screen.spec.ts",
+        "note": "Reassign screen selection in a focused chat without overriding a personal shortcut. System-wide Mac capture is separate and its shortcut is fixed. Control and Tab cycles recent chats."
+      },
+      {
+        "id": "OB-settings-008",
+        "status": "partial",
+        "file": "ui/tests/e2e/keep-awake.spec.ts",
+        "note": "Choose login and tray behaviour. The Mac can stay awake while plugged in or, with explicit permission, on battery. Windows graphics controls remain unverified."
+      },
+      {
+        "id": "OB-settings-009",
+        "status": "partial",
+        "file": "ui/tests/e2e/desktop-updates.spec.ts",
+        "note": "Download controls and restart behaviour were tested with a simulated update. The local build has no public release service."
+      },
+      {
+        "id": "OB-settings-010",
+        "status": "partial",
+        "file": "ui/src/features/settings/screen.tsx",
+        "note": "Settings includes providers, devices, servers and backups. Custom roles, server audit, remote updates and experimental feature panels are missing."
+      },
+      {
+        "id": "OB-settings-011",
+        "status": "missing",
+        "file": "",
+        "note": "There is no owner panel to turn experimental features on or off for a server."
+      },
+      {
+        "id": "OB-settings-012",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-defaults.spec.ts",
+        "note": "Set defaults for new agents or apply changes to selected agents. Some server-level preferences have no equivalent."
+      },
+      {
+        "id": "OB-settings-013",
+        "status": "partial",
+        "file": "ui/src/features/agents/agent.tsx",
+        "note": "Agent profiles support models, access and lifecycle actions. Advanced browser, script, email and voice controls are not all available there."
+      },
+      {
+        "id": "OB-settings-014",
+        "status": "tested",
+        "file": "ui/tests/e2e/settings-links.spec.ts",
+        "note": "Chat cards open and highlight the requested setting without changing it. Tests cover 16 destinations, limited access, keyboard focus, narrow screens and the return to an unsent draft."
+      },
+      {
+        "id": "OB-settings-015",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-usage.spec.ts",
+        "note": "Per-agent summary timing can change for future work. The owner cannot override every provider's caching policy."
+      },
+      {
+        "id": "OB-settings-016",
+        "status": "partial",
+        "file": "ui/tests/e2e/content-spend.spec.ts",
+        "note": "Tests cover cost estimates, actual charges and limits. Owners cannot select a pooled credit balance or choose which generations require approval."
+      },
+      {
+        "id": "OB-desktop_shell-001",
+        "status": "partial",
+        "file": "ui/tests/e2e/mac-menu.spec.ts",
+        "note": "The Mac app menu follows available shortcuts and navigation, including remembered zoom and screen selection. Native menus for other systems need validation."
+      },
+      {
+        "id": "OB-desktop_shell-002",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "The tray shows status, opens windows and the dock, and offers Quit. It lacks a list of active computer sessions."
+      },
+      {
+        "id": "OB-desktop_shell-003",
+        "status": "partial",
+        "file": "ui/tests/e2e/mac-menu.spec.ts",
+        "note": "The Mac menu and tray use the same choice between keeping work running and quitting. No hold-to-quit gesture."
+      },
+      {
+        "id": "OB-desktop_shell-004",
+        "status": "partial",
+        "file": "ui/tests/e2e/activity-strip.spec.ts",
+        "note": "Opt in to a counts-only Mac strip. Review goes back to the current workspace. It does not have all the upstream host filters or physical notch gestures."
+      },
+      {
+        "id": "OB-desktop_shell-005",
+        "status": "partial",
+        "file": "ui/tests/e2e/dock.spec.ts",
+        "note": "Tests cover pinned agents, reopening the same chat and compact controls. Screen-question replies in the dock are unverified."
+      },
+      {
+        "id": "OB-desktop_shell-006",
+        "status": "partial",
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "Joining by invitation shows the role and workspaces, blocks reuse and preserves another login. Direct links to install a plugin remain unverified."
+      },
+      {
+        "id": "OB-desktop_shell-007",
+        "status": "partial",
+        "file": "ui/tests/e2e/desktop-updates.spec.ts",
+        "note": "Configured builds can download an update, verify it and wait for idle. Testing with a real distribution signature remains outstanding."
+      },
+      {
+        "id": "OB-desktop_shell-008",
+        "status": "partial",
+        "file": ".github/workflows/release.yml",
+        "note": "Release jobs cover Mac, Windows and Linux. I found no Nix package or verified release for both Mac architectures."
+      },
+      {
+        "id": "OB-desktop_shell-009",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "Windows have a 380-pixel minimum width. Mac transparency and Linux window tiling support are unverified."
+      },
+      {
+        "id": "OB-desktop_shell-010",
+        "status": "tested",
+        "file": "scripts/desktop-permissions.test.mjs",
+        "note": "Chausar uses Tauri. The Mac shell tests check local pages, command access, microphone scope, external link handling and window permissions. This is platform-specific coverage."
+      },
+      {
+        "id": "OB-desktop_shell-011",
+        "status": "partial",
+        "file": "crates/cli/src/admin.rs",
+        "note": "The command line exports redacted diagnostics. Agent follow-up on feedback reports and daily resource summaries are missing."
+      },
+      {
+        "id": "OB-desktop_shell-012",
+        "status": "partial",
+        "file": "scripts/perf.py",
+        "note": "Startup timing covers the engine on first launch. App animation preferences and a fallback for graphics failures are absent."
+      },
+      {
+        "id": "OB-mobile-001",
+        "status": "deferred",
+        "file": "docs/desktop.md",
+        "note": "The installable phone client uses the browser. Native iOS and Android projects remain unbuilt."
+      },
+      {
+        "id": "OB-mobile-002",
+        "status": "deferred",
+        "file": "ui/src/features/settings/devices.tsx",
+        "note": "Phones can use a pairing link or QR code. Nearby server discovery and buying a hosted server from the phone remain open."
+      },
+      {
+        "id": "OB-mobile-003",
+        "status": "deferred",
+        "file": "crates/server/assets/sw.js",
+        "note": "A browser worker handles incoming notification clicks. Native lock-screen progress and call updates are absent."
+      },
+      {
+        "id": "OB-mobile-004",
+        "status": "deferred",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "Browser tests cover queue recipients and team tasks. The native queue, reasoning steps and error views are untested."
+      },
+      {
+        "id": "OB-mobile-005",
+        "status": "deferred",
+        "file": "ui/tests/e2e/chat-controls.spec.ts",
+        "note": "People can find archived chats in the web client. Native channel management and grouping chats by agent remain open."
+      },
+      {
+        "id": "OB-mobile-006",
+        "status": "deferred",
+        "file": "ui/tests/e2e/voice.spec.ts",
+        "note": "Browser voice conversations are covered. There is no in-car client or verified speech model running on the phone."
+      },
+      {
+        "id": "OB-mobile-007",
+        "status": "deferred",
+        "file": "",
+        "note": "No watch client or relay for watch conversations and updates."
+      },
+      {
+        "id": "OB-mobile-008",
+        "status": "deferred",
+        "file": "",
+        "note": "Native widgets, phone shortcuts and sending content from a share sheet remain open."
+      },
+      {
+        "id": "OB-mobile-009",
+        "status": "deferred",
+        "file": "ui/src/features/settings/notices.tsx",
+        "note": "The web app can hide notification previews. It lacks biometric or PIN locking and phone vibration settings."
+      },
+      {
+        "id": "OB-mobile-010",
+        "status": "deferred",
+        "file": "",
+        "note": "Phone touch control of a remote desktop has no native viewer."
+      },
+      {
+        "id": "OB-mobile-011",
+        "status": "deferred",
+        "file": "",
+        "note": "There is no phone flow to buy or transfer credits or manage server subscriptions."
+      },
+      {
+        "id": "OB-mobile-012",
+        "status": "deferred",
+        "file": "",
+        "note": "The phone app lacks remote feature switches and a native over-the-air update channel."
+      },
+      {
+        "id": "OB-mobile-013",
+        "status": "deferred",
+        "file": "ui/tests/e2e/mobile-recovery.spec.ts",
+        "note": "The phone reconnects and clears stale private caches. It cannot open encrypted workspace history offline."
+      },
+      {
+        "id": "OB-mobile-014",
+        "status": "deferred",
+        "file": "ui/src/features/settings/ai.tsx",
+        "note": "Usage summaries exist in the web app. The phone lacks combined subscription limits and reset dates."
+      },
+      {
+        "id": "OB-account-001",
+        "status": "missing",
+        "file": "",
+        "note": "Sign-in relies on pairing with a host. There is no optional account login by emailed code."
+      },
+      {
+        "id": "OB-account-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/account-access.spec.ts",
+        "note": "A member can inspect and end a device login. There is no shared personal account profile or avatar across hosts."
+      },
+      {
+        "id": "OB-account-003",
+        "status": "missing",
+        "file": "",
+        "note": "The product has no server subscription checkout, billing portal or cancellation flow."
+      },
+      {
+        "id": "OB-account-004",
+        "status": "missing",
+        "file": "",
+        "note": "Media costs are tracked but users cannot buy, redeem or transfer platform credits."
+      },
+      {
+        "id": "OB-account-005",
+        "status": "missing",
+        "file": "",
+        "note": "No referral rewards page or rewards program is present."
+      },
+      {
+        "id": "OB-account-006",
+        "status": "missing",
+        "file": "LICENSE",
+        "note": "Chausar uses the GNU Affero licence. There is no in-app commercial licence upgrade."
+      },
+      {
+        "id": "OB-account-007",
+        "status": "missing",
+        "file": "",
+        "note": "There is no account service that erases a person’s data across hosted databases."
+      },
+      {
+        "id": "OB-account-008",
+        "status": "missing",
+        "file": "",
+        "note": "Workspace events do not provide a live stream of account sessions and subscription rights."
+      },
+      {
+        "id": "OB-account-009",
+        "status": "missing",
+        "file": "",
+        "note": "I found no installation-based product analytics or related consent switch."
+      },
+      {
+        "id": "OB-developer-001",
+        "status": "partial",
+        "file": "crates/market/tests/catalogue/every.rs",
+        "note": "Tests exercise the bundled catalogue. I found no matching build that signs the complete catalogue and locks skill versions."
+      },
+      {
+        "id": "OB-developer-002",
+        "status": "partial",
+        "file": "crates/providers/tests/codex_live.rs",
+        "note": "Live tests cover Codex. Equivalent simulated and live benchmark coverage for every provider is unverified."
+      },
+      {
+        "id": "OB-developer-003",
+        "status": "tested",
+        "file": "scripts/dev-profile.test.mjs",
+        "note": "Two local checkouts can keep separate desktop profiles and seed data. The check runs without using the owner’s account."
+      },
+      {
+        "id": "OB-developer-004",
+        "status": "partial",
+        "file": "ui/tests/unit/kit.test.tsx",
+        "note": "Shared controls have tests. I found no interactive catalogue with examples and rules for combining them."
+      },
+      {
+        "id": "OB-developer-005",
+        "status": "partial",
+        "file": "crates/files/tests/api_reference.rs",
+        "note": "An agent can request a bounded section of TypeScript declarations from an installed package. Coverage is limited to local sources."
+      },
+      {
+        "id": "OB-developer-006",
+        "status": "partial",
+        "file": "crates/engine/tests/layout.rs",
+        "note": "Tests detect changes to released database updates. The rules for keeping parts of the code separate differ."
+      },
+      {
+        "id": "OB-developer-007",
+        "status": "partial",
+        "file": "scripts/status_test.py",
+        "note": "The self-hosted status page and optional notification hook have local tests for outages and retries. No public status service has been deployed."
+      },
+      {
+        "id": "OB-security-001",
+        "status": "partial",
+        "file": "crates/kernel/src/vault.rs",
+        "note": "Connector secrets are encrypted. The app lacks a lockable collection of logins, cards and contacts for browser forms and import."
+      },
+      {
+        "id": "OB-security-002",
+        "status": "partial",
+        "file": "ui/tests/e2e/secure-key.spec.ts",
+        "note": "On Mac a protected field can accept pasted keys for selected services. Direct third-party vault discovery and filling are unavailable."
+      },
+      {
+        "id": "OB-security-003",
+        "status": "partial",
+        "file": "crates/providers/src/codex/answers.rs",
+        "note": "Chausar accepts its own tool requests under local policy. Codex command and file approvals are declined instead of offered as cards."
+      },
+      {
+        "id": "OB-security-004",
+        "status": "partial",
+        "file": "crates/market/tests/catalogue/custom.rs",
+        "note": "Publishing checks catch secrets in files and names. I could not establish the same coverage for every log, error and saved card."
+      },
+      {
+        "id": "OB-security-005",
+        "status": "partial",
+        "file": "crates/content/tests/site_publish.rs",
+        "note": "Site tests check owner review, pinned files and workspace boundaries. Standing grants cannot publish, even with broad agent access."
+      },
+      {
+        "id": "OB-security-006",
+        "status": "partial",
+        "file": "crates/workflows/tests/triggers.rs",
+        "note": "Tests verify signed webhooks and duplicate delivery handling. The owner can retrieve the same secret again after setup."
+      },
+      {
+        "id": "OB-security-007",
+        "status": "missing",
+        "file": "crates/computer/tests/hands.rs",
+        "note": "Local control stops when idle and supports takeover and emergency stop. The product does not provide a remote desktop share with host approval and session alerts."
+      },
+      {
+        "id": "OB-security-008",
+        "status": "missing",
+        "file": "",
+        "note": "The container and Linux builds do not include the two dedicated system restriction profiles."
+      },
+      {
+        "id": "OB-security-009",
+        "status": "partial",
+        "file": "crates/server/tests/devices.rs",
+        "note": "Pairing codes expire and attempts are limited. Device revocation closes open sessions. There is no hosted sign-in challenge or route ticket service."
+      },
+      {
+        "id": "OB-security-010",
+        "status": "partial",
+        "file": "crates/providers/src/codex/mod.rs",
+        "note": "Chausar gives Codex an isolated sign-in folder. It does not reuse the usual command-line login."
+      },
+      {
+        "id": "OB-security-011",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-private.spec.ts",
+        "note": "The session and approval previews are owner-only. Fresh preview images expire and stay out of shared Files. Previously shared files remain shared. No independent security review."
+      }
+    ]
+  },
+  "Rakazo": {
+    "repository": "elie222/rakazo",
+    "revision": "a5cee543e76b173e84361d05d2f375f5ed712b5d",
+    "checks": [
+      {
+        "id": "RZ-001",
+        "area": "Conversation",
+        "name": "Choose an AI for a conversation",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-model.spec.ts",
+        "note": "Each chat can use a different model. Model selection and transcript continuity work differently across the two apps.",
+        "upstream": [
+          "packages/adapters/src/models"
+        ]
+      },
+      {
+        "id": "RZ-002",
+        "area": "Conversation",
+        "name": "Group of agents and a first responder",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "The test creates a group, changes the lead and restores the conversation.",
+        "upstream": [
+          "packages/adapters/src/bots/group-handoff.ts"
+        ]
+      },
+      {
+        "id": "RZ-003",
+        "area": "Conversation",
+        "name": "Leave one agent running and stop another",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-team.spec.ts",
+        "note": "Stopping one agent leaves its teammate’s work running in the same group.",
+        "upstream": [
+          "packages/adapters/src/bots/group-post.ts"
+        ]
+      },
+      {
+        "id": "RZ-004",
+        "area": "Conversation",
+        "name": "Private chats plus a shared team space",
+        "status": "tested",
+        "file": "ui/tests/e2e/two-people.spec.ts",
+        "note": "The tests use two paired people with distinct personal workspaces and a shared workspace.",
+        "upstream": [
+          "packages/adapters/src/threads/linked-chat-thread.ts"
+        ]
+      },
+      {
+        "id": "RZ-005",
+        "area": "Conversation",
+        "name": "Private threads under one shared bot",
+        "status": "partial",
+        "file": "ui/tests/e2e/direct-chat.spec.ts",
+        "note": "Two people can use their personal spaces, a shared room and a direct conversation. Direct chats between people do not include a bot. Server administrators can read server data.",
+        "upstream": [
+          "packages/adapters/src/threads/linked-chat-thread.ts"
+        ]
+      },
+      {
+        "id": "RZ-006",
+        "area": "Conversation",
+        "name": "Questions while an agent is busy",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-controls.spec.ts",
+        "note": "Side questions can run beside ongoing work. Asking the same bot to keep every pending form independently open needs review.",
+        "upstream": [
+          "packages/adapters/src/tasks/running-helpers.ts"
+        ]
+      },
+      {
+        "id": "RZ-007",
+        "area": "Conversation",
+        "name": "Activity list sorted by recent changes",
+        "status": "partial",
+        "file": "ui/tests/e2e/sidebar-activity.spec.ts",
+        "note": "Quick switch lists working and waiting agents, links to current work and keeps recent and pinned chats separate. It is not a single feed of every kind of change.",
+        "upstream": [
+          "packages/adapters/src/events/space-events.ts"
+        ]
+      },
+      {
+        "id": "RZ-008",
+        "area": "Agent work",
+        "name": "Hand off and reassign tasks",
+        "status": "tested",
+        "file": "ui/tests/e2e/task-people.spec.ts",
+        "note": "An owner can assign a task to a specific person. Team members can claim open work, see their own queue and pass work back.",
+        "upstream": [
+          "packages/adapters/src/bots/group-handoff.ts"
+        ]
+      },
+      {
+        "id": "RZ-009",
+        "area": "Agent work",
+        "name": "Helpers independent of a parent conversation",
+        "status": "partial",
+        "file": "ui/tests/e2e/helpers.spec.ts",
+        "note": "Delegated runs can be followed, guided and stopped individually. Some remain tied to parent work.",
+        "upstream": [
+          "packages/adapters/src/tasks/background-helpers.ts"
+        ]
+      },
+      {
+        "id": "RZ-010",
+        "area": "Agent work",
+        "name": "Shared and private scratchpads",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-checklist.spec.ts",
+        "note": "Team and tasks has a shared checklist with explicit handoff. Everyone with workspace task access can see those items. My notes stay on this device. Shared free-form text and private notes synced across devices remain gaps.",
+        "upstream": [
+          "packages/adapters/src/tasks/scratchpad-tools.ts"
+        ]
+      },
+      {
+        "id": "RZ-011",
+        "area": "Agent work",
+        "name": "Learn a skill with owner review",
+        "status": "partial",
+        "file": "ui/tests/e2e/skills.spec.ts",
+        "note": "An agent can propose a change and the owner can edit or decline it. A dedicated teaching session is a different workflow.",
+        "upstream": [
+          "packages/adapters/src/bots/teaching-session.ts"
+        ]
+      },
+      {
+        "id": "RZ-012",
+        "area": "Agent work",
+        "name": "Pause and start routines",
+        "status": "partial",
+        "file": "ui/tests/e2e/routine-server.spec.ts",
+        "note": "Start, pause, change or remove scheduled work across workspaces. Tests preserve pauses and refuse stale versions. All provider-specific recovery paths still need checking.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-failure-pause.ts"
+        ]
+      },
+      {
+        "id": "RZ-013",
+        "area": "Agent work",
+        "name": "Event triggers for apps",
+        "status": "partial",
+        "file": "crates/workflows/src",
+        "note": "Workflows and hooks start work from events. Every provider event and delivery behaviour has not been compared.",
+        "upstream": [
+          "packages/adapters/src/triggers/app-triggers.ts"
+        ]
+      },
+      {
+        "id": "RZ-014",
+        "area": "Computer",
+        "name": "Company network per browser profile",
+        "status": "tested",
+        "file": "ui/tests/e2e/files-browser.spec.ts",
+        "note": "A new browser profile can use an explicit route. A separate browser test blocks direct fallback when the route is offline.",
+        "upstream": [
+          "packages/adapters/src/computers/browser-egress-access.ts"
+        ]
+      },
+      {
+        "id": "RZ-015",
+        "area": "Computer",
+        "name": "Computer use from chat or Home",
+        "status": "partial",
+        "file": "ui/tests/e2e/computer-home.spec.ts",
+        "note": "Start a computer task from Home or a private chat with the chosen agent and AI. Permissions stay in Settings. Local checks simulate the operating system and do not prove live control.",
+        "upstream": [
+          "packages/adapters/src/computers"
+        ]
+      },
+      {
+        "id": "RZ-016",
+        "area": "Computer",
+        "name": "Private or shared remote computers",
+        "status": "missing",
+        "file": "crates/server/tests/servers.rs",
+        "note": "Server workspaces can move. Per-bot cloud computers, separate virtual disks and private desktop lifetimes are missing.",
+        "upstream": [
+          "packages/adapters/src/computers/computer-disk.ts"
+        ]
+      },
+      {
+        "id": "RZ-017",
+        "area": "Computer",
+        "name": "Live remote takeover and return",
+        "status": "partial",
+        "file": "ui/tests/e2e/computer-home.spec.ts",
+        "note": "Takeover holds through restart and a stale hand-back is refused. This is tested on a local session. Shared cloud desktops and low-latency remote control remain open.",
+        "upstream": [
+          "packages/adapters/src/calls/live-screen-controls.ts"
+        ]
+      },
+      {
+        "id": "RZ-018",
+        "area": "Computer",
+        "name": "Share a browser identity between machines",
+        "status": "missing",
+        "file": "crates/browser/tests/profiles.rs",
+        "note": "Local profiles can be isolated. Independently restarted remote computers do not receive a synchronised browser sign-in.",
+        "upstream": [
+          "packages/adapters/src/computers/computer-base-snapshot.ts"
+        ]
+      },
+      {
+        "id": "RZ-019",
+        "area": "Computer",
+        "name": "Terminal sessions",
+        "status": "partial",
+        "file": "ui/tests/e2e/files-sessions.spec.ts",
+        "note": "Local terminal history survives moving between screens. Remote machine setup and unrestricted cloud shells are outside this check.",
+        "upstream": [
+          "packages/adapters/src/computers"
+        ]
+      },
+      {
+        "id": "RZ-020",
+        "area": "Connections",
+        "name": "Named accounts for the same tool server",
+        "status": "tested",
+        "file": "ui/tests/e2e/mcp-accounts.spec.ts",
+        "note": "The test signs into the same remote service twice and removes one account without granting access to its replacement.",
+        "upstream": [
+          "packages/adapters/src/integrations/account-identity.ts"
+        ]
+      },
+      {
+        "id": "RZ-021",
+        "area": "Connections",
+        "name": "Prompt before sharing more information",
+        "status": "partial",
+        "file": "ui/tests/e2e/mcp-forms.spec.ts",
+        "note": "The owner can review a short form during an authorised lookup. Website redirects and questions during write operations are declined.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-elicitation.ts"
+        ]
+      },
+      {
+        "id": "RZ-022",
+        "area": "Connections",
+        "name": "Interactive applications supplied by a tool",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-table.spec.ts",
+        "note": "Tool results support searching and choosing rows to quote in a draft. Reviewed controls and safe data tables do not run arbitrary third-party application code.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-app.ts"
+        ]
+      },
+      {
+        "id": "RZ-023",
+        "area": "Connections",
+        "name": "Install remote or local tool packages",
+        "status": "partial",
+        "file": "ui/tests/e2e/mcp-library.spec.ts",
+        "note": "Preview resources and prompts from a configured local tool server, and review startup failures. Automatic installation and repair of a local package dependency are incomplete.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-package-installer.ts"
+        ]
+      },
+      {
+        "id": "RZ-024",
+        "area": "Connections",
+        "name": "Import selected OpenAPI actions",
+        "status": "partial",
+        "file": "ui/tests/e2e/api-tools.spec.ts",
+        "note": "Selected read operations are available. A general write or file-upload operation cannot be installed through this importer.",
+        "upstream": [
+          "packages/adapters/src/integrations/installed-api-tools.ts"
+        ]
+      },
+      {
+        "id": "RZ-025",
+        "area": "Connections",
+        "name": "Discover GraphQL queries and mutations",
+        "status": "partial",
+        "file": "ui/tests/e2e/api-tools.spec.ts",
+        "note": "Saved read queries are available. Schema discovery, subscriptions and mutations are missing.",
+        "upstream": [
+          "packages/adapters/src/integrations/graphql-connectors.ts"
+        ]
+      },
+      {
+        "id": "RZ-026",
+        "area": "Connections",
+        "name": "Connected app catalogue",
+        "status": "partial",
+        "file": "ui/tests/e2e/plugin-file.spec.ts",
+        "note": "Search the included directory or review a compatible web plugin file. Installation and successful account authorization are separate. Universal hosted account setup is incomplete.",
+        "upstream": [
+          "packages/adapters/src/integrations/installed-catalog.ts"
+        ]
+      },
+      {
+        "id": "RZ-027",
+        "area": "Connections",
+        "name": "Google inbox and calendar access",
+        "status": "partial",
+        "file": "ui/tests/e2e/gmail-sync.spec.ts",
+        "note": "Gmail via Composio can provide tools for chat. Automatic Inbox sync is separate and needs a direct Google connection. Local tests cover direct sync gaps and disconnects, not a live mailbox or calendar.",
+        "upstream": [
+          "packages/adapters/src/integrations"
+        ]
+      },
+      {
+        "id": "RZ-028",
+        "area": "Connections",
+        "name": "Notes, contacts and mail on Mac",
+        "status": "partial",
+        "file": "apps/mac-desk/README.md",
+        "note": "Mac Desk is an optional local helper. It needs separate installation and Mac permissions.",
+        "upstream": [
+          "packages/adapters/src/personal-notes"
+        ]
+      },
+      {
+        "id": "RZ-029",
+        "area": "Connections",
+        "name": "Apple Calendar and Reminders",
+        "status": "partial",
+        "file": "apps/mac-planner/README.md",
+        "note": "An optional local helper can connect. The test build does not install it for the user.",
+        "upstream": [
+          "packages/adapters/src/personal-calendar"
+        ]
+      },
+      {
+        "id": "RZ-030",
+        "area": "Connections",
+        "name": "Apple Messages and personal location",
+        "status": "missing",
+        "file": "apps/mac-desk/README.md",
+        "note": "The optional Mac helper does not supply these two services.",
+        "upstream": [
+          "packages/adapters/src/mac-messages"
+        ]
+      },
+      {
+        "id": "RZ-031",
+        "area": "Connections",
+        "name": "External credentials for managed accounts",
+        "status": "unverified",
+        "file": "crates/kernel/src/vault.rs",
+        "note": "Chausar has a secrets store. The external credential provider and proxy combinations remain unverified.",
+        "upstream": [
+          "packages/adapters/src/credential-providers"
+        ]
+      },
+      {
+        "id": "RZ-032",
+        "area": "Pages & media",
+        "name": "Live dashboard and snapshot links",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-history.spec.ts",
+        "note": "Live pages and expiring protected copies are available. Compare two saved dates in matching groups and units. Tests used a local server only.",
+        "upstream": [
+          "packages/adapters/src/pages/page-revision.ts"
+        ]
+      },
+      {
+        "id": "RZ-033",
+        "area": "Pages & media",
+        "name": "Install a page with its own data and actions",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-live.spec.ts",
+        "note": "Saved pages can show live workspace records and controlled actions. Members without write access cannot change rows. Third-party page code cannot be loaded directly.",
+        "upstream": [
+          "apps/api/src/content/page-app-routes.ts"
+        ]
+      },
+      {
+        "id": "RZ-034",
+        "area": "Pages & media",
+        "name": "Edit and export photo markup",
+        "status": "tested",
+        "file": "ui/tests/e2e/content-markup.spec.ts",
+        "note": "The local test adds marks, saves an editable project and exports a flattened image.",
+        "upstream": [
+          "packages/adapters/src/media/image-markup.ts"
+        ]
+      },
+      {
+        "id": "RZ-035",
+        "area": "Pages & media",
+        "name": "Quote and reconcile generation costs",
+        "status": "tested",
+        "file": "ui/tests/e2e/content-spend.spec.ts",
+        "note": "The simulated provider reported a charge below its quote. Chausar recorded both and applied a per-run limit.",
+        "upstream": [
+          "packages/adapters/src/media/media-generation-tools.ts"
+        ]
+      },
+      {
+        "id": "RZ-036",
+        "area": "Pages & media",
+        "name": "Generate media using selected providers",
+        "status": "unverified",
+        "file": "ui/tests/e2e/chat-picture.spec.ts",
+        "note": "Image variation can use the exact selected attachment. Local examples cover approval, prices, receipts and usage limits. No paid provider was contacted.",
+        "upstream": [
+          "packages/adapters/src/media/media-generation-factory.ts"
+        ]
+      },
+      {
+        "id": "RZ-037",
+        "area": "Voice",
+        "name": "Voice conversation with interruptions",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-reader.spec.ts",
+        "note": "Voice mode supports text and spoken turns, local reading controls and interruption. Real input devices, vendor audio and telephone calls are unverified.",
+        "upstream": [
+          "packages/adapters/src/calls/live-voice-bridge.ts"
+        ]
+      },
+      {
+        "id": "RZ-038",
+        "area": "Voice",
+        "name": "Join a meeting and answer the group",
+        "status": "missing",
+        "file": "ui/tests/e2e/chat-meeting.spec.ts",
+        "note": "Recording an in-person meeting and reviewing its transcript works locally. An agent cannot join a meeting link as a participant.",
+        "upstream": [
+          "packages/adapters/src/meetings/meeting-service.ts"
+        ]
+      },
+      {
+        "id": "RZ-039",
+        "area": "Voice",
+        "name": "Answer and place phone calls",
+        "status": "missing",
+        "file": "ui/src/features/chat/voice-call.ts",
+        "note": "Voice conversations happen inside Chausar. Telephone numbers, call routing and incoming phone calls are missing.",
+        "upstream": [
+          "packages/adapters/src/phone-calls/call-agent.tool-definition.ts"
+        ]
+      },
+      {
+        "id": "RZ-040",
+        "area": "Administration",
+        "name": "Keep personal spaces apart",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-shared.spec.ts",
+        "note": "The tests isolate two personal spaces. An administrator controlling the host still controls server data.",
+        "upstream": [
+          "packages/adapters/src/events/space-events.ts"
+        ]
+      },
+      {
+        "id": "RZ-041",
+        "area": "Administration",
+        "name": "Mobile device alerts and calls",
+        "status": "deferred",
+        "file": "ui/tests/e2e/device-notices.spec.ts",
+        "note": "Desktop notice privacy and temporary mute were exercised. Native mobile calls and background delivery were deferred.",
+        "upstream": [
+          "packages/adapters/src/notifications/apns-activity.ts"
+        ]
+      },
+      {
+        "id": "RZ-042",
+        "area": "Administration",
+        "name": "Per-account spending and credits",
+        "status": "partial",
+        "file": "crates/providers/src/prices.rs",
+        "note": "Usage estimates and creative receipts exist. Hosted credits, plan entitlements and billing settlement have no verified equivalent.",
+        "upstream": [
+          "packages/adapters/src/model-credits/offerings.ts"
+        ]
+      },
+      {
+        "id": "RZ-043",
+        "area": "Administration",
+        "name": "Account defaults and space availability",
+        "status": "partial",
+        "file": "ui/tests/e2e/account-access.spec.ts",
+        "note": "Pairing, role checks and sign-out are available. Deployment-wide provisioning, account limits and workspace defaults need further checks.",
+        "upstream": [
+          "packages/adapters/src/server/cloud-accounts.ts"
+        ]
+      },
+      {
+        "id": "RZ-044",
+        "area": "Administration",
+        "name": "Reviewer control of actions",
+        "status": "partial",
+        "file": "ui/tests/e2e/approvals.spec.ts",
+        "note": "Approval cards and exact action review are present. No live proof covers every adapter and delegated action.",
+        "upstream": [
+          "packages/adapters/src/approvals/approval-effect.ts"
+        ]
+      }
+    ]
+  }
+}

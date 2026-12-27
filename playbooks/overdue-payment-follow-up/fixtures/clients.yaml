@@ -1,0 +1,57 @@
+note: Invented businesses, people and addresses, for the shorter scenarios. None is real.
+records:
+  - ref: patil
+    type: od_client
+    state: onboarding
+    fields:
+      business_name: Patil Packaging
+      address: "14 Industrial Estate Road, Pune 411019"
+      region: Maharashtra
+      contact_name: Sunil Patil
+      email: sunil@patilpackaging.example
+      source: accountant
+  - ref: oak
+    type: od_client
+    state: active
+    fields:
+      business_name: Oak Joinery
+      address: "14 Industrial Estate Road, Pune 411019"
+      region: Maharashtra
+      contact_name: Farah Shaikh
+      email: farah@oakjoinery.example
+      source: accountant
+      udyam_registered: true
+      tone: neutral
+      sender_name: Farah Shaikh, Accounts
+      contacts_allowed: Accounts teams only.
+      ledger_shared: true
+  - ref: kale
+    type: od_client
+    state: active
+    fields:
+      business_name: Kale Fabrics
+      address: "14 Industrial Estate Road, Pune 411019"
+      region: Maharashtra
+      contact_name: Vinod Kale
+      email: vinod@kalefabrics.example
+      source: association
+      udyam_registered: false
+      tone: warm
+      sender_name: Vinod Kale
+      contacts_allowed: Accounts teams only.
+      ledger_shared: true
+  - ref: oak-1
+    type: od_invoice
+    state: reminding
+    fields:
+      client: oak
+      number: OJ-210
+      debtor_name: Laxmi Interiors
+      debtor_contact: Nisha Desai
+      debtor_email: nisha@laxmiinteriors.example
+      debtor_is_business: true
+      contact_confirmed: true
+      issued_on: "2026-10-01"
+      due_on: "2026-10-31"
+      amount: 64000
+      delivery_proof: true

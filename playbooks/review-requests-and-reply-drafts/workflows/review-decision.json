@@ -1,0 +1,262 @@
+{
+ "id": "review-decision",
+ "title": "Record what a business decides about a draft",
+ "summary": "The business says it posted a reply, wants a change, or wants none. Code records it; the owner posts, never us.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "review_id",
+    "label": "Review",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "decision",
+    "label": "posted, redraft or leave",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "replied_on",
+    "label": "Day it was posted",
+    "kind": "text",
+    "required": false
+   },
+   {
+    "id": "feedback",
+    "label": "What they want changed",
+    "kind": "text",
+    "required": false
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "which",
+    "kind": "switch",
+    "title": "What the business decided",
+    "config": {
+     "value": "{{ trigger.decision }}",
+     "cases": [
+      {
+       "id": "posted",
+       "label": "Posted",
+       "op": "eq",
+       "to": "posted"
+      },
+      {
+       "id": "redraft",
+       "label": "Wants a change",
+       "op": "eq",
+       "to": "redraft"
+      },
+      {
+       "id": "leave",
+       "label": "Wants none",
+       "op": "eq",
+       "to": "leave"
+      }
+     ]
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "day",
+    "kind": "tool",
+    "title": "Keep the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.review_id }}",
+      "fields": {
+       "replied_on": "{{ trigger.replied_on }}"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "post",
+    "kind": "tool",
+    "title": "Record it posted",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.review_id }}",
+      "event": "post"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Keep what they want changed",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.review_id }}",
+      "fields": {
+       "feedback": "{{ trigger.feedback }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "redraft",
+    "kind": "tool",
+    "title": "Draft it again",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.review_id }}",
+      "event": "redraft"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "leave",
+    "kind": "tool",
+    "title": "Leave it without a reply",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.review_id }}",
+      "event": "leave"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "unclear",
+    "kind": "human",
+    "title": "The decision was not one of posted, redraft or l",
+    "config": {
+     "question": "The decision was not one of posted, redraft or leave, or the move was refused. Nothing was changed. Check the review and try again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "which"
+   },
+   {
+    "from": "which",
+    "to": "day",
+    "port": "posted"
+   },
+   {
+    "from": "which",
+    "to": "note",
+    "port": "redraft"
+   },
+   {
+    "from": "which",
+    "to": "leave",
+    "port": "leave"
+   },
+   {
+    "from": "which",
+    "to": "unclear",
+    "port": "other"
+   },
+   {
+    "from": "day",
+    "to": "post"
+   },
+   {
+    "from": "post",
+    "to": "done"
+   },
+   {
+    "from": "post",
+    "to": "unclear",
+    "port": "error"
+   },
+   {
+    "from": "note",
+    "to": "redraft"
+   },
+   {
+    "from": "redraft",
+    "to": "done"
+   },
+   {
+    "from": "redraft",
+    "to": "unclear",
+    "port": "error"
+   },
+   {
+    "from": "leave",
+    "to": "done"
+   },
+   {
+    "from": "leave",
+    "to": "unclear",
+    "port": "error"
+   },
+   {
+    "from": "unclear",
+    "to": "done"
+   }
+  ]
+ }
+}

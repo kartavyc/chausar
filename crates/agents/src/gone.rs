@@ -1,0 +1,164 @@
+//! What deleting an agent or a conversation takes away, as the owner reads it before saying yes
+//! (docs/design/what-a-yes-covers.md, safety finding 56): its name, when it was last used, what
+//! stops with it, what is gone for good and what stays. The delete is held to exactly what was
+//! named, in the transaction that deletes (`shown::hold_to_all`).
+
+use chausar_kernel::rusqlite::{Connection, OptionalExtension};
+use chausar_kernel::shown::{self, Item, Shown};
+use chausar_kernel::{Ctx, Error, Ms, Result};
+
+/// The label the question and the hold share.
+pub const GONE: &str = "Gone for good";
+
+/// A moment in words, in UTC.
+fn day(ms: Ms) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%-d %B %Y, %H:%M UTC").to_string())
+        .unwrap_or_default()
+}
+
+fn all(c: &Connection, sql: &str, id: &str) -> Result<Vec<String>> {
+    let mut q = c.prepare(sql)?;
+    Ok(q.query_map([id], |r| r.get(0))?.collect::<chausar_kernel::rusqlite::Result<_>>()?)
+}
+
+/// One conversation and everything said in it, as one item: a message more, less or changed is a
+/// different item.
+fn conversation(c: &Connection, id: &str) -> Result<Item> {
+    let (title, n, last, upd): (String, i64, Option<i64>, Option<i64>) = c.query_row(
+        "SELECT c.title, COUNT(m.seq), MAX(m.seq), MAX(m.updated_at) FROM conversations c
+         LEFT JOIN messages m ON m.conversation_id=c.id WHERE c.id=? GROUP BY c.id",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    Ok(Item {
+        id: id.into(),
+        version: format!("{n}:{}:{}", last.unwrap_or(0), upd.unwrap_or(0)),
+        name: if title.trim().is_empty() { "A conversation without a title".into() } else { title },
+        detail: format!("{n} messages, everything said in it"),
+        ..Default::default()
+    })
+}
+
+/// What deleting a conversation takes away.
+pub fn conversation_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
+    Ok(vec![conversation(c, id)?])
+}
+
+/// What deleting an agent takes away: its own conversations, and what only it remembered.
+pub fn agent_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
+    let mut out = vec![];
+    for cid in all(
+        c,
+        "SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id
+         WHERE x.agent_id=? AND c.kind IN ('direct','side','work') ORDER BY c.created_at, c.id",
+        id,
+    )? {
+        out.push(conversation(c, &cid)?);
+    }
+    if let Some(version) =
+        c.query_row("SELECT revision FROM agent_portraits WHERE agent_id=?", [id], |r| r.get(0)).optional()?
+    {
+        out.push(Item {
+            id: format!("portrait:{id}"),
+            version,
+            name: "Agent picture".into(),
+            ..Default::default()
+        });
+    }
+    let (n, ver): (i64, Option<String>) = c.query_row(
+        "SELECT COUNT(*), group_concat(id || ':' || updated_at, ',') FROM (SELECT id, updated_at FROM memories WHERE agent_id=? ORDER BY id)",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if n > 0 {
+        out.push(Item {
+            id: format!("memories:{id}"),
+            version: ver.unwrap_or_default(),
+            name: "What only it remembered".into(),
+            detail: format!("{n} memories"),
+            ..Default::default()
+        });
+    }
+    Ok(out)
+}
+
+/// Work going on now that stops.
+fn working(c: &Connection, sql: &str, id: &str) -> Result<i64> {
+    Ok(c.query_row(sql, [id], |r| r.get(0))?)
+}
+
+/// Routines that run it and fail once it is gone. The routines may be another module's: when it is
+/// not there, there are none.
+fn routines(c: &Connection, ws: &str, id: &str) -> Vec<String> {
+    let Ok(mut q) = c.prepare(
+        "SELECT title FROM routines WHERE workspace_id=? AND state NOT IN ('removed','finished') AND instr(body, ?) > 0",
+    ) else {
+        return vec![];
+    };
+    q.query_map([ws, id], |r| r.get(0))
+        .map(|r| r.filter_map(std::result::Result::ok).collect())
+        .unwrap_or_default()
+}
+
+/// `conversations.remove`.
+pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
+    let ws = c.workspace()?.to_string();
+    c.read(|db| {
+        let found: Option<(String, Option<i64>)> = db
+            .query_row(
+                "SELECT title, last_at FROM conversations WHERE id=? AND workspace_id=?",
+                [id, &ws],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((title, last)) = found else { return Err(Error::not_found("conversation", id)) };
+        let mut out = vec![
+            Shown::new("Conversation", title),
+            Shown::new("Last used", last.map_or_else(|| "Never".to_string(), day)),
+        ];
+        let runs = working(
+            db,
+            "SELECT COUNT(*) FROM runs WHERE conversation_id=? AND state IN ('queued','working','waiting','checking')",
+            id,
+        )?;
+        if runs > 0 {
+            out.push(Shown::new("Stops with it", format!("{runs} pieces of work going on in it")));
+        }
+        out.extend(shown::all_of(GONE, &conversation_gone(db, id)?, None)?);
+        Ok(out)
+    })
+}
+
+/// `agents.remove`.
+pub fn agent_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
+    let ws = c.workspace()?.to_string();
+    c.read(|db| {
+        let found: Option<String> = db
+            .query_row("SELECT name FROM agents WHERE id=? AND workspace_id=?", [id, &ws], |r| r.get(0))
+            .optional()?;
+        let Some(name) = found else { return Err(Error::not_found("agent", id)) };
+        let last: Option<i64> =
+            db.query_row("SELECT MAX(created_at) FROM runs WHERE agent_id=?", [id], |r| r.get(0))?;
+        let mut out =
+            vec![Shown::new("Agent", name), Shown::new("Last worked", last.map_or_else(|| "Never".to_string(), day))];
+        let runs = working(
+            db,
+            "SELECT COUNT(*) FROM runs WHERE agent_id=? AND state IN ('queued','working','waiting','checking')",
+            id,
+        )?;
+        if runs > 0 {
+            out.push(Shown::new("Stops with it", format!("{runs} pieces of work it is doing now")));
+        }
+        for r in routines(db, &ws, id) {
+            out.push(Shown::new("Stops with it", format!("The routine \"{r}\" asks it to work and will fail from now on")));
+        }
+        let tasks = working(db, "SELECT COUNT(*) FROM tasks WHERE agent_id=?", id).unwrap_or(0);
+        if tasks > 0 {
+            out.push(Shown::new("Stops with it", format!("{tasks} tasks given to it are left without anyone")));
+        }
+        out.extend(shown::all_of(GONE, &agent_gone(db, id)?, None)?);
+        out.push(Shown::new("Stays", "Its folder of files, and conversations it shares with people or other agents."));
+        Ok(out)
+    })
+}

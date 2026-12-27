@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: mcp
+id: filesystem
+version: "1.0.0"
+title: Files on this computer
+summary: Lets agents read, search and write files in folders you choose.
+description: The reference Filesystem server from the Model Context Protocol project. It works only inside the folders you give it. It can read, list, search, create, edit, copy and move files there; it has no tool to delete. It needs Node.js 24 or newer. Chausar's own Files already does most of this with its own limits, so add this only when an agent needs a folder outside Chausar.
+category: files
+publisher:
+  id: chausar
+  name: Chausar
+licence: Apache-2.0 AND MIT
+homepage: https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem
+needs:
+  programs:
+    - npx
+may:
+  - mcp.files.*
+changes:
+  - version: "1.0.0"
+    text: First version. Checked against the maker's documentation on 16 December 2026.
+tags:
+  - mcp

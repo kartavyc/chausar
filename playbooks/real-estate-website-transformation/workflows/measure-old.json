@@ -1,0 +1,123 @@
+{
+ "id": "measure-old",
+ "title": "Measure the broker's present site",
+ "summary": "The pages of the broker's present site, saved by you or sent by them, are measured from their files, the same way every version is, so the handover can show the old site and the new one side by side. Nothing is fetched from the internet.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand with the broker and the saved page",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "broker",
+    "kind": "tool",
+    "title": "The broker",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.broker_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "page",
+    "kind": "tool",
+    "title": "The saved page",
+    "config": {
+     "tool": "files.read",
+     "input": {
+      "path": "{{ trigger.path }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "measure",
+    "kind": "tool",
+    "title": "Measure it",
+    "config": {
+     "tool": "sites.measure_old",
+     "input": {
+      "site_id": "{{ nodes.broker.output.fields.site_id }}",
+      "label": "{{ trigger.label }}",
+      "files": [
+       {
+        "path": "index.html",
+        "text": "{{ nodes.page.output.text }}"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "noted",
+    "kind": "tool",
+    "title": "Note it on the broker",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.broker_id }}",
+      "fields": {
+       "old_measured": true
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Measured",
+    "config": {},
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "broker"
+   },
+   {
+    "from": "broker",
+    "to": "page"
+   },
+   {
+    "from": "page",
+    "to": "measure"
+   },
+   {
+    "from": "measure",
+    "to": "noted"
+   },
+   {
+    "from": "noted",
+    "to": "done"
+   }
+  ]
+ }
+}

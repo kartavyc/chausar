@@ -1,0 +1,176 @@
+{
+ "id": "month-report",
+ "title": "Send each business its month",
+ "summary": "One letter per active business covering what was recorded since the last one. Counts come from records, and what is not explained is said.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "businesses",
+    "kind": "tool",
+    "title": "Active businesses",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rv_business",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each business",
+    "config": {
+     "items": "{{ nodes.businesses.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "Write the report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "month-report",
+      "since_last_report": true
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rv_business",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rv_business",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "refused",
+    "kind": "human",
+    "title": "The report for {{ item",
+    "config": {
+     "question": "The report for {{ item.title }} could not be prepared: {{ nodes.report.output.error.message | default('no reason was given') }}",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Reports wait for your approval",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "businesses"
+   },
+   {
+    "from": "businesses",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "report",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "report",
+    "to": "send"
+   },
+   {
+    "from": "report",
+    "to": "refused",
+    "port": "error"
+   },
+   {
+    "from": "send",
+    "to": "refused",
+    "port": "error"
+   }
+  ]
+ }
+}

@@ -1,0 +1,6 @@
+note: "Two invented businesses with the same ledgers and the same figures, started with the desk, November 2026 open."
+records:
+  - {"ref": "c0", "type": "mm_client", "state": "active", "fields": {"business_name": "Kale Fabrication", "contact_name": "Vinay Kale", "email": "vinay@kalefab.example", "source": "accountant", "software": "Tally", "keeper": "Kulkarni and Co", "books_kept": true, "sends_monthly": true, "reconciled": true, "wants_figures_changed": false, "sends_bank": false, "first_month": "2026-11", "address": "Plot 12, Bhosari MIDC, Pune 411026"}}
+  - {"ref": "m0", "type": "mm_month", "state": "waiting", "fields": {"label": "Kale Fabrication 2026-11", "client": "c0", "month": "2026-11", "due_on": "2027-12-31", "needs_bank": false}}
+  - {"ref": "c1", "type": "mm_client", "state": "active", "fields": {"business_name": "Pawar Castings", "contact_name": "Reshma Pawar", "email": "reshma@pawarcast.example", "source": "accountant", "software": "Tally", "keeper": "Kulkarni and Co", "books_kept": true, "sends_monthly": true, "reconciled": true, "wants_figures_changed": false, "sends_bank": false, "first_month": "2026-11", "address": "Plot 12, Bhosari MIDC, Pune 411026"}}
+  - {"ref": "m1", "type": "mm_month", "state": "waiting", "fields": {"label": "Pawar Castings 2026-11", "client": "c1", "month": "2026-11", "due_on": "2027-12-31", "needs_bank": false}}

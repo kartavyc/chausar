@@ -1,0 +1,31 @@
+routines:
+  - id: find-brands
+    title: Find brands to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-brands}
+    why: A small weekly batch lets you read every brand note and change it until you would sign it.
+  - id: daily-run
+    title: Follow every post and payment
+    schedule: {working_days: true, at: "10:30"}
+    do: {workflow: deliverable-run}
+    why: A morning run on working days asks for drafts, posts and figures when each is due and puts every payment that is due on your sheet, early enough that nobody waits a day for nothing.
+  - id: ask-balance
+    title: Ask the brand for the rest when the first balance is near
+    schedule: {working_days: true, at: "09:30"}
+    do: {workflow: ask-balance}
+    why: A brand that is only asked for the rest on the day a creator is owed pays late, and the creator waits.
+  - id: advance-watch
+    title: Tell me when an advance is late
+    schedule: {working_days: true, at: "09:45"}
+    do: {workflow: advance-watch}
+    why: Nobody starts and nobody is paid before the advance arrives, so a late one is yours to chase the same day.
+  - id: brand-update
+    title: Weekly update to each brand
+    schedule: {weekly: params.report_day, at: "09:00"}
+    do: {workflow: brand-update}
+    why: A brand with money in a campaign wants to see where each post is on the day it chose.
+  - id: verify-posts
+    title: Check live posts
+    schedule: {working_days: true, at: "11:00"}
+    do: {workflow: verify-posts}
+    why: A post that went live without its ad label should be put right the same day, and only a person looking at the live post can tell.

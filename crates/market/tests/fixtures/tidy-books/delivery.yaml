@@ -1,0 +1,18 @@
+steps:
+  - id: keep
+    title: Keep the books
+    owner: owner
+    consumes: [receipts]
+    produces: [tb_client.customer, tb_session.note, tb_session.hours, tb_session.on, tb_payment.amount, tb_payment.received_on, tb_payment.reference]
+    how: Enter the month's receipts.
+    if_fails: Tell the client what is missing.
+checks: []
+evidence: []
+exceptions:
+  - id: stalled
+    when: A client has been a prospect too long.
+    handled_by: owner
+    action: Call them.
+    raise_after_hours: 48
+    detect: {type: tb_client, state: prospect}
+first_delivery: [Install and try it.]

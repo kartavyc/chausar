@@ -1,0 +1,124 @@
+import { type ComponentType, useMemo } from "react";
+import { type OpName, useOperations } from "@/engine";
+import { t } from "@/i18n";
+import { List, Page, Row, Waiting, cx } from "@/kit";
+import type { ScreenProps } from "@/shell/feature";
+import { useNarrow } from "@/shell/layout";
+import { Link, usePlace } from "@/shell/router";
+import { useOwner } from "@/shell/role";
+import ComputerSettings from "@/features/computer/screen";
+import { RoutineSettings } from "@/features/routines/settings";
+import { Ai } from "./ai";
+import { Usage } from "./usage";
+import { Data } from "./data";
+import { Devices } from "./devices";
+import { Servers } from "./servers";
+import { Shortcuts } from "./shortcuts";
+import { Privacy } from "./privacy";
+import { ThisDevice } from "./this-device";
+import { Watching } from "./watching";
+import { WorkspaceSettings } from "./workspace";
+import { FindSetting } from "./find-setting";
+import { useSettingsAccess } from "./target";
+
+/** `owner`: only the owner's device sees it; everything in it is the owner's to do. */
+type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: ComponentType };
+const parts: Part[] = [
+  { id: "ai", title: "AI", needs: "providers.list", Body: Ai },
+  { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
+  { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
+  { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
+  { id: "this-device", title: "This device", Body: ThisDevice },
+  { id: "privacy", title: "Privacy", Body: Privacy },
+  {
+    id: "computer",
+    title: "Computer control",
+    needs: "computer.status",
+    owner: true,
+    Body: ComputerSettings,
+  },
+  { id: "watching", title: "Watching", needs: "watches.list", Body: Watching },
+  { id: "devices", title: "Phones and computers", needs: "devices.list", owner: true, Body: Devices },
+  { id: "data", title: "Backup and data", needs: "system.backup", Body: Data },
+  { id: "servers", title: "Servers", needs: "servers.list", owner: true, Body: Servers },
+  { id: "shortcuts", title: "Shortcuts", Body: Shortcuts },
+];
+
+export default function SettingsScreen({ params }: ScreenProps) {
+  const narrow = useNarrow();
+  const { data: ops } = useOperations();
+  const owner = useOwner();
+  const here = useMemo(
+    () => parts.filter((p) => (!p.needs || ops?.has(p.needs)) && (!p.owner || owner)),
+    [ops, owner],
+  );
+  const { ready, rows } = useSettingsAccess();
+  const requested = usePlace().query.getAll("show");
+  const destination = here.find((p) => p.id === params.section);
+  if (requested.length && !ready)
+    return (
+      <Page title={t("Settings")}>
+        <Waiting />
+      </Page>
+    );
+  const blocked =
+    requested.length > 0 &&
+    (requested.length !== 1 || !rows.some((r) => r.id === requested[0] && r.section === destination?.id));
+  const part = blocked ? undefined : (destination ?? (narrow ? undefined : here[0]));
+  const unavailable = blocked && (
+    <p role="alert" className="mb-3 rounded-md bg-hover p-3 text-fg2">
+      {t("This setting is unavailable here. Search for another setting.")}
+    </p>
+  );
+  if (narrow)
+    return part ? (
+      <Page title={t(part.title)} up={{ to: "/settings", label: t("Settings") }}>
+        <part.Body />
+      </Page>
+    ) : (
+      <Page title={t("Settings")}>
+        {unavailable}
+        <FindSetting parts={here} rows={rows}>
+          <List>
+            {here.map((p) => (
+              <Row key={p.id} title={t(p.title)} to={`/settings/${p.id}`} />
+            ))}
+          </List>
+        </FindSetting>
+      </Page>
+    );
+  return (
+    <Page title={t("Settings")} width="wide">
+      <div className="grid grid-cols-[12rem_minmax(0,1fr)] gap-9">
+        <nav aria-label={t("Settings")} className="-ml-2.5">
+          <div className="sticky top-0 max-h-[calc(100dvh-9rem)] overflow-y-auto px-1 py-1">
+            <FindSetting parts={here} rows={rows}>
+              <ul className="flex flex-col gap-px">
+                {here.map((p) => (
+                  <li key={p.id}>
+                    <Link
+                      to={`/settings/${p.id}`}
+                      aria-current={p === part ? "page" : undefined}
+                      className={cx(
+                        "flex min-h-9 items-center rounded-lg px-3 py-1.5",
+                        p === part
+                          ? "bg-accent-soft text-accent-text font-semibold"
+                          : "text-fg2 hover:bg-hover hover:text-fg",
+                      )}
+                    >
+                      {t(p.title)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </FindSetting>
+          </div>
+        </nav>
+        <div className="min-w-0 max-w-[41rem]">
+          {unavailable}
+          {part && <part.Body />}
+        </div>
+      </div>
+    </Page>
+  );
+}

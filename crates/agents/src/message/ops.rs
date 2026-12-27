@@ -1,0 +1,272 @@
+//! What can be asked of messages.
+
+use super::{
+    Message, MessageMachine, MessageState, append, forget_sessions, fts_query, get, in_workspace, index,
+    load, sender,
+};
+use crate::conversation;
+use crate::types::*;
+use chausar_kernel::{ById, Ctx, DONE, Effect, Error, Ms, NewEvent, Op, Result, Setup};
+use rusqlite::params;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MessagesList {
+    pub conversation_id: String,
+    /// Only messages before this message id, for paging back.
+    pub before: Option<String>,
+    /// Only messages after this message id.
+    pub after: Option<String>,
+    pub limit: Option<u32>,
+    /// Only pinned ones.
+    pub pinned: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageEdit {
+    pub id: String,
+    pub text: String,
+    /// Have the agent answer the edited message again.
+    #[serde(default)]
+    pub rerun: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageEditRow {
+    /// What it said before.
+    pub text: String,
+    pub by: String,
+    pub at: Ms,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageReact {
+    pub id: String,
+    pub emoji: String,
+    #[serde(default)]
+    pub remove: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessagePin {
+    pub id: String,
+    pub pinned: bool,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MessagesSearch {
+    /// Words to look for. The last one may be unfinished.
+    pub query: String,
+    pub conversation_id: Option<String>,
+    pub agent_id: Option<String>,
+    pub limit: Option<u32>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageHit {
+    pub message_id: String,
+    pub conversation_id: String,
+    pub conversation_title: String,
+    pub sender: Sender,
+    /// Matching words are between `[` and `]`.
+    pub snippet: String,
+    pub at: Ms,
+}
+
+fn only_owner(c: &Ctx, what: &str) -> Result<()> {
+    match c.actor {
+        chausar_kernel::Actor::Owner => Ok(()),
+        _ => Err(Error::new(chausar_kernel::Code::Denied, format!("Only the owner can {what}."))),
+    }
+}
+
+pub(crate) fn register(s: &mut Setup) {
+    s.machine::<MessageMachine>();
+    let o = &mut s.ops;
+    o.add(
+        Op::read("messages.list", "Read a conversation").describe("Messages in a conversation, newest first. Page back with `before`."),
+        |c: Ctx, i: MessagesList| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| {
+                conversation::in_workspace(db, &ws, &i.conversation_id)?;
+                let seq = |id: &Option<String>| id.as_deref().map(|m| get(db, m).map(|m| m.seq)).transpose();
+                let mut q = db.prepare_cached(
+                    "SELECT * FROM messages WHERE conversation_id=?1 AND (?2 IS NULL OR seq<?2) AND (?3 IS NULL OR seq>?3) AND (?4=0 OR pinned=1) ORDER BY seq DESC LIMIT ?5",
+                )?;
+                let mut rows = q.query(params![i.conversation_id, seq(&i.before)?, seq(&i.after)?, i.pinned, i.limit.unwrap_or(60).clamp(1, 500)])?;
+                let mut out: Vec<Message> = vec![];
+                while let Some(r) = rows.next()? {
+                    out.push(load(db, r)?);
+                }
+                Ok(out)
+            })
+        },
+    );
+    o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
+        let ws = c.workspace()?.to_string();
+        c.read(|db| in_workspace(db, &ws, &i.id))
+    });
+    o.add(
+        Op::write("messages.edit", "Edit a message")
+            .describe("Correct a message. What it said before is kept.")
+            .ui_only()
+            .for_team(),
+        |c: Ctx, i: MessageEdit| async move {
+            let ws = c.workspace()?.to_string();
+            let text = needed(&i.text, "A message needs some words.")?;
+            c.write(|tx| {
+                let m = in_workspace(tx, &ws, &i.id)?;
+                // The words stay under the sender's name, so nobody else may change them.
+                if m.sender != Sender::of(&c.actor) || m.sender == Sender::Chausar {
+                    return Err(Error::invalid("You can edit your own messages. Reply to correct an agent."));
+                }
+                let before = plain(
+                    &m.parts.iter().filter(|p| matches!(p, Part::Text { .. })).cloned().collect::<Vec<_>>(),
+                );
+                if before != text {
+                    tx.execute(
+                        "INSERT INTO message_edits(message_id,text,actor,at) VALUES(?,?,?,?)",
+                        params![i.id, before, tx.actor(), tx.now],
+                    )?;
+                    let mut parts = vec![Part::text(text.clone())];
+                    parts.extend(m.parts.into_iter().filter(|p| !matches!(p, Part::Text { .. })));
+                    let key = crate::queue::request::part_key(tx, &i.id)?;
+                    tx.execute("DELETE FROM message_parts WHERE message_id=?", [&i.id])?;
+                    for (index, p) in parts.iter().enumerate() {
+                        append(tx, &i.id, if index == 0 { key.as_deref() } else { None }, p)?;
+                    }
+                    tx.execute("UPDATE messages SET edited_at=? WHERE id=?", params![tx.now, i.id])?;
+                    index(tx, &i.id)?;
+                    forget_sessions(tx, &m.conversation_id, m.seq)?;
+                    tx.emit(NewEvent::new(
+                        &ws,
+                        "messages",
+                        "updated",
+                        &i.id,
+                        json!({"conversation_id": m.conversation_id}),
+                    ))?;
+                }
+                if i.rerun {
+                    crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
+                }
+                get(tx, &i.id)
+            })
+        },
+    );
+    o.add(
+        Op::read("messages.history", "Earlier versions of a message").ui_only(),
+        |c: Ctx, i: ById| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| {
+                in_workspace(db, &ws, &i.id)?;
+                let mut q = db.prepare_cached(
+                    "SELECT text, actor, at FROM message_edits WHERE message_id=? ORDER BY id DESC",
+                )?;
+                let rows = q.query_map([&i.id], |r| {
+                    Ok(MessageEditRow { text: r.get(0)?, by: r.get(1)?, at: r.get(2)? })
+                })?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+        },
+    );
+    o.add(
+        Op::write("messages.react", "React to a message").describe("Add or take back an emoji on a message."),
+        |c: Ctx, i: MessageReact| async move {
+            let ws = c.workspace()?.to_string();
+            let emoji = i.emoji.trim().to_string();
+            if emoji.is_empty() || emoji.chars().count() > 8 || emoji.is_ascii() {
+                return Err(Error::invalid("Choose one emoji."));
+            }
+            c.write(|tx| {
+                let m = in_workspace(tx, &ws, &i.id)?;
+                let who = match &c.actor {
+                    chausar_kernel::Actor::Person { device_id, .. } => device_id.clone(),
+                    _ => c.actor.agent_id().map(str::to_owned).unwrap_or_else(|| c.actor.to_string()),
+                };
+                if i.remove {
+                    tx.execute(
+                        "DELETE FROM message_reactions WHERE message_id=? AND actor=? AND emoji=?",
+                        params![i.id, who, emoji],
+                    )?;
+                } else {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO message_reactions(message_id,actor,emoji,at) VALUES(?,?,?,?)",
+                        params![i.id, who, emoji, tx.now],
+                    )?;
+                }
+                tx.emit(NewEvent::new(
+                    &ws,
+                    "messages",
+                    "updated",
+                    &i.id,
+                    json!({"conversation_id": m.conversation_id}),
+                ))?;
+                get(tx, &i.id)
+            })
+        },
+    );
+    o.add(Op::write("messages.pin", "Pin a message"), |c: Ctx, i: MessagePin| async move {
+        let ws = c.workspace()?.to_string();
+        c.write(|tx| {
+            let m = in_workspace(tx, &ws, &i.id)?;
+            tx.execute("UPDATE messages SET pinned=? WHERE id=?", params![i.pinned, i.id])?;
+            tx.emit(NewEvent::new(
+                &ws,
+                "messages",
+                "updated",
+                &i.id,
+                json!({"conversation_id": m.conversation_id}),
+            ))?;
+            get(tx, &i.id)
+        })
+    });
+    o.add(
+        Op::new(Effect::Delete, "messages.remove", "Delete a message").ui_only(),
+        |c: Ctx, i: ById| async move {
+            only_owner(&c, "delete messages")?;
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                let m = in_workspace(tx, &ws, &i.id)?;
+                if m.state == MessageState::Writing {
+                    return Err(Error::conflict("That message is still being written. Stop it first."));
+                }
+                tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
+                tx.execute("DELETE FROM messages WHERE id=?", [&i.id])?;
+                forget_sessions(tx, &m.conversation_id, m.seq)?;
+                tx.emit(NewEvent::new(
+                    &ws,
+                    "messages",
+                    "deleted",
+                    &i.id,
+                    json!({"conversation_id": m.conversation_id}),
+                ))?;
+                Ok(DONE)
+            })
+        },
+    );
+    o.add(
+        Op::read("messages.search", "Search conversations")
+            .describe("Find what was said, in any conversation here. Best matches first."),
+        |c: Ctx, i: MessagesSearch| async move {
+            let ws = c.workspace()?.to_string();
+            let Some(query) = fts_query(&i.query, true) else { return Ok(vec![]) };
+            c.read(|db| {
+                let mut q = db.prepare_cached(
+                    "SELECT m.id, m.conversation_id, c.title, m.sender, m.agent_id, snippet(messages_fts,0,'[',']','…',16) AS s, m.created_at, m.device_id
+                     FROM messages_fts f JOIN messages m ON m.seq=f.rowid JOIN conversations c ON c.id=m.conversation_id
+                     WHERE messages_fts MATCH ?1 AND m.workspace_id=?2 AND (?3 IS NULL OR m.conversation_id=?3) AND (?4 IS NULL OR m.agent_id=?4)
+                     ORDER BY bm25(messages_fts), m.seq DESC LIMIT ?5",
+                )?;
+                let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, i.limit.unwrap_or(30).clamp(1, 200)], |r| {
+                    Ok(MessageHit {
+                        message_id: r.get(0)?,
+                        conversation_id: r.get(1)?,
+                        conversation_title: r.get(2)?,
+                        sender: sender(&r.get::<_, String>(3)?, r.get(4)?, r.get(7)?),
+                        snippet: r.get(5)?,
+                        at: r.get(6)?,
+                    })
+                })?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+        },
+    );
+}

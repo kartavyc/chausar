@@ -1,0 +1,160 @@
+channels:
+  - id: accountants
+    title: Chartered accountants and company secretaries
+    why: An accountant files for many small businesses and is the one blamed when a licence or a return slips, though nobody asked them to track it. A calendar that reminds the owner leaves the accountant to file.
+    steps:
+      - Weekly, the desk lead searches your city for firms whose own pages show small-business clients, and records those it has not seen.
+      - Each new firm gets a single personal note whose exact words you approve; nobody is written to twice.
+      - If an accountant introduces a client, you decide whether to write to that business, and the first note names who introduced it.
+    limits:
+      - One note to a firm, and a silent firm hears nothing further.
+      - No referral fee is paid or taken.
+      - The enquiry address the firm itself publishes and no address we inferred.
+    needs: [mail]
+    messages: [referrer-intro]
+  - id: trade-groups
+    title: Trade associations and owners' groups
+    why: Owners in a chamber or traders' group describe notices and lapsed licences to each other, and a plain offer of a look at the next ninety days answers them better than a pitch.
+    steps:
+      - In the groups you already belong to, find an owner describing a notice, a lapsed licence or a date they nearly missed.
+      - Reply in the thread with how to find the date on the official page, and offer to list their next ninety days for nothing.
+      - When they write to you, record them as a prospect naming the group, and answer from your own mailbox.
+    limits:
+      - Reply only where the group's rules permit replies to a post, and never by private message nobody asked for.
+      - A single reply to a post, without a price or a link to one.
+      - Never ask for a certificate or a login in public.
+
+research:
+  - id: accountant-pages
+    step: Find chartered accountants and company secretaries in your city whose clients include small businesses.
+    source: The firm's own website, or a directory entry the firm writes and controls itself.
+    fills: [rc_referrer.firm, rc_referrer.name, rc_referrer.email, rc_referrer.city, rc_referrer.found_at, rc_referrer.found_through]
+    rule: Take only what the firm has published. Where no enquiry address is published, skip the firm.
+    tools: [browser.read]
+  - id: business-shape
+    step: Learn what kind of business the prospect is, how many people work in it, and which registrations they say they hold.
+    source: What the prospect tells us in their reply.
+    fills: [rc_client.entity_type, rc_client.staff_count, rc_client.registrations_text]
+    rule: Use only what they wrote. A registration they do not name is not assumed; the register is built from their certificates.
+  - id: certificates-and-asks
+    step: Check that they have the certificates and last acknowledgements at hand, and whether they want anything we do not do.
+    source: What the prospect tells us in their reply.
+    fills: [rc_client.certificates_at_hand, rc_client.wants_us_to_file]
+    rule: Mark the ask only when they ask us to sign in to a portal, use their login or file for them. Asking us to remind them of a date is not that.
+
+qualification:
+  type: rc_client
+  rules:
+    - {id: has-certificates, when: "fields.certificates_at_hand", points: 3, reason: "A calendar is read from certificates and acknowledgements; without them there is nothing to read dates from."}
+    - {id: names-registrations, when: "not empty(fields.registrations_text)", points: 2, reason: "They can say what they hold, so the first register will have more than a guess in it."}
+    - {id: several-staff, when: "coalesce(fields.staff_count, 0) >= 3", points: 2, reason: "Three or more people means monthly payroll dates and licences that depend on staff."}
+  disqualify:
+    - {id: wants-filing, when: "fields.wants_us_to_file", reason: "They asked us to sign in to a portal or file for them. We keep dates and remind; we never hold a login or file."}
+    - {id: no-certificates, when: "fields.certificates_at_hand == false and empty(fields.registrations_text)", reason: "They have no certificates at hand and name no registration; there is nothing to build a register from yet."}
+  tiers:
+    - {id: strong, min: 5, action: "Send the proposal the same day."}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly which dates will be read first."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again when they have the certificates."}
+
+process:
+  - id: first-contact
+    state: rc_client.prospect
+    goal: Find out whether a missed date is a real worry for them now.
+    actions:
+      - Send the first note, saying who introduced them.
+      - Read their answer and qualify it in code.
+    owner: desk-lead
+    messages: [client-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: Either they describe their business and qualify (qualify), or they do not fit or stay silent for ten days (decline), after which nothing more is sent.
+  - id: propose
+    state: rc_client.qualified
+    goal: Show them what the desk would do and what it will not.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: Either the proposal goes out (propose) or you decide the client is not a fit (decline).
+  - id: decision
+    state: rc_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about which dates are covered and what is never done.
+      - Promise no penalty will be avoided, and give no discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: A yes moves them on (accept); a no, or ten silent days, ends it (decline).
+  - id: onboard
+    state: rc_client.onboarding
+    goal: Have their list of registrations, read their dates on official pages, and have them read and agree.
+    actions:
+      - Send the onboarding questions and read the answers into the form.
+      - Receive their list of registrations as a sheet, check each date on an official page and send them the register to read.
+      - Start them once they have said the register is right.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The register is agreed (start), or the client stops (decline).
+
+onboarding:
+  type: rc_client
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should receive the reminders?
+      sample: Naveen Pillai
+      missing: Please tell us who receives the reminders.
+      sensitive: true
+    - field: region
+      label: In which state is your main place of business?
+      help: Licence rules and some dates depend on the state.
+      sample: Maharashtra
+      missing: Please tell us the state of your main place of business.
+    - field: ca_name
+      label: Who looks after your accounts and filings? Write none if nobody does.
+      sample: Bhide and Jain Tax Consultants
+      missing: Please tell us who looks after your accounts, or write none.
+    - field: ca_email
+      label: What is their email address? Write none if you have none or do not want us to write to them.
+      valid: "value == 'none' or contains(value, '@')"
+      sample: mandar@bhidejain-tax.example
+      missing: Please give their email address, or write none.
+      sensitive: true
+    - field: ca_may_be_written
+      label: May we send them the date that has passed if an acknowledgement does not reach us, yes or no?
+      sample: true
+      missing: Please tell us yes or no.
+    - field: address
+      label: At what address should our invoices be made out?
+      sample: "Plot 14, Chakan industrial area, Pune 410501"
+      missing: Please give the address our invoices should carry.
+      sensitive: true
+  required:
+    - id: register-sheet
+      what: Your list of registrations, licences and filings as a spreadsheet, one line for each, with what it is, who it is filed with or issued by, whether it is a filing or a licence, how often it comes round, the next date or the end date printed on the certificate, the registration or licence number and the documents it needs.
+      why: Every date in your calendar starts from a line of your own list and is then read on the official page. We do not copy a list from another business.
+      how: Copy the lines from your certificates and last acknowledgements into a sheet and email it; the owner confirms with you how its columns are read.
+      until: No calendar is built and no reminder is sent.
+    - id: agree-register
+      what: Your word that the register we send back is right, item by item.
+      why: A date nobody has read is never reminded as fact. You read each line against your own certificate before the calendar starts.
+      how: Reply to the register with yes, or with the lines that are wrong.
+      until: The calendar does not start.
+
+retention:
+  - id: nothing-came-due
+    type: rc_client
+    when: "state == 'active' and metrics.items_closed == 0"
+    every: month
+    action: A month in which no date was closed is not a month of nothing; say which dates are next and ask whether a licence or a registration has been added since the register was built.
+
+upsell:
+  - id: contract-dates
+    type: rc_client
+    when: "state == 'active' and metrics.items_closed > 0"
+    every: month
+    action: Dates they met with your reminders show the habit works. Ask whether the lease, insurance and vendor contracts, which carry notice dates of their own, should be added to the register.

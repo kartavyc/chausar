@@ -1,0 +1,127 @@
+import type { Conversation, Pairing } from "../../src/contracts";
+import { expect, test } from "./fixtures";
+import { destinations, settingPath } from "../../src/features/settings/targets";
+const settings = (source: string) => "\x60\x60\x60settings\n" + source + "\n\x60\x60\x60";
+
+test("a completed reply points to the exact control, keeps a draft and never changes it", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Preference shortcuts");
+  const c = (await app.call("conversations.create", { title: "Privacy questions" }, ws)) as Conversation;
+  const prompt = "Where can I hide chat previews?";
+  app.ai.turns.push({
+    when: prompt,
+    steps: [
+      () => ({
+        text: [
+          "You can choose what appears here.",
+          settings("chat-previews\nphoto-previews\nsend-key"),
+          settings("appearance\nhttps://unused.invalid/"),
+          "\x60\x60\x60settings\nlanguage",
+        ].join("\n\n"),
+      }),
+    ],
+  });
+  await app.open(page, "/chat/" + c.id, ws);
+  const text = page.getByRole("textbox", { name: /Message/ }).last();
+  await text.fill(prompt);
+  await text.press("Enter");
+  const cards = page.getByRole("region", { name: "Open settings" });
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByRole("button")).toHaveCount(3);
+  expect(new URL(page.url()).pathname).toBe("/chat/" + c.id);
+  await text.fill("Keep this draft.");
+  await page.screenshot({ path: info.outputPath("settings-reply.png"), animations: "disabled" });
+  await cards.getByRole("button", { name: "Show chat excerpts" }).click();
+  const focused = page.getByRole("group", { name: "Show chat excerpts" });
+  await expect(focused).toBeFocused();
+  await expect(focused).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(focused.getByRole("switch")).toBeFocused();
+  await expect(focused.getByRole("switch")).toBeChecked();
+  await page.goBack();
+  await expect(text).toHaveValue("Keep this draft.");
+  app.ai.turns.push({
+    when: settings("language"),
+    steps: [() => ({ text: "Keeping your example as text." })],
+  });
+  await text.fill(settings("language"));
+  await text.press("Enter");
+  await expect(page.getByRole("article").getByText("Keeping your example as text.").last()).toBeVisible();
+  await expect(cards).toHaveCount(1);
+});
+
+test("keyboard search opens even the current setting and stale or mismatched links stay local", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Local choices");
+  await app.open(page, "/settings/this-device", ws);
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("timezone");
+  await search.press("ArrowDown");
+  await expect(page.getByRole("button", { name: /Time zone Workspace/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  for (let i = 0; i < 2; i++) {
+    await search.fill("timezone");
+    await search.press("Enter");
+    await expect(page.getByRole("group", { name: "Time zone" })).toBeFocused();
+  }
+  await page.screenshot({ path: info.outputPath("workspace-setting.png"), animations: "disabled" });
+  for (const url of [
+    "/settings/this-device?show=timezone",
+    "/settings/privacy?show=chat-previews&show=language",
+    "/settings/ai?show=https%3A%2F%2Funused.invalid",
+    "/settings/no-section?show=__proto__",
+  ]) {
+    await page.goto(app.url + url);
+    await expect(page.getByRole("alert")).toContainText("unavailable here");
+    expect(new URL(page.url()).origin).toBe(new URL(app.url).origin);
+    await expect(page.locator('[id^="setting-"]')).toHaveCount(0);
+  }
+});
+
+test("every offered destination is present and takes focus on the owner’s phone", async ({
+  app,
+  page,
+}, info) => {
+  test.setTimeout(65000);
+  const ws = await app.workspace("Small screen");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/settings", ws);
+  for (const d of destinations) {
+    await page.goto(app.url + settingPath(d.id));
+    const group = page.getByRole("group", { name: d.title, exact: true });
+    await expect(group, d.id).toBeFocused();
+    await expect(group, d.id).toBeInViewport();
+    expect(await page.locator("#page-scroll").evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    if (d.id === "send-key")
+      await page.screenshot({ path: info.outputPath("send-shortcut.png"), animations: "disabled" });
+  }
+});
+
+test("a viewer sees local settings only for links they can use", async ({ app, page }) => {
+  const ws = await app.workspace("Shared room");
+  const { code } = (await app.call("devices.pair_start", {
+    name: "Reader",
+    role: "viewer",
+    workspaces: [ws],
+  })) as Pairing;
+  const r = await fetch(app.url + "/api/pair", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const { ok } = (await r.json()) as { ok: { token: string } };
+  await page.goto(app.url + "/settings/workspace?show=currency#token=" + ok.token);
+  await expect(page.getByRole("alert")).toContainText("unavailable here");
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("currency");
+  await expect(page.getByText("No matching settings")).toBeVisible();
+  await search.fill("dark");
+  await search.press("Enter");
+  await expect(page.getByRole("group", { name: "Appearance", exact: true })).toBeFocused();
+});

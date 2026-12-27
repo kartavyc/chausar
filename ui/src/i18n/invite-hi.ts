@@ -1,0 +1,41 @@
+export const inviteHi = {
+  "Return to this computer": "इस कंप्यूटर पर लौटें",
+  "Server access and sign out": "सर्वर का एक्सेस और साइन आउट",
+  "Join by invitation": "निमंत्रण से जुड़ें",
+  "Open {name}": "{name} खोलें",
+  "Too many attempts. Wait a minute and try again.": "कई कोशिशें हो चुकी हैं। एक मिनट बाद फिर कोशिश करें।",
+  "This invitation has changed, expired or already been used. Ask for a new one.":
+    "यह निमंत्रण बदल गया है, समाप्त हो गया है या इस्तेमाल हो चुका है। नया निमंत्रण माँगें।",
+  "Could not confirm the connection. Check the address and ask the owner to check this device before retrying.":
+    "कनेक्शन की पुष्टि नहीं हुई। पता जाँचें और फिर कोशिश करने से पहले मालिक से इस डिवाइस की जाँच करने को कहें।",
+  "You already have a login here. Use another browser profile for a different person.":
+    "यहाँ आप पहले से जुड़े हैं। किसी और के लिए दूसरे ब्राउज़र प्रोफ़ाइल का इस्तेमाल करें।",
+  "This invitation has expired. Ask for a new one.": "यह निमंत्रण समाप्त हो गया है। नया निमंत्रण माँगें।",
+  "Open existing login": "मौजूदा खाता खोलें",
+  "Join server": "सर्वर से जुड़ें",
+  "Review invitation": "निमंत्रण जाँचें",
+  "One-time invitation link": "एक बार इस्तेमाल होने वाला निमंत्रण लिंक",
+  "Paste the full secure link from Phones and computers, including the code.":
+    "फ़ोन और कंप्यूटर से पूरा सुरक्षित लिंक कोड सहित चिपकाएँ।",
+  "This address only works on this computer.": "यह पता केवल इसी कंप्यूटर पर काम करता है।",
+  "Continue only if you know who runs this server.": "सिर्फ़ तभी आगे बढ़ें जब आप इस सर्वर को चलाने वाले को जानते हों।",
+  "Ask the owner to copy your link from Phones and computers. No local work will be moved.":
+    "मालिक से फ़ोन और कंप्यूटर से अपना लिंक कॉपी करने को कहें। यहाँ का कोई काम नहीं हटेगा।",
+  "Owner · You will have full administrative access.": "मालिक · आपको प्रबंधन के पूरे अधिकार मिलेंगे।",
+  "Member · You can chat and work with others.": "सदस्य · आप चैट और मिलकर काम कर सकते हैं।",
+  "Viewer · You can read work.": "दर्शक · आप काम देख सकते हैं।",
+  "All current and future workspaces": "मौजूदा और भविष्य के सभी कार्यस्थान",
+  "The server owner can see work in all these spaces, including personal chats.":
+    "सर्वर मालिक व्यक्तिगत चैट सहित इन सभी कार्यस्थानों का काम देख सकता है।",
+  "Expires in {n}s": "{n} सेकंड में समाप्त होगा",
+  "Copy invitation for {name}": "{name} के लिए निमंत्रण कॉपी करें",
+  "Link for this computer": "इस कंप्यूटर के लिए लिंक",
+  "Invitation link": "निमंत्रण लिंक",
+  "Show QR code": "क्यूआर कोड दिखाएँ",
+  "Send each invitation privately. On a Mac, open Join by invitation. On a phone, open the link directly.":
+    "हर निमंत्रण निजी तौर पर भेजें। Mac पर निमंत्रण से जुड़ें खोलें। फ़ोन पर सीधे लिंक खोलें।",
+  "Open Chausar at its approved HTTPS address to make a link or QR code.":
+    "लिंक या क्यूआर कोड बनाने के लिए चौसर को स्वीकृत HTTPS पते पर खोलें।",
+  "For another device, open Chausar at the secure address provided by the owner.":
+    "दूसरे डिवाइस के लिए चौसर को मालिक के दिए सुरक्षित पते पर खोलें।",
+};

@@ -1,0 +1,44 @@
+# The same pictures sent twice, and the same calendar pasted twice, change nothing.
+id: same-pictures-twice
+title: The same pictures and the same calendar arrive twice
+kind: duplicate
+fixtures: [fixtures/shops.yaml]
+steps:
+  - workflow:
+      id: import-pictures
+      input:
+        shop_id: $fixture:glow
+        csv: |
+          Name,Received,Agreed
+          glow-9.jpg,2026-12-16,yes
+          glow-10.jpg,2026-12-16,yes
+      expect: {}
+  - workflow:
+      id: import-pictures
+      input:
+        shop_id: $fixture:glow
+        csv: |
+          Name,Received,Agreed
+          glow-9.jpg,2026-12-16,yes
+          glow-10.jpg,2026-12-16,yes
+      expect: {}
+  - call: {op: objects.query, input: {type: sm_picture, where: [{field: shop, op: eq, value: $fixture:glow}, {field: state, op: eq, value: usable}], limit: 50}, expect: {output: {total: 5}}}
+  - workflow:
+      id: plan-month
+      input:
+        shop_id: $fixture:glow
+        month: "2026-12"
+        csv: |
+          When,Where,About,Picture,Extra,Offer
+          2026-12-26 12:30,instagram,Hair spa,glow-9.jpg,no,no
+      expect: {}
+  - workflow:
+      id: plan-month
+      input:
+        shop_id: $fixture:glow
+        month: "2026-12"
+        csv: |
+          When,Where,About,Picture,Extra,Offer
+          2026-12-26 12:30,instagram,Hair spa,glow-9.jpg,no,no
+      expect: {}
+  - call: {op: objects.query, input: {type: sm_post, where: [{field: shop, op: eq, value: $fixture:glow}, {field: topic, op: eq, value: Hair spa}, {field: state, op: eq, value: planned}], limit: 50}, expect: {output: {total: 1}}}

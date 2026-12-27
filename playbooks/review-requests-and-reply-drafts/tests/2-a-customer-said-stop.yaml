@@ -1,0 +1,25 @@
+# One customer asks us to stop. The answer is recorded in code, nobody is told it was a refusal to review, and a later list that names the same email is skipped with its reason. Invented people throughout.
+id: "a-customer-said-stop"
+title: "A customer asks to stop and is never asked again, even on a later list"
+kind: "edge"
+fixtures: ["fixtures/oak.yaml"]
+steps:
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "take-visits", "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nDev Rao,dev@mail.example,2027-01-01,OS-21,yes,no\nIsha Jain,isha@mail.example,2027-01-01,OS-22,yes,no\n"}, "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"next_hours": {"hours": 1}}
+  - {"sent": {"expect": 2}}
+  - {"reply": {"from": "dev@mail.example", "text": "Please stop writing to me.", "expect": "stop"}}
+  - {"answer": {"workflow": "customer-replies", "step": "tell", "choice": "told"}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "stopped"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "email", "op": "eq", "value": "dev@mail.example"}, {"field": "dropped", "op": "eq", "value": true}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"next_day": {"days": 3}}
+  - {"workflow": {"id": "take-visits", "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nDev Rao,dev@mail.example,2027-01-05,OS-31,yes,no\nKiran Bhat,kiran@mail.example,2027-01-05,OS-32,yes,no\n"}, "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "skip_reason", "op": "eq", "value": "asked_before"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"approve": {"expect": 1}}
+  - {"next_hours": {"hours": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "dev@mail.example", "contains": "honestly thought"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kiran@mail.example", "contains": "honestly thought"}, "expect": {"output": {"count": 1}}}}

@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: mcp
+id: memory
+version: "1.0.0"
+title: Knowledge graph memory
+summary: Keeps facts about people, things and how they relate in one file, for agents to look up.
+description: The reference Memory server from the Model Context Protocol project. It stores a small graph of named things, the facts noted about them and how they are linked, in a file on this computer. Agents can read it, add to it and delete from it. Chausar's own memory is separate and is not shared with it.
+category: memory
+publisher:
+  id: chausar
+  name: Chausar
+licence: Apache-2.0 AND MIT
+homepage: https://github.com/modelcontextprotocol/servers/tree/main/src/memory
+needs:
+  programs:
+    - npx
+may:
+  - mcp.memory.*
+changes:
+  - version: "1.0.0"
+    text: First version. Checked against the maker's documentation on 16 December 2026.
+tags:
+  - mcp

@@ -1,0 +1,32 @@
+format: chausar.package/1
+kind: agent
+id: project-coordinator
+version: 1.0.0
+title: Project coordinator
+summary: Keeps projects and deliverables on track and turns meeting notes into tasks.
+description: |
+  A teammate for delivery. It reads your projects and deliverables, points out what is late or
+  close to its date, and turns meeting notes into tasks with the meeting notes skill. It changes
+  only the state and notes of deliverables, and only when you ask.
+category: operations
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+  packages:
+    - skill/meeting-notes-to-tasks
+may:
+  - objects.query
+  - objects.get
+  - objects.update
+  - tasks.create
+  - tasks.list
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: project
+  - records: deliverable
+tags: [projects, deliverables, tasks]

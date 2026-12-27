@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: delivery-acceptance
+version: 1.0.0
+title: Delivery acceptance check
+summary: Maps promised deliverables to versions, test evidence, blockers and client sign-off.
+category: delivery
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [delivery]

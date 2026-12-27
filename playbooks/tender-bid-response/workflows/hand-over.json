@@ -1,0 +1,504 @@
+{
+ "id": "hand-over",
+ "title": "Make the pack and its covering letter",
+ "summary": "For a bid that is ready, code lists every checked document and the checked price sheet in the letter, runs the two checks on its words, asks you to confirm that every statement is backed by a document, and prepares the letter for your approval. A bid with a pack already made makes no second.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bid",
+    "kind": "tool",
+    "title": "The bid",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.bid_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.bid.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "existing",
+    "kind": "tool",
+    "title": "A pack for this bid already?",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_pack",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_new",
+    "kind": "condition",
+    "title": "No pack yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.existing.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_ready",
+    "kind": "condition",
+    "title": "Ready?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.bid.output.state }}",
+       "op": "eq",
+       "to": "ready"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "docs",
+    "kind": "tool",
+    "title": "Checked documents",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "prices",
+    "kind": "tool",
+    "title": "Checked price sheet",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_price",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter",
+    "kind": "tool",
+    "title": "Write the letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "message": "bid-pack",
+      "with": {
+       "client": "{{ nodes.client.output }}",
+       "docs": "{{ nodes.docs.output.rows }}",
+       "price": "{{ nodes.prices.output.rows.0 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_win",
+    "kind": "tool",
+    "title": "Check: no_win_promise",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_win_promise",
+      "record": "{{ trigger.bid_id }}",
+      "text": "{{ nodes.letter.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_sign",
+    "kind": "tool",
+    "title": "Check: customer_signs",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "customer_signs",
+      "record": "{{ trigger.bid_id }}",
+      "text": "{{ nodes.letter.output.body }}"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Both checks pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_win.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.c_sign.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "backed_q",
+    "kind": "human",
+    "title": "Is every statement backed?",
+    "config": {
+     "question": "Before the pack goes: is every statement in a declaration or compliance matrix of this pack backed by one of the checked documents listed below? The letter does not say anything beyond them.",
+     "choices": [
+      {
+       "id": "backed",
+       "label": "Yes, each is backed"
+      },
+      {
+       "id": "not_backed",
+       "label": "No, hold the pack"
+      }
+     ],
+     "details": "{{ nodes.docs.output.rows }}"
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare the letter",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter.output.subject }}",
+        "text": "{{ nodes.letter.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "tb_bid",
+       "id": "{{ trigger.bid_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Remember the pack was made",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "tb_pack",
+      "fields": {
+       "label": "{{ nodes.bid.output.title }}",
+       "client": "{{ nodes.bid.output.fields.client }}",
+       "bid": "{{ trigger.bid_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "handed",
+    "kind": "tool",
+    "title": "Move: hand over",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.bid_id }}",
+      "event": "hand_over"
+     }
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The letter was not prepared",
+    "config": {
+     "question": "The letter for {{ nodes.bid.output.title }} was not prepared: it promises a result, or it does not say that the client signs and uploads. Look at it before you try again.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.letter.output.body }}"
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "already",
+    "kind": "end",
+    "title": "Already made",
+    "config": {},
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "end",
+    "title": "Not ready",
+    "config": {},
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "held",
+    "kind": "end",
+    "title": "Held",
+    "config": {},
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The letter waits for your approval",
+    "config": {},
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "bid"
+   },
+   {
+    "from": "bid",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "existing"
+   },
+   {
+    "from": "existing",
+    "to": "is_new"
+   },
+   {
+    "from": "is_new",
+    "to": "is_ready",
+    "port": "yes"
+   },
+   {
+    "from": "is_new",
+    "to": "already",
+    "port": "no"
+   },
+   {
+    "from": "is_ready",
+    "to": "docs",
+    "port": "yes"
+   },
+   {
+    "from": "is_ready",
+    "to": "not_ready",
+    "port": "no"
+   },
+   {
+    "from": "docs",
+    "to": "prices"
+   },
+   {
+    "from": "prices",
+    "to": "letter"
+   },
+   {
+    "from": "letter",
+    "to": "c_win"
+   },
+   {
+    "from": "c_win",
+    "to": "c_sign"
+   },
+   {
+    "from": "c_sign",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "backed_q",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "fix",
+    "to": "held"
+   },
+   {
+    "from": "backed_q",
+    "to": "send",
+    "port": "backed"
+   },
+   {
+    "from": "backed_q",
+    "to": "held",
+    "port": "not_backed"
+   },
+   {
+    "from": "send",
+    "to": "record"
+   },
+   {
+    "from": "record",
+    "to": "handed"
+   },
+   {
+    "from": "handed",
+    "to": "done"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "bid_id",
+    "label": "Bid",
+    "kind": "text",
+    "required": true
+   }
+  ]
+ }
+}

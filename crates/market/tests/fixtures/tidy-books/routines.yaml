@@ -1,0 +1,6 @@
+routines:
+  - id: weekly-note
+    title: Weekly note
+    schedule: {weekly: params.report_day, at: "09:00"}
+    do: {workflow: welcome}
+    why: A test schedule read from an answer.

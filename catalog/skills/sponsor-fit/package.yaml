@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: sponsor-fit
+version: 1.0.0
+title: Sponsor fit review
+summary: Checks audience overlap, prior commitments and product conflicts before a creator pitch.
+category: partnerships
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [partnerships]

@@ -1,0 +1,20 @@
+# The first creator's balance is not near, so nothing is asked of this brand (another campaign left running by an earlier
+# scenario, whose balance is near, is asked). Weeks later it is near and the brand was not
+# asked for the rest, so a request is prepared: one total, the day it is needed by, where to pay and what to
+# quote. It is asked for once only. The scenarios share one clock, so this one runs after the others.
+id: unpaid-balance
+title: "The brand is asked for the rest before the first balance is due"
+kind: edge
+fixtures:
+  - fixtures/advance-and-balance.yaml
+steps:
+  - {"workflow": {"id": "ask-balance", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kabir@rooftoptea.example", "contains": "Rooftop tasting week"}, "expect": {"output": {"count": 0}}}}
+  - {"next_day": {"days": 14}}
+  - {"workflow": {"id": "ask-balance", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "kabir@rooftoptea.example", "contains": "- @arjun.brews\n- @mira.sips\n\nThe rest of their fees comes to \u20b924,000 in all, after the advance you have paid."}, "expect": {"output": {"count": 1}}}}
+  - {"workflow": {"id": "ask-balance", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 2}}

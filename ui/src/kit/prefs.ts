@@ -1,0 +1,71 @@
+import { store } from "./store";
+import { type Palette, paletteKeys, tones, validPalette } from "./palette";
+import { paletteFiles, watchPalettes } from "./palette-files";
+
+/** How this device likes to see Chausar. Never sent to the engine. */
+export type Prefs = {
+  palette?: Palette | null;
+  theme: "system" | "light" | "dark";
+  language: "en" | "hi";
+  textScale: number;
+  sidebar: "open" | "rail";
+  sidebarWidth: number;
+  /** Enter sends, or Enter makes a new line and Cmd+Enter sends. */
+  enterSends: boolean;
+  /** Display only. No tool names or filter history are persisted. */
+  showToolNames: boolean;
+  /** Tell this computer when something needs an answer and Chausar is not in front. */
+  desktopNotices: boolean;
+  noticePreviews: boolean;
+  noticesMutedUntil: number;
+  /** Areas kept in the sidebar even when empty. */
+  pinned: string[];
+  panelWidth: number;
+  listWidth: number;
+  /** Workspaces opened to look around before any AI was connected. */
+  lookedAround: string[];
+  /** When Home was last looked at, per workspace: what "finished since you left" counts from. */
+  seen: Record<string, number>;
+  shortcuts: Record<string, string>;
+};
+
+export const prefs = store<Prefs>("chausar.prefs", {
+  theme: "system",
+  language: "en",
+  textScale: 1,
+  sidebar: "open",
+  sidebarWidth: 224,
+  enterSends: true,
+  showToolNames: false,
+  desktopNotices: false,
+  noticePreviews: false,
+  noticesMutedUntil: 0,
+  pinned: [],
+  panelWidth: 440,
+  listWidth: 256,
+  lookedAround: [],
+  seen: {},
+  shortcuts: {},
+});
+
+const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
+export function applyPrefs() {
+  const p = prefs.get();
+  const root = document.documentElement;
+  root.dataset.theme = p.theme === "system" ? (dark().matches ? "dark" : "light") : p.theme;
+  const saved = validPalette(p.palette) ? p.palette : undefined;
+  const selected = saved?.id ? paletteFiles.get().palettes.find((item) => item.id === saved.id) : saved;
+  const values = selected && tones(selected.accent, root.dataset.theme === "dark");
+  for (const key of paletteKeys) {
+    if (values) root.style.setProperty(key, values[key]);
+    else root.style.removeProperty(key);
+  }
+  root.lang = p.language;
+  root.style.setProperty("--text-scale", String(p.textScale));
+}
+export function watchPrefs() {
+  applyPrefs();
+  prefs.subscribe(applyPrefs);
+  watchPalettes(() => !!prefs.get().palette?.id, applyPrefs);
+  dark().addEventListener("change", applyPrefs);
+}

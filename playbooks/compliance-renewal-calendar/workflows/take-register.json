@@ -1,0 +1,498 @@
+{
+ "id": "take-register",
+ "title": "Read a client's list of registrations",
+ "summary": "The list the client sent is saved in the files folder and named here. A reading nobody has confirmed yet is only proposed and waits for you. A sheet that does not fit is refused whole and the client is told which row and column. A sheet that fits is shown to you and takes effect only when you accept it on the Client files screen. Every line becomes an item that is not yet checked.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "path",
+    "label": "Where the sheet is saved in the files folder",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "file",
+    "kind": "tool",
+    "title": "The saved sheet",
+    "config": {
+     "tool": "files.get",
+     "input": {
+      "path": "{{ trigger.path }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "have",
+    "kind": "tool",
+    "title": "How this client's lists are read",
+    "config": {
+     "tool": "objects.layouts",
+     "input": {
+      "name": "Register of renewals and filings",
+      "client": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "condition",
+    "title": "Has a reading been proposed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose",
+    "kind": "tool",
+    "title": "Propose how the list is read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Register of renewals and filings",
+      "client": "{{ trigger.client_id }}",
+      "layout": {
+       "type": "rc_item",
+       "columns": [
+        {
+         "name": "Item",
+         "field": "what"
+        },
+        {
+         "name": "Filed with or issued by",
+         "field": "authority"
+        },
+        {
+         "name": "Filing or licence",
+         "field": "kind"
+        },
+        {
+         "name": "How often",
+         "field": "repeat"
+        },
+        {
+         "name": "Next date or end date",
+         "field": "due_on"
+        },
+        {
+         "name": "Registration or licence number",
+         "field": "reference"
+        },
+        {
+         "name": "Documents it needs",
+         "field": "documents_needed"
+        }
+       ],
+       "dates": "dmy",
+       "key": [
+        "what",
+        "due_on"
+       ],
+       "on_existing": "skip",
+       "set": [
+        "client"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm_layout",
+    "kind": "human",
+    "title": "How {{ nodes.client.output.title }}'s list is read has not b",
+    "config": {
+     "question": "How {{ nodes.client.output.title }}'s list is read has not been confirmed. Open Client files, read the columns against a few rows of {{ trigger.path }} and confirm it, then run this again. Nothing was read from the file.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will confirm it"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirmed",
+    "kind": "condition",
+    "title": "Confirmed by you?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts.0.state }}",
+       "op": "eq",
+       "to": "confirmed"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "tool",
+    "title": "Read the sheet",
+    "config": {
+     "tool": "objects.import_file",
+     "input": {
+      "layout": "Register of renewals and filings",
+      "source": {
+       "file_id": "{{ nodes.file.output.id }}"
+      },
+      "set": {
+       "client": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "outcome",
+    "kind": "switch",
+    "title": "What came of it",
+    "config": {
+     "value": "{{ nodes.read.output.state }}",
+     "cases": [
+      {
+       "id": "proposed",
+       "label": "Waits for you",
+       "op": "eq",
+       "to": "proposed"
+      },
+      {
+       "id": "waiting",
+       "label": "Waits for you",
+       "op": "eq",
+       "to": "waiting"
+      },
+      {
+       "id": "repeat",
+       "label": "Already taken in",
+       "op": "eq",
+       "to": "repeat"
+      },
+      {
+       "id": "refused",
+       "label": "Does not fit",
+       "op": "eq",
+       "to": "refused"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "to_accept",
+    "kind": "human",
+    "title": "{{ trigger.path }} fits. It would add {{ nodes.read.output.c",
+    "config": {
+     "question": "{{ trigger.path }} fits. It would add {{ nodes.read.output.creates }} items to {{ nodes.client.output.title }}'s register, none of them checked. Open Client files, look at the rows and accept them; until you do nothing from this sheet is used.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "odd",
+    "kind": "human",
+    "title": "Reading {{ trigger.path }} gave an answer this work does not",
+    "config": {
+     "question": "Reading {{ trigger.path }} gave an answer this work does not know ({{ nodes.read.output.state }}). Nothing from it is used; look at Client files.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "why",
+    "kind": "code",
+    "title": "Say which rows do not fit",
+    "config": {
+     "code": "\nconst p = input.problems || [];\nconst out = p.slice(0, 15).map((x) => { const m = String(x.message || '').replace(/^Row \\d+(, column [^:]*)?: /, ''); return x.row ? (x.column ? 'Row ' + x.row + ', column \"' + x.column + '\": ' : 'Row ' + x.row + ': ') + m : m; });\nif (p.length > 15) out.push('and ' + (p.length - 15) + ' more problems.');\nif (!p.length) out.push('The file could not be read.');\nreturn {reasons: out};\n",
+     "input": {
+      "problems": "{{ nodes.read.output.problems }}"
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the note to the client",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "message": "register-refused",
+      "with": {
+       "filename": "{{ nodes.file.output.name }}",
+       "reasons": "{{ nodes.why.output.result.reasons }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_client",
+       "id": "{{ trigger.client_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rc_client",
+       "id": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Read; waits for you to accept",
+    "config": {},
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeat_end",
+    "kind": "end",
+    "title": "This sheet was taken in before; nothing changed",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Refused; the client is told why",
+    "config": {},
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_read",
+    "kind": "end",
+    "title": "Nothing was read",
+    "config": {},
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "file"
+   },
+   {
+    "from": "file",
+    "to": "have"
+   },
+   {
+    "from": "have",
+    "to": "exists"
+   },
+   {
+    "from": "exists",
+    "to": "confirmed",
+    "port": "yes"
+   },
+   {
+    "from": "exists",
+    "to": "propose",
+    "port": "no"
+   },
+   {
+    "from": "propose",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "confirmed",
+    "to": "read",
+    "port": "yes"
+   },
+   {
+    "from": "confirmed",
+    "to": "confirm_layout",
+    "port": "no"
+   },
+   {
+    "from": "confirm_layout",
+    "to": "not_read"
+   },
+   {
+    "from": "read",
+    "to": "outcome"
+   },
+   {
+    "from": "outcome",
+    "to": "to_accept",
+    "port": "proposed"
+   },
+   {
+    "from": "outcome",
+    "to": "to_accept",
+    "port": "waiting"
+   },
+   {
+    "from": "outcome",
+    "to": "repeat_end",
+    "port": "repeat"
+   },
+   {
+    "from": "outcome",
+    "to": "why",
+    "port": "refused"
+   },
+   {
+    "from": "outcome",
+    "to": "odd",
+    "port": "other"
+   },
+   {
+    "from": "odd",
+    "to": "not_read"
+   },
+   {
+    "from": "to_accept",
+    "to": "waiting"
+   },
+   {
+    "from": "why",
+    "to": "note"
+   },
+   {
+    "from": "note",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "stopped"
+   }
+  ]
+ }
+}

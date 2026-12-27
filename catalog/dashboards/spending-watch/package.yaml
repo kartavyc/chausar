@@ -1,0 +1,22 @@
+format: chausar.package/1
+kind: dashboard
+id: spending-watch
+version: 1.0.0
+title: Spending watch
+summary: "Where money goes: spending by month, category and who was paid."
+description: |
+  For keeping costs in view. Spending by month and by category, the people and companies paid
+  most, and the latest expenses. It only reads.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - objects.query
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: expense
+tags: [money]

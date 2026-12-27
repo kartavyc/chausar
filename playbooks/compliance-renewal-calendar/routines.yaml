@@ -1,0 +1,21 @@
+routines:
+  - id: find-referrers
+    title: Find accountants to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-referrers}
+    why: A weekly batch of a few firms keeps each note personal and leaves you time to read it before it goes.
+  - id: daily-reminders
+    title: Remind clients of dates coming up, and tell them of a date that has passed
+    schedule: {working_days: true, at: "08:30"}
+    do: {workflow: reminder-run}
+    why: A morning run each working day finds every date that has reached 30, 14, 7 or 1 day away, and every date that passed with no acknowledgement.
+  - id: monthly-view
+    title: Send each client their next ninety days
+    schedule: {monthly: 1, at: "08:00"}
+    do: {workflow: month-view}
+    why: One letter on the first of the month shows a client everything in the register, including what is not yet checked.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 2, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the second, after the month's letters, lets each invoice list what was done in the month.

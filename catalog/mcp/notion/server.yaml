@@ -1,0 +1,15 @@
+name: notion
+transport:
+  kind: http
+  url: https://mcp.notion.com/mcp
+  headers: {}
+sign_in: oauth
+tools:
+  reads:
+    - notion-search
+    - notion-query-data-sources
+  changes:
+    - notion-create-pages
+    - notion-update-page
+  sends:
+    - notion-create-comment

@@ -1,0 +1,180 @@
+customer:
+  who: Independent brokers, small brokerages, channel partners and small developers in Indian cities whose own website is a template page, a social media page or nothing, and whose enquiries arrive only through paid property portals.
+  size: One to twenty people. The owner or one sales person answers enquiries between site visits, and nobody looks after the website.
+  where: India, one city at a time, found on the brokers' own pages and on the state RERA authority's public register of agents.
+  buyer: The owner of the brokerage or the developer's sales head decides. A son or daughter who handles the firm's social media often asks for it first.
+  signals:
+    - A portal subscription is due for renewal and the broker says the leads from it were few or poor.
+    - A project the broker sells is launching and has a new registration that should be shown properly.
+    - The broker's present site shows no registration number, has no enquiry form or takes a long time to open on a phone.
+    - The broker wants enquiries that come to them directly, with the buyer's budget and timeline, rather than leads a portal also sells to others.
+  not_for:
+    - Brokers or developers who advertise a listing that needs a RERA registration and will not give one. The desk does not publish it, and a broker who insists is turned away.
+    - Anyone who wants promised returns, "RERA approved", fake scarcity counters, other developers' photos or reviews nobody gave on their site.
+    - Firms where nobody answers an enquiry within two days. A site that collects enquiries nobody answers wastes the buyer's time and the broker's money.
+
+problem:
+  statement: A broker's buyers look for them on a phone, find a slow template page with no registration, no prices and no way to ask a question, and go back to a portal where the same listing sits beside the competition. The broker pays the portal for each lead and learns little about the buyer before calling.
+  cost: Portal fees for leads the broker does not own, enquiries that come in without a budget or a timeline, and projects advertised without the registration details the authority expects, which the broker carries the risk of.
+  alternatives:
+    - A web agency builds a brochure site; the fee and the time are in the site-cost-brokers and site-cost-agents sources. The broker then has to pay again for every change.
+    - A free page on a social network or a website builder, kept by the broker's family, usually without registration numbers or an enquiry form.
+    - Staying on the portals alone and paying for each lead, which the portal-complaints source shows brokers resent.
+    - Nothing. Many small brokers work from referrals and WhatsApp alone.
+
+outcome:
+  statement: The broker gets a fast site in English and Hindi made from their own listing sheet, every listing showing its RERA registration and the authority's website, an enquiry form that asks for budget, timeline, loan and visit with consent, each enquiry passed on the same day sorted hot, warm or cold, and a folder and zip handed over after every change with what was checked and what changed.
+  measured_by: [sites_live, versions_handed_over, enquiries_received, hot_enquiries]
+
+offer:
+  name: Real estate website rebuild and monthly care
+  summary: You send your listing sheet and your registrations. We build your site from them in code, check every page before anyone sees it, show you each word to approve, hand it over as a folder your web person uploads, and keep it up to date each month with your enquiries passed on as they arrive.
+  deliverables:
+    - what: The broker's own listing sheet read in code, row by row. A row that does not fit is refused with the row and the reason; nothing is retyped by hand.
+      by: [listings]
+    - what: A site of fast static pages in English and Hindi, in one of four designs, made from the listings and the broker's details, with each listing's RERA registration and the authority's website on its page and in its structured data.
+      by: [make]
+    - what: Every word on the site proposed and approved by the broker before it goes on; the checks refuse claims, counts and promises of returns.
+      by: [words]
+    - what: A walkthrough of a listing, room by room from the broker's own photos in the order they walk it, with ways from room to room and the floor plan when they give one, the listing's registration on it, working offline from the handed-over folder.
+      by: [tour]
+    - what: A check of every page before each handover, a before and after against the broker's present site measured the same way, and a handover folder and zip with instructions for their web person, the checks and what changed.
+      by: [before, hand]
+    - what: An enquiry form with consent and spam protection; each enquiry sorted hot, warm or cold in code and passed on to the broker the same day.
+      by: [enquiries]
+  includes:
+    - what: Listing changes and rebuilds each month during the care plan, with a new handover after each.
+      by: [care]
+    - what: Our invoice, once for the build and monthly for the care plan.
+      by: [build-invoice, monthly]
+  excludes:
+    - Putting the site on a server, buying a domain or hosting, or changing the broker's DNS. Their web person uploads the folder; if they want us to, that is a separate connection the owner agrees to each time.
+    - Legal advice on what an advertisement must show, title checks, agreements or answers to the authority. The broker's advocate decides those.
+    - Writing the broker's words without their approval, scraping portals or other developers' pages, and taking photos the broker does not own.
+    - Calling buyers. The broker answers their own enquiries.
+  cycle: The build takes as long as the broker's words take to approve, usually a week or two. After the handover the care plan runs monthly, with enquiries passed on the day they arrive.
+  pilot: One project page, or the broker's five best listings, built and handed over first at the build fee, so the broker sees the site and the first month's enquiries before the care plan starts.
+
+pricing:
+  model: A fixed fee for building and handing over the site, then a monthly fee for keeping it up to date and passing on its enquiries.
+  components:
+    - id: build
+      label: Website built from your listings and handed over
+      kind: fixed
+      price: build_fee
+      when: Billed once, when the first version has passed its checks and been handed over.
+    - id: care
+      label: Monthly care, listing changes and enquiries
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month in which the site was live with you; the first and last months are charged as you chose.
+  guidance:
+    - Agencies' fees for a broker's brochure site are in the site-cost-brokers source and a solo agent's in the site-cost-agents source; quote five brokers a fixed scope before you settle yours.
+    - Price the build by listings and projects, and by how many rounds of words you expect; the words are where the time goes, not the code.
+    - The care plan is what keeps the site true. A site whose prices and possessions are a year old harms the broker; price the monthly fee so that a month of changes is covered.
+    - Never promise a number of enquiries. Show the broker what came in, sorted, and let the figures speak after three months.
+
+economics:
+  assumptions:
+    - id: owner_hours_build
+      label: Owner hours on one build, from listing sheet to handover
+      value: 8
+      unit: hours
+      source: estimate
+      note: "Most of it is reading words with the broker and checking registrations. Time the first three builds with a stopwatch and replace this."
+    - id: owner_minutes_month
+      label: Owner minutes a month on one broker's care plan
+      value: 90
+      unit: minutes
+      source: estimate
+      note: Listing changes, one rebuild and approving alerts. Time the first three months and replace it.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 700
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn doing other paid work.
+    - id: compute_cost
+      label: Model and messaging cost per broker per month
+      value: 250
+      unit: rupees
+      source: estimate
+      note: Models only draft first words and read replies; check the provider's usage report after the first month.
+    - id: agency_low
+      label: The low end of what an agency asks for a broker's brochure site
+      value: 50000
+      unit: rupees
+      source: site-cost-brokers
+      note: For comparison only; a vendor's figure.
+    - id: brokers_per_month
+      label: New brokers built in a month
+      value: 2
+      unit: brokers
+      source: estimate
+      note: What one owner can build alongside the care plans; the sites_live metric shows the real figure after a quarter.
+  formulas:
+    - id: build_margin
+      label: Left from one build after the owner's time
+      expr: params.build_fee - a.owner_hours_build * a.owner_hour_value
+      unit: rupees
+    - id: care_cost
+      label: Cost of one broker's care plan a month
+      expr: a.compute_cost + a.owner_minutes_month / 60 * a.owner_hour_value
+      unit: rupees
+    - id: care_margin
+      label: Left from one care plan a month
+      expr: params.monthly_fee - f.care_cost
+      unit: rupees
+    - id: month_from_builds
+      label: Left from a month's builds
+      expr: f.build_margin * a.brokers_per_month
+      unit: rupees
+    - id: agency_share
+      label: The build fee as a share of an agency's low price
+      expr: round(params.build_fee * 100 / a.agency_low, 1)
+      unit: percent
+  sensitivity:
+    - The owner's hours on a build decide the margin. A broker whose words go back and forth five times costs twice the hours; the first builds show who.
+    - The care plan's minutes decide how many brokers one person can keep. A broker with many listing changes a month needs a higher fee.
+    - Enquiries depend on the broker's buyers and their own promotion; the desk cannot promise them, so the fees must stand without them.
+
+limits:
+  - id: rera-shown
+    kind: law
+    rule: A listing that needs a registration to be advertised shows its RERA number and the authority's website on its page. A listing that needs one and has none is not published.
+    handling: Each listing's registration comes from the broker's sheet and is read on the authority's register by the owner before the build. The site engine holds back a listing marked as needing a registration that has none, and the check counts what was held back.
+    sources: [maharera-ads, completed-projects]
+    enforced_by: [listing_registered, broker_registered]
+  - id: no-banned-claims
+    kind: ethics
+    rule: No promised returns, no "RERA approved", no counters that pretend to scarcity, no reviews nobody gave and no photos the broker does not own.
+    handling: A broker who asks for such words is turned away at qualification in code. The site's own checks refuse promised returns and "RERA approved" in any approved text, and block the handover until the words change.
+    sources: [maharera-ads]
+    enforced_by: [no_banned_claims]
+  - id: advocate-decides
+    kind: professional
+    rule: What an advertisement legally must show, title and agreements belong to the broker and their advocate. The desk presents what the broker's records say.
+    handling: The proposal and the handover say so in plain words, and the desk removes content when the broker or their advocate asks.
+    sources: [maharera-ads, completed-projects]
+    enforced_by: [no_banned_claims]
+  - id: enquiry-consent
+    kind: privacy
+    rule: A visitor's details are used only to answer their enquiry, with their consent, and only by the broker whose site they wrote on.
+    handling: The form asks for consent before it sends. The alert goes to the broker only. What the visitor wrote stays in Websites, marked as outside text; the desk copies only their choices into its records.
+    sources: [dpdp-phasing]
+    enforced_by: [enquiry_sorted]
+  - id: owner-publishes
+    kind: platform
+    rule: Nothing is put online by the desk. The site is handed over as files.
+    handling: The broker's web person uploads the folder. The form's address is the owner's own Chausar, set by the owner on the Websites screen; while it is off, the call and WhatsApp links still work and the handover says so.
+    sources: [site-cost-brokers]
+    enforced_by: [handed_over_checked]
+
+check_before_relying:
+  - "What MahaRERA's circular on advertisements says word for word. Only news reports were read: the registration number, the authority's website and a QR code in project advertisements, prominently. The site shows the number and the website on every listing page. Chausar never draws a QR code: the authority's own QR picture for a project can be added from the content library on the Websites screen. Read the circular with the broker's advocate before the first handover in Maharashtra."
+  - Whether a completed project must still show its registration in Maharashtra. One report says not; the desk asks for every project's number anyway and holds a listing that needs one and has none.
+  - Other states' rules for advertisements. They differ; the owner reads the state authority's guidelines before building for a broker outside Maharashtra.
+  - "The DPDP rules' dates. Most duties are reported for about May 2027. The form asks for consent and says what the number is used for already; review the wording when the rules are final."
+  - "A walkthrough here is made of flat photos joined by ways from room to room, not a 3D capture. A walk you can turn around in, or a 3D model, needs a 360 camera or a capture service and the property owner's written permission; neither is in this playbook. The content studio's own walkthrough page takes 360 photos, but its pages are not part of the handed-over site."
+  - "Whether the property owner has agreed to photos of a home someone lives in being published. The broker sends only photos they own; ask them, for a resale flat, for the owner's written yes."

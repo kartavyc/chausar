@@ -1,0 +1,138 @@
+export const hi = {
+  "What should {name} do?": "{name} को क्या करना चाहिए?",
+  "Send to {name}": "{name} को भेजें",
+  "The chat, agent or draft changed. Review the task before sending.":
+    "चैट, एजेंट या ड्राफ़्ट बदल गया है। भेजने से पहले काम फिर से जाँचें।",
+  "Choose one active agent in a direct chat to use computer controls.":
+    "कंप्यूटर का इस्तेमाल करने के लिए सीधी चैट में एक सक्रिय एजेंट चुनें।",
+  "Wait for the work in this chat to finish before starting a computer task.":
+    "कंप्यूटर पर काम शुरू करने से पहले इस चैट का काम पूरा होने दें।",
+  "This agent doesn’t have the tools to use apps. Review its tools in Agents.":
+    "इस एजेंट के पास ऐप इस्तेमाल करने के साधन नहीं हैं। एजेंट सूची में इसके टूल जाँचें।",
+  "Use a plain text draft. Set aside the attached items or reply before starting a computer task.":
+    "सिर्फ़ टेक्स्ट वाला ड्राफ़्ट इस्तेमाल करें। कंप्यूटर पर काम शुरू करने से पहले संलग्न चीज़ें या जवाब अलग रख दें।",
+  "Remove mentions and slash commands so the task goes only to the selected agent.":
+    "काम सिर्फ़ चुने हुए एजेंट को भेजने के लिए मेंशन और स्लैश कमांड हटा दें।",
+  "Edits stay in this chat’s draft. Sending adds instructions to use only this app, then release control.":
+    "बदलाव इसी चैट के ड्राफ़्ट में रहते हैं। भेजने पर केवल इसी ऐप के इस्तेमाल और फिर नियंत्रण छोड़ने का निर्देश जुड़ता है।",
+  "Computer in use in {workspace}": "{workspace} में कंप्यूटर इस्तेमाल हो रहा है",
+  "Manage in {workspace}": "{workspace} में काम संभालें",
+  "Stop computer control in every workspace": "सभी वर्कस्पेस में कंप्यूटर नियंत्रण रोकें",
+  "Stopping blocks computer tasks in all workspaces. Allow them again one workspace at a time.":
+    "रोकने पर सभी वर्कस्पेस में कंप्यूटर के काम बंद हो जाएँगे। हर वर्कस्पेस में अलग से फिर अनुमति दें।",
+  "A teammate or an unused invitation can open this workspace. Start computer tasks in an unshared workspace.":
+    "कोई साथी या अप्रयुक्त निमंत्रण पाने वाला यह वर्कस्पेस खोल सकता है। कंप्यूटर के काम ऐसे वर्कस्पेस में शुरू करें जो साझा न हो।",
+  "Control ends after one minute without activity. App permissions stay in place.":
+    "एक मिनट तक कोई काम नहीं होने पर नियंत्रण छूट जाता है। ऐप की अनुमतियाँ बनी रहती हैं।",
+  "Find an app": "ऐप ढूँढें",
+  "No matching apps": "कोई ऐप नहीं मिला",
+  Period: "पूर्ण विराम",
+  "this computer": "इस कंप्यूटर",
+  Unavailable: "उपलब्ध नहीं है",
+  "Use computer": "कंप्यूटर इस्तेमाल करें",
+  "Computer settings": "कंप्यूटर की सेटिंग",
+  "You took control.": "आपने नियंत्रण लिया।",
+  "Take control": "नियंत्रण लें",
+  "Choose the apps Chausar can use in this workspace. Start a task from Home or a direct chat.":
+    "चुनें कि इस कार्यक्षेत्र में चौसर कौन से ऐप इस्तेमाल कर सकता है। होम या सीधी चैट से काम शुरू करें।",
+  "All computer tasks are blocked in this workspace until you allow them again.":
+    "जब तक आप फिर से अनुमति नहीं देते, इस कार्यक्षेत्र में कंप्यूटर के सभी काम रुके रहेंगे।",
+  "Check permissions again": "अनुमतियाँ फिर से जाँचें",
+  "Refresh open apps": "खुले ऐप की सूची फिर से देखें",
+  "Open an app and refresh this list to add it. Access stays on until you turn it off.":
+    "ऐप खोलकर सूची फिर से देखें। बंद करने तक अनुमति बनी रहती है।",
+  "Saved access": "सहेजी गई अनुमति",
+  "Access changed. Check the app and try again.": "अनुमति बदली है। ऐप जाँचकर फिर कोशिश करें।",
+  "Use computer controls only in the selected open app (process {pid}). Check it is still allowed before acting. Stop if it closes or another app is needed. Release control when finished.":
+    "सिर्फ़ चुने गए खुले ऐप (प्रक्रिया {pid}) में कंप्यूटर इस्तेमाल करें। काम शुरू करने से पहले अनुमति जाँचें। ऐप बंद हो जाए या किसी और ऐप की ज़रूरत हो तो रुक जाएँ। काम पूरा होने पर नियंत्रण छोड़ दें।",
+  "Tasks run on {computer}. Only apps you allow in Settings are available.":
+    "काम {computer} पर चलते हैं। सिर्फ़ सेटिंग में अनुमति पाए ऐप उपलब्ध हैं।",
+  "Computer control is stopped. Allow it again in Settings.":
+    "कंप्यूटर नियंत्रण रोक दिया गया है। सेटिंग में फिर से अनुमति दें।",
+  "You have control. Hand it back or stop the task in Settings.":
+    "नियंत्रण आपके पास है। सेटिंग में इसे वापस सौंपें या काम रोकें।",
+  "An agent is already using this computer.": "एक एजेंट पहले ही यह कंप्यूटर इस्तेमाल कर रहा है।",
+  "Allow Chausar to control apps first. You can choose which apps it may use.":
+    "पहले चौसर को ऐप नियंत्रित करने की अनुमति दें। आप चुन सकते हैं कि वह कौन से ऐप इस्तेमाल करे।",
+  "App to use": "खुला ऐप",
+  "Open the app you want to use, allow it in Settings, then refresh.":
+    "जिस ऐप को इस्तेमाल करना है उसे खोलें, सेटिंग में अनुमति दें और फिर सूची ताज़ा करें।",
+  "What should Chausar do?": "चौसर क्या करे?",
+  "Summarise the open document and list the next steps.": "खुले दस्तावेज़ का सार और अगले कदम लिखें।",
+  "Screen capture is off. Chausar can still use readable app controls.":
+    "स्क्रीन की तस्वीर लेना बंद है। चौसर फिर भी ऐप के पढ़ने योग्य बटन इस्तेमाल कर सकता है।",
+  "Start in chat": "चैट में शुरू करें",
+  "Computer control": "कंप्यूटर नियंत्रण",
+  "Right now": "अभी",
+  "Not in use": "इस्तेमाल में नहीं",
+  "An agent is in control": "नियंत्रण एक एजेंट के पास है",
+  "Handed to you": "आपको सौंपा गया",
+  Stopped: "रोका गया",
+  "Stop now": "अभी रोकें",
+  "Allow again": "फिर से अनुमति दें",
+  "Hand back": "वापस सौंपें",
+  "To stop at once from any app, press": "किसी भी ऐप से तुरंत रोकने के लिए दबाएँ",
+  "The stop shortcut needs the accessibility permission.": "रोकने के शॉर्टकट के लिए ऐक्सेसिबिलिटी अनुमति चाहिए।",
+  Permissions: "अनुमतियाँ",
+  "Control apps": "ऐप चलाना",
+  "See the screen": "स्क्रीन देखना",
+  "This system": "यह सिस्टम",
+  "{platform}, not yet tested": "{platform}, अभी जाँचा नहीं गया",
+  Allowed: "अनुमति है",
+  "Not allowed yet": "अभी अनुमति नहीं",
+  "Allow Chausar to control apps": "Chausar को ऐप चलाने की अनुमति दें",
+  "Allow Chausar to see the screen": "Chausar को स्क्रीन देखने की अनुमति दें",
+  "Open settings": "सेटिंग्स खोलें",
+  "Apps agents may use": "ऐप जिन्हें एजेंट इस्तेमाल कर सकते हैं",
+  "No apps with open windows": "किसी ऐप की खिड़की खुली नहीं",
+  "Allow {name}": "{name} की अनुमति दें",
+  "Kept out: {why}": "बाहर रखा गया: {why}",
+  "What was done": "क्या किया गया",
+  "Nothing yet.": "अभी कुछ नहीं।",
+  You: "आप",
+  Unknown: "अज्ञात",
+  "An agent": "एक एजेंट",
+  "Pressed a control": "एक बटन दबाया",
+  "Filled in a field": "एक खाना भरा",
+  Clicked: "क्लिक किया",
+  Typed: "टाइप किया",
+  "Pressed a key": "एक कुंजी दबाई",
+  Scrolled: "स्क्रॉल किया",
+  "Opened an app": "एक ऐप खोला",
+  "Read the controls": "बटन और खाने पढ़े",
+  "Took a picture": "तस्वीर ली",
+  "Handed back": "वापस सौंपा",
+  "This tells Chausar which app to use. To limit access to this app, turn off the others in Settings.":
+    "इससे चौसर को पता चलता है कि किस ऐप में काम करना है। सिर्फ़ इसी ऐप तक पहुँच रखने के लिए सेटिंग में दूसरे ऐप बंद करें।",
+  "Hand back lets Chausar use allowed apps again. It does not resend your request or restart a finished task.":
+    "वापस सौंपने पर चौसर फिर से अनुमत ऐप इस्तेमाल कर सकेगा। आपका अनुरोध दोबारा नहीं भेजा जाएगा और पूरा काम फिर शुरू नहीं होगा।",
+  "Press Escape twice within one second to stop in every workspace.":
+    "सभी वर्कस्पेस में रोकने के लिए एक सेकंड में दो बार Escape दबाएँ।",
+  "Handover note": "नियंत्रण सौंपते समय लिखा संदेश",
+  "Chose a menu command": "मेन्यू में एक विकल्प चुना",
+  "Read the menus": "मेन्यू पढ़े",
+  "Pointed out a control": "एक बटन दिखाया",
+  "Released control": "नियंत्रण छोड़ा",
+  "Allowed control again": "नियंत्रण की फिर से अनुमति दी",
+  "Released after a minute of inactivity": "एक मिनट से कोई काम न होने पर नियंत्रण छोड़ा",
+  "Released on restart": "फिर शुरू होने पर नियंत्रण छोड़ा",
+  "Stopped when app access was removed": "ऐप की अनुमति हटने पर रुका",
+  "Computer action": "कंप्यूटर पर काम",
+  "Menu command": "मेन्यू विकल्प",
+  "Key press": "कुंजी दबाना",
+  "Mouse click": "माउस क्लिक",
+  "Control press": "बटन दबाना",
+  "Field entry": "खाना भरना",
+  Scroll: "स्क्रॉल करना",
+  "Text entry": "टाइप करना",
+  "This workspace only. Typed words, keys, handover notes and pictures stay out of this list.":
+    "सिर्फ़ इस वर्कस्पेस का रिकॉर्ड। इसमें टाइप किए गए शब्द, दबाई गई कुंजियाँ, नियंत्रण सौंपते समय के संदेश और तस्वीरें शामिल नहीं हैं।",
+  "Needs review only": "सिर्फ़ जाँच के लिए",
+  "Permission missing": "अनुमति नहीं मिली",
+  "No change detected": "कोई बदलाव नहीं दिखा",
+  "Outcome unknown": "परिणाम अज्ञात है",
+  "No issues recorded.": "कोई समस्या दर्ज नहीं हुई।",
+  "Latest activity": "ताज़ा गतिविधि",
+  "Newer activity": "नई गतिविधि",
+  "Older activity": "पुरानी गतिविधि",
+};

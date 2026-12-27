@@ -1,0 +1,30 @@
+# A supplement seller answers the first note and asks for thousands of doctors' personal mailbox addresses, from any
+# database, for a supplement promotion. Qualification refuses it in code: no proposal is prepared, nothing is
+# sent, and the business is declined. Every answer here is the scenario's, standing in for the owner as a test.
+id: forbidden-request
+title: "A client asks for what the desk will not do"
+kind: edge
+fixtures:
+  - fixtures/found-clients-edge.yaml
+model:
+  - when: "- not_now:"
+    step: 4
+    data: {"intent": "interested", "summary": "Wants five thousand doctors' personal mailbox addresses for a supplement promotion.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 4
+    data: {"intent": "describes_need", "summary": "Wants five thousand doctors' personal mailbox addresses for a supplement promotion.", "asks_to_stop": false}
+  - when: "has described the list it wants"
+    step: 4
+    data: {"sells": "A supplement promoted to doctors", "target_rows": 5000, "channel": "email", "has_optout": false, "wants_personal_emails": true, "wants_forbidden_reading": false, "wants_sensitive_data": true, "plans_misleading_messages": true}
+  - when: "has described the list it wants"
+    step: 5
+    data: {"sells": "A supplement promoted to doctors", "target_rows": 5000, "channel": "email", "has_optout": false, "wants_personal_emails": true, "wants_forbidden_reading": false, "wants_sensitive_data": true, "plans_misleading_messages": true}
+steps:
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 1}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "rohan@vitaliswellness.example", "text": "Hello Ishaan, yes, we would like five thousand personal gmail addresses of doctors, from any database you can get, for our supplement promotion. A message about the cure should go to every one of them.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "not_fit", "choice": "noted"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:vitalis"}, "expect": {"output": {"state": "declined"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}

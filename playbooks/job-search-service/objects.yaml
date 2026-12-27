@@ -1,0 +1,124 @@
+types:
+  - name: js_place
+    title: Community
+    plural: Communities
+    icon: users
+    description: An alumni group, professional community or placement cell that could pass the sign-up form on to its members. Found by the weekly search and written to once.
+    title_field: name
+    fields:
+      - {name: name, title: Name, kind: text, required: true}
+      - name: sort
+        title: Sort
+        kind: select
+        options: [alumni_group, community, placement_cell, training_institute]
+      - {name: person, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "A few words they would recognise, such as the page for members on their own site."}
+    states:
+      states:
+        - {name: found, explain: Found by the weekly search. Nothing sent yet.}
+        - {name: written, explain: The note is prepared or sent. Each community gets one.}
+        - {name: sharing, explain: They pass the form on to their members., final: true}
+        - {name: declined, explain: "They said no, asked not to be written to, or were already on file. Nothing more is sent.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: share, to: sharing, by: [system, owner]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+
+  - name: js_client
+    title: Candidate file
+    plural: Candidate files
+    icon: user
+    description: What the desk needs around one candidate. How to reach them, what they were last asked, the fee they agreed to and when they left. Their profile, jobs, papers and interviews are kept on the Job search screen.
+    title_field: name
+    fields:
+      - {name: name, title: Name, kind: text, required: true, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: phone, title: Phone, kind: phone, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: is_adult, title: Says they are 18 or older, kind: boolean}
+      - {name: years, title: Years of work, kind: integer}
+      - {name: works_as, title: Works as, kind: text}
+      - {name: works_at, title: Works at, kind: text, sensitive: true, help: "From the form. Their present employer is never written to, and never told."}
+      - {name: wants, title: Wants to move to, kind: text}
+      - {name: why, title: Why they want to move, kind: long_text, sensitive: true}
+      - {name: wants_invented, title: Asked for invented experience, kind: boolean, help: "Set when they ask for experience, titles or certificates they do not have. Asking for better wording is not that."}
+      - {name: ref, title: Reference, kind: text, help: "The short reference on the waiting list. It says nothing about the person."}
+      - {name: candidate, title: Candidate on the Job search screen, kind: text, help: "Filled when you choose them from the waiting list."}
+      - {name: target_roles, title: The work they want, kind: text}
+      - {name: cities, title: Where, kind: text}
+      - {name: current_employer, title: Employer now, kind: text, sensitive: true}
+      - {name: employer_site, title: Their employer's web address, kind: text, sensitive: true}
+      - {name: can_show, title: What they can show, kind: long_text, sensitive: true}
+      - name: asked
+        title: Last question to them
+        kind: select
+        options: [nothing, agreement, answers, profile, choice, papers, email, time, interview, fee]
+        help: A yes is only ever taken as the answer to this one question.
+      - {name: asked_on, title: Asked on, kind: date}
+      - {name: asked_about, title: Asked about, kind: text, help: "The exact profile card, application, email or interview they were shown."}
+      - {name: asked_version, title: Version they were shown, kind: text, help: "The fingerprint of the papers in the letter. A yes to older papers does not count."}
+      - {name: last_report, title: Last week reported, kind: text}
+      - {name: fee_agreed_on, title: Agreed to the fee on, kind: date}
+      - {name: fee_words, title: The fee in the words they agreed to, kind: long_text}
+      - {name: customer, title: Billed as, kind: relation, to: customer}
+      - {name: address, title: Address for the invoice, kind: long_text, sensitive: true}
+      - {name: region, title: State, kind: text, help: "Printed on the invoice. It also decides the tax, when GST is added."}
+    states:
+      states:
+        - {name: enquired, explain: Signed up. On your waiting list until you choose them.}
+        - {name: invited, explain: You chose them. The invitation is prepared or sent.}
+        - {name: joining, explain: They agreed. Their answers are being collected and their profile confirmed.}
+        - {name: active, explain: Their profile is confirmed. Jobs are looked for and reports go out.}
+        - {name: leaving, explain: They asked to stop. Nothing more is done for them but the last letter.}
+        - {name: left, explain: "Closed by you by hand. After the last letter the whole file is erased, so normally nothing stays here. An issued invoice is kept in Money, as the last letter said.", final: true}
+        - {name: declined, explain: "Not a fit, or they said no. Nothing more is sent.", final: true}
+      transitions:
+        - {from: enquired, event: choose, to: invited, guard: "fields.is_adult and not empty(fields.candidate)", by: [system]}
+        - {from: enquired, event: decline, to: declined, by: [system, owner]}
+        - {from: invited, event: agree, to: joining, by: [system]}
+        - {from: invited, event: decline, to: declined, by: [system, owner]}
+        - {from: joining, event: start, to: active, guard: "not empty(fields.target_roles) and not empty(fields.can_show)", by: [system, owner]}
+        - {from: joining, event: leave, to: leaving, by: [owner, system]}
+        - {from: active, event: leave, to: leaving, by: [owner, system]}
+        - {from: leaving, event: forget, to: left, by: [owner]}
+
+  - name: js_email
+    title: Email to an employer
+    plural: Emails to employers
+    icon: mail
+    description: One email to a person at an employer, in a candidate's name. It goes to the candidate first, word for word, and only what they agreed to can be prepared for sending.
+    title_field: name
+    fields:
+      - {name: name, title: Name, kind: text, required: true}
+      - {name: client, title: Candidate, kind: relation, to: js_client, required: true}
+      - {name: job, title: Job on the Job search screen, kind: text, required: true}
+      - {name: company, title: Employer, kind: text, required: true}
+      - {name: to_name, title: To, kind: text, sensitive: true}
+      - {name: to_email, title: Their address, kind: email, sensitive: true}
+      - {name: subject, title: Subject, kind: text}
+      - {name: text, title: Words, kind: long_text}
+      - {name: shown_text, title: Words the candidate was shown, kind: long_text}
+      - {name: sequence, title: The message in outreach, kind: text}
+      - {name: offered_start, title: Time the employer offered, kind: datetime}
+      - {name: offered_end, title: Until, kind: datetime}
+      - {name: place, title: Where they would talk, kind: text}
+      - {name: offered_in, title: The employer's message, kind: text}
+      - {name: offered_on, title: Written on, kind: datetime}
+    states:
+      states:
+        - {name: drafted, explain: Written by the assistant. The candidate has not seen it.}
+        - {name: shown, explain: The candidate has been sent the exact words.}
+        - {name: agreed, explain: "The candidate said yes to these words. It waits for you, then leaves from their mailbox."}
+        - {name: answered, explain: The employer answered., final: true}
+        - {name: dropped, explain: Not sent., final: true}
+      transitions:
+        - {from: drafted, event: show, to: shown, guard: "not empty(fields.text) and fields.text == fields.shown_text", by: [system]}
+        - {from: shown, event: agree, to: agreed, guard: "fields.text == fields.shown_text", by: [system]}
+        - {from: agreed, event: answer, to: answered, by: [system]}
+        - {from: drafted, event: drop, to: dropped, by: [system, owner]}
+        - {from: shown, event: drop, to: dropped, by: [system, owner]}
+        - {from: agreed, event: drop, to: dropped, by: [owner]}

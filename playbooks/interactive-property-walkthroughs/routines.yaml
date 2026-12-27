@@ -1,0 +1,11 @@
+routines:
+  - id: bill-halves
+    title: Bill the halves that fell due last month
+    schedule: {monthly: 1, at: "09:30"}
+    do: {workflow: bill-walkthroughs}
+    why: One run on the first keeps each half traceable to the yes or the handover it follows.
+  - id: find-homes
+    title: Look for homes far from the centre that a walkthrough would help
+    schedule: {weekly: wednesday, at: "10:00"}
+    do: {workflow: find-homes}
+    why: A few brokers a week, each written to once about one home, keeps every note specific and leaves time to read it.

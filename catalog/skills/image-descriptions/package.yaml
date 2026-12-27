@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: image-descriptions
+version: 1.0.0
+title: Image descriptions
+summary: Drafts contextual alternative text for photos, diagrams and charts.
+category: design
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [design]

@@ -1,0 +1,134 @@
+format: 1
+id: interactive-property-walkthroughs
+version: 1.0.0
+title: Property walkthroughs
+summary: A room-by-room walkthrough of one home from the broker's own photos, with its registration and floor plan, handed over as offline pages, made of flat photos rather than a 3D or 360 capture, and priced per home in two halves.
+category: real-estate
+tags: [real-estate, walkthrough, photos, rera, brokers]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: door
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, sites]
+
+parameters:
+  - id: business_name
+    question: What do you call this service, as clients will see it?
+    kind: text
+    sample: Ghar Darshan Walkthroughs
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your emails with?
+    kind: text
+    sample: Rohit Deshmukh
+    shareable: false
+  - id: desk_mailbox
+    question: Which of your connected mailboxes writes to clients?
+    help: Every note, price, question, walkthrough and invoice leaves from it, each after your yes.
+    kind: connection
+    sample: con_walks
+  - id: first_half
+    question: What do you ask for one home before you start, when the client says yes?
+    help: Billed on the first of the month after the yes. Weigh how many rooms a home usually has and how long a room sheet takes to get right.
+    kind: money
+    sample: "4000"
+  - id: second_half
+    question: What do you ask for the same home once the client says the walkthrough is right?
+    help: Billed on the first of the month after the handover. One round of corrections is included.
+    kind: money
+    sample: "4000"
+  - id: design
+    question: Which design should a walkthrough's pages use?
+    help: "Plain suits most homes, Ledger a firm with a formal look, Courtyard family homes, Tower a premium project."
+    kind: select
+    options: [plain, ledger, courtyard, tower]
+    default: plain
+  - id: also_hindi
+    question: Should each walkthrough have Hindi pages as well?
+    help: The room names and the few sentences on the page are given in Hindi too; you approve them like the English ones.
+    kind: boolean
+    default: true
+  - id: payment_terms_days
+    question: How many days do clients have to pay an invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details as they should appear on the note with your invoice.
+    help: Never a password or a card number.
+    kind: text
+    sample: "Ghar Darshan Walkthroughs, UPI ghardarshan@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service, for invoices with GST?
+    help: Your accountant gives it. Leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998386"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: read-own-pages
+    title: The scout may read brokers' own public pages
+    why: The weekly search reads brokers' own listing pages. It only reads; it never fills in a form or signs in.
+    rule: allow
+    tools: [browser.read]
+    agents: [scout]
+    count_per_day: 30
+  - id: no-direct-send
+    title: No agent sends anything itself
+    why: Every note goes through outreach, which keeps sending hours and do-not-contact lists and holds the exact words for your yes.
+    rule: deny
+    tools: [inbox.send]
+    agents: [reader, scout]
+  - id: no-publishing
+    title: Nothing is put online
+    why: A walkthrough is handed over as files for the client's own web person or their listing page. Putting it on a server would need a connection you set up; this playbook has none.
+    rule: deny
+    tools: [sites.form_address, sites.restore, sites.archive]
+    agents: [reader, scout]
+
+sources:
+  - id: maharera-ads
+    title: MahaRERA mandates prominent display of regulatory details in real estate ads
+    publisher: Free Press Journal
+    url: https://www.freepressjournal.in/mumbai/maharera-mandates-prominent-display-of-regulatory-details-in-real-estate-ads
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: "A news report that MahaRERA asks for the registration number and the authority's website to be shown prominently in project advertisements, as reported. The circular itself was not read."
+  - id: completed-projects
+    title: Registration number not a must to market completed projects, says MahaRERA
+    publisher: Housing.com
+    url: https://housing.com/news/registration-number-not-must-to-market-completed-projects-maharera
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: A report that completed projects may be exempt; unconfirmed, so a home marked as needing a number gets no walkthrough without one.
+  - id: dpdp-phasing
+    title: Analysis of India's DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    checked: "2026-12-16"
+    review_by: "2027-05-31"
+    supports: Duties under the Digital Personal Data Protection rules come in phases, most reported for about May 2027. A face or a name in a published photo is personal data, so photos with people in them are left out now.
+
+changes:
+  - "1.0.0: first release."

@@ -1,0 +1,95 @@
+# Three parties, one campaign. The creator gets only their own terms. The brand gets drafts, links
+# and figures with their sources, and no creator's address or fee unless that creator agreed to it.
+# Each text is written from records that hold both creators' fees and the brand's budget, and the
+# scenario asserts what is absent from it.
+id: who-sees-what
+title: A creator never sees another creator's fee or the brand's budget
+kind: unauthorised_change
+fixtures: [fixtures/running-campaign.yaml]
+steps:
+  - render:
+      message: creator-terms
+      record: tarun-agreement
+      with:
+        deliverables:
+          - fields: {label: "Tarun's Winter Spice reel", format: reel, draft_due_on: "2026-12-21", due_on: "2026-12-27"}
+      expect:
+        contains: ["9,500", "4,750", "It does not see your fee"]
+        absent: ["31,000", "15,500", "Meera", "meera@meeramakes.example", "150,000", "budget"]
+  - check:
+      id: no_fees_in_creator_text
+      message: creator-terms
+      record: tarun-agreement
+      with:
+        deliverables:
+          - fields: {label: "Tarun's Winter Spice reel", format: reel, draft_due_on: "2026-12-21", due_on: "2026-12-27"}
+      expect: pass
+  - render:
+      message: draft-for-review
+      record: meera-reel
+      with: {round: 1, label_check: found}
+      expect:
+        contains: ["Meera's Winter Spice reel", "round 1"]
+        absent: ["31,000", "9,500", "15,500", "meera@meeramakes.example", "150,000", "Tarun"]
+  - render:
+      message: brand-update
+      record: chai-campaign
+      with:
+        today: "2026-12-30"
+        posts:
+          - {fields: {label: "Meera's Winter Spice reel", post_url: "https://instagram.example/p/meera-winter"}, state: verified}
+        results:
+          - fields: {name: "Meera's reel, first figures", views: 4100, likes: 500, comments: 31, link_clicks: 90, source: creator_screenshot, as_of: "2026-12-29"}
+      expect:
+        contains: ["the creator's own screenshot", "4,100", "live and checked, figures being collected", "have not estimated"]
+        absent: ["31,000", "9,500", "150,000", "meera@meeramakes.example", "tarun@taruntastes.example"]
+  - check:
+      id: no_private_in_brand_text
+      message: brand-update
+      record: chai-campaign
+      with: {today: "2026-12-30", posts: [], results: []}
+      expect: pass
+  - render:
+      message: advance-request
+      record: chai-campaign
+      with:
+        request:
+          handles: ["@meera.makes", "@tarun.tastes"]
+          count: 2
+          total: 40500
+          now: 20250
+          rest: 20250
+          by: "2026-12-20"
+          rest_by: "2027-01-12"
+          shared: [{handle: "@tarun.tastes", fee: 9500}]
+      expect:
+        contains: ["@meera.makes", "@tarun.tastes: ₹9,500", "₹40,500", "₹20,250", "20 December 2026", "It is not our fee", "UPI reelwise@okaxis"]
+        absent: ["31,000", "15,500", "@meera.makes: ", "150,000", "meera@meeramakes.example", "tarun@taruntastes.example"]
+  - render:
+      message: creator-brief
+      record: tarun-agreement
+      with:
+        deliverables:
+          - fields: {label: "Tarun's Winter Spice reel", draft_due_on: "2026-12-21", due_on: "2026-12-27"}
+      expect:
+        absent: ["31,000", "9,500", "Meera", "150,000"]
+  - check: {id: creator_may_be_asked, record: second-brand-agreement, expect: fail}
+  - check:
+      id: no_fees_in_creator_text
+      message: creator-terms
+      record: tarun-agreement
+      with:
+        deliverables:
+          - fields: {label: "Our budget for this campaign is 150000", format: reel, draft_due_on: "2026-12-21", due_on: "2026-12-27"}
+      expect: fail
+  - check:
+      id: no_private_in_brand_text
+      message: brand-update
+      record: chai-campaign
+      with:
+        today: "2026-12-30"
+        posts: []
+        results:
+          - fields: {name: "Meera's reel, pay her on UPI meera@okaxis", views: 10, source: creator_screenshot, as_of: "2026-12-29"}
+      expect: fail
+  - transition: {record: payment-no-reference, event: pay, expect: refused}

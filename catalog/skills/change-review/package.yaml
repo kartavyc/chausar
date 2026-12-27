@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: change-review
+version: 1.0.0
+title: Change review
+summary: Traces a proposed change to likely regressions and missing tests.
+category: product
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [product]

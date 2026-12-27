@@ -1,0 +1,156 @@
+//! Connect: the outside world. Connectors and their sign-in, MCP servers, the inbox for every
+//! channel, and calendars.
+//!
+//! Read `manifest` (what a connector promises), `connector` (the adapter contract), `signin`
+//! (connecting), `tools` (how connected services become `<connector>.<verb>` tools), then
+//! `inbox` and `calendar`.
+
+pub mod adapters;
+mod addresses;
+pub mod allowance;
+pub mod attach;
+pub mod belongs;
+pub mod calendar;
+pub mod connection;
+pub mod connector;
+mod directory;
+mod forget;
+mod held;
+pub mod http;
+pub mod hub;
+pub mod inbox;
+pub mod manifest;
+pub mod mcp;
+pub mod mcp_import;
+pub mod mcp_launch;
+pub mod mcp_oauth;
+pub mod mcp_place;
+pub mod need;
+pub mod oauth;
+pub mod poll;
+pub mod signin;
+pub mod tools;
+pub mod waking;
+pub mod who;
+pub mod wire;
+pub mod wording;
+
+use chausar_kernel::{Kernel, Migration, Module, Result, Setup};
+use std::sync::Arc;
+
+pub use connector::{Conn, Connector, Identity, Inbound};
+pub use hub::Hub;
+
+/// A hash of exactly what would leave (`Facts.content`): after a yes, a call runs only if it is
+/// still the same. Never include times or counters.
+pub(crate) fn content_hash(v: &serde_json::Value) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(v.to_string().as_bytes()))
+}
+
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { module: "connect", version: 1, sql: include_str!("sql/001_connections.sql") },
+    Migration { module: "connect", version: 2, sql: include_str!("sql/002_inbox.sql") },
+    Migration { module: "connect", version: 3, sql: include_str!("sql/003_calendar.sql") },
+    Migration { module: "connect", version: 4, sql: include_str!("sql/004_thread_accounts.sql") },
+    Migration { module: "connect", version: 5, sql: include_str!("sql/005_followup_actor.sql") },
+    Migration { module: "connect", version: 6, sql: include_str!("sql/006_followup_approval.sql") },
+    Migration { module: "connect", version: 7, sql: include_str!("sql/007_mcp_oauth.sql") },
+    Migration { module: "connect", version: 8, sql: include_str!("sql/008_mcp_switch.sql") },
+    Migration { module: "connect", version: 9, sql: include_str!("sql/009_forgotten_again.sql") },
+    Migration { module: "connect", version: 10, sql: include_str!("sql/010_belongs.sql") },
+    Migration { module: "connect", version: 11, sql: include_str!("sql/011_record_confirmed.sql") },
+    Migration { module: "connect", version: 12, sql: include_str!("sql/012_confirmed_move.sql") },
+    Migration { module: "connect", version: 13, sql: include_str!("sql/013_mcp_places.sql") },
+    Migration { module: "connect", version: 14, sql: include_str!("sql/014_reply_watch.sql") },
+    Migration { module: "connect", version: 15, sql: include_str!("sql/015_reply_address.sql") },
+    Migration { module: "connect", version: 16, sql: include_str!("sql/016_reply_facts.sql") },
+    Migration { module: "connect", version: 17, sql: include_str!("sql/017_reply_library.sql") },
+];
+
+pub struct Connect {
+    hub: Arc<Hub>,
+    /// Where attachments are kept, known once the module starts.
+    home: std::sync::OnceLock<std::path::PathBuf>,
+}
+impl Default for Connect {
+    fn default() -> Self {
+        Self::with(adapters::all())
+    }
+}
+impl Connect {
+    /// A module with a chosen set of connectors (tests add fixtures this way).
+    pub fn with(connectors: Vec<Arc<dyn Connector>>) -> Self {
+        Connect { hub: Arc::new(Hub::new(connectors)), home: Default::default() }
+    }
+    pub fn hub(&self) -> Arc<Hub> {
+        self.hub.clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl Module for Connect {
+    fn name(&self) -> &'static str {
+        "connect"
+    }
+    fn migrations(&self) -> Vec<Migration> {
+        // The address memory of `chausar_net` lives with connect.
+        MIGRATIONS.iter().chain(chausar_net::seen::MIGRATIONS).cloned().collect()
+    }
+    fn register(&self, s: &mut Setup) {
+        s.provide(self.hub.clone());
+        let hub = self.hub.clone();
+        s.provide(Arc::new(chausar_kernel::kernel::AppSignIn(Box::new(move || {
+            let browser = !hub.pending().is_empty();
+            browser || hub.mcp.flows().values().any(|flow| !flow.is_cancelled())
+        }))));
+        s.machine::<connection::ConnectionMachine>();
+        s.tools("connect", tools::Tools(self.hub.clone()));
+        signin::register(s);
+        allowance::register(s);
+        need::register(s);
+        mcp::register(s);
+        directory::register(s);
+        poll::register(s);
+        inbox::register(s);
+        calendar::register(s);
+        s.subscribe("connect.belongs", &["objects"], belongs::Watch);
+    }
+    fn also_known(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        f: &chausar_kernel::Forget,
+    ) -> Result<chausar_kernel::forget::Known> {
+        forget::also_known(c, f)
+    }
+    fn forget(
+        &self,
+        tx: &chausar_kernel::Tx,
+        f: &chausar_kernel::Forget,
+    ) -> Result<Option<Vec<chausar_kernel::Kept>>> {
+        forget::forget(tx, f, self.home.get().map(|p| p.as_path())).map(Some)
+    }
+    fn held(
+        &self,
+        c: &chausar_kernel::forget::ReadOnly<'_>,
+        f: &chausar_kernel::Forget,
+    ) -> Result<Option<chausar_kernel::forget::Held>> {
+        held::held(c, f).map(Some)
+    }
+    fn waking(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+    ) -> Result<Option<Vec<chausar_kernel::hold::Waking>>> {
+        waking::waking(c, ws).map(Some)
+    }
+    fn wake(&self, tx: &chausar_kernel::Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> {
+        waking::wake(tx, ws, keep)
+    }
+    async fn start(&self, k: &Kernel) -> Result<()> {
+        let _ = self.home.set(k.home().root().to_path_buf());
+        k.db().write(inbox::completion::recover)?;
+        poll::schedule_all(k)?;
+        Ok(())
+    }
+}

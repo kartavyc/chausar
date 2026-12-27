@@ -1,0 +1,1284 @@
+{
+ "id": "deliver-list",
+ "title": "Look at a sample, then deliver the list",
+ "summary": "You look at a sample of the checked rows, the oldest first. If they are right, every checked row goes on the list, which is written as a spreadsheet file, and a covering letter says how many rows it holds, which companies are in it, which have no published contact point and which were left out and why. For rows that replace others a shorter letter is made. Nothing is sent without your yes.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "order",
+    "kind": "tool",
+    "title": "The order",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.order_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "sample",
+    "kind": "tool",
+    "title": "The rows to look at",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "checked",
+         "accepted"
+        ]
+       }
+      ],
+      "limit": "{{ settings.params.sample_size }}",
+      "sort": [
+       {
+        "field": "found_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "any",
+    "kind": "condition",
+    "title": "Rows waiting?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.sample.output.rows | length) > 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "none",
+    "kind": "human",
+    "title": "No checked rows",
+    "config": {
+     "question": "No row is checked and waiting for this order, so nothing was delivered.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "sample_q",
+    "kind": "human",
+    "title": "Are these rows right?",
+    "config": {
+     "question": "Look at these {{ nodes.sample.output.rows | length }} rows with the pages they came from. If they are right, every checked row goes on the list.",
+     "choices": [
+      {
+       "id": "ok",
+       "label": "They are right, deliver"
+      },
+      {
+       "id": "more",
+       "label": "Not right, search again"
+      }
+     ],
+     "details": "{{ nodes.sample.output.rows }}"
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "back",
+    "kind": "tool",
+    "title": "Back to searching",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "event": "more_rows"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "all",
+    "kind": "tool",
+    "title": "Every checked row",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_accept",
+    "kind": "each",
+    "title": "For each checked row",
+    "config": {
+     "items": "{{ nodes.all.output.rows }}"
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "accept",
+    "kind": "tool",
+    "title": "Accept the row",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "accept"
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "accepted",
+    "kind": "tool",
+    "title": "Rows going on the list",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "accepted"
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "csv",
+    "kind": "tool",
+    "title": "Write the list as a sheet",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "message": "list-csv",
+      "with": {
+       "rows": "{{ nodes.accepted.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "file",
+    "kind": "tool",
+    "title": "Keep the sheet as a file",
+    "config": {
+     "tool": "files.write",
+     "input": {
+      "path": "lists/{{ nodes.order.output.fields.name }}-{{ today }}.csv",
+      "text": "{{ nodes.csv.output.body }}"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "order2",
+    "kind": "tool",
+    "title": "The order again",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.order_id }}"
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "which",
+    "kind": "switch",
+    "title": "First delivery or a replacement",
+    "config": {
+     "value": "{{ nodes.order2.output.state }}",
+     "cases": [
+      {
+       "id": "review",
+       "label": "First delivery",
+       "op": "eq",
+       "to": "review"
+      },
+      {
+       "id": "delivered",
+       "label": "A replacement",
+       "op": "eq",
+       "to": "delivered"
+      }
+     ]
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "wrong_stage",
+    "kind": "human",
+    "title": "Cannot deliver now",
+    "config": {
+     "question": "The order is not waiting for delivery, so nothing was sent.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "order_date",
+    "kind": "tool",
+    "title": "Record the day it was delivered",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.order_id }}",
+      "fields": {
+       "delivered_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "order_deliver",
+    "kind": "tool",
+    "title": "The list is delivered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "event": "deliver"
+     }
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_deliver",
+    "kind": "each",
+    "title": "For each row on the list",
+    "config": {
+     "items": "{{ nodes.accepted.output.rows }}"
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "row_date",
+    "kind": "tool",
+    "title": "Record the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "delivered_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "row_deliver",
+    "kind": "tool",
+    "title": "The row is delivered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "deliver"
+     }
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "with_contact",
+    "kind": "tool",
+    "title": "Rows delivered with a contact point",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "accepted"
+       },
+       {
+        "field": "contact_kind",
+        "op": "ne",
+        "value": "none"
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_contact",
+    "kind": "tool",
+    "title": "Rows delivered with no published contact point",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "accepted"
+       },
+       {
+        "field": "contact_kind",
+        "op": "eq",
+        "value": "none"
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "left_out",
+    "kind": "tool",
+    "title": "Rows left out",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "rejected",
+         "duplicate"
+        ]
+       },
+       {
+        "field": "reject_reason",
+        "op": "ne",
+        "value": "The page was read too long ago to deliver without looking again."
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 6440,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.order.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 6720,
+     "y": 0
+    }
+   },
+   {
+    "id": "stale",
+    "kind": "tool",
+    "title": "Rows whose page is too old",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "rejected"
+       },
+       {
+        "field": "reject_reason",
+        "op": "eq",
+        "value": "The page was read too long ago to deliver without looking again."
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 6720,
+     "y": 200
+    }
+   },
+   {
+    "id": "fits",
+    "kind": "condition",
+    "title": "As many rows as agreed, and none set aside as too old?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.with_contact.output.rows | length) >= nodes.order2.output.fields.target_rows }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ (nodes.stale.output.rows | length) == 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 6860,
+     "y": 200
+    }
+   },
+   {
+    "id": "short_q",
+    "kind": "human",
+    "title": "A shorter list than agreed",
+    "config": {
+     "question": "{{ nodes.order2.output.title }} was agreed at {{ nodes.order2.output.fields.target_rows }} rows. The list has {{ nodes.with_contact.output.rows | length }} with a contact point. {{ nodes.no_contact.output.rows | length }} more fit and publish none, and {{ nodes.stale.output.rows | length }} were set aside because the page was read too long ago. If you send it, the letter says this is all the search found, that the desk is not looking further unless the client asks, and names the companies set aside. Send it, or search again first?",
+     "choices": [
+      {
+       "id": "send",
+       "label": "Send it as it is"
+      },
+      {
+       "id": "again",
+       "label": "Search again first"
+      },
+      {
+       "id": "hold",
+       "label": "Hold it, I will decide"
+      }
+     ]
+    },
+    "position": {
+     "x": 6860,
+     "y": 400
+    }
+   },
+   {
+    "id": "short_back",
+    "kind": "tool",
+    "title": "Back to searching",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "event": "more_rows"
+     }
+    },
+    "position": {
+     "x": 7000,
+     "y": 400
+    }
+   },
+   {
+    "id": "letter",
+    "kind": "tool",
+    "title": "Write the covering letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "message": "list-delivery",
+      "with": {
+       "sampled": "{{ nodes.sample.output.rows }}",
+       "with_contact": "{{ nodes.with_contact.output.rows }}",
+       "no_contact": "{{ nodes.no_contact.output.rows }}",
+       "left_out": "{{ nodes.left_out.output.rows }}",
+       "stale": "{{ nodes.stale.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7000,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_contacts",
+    "kind": "tool",
+    "title": "No contact point in the letter",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "letter_has_no_contacts",
+      "record": "{{ trigger.order_id }}",
+      "text": "{{ nodes.letter.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7280,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter_ok",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.no_contacts.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7560,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ll_order",
+       "id": "{{ trigger.order_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter.output.subject }}",
+        "text": "{{ nodes.letter.output.body }}",
+        "files": [
+         "{{ nodes.file.output.id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ll_client",
+       "id": "{{ nodes.order.output.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7840,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter_bad",
+    "kind": "human",
+    "title": "The letter failed a check",
+    "config": {
+     "question": "The covering letter carried a contact point, so it was not prepared. Look at it before you try again.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.letter.output.body }}"
+    },
+    "position": {
+     "x": 8120,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_replace",
+    "kind": "each",
+    "title": "For each replacement row",
+    "config": {
+     "items": "{{ nodes.accepted.output.rows }}"
+    },
+    "position": {
+     "x": 8400,
+     "y": 0
+    }
+   },
+   {
+    "id": "rrow_date",
+    "kind": "tool",
+    "title": "Record the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "delivered_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8680,
+     "y": 0
+    }
+   },
+   {
+    "id": "rrow_deliver",
+    "kind": "tool",
+    "title": "The row is delivered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "deliver"
+     }
+    },
+    "position": {
+     "x": 8960,
+     "y": 0
+    }
+   },
+   {
+    "id": "next_owed",
+    "kind": "tool",
+    "title": "The oldest row still owed",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "bounced"
+       }
+      ],
+      "limit": 1,
+      "sort": [
+       {
+        "field": "reported_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "has_owed",
+    "kind": "condition",
+    "title": "A row still owed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.next_owed.output.rows | length) > 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 9520,
+     "y": 0
+    }
+   },
+   {
+    "id": "replaced",
+    "kind": "tool",
+    "title": "The row is replaced",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.next_owed.output.rows.0.id }}",
+      "event": "replace"
+     }
+    },
+    "position": {
+     "x": 9800,
+     "y": 0
+    }
+   },
+   {
+    "id": "owed",
+    "kind": "tool",
+    "title": "Rows still owed a replacement",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "bounced"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 10080,
+     "y": 0
+    }
+   },
+   {
+    "id": "new_rows",
+    "kind": "tool",
+    "title": "The replacement rows",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "delivered"
+       },
+       {
+        "field": "delivered_on",
+        "op": "eq",
+        "value": "{{ today }}"
+       }
+      ],
+      "limit": 1000,
+      "sort": [
+       {
+        "field": "company",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 10360,
+     "y": 0
+    }
+   },
+   {
+    "id": "rletter",
+    "kind": "tool",
+    "title": "Write the replacement note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "message": "replacement-note",
+      "with": {
+       "new_rows": "{{ nodes.new_rows.output.rows }}",
+       "owed": "{{ nodes.owed.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 10640,
+     "y": 0
+    }
+   },
+   {
+    "id": "rsend",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ll_order",
+       "id": "{{ trigger.order_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.rletter.output.subject }}",
+        "text": "{{ nodes.rletter.output.body }}",
+        "files": [
+         "{{ nodes.file.output.id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ll_client",
+       "id": "{{ nodes.order.output.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 10920,
+     "y": 0
+    }
+   },
+   {
+    "id": "nothing_owed",
+    "kind": "end",
+    "title": "No row was owed",
+    "config": {},
+    "position": {
+     "x": 11200,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Nothing delivered",
+    "config": {},
+    "position": {
+     "x": 11480,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Delivered; the letter waits for your approval",
+    "config": {},
+    "position": {
+     "x": 11760,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "order"
+   },
+   {
+    "from": "order",
+    "to": "sample"
+   },
+   {
+    "from": "sample",
+    "to": "any"
+   },
+   {
+    "from": "any",
+    "to": "sample_q",
+    "port": "yes"
+   },
+   {
+    "from": "any",
+    "to": "none",
+    "port": "no"
+   },
+   {
+    "from": "none",
+    "to": "stopped"
+   },
+   {
+    "from": "sample_q",
+    "to": "all",
+    "port": "ok"
+   },
+   {
+    "from": "sample_q",
+    "to": "back",
+    "port": "more"
+   },
+   {
+    "from": "back",
+    "to": "stopped"
+   },
+   {
+    "from": "all",
+    "to": "each_accept"
+   },
+   {
+    "from": "each_accept",
+    "to": "accept",
+    "port": "item"
+   },
+   {
+    "from": "each_accept",
+    "to": "accepted",
+    "port": "done"
+   },
+   {
+    "from": "accepted",
+    "to": "csv"
+   },
+   {
+    "from": "csv",
+    "to": "file"
+   },
+   {
+    "from": "file",
+    "to": "order2"
+   },
+   {
+    "from": "order2",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "which"
+   },
+   {
+    "from": "which",
+    "to": "with_contact",
+    "port": "review"
+   },
+   {
+    "from": "which",
+    "to": "each_replace",
+    "port": "delivered"
+   },
+   {
+    "from": "which",
+    "to": "wrong_stage",
+    "port": "other"
+   },
+   {
+    "from": "wrong_stage",
+    "to": "stopped"
+   },
+   {
+    "from": "with_contact",
+    "to": "no_contact"
+   },
+   {
+    "from": "no_contact",
+    "to": "left_out"
+   },
+   {
+    "from": "left_out",
+    "to": "stale"
+   },
+   {
+    "from": "stale",
+    "to": "fits"
+   },
+   {
+    "from": "fits",
+    "to": "letter",
+    "port": "yes"
+   },
+   {
+    "from": "fits",
+    "to": "short_q",
+    "port": "no"
+   },
+   {
+    "from": "short_q",
+    "to": "letter",
+    "port": "send"
+   },
+   {
+    "from": "short_q",
+    "to": "short_back",
+    "port": "again"
+   },
+   {
+    "from": "short_q",
+    "to": "stopped",
+    "port": "hold"
+   },
+   {
+    "from": "short_back",
+    "to": "stopped"
+   },
+   {
+    "from": "letter",
+    "to": "no_contacts"
+   },
+   {
+    "from": "no_contacts",
+    "to": "letter_ok"
+   },
+   {
+    "from": "letter_ok",
+    "to": "order_date",
+    "port": "yes"
+   },
+   {
+    "from": "letter_ok",
+    "to": "letter_bad",
+    "port": "no"
+   },
+   {
+    "from": "order_date",
+    "to": "order_deliver"
+   },
+   {
+    "from": "order_deliver",
+    "to": "each_deliver"
+   },
+   {
+    "from": "each_deliver",
+    "to": "row_date",
+    "port": "item"
+   },
+   {
+    "from": "each_deliver",
+    "to": "send",
+    "port": "done"
+   },
+   {
+    "from": "row_date",
+    "to": "row_deliver"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "letter_bad",
+    "to": "stopped"
+   },
+   {
+    "from": "each_replace",
+    "to": "rrow_date",
+    "port": "item"
+   },
+   {
+    "from": "each_replace",
+    "to": "owed",
+    "port": "done"
+   },
+   {
+    "from": "rrow_date",
+    "to": "rrow_deliver"
+   },
+   {
+    "from": "rrow_deliver",
+    "to": "next_owed"
+   },
+   {
+    "from": "next_owed",
+    "to": "has_owed"
+   },
+   {
+    "from": "has_owed",
+    "to": "replaced",
+    "port": "yes"
+   },
+   {
+    "from": "has_owed",
+    "to": "nothing_owed",
+    "port": "no"
+   },
+   {
+    "from": "owed",
+    "to": "new_rows"
+   },
+   {
+    "from": "new_rows",
+    "to": "rletter"
+   },
+   {
+    "from": "rletter",
+    "to": "rsend"
+   },
+   {
+    "from": "rsend",
+    "to": "done"
+   }
+  ]
+ }
+}

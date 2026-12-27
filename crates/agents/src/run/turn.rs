@@ -1,0 +1,498 @@
+//! One turn: give the agent what is new, let it work, save what it does, and decide what follows.
+
+use super::live::{self, Live};
+use super::waits::{self, kind};
+use super::write::Writer;
+use super::{Run, RunEvent, RunMachine, RunState, drive, flow, get};
+use crate::agent::{self, Agent};
+use crate::compact;
+use crate::context::{self, Assembled, Session};
+use crate::conversation;
+use crate::message::{self, MessageEvent};
+use crate::plan::{self, free::Free};
+use crate::session;
+use crate::toolbox::Toolbox;
+use crate::types::*;
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx};
+use chausar_providers::runtime::{Ended, TurnEvent, TurnRequest, Usage};
+use chausar_providers::{ProviderHub, Resolved, RunUsage};
+use rusqlite::params;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+mod events;
+mod failed;
+use failed::failed;
+
+/// A turn that shows no sign of life for this long is given up.
+const SILENCE: Duration = Duration::from_secs(45 * 60);
+/// What a runtime gets to end in good order after it was told to stop.
+const GRACE: Duration = Duration::from_secs(30);
+const MAX_FAILURES: u32 = 5;
+/// Tools that leave their own mark in the conversation, so a line saying they ran is noise.
+const UNSEEN: &[&str] = &[
+    "runs.plan",
+    "runs.goal",
+    "runs.report",
+    "runs.wait",
+    "view.show",
+    "messages.ask",
+    "tools.search",
+    "tools.call",
+    "skills.read",
+    "runs.output",
+];
+
+struct Turn<'a> {
+    k: &'a Kernel,
+    run: Run,
+    agent: Agent,
+    ctx: Ctx,
+    r: Resolved,
+    writer: Arc<Writer>,
+    started: Instant,
+    usage: Usage,
+    calls: u32,
+    /// Even a provider-managed command may have changed files without a tool call.
+    changed: bool,
+    /// Names as runtimes write them, back to ours.
+    names: HashMap<String, (String, String)>,
+    last_words: Option<String>,
+    /// A session is on record for this turn.
+    had: bool,
+}
+
+pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
+    let hub =
+        k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
+    let a = k.db().read(|c| agent::get(c, &run.agent_id))?;
+    let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
+    let turn_cancel = cancel.child_token();
+    let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
+    let r = match hub.resolve(k, &run.workspace_id, &run.choice) {
+        Ok(r) => r,
+        Err(e) => {
+            let provider = run.choice.provider_id.clone().unwrap_or_else(|| "default".into());
+            return failed(k, &hub, &run, &a, &provider, e, false);
+        }
+    };
+
+    // A provider may still know private notes from an earlier request, even when
+    // this one gets no such notes. Start from the visible conversation instead.
+    if run.turn == 0 && (run.computer_blocked || !crate::only::within(run.tools.as_deref(), "memory.search"))
+    {
+        k.db().write(|tx| {
+            let active = get(tx, &run.id)?;
+            if active.state == RunState::Working && active.turn == 0 {
+                session::drop_all(tx, &run.conversation_id, Some(&a.id), None)?;
+            }
+            Ok(())
+        })?;
+    }
+    let mut s = k.db().read(|c| context::session(c, &run.conversation_id, &a.id, &r.provider_id))?;
+    if !r.runtime.capabilities().sessions {
+        s.id = None;
+    }
+    s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
+
+    // A program's own tools change things the engine cannot see, so it has them only while the run
+    // may change anything, and loses them the moment it may not.
+    let mut free = match run.tools {
+        None => Free::take(k, &a.id, &run.id).await?,
+        Some(_) => None,
+    };
+    // Open the turn: from here a restart knows something was in progress.
+    let opened = k.db().write(|tx| open(tx, &run, &r, s))?;
+    let Some((run, a, s, told)) = opened else { return Ok(()) };
+    live::signal(k, &run, None);
+    let mut input = told.input.clone();
+    input.extend(context::attachments(&ctx, &told.files).await);
+    let system = k.db().read(|c| context::system(c, &run, &a))?;
+
+    let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
+    let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
+    let tools = Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?);
+    let none = run.tools.as_ref().is_some_and(Vec::is_empty);
+    let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
+    let (steer, steered) = mpsc::channel(32);
+    live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
+    let cwd = agent::agent_dir(k.home(), &a)?;
+    let req = TurnRequest {
+        run_id: run.id.clone(),
+        model: r.model.clone(),
+        effort: r.effort,
+        system,
+        input,
+        history: told.history.clone(),
+        session: s.id.clone(),
+        cwd,
+        extra_dirs: a.profile.extra_dirs.iter().map(Into::into).collect(),
+        mcp: lease.as_ref().map(|l| l.address.clone()),
+        tools,
+        output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
+        // Commands it runs by itself are not seen by policy, so one that may only look stays offline.
+        network: a.profile.network && run.autonomy > chausar_kernel::Autonomy::Suggest,
+        own_tools: run.tools.is_none() && free.is_some(),
+        cancel: turn_cancel.clone(),
+        steer: steered,
+    };
+    let names = k
+        .ops()
+        .iter()
+        .map(|o| (o.spec.name.replace(['.', '-'], "_"), (o.spec.name.clone(), o.spec.title.clone())))
+        .collect();
+    let mut t = Turn {
+        k,
+        run,
+        agent: a,
+        ctx,
+        r,
+        writer,
+        started: Instant::now(),
+        usage: Usage::default(),
+        calls: 0,
+        changed: false,
+        names,
+        last_words: None,
+        had: s.id.is_some(),
+    };
+
+    let (events, mut seen) = mpsc::channel(256);
+    let runtime = t.r.runtime.clone();
+    let mut over: Option<String> = None;
+    let mut killed = false;
+    let mut receipts = None;
+    let result = {
+        let work = runtime.turn_tracked(req, events, &mut receipts);
+        tokio::pin!(work);
+        let mut tick = tokio::time::interval(Duration::from_secs(5));
+        let mut heard = Instant::now();
+        let mut ending: Option<Instant> = None;
+        let shut = async {
+            match free.as_mut() {
+                Some(f) => f.over().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(shut);
+        let mut cut = false;
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut shut, if !cut => {
+                    cut = true;
+                    // The run goes on in a new turn, in which the program has no tools of its own.
+                    k.db().write(|tx| match super::holds(tx, &t.run.id, t.run.turn)? {
+                        true => {
+                            drive::cut(tx, &get(tx, &t.run.id)?, plan::FIRST.why)?;
+                            let why = vec![Part::note(plan::FIRST.why)];
+                            message::note(tx, &t.run.workspace_id, &t.run.conversation_id, why).map(drop)
+                        }
+                        false => Ok(()),
+                    })?;
+                    turn_cancel.cancel();
+                }
+                Some(e) = seen.recv() => {
+                    heard = Instant::now();
+                    let late = turn_cancel.is_cancelled() && !t.holds()?;
+                    if late && !matches!(e, TurnEvent::Started { .. } | TurnEvent::Usage(_)) {
+                        continue;
+                    }
+                    let money = matches!(e, TurnEvent::Usage(_));
+                    match t.event(e, &s, &told) {
+                        // No longer its turn. The runtime is told, and may still hand in its session.
+                        Err(e) if e.code == Code::Cancelled => turn_cancel.cancel(),
+                        Err(e) => break Err(e),
+                        Ok(()) => {}
+                    }
+                    if money && over.is_none() {
+                        over = t.over()?;
+                    }
+                }
+                r = &mut work => {
+                    while let Ok(e) = seen.try_recv() {
+                        t.event(e, &s, &told).or_else(|e| if e.code == Code::Cancelled { Ok(()) } else { Err(e) })?;
+                    }
+                    break r;
+                }
+                _ = tick.tick() => {
+                    if !t.holds()? {
+                        turn_cancel.cancel();
+                    }
+                    if turn_cancel.is_cancelled() && ending.get_or_insert_with(Instant::now).elapsed() > GRACE {
+                        killed = true;
+                        break Err(Error::new(Code::Cancelled, "This work was stopped."));
+                    }
+                    if over.is_none() {
+                        over = t.over()?;
+                    }
+                    if heard.elapsed() > SILENCE {
+                        turn_cancel.cancel();
+                        killed = true;
+                        break Err(Error::new(Code::Timeout, "The model stopped answering."));
+                    }
+                }
+            }
+            if over.is_some() {
+                turn_cancel.cancel();
+            }
+        }
+    };
+    if free.is_some() && killed {
+        // It would not end by itself and is being killed as a group: that takes a moment.
+        tokio::time::sleep(plan::free::KILLED).await;
+    }
+    drop((lease, free)); // the program is gone
+    let delivered =
+        live.close(&t.run.id, result.as_ref().ok().map(|e| e.leftover.as_slice()), receipts.as_ref());
+    if let Ok(e) = &result {
+        t.usage = e.usage.clone();
+    }
+    hub.report(k, &t.r.provider_id, result.as_ref().err().filter(|e| e.code != Code::Cancelled))?;
+    hub.record(
+        k,
+        RunUsage {
+            workspace_id: t.run.workspace_id.clone(),
+            run_id: t.run.id.clone(),
+            turn: t.run.turn,
+            agent_id: Some(t.agent.id.clone()),
+            provider_id: t.r.provider_id.clone(),
+            model: result.as_ref().ok().and_then(|e| e.model.clone()).or(t.r.model.clone()),
+            usage: t.usage.clone(),
+        },
+    )?;
+    if !t.holds()? {
+        let (session, why) = match &result {
+            Ok(e) => (e.session.as_deref(), "This work was stopped."),
+            Err(e) => (None, e.message.as_str()),
+        };
+        return t.let_go(session, why);
+    }
+    if k.stopping().is_cancelled() {
+        // Saved as it stands. The next start finds the turn open and continues it.
+        return t.writer.close(MessageEvent::Stop, Some("Chausar was stopped."));
+    }
+    match result {
+        Ok(e) => match t.ended(&e, &told, &delivered) {
+            Err(x) if x.code == Code::Cancelled => t.let_go(e.session.as_deref(), &x.message),
+            r => r,
+        },
+        Err(e) => {
+            let stopped = k.db().read(|c| Ok(get(c, &t.run.id)?.state != RunState::Working)).unwrap_or(true);
+            let event =
+                if e.code == Code::Cancelled || stopped { MessageEvent::Stop } else { MessageEvent::Fail };
+            t.writer.close(event, Some(&e.message))?;
+            if stopped {
+                return k.db().write(|tx| t.count(tx));
+            }
+            k.db().write(|tx| {
+                t.count(tx)?;
+                deliver(tx, &t.run, &delivered)
+            })?;
+            if let Some(why) = over {
+                let r = k.db().write(|tx| {
+                    tx.execute("UPDATE runs SET turn_open=0 WHERE id=?", [&t.run.id])?;
+                    drive::exhaust(tx, &get(tx, &t.run.id)?, &why)
+                })?;
+                live::signal(k, &r, None);
+                return Ok(());
+            }
+            failed(k, &hub, &t.run, &t.agent, &t.r.provider_id, e, t.calls > 0 || t.changed)
+        }
+    }
+}
+
+/// Number the turn and hand over everything the run has not heard yet. `None` if it was stopped.
+/// The agent and its session are read again here: making room may have taken minutes, and someone
+/// may have been forgotten since.
+fn open(tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<(Run, Agent, Session, Assembled)>> {
+    if get(tx, &run.id)?.state != RunState::Working {
+        return Ok(None);
+    }
+    crate::queue::request::recheck(tx, run)?;
+    let a = agent::get(tx, &run.agent_id)?;
+    let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
+    let s = if s.id == now.id {
+        s
+    } else {
+        Session { id: now.id.filter(|_| s.id.is_some()), ..Session::default() }
+    };
+    tx.execute("UPDATE runs SET turn=turn+1, turn_open=1, updated_at=? WHERE id=?", params![tx.now, run.id])?;
+    let run = get(tx, &run.id)?;
+    let mut inputs = context::undelivered(tx, &run.id)?;
+    if inputs.is_empty() {
+        inputs.push(context::Told {
+            id: 0,
+            kind: kind::RESUME.into(),
+            reference: None,
+            text: "Carry on.".into(),
+        });
+    }
+    let told = context::assemble(tx, &run, &a, &s, &inputs)?;
+    for i in &inputs {
+        tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
+    }
+    crate::memory::used(tx, &run, &told.memories)?;
+    Ok(Some((run, a, s, told)))
+}
+fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
+    for id in ids {
+        tx.execute("UPDATE run_inputs SET turn=? WHERE id=? AND run_id=?", params![run.turn, id, run.id])?;
+    }
+    Ok(())
+}
+
+fn short(v: &Value) -> Value {
+    let text = v.to_string();
+    if text.len() <= 6000 { v.clone() } else { json!(text.chars().take(4000).collect::<String>() + "…") }
+}
+
+impl Turn<'_> {
+    fn holds(&self) -> Result<bool> {
+        self.k.db().read(|c| super::holds(c, &self.run.id, self.run.turn))
+    }
+    fn used(&self) -> Used {
+        Used {
+            input_tokens: self.usage.input_tokens,
+            cached_tokens: self.usage.cached_tokens,
+            output_tokens: self.usage.output_tokens,
+            cost_micros: self.usage.cost_micros.unwrap_or(0),
+            ms: self.started.elapsed().as_millis() as u64,
+            turns: 1,
+            tool_calls: self.calls,
+        }
+    }
+    /// Whether a limit is reached while still working.
+    fn over(&self) -> Result<Option<String>> {
+        let mut now = self.used();
+        now.turns = 0; // counted when it ends; a turn in progress may always finish
+        self.k.db().read(|c| flow::over_limit_with(c, &self.run, &now))
+    }
+    /// Add what this turn used to the run.
+    fn count(&self, tx: &Tx) -> Result<()> {
+        let mut u = get(tx, &self.run.id)?.used;
+        u.add(&self.used());
+        flow::set_json(tx, &self.run.id, "used", &u)
+    }
+
+    /// The run was stopped, or this turn cut off, while the runtime was at work. What it said so far
+    /// was kept then or is kept now, and what it cost is counted.
+    fn let_go(&self, session: Option<&str>, why: &str) -> Result<()> {
+        self.writer.close(MessageEvent::Stop, Some(why))?;
+        self.k.db().write(|tx| {
+            if let Some(s) = session.filter(|_| get(tx, &self.run.id).is_ok_and(|r| r.turn != self.run.turn))
+            {
+                let (ws, conv) = (&self.run.workspace_id, &self.run.conversation_id);
+                session::leave(tx, ws, &self.r.provider_id, s, Some(conv))?;
+            }
+            self.count(tx)
+        })
+    }
+    /// The runtime finished its turn.
+    fn ended(&self, e: &Ended, told: &Assembled, delivered: &[i64]) -> Result<()> {
+        let text = if e.text.trim().is_empty() {
+            self.last_words.clone().unwrap_or_default()
+        } else {
+            e.text.clone()
+        };
+        if self.last_words.is_none() && !text.is_empty() {
+            self.writer.add(None, Part::text(text.clone()))?;
+        }
+        self.writer.model(e.model.clone())?;
+        self.writer.close(MessageEvent::Finish, None)?;
+        let run = self.k.db().write_as(&self.ctx.actor.to_string(), |tx| {
+            if !super::holds(tx, &self.run.id, self.run.turn)? {
+                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            self.count(tx)?;
+            deliver(tx, &self.run, delivered)?;
+            let run = get(tx, &self.run.id)?;
+            let seen = seen_upto(tx, &run, &self.agent.id, told.upto)?;
+            let id = e.session.as_deref().filter(|_| self.r.runtime.capabilities().sessions);
+            session::save(tx, &self.run, &self.r.provider_id, id, seen, Some(&self.usage), self.had)?;
+            tx.execute(
+                "UPDATE runs SET turn_open=0, failures=0, updated_at=? WHERE id=?",
+                params![tx.now, run.id],
+            )?;
+            if !text.is_empty() {
+                tx.execute("UPDATE runs SET result=? WHERE id=?", params![text, run.id])?;
+            }
+            self.decide(tx, &get(tx, &run.id)?, e, &text)
+        })?;
+        live::signal(self.k, &run, None);
+        Ok(())
+    }
+    fn decide(&self, tx: &Tx, run: &Run, e: &Ended, text: &str) -> Result<Run> {
+        if let Some(why) = &run.stuck {
+            return flow::end(tx, &run.id, RunEvent::Block, Some(why));
+        }
+        if waits::news(tx, &run.id)? {
+            return Ok(run.clone()); // something arrived meanwhile; it gets another turn
+        }
+        if !run.waiting.is_empty() {
+            tx.advance::<RunMachine>(
+                &run.id,
+                RunEvent::Wait,
+                Some(&run.waiting.iter().map(|w| w.title.as_str()).collect::<Vec<_>>().join(", ")),
+            )?;
+            flow::next(tx, &run.conversation_id)?;
+            return get(tx, &run.id);
+        }
+        let again = |text: String| -> Result<Run> {
+            tx.execute("UPDATE runs SET failures=?2 WHERE id=?1", params![run.id, self.run.failures + 1])?;
+            waits::tell(tx, &run.id, kind::CHECK, None, &text)?;
+            get(tx, &run.id)
+        };
+        if text.is_empty() {
+            if self.run.failures < 2 {
+                return again("Your last turn ended without an answer. Say what you found or did.".into());
+            }
+            return drive::fail(tx, run, &Error::unavailable("The model ended without an answer."));
+        }
+        if let Some(schema) = &run.output_schema {
+            match crate::json::fit(e.data.clone(), text, schema) {
+                Ok(v) => {
+                    tx.execute("UPDATE runs SET data=? WHERE id=?", params![v.to_string(), run.id])?;
+                }
+                Err(why) if self.run.failures < 2 => {
+                    return again(format!(
+                        "That answer cannot be used: {why}. Answer again with one JSON object that matches this schema and nothing else:\n{schema}"
+                    ));
+                }
+                Err(why) => {
+                    return drive::fail(
+                        tx,
+                        run,
+                        &Error::unavailable("The model did not give an answer in the form asked for.")
+                            .detail(why),
+                    );
+                }
+            }
+        }
+        if run.goal.as_ref().is_some_and(|g| !g.outcome.is_empty() || !g.criteria.is_empty()) {
+            tx.advance::<RunMachine>(&run.id, RunEvent::Check, None)?;
+            return get(tx, &run.id);
+        }
+        flow::end(tx, &run.id, RunEvent::Finish, None)
+    }
+}
+
+/// Everything up to here is known to the agent's session: what it was given, what it wrote, and
+/// what was passed to it while it worked.
+fn seen_upto(tx: &Tx, run: &Run, agent: &str, upto: i64) -> Result<i64> {
+    let first_unseen: Option<i64> = tx.query_row(
+        "SELECT min(seq) FROM messages WHERE conversation_id=?1 AND seq>?2 AND coalesce(agent_id,'')<>?3 AND sender<>'chausar'
+         AND id NOT IN (SELECT ref FROM run_inputs WHERE run_id=?4 AND turn IS NOT NULL AND ref IS NOT NULL)",
+        params![run.conversation_id, upto, agent, run.id],
+        |r| r.get(0),
+    )?;
+    Ok(match first_unseen {
+        Some(s) => s - 1,
+        None => conversation::last_seq(tx, &run.conversation_id)?.max(upto),
+    })
+}

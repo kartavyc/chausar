@@ -1,0 +1,76 @@
+# The deciding scenario. Every model answer and agent answer is scripted and says so in the correspondence; every approval and choice is the scenario's, standing in for the owner as a test. The clinic, its customers, its reviews and every number are invented.
+id: "the-story"
+title: "A clinic is found, agrees, and the desk asks its customers and drafts its replies for a month"
+kind: "normal"
+fixtures: ["fixtures/found.yaml"]
+model:
+  - {"when": "- not_now:", "step": 3, "data": {"intent": "interested", "summary": "A clinic with about 120 patients a week, its own profile, and patients who agreed to be contacted.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 3, "data": {"intent": "tells_about_business", "summary": "A clinic with about 120 patients a week, its own profile, and patients who agreed to be contacted.", "asks_to_stop": false}}
+  - {"when": "A prospect has described their business", "step": 3, "data": {"kind": "clinic", "weekly_customers": 120, "has_listing": true, "customers_agreed": true, "asked_for_forbidden": false, "forbidden_what": ""}}
+  - {"when": "- not_now:", "step": 7, "data": {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 7, "data": {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "- not_now:", "step": 10, "data": {"intent": "interested", "summary": "Answers the five onboarding questions.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 10, "data": {"intent": "answers_questions", "summary": "Answers the five onboarding questions.", "asks_to_stop": false}}
+  - {"when": "A new business has answered our onboarding questions", "step": 10, "data": {"contact_name": "Dr Neha Hegde", "review_link": "https://g.page/r/brightsmile-example/review", "customers_agreed": true, "region": "Karnataka", "address": "12 Church Street, Bengaluru 560001"}}
+  - {"when": "- not_now:", "step": 40, "data": {"intent": "interested", "summary": "Posted Arjun's reply, wants Anita's shorter, none for Hema.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 40, "data": {"intent": "reports_decision", "summary": "Posted Arjun's reply, wants Anita's shorter, none for Hema.", "asks_to_stop": false}}
+  - {"when": "A business whose reviews we draft replies for has written", "step": 40, "data": {"about": "Posted Arjun's reply on 21 December, wants Anita's reply shorter, no reply for Hema.", "reviewer": "Arjun M", "posted_on": "2026-12-21", "change": "Make Anita's reply shorter."}}
+steps:
+  - {"workflow": {"id": "find-businesses", "answers": {"search": {"recorded": 1}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "neha@brightsmile.example", "text": "Thank you for writing. We are a dental clinic and see about 120 patients a week. We manage our own Google profile, we have few reviews, and every patient ticks a box on our form saying we may contact them after a visit.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "neha@brightsmile.example", "text": "This is what we need. Please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "neha@brightsmile.example", "text": "1. Dr Neha Hegde. 2. https://g.page/r/brightsmile-example/review 3. Yes, every patient agrees. 4. Karnataka. 5. 12 Church Street, Bengaluru 560001.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "confirm_answers", "choice": "store"}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_bright"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_bright", "to": {"type": "rv_business", "id": "$fixture:bright"}}, "expect": {}}}
+  - {"workflow": {"id": "start-business", "input": {"business_id": "$fixture:bright"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:bright"}, "expect": {"output": {"state": "active"}}}}
+  - {"workflow": {"id": "take-visits", "input": {"business_id": "$fixture:bright", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nArjun Menon,arjun@mail.example,2026-12-17,BS-2201,yes,no\nLakshmi Iyer,lakshmi@mail.example,2026-12-17,BS-2202,yes,no\nJoseph Thomas,joseph@mail.example,2026-12-16,BS-2203,no,no\nPriya Nair,priya@mail.example,2026-12-16,BS-2204,yes,yes\nRohan Shetty,rohan@mail.example,2026-12-15,,yes,no\nMeera Kulkarni,meera@mail.example,2026-11-20,BS-2150,yes,no\nFaisal Khan,,2026-12-16,BS-2205,yes,no\nAnita Das,anita@mail.example,2026-12-17,BS-2206,yes,no\nKaran Bhatt,karan@mail.example,2026-12-16,BS-2207,yes,no\nArjun Menon,arjun@mail.example,2026-12-18,BS-2208,yes,no\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:bright"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 10}}]}}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:bright"}, {"field": "state", "op": "eq", "value": "asked"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 4}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:bright"}, {"field": "state", "op": "eq", "value": "skipped"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 6}}]}}}}
+  - {"approve": {"expect": 4}}
+  - {"next_hours": {"hours": 1}}
+  - {"sent": {"expect": 7}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 7}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:bright", "csv": "Reviewer,Stars,Review date,Review,Link\nArjun M,5,2026-12-18,\"Quick and friendly, the front desk was lovely.\",https://g.example/r/b1\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Arjun, thank you for the kind words about our front desk. It means a great deal to the team, and we hope to see you again. Warm regards, Bright Smile Dental Clinic"}}, "expect": {}}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:bright", "csv": "Reviewer,Stars,Review date,Review,Link\nAnita D,1,2026-12-18,Waited an hour and nobody told us why.,https://g.example/r/b2\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Anita, we are sorry that you waited so long and were not told why. That is not the experience we want anyone to have, and we would like to hear more from you. Please contact the clinic directly so that we can listen properly. Bright Smile Dental Clinic"}}, "expect": {}}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:bright", "csv": "Reviewer,Stars,Review date,Review,Link\nHema R,2,2026-12-17,\"Parking is hard and the room was warm.\",https://g.example/r/b3\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Hema, thank you for telling us about the parking and the warmth of the room. We will pass both on to the people who can improve them, and we would be glad to hear anything else you want to share. Bright Smile Dental Clinic"}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_review", "where": [{"field": "business", "op": "eq", "value": "$fixture:bright"}, {"field": "state", "op": "eq", "value": "drafted"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 3}}]}}}}
+  - {"workflow": {"id": "send-drafts", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 2}}
+  - {"sent": {"expect": 8}}
+  - {"reply": {"from": "neha@brightsmile.example", "text": "I posted the reply to Arjun today, 21 December. Please make the one for Anita shorter. Leave Hema alone, no reply.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "owner_active", "choice": "done"}}
+  - {"workflow": {"id": "review-decision", "input": {"review_id": "$record:rv_review:Arjun M", "decision": "posted", "replied_on": "2026-12-21"}, "expect": {}}}
+  - {"workflow": {"id": "review-decision", "input": {"review_id": "$record:rv_review:Hema R", "decision": "leave"}, "expect": {}}}
+  - {"workflow": {"id": "review-decision", "input": {"review_id": "$record:rv_review:Anita D", "decision": "redraft", "feedback": "Make it shorter."}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:rv_review:Anita D"}, "expect": {"output": {"state": "new"}}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Anita, we are sorry about the long wait and that nobody explained it. Please contact the clinic directly so that we can hear more. Bright Smile Dental Clinic"}}, "expect": {}}}
+  - {"workflow": {"id": "send-drafts", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"sent": {"expect": 9}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "neha@brightsmile.example", "contains": "Please contact the clinic directly so that we can hear more"}, "expect": {"output": {"count": 1}}}}
+  - {"next_day": {"days": 10}}
+  - {"workflow": {"id": "month-report", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "monthly-billing", "choices": {"issue_q": "hold"}, "expect": {}}}
+  - {"workflow": {"id": "monthly-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 1}}

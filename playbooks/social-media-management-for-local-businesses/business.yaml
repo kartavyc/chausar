@@ -1,0 +1,157 @@
+customer:
+  who: Owners of a local shop, salon, clinic, cafe, gym or coaching class who have a Facebook page and an Instagram account that sit idle or get a post once in a while.
+  size: One to twenty people; the owner or one person at the counter does everything and has no time for posts.
+  where: India, starting with shops the owner can walk into in one city.
+  buyer: The owner. One person at the shop sends the pictures and answers the monthly list.
+  signals:
+    - A new outlet is opening, or a festival season is a few weeks away and the page is silent.
+    - A competitor down the road has started to show up on Instagram.
+    - The nephew or the staff member who used to post has stopped.
+  not_for:
+    - Shops that want bought followers or likes, fake reviews, or a promise of sales.
+    - Shops that cannot send their own pictures; stock pictures are never used.
+    - Adult, gambling or unlicensed finance content.
+    - Clinics, finance and legal practices that want claims about results; they get plain posts only, read by their own licensed person before the shop says yes.
+
+problem:
+  statement: The page is idle because nobody has an hour a week for it. The owner knows a post would help, but a month of posts means ideas, captions, the right sizes, the right day and somebody remembering to press the button.
+  cost: A silent page means a shop that is not found when the neighbourhood searches for it. A full-time social role costs more than most small shops can carry (see the indeed-roles source), so the page stays empty.
+  alternatives:
+    - The owner or a relative posts when they remember, which stops in a busy month.
+    - A freelancer or agency sells a monthly plan, but the post count, reels and whether ads are included differ from one quote to the next (see upgrowth-pricing and upgrowth-packages).
+    - Meta Business Suite lets the shop schedule posts itself at no cost (see buffer-meta), but somebody still has to write and design them.
+
+outcome:
+  statement: Every month the shop sees all its posts, in full, before any of them goes out, says yes or asks for a change, and gets the posts on the days planned. At month end it sees how many were promised, how many went out and why each of the others did not, with only the figures its page or the shop itself gave.
+  measured_by: [posts_delivered, posts_missed, extra_posts, active_shops]
+
+offer:
+  name: Monthly posts desk
+  summary: We plan the month with you, write each post from your own pictures and your one offer, you say yes to the whole month, and the posts go out on their days. Next month you get a plain report.
+  deliverables:
+    - what: Your own pictures received, with a note of which ones the people shown agreed to, so only those are ever used.
+      by: [pictures]
+    - what: A plan of posts for the month, each with its day, its picture and its words, written from your own offer.
+      by: [plan, write]
+    - what: One letter that shows every post in full, so you can say yes to the month or ask for a change. If you change your mind after saying yes, or the offer changes, the posts it touches go back to you and are not posted until you say yes again.
+      by: [ask, keep-yes]
+    - what: The posts handed to the person who posts them, on the right day, from a list that holds only what you said yes to.
+      by: [post-day]
+    - what: A report after the month with the posts promised, the posts that went out, the reason for each that did not, and the figures you or your page gave us.
+      by: [report]
+  includes:
+    - what: The posts in the plan, as pictures with words, for Facebook and Instagram.
+      by: [plan, write]
+    - what: Extra posts you ask for, each charged on its own line.
+      by: [monthly]
+  excludes:
+    - Reels and video. They are priced separately by agencies, and this plan makes pictures with words only.
+    - Paid advertising and ad spend.
+    - Replying to comments and messages; the shop answers its own customers.
+    - Followers, likes or reviews bought for you, and promises of sales or reach.
+  cycle: Monthly, with the plan agreed before the month starts and a report after it ends.
+  pilot: One first month with a single shop, to time your own minutes per post before you fix the price.
+
+pricing:
+  model: A flat monthly fee for the posts in the plan, plus a fee for each extra post.
+  components:
+    - id: retainer
+      label: Monthly posts
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every shop active during it.
+    - id: extra_posts
+      label: Extra posts
+      kind: per_unit
+      price: extra_post_fee
+      unit: beyond the plan
+      when: Billed with the month, for the extra posts that went out in it.
+  guidance:
+    - Agencies publish prices for content only, for basic plans with eight to twelve posts, and for plans with reels; see upgrowth-pricing and upgrowth-packages. Say plainly that yours has no reels and no ad spend.
+    - Time your own minutes for the first shop, from the first picture to the last post, before you quote the next. The estimates here are yours to replace.
+    - Never promise followers, reach or sales. Report what the page and the shop gave you.
+
+economics:
+  assumptions:
+    - id: posts
+      label: Posts in the plan each month
+      value: 12
+      unit: posts
+      source: upgrowth-packages
+      note: The low end of the agency plans in the source, eight to twelve posts.
+    - id: minutes_per_post
+      label: Your minutes to write, check and design one post
+      value: 25
+      unit: minutes
+      source: estimate
+      note: Time the first month; the post writer drafts, you read.
+    - id: minutes_posting
+      label: Your minutes to post one post by hand
+      value: 6
+      unit: minutes
+      source: estimate
+      note: Time it with the first shop. Posting from a connected account would remove most of this.
+    - id: minutes_month_setup
+      label: Your minutes each month for the plan, the letter and the report
+      value: 60
+      unit: minutes
+      source: estimate
+      note: Time it with the first shop.
+    - id: second_round_share
+      label: Share of posts that need a second look after the shop's answer
+      value: 20
+      unit: percent
+      source: estimate
+      note: Count the posts that went back to the shop in the first month.
+    - id: owner_hour_value
+      label: What an hour of your time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: Your own figure.
+  formulas:
+    - id: minutes_per_shop
+      label: Your minutes per shop each month
+      expr: a.posts * (a.minutes_per_post + a.minutes_posting) + a.posts * a.second_round_share / 100 * a.minutes_per_post + a.minutes_month_setup
+      unit: minutes
+    - id: cost_per_shop
+      label: Your time per shop each month
+      expr: f.minutes_per_shop / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_shop
+      label: Margin per shop per month
+      expr: params.monthly_fee - f.cost_per_shop
+      unit: rupees
+  sensitivity:
+    - The minutes per post decide the margin. Time the first month before you quote more shops.
+
+limits:
+  - id: official-tools
+    kind: platform
+    rule: Posts go out only through the platforms' own tools or by hand. Instagram publishing needs a professional account, has a daily limit on posts and needs the picture on a public web address.
+    handling: With no connected account the desk hands you the list of approved posts for the day and you post them yourself; the list holds a post only while the shop's yes still stands.
+    sources: [meta-publishing, buffer-meta]
+    enforced_by: [post_ready, by_hand_due]
+  - id: advertising-labels
+    kind: law
+    rule: A paid partnership, a testimonial from a customer or a creator, and anything the shop is paid to say must be labelled as advertising. Health and finance claims have extra rules.
+    handling: A post that carries a testimonial or a partnership is marked as such and read by the shop before its yes. A clinic or finance shop gets plain posts only, read by its own licensed person, and a rule refuses a post that claims a result.
+    sources: [asci-faq, asci-health]
+    enforced_by: [no_claims, professional_read]
+  - id: customer-messages
+    kind: privacy
+    rule: What a shop's customers write to the shop is personal data of those customers.
+    handling: The desk never reads a shop's messages or comments and never asks for them. A shop that sends a screenshot of one is asked to cover the name.
+    sources: [dpdp-rollout]
+  - id: pictures-and-people
+    kind: ethics
+    rule: A picture is used only if the shop owns it and, where a person can be recognised, that person agreed.
+    handling: Each picture is recorded with whether permission was given; a picture without it is never put in a post, and one shop's pictures are never used for another shop.
+    sources: [asci-faq]
+    enforced_by: [picture_is_theirs]
+
+check_before_relying:
+  - The ASCI rules for health and finance advertising (2023) were read in a news summary, not in the regulator's own text. A clinic or finance shop is accepted only with its own licensed person reading each post.
+  - The Digital Personal Data Protection Rules 2025 were read in a news summary. The desk collects no customer data from a shop, so little depends on them, but check before you start storing any.
+  - The limits on Instagram posts a day and on the size of pictures came from Meta's documentation as it stood in December 2026 and change often. Read the page again before connecting an account.

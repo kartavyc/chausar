@@ -1,0 +1,31 @@
+export const spendHi = {
+  "Charged {amount}": "लिया गया शुल्क {amount}",
+  "Recorded {amount}": "दर्ज शुल्क {amount}",
+  "No estimate": "अनुमान नहीं है",
+  "Generation costs": "बनाने का ख़र्च",
+  "Confirmed costs": "पक्का ख़र्च",
+  "None recorded": "कुछ दर्ज नहीं है",
+  "Still estimated": "अभी अनुमानित",
+  "Per automated run": "हर स्वचालित रन में",
+  "Images and videos · {limit}": "तस्वीरें और वीडियो · {limit}",
+  "Edit limit": "सीमा बदलें",
+  "All generations here. Estimates stay separate until a charge is recorded.":
+    "यहाँ बनाई गई सभी चीज़ों का ख़र्च। शुल्क दर्ज होने तक अनुमान अलग दिखते हैं।",
+  "No price yet · {count}": "दाम अज्ञात · {count}",
+  "Pending or interrupted · {count}": "जारी या रुके हुए · {count}",
+  "Limit paid generations": "पैसे वाले काम की सीमा",
+  "Save limit": "सीमा सहेजें",
+  "This applies to each agent or workflow run. A request for four pictures counts as four. Interrupted requests still count. Work you start yourself is unaffected.":
+    "यह सीमा हर एजेंट या कार्यप्रवाह के एक बार चलने पर लागू होती है। चार तस्वीरों की एक माँग भी चार गिनी जाएगी। बीच में रुके अनुरोध भी गिने जाएँगे। खुद शुरू किए काम पर यह सीमा लागू नहीं होती।",
+  "Paid pictures and videos per run": "हर रन में शुल्क वाली तस्वीरें और वीडियो",
+  "Choose 0 to block automated requests, or a number up to 100.":
+    "स्वचालित अनुरोध रोकने के लिए 0 चुनें, या 100 तक कोई संख्या दें।",
+  "Edit charge": "शुल्क बदलें",
+  "Record charge": "शुल्क दर्ज करें",
+  "Amount on the provider bill": "प्रदाता के बिल की राशि",
+  "Save charge": "शुल्क सहेजें",
+  "Enter the total for this request, including all outputs. This updates the cost report only. No payment is made.":
+    "इस अनुरोध से बने सभी नतीजों की कुल राशि दें। इससे सिर्फ़ ख़र्च का ब्यौरा बदलेगा। कोई भुगतान नहीं होगा।",
+  "Amount charged": "लिया गया शुल्क",
+  "Check the currency code and decimal places.": "मुद्रा का कोड और दशमलव के बाद के अंक जाँचें।",
+};

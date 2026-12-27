@@ -1,0 +1,52 @@
+[package]
+name = "chausar-cli"
+description = "The `chausar` program: engine daemon, remote worker, command line and contract generator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "chausar"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chausar-engine = { path = "../engine" }
+chausar-kernel.workspace = true
+chausar-files = { path = "../files" }
+chausar-providers.workspace = true
+chausar-server.workspace = true
+chausar-market = { path = "../market" }
+clap.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+sha2.workspace = true
+hex.workspace = true
+aes-gcm = "0.10"
+getrandom = "0.3"
+zeroize = "1"
+regex = "1"
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+tar = "0.4"
+flate2 = "1"
+async-trait.workspace = true
+schemars.workspace = true
+futures-util = "0.3"
+tokio-tungstenite = "0.29"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", optional = true, features = ["sync-secret-service", "crypto-rust"] }
+
+[features]
+# Linux desktops: keep the engine key in the Secret Service (needs libdbus). Off for server builds.
+linux-keyring = ["dep:keyring"]

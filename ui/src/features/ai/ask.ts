@@ -1,0 +1,39 @@
+/**
+ * Choosing an AI ends with one short real question, which the engine asks. An accepted key or a
+ * signed-in account is not proof: it may have no credit, or no model that replies.
+ */
+import { useQueryClient } from "@tanstack/react-query";
+import { type Input, type Provider, useCall } from "@/engine";
+import { store, useStore } from "@/kit";
+
+/** Kept outside the rows, because a row moves to another list as soon as its AI is chosen. */
+const talk = store<Record<string, boolean>>(null, {});
+export const useAsking = () => useStore(talk);
+
+/** It was chosen and one of its models has really replied. */
+export const hasAnswered = (p: Provider) => p.connected && Boolean(p.answered_at);
+export const works = (p: Provider) => hasAnswered(p) && p.state === "ready" && p.works_here !== false;
+
+export function useAsk() {
+  const call = useCall();
+  const client = useQueryClient();
+  const run = async <T>(id: string, f: () => Promise<T>): Promise<T> => {
+    talk.set((v) => ({ ...v, [id]: true }));
+    try {
+      return await f();
+    } finally {
+      // The list first, so the old state is never seen between the two.
+      await client.invalidateQueries({ queryKey: ["providers.list"] }).catch(() => {});
+      talk.set((v) => ({ ...v, [id]: false }));
+    }
+  };
+  return {
+    /** Choose it. Throws what the engine said when the key or address was refused. */
+    connect: (input: Input<"providers.connect">) => run(input.id, () => call("providers.connect", input)),
+    /** Ask again. `message` says what went wrong, also when the AI itself is not to blame. */
+    ask: (id: string, model?: string) => run(id, () => call("providers.test", { id, model })),
+    /** Let a shut-in program reach these addresses as well; it is then asked again if it had failed. */
+    allow: (input: Input<"providers.set_hosts">) => run(input.id, () => call("providers.set_hosts", input)),
+    asking: (id: string) => Boolean(talk.get()[id]),
+  };
+}

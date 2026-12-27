@@ -1,0 +1,16 @@
+routines:
+  - id: find-practitioners
+    title: Find GST practitioners to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-practitioners}
+    why: A weekly batch of a few firms keeps each note personal and leaves you time to read it before it goes.
+  - id: daily-close
+    title: Close the months whose files are in, and ask for the ones that are not
+    schedule: {working_days: true, at: "10:30"}
+    do: {workflow: close-month}
+    why: A morning run on working days finds a month the day its last file is accepted, and asks for missing files once a week rather than daily.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the first, from recorded recoveries, keeps every figure on your invoice traceable.

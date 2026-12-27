@@ -1,0 +1,30 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { boot } from "./engine/servers";
+import { watchPrefs } from "./kit/prefs";
+import { App } from "./shell/app";
+import { Broken, Catch } from "./shell/broken";
+import { listenToDesktop } from "./shell/desktop";
+import { loadFeatures } from "./shell/features";
+import "./styles/base.css";
+
+const root = document.getElementById("root");
+// A start that breaks, or a shell that throws while drawing, shows plain words and a way on,
+// never an empty window.
+try {
+  boot();
+  watchPrefs();
+  listenToDesktop();
+  await loadFeatures();
+  if (root)
+    createRoot(root).render(
+      <StrictMode>
+        <Catch>
+          <App />
+        </Catch>
+      </StrictMode>,
+    );
+} catch (error) {
+  console.error("Chausar could not start:", error);
+  if (root) createRoot(root).render(<Broken error={error} where="start" />);
+}

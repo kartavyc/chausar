@@ -1,0 +1,17 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly reminders
+    every: month
+    for: {type: ar_practice, bill_to: customer, if: "state == 'active'"}
+    components: [retainer]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+disputes: A practice that questions a fee writes to you; you check it and, if it is wrong, issue a credit note.
+tax: GST is added as you chose when installing; your accountant decides the treatment.

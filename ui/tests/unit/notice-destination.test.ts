@@ -1,0 +1,26 @@
+import { it, expect } from "vitest";
+import { destination } from "@/features/home/notice-destination";
+
+it("opens exactly the verified approval, website panel or chat", () => {
+  const approval = { kind: "needs_you", key: "approval:ap_1", path: "/approvals/ap_1" };
+  expect(destination(approval)).toBe("/approvals?panel=approval:ap_1");
+  expect(destination({ ...approval, key: "approval:ap_2" })).toBeUndefined();
+  expect(destination({ kind: "enquiries", key: "site", path: "/?enquiries=site_2" })).toBe(
+    "/?panel=enquiries:site_2",
+  );
+  expect(destination({ kind: "agent_help", key: "agent_help", path: "/chat/room_1" })).toBe("/chat/room_1");
+  expect(destination({ kind: "agent_help", key: "agent_help", path: "/work" })).toBe(
+    "/work?focus=needs_help",
+  );
+  for (const path of [
+    "//other.test",
+    "/chat//other.test",
+    "/chat/chat_1?panel=approval:ap_2",
+    "/chat/..",
+    "/chat/room%2f2",
+    "/settings/devices",
+    "javascript:void(0)",
+  ]) {
+    expect(destination({ kind: "agent_done", key: "agent_done", path })).toBeUndefined();
+  }
+});

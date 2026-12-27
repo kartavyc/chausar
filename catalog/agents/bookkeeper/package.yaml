@@ -1,0 +1,36 @@
+format: chausar.package/1
+kind: agent
+id: bookkeeper
+version: 1.0.0
+title: Bookkeeper
+summary: Keeps invoices, payments and expenses straight and tells you who owes what.
+description: |
+  A teammate for the money side of a small business. It reads your invoices, payments and
+  expenses, records new ones when you hand them over, and tells you each week who owes what and
+  for how long. It drafts reminders with the payment reminder skill but never sends one: anything
+  that would leave Chausar waits for your yes.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+  packages:
+    - skill/payment-reminder
+may:
+  - objects.query
+  - objects.get
+  - money.summary
+  - money.receivables
+  - money.payment_record
+  - money.expense_record
+  - inbox.draft
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+  - records: payment
+tags: [invoices, payments, expenses, receivables]

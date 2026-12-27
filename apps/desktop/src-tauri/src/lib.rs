@@ -1,0 +1,693 @@
+//! Chausar's desktop shell. The UI is a client of the engine like any browser or phone (ADR 0003);
+//! the shell only does native things: the engine process, windows, the menu bar item, a global
+//! shortcut, notifications, deep links, file drops, the dock badge and starting at login.
+
+mod activity;
+mod app_menu;
+mod awake;
+mod chat_drop;
+mod computer;
+mod dock;
+mod engine;
+mod notify;
+mod palettes;
+mod permissions;
+mod picture;
+mod screen;
+mod screen_key;
+mod secure_key;
+mod tray;
+mod updates;
+
+use engine::{Conn, Engine, Problem};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{
+    AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+
+const SHORTCUT: &str = "CmdOrCtrl+Shift+Space";
+
+/// The connection for this app's own pages. Pages loaded from anywhere else have no access to
+/// commands (see capabilities/default.json), so the token never reaches a website.
+#[tauri::command]
+fn engine(state: tauri::State<'_, Arc<Engine>>) -> Result<Conn, String> {
+    state.conn().ok_or_else(|| "Chausar's engine is starting. Try again in a moment.".into())
+}
+
+/// Runs before any page script in the app's own pages: hands the UI its engine. Pages from
+/// anywhere else (the webview never should show one) get nothing. After an engine change the
+/// shell stores the new link for the session and reloads.
+fn init_script(app: &AppHandle) -> String {
+    let link = app
+        .state::<Arc<Engine>>()
+        .conn()
+        .map(|c| json!({ "url": c.url, "token": c.token, "name": "This computer", "platform": "desktop" }));
+    permissions::local_script(&format!(
+        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;",
+        link.map(|l| l.to_string()).unwrap_or_else(|| "null".into())
+    ))
+}
+fn window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    url: WebviewUrl,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, url)
+        .title("Chausar")
+        .initialization_script(init_script(app))
+        .on_permission_request(permissions::microphone_only)
+        .on_new_window({
+            let app = app.clone();
+            move |url, _| {
+                leave(&app, &url);
+                tauri::webview::NewWindowResponse::Deny
+            }
+        })
+        .on_download({
+            // The webview says where a file went only before it is written, so that is kept until it is.
+            let going = std::sync::Mutex::new(std::collections::HashMap::<String, std::path::PathBuf>::new());
+            move |_, event| {
+                let mut going = going.lock().unwrap_or_else(|e| e.into_inner());
+                match event {
+                    // Into the person's downloads folder, under a name nothing there has yet.
+                    tauri::webview::DownloadEvent::Requested { url, destination } => {
+                        let ours = matches!(url.scheme(), "blob" | "http" | "https");
+                        if ours {
+                            going.insert(url.to_string(), destination.clone());
+                        }
+                        ours
+                    }
+                    tauri::webview::DownloadEvent::Finished { url, path, success } => {
+                        if let Some(file) =
+                            path.or(going.remove(url.as_str())).filter(|f| success && f.exists())
+                        {
+                            show_file(&file);
+                        }
+                        true
+                    }
+                    _ => true,
+                }
+            }
+        })
+}
+/// A saved file, shown in its folder: otherwise nothing says that or where it was saved.
+fn show_file(file: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    hand_over(std::process::Command::new("/usr/bin/open").arg("-R").arg(file));
+    #[cfg(target_os = "windows")]
+    hand_over(std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    if let Some(folder) = file.parent() {
+        hand_over(std::process::Command::new("xdg-open").arg(folder));
+    }
+}
+/// Where a link that asks for a window of its own goes. The webview does nothing with one by itself.
+#[derive(Debug, PartialEq)]
+enum Goes {
+    /// To the browser, mail or phone program the person uses.
+    Outside,
+    /// One of Chausar's own pages, in another Chausar window.
+    Here(String),
+    Nowhere,
+}
+fn goes(url: &tauri::Url) -> Goes {
+    if permissions::app_link(url) {
+        let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
+        return Goes::Here(format!("{}{query}", url.path().trim_start_matches('/')));
+    }
+    match url.scheme() {
+        "http" | "https" | "mailto" | "tel" => Goes::Outside,
+        _ => Goes::Nowhere,
+    }
+}
+fn leave(app: &AppHandle, url: &tauri::Url) {
+    match goes(url) {
+        Goes::Outside => outside(url.as_str()),
+        Goes::Here(path) => {
+            let app = app.clone();
+            // Not from inside the webview's own callback, which waits for an answer.
+            tauri::async_runtime::spawn(async move { new_window(&app, WebviewUrl::App(path.into())) });
+        }
+        Goes::Nowhere => {}
+    }
+}
+/// The address is handed over as one argument, never through a shell.
+fn outside(url: &str) {
+    #[cfg(target_os = "macos")]
+    let mut c = std::process::Command::new("/usr/bin/open");
+    #[cfg(target_os = "windows")]
+    let mut c = std::process::Command::new("explorer.exe");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut c = std::process::Command::new("xdg-open");
+    hand_over(c.arg(url));
+}
+fn hand_over(c: &mut std::process::Command) {
+    match c.spawn() {
+        // Waited for, so that it does not stay behind as a finished process nobody collected.
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => eprintln!("{} could not be started: {e}", c.get_program().to_string_lossy()),
+    }
+}
+/// After the engine moved (restart on another port, new version): every window gets the new link.
+fn relink(app: &AppHandle) {
+    let Some(c) = app.state::<Arc<Engine>>().conn() else { return };
+    let link = json!({ "url": c.url, "token": c.token, "name": "This computer", "platform": "desktop" });
+    let script = permissions::local_script(&format!(
+        "sessionStorage.setItem('chausar.link',{});location.reload();",
+        serde_json::to_string(&link.to_string()).unwrap_or_default()
+    ));
+    for w in app.webview_windows().values() {
+        if w.url().is_ok_and(|url| permissions::local(w.label(), &url)) {
+            let _ = w.eval(&script);
+        }
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    let w = match app.get_webview_window("main") {
+        Some(w) => w,
+        None => match window(app, "main", WebviewUrl::default())
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(380.0, 480.0)
+            .build()
+        {
+            Ok(w) => w,
+            Err(_) => return,
+        },
+    };
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+}
+fn navigate(app: &AppHandle, path: &str) {
+    show_main(app);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.emit("navigate", path.to_string());
+    }
+}
+static WINDOWS: AtomicU32 = AtomicU32::new(1);
+fn new_window(app: &AppHandle, url: WebviewUrl) {
+    let n = WINDOWS.fetch_add(1, Ordering::Relaxed);
+    let _ =
+        window(app, &format!("main-{n}"), url).inner_size(1100.0, 760.0).min_inner_size(380.0, 480.0).build();
+}
+#[derive(Default)]
+struct QuitPrompt(AtomicBool);
+
+impl QuitPrompt {
+    fn begin(&self) -> bool {
+        !self.0.swap(true, Ordering::AcqRel)
+    }
+    fn cancel(&self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn quit(app: &AppHandle) {
+    if !app.state::<QuitPrompt>().begin() {
+        return;
+    }
+    let app = app.clone();
+    app.dialog()
+        .message("Chausar can keep working in the background after you quit: agents, routines and anything already running carry on, and you will see it when you come back.")
+        .title("Quit Chausar")
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::YesNoCancelCustom("Keep work running".into(), "Stop everything".into(), "Cancel".into()))
+        .show_with_result(move |r| match r {
+            MessageDialogResult::Custom(s) if s == "Keep work running" => app.exit(0),
+            MessageDialogResult::Yes => app.exit(0),
+            MessageDialogResult::Custom(s) if s == "Stop everything" => stop_then_exit(&app),
+            MessageDialogResult::No => stop_then_exit(&app),
+            _ => app.state::<QuitPrompt>().cancel(),
+        });
+}
+fn stop_then_exit(app: &AppHandle) {
+    let e = app.state::<Arc<Engine>>().inner().clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        e.stop();
+        app.exit(0);
+    });
+}
+
+fn damaged(app: &AppHandle, detail: String) {
+    let app = app.clone();
+    let e = app.state::<Arc<Engine>>().inner().clone();
+    e.stopping.store(true, Ordering::SeqCst);
+    app.dialog()
+        .message(format!("{detail}\n\nUse the latest backup? The damaged file is kept either way."))
+        .title("Chausar's data needs attention")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Use the latest backup".into(),
+            "Start with empty data".into(),
+            "Decide later".into(),
+        ))
+        .show_with_result(move |r| {
+            let outcome = match r {
+                MessageDialogResult::Custom(s) if s.starts_with("Use") => Some(e.restore_latest()),
+                MessageDialogResult::Yes => Some(e.restore_latest()),
+                MessageDialogResult::Custom(s) if s.starts_with("Start") => Some(e.recover_fresh()),
+                MessageDialogResult::No => Some(e.recover_fresh()),
+                _ => None,
+            };
+            if let Some(res) = outcome {
+                if let Err(err) = res {
+                    app.dialog()
+                        .message(err)
+                        .title("That did not work")
+                        .kind(MessageDialogKind::Error)
+                        .show(|_| {});
+                }
+                e.stopping.store(false, Ordering::SeqCst);
+            }
+        });
+}
+
+/// Keeps the engine up, the menu bar item current, the dock badge on "needs you" only, and tells
+/// the person when something new needs them.
+/// Shows what is new in `notices.list` of every workspace. What was already open when the app
+/// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
+/// briefing is shown only by whichever screen or device marks it shown first.
+fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
+    let Some(Value::Array(spaces)) = e.call("workspaces.list", json!({})) else { return };
+    let preferences = notify::current(app);
+    let several = spaces.len() > 1;
+    for w in spaces.iter().filter(|w| w["state"] == "active") {
+        let Some(ws) = w["id"].as_str() else { continue };
+        let Some(now) = e.call_in("notices.list", json!({}), Some(ws)) else { continue };
+        let quiet = now["quiet"] == true;
+        for n in now["list"].as_array().into_iter().flatten() {
+            if now["workspace_id"] != ws {
+                continue;
+            }
+            let Some(click) = notify::Click::from_notice(ws, n) else { continue };
+            let things: Vec<String> = n["things"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t.as_str().map(|t| format!("{ws}:{t}")))
+                .collect();
+            let briefing = n["kind"] == "briefing";
+            if things.iter().all(|t| told.contains(t)) || (first && !briefing) {
+                told.extend(things);
+                continue;
+            }
+            // Disabled notices should not build up. While muted, wait until it ends.
+            // A device that will not display a briefing must not claim it from another.
+            if !preferences.enabled {
+                if !briefing {
+                    told.extend(things);
+                }
+                continue;
+            }
+            if quiet || !preferences.allows(notify::now()) {
+                continue;
+            }
+            if briefing {
+                let id = n["key"].as_str().unwrap_or_default();
+                let mine = e
+                    .call_in("briefings.notice_shown", json!({ "id": id }), Some(ws))
+                    .is_some_and(|m| m["shown"] == true);
+                told.extend(things);
+                if !mine {
+                    continue;
+                }
+            } else {
+                told.extend(things);
+            }
+            let title = n["title"].as_str().unwrap_or_default();
+            // With several workspaces, the notice says whose it is.
+            let title = match (several, now["workspace"].as_str()) {
+                (true, Some(name)) => format!("{title} · {name}"),
+                _ => title.to_string(),
+            };
+            notify::workspace(app, &title, n["body"].as_str().unwrap_or_default(), click);
+        }
+    }
+}
+
+fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>) {
+    let e = app.state::<Arc<Engine>>().inner().clone();
+    let mut told: HashSet<String> = HashSet::new();
+    let mut first = true;
+    let mut damaged_shown = false;
+    let mut round: u32 = 0;
+    let mut use_of_computer = computer::Monitor::default();
+    loop {
+        #[cfg(target_os = "macos")]
+        awake::mac::poll(&app);
+        match e.ensure() {
+            Ok(Some(c)) => {
+                if first {
+                    // The first window opens once there is an engine to talk to.
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || show_main(&a));
+                } else {
+                    let _ = app.emit("engine-changed", json!({ "url": c.url, "version": c.version }));
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || relink(&a));
+                }
+            }
+            Ok(None) => {}
+            Err(Problem::Damaged(d)) if !damaged_shown => {
+                damaged_shown = true;
+                damaged(&app, d);
+            }
+            Err(Problem::Damaged(_)) => {}
+            Err(Problem::Other(d)) => {
+                let _ = status.set_text(format!("Engine not running: {}", d.lines().next().unwrap_or("")));
+            }
+        }
+        if let Some(h) = e.call("system.health", json!({})) {
+            let jobs = &h["jobs"];
+            let running = jobs["running"].as_i64().unwrap_or(0);
+            let queued = jobs["queued"].as_i64().unwrap_or(0) + jobs["waiting"].as_i64().unwrap_or(0);
+            let needs = h["pending_approvals"].as_i64().unwrap_or(0);
+            let text = match (running, queued, needs) {
+                (0, 0, 0) => "Nothing running".to_string(),
+                _ => format!("{running} running, {queued} waiting, {needs} need you"),
+            };
+            let control = use_of_computer.observe(e.call("computer.sessions", json!({})));
+            #[cfg(target_os = "macos")]
+            activity::mac::publish(&app, Some((&h, &control)));
+            if control.notify {
+                notify::deliver(
+                    &app,
+                    "Chausar used this computer",
+                    "Check Computer control in Settings. You can stop it from the menu bar.",
+                    "/settings/computer",
+                );
+            }
+            let _ = status.set_text(match control.label {
+                Some(label) => format!("{label} · {text}"),
+                None => text,
+            });
+            tray::STATE.store(
+                if needs > 0 || control.handover {
+                    tray::NEEDS
+                } else if running > 0 || control.busy {
+                    tray::WORKING
+                } else {
+                    tray::IDLE
+                },
+                Ordering::Relaxed,
+            );
+            for w in app.webview_windows().values() {
+                let _ = w.set_badge_count(if needs > 0 { Some(needs) } else { None });
+            }
+            // What the computer says by itself, every fifteen seconds, for every workspace this
+            // engine holds: the engine lists one notice per open thing in each workspace's language
+            // (several requests at once are one notice) and says whether it is the quiet hours.
+            if round.is_multiple_of(5) {
+                tell(&app, &e, &mut told, first);
+                first = false;
+            }
+            round = round.wrapping_add(1);
+        } else {
+            #[cfg(target_os = "macos")]
+            activity::mac::publish(&app, None);
+        }
+        std::thread::sleep(Duration::from_secs(3));
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let context = tauri::generate_context!();
+    let shared = Arc::new(Engine::new());
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+                // A second launch (or a deep link while running) comes here.
+                for a in argv.iter().filter(|a| a.starts_with("chausar://")) {
+                    open_link(app, a);
+                }
+                show_main(app);
+            }))
+            .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build());
+        if updates::configured(context.config().plugins.0.get("updater")) {
+            builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let builder = app_menu::mac::install(builder);
+    builder
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(shared)
+        .manage(QuitPrompt::default())
+        .manage(notify::Pending::default())
+        .manage(chat_drop::Drops::default())
+        .manage(updates::Updates::default())
+        .invoke_handler(permissions::trusted(tauri::generate_handler![
+            activity::activity_strip,
+            app_menu::desktop_menu,
+            awake::keep_awake,
+            picture::browser_picture,
+            chat_drop::take_chat_drop,
+            palettes::device_palettes,
+            palettes::show_palettes,
+            updates::desktop_update,
+            dock::agent_dock,
+            engine,
+            screen::select_screen,
+            screen_key::screen_shortcut,
+            screen_key::take_screen_selection,
+            secure_key::enter_connection_key,
+            notify::take_notice,
+            notify::notice_preferences
+        ]))
+        .setup(|app| {
+            let h = app.handle().clone();
+            #[cfg(target_os = "macos")]
+            app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
+            let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", "Open Chausar", true, None::<&str>)?;
+            #[cfg(target_os = "macos")]
+            let screen = MenuItem::with_id(app, "ask-screen", "Ask about screen…", true, None::<&str>)?;
+            let new = MenuItem::with_id(app, "new", "New window", true, None::<&str>)?;
+            let compact = MenuItem::with_id(app, "compact", "Agent dock", true, Some(SHORTCUT))?;
+            #[cfg(desktop)]
+            let login_on = {
+                use tauri_plugin_autostart::ManagerExt;
+                app.autolaunch().is_enabled().unwrap_or(false)
+            };
+            #[cfg(not(desktop))]
+            let login_on = false;
+            let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
+            let stop = MenuItem::with_id(
+                app,
+                "stop-computer",
+                "Stop computer control in all workspaces",
+                true,
+                None::<&str>,
+            )?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Chausar", true, None::<&str>)?;
+            let sep = || PredefinedMenuItem::separator(app);
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &status,
+                    &stop,
+                    &sep()?,
+                    &open,
+                    &new,
+                    #[cfg(target_os = "macos")]
+                    &screen,
+                    &compact,
+                    &sep()?,
+                    &login,
+                    &sep()?,
+                    &quit_item,
+                ],
+            )?;
+            #[cfg(target_os = "macos")]
+            screen_key::mac::install(app.handle(), &menu)?;
+            #[cfg(target_os = "macos")]
+            activity::mac::install(app.handle(), &menu, &app.state::<Arc<Engine>>().home)?;
+            let login2 = login.clone();
+            TrayIconBuilder::with_id("chausar")
+                .icon_templated(tray::idle_icon())
+                .tooltip("Chausar")
+                .menu(&menu)
+                .show_menu_on_left_click(true)
+                .on_menu_event(move |app, ev| match ev.id().as_ref() {
+                    #[cfg(target_os = "macos")]
+                    "screen-key" => screen_key::mac::toggle(app),
+                    #[cfg(target_os = "macos")]
+                    "ask-screen" => screen_key::mac::ask(app),
+                    #[cfg(target_os = "macos")]
+                    "strip" => activity::mac::toggle(app),
+                    "stop-computer" => computer::stop(app),
+                    "open" => show_main(app),
+                    "new" => new_window(app, WebviewUrl::default()),
+                    "compact" => dock::toggle(app),
+                    "quit" => quit(app),
+                    "login" => {
+                        #[cfg(desktop)]
+                        {
+                            use tauri_plugin_autostart::ManagerExt;
+                            let a = app.autolaunch();
+                            let on = a.is_enabled().unwrap_or(false);
+                            let _ = if on { a.disable() } else { a.enable() };
+                            let _ = login2.set_checked(a.is_enabled().unwrap_or(!on));
+                        }
+                    }
+                    _ => {}
+                })
+                .build(app)?;
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                if let Err(e) = app.global_shortcut().on_shortcut(SHORTCUT, |app, _, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        dock::toggle(app);
+                    }
+                }) {
+                    eprintln!("global shortcut unavailable: {e}");
+                }
+            }
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let h2 = h.clone();
+                app.deep_link().on_open_url(move |event| {
+                    for u in event.urls() {
+                        open_link(&h2, u.as_str());
+                    }
+                });
+                #[cfg(any(target_os = "linux", windows))]
+                let _ = app.deep_link().register_all();
+            }
+            let h3 = h.clone();
+            std::thread::spawn(move || tray::run(h3));
+            std::thread::spawn(move || supervise(h, status));
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            #[cfg(target_os = "macos")]
+            WindowEvent::Destroyed => {
+                picture::mac::end_source(window.label());
+                screen_key::mac::close(window);
+            }
+            // Closing the main window hides it: work carries on and the menu bar item stays.
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                #[cfg(target_os = "macos")]
+                picture::mac::end_source(window.label());
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                window.state::<chat_drop::Drops>().remember(window.label(), paths);
+                let list: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                let _ = window.emit("files-dropped", list);
+            }
+            _ => {}
+        })
+        .build(context)
+        .expect("Chausar's window could not be created")
+        .run(|app, event| match event {
+            // No windows left is not a reason to quit; only "Quit Chausar" is.
+            RunEvent::ExitRequested { api, code: None, .. } => {
+                api.prevent_exit();
+                // A Mac system Quit (for example from the Dock) needs the same
+                // choice as the app menu. Never prompt for a last-window close.
+                #[cfg(target_os = "macos")]
+                if app.get_webview_window("main").is_some() {
+                    quit(app);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show_main(app),
+            #[cfg(target_os = "macos")]
+            RunEvent::Exit => awake::mac::close(app),
+            _ => {
+                let _ = app;
+            }
+        });
+}
+
+/// `chausar://open/<path>` opens a place in the app; `chausar://pair?code=...` starts pairing.
+fn open_link(app: &AppHandle, link: &str) {
+    if let Some(path) = app_path(link) {
+        navigate(app, &path);
+    } else {
+        show_main(app);
+    }
+}
+
+fn app_path(link: &str) -> Option<String> {
+    if link.contains(|c: char| c.is_control() || c == '\\') {
+        return None;
+    }
+    let url = tauri::Url::parse(link).ok()?;
+    if url.scheme() != "chausar"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let path = match (url.host_str()?, url.path()) {
+        ("open", "") => "/",
+        ("open", path) if path.starts_with('/') && !path.starts_with("//") => path,
+        ("pair", "" | "/") => "/settings/devices",
+        _ => return None,
+    };
+    Some(match url.query() {
+        Some(query) => format!("{path}?{query}"),
+        None => path.into(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Goes, QuitPrompt, app_path, goes};
+
+    #[test]
+    fn quit_from_the_menu_and_held_keys_share_one_choice() {
+        let prompt = QuitPrompt::default();
+        assert!(prompt.begin());
+        assert!(!prompt.begin());
+        prompt.cancel();
+        assert!(prompt.begin());
+    }
+
+    #[test]
+    fn desktop_links_reach_only_the_requested_in_app_place() {
+        for (link, path) in [
+            ("chausar://open", "/"),
+            ("chausar://open/chat/abc?view=files#item", "/chat/abc?view=files"),
+            ("chausar://pair?code=sample", "/settings/devices?code=sample"),
+        ] {
+            assert_eq!(app_path(link).as_deref(), Some(path));
+        }
+        for other in ["https://open/", "chausar://open//other", "chausar://pairing", "chausar://pair/other"] {
+            assert_eq!(app_path(other), None);
+        }
+    }
+
+    #[test]
+    fn a_link_out_of_the_app_opens_where_the_person_reads_such_things() {
+        let to = |u: &str| goes(&tauri::Url::parse(u).unwrap());
+        assert_eq!(to("https://auth.openai.com/oauth/authorize?state=a&scope=b"), Goes::Outside);
+        assert_eq!(to("mailto:asha@example.com"), Goes::Outside);
+        assert_eq!(to("tauri://localhost/chat/cnv_1?view=files"), Goes::Here("chat/cnv_1?view=files".into()));
+        assert_eq!(to("http://tauri.localhost/market"), Goes::Here("market".into()));
+        for never in ["file:///Applications", "javascript:alert(1)", "data:text/html,x", "ssh://host"] {
+            assert_eq!(to(never), Goes::Nowhere, "{never}");
+        }
+    }
+}

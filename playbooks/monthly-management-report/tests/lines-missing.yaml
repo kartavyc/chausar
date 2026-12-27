@@ -1,0 +1,21 @@
+# The protection against reporting from nothing: the work refuses to report a month when the lines read do not match the file, so no report goes out and no item is made. An item without its rows behind it fails its own check, and so do figures that do not tie.
+id: lines-missing
+title: "A month marked ready whose lines cannot be read stops and comes to the owner"
+kind: missing_information
+fixtures: ["fixtures/lines-missing.yaml"]
+steps:
+  - {"check": {"id": "exception_traceable", "record": "item-ok", "expect": "pass"}}
+  - {"check": {"id": "exception_traceable", "record": "item-bad", "expect": "fail"}}
+  - {"check": {"id": "tb_balances", "record": "ok-month", "expect": "pass"}}
+  - {"check": {"id": "tb_balances", "record": "bad-month", "expect": "fail"}}
+  - {"check": {"id": "rows_agree", "record": "ok-month", "expect": "pass"}}
+  - {"check": {"id": "rows_agree", "record": "bad-month", "expect": "fail"}}
+  - {"check": {"id": "all_placed", "record": "ok-month", "expect": "pass"}}
+  - {"check": {"id": "all_placed", "record": "bad-month", "expect": "fail"}}
+  - {"check": {"id": "profit_adds_up", "record": "ok-month", "expect": "pass"}}
+  - {"check": {"id": "profit_adds_up", "record": "bad-month", "expect": "fail"}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:m0", "fields": {"has_tb": true, "tb_import": "imp_00000000000000000000000000000000", "tb_file": "trial-balance-nov.csv"}}, "expect": {}}}
+  - {"workflow": {"id": "close-month", "choices": {"calc_bad": "seen"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_month:Pragati Glass Depot 2026-11"}, "expect": {"output": {"state": "needs_owner"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "mm_exception", "where": [{"field": "client", "op": "eq", "value": "$record:mm_client:Pragati Glass Depot"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "mohan@pragatiglass.example", "contains": "management report"}, "expect": {"output": {"count": 0}}}}

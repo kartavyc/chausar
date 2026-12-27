@@ -1,0 +1,352 @@
+//! A server's follow-up is an owner decision inside an already authorised
+//! lookup. It is never a chat message, a durable permission or a replayable job.
+mod fields;
+use super::*;
+use chausar_kernel::{Actor, policy};
+use rmcp::model::{
+    ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationCapability, FormElicitationCapability,
+};
+use rmcp::service::{InboundStreamOrigin, RequestContext};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone, Serialize, JsonSchema)]
+struct McpForm {
+    id: String,
+    server_id: String,
+    server: String,
+    destination: String,
+    tool: String,
+    run_id: Option<String>,
+    message: String,
+    fields: Vec<fields::McpFormField>,
+    expires_at: Ms,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct McpAnswerForm {
+    id: String,
+    accept: bool,
+    values: Option<Value>,
+}
+
+#[derive(Clone)]
+struct Call {
+    workspace: String,
+    server_id: String,
+    title: String,
+    destination: String,
+    tool: String,
+    name: String,
+    effect: Effect,
+    access: String,
+    actor: Actor,
+    deadline: tokio::time::Instant,
+    stop: CancellationToken,
+}
+struct Waiting {
+    form: McpForm,
+    answer: oneshot::Sender<ElicitResult>,
+    cancelled: CancellationToken,
+}
+#[derive(Default)]
+struct Active {
+    count: usize,
+    call: Option<Call>,
+    waiting: Option<Waiting>,
+    asked: bool,
+}
+/// Each transport owns a separate instance, including after reconnect.
+/// The protocol allows a question without a parent ID over stdio. If more
+/// than one request overlaps, neither can accept an answer until both end.
+pub(super) struct Session {
+    active: Mutex<Active>,
+    pub(super) watch: catalog::Watch,
+}
+pub(super) struct Lease<'a>(&'a Session);
+
+impl Active {
+    fn clear(&mut self) {
+        if let Some(c) = self.call.take() {
+            c.stop.cancel();
+        }
+        self.waiting = None;
+    }
+    fn pending(&self, ws: &str) -> Option<(&Call, &Waiting)> {
+        let c = self.call.as_ref()?;
+        let w = self.waiting.as_ref()?;
+        (c.workspace == ws
+            && !c.stop.is_cancelled()
+            && !w.cancelled.is_cancelled()
+            && !w.answer.is_closed()
+            && tokio::time::Instant::now() < c.deadline)
+            .then_some((c, w))
+    }
+}
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let mut active = self.0.state();
+        active.clear();
+        active.count -= 1;
+    }
+}
+impl Session {
+    pub(super) fn new(ctx: &Ctx, s: &McpServer) -> Self {
+        Self { active: Mutex::default(), watch: catalog::Watch::new(ctx, s) }
+    }
+    fn state(&self) -> std::sync::MutexGuard<'_, Active> {
+        self.active.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub(super) fn other(&self) -> Lease<'_> {
+        self.start(None)
+    }
+    fn start(&self, call: Option<Call>) -> Lease<'_> {
+        let mut active = self.state();
+        active.clear();
+        active.count += 1;
+        active.asked = false;
+        if active.count == 1 {
+            active.call = call;
+        }
+        Lease(self)
+    }
+    pub(super) fn lookup(&self, c: &Ctx, s: &McpServer, t: &McpTool) -> Lease<'_> {
+        let Some(access) = t.access_id.clone() else {
+            return self.other();
+        };
+        if !t.classified
+            || t.effect > Effect::Fetch
+            || !matches!(c.actor, Actor::Owner | Actor::Agent { .. } | Actor::Workflow { .. })
+        {
+            return self.other();
+        }
+        let destination = match &s.transport {
+            Transport::Stdio { command, .. } => command.clone(),
+            Transport::Http { url, headers }
+                if s.signed_in || headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) =>
+            {
+                url.clone()
+            }
+            _ => return self.other(),
+        };
+        self.start(Some(Call {
+            workspace: s.workspace_id.clone(),
+            server_id: s.id.clone(),
+            title: s.title.clone(),
+            destination,
+            tool: t.tool.clone(),
+            name: t.name.clone(),
+            access,
+            effect: t.effect,
+            actor: c.actor.clone(),
+            stop: c.cancel.child_token(),
+            deadline: tokio::time::Instant::now() + Duration::from_secs(85),
+        }))
+    }
+}
+
+impl rmcp::ClientHandler for Session {
+    async fn on_tool_list_changed(&self, _: rmcp::service::NotificationContext<RoleClient>) {
+        self.state().clear();
+        self.watch.invalidate();
+    }
+    fn get_info(&self) -> rmcp::model::ClientConfig {
+        let mut config = handshake();
+        config.capabilities.elicitation =
+            Some(ElicitationCapability::new().with_form(FormElicitationCapability::new()));
+        config
+    }
+    async fn create_elicitation(
+        &self,
+        request: ElicitRequestParams,
+        context: RequestContext<RoleClient>,
+    ) -> std::result::Result<ElicitResult, rmcp::ErrorData> {
+        let decline = || Ok(ElicitResult::new(ElicitationAction::Decline));
+        let ElicitRequestParams::FormElicitationParams { message, requested_schema, .. } = request else {
+            return decline();
+        };
+        if matches!(context.extensions.get::<InboundStreamOrigin>(), Some(InboundStreamOrigin::Unassociated))
+        {
+            return decline();
+        }
+        let Some(fields) =
+            serde_json::to_value(requested_schema).ok().and_then(|s| fields::parse(&message, &s))
+        else {
+            return decline();
+        };
+        let (tx, rx) = oneshot::channel();
+        let (stop, deadline) = {
+            let mut active = self.state();
+            let Some(call) = active.call.clone() else {
+                return decline();
+            };
+            let left = call.deadline.saturating_duration_since(tokio::time::Instant::now());
+            if active.asked || left.is_zero() || call.stop.is_cancelled() {
+                return decline();
+            }
+            active.asked = true;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            let form = McpForm {
+                id: new_id("form"),
+                server_id: call.server_id,
+                server: call.title,
+                destination: call.destination,
+                tool: call.name,
+                run_id: call.actor.run_id().map(str::to_owned),
+                message,
+                fields,
+                expires_at: (now + left).as_millis() as Ms,
+            };
+            active.waiting = Some(Waiting { form, answer: tx, cancelled: context.ct.clone() });
+            (call.stop, call.deadline)
+        };
+        let cancel = || ElicitResult::new(ElicitationAction::Cancel);
+        Ok(tokio::select! { biased;
+            _=stop.cancelled()=>cancel(),
+            _=context.ct.cancelled()=>cancel(),
+            _=tokio::time::sleep_until(deadline)=>cancel(),
+            answer=rx=>answer.unwrap_or_else(|_|cancel())
+        })
+    }
+}
+
+fn owner(ctx: &Ctx) -> Result<&str> {
+    if !matches!(ctx.actor, Actor::Owner) {
+        return Err(Error::new(Code::Denied, "Only the owner can review tool questions."));
+    }
+    ctx.workspace()
+}
+fn gone() -> Error {
+    Error::conflict("This tool question has closed. No answer was sent.")
+}
+
+fn hand_off(c: &Ctx, call: &Call, w: Waiting, result: ElicitResult) -> Result<()> {
+    let original = c.k.ctx(call.actor.clone(), Some(&call.workspace));
+    let autonomy = original.autonomy()?;
+    original.write(|tx| {
+        let s = get(tx, &call.workspace, &call.server_id)?;
+        if !s.available()
+            || !s.tools.iter().any(|t| {
+                t.tool == call.tool
+                    && t.classified
+                    && t.effect == call.effect
+                    && t.access_id.as_deref() == Some(&call.access)
+            })
+            || chausar_kernel::hold::is_held(tx, &call.workspace)?
+        {
+            return Err(gone());
+        }
+        let facts = Facts {
+            object_id: Some(call.access.clone()),
+            effect: Some(call.effect),
+            ..super::facts(&call.tool, &Value::Null)
+        };
+        let zone: String =
+            tx.query_row("SELECT timezone FROM workspaces WHERE id=?", [&call.workspace], |r| r.get(0))?;
+        let authors = original.hands(tx)?;
+        let q = policy::Question {
+            workspace_id: &call.workspace,
+            agent_id: call.actor.agent_id(),
+            workflow_id: call.actor.workflow_id(),
+            authors: &authors,
+            tool: &call.tool,
+            usual: call.effect,
+            effect: call.effect,
+            facts: &facts,
+            autonomy,
+            timezone: &zone,
+        };
+        if policy::decide(tx, &q)?.rule != policy::Rule::Allow
+            || c.cancel.is_cancelled()
+            || call.stop.is_cancelled()
+            || w.cancelled.is_cancelled()
+            || tokio::time::Instant::now() >= call.deadline
+        {
+            return Err(gone());
+        }
+        // Do not let a change of permission interleave between this check
+        // and handing the answer to this request's single-use channel.
+        w.answer.send(result).map_err(|_| gone())
+    })
+}
+
+fn open(live: &Running, now: Ms) -> bool {
+    !live.client.is_closed() && !live.client.is_transport_closed() && live.expires.is_none_or(|t| t > now)
+}
+
+async fn take(c: &Ctx, input: McpAnswerForm) -> Result<(Arc<Client>, Call, Waiting, ElicitResult)> {
+    let ws = owner(c)?;
+    let h = hub(c)?;
+    let clients = h.mcp.running.lock().await;
+    for live in clients.values().filter(|r| open(r, c.k.now())) {
+        let mut state = live.client.service().state();
+        let Some((call, waiting)) = state.pending(ws).filter(|(_, w)| w.form.id == input.id) else {
+            continue;
+        };
+        let result = if input.accept {
+            let Some(values) = input.values.filter(|v| fields::valid(&waiting.form.fields, v)) else {
+                return Err(Error::invalid(
+                    "Check the required fields and limits. Leave out any private details.",
+                ));
+            };
+            ElicitResult::new(ElicitationAction::Accept).with_content(values)
+        } else {
+            ElicitResult::new(ElicitationAction::Decline)
+        };
+        return Ok((live.client.clone(), call.clone(), state.waiting.take().ok_or_else(gone)?, result));
+    }
+    Err(gone())
+}
+
+async fn answer(c: Ctx, input: McpAnswerForm) -> Result<Done> {
+    let accept = input.accept;
+    let (client, call, waiting, result) = take(&c, input).await?;
+    if !accept {
+        // Declines only close a request and do not disclose any form contents.
+        waiting.answer.send(result).map_err(|_| gone())?;
+        return Ok(DONE);
+    }
+    // This receipt confirms local hand-off, never success of the lookup.
+    // Its single-use key cannot replay the question, even with a new session.
+    let key = format!("mcp.form:{}", waiting.form.id);
+    let summary = format!("Hand answer to {} on {}", call.name, call.title);
+    let meta = json!({"server_id":call.server_id,"tool":call.tool,"run_id":waiting.form.run_id});
+    let ctx = &c;
+    c.external("mcp.answer_form", &key, &summary, meta, || async move {
+        let Ok(h) = hub(ctx) else {
+            return Dispatch::Rejected(gone());
+        };
+        let clients = h.mcp.running.lock().await;
+        if !clients
+            .get(&call.server_id)
+            .is_some_and(|live| Arc::ptr_eq(&live.client, &client) && open(live, ctx.k.now()))
+        {
+            return Dispatch::Rejected(gone());
+        }
+        match hand_off(ctx, &call, waiting, result) {
+            Ok(()) => Dispatch::Confirmed(json!({"handed_off":true})),
+            Err(e) => Dispatch::Rejected(e),
+        }
+    })
+    .await?;
+    Ok(DONE)
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::read("mcp.forms", "Review pending tool questions").ui_only(),
+        |c: Ctx, _: chausar_kernel::Empty| async move {
+            let ws = owner(&c)?;
+            let h = hub(&c)?;
+            let clients = h.mcp.running.lock().await;
+            Ok::<Vec<McpForm>, Error>(
+                clients
+                    .values()
+                    .filter(|r| open(r, c.k.now()))
+                    .filter_map(|r| r.client.service().state().pending(ws).map(|(_, w)| w.form.clone()))
+                    .collect(),
+            )
+        },
+    );
+    s.ops.add(Op::new(Effect::Send, "mcp.answer_form", "Answer a tool question").ui_only(), answer);
+}

@@ -1,0 +1,137 @@
+/** How speech is written down, what is missing, and the step that makes it ready. */
+import { useState } from "react";
+import { useAction, useOp, useCurrentServer } from "@/engine";
+import { t, tn } from "@/i18n";
+import { Button, Segmented, Spinner, Switch, bytes, confirm, useStore } from "@/kit";
+import { useMay } from "@/shell/role";
+import { canHear, speechLanguage } from "./voice";
+import { DictationLanguage } from "./speech-language";
+
+export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
+  const language = useStore(speechLanguage).value;
+  const server = useCurrentServer();
+  const host = new URL(server.url).hostname;
+  const local =
+    (server.url === window.__CHAUSAR__?.url || server.url === window.location.origin) &&
+    /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
+  const status = useOp("voice.status", {});
+  const setup = useAction("voice.setup");
+  const mayRemove = useMay("voice.recordings_remove");
+  const maySet = useMay("voice.setup");
+  const install = useAction("content.tool_install");
+  const remove = useAction("voice.recordings_remove");
+  const [asking, setAsking] = useState(false);
+  const s = status.data;
+  if (!s) return <Spinner label={t("Loading")} />;
+  if (!maySet) return <p className="text-sm text-fg2">{t("Only the owner can set up speaking here.")}</p>;
+  const choose = (v: "this_computer" | "openai") => {
+    if (v === "openai") return setAsking(true);
+    setAsking(false);
+    setup.mutate({ listen: v });
+  };
+  return (
+    <div className="flex w-80 max-w-full flex-col gap-3 p-1 text-sm">
+      <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>
+      {!inCall && <DictationLanguage value={language} />}
+      {!local && <p className="text-fg2">{t("Audio goes to {host} for transcription.", { host })}</p>}
+      <Segmented
+        label={t("Where speech is written down")}
+        value={asking ? "openai" : s.listen}
+        onChange={choose}
+        options={[
+          { value: "this_computer", label: local ? t("This computer") : t("Workspace server") },
+          { value: "openai", label: "OpenAI" },
+        ]}
+      />
+      {asking ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-fg2">
+            {!local
+              ? t("OpenAI transcribes your voice. Charges apply.")
+              : t(
+                  "Your voice is sent to OpenAI to be written down, and OpenAI charges about US$0.006 a minute. Recordings never leave this computer otherwise.",
+                )}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              kind="primary"
+              busy={setup.isPending}
+              onClick={() =>
+                setup.mutate({ listen: "openai", agree_outside: true }, { onSuccess: () => setAsking(false) })
+              }
+            >
+              {t("Send my voice to OpenAI")}
+            </Button>
+            <Button size="sm" kind="ghost" onClick={() => setAsking(false)}>
+              {t("Cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {s.leaves && <p className="text-fg2">{t(s.leaves)}</p>}
+          {s.ready ? (
+            <p className="text-fg2">
+              {canHear(s, language)
+                ? t(
+                    s.hindi
+                      ? "Ready. Press the microphone and speak."
+                      : "Ready. Press the microphone and speak English.",
+                  )
+                : t(
+                    "The speech model on this computer knows English only. Type in Hindi, or let OpenAI write it down.",
+                  )}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-3">
+              {s.missing.map((m) => (
+                <li key={m.what} className="flex flex-col gap-1.5">
+                  <span>{t(m.what)}</span>
+                  <span className="text-fg2">{t(m.step)}</span>
+                  {m.fix_op === "content.tool_install" && (
+                    <Button
+                      size="sm"
+                      className="self-start"
+                      busy={install.isPending}
+                      onClick={() =>
+                        install.mutate(m.fix_input as { name: string; agree: boolean }, {
+                          onSuccess: () => void status.refetch(),
+                        })
+                      }
+                    >
+                      {t("Download it ({size})", { size: bytes(m.size_bytes ?? 0) })}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <Switch
+        checked={s.keep}
+        onChange={(keep) => setup.mutate({ keep })}
+        label={t("Keep recordings")}
+        hint={t("Otherwise each one is deleted as soon as it is text.")}
+      />
+      {s.kept > 0 && mayRemove && (
+        <Button
+          size="sm"
+          kind="ghost"
+          className="self-start"
+          onClick={() =>
+            void confirm({
+              title: tn(s.kept, "Delete the kept recording?", "Delete {n} kept recordings?"),
+              about: t("They go for good."),
+              action: t("Delete"),
+              danger: true,
+            }).then((yes) => yes && remove.mutate({}))
+          }
+        >
+          {tn(s.kept, "Delete the kept recording", "Delete {n} kept recordings")}
+        </Button>
+      )}
+    </div>
+  );
+}

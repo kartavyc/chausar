@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: listing-audit
+version: 1.0.0
+title: Property listing audit
+summary: Checks area, availability, price and amenities against supplied property records.
+category: property
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [property]

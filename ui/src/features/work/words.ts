@@ -1,0 +1,25 @@
+import { t } from "@/i18n";
+import { CircleSlash, Clock } from "lucide-react";
+import type { StateWords } from "@/kit";
+
+export const taskWords: StateWords = {
+  todo: ["quiet", "To do"],
+  waiting: ["quiet", "Waiting for another task", Clock],
+  working: ["working", "Working"],
+  stuck: ["needs", "Needs your help"],
+  done: ["done", "Done"],
+  failed: ["trouble", "Did not work"],
+  cancelled: ["quiet", "Dropped", CircleSlash],
+};
+
+/** Older tasks put the title of an unfinished prerequisite in their explanation. */
+const dependency = /^It needs "(.*)", which did not finish\.$/s;
+export const isDependencyProblem = (problem: string) => dependency.test(problem);
+
+export function taskProblem(problem: string) {
+  const match = problem.match(dependency);
+  if (match?.[1]) return t("Waiting for {task} to finish.", { task: match[1] });
+  return problem === "Choose an active agent in the original chat."
+    ? t("Choose an active agent in the original chat.")
+    : problem;
+}

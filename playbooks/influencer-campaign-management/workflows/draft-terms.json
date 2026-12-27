@@ -1,0 +1,531 @@
+{
+ "id": "draft-terms",
+ "title": "Write the terms for one creator and send them",
+ "summary": "You enter the fee, how it is paid, the usage rights, exclusivity, what the brand may see and each post with its dates. Code checks that the parts add up to the fee, that the advance is at least what you set and that creator fees do not pass the brand's budget. It then writes the terms in exact words, keeps those words and their version, and prepares them for your approval. Nothing is agreed here.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreement",
+    "kind": "tool",
+    "title": "The agreement",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.agreement_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.campaign }}"
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "split",
+    "kind": "condition",
+    "title": "Do the parts add up to the fee?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (trigger.advance + trigger.balance) == trigger.fee }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "advance_ok",
+    "kind": "condition",
+    "title": "Is the advance large enough?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (trigger.advance * 100) >= (trigger.fee * (settings.params.advance_percent | float)) }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "budget_ok",
+    "kind": "condition",
+    "title": "Do creator fees stay within the budget?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ ((nodes.campaign.output.fields.fees_committed.minor | default(0)) + (trigger.fee * 100)) <= nodes.brand.output.fields.budget.minor }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused",
+    "kind": "human",
+    "title": "The terms were refused",
+    "config": {
+     "question": "These terms were not written. Either the parts do not add up to the fee, the advance is smaller than the share you set, or the creator fees would pass the brand's budget. Change the figures and run it again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will change them"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "keep",
+    "kind": "tool",
+    "title": "Keep the terms on the agreement",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.agreement_id }}",
+      "fields": {
+       "fee": {
+        "minor": "{{ (trigger.fee * 100) | round | int }}",
+        "currency": "INR"
+       },
+       "advance_amount": {
+        "minor": "{{ (trigger.advance * 100) | round | int }}",
+        "currency": "INR"
+       },
+       "balance_amount": {
+        "minor": "{{ (trigger.balance * 100) | round | int }}",
+        "currency": "INR"
+       },
+       "usage": "{{ trigger.usage }}",
+       "usage_days": "{{ trigger.usage_days }}",
+       "exclusivity_days": "{{ trigger.exclusivity_days }}",
+       "exclusive_category": "{{ trigger.exclusive_category }}",
+       "held_until": "{{ trigger.held_until }}",
+       "brand_sees": "{{ trigger.brand_sees }}",
+       "terms_version": "{{ (nodes.agreement.output.fields.terms_version | default(0)) + 1 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "each",
+    "title": "For each post",
+    "config": {
+     "items": "{{ trigger.deliverables }}"
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "post",
+    "kind": "tool",
+    "title": "Record the post",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ic_deliverable",
+      "fields": {
+       "label": "{{ item.label }}",
+       "agreement": "{{ trigger.agreement_id }}",
+       "campaign": "{{ nodes.agreement.output.fields.campaign }}",
+       "creator": "{{ nodes.agreement.output.fields.creator }}",
+       "format": "{{ item.format }}",
+       "draft_due_on": "{{ item.draft_due_on }}",
+       "due_on": "{{ item.due_on }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "planned",
+    "kind": "tool",
+    "title": "The posts in the terms",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ trigger.agreement_id }}"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "terms",
+    "kind": "tool",
+    "title": "Write the terms",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.agreement_id }}",
+      "message": "creator-terms",
+      "with": {
+       "deliverables": "{{ nodes.planned.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "fees",
+    "kind": "tool",
+    "title": "No budget and no other fee in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_fees_in_creator_text",
+      "record": "{{ trigger.agreement_id }}",
+      "text": "{{ nodes.terms.output.body }}"
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.fees.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "Keep the exact words",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.agreement_id }}",
+      "fields": {
+       "terms_text": "{{ nodes.terms.output.body }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_agreement",
+       "id": "{{ trigger.agreement_id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.terms.output.subject }}",
+        "text": "{{ nodes.terms.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_agreement",
+       "id": "{{ trigger.agreement_id }}"
+      },
+      "stop_on": [
+       "state:declined",
+       "state:cancelled",
+       "state:lapsed"
+      ]
+     }
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "sent",
+    "kind": "tool",
+    "title": "Mark the terms sent",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.agreement_id }}",
+      "event": "send_terms"
+     }
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The terms failed a check",
+    "config": {
+     "question": "The terms failed a check, so they were not prepared. Look at them.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.terms.output.body }}"
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not sent",
+    "config": {},
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The terms wait for your approval",
+    "config": {},
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "agreement"
+   },
+   {
+    "from": "agreement",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "creator"
+   },
+   {
+    "from": "creator",
+    "to": "split"
+   },
+   {
+    "from": "split",
+    "to": "advance_ok",
+    "port": "yes"
+   },
+   {
+    "from": "split",
+    "to": "refused",
+    "port": "no"
+   },
+   {
+    "from": "advance_ok",
+    "to": "budget_ok",
+    "port": "yes"
+   },
+   {
+    "from": "advance_ok",
+    "to": "refused",
+    "port": "no"
+   },
+   {
+    "from": "budget_ok",
+    "to": "keep",
+    "port": "yes"
+   },
+   {
+    "from": "budget_ok",
+    "to": "refused",
+    "port": "no"
+   },
+   {
+    "from": "refused",
+    "to": "waiting"
+   },
+   {
+    "from": "keep",
+    "to": "posts"
+   },
+   {
+    "from": "posts",
+    "to": "post",
+    "port": "item"
+   },
+   {
+    "from": "posts",
+    "to": "planned",
+    "port": "done"
+   },
+   {
+    "from": "planned",
+    "to": "terms"
+   },
+   {
+    "from": "terms",
+    "to": "fees"
+   },
+   {
+    "from": "fees",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "words",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "fix",
+    "to": "waiting"
+   },
+   {
+    "from": "words",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "sent"
+   },
+   {
+    "from": "sent",
+    "to": "done"
+   }
+  ]
+ }
+}

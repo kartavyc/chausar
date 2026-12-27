@@ -1,0 +1,25 @@
+metrics:
+  - id: active_clients
+    title: Active clients
+    definition: Clients in active state.
+    query: {type: tb_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: hours_in_month
+    title: Hours worked
+    definition: Hours on one client's books in a period.
+    query: {type: tb_session, measures: [{fn: sum, field: hours, as: total}]}
+    per: client
+    period: "on"
+    unit: hours
+    good: up
+  - id: paid_in_month
+    title: Money collected
+    definition: Payments to one client in a period.
+    query: {type: tb_payment, measures: [{fn: sum, field: amount, as: total}]}
+    per: client
+    period: received_on
+    unit: INR
+    good: up
+dashboards: []
+improvement: []

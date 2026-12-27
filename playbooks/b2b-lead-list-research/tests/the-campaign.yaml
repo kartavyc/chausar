@@ -1,0 +1,135 @@
+# The deciding scenario. A small payroll software seller in Pune orders a list of manufacturers: from the first note
+# to the invoice, with a sample, rows left out for each reason, a duplicate, a company that publishes no contact point,
+# a row that bounced, an opt-out kept for good, and replacement rows. The researcher's own objects.create calls
+# are stood in for by the call steps that make the rows. Every approval and answer is the scenario's, standing in for the owner as a test.
+id: the-campaign
+title: "A payroll software seller's first list, from the first note to the invoice"
+kind: normal
+fixtures:
+  - fixtures/found-clients.yaml
+model:
+  - when: "- not_now:"
+    step: 4
+    data: {"intent": "interested", "summary": "Sells payroll software to small manufacturers; wants about fifty heads of HR; will email, with a way out and an address.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 4
+    data: {"intent": "describes_need", "summary": "Sells payroll software to small manufacturers; wants about fifty heads of HR; will email, with a way out and an address.", "asks_to_stop": false}
+  - when: "has described the list it wants"
+    step: 4
+    data: {"sells": "Payroll software for small manufacturers", "target_rows": 50, "channel": "email", "has_optout": true, "wants_personal_emails": false, "wants_forbidden_reading": false, "wants_sensitive_data": false, "plans_misleading_messages": false}
+  - when: "- not_now:"
+    step: 7
+    data: {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 7
+    data: {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 9
+    data: {"intent": "interested", "summary": "Answers the six starting questions.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 9
+    data: {"intent": "answers_questions", "summary": "Answers the six starting questions.", "asks_to_stop": false}
+  - when: "answered our starting questions for a company list"
+    step: 9
+    data: {"contact_name": "Meera Joshi", "sells": "Payroll software for small manufacturers in Pune, sold to heads of HR", "channel": "email", "leave_out": "Apex Mills, Zenith Tools", "address": "21 Bhosari Industrial Area, Pune 411026", "region": "Maharashtra", "gstin": "27AAPFU0939F1ZV", "has_optout": true}
+  - when: "- not_now:"
+    step: 13
+    data: {"intent": "interested", "summary": "Approves the brief.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 13
+    data: {"intent": "approves", "summary": "Approves the brief.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 44
+    data: {"intent": "interested", "summary": "One address bounced; one person wants to be left alone.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 44
+    data: {"intent": "reports_rows", "summary": "One address bounced; one person wants to be left alone.", "asks_to_stop": false}
+  - when: "written about rows on a list we delivered"
+    step: 44
+    data: {"bounced": ["hr@kaleprecision.example"], "wrong_person": [], "opt_outs": ["snehal@bhosalecastings.example"]}
+  - when: "- not_now:"
+    step: 53
+    data: {"intent": "interested", "summary": "Reports one more bounce, an address we do not have.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 53
+    data: {"intent": "reports_rows", "summary": "Reports one more bounce, an address we do not have.", "asks_to_stop": false}
+  - when: "written about rows on a list we delivered"
+    step: 53
+    data: {"bounced": ["hr@nobody.example"], "wrong_person": [], "opt_outs": []}
+  - when: "has described the list it wants"
+    step: 5
+    data: {"sells": "Payroll software for small manufacturers", "target_rows": 50, "channel": "email", "has_optout": true, "wants_personal_emails": false, "wants_forbidden_reading": false, "wants_sensitive_data": false, "plans_misleading_messages": false}
+  - when: "answered our starting questions for a company list"
+    step: 10
+    data: {"contact_name": "Meera Joshi", "sells": "Payroll software for small manufacturers in Pune, sold to heads of HR", "channel": "email", "leave_out": "Apex Mills, Zenith Tools", "address": "21 Bhosari Industrial Area, Pune 411026", "region": "Maharashtra", "gstin": "27AAPFU0939F1ZV", "has_optout": true}
+  - when: "written about rows on a list we delivered"
+    step: 45
+    data: {"bounced": ["hr@kaleprecision.example"], "wrong_person": [], "opt_outs": ["snehal@bhosalecastings.example"]}
+  - when: "written about rows on a list we delivered"
+    step: 54
+    data: {"bounced": ["hr@nobody.example"], "wrong_person": [], "opt_outs": []}
+steps:
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 1}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "Hello Ishaan, thank you for the note. We sell payroll software to small manufacturers around Pune and want about fifty heads of HR at companies with fifty to two hundred staff. We will email them from our own address, and every message gives a way out and carries our business address.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "This sounds right. Please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "1. Meera Joshi approves. 2. Payroll software for small manufacturers in Pune, sold to heads of HR. 3. Email. 4. Apex Mills, Zenith Tools. 5. 21 Bhosari Industrial Area, Pune 411026, Maharashtra, GSTIN 27AAPFU0939F1ZV. 6. Yes, every email gives a way out and carries our address.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}}
+  - {"workflow": {"id": "open-order", "input": {"client_id": "$record:ll_client:Tarang Payroll Software", "name": "Pune manufacturers, heads of HR", "client_name": "Tarang Payroll Software", "industry": "Manufacturing", "size_band": "50 to 200 staff", "region": "Pune and Pimpri-Chinchwad", "roles": "Head of HR", "exclusions": "Gadre Tools, who are already customers, and any government body.", "target_rows": 50, "brief": "Companies that make parts or products for other manufacturers, with fifty to two hundred staff, in Pune and Pimpri-Chinchwad."}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "The brief is approved, thank you.", "expect": "reply"}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Kale Precision Parts", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://kaleprecision.example", "city": "Pune", "contact_kind": "role_email", "contact": "hr@kaleprecision.example", "source_url": "https://kaleprecision.example/contact", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Bhosale Castings", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://bhosalecastings.example", "city": "Pune", "contact_kind": "named_email", "contact": "snehal@bhosalecastings.example", "source_url": "https://bhosalecastings.example/team", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page.", "person": "Snehal Bhosale", "role": "Head of HR", "reason": "Named as head of HR on the company's own team page, with this address printed for business enquiries."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Nimbus Gears", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://nimbusgears.example", "city": "Pune", "contact_kind": "contact_form", "contact": "https://nimbusgears.example/contact", "source_url": "https://nimbusgears.example/contact", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Orchid Fasteners", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://orchidfasteners.example", "city": "Pune", "contact_kind": "none", "source_url": "https://orchidfasteners.example/about", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes fasteners for other manufacturers in Pune, per its about page; the page publishes no contact point."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Rane Gaskets", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://ranegaskets.example", "city": "Pune", "contact_kind": "guessed_email", "contact": "hr@ranegaskets.example", "source_url": "https://ranegaskets.example/about", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "valid", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page.", "verified_on": "2026-12-15"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Patil Forgings", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://patilforgings.example", "city": "Pune", "contact_kind": "guessed_email", "contact": "hr@patilforgings.example", "source_url": "https://patilforgings.example/about", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Sahyadri Dies", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://sahyadridies.example", "city": "Pune", "contact_kind": "role_email", "contact": "sahyadridies@gmail.com", "source_url": "https://sahyadridies.example/contact", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Wagh Bearings", "order": "$record:ll_order:Pune manufacturers, heads of HR", "city": "Pune", "contact_kind": "role_email", "contact": "info@waghbearings.example", "source_url": "https://directory.example/waghbearings", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "forbids", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Deshmukh Valves", "order": "$record:ll_order:Pune manufacturers, heads of HR", "city": "Pune", "contact_kind": "role_email", "contact": "hr@deshmukhvalves.example", "source_url": "https://deshmukhvalves.example/contact", "found_on": "2026-09-01", "terms_checked_on": "2026-09-01", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Joshi Moulds", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://joshimoulds.example", "city": "Pune", "contact_kind": "role_email", "contact": "hr@joshimoulds.example", "source_url": "https://joshimoulds.example/contact", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Kale Precision Parts", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://kaleprecision.example", "city": "Pune", "contact_kind": "role_email", "contact": "hr@kaleprecision.example", "source_url": "https://kaleprecision.example/about", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"workflow": {"id": "source-rows", "input": {"order_id": "$record:ll_order:Pune manufacturers, heads of HR", "count": 12}, "answers": {"find": {"recorded": 11}}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Bhosale Castings"}, "expect": {"output": {"state": "checked"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Nimbus Gears"}, "expect": {"output": {"state": "checked"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Orchid Fasteners"}, "expect": {"output": {"state": "checked"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Rane Gaskets"}, "expect": {"output": {"state": "checked"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Patil Forgings"}, "expect": {"output": {"state": "rejected"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Sahyadri Dies"}, "expect": {"output": {"state": "rejected"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Wagh Bearings"}, "expect": {"output": {"state": "rejected"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Deshmukh Valves"}, "expect": {"output": {"state": "rejected"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_row:Joshi Moulds"}, "expect": {"output": {"state": "rejected"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "company", "op": "eq", "value": "Kale Precision Parts"}, {"field": "state", "op": "eq", "value": "duplicate"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "company", "op": "eq", "value": "Kale Precision Parts"}, {"field": "state", "op": "eq", "value": "checked"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_order:Pune manufacturers, heads of HR"}, "expect": {"output": {"state": "review"}}}}
+  - {"workflow": {"id": "deliver-list", "input": {"order_id": "$record:ll_order:Pune manufacturers, heads of HR"}, "choices": {"sample_q": "ok", "short_q": "send"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_order:Pune manufacturers, heads of HR"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "state", "op": "eq", "value": "delivered"}, {"field": "contact_kind", "op": "ne", "value": "none"}]}, "expect": {"output": {"total": 4}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "contact", "op": "eq", "value": "hr@kaleprecision.example"}, {"field": "state", "op": "eq", "value": "delivered"}]}, "expect": {"output": {"total": 1}}}}
+  - {"next_day": {"days": 2}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "Thank you for the list. hr@kaleprecision.example bounced. Snehal Bhosale, at snehal@bhosalecastings.example, wants to be left alone.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.create", "input": {"type": "ll_row", "fields": {"company": "Mehta Pumps", "order": "$record:ll_order:Pune manufacturers, heads of HR", "website": "https://mehtapumps.example", "city": "Pune", "contact_kind": "role_email", "contact": "hr@mehtapumps.example", "source_url": "https://mehtapumps.example/contact", "found_on": "2026-12-14", "terms_checked_on": "2026-12-14", "site_allows": "allowed", "verifier_status": "unchecked", "fit_reason": "Makes parts for other manufacturers in Pune, per its own about page."}}, "expect": {}}}
+  - {"workflow": {"id": "source-rows", "input": {"order_id": "$record:ll_order:Pune manufacturers, heads of HR", "count": 1}, "answers": {"find": {"recorded": 1}}, "expect": {}}}
+  - {"workflow": {"id": "deliver-list", "input": {"order_id": "$record:ll_order:Pune manufacturers, heads of HR"}, "choices": {"sample_q": "ok"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "state", "op": "eq", "value": "delivered"}, {"field": "contact_kind", "op": "ne", "value": "none"}]}, "expect": {"output": {"total": 3}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_suppression", "where": [{"field": "email", "op": "eq", "value": "snehal@bhosalecastings.example"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "ll_row", "where": [{"field": "company", "op": "eq", "value": "Kale Precision Parts"}, {"field": "state", "op": "eq", "value": "replaced"}]}, "expect": {"output": {"total": 1}}}}
+  - {"reply": {"from": "meera@tarangpayroll.example", "text": "One more: the address hr@nobody.example bounced for us as well.", "expect": "reply"}}
+  - {"answer": {"workflow": "order-replies", "step": "b_unknown", "choice": "noted"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ll_order:Pune manufacturers, heads of HR"}, "expect": {"output": {"state": "delivered"}}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 25}}
+  - {"workflow": {"id": "order-billing", "choices": {"issue_q": "hold"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"workflow": {"id": "order-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:invoice:INV/2026-27/0001"}, "expect": {"output": {"state": "issued", "fields": {"total": {"minor": 309000}}}}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "meera@tarangpayroll.example", "contains": "- Mehta Pumps\n- Nimbus Gears\n- Rane Gaskets\n\nA row that bounced"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "meera@tarangpayroll.example", "contains": "Rows agreed: 50\nRows on this list with a contact point: 4"}, "expect": {"output": {"count": 1}}}}

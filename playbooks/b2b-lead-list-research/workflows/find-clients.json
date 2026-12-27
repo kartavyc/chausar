@@ -1,0 +1,281 @@
+{
+ "id": "find-clients",
+ "title": "Find sellers to write to",
+ "summary": "Each week the researcher looks for small businesses in your city that sell to other businesses, on their own public websites, and records the new ones. Code drops any already on file, and prepares one personal note to each new business. Every note waits in outreach for you to approve its exact words. Nothing reads a social network.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Clients already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_client",
+      "where": [],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "search",
+    "kind": "agent",
+    "title": "Search public websites",
+    "config": {
+     "agent_id": "researcher",
+     "prompt": "Find up to five small businesses in {{ settings.params.city }} that sell to other businesses: a software or services agency, a maker, a distributor, an exporter or a consultancy. Use only each business's own website. Record each new one as a Client with objects.create: the business name, the person named for enquiries if the page names one, the address the page publishes for enquiries, the city, the page address, and how you found it in words the business would recognise, such as the contact page of its website. Never guess an address, and leave out any business that sells to private people or sells health or financial products. Say how many you recorded.",
+     "context": {
+      "clients_we_already_have": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Clients recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Clients not yet written to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each new business",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Others with this address",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_client",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "unique",
+    "kind": "condition",
+    "title": "Only this record has the address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.same.output.rows | length) == 1 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the first note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "client-intro"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ll_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "sales",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Mark the business written to",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Already on file: never written to twice",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Notes waiting for your approval",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "search"
+   },
+   {
+    "from": "search",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "same",
+    "to": "unique"
+   },
+   {
+    "from": "unique",
+    "to": "note",
+    "port": "yes"
+   },
+   {
+    "from": "unique",
+    "to": "drop",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "prepare"
+   },
+   {
+    "from": "prepare",
+    "to": "written"
+   }
+  ]
+ }
+}

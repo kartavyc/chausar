@@ -1,0 +1,125 @@
+{
+ "format": "chausar.workflow",
+ "version": 1,
+ "title": "Friday money note",
+ "description": "Every Friday at 16:00 it reads the month's money summary and who owes what, asks your lead agent to write five plain lines on them, and puts the note on your board. The agent only reads what this workflow gives it.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Every Friday at 16:00",
+    "config": {
+     "on": "schedule",
+     "schedule": {
+      "cron": "0 16 * * 5"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "summary",
+    "kind": "tool",
+    "title": "This month's money",
+    "config": {
+     "tool": "money.summary",
+     "input": {}
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "owed",
+    "kind": "tool",
+    "title": "Who owes what",
+    "config": {
+     "tool": "money.receivables",
+     "input": {}
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "write",
+    "kind": "agent",
+    "title": "Write the note",
+    "config": {
+     "prompt": "Write five short plain lines for the owner about this week's money: money in, money out, what is owed and the oldest late invoice. Use only the figures given, exactly as given, with their currency.",
+     "context": {
+      "summary": "{{ nodes.summary.output }}",
+      "owed": "{{ nodes.owed.output }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "task",
+    "kind": "tool",
+    "title": "Put it on the board",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Money note for the week",
+      "brief": "{{ nodes.write.output.text }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "end",
+    "kind": "end",
+    "title": "Done",
+    "config": {
+     "result": "{{ nodes.task.output.id }}"
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "summary"
+   },
+   {
+    "from": "summary",
+    "to": "owed"
+   },
+   {
+    "from": "owed",
+    "to": "write"
+   },
+   {
+    "from": "write",
+    "to": "task"
+   },
+   {
+    "from": "task",
+    "to": "end"
+   }
+  ]
+ },
+ "needs": {
+  "tools": [
+   "agents.ask",
+   "money.receivables",
+   "money.summary",
+   "tasks.create"
+  ]
+ }
+}

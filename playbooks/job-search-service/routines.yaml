@@ -1,0 +1,31 @@
+routines:
+  - id: find-places
+    title: Find communities to write to
+    schedule: {weekly: wednesday, at: "11:00"}
+    do: {workflow: find-places}
+    why: One small batch a week keeps each note personal, and gives you time to read it.
+  - id: find-jobs
+    title: Look for jobs
+    schedule: {working_days: true, at: "08:30"}
+    do: {workflow: find-jobs}
+    why: New jobs are recorded before the desk goes round, so they can be on that day's list.
+  - id: desk-round
+    title: Go round the desk
+    schedule: {cron: "15 9-18 * * 1-6"}
+    do: {workflow: desk-round}
+    why: Every hour of the working day the desk does what came due. A letter it prepares waits for your approval, so the hour it runs is not the hour anything is sent.
+  - id: weekly-report
+    title: Weekly reports to candidates
+    schedule: {weekly: params.report_day, at: "09:00"}
+    do: {workflow: weekly-report}
+    why: The report covers the last whole week from Monday to Sunday, so it is made once that week is over.
+  - id: bill-agreed-fees
+    title: Bill agreed fees
+    schedule: {monthly: 1, at: "10:00"}
+    do: {workflow: bill-agreed-fees}
+    why: A fee a candidate agreed to is drafted once that month is over, so every invoice rests on a month that can no longer change. Nothing is drafted while no price has been decided.
+  - id: forget
+    title: Erase people who have left
+    schedule: {working_days: true, at: "17:00"}
+    do: {workflow: forget}
+    why: Once the last letter has left there is no reason to keep their details another day. You say yes to each person before anything is erased.

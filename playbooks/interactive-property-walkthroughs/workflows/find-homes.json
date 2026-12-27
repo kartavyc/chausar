@@ -1,0 +1,356 @@
+{
+  "id": "find-homes",
+  "title": "Find homes a walkthrough would help",
+  "summary": "Each week the scout reads a few brokers' own pages in your city and records a broker and one home far from the centre shown with only a few photos. Code leaves out a broker already on file, and prepares one note about that home for each new one; each note waits for your approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Started by hand or by the weekly routine",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Clients on file",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pw_client",
+            "limit": 500
+          }
+        },
+        "position": {
+          "x": 220,
+          "y": 0
+        }
+      },
+      {
+        "id": "search",
+        "kind": "agent",
+        "title": "Find homes a walkthrough would help",
+        "config": {
+          "agent_id": "scout",
+          "prompt": "Find up to four brokers or small developers in the city where the owner works whose own website lists a home outside the centre with only a few photos in no order. Record each broker as a Walkthrough client with objects.create (the firm, the person, the email the firm publishes for enquiries, the city, the page you read, and in a few words they would recognise where you saw the home) and the home as a Walkthrough job for that client (a short name for its page, the kind, the configuration as written, the locality, the city and whether it is ready or under construction). Leave out any firm already on file. Never guess an email address. Answer with how many homes you recorded.",
+          "context": {
+            "clients_we_already_have": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+          },
+          "answer": [
+            {
+              "id": "recorded",
+              "label": "Homes recorded",
+              "kind": "integer"
+            }
+          ]
+        },
+        "position": {
+          "x": 440,
+          "y": 0
+        }
+      },
+      {
+        "id": "found",
+        "kind": "tool",
+        "title": "Homes found and not written about",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pw_property",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "found"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "For each home",
+        "config": {
+          "items": "{{ nodes.found.output.rows }}"
+        },
+        "position": {
+          "x": 880,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Its broker",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 1100,
+          "y": 0
+        }
+      },
+      {
+        "id": "same",
+        "kind": "tool",
+        "title": "The same address on file",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pw_client",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ nodes.client.output.fields.email }}"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 1320,
+          "y": 0
+        }
+      },
+      {
+        "id": "busy",
+        "kind": "tool",
+        "title": "Homes already written about",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pw_property",
+            "where": [
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "found"
+              }
+            ],
+            "limit": 500
+          }
+        },
+        "position": {
+          "x": 1540,
+          "y": 0
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "code",
+        "title": "New to us?",
+        "config": {
+          "code": "\n// The same address under another name, or a second home of a broker already written to, is left alone:\n// one note per firm.\nconst ids = new Set((input.same || []).map(r => r.id));\nids.add(input.client);\nconst taken = (input.busy || []).some(h => ids.has((h.fields || {}).client) && h.id !== input.home);\nreturn {fresh: !taken};\n",
+          "input": {
+            "same": "{{ nodes.same.output.rows }}",
+            "busy": "{{ nodes.busy.output.rows }}",
+            "client": "{{ item.fields.client }}",
+            "home": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 1760,
+          "y": 0
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "New to us?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.result.fresh }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1980,
+          "y": 0
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Write the note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "message": "first-note",
+            "with": {
+              "client": "{{ nodes.client.output.fields }}"
+            }
+          }
+        },
+        "position": {
+          "x": 2200,
+          "y": 0
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare it for your approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.client.output.fields.email }}",
+              "name": "{{ nodes.client.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "pw_property",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}"
+              }
+            ],
+            "approval": "each",
+            "basis": {
+              "type": "pw_property",
+              "id": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 2420,
+          "y": 0
+        }
+      },
+      {
+        "id": "written",
+        "kind": "tool",
+        "title": "Note the note",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "write"
+          }
+        },
+        "position": {
+          "x": 2640,
+          "y": 0
+        }
+      },
+      {
+        "id": "drop",
+        "kind": "tool",
+        "title": "Already on file; leave it",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "drop"
+          }
+        },
+        "position": {
+          "x": 2860,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Each note waits for your approval",
+        "config": {},
+        "position": {
+          "x": 3080,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "known"
+      },
+      {
+        "from": "known",
+        "to": "search"
+      },
+      {
+        "from": "search",
+        "to": "found"
+      },
+      {
+        "from": "found",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "client",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "client",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "busy"
+      },
+      {
+        "from": "busy",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "unique"
+      },
+      {
+        "from": "unique",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "drop",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "written"
+      }
+    ]
+  }
+}

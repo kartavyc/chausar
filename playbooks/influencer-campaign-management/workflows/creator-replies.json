@@ -1,0 +1,933 @@
+{
+ "id": "creator-replies",
+ "title": "Read a creator's answer about an agreement",
+ "summary": "When a creator answers, outreach decides in code what kind of message it is. A no or a request to stop ends it for good, for every brand. An interested creator or a counter-offer comes to you to set terms. A yes to the terms is recorded only when you confirm that it is a yes to this exact version; then the posts are confirmed, the payments planned and the brief prepared.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Someone wrote back",
+    "config": {
+     "on": "event",
+     "topic": "outreach",
+     "event": "heard",
+     "where": [
+      {
+       "field": "about.type",
+       "op": "eq",
+       "value": "ic_agreement"
+      }
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "classify",
+    "kind": "tool",
+    "title": "What came back",
+    "config": {
+     "tool": "outreach.classify_reply",
+     "input": {
+      "message_id": "{{ trigger.data.message_id }}",
+      "intents": [
+       {
+        "id": "interested",
+        "means": "They are interested, or ask a question about the work or the fee"
+       },
+       {
+        "id": "counter",
+        "means": "They ask for something different: a fee, usage rights, dates or exclusivity"
+       },
+       {
+        "id": "agrees",
+        "means": "They say yes to the exact terms we sent"
+       },
+       {
+        "id": "declines",
+        "means": "They say no thank you"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreement",
+    "kind": "tool",
+    "title": "The agreement",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.data.about.id }}"
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "owner",
+    "kind": "human",
+    "title": "You answer",
+    "config": {
+     "question": "A creator wrote back about an agreement. Read it and answer them yourself.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "I have answered"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "stop_agreement",
+    "kind": "tool",
+    "title": "End this agreement",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "decline"
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "stop_creator",
+    "kind": "tool",
+    "title": "Never write to them again",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.agreement.output.fields.creator }}",
+      "event": "decline"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "kind",
+    "kind": "switch",
+    "title": "Kind of message",
+    "config": {
+     "value": "{{ nodes.classify.output.kind }}",
+     "cases": [
+      {
+       "id": "reply",
+       "label": "A real reply",
+       "op": "eq",
+       "to": "reply"
+      },
+      {
+       "id": "stop",
+       "label": "Asked us to stop",
+       "op": "eq",
+       "to": "stop"
+      },
+      {
+       "id": "complaint",
+       "label": "A complaint",
+       "op": "eq",
+       "to": "complaint"
+      },
+      {
+       "id": "auto",
+       "label": "An automatic reply",
+       "op": "eq",
+       "to": "auto"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "stage",
+    "kind": "switch",
+    "title": "Where the agreement is",
+    "config": {
+     "value": "{{ nodes.agreement.output.state }}",
+     "cases": [
+      {
+       "id": "invited",
+       "label": "Invited",
+       "op": "eq",
+       "to": "invited"
+      },
+      {
+       "id": "talking",
+       "label": "Talking",
+       "op": "eq",
+       "to": "talking"
+      },
+      {
+       "id": "terms_sent",
+       "label": "Terms sent",
+       "op": "eq",
+       "to": "terms_sent"
+      }
+     ]
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "i_intent",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.classify.output.intent }}",
+     "cases": [
+      {
+       "id": "interested",
+       "label": "Interested",
+       "op": "eq",
+       "to": "interested"
+      },
+      {
+       "id": "counter",
+       "label": "Wants something different",
+       "op": "eq",
+       "to": "counter"
+      },
+      {
+       "id": "declines",
+       "label": "No thank you",
+       "op": "eq",
+       "to": "declines"
+      }
+     ]
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "answered",
+    "kind": "tool",
+    "title": "Note that they answered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "answered"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "engaged",
+    "kind": "tool",
+    "title": "Note the creator answered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.agreement.output.fields.creator }}",
+      "event": "answered"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "set_terms",
+    "kind": "human",
+    "title": "Set the terms",
+    "config": {
+     "question": "A creator is interested in {{ nodes.agreement.output.title }}. When you have agreed the fee and dates with them, run Write the terms.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will set the terms"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "t_intent",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.classify.output.intent }}",
+     "cases": [
+      {
+       "id": "interested",
+       "label": "Interested",
+       "op": "eq",
+       "to": "interested"
+      },
+      {
+       "id": "counter",
+       "label": "Wants something different",
+       "op": "eq",
+       "to": "counter"
+      },
+      {
+       "id": "declines",
+       "label": "No thank you",
+       "op": "eq",
+       "to": "declines"
+      }
+     ]
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "s_intent",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.classify.output.intent }}",
+     "cases": [
+      {
+       "id": "agrees",
+       "label": "Says yes",
+       "op": "eq",
+       "to": "agrees"
+      },
+      {
+       "id": "counter",
+       "label": "Wants changes",
+       "op": "eq",
+       "to": "counter"
+      },
+      {
+       "id": "declines",
+       "label": "No thank you",
+       "op": "eq",
+       "to": "declines"
+      }
+     ]
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "human",
+    "title": "Record the agreement",
+    "config": {
+     "question": "{{ nodes.agreement.output.title }}: the creator appears to say yes to version {{ nodes.agreement.output.fields.terms_version }} of the terms. Read their reply. Is it a clear yes to exactly those words?",
+     "choices": [
+      {
+       "id": "agreed",
+       "label": "Yes, record it against this version"
+      },
+      {
+       "id": "unclear",
+       "label": "No, it is not clear"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreed_fields",
+    "kind": "tool",
+    "title": "Keep what was agreed",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.data.about.id }}",
+      "fields": {
+       "terms_agreed_version": "{{ nodes.agreement.output.fields.terms_version }}",
+       "agreed_on": "{{ today }}",
+       "agreed_by": "{{ settings.params.owner_name }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "agree",
+    "kind": "tool",
+    "title": "Mark it agreed",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "agree"
+     }
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "Not agreed",
+    "config": {
+     "question": "The agreement could not be recorded. Check the terms version, the date and who recorded it.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "The posts in the terms",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ trigger.data.about.id }}"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm_posts",
+    "kind": "each",
+    "title": "For each post",
+    "config": {
+     "items": "{{ nodes.posts.output.rows }}"
+    },
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm",
+    "kind": "tool",
+    "title": "Confirm the post",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "confirm"
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "advance",
+    "kind": "tool",
+    "title": "Plan the first payment",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ic_payment",
+      "fields": {
+       "name": "{{ nodes.agreement.output.title }}, paid before posting",
+       "agreement": "{{ trigger.data.about.id }}",
+       "kind": "advance",
+       "amount": "{{ nodes.agreement.output.fields.advance_amount }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6440,
+     "y": 0
+    }
+   },
+   {
+    "id": "balance",
+    "kind": "tool",
+    "title": "Plan the balance",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ic_payment",
+      "fields": {
+       "name": "{{ nodes.agreement.output.title }}, paid after the posts are checked",
+       "agreement": "{{ trigger.data.about.id }}",
+       "kind": "balance",
+       "amount": "{{ nodes.agreement.output.fields.balance_amount }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6720,
+     "y": 0
+    }
+   },
+   {
+    "id": "hold",
+    "kind": "tool",
+    "title": "Note what the creator is tied to",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.creator }}",
+      "fields": {
+       "held_category": "{{ nodes.agreement.output.fields.exclusive_category }}",
+       "held_until": "{{ nodes.agreement.output.fields.held_until }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7000,
+     "y": 0
+    }
+   },
+   {
+    "id": "working",
+    "kind": "tool",
+    "title": "The creator is working",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 7280,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.campaign }}"
+     }
+    },
+    "position": {
+     "x": 7560,
+     "y": 0
+    }
+   },
+   {
+    "id": "brief",
+    "kind": "tool",
+    "title": "Write the brief",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "message": "creator-brief",
+      "with": {
+       "deliverables": "{{ nodes.posts.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7840,
+     "y": 0
+    }
+   },
+   {
+    "id": "send_brief",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_agreement",
+       "id": "{{ trigger.data.about.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.brief.output.subject }}",
+        "text": "{{ nodes.brief.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_agreement",
+       "id": "{{ trigger.data.about.id }}"
+      },
+      "stop_on": [
+       "state:declined",
+       "state:cancelled",
+       "state:lapsed"
+      ]
+     }
+    },
+    "position": {
+     "x": 8120,
+     "y": 0
+    }
+   },
+   {
+    "id": "revise",
+    "kind": "tool",
+    "title": "Back to talking",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "revise"
+     }
+    },
+    "position": {
+     "x": 8400,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "new_version",
+    "kind": "human",
+    "title": "Send a new version",
+    "config": {
+     "question": "The creator wants something different. Agree it with them, then run Write the terms again; nothing applies until they say yes to the new version.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will send a new version"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 8680,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "kind",
+    "to": "stage",
+    "port": "reply"
+   },
+   {
+    "from": "kind",
+    "to": "stop_agreement",
+    "port": "stop"
+   },
+   {
+    "from": "kind",
+    "to": "stop_agreement",
+    "port": "complaint"
+   },
+   {
+    "from": "kind",
+    "to": "done",
+    "port": "auto"
+   },
+   {
+    "from": "kind",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "stage",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "start",
+    "to": "classify"
+   },
+   {
+    "from": "classify",
+    "to": "agreement"
+   },
+   {
+    "from": "agreement",
+    "to": "creator"
+   },
+   {
+    "from": "creator",
+    "to": "kind"
+   },
+   {
+    "from": "stage",
+    "to": "i_intent",
+    "port": "invited"
+   },
+   {
+    "from": "stage",
+    "to": "t_intent",
+    "port": "talking"
+   },
+   {
+    "from": "stage",
+    "to": "s_intent",
+    "port": "terms_sent"
+   },
+   {
+    "from": "i_intent",
+    "to": "answered",
+    "port": "interested"
+   },
+   {
+    "from": "i_intent",
+    "to": "answered",
+    "port": "counter"
+   },
+   {
+    "from": "i_intent",
+    "to": "stop_agreement",
+    "port": "declines"
+   },
+   {
+    "from": "i_intent",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "answered",
+    "to": "engaged"
+   },
+   {
+    "from": "engaged",
+    "to": "set_terms"
+   },
+   {
+    "from": "set_terms",
+    "to": "done"
+   },
+   {
+    "from": "t_intent",
+    "to": "set_terms",
+    "port": "interested"
+   },
+   {
+    "from": "t_intent",
+    "to": "set_terms",
+    "port": "counter"
+   },
+   {
+    "from": "t_intent",
+    "to": "stop_agreement",
+    "port": "declines"
+   },
+   {
+    "from": "t_intent",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "s_intent",
+    "to": "record",
+    "port": "agrees"
+   },
+   {
+    "from": "s_intent",
+    "to": "revise",
+    "port": "counter"
+   },
+   {
+    "from": "s_intent",
+    "to": "stop_agreement",
+    "port": "declines"
+   },
+   {
+    "from": "s_intent",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "record",
+    "to": "agreed_fields",
+    "port": "agreed"
+   },
+   {
+    "from": "record",
+    "to": "owner",
+    "port": "unclear"
+   },
+   {
+    "from": "agreed_fields",
+    "to": "agree"
+   },
+   {
+    "from": "agree",
+    "to": "posts"
+   },
+   {
+    "from": "agree",
+    "to": "not_ready",
+    "port": "error"
+   },
+   {
+    "from": "not_ready",
+    "to": "done"
+   },
+   {
+    "from": "posts",
+    "to": "confirm_posts"
+   },
+   {
+    "from": "confirm_posts",
+    "to": "confirm",
+    "port": "item"
+   },
+   {
+    "from": "confirm_posts",
+    "to": "advance",
+    "port": "done"
+   },
+   {
+    "from": "advance",
+    "to": "balance"
+   },
+   {
+    "from": "balance",
+    "to": "hold"
+   },
+   {
+    "from": "hold",
+    "to": "working"
+   },
+   {
+    "from": "working",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brief"
+   },
+   {
+    "from": "brief",
+    "to": "send_brief"
+   },
+   {
+    "from": "send_brief",
+    "to": "done"
+   },
+   {
+    "from": "revise",
+    "to": "new_version"
+   },
+   {
+    "from": "new_version",
+    "to": "done"
+   },
+   {
+    "from": "stop_agreement",
+    "to": "stop_creator"
+   },
+   {
+    "from": "stop_creator",
+    "to": "done"
+   },
+   {
+    "from": "owner",
+    "to": "done"
+   }
+  ]
+ }
+}

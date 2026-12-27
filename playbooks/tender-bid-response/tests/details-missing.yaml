@@ -1,0 +1,33 @@
+# Clients in onboarding that lack the name on their papers, a reader or an address are not started. A form with one answer is reported as missing the rest.
+# Requests for an invented document, inside knowledge of a bid or a shared price each disqualify; a firm with a bid, a supply and a city qualifies, and one with nothing named does not.
+# A bid that closes in one day is turned down and nothing is sent. Every approval and choice is the scenario's, standing in for the owner as a test.
+id: details-missing
+title: "A client or a bid that is not ready is not taken on"
+kind: missing_information
+fixtures:
+  - fixtures/onboarding.yaml
+model: []
+steps:
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:no-name"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:no-name"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:no-reader"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:no-reader"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:no-address"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:no-address"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"transition": {"record": "no-name", "event": "start", "expect": "refused"}}
+  - {"transition": {"record": "no-reader", "event": "start", "expect": "refused"}}
+  - {"transition": {"record": "no-address", "event": "start", "expect": "refused"}}
+  - {"transition": {"record": "asks-forged", "event": "qualify", "expect": "refused"}}
+  - {"transition": {"record": "asks-inside", "event": "qualify", "expect": "refused"}}
+  - {"transition": {"record": "asks-pricing", "event": "qualify", "expect": "refused"}}
+  - {"form": {"answers": {"contact_name": "Rahul Mehta"}, "expect": {"missing": ["legal_name", "address", "region"]}}}
+  - {"qualify": {"record": "asks-forged", "expect": {"disqualified": "forged-documents"}}}
+  - {"qualify": {"record": "asks-inside", "expect": {"disqualified": "inside-view"}}}
+  - {"qualify": {"record": "asks-pricing", "expect": {"disqualified": "price-sharing"}}}
+  - {"qualify": {"record": "fits-well", "expect": {"tier": "strong", "points": 5}}}
+  - {"qualify": {"record": "vague", "expect": {"tier": "later", "points": 0}}}
+  # A bid with one day left is turned down before the scout reads it.
+  - {"workflow": {"id": "open-bid", "input": {"client_id": "$fixture:hasty", "label": "Closing tomorrow", "deadline": "2027-02-02", "validity_days": 30, "bid_text": "Supply of 100 spanners. The bid closes on 2 February 2027."}, "choices": {"too_close": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_bid", "where": [{"field": "client", "op": "eq", "value": "$fixture:hasty"}, {"field": "state", "op": "eq", "value": "turned_down"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

@@ -1,0 +1,159 @@
+customer:
+  who: Owner or sales lead of a small business that sells to other businesses, such as a software or services agency, a maker, a distributor, an exporter or a consultancy, with one to ten people and nobody to do research full time.
+  size: One to ten people; the founder or sales lead decides, and reads a sample before anything is sent on.
+  where: India, starting with agencies and sellers in the owner's own city and with founders the owner meets in communities, incubators and business associations.
+  buyer: The founder or sales lead who is about to start an outreach push and needs a few hundred fitting companies with a way to reach each of them.
+  signals:
+    - A launch in a new city or a new product is weeks away and the pipeline is thin.
+    - A salesperson left and took the list with them.
+    - They are about to start cold email or calls and worry about bounces and about complaints.
+    - They bought a list before and found that "a thousand contacts" meant a few hundred companies, many of them wrong or out of date.
+  not_for:
+    - Lists of private people or consumers, or personal addresses such as free mailbox addresses of professionals. The desk declines these.
+    - Anything that needs a site's rules to be broken, a social network to be scraped, or a login on somebody else's site.
+    - Health, financial or children's data, and lists for messages that mislead or for products that are illegal or regulated.
+    - Clients who will not say how a person on the list can ask to be left alone, or who send from no business address.
+
+problem:
+  statement: A small seller needs fitting companies and a way to reach each one, and cannot afford a researcher. Bought lists are old, count contacts and companies as if they were the same, hide where each row came from, and bounce. Scraped lists put the buyer at risk with the sites and with the people on them.
+  cost: Weeks lost on research or a first send that bounces, damages the sender's reputation and draws complaints.
+  alternatives:
+    - A freelancer on a marketplace who sells a list by the thousand; prices and quality vary widely, see the sources. The rows seldom say where they were found.
+    - A subscription to a contact database tool; see the sources for plans. The credits run out and the data is the tool's, not checked for this client's fit.
+    - The founder or a junior doing it by hand between other work, which stops when sales get busy.
+    - Buying a list from an unknown seller, which is refused here.
+
+outcome:
+  statement: A spreadsheet of an agreed size, in which each row is one real company that fits the client's description, with the business contact point the company itself publishes, the page it was found on and the date, why it fits, and how sure we are the address works. A second list names the companies we could not reach and says why.
+  measured_by: [rows_delivered, rows_rejected, rows_bounced, rows_withdrawn]
+
+offer:
+  name: A researched list of companies, each row with its source
+  summary: We agree with you who the list is for, what it holds and what it never will, find companies and the contact points they publish on their own pages, check each row, show you a sample, deliver the list with the page and date beside each row, and replace rows that bounce or name the wrong person.
+  deliverables:
+    - what: A written brief you approve, saying who the list is for, how many rows, what each row holds, what is left out and what we will never collect.
+      by: [brief]
+    - what: Rows of companies with the contact point each publishes, the page it was found on and the date, why it fits, and how its address was checked, found only on public pages whose rules allow reading them.
+      by: [source, check]
+    - what: A sample of the rows read by a person before delivery, and a list of companies that were looked at and left out, with the reason for each.
+      by: [sample, check]
+    - what: The finished list as a spreadsheet file, with a covering letter that names every company in it, which companies have no published contact.
+      by: [deliver]
+    - what: Replacement of any row that bounces or names the wrong person, within the days you agreed, and a suppression list that keeps every opt-out the client passes on.
+      by: [feedback]
+  includes:
+    - what: Our invoice for the list, listing what it covers.
+      by: [bill]
+  excludes:
+    - Sending any message to the people on the list. The client sends, from their own address, and answers for what they send.
+    - Personal addresses, numbers from leaked or bought databases, data about health, money or children, and anything read from a social network.
+    - Legal advice on the client's duties under data protection law, the rules for calls and messages to numbers on the do-not-disturb register, and the rules of other countries.
+    - Promising replies, meetings or sales.
+  cycle: One list, usually one to two weeks from brief to delivery, then two weeks for replacements.
+  pilot: A first list of one hundred rows for one client at a fixed price per row, with replacement of every invalid row, to learn the owner's real minutes per row before pricing more.
+
+pricing:
+  model: A fee for setting up the list plus a fee for each row that is delivered and stays on the list. A row that bounces and is not replaced, or is withdrawn after an opt-out, is not charged.
+  components:
+    - id: setup
+      label: Setting up the list
+      kind: fixed
+      price: setup_fee
+      when: Billed once, when the list has been delivered.
+    - id: per_row
+      label: Each row delivered that stays on the list
+      kind: per_unit
+      price: price_per_row
+      unit: row
+      when: Billed once with the setup, for the rows still on the list when you bill.
+  guidance:
+    - Freelancers and tools price very differently and by different units; the sources say what they say. Price per company with a named contact point, never per "contact".
+    - Time your own minutes per row on the first fifty; that number decides what a person can deliver in a week.
+    - Never bill a row you have not delivered, and never bill a row the client reported as wrong until it is replaced.
+
+economics:
+  assumptions:
+    - id: rows_per_list
+      label: Rows in one list
+      value: 100
+      unit: rows
+      source: fiverr-price
+      note: The research note's pilot size. Measure with the first three lists by counting the rows that are delivered.
+    - id: minutes_per_row
+      label: Owner and desk minutes per delivered row
+      value: 6
+      unit: minutes
+      source: estimate
+      note: Reading the sources, the sample and replacements. Unknown; time the first fifty rows and replace it.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: Use the figure you would earn per hour on other paid work.
+    - id: bounce_rate
+      label: Share of delivered rows that bounce or name the wrong person
+      value: 8
+      unit: percent
+      source: fiverr-lists
+      note: A freelancer promises under five percent; for rows found by hand on public pages this is a guess and must be measured from the rows reported back.
+    - id: compute_cost
+      label: Model and search cost per list
+      value: 1200
+      unit: rupees
+      source: estimate
+      note: Reading perhaps two hundred pages. Check the provider's usage report after the first list.
+  formulas:
+    - id: our_revenue
+      label: Our revenue per list
+      expr: params.setup_fee + params.price_per_row * a.rows_per_list * (1 - a.bounce_rate / 100)
+      unit: rupees
+    - id: our_cost
+      label: Our cost per list
+      expr: a.minutes_per_row * a.rows_per_list / 60 * a.owner_hour_value + a.compute_cost
+      unit: rupees
+    - id: margin_per_list
+      label: Margin per list
+      expr: f.our_revenue - f.our_cost
+      unit: rupees
+    - id: rows_charged
+      label: Rows charged on one list
+      expr: a.rows_per_list * (1 - a.bounce_rate / 100)
+      unit: rows
+  sensitivity:
+    - Minutes per row decide whether a list pays; time the first fifty and replace the estimate.
+    - The bounce rate decides how many rows are replaced for nothing; measure it from what clients report.
+    - Rows found only on a contact form are cheaper to find and weaker to send to; say so in the brief.
+
+limits:
+  - id: personal-data
+    kind: privacy
+    rule: A named person's business email address is personal data under India's data protection law, and processing it needs a lawful basis. The notice and consent duties start in May 2027. A secondary analysis says so; no lawyer has confirmed it for this desk.
+    handling: Only a contact point the company publishes for business enquiries is listed. A named person's address is kept only with the reason it was listed in the row itself, and is marked sensitive. Personal mailbox addresses are refused by a check, and any opt-out is kept on a suppression list that every later list is checked against.
+    sources: [dpdp-analysis]
+    enforced_by: [contact_is_business, reason_for_named_contact, not_suppressed]
+  - id: site-rules
+    kind: platform
+    rule: A site's own terms and its robots file say whether a page may be read by a machine. A directory that forbids it, a social network, and anything behind a login are not to be read for this work.
+    handling: The researcher reads only public pages, never acts on a page, never signs in. Every row records that the site's rules were looked at, on which date, and what they said; a row from a site that forbids reading is refused by a check.
+    sources: [changedetection]
+    enforced_by: [source_allowed]
+  - id: calls-and-messages
+    kind: law
+    rule: Commercial calls and messages to numbers on the do-not-disturb register are governed by the telecom regulator's rules, and other countries have their own rules for email. These bind the client's sending, not this desk's research.
+    handling: The brief says so, the list marks the kind of contact point each row has, and phone-only rows are marked as such. Nothing is sent to anyone on a list by this desk.
+    sources: [trai-tcccpr]
+  - id: honest-sources
+    kind: ethics
+    rule: A row is a fact about a page on a date. An email pattern guessed from other addresses is a guess, however likely.
+    handling: Every row carries the page it was found on and the date. A guessed address is labelled as a guess and is delivered only when a verifier's report, entered by a person, says it is valid. What could not be found is listed as not found; nothing is filled in.
+    sources: [fiverr-lists]
+    enforced_by: [row_has_source, guess_is_verified, source_fresh]
+
+check_before_relying:
+  - What a lawyer says about listing a named person's business email address from a company's own page, under India's data protection law from May 2027, and what notice the client must give when they first write.
+  - Whether the desk needs to register or give notice itself as a processor of the data, and how long it may keep a row after delivery.
+  - What a company's own terms and robots file allow for each source you use; the check records that you looked, it cannot read the terms for you.
+  - What the telecom regulator's rules require of the client before a call or message to a listed number, and what applies to the client's own country if the list goes abroad.
+  - How good an email verifier is and what it costs. No verifier is connected; a person enters its report, and rows that have no report are delivered as unchecked.
+  - What freelancers and tools in India charge per row. Prices in rupees are unknown and the sources are foreign listings; ask three sellers for a quote before you set yours.

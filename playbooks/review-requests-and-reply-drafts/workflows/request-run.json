@@ -1,0 +1,1129 @@
+{
+ "id": "request-run",
+ "title": "Prepare the day's review requests",
+ "summary": "Notes which earlier requests really left, then looks at each listed visit in order. A visit that may not be asked is marked with its reason; everyone else gets the same request, held for your approval.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "pending",
+    "kind": "tool",
+    "title": "Requests prepared, not yet seen to leave",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rv_customer",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "asked"
+       },
+       {
+        "field": "sent",
+        "op": "eq",
+        "value": false
+       },
+       {
+        "field": "dropped",
+        "op": "eq",
+        "value": false
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_p",
+    "kind": "each",
+    "title": "For each request not yet seen to leave",
+    "config": {
+     "items": "{{ nodes.pending.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "seq",
+    "kind": "tool",
+    "title": "Did it leave?",
+    "config": {
+     "tool": "outreach.get",
+     "input": {
+      "id": "{{ item.fields.sequence }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "switch",
+    "title": "Did it leave?",
+    "config": {
+     "value": "{{ nodes.seq.output.steps.0.state }}",
+     "cases": [
+      {
+       "id": "sent",
+       "label": "Sent",
+       "op": "eq",
+       "to": "sent"
+      },
+      {
+       "id": "uncertain",
+       "label": "May have gone",
+       "op": "eq",
+       "to": "uncertain"
+      },
+      {
+       "id": "draft",
+       "label": "Waiting for approval",
+       "op": "eq",
+       "to": "draft"
+      },
+      {
+       "id": "approved",
+       "label": "Approved, waiting its turn",
+       "op": "eq",
+       "to": "approved"
+      },
+      {
+       "id": "sending",
+       "label": "Going now",
+       "op": "eq",
+       "to": "sending"
+      },
+      {
+       "id": "bounced",
+       "label": "Bounced",
+       "op": "eq",
+       "to": "bounced"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "about",
+    "kind": "tool",
+    "title": "The day it left",
+    "config": {
+     "tool": "outreach.about",
+     "input": {
+      "type": "rv_customer",
+      "id": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm",
+    "kind": "tool",
+    "title": "Record that it left",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "sent": true,
+       "sent_on": "{{ nodes.about.output.last_sent_on }}",
+       "sent_month": "{{ nodes.about.output.last_sent_on[:7] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop_only",
+    "kind": "tool",
+    "title": "It did not go",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "dropped": true
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "p_wait",
+    "kind": "end",
+    "title": "Still waiting",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "listed",
+    "kind": "tool",
+    "title": "Visits not yet looked at",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rv_customer",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "listed"
+       }
+      ],
+      "sort": [
+       {
+        "field": "visit_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 30
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_c",
+    "kind": "each",
+    "title": "For each listed visit",
+    "config": {
+     "items": "{{ nodes.listed.output.rows }}"
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "business",
+    "kind": "tool",
+    "title": "The business",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.business }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "active",
+    "kind": "condition",
+    "title": "Is the business active?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.business.output.state }}",
+       "op": "eq",
+       "to": "active"
+      }
+     ]
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_agreed",
+    "kind": "tool",
+    "title": "Agreed to be contacted?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "customer_agreed",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_agreed",
+    "kind": "condition",
+    "title": "Agreed to be contacted?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_agreed.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_agreed",
+    "kind": "tool",
+    "title": "Not asked: no_agreement",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "no_agreement"
+      }
+     }
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_related",
+    "kind": "tool",
+    "title": "Not staff or family?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "customer_not_related",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_related",
+    "kind": "condition",
+    "title": "Not staff or family?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_related.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_related",
+    "kind": "tool",
+    "title": "Not asked: related",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "related"
+      }
+     }
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_proof",
+    "kind": "tool",
+    "title": "A real visit with a number?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "visit_proved",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_proof",
+    "kind": "condition",
+    "title": "A real visit with a number?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_proof.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_proof",
+    "kind": "tool",
+    "title": "Not asked: no_proof",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "no_proof"
+      }
+     }
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_recent",
+    "kind": "tool",
+    "title": "Recent enough?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "visit_recent",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_recent",
+    "kind": "condition",
+    "title": "Recent enough?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_recent.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_recent",
+    "kind": "tool",
+    "title": "Not asked: too_old",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "too_old"
+      }
+     }
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_contact",
+    "kind": "tool",
+    "title": "An email to write to?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "contact_known",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_contact",
+    "kind": "condition",
+    "title": "An email to write to?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_contact.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_contact",
+    "kind": "tool",
+    "title": "Not asked: no_contact",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "no_contact"
+      }
+     }
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "before",
+    "kind": "tool",
+    "title": "Asked or stopped before",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rv_customer",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "asked",
+         "stopped"
+        ]
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "q_before",
+    "kind": "condition",
+    "title": "Never asked before?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.before.output.total }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "r_before",
+    "kind": "tool",
+    "title": "Not asked: asked_before",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "skip_reason": "asked_before"
+      }
+     }
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "skip",
+    "kind": "tool",
+    "title": "Mark it not asked",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "skip"
+     }
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "init",
+    "kind": "tool",
+    "title": "Mark it open",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "sent": false,
+       "dropped": false
+      }
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "text",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "review-request"
+     }
+    },
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "w_reward",
+    "kind": "tool",
+    "title": "No reward in it?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "request_no_reward",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.text.output.subject }} {{ nodes.text.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "w_neutral",
+    "kind": "tool",
+    "title": "Honest and not steered?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "request_neutral",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.text.output.subject }} {{ nodes.text.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "w_stop",
+    "kind": "tool",
+    "title": "A way to stop and the link?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "request_can_stop",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.text.output.subject }} {{ nodes.text.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "All three pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.w_reward.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.w_neutral.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.w_stop.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 8140,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "whose": {
+        "type": "rv_business",
+        "id": "{{ item.fields.business }}"
+       }
+      },
+      "about": {
+       "type": "rv_customer",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.text.output.subject }}",
+        "text": "{{ nodes.text.output.body }}",
+        "only_while": [
+         {
+          "id": "{{ item.id }}",
+          "field": "dropped",
+          "is": false,
+          "words": "The customer has not asked us to stop"
+         }
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rv_customer",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8360,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "kept",
+    "kind": "tool",
+    "title": "Keep its place in outreach",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "sequence": "{{ nodes.prepare.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8580,
+     "y": 0
+    }
+   },
+   {
+    "id": "ask",
+    "kind": "tool",
+    "title": "Mark it asked",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "ask"
+     }
+    },
+    "position": {
+     "x": 8800,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The request for {{ item",
+    "config": {
+     "question": "The request for {{ item.title }} failed a check on its words, so it was not prepared. Look at the wording before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.text.output.body }}"
+    },
+    "position": {
+     "x": 9020,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused",
+    "kind": "human",
+    "title": "The request for {{ item",
+    "config": {
+     "question": "The request for {{ item.title }} could not be prepared: {{ nodes.prepare.output.error.message | default('no reason was given') }} Until it is fixed nobody is asked for this business.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet",
+    "kind": "end",
+    "title": "Nothing more for this visit",
+    "config": {},
+    "position": {
+     "x": 9460,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done for today; requests wait for your approval",
+    "config": {},
+    "position": {
+     "x": 9680,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "active",
+    "to": "c_agreed",
+    "port": "yes"
+   },
+   {
+    "from": "c_agreed",
+    "to": "q_agreed"
+   },
+   {
+    "from": "q_agreed",
+    "to": "r_agreed",
+    "port": "no"
+   },
+   {
+    "from": "r_agreed",
+    "to": "skip"
+   },
+   {
+    "from": "q_agreed",
+    "to": "c_related",
+    "port": "yes"
+   },
+   {
+    "from": "c_related",
+    "to": "q_related"
+   },
+   {
+    "from": "q_related",
+    "to": "r_related",
+    "port": "no"
+   },
+   {
+    "from": "r_related",
+    "to": "skip"
+   },
+   {
+    "from": "q_related",
+    "to": "c_proof",
+    "port": "yes"
+   },
+   {
+    "from": "c_proof",
+    "to": "q_proof"
+   },
+   {
+    "from": "q_proof",
+    "to": "r_proof",
+    "port": "no"
+   },
+   {
+    "from": "r_proof",
+    "to": "skip"
+   },
+   {
+    "from": "q_proof",
+    "to": "c_recent",
+    "port": "yes"
+   },
+   {
+    "from": "c_recent",
+    "to": "q_recent"
+   },
+   {
+    "from": "q_recent",
+    "to": "r_recent",
+    "port": "no"
+   },
+   {
+    "from": "r_recent",
+    "to": "skip"
+   },
+   {
+    "from": "q_recent",
+    "to": "c_contact",
+    "port": "yes"
+   },
+   {
+    "from": "c_contact",
+    "to": "q_contact"
+   },
+   {
+    "from": "q_contact",
+    "to": "r_contact",
+    "port": "no"
+   },
+   {
+    "from": "r_contact",
+    "to": "skip"
+   },
+   {
+    "from": "q_contact",
+    "to": "before",
+    "port": "yes"
+   },
+   {
+    "from": "before",
+    "to": "q_before"
+   },
+   {
+    "from": "q_before",
+    "to": "r_before",
+    "port": "no"
+   },
+   {
+    "from": "r_before",
+    "to": "skip"
+   },
+   {
+    "from": "start",
+    "to": "pending"
+   },
+   {
+    "from": "pending",
+    "to": "each_p"
+   },
+   {
+    "from": "each_p",
+    "to": "seq",
+    "port": "item"
+   },
+   {
+    "from": "each_p",
+    "to": "listed",
+    "port": "done"
+   },
+   {
+    "from": "seq",
+    "to": "left"
+   },
+   {
+    "from": "left",
+    "to": "about",
+    "port": "sent"
+   },
+   {
+    "from": "left",
+    "to": "about",
+    "port": "uncertain"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "draft"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "approved"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "sending"
+   },
+   {
+    "from": "left",
+    "to": "drop_only",
+    "port": "bounced"
+   },
+   {
+    "from": "left",
+    "to": "drop_only",
+    "port": "other"
+   },
+   {
+    "from": "about",
+    "to": "confirm"
+   },
+   {
+    "from": "listed",
+    "to": "each_c"
+   },
+   {
+    "from": "each_c",
+    "to": "business",
+    "port": "item"
+   },
+   {
+    "from": "each_c",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "business",
+    "to": "active"
+   },
+   {
+    "from": "active",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "q_before",
+    "to": "init",
+    "port": "yes"
+   },
+   {
+    "from": "init",
+    "to": "text"
+   },
+   {
+    "from": "text",
+    "to": "w_reward"
+   },
+   {
+    "from": "w_reward",
+    "to": "w_neutral"
+   },
+   {
+    "from": "w_neutral",
+    "to": "w_stop"
+   },
+   {
+    "from": "w_stop",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "prepare",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "prepare",
+    "to": "kept"
+   },
+   {
+    "from": "prepare",
+    "to": "refused",
+    "port": "error"
+   },
+   {
+    "from": "kept",
+    "to": "ask"
+   },
+   {
+    "from": "ask",
+    "to": "quiet"
+   },
+   {
+    "from": "skip",
+    "to": "quiet"
+   },
+   {
+    "from": "fix",
+    "to": "quiet"
+   },
+   {
+    "from": "refused",
+    "to": "quiet"
+   }
+  ]
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "format": "chausar.workflow",
+ "version": 1,
+ "title": "Answer every new lead",
+ "description": "Whenever a new lead is filed, by you, an agent or an import, it puts a task on your board to answer them, with what they asked for. It sends nothing.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "A lead is added",
+    "config": {
+     "on": "object",
+     "type": "lead",
+     "change": [
+      "created"
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "task",
+    "kind": "tool",
+    "title": "Put it on the board",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Answer {{ trigger.object.title }}",
+      "brief": "A new lead came in: {{ trigger.object.title }}. Answer within a day; the enquiry reply skill helps.",
+      "outcome": "They have had a first reply."
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "end",
+    "kind": "end",
+    "title": "Done",
+    "config": {
+     "result": "{{ nodes.task.output.id }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "task"
+   },
+   {
+    "from": "task",
+    "to": "end"
+   }
+  ]
+ },
+ "needs": {
+  "tools": [
+   "tasks.create"
+  ]
+ }
+}

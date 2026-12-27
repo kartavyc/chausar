@@ -1,0 +1,32 @@
+format: chausar.package/1
+kind: agent
+id: weekly-reporter
+version: 1.0.0
+title: Weekly reporter
+summary: Writes you a short weekly report on money, sales and what needs you, from your records.
+description: |
+  Reads this week's figures from Chausar and writes a short report: money in and owed, new leads
+  and deals, and the three things that most need you. It only reads; its report is a task on your
+  board.
+category: reports
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+  packages:
+    - skill/weekly-summary
+may:
+  - money.summary
+  - money.receivables
+  - objects.query
+  - insights.list
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+  - records: lead
+tags: [reports, weekly]

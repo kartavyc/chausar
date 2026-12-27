@@ -1,0 +1,95 @@
+# The deciding scenario. A Pune skin care brand is found by the weekly search, says what it worries about, agrees, names three
+# rivals and gets its first brief. The researcher's and the analyst's own objects.create calls are stood in for by the call steps
+# that make the captures and suggestions. Every approval, choice and answer is the scenario's, standing in for the owner as a test.
+id: the-story
+title: "A skin care brand, from the first note to its first brief and its invoice"
+kind: normal
+fixtures:
+  - fixtures/bloom.yaml
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Sells skin care online; names three rivals; has a price decision before the new year sale.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "describes_need", "summary": "Sells skin care online; names three rivals; has a price decision before the new year sale.", "asks_to_stop": false}}
+  - {"when": "has described what it wants watched", "step": 4, "data": {"sector": "Skin care sold online to buyers in their twenties", "decisions": "Whether to change prices before the new year sale", "competitors_named": 3, "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false}}
+  - {"when": "- not_now:", "step": 8, "data": {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 8, "data": {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "- not_now:", "step": 11, "data": {"intent": "interested", "summary": "Answers the starting questions.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 11, "data": {"intent": "answers_questions", "summary": "Answers the starting questions.", "asks_to_stop": false}}
+  - {"when": "has answered our starting questions", "step": 11, "data": {"contact_name": "Priya Shah", "decisions": "Whether to change our prices before the new year sale, and whether to add a second range", "competitors_named": 3, "address": "12 Baner Road, Pune 411045", "region": "Maharashtra"}}
+steps:
+  # 16 December, 15:30 in Pune. Bloom Naturals was found last week by the weekly search.
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 0}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "priya@bloomnaturals.example", "text": "Hello, we sell skin care online from Pune, mostly to buyers in their twenties. Three rivals worry us: Dew and Co, Aloe Rituals and Tulsi Table. We must decide whether to change our prices before the new year sale. We only want what is on their own websites.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 2}}
+  - {"reply": {"from": "priya@bloomnaturals.example", "text": "Yes, please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 3}}
+  - {"reply": {"from": "priya@bloomnaturals.example", "text": "I read it, Priya Shah. The decision is whether to change our prices before the new year sale, and whether to add a second range. The rivals are the three I named. Our address is 12 Baner Road, Pune 411045, Maharashtra.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}}
+  # The rivals are written down, one to a line.
+  - {"workflow": {"id": "add-competitors", "input": {"client_id": "$fixture:bloom", "csv": "Name,Website,Pages,Not to confuse,Listed\nDew and Co,https://dewandco.example,https://dewandco.example/range https://dewandco.example/shop/vitamin-c-serum https://dewandco.example/careers,Dew Drop Foods,no\nAloe Rituals,https://aloerituals.example,https://aloerituals.example/shop https://aloerituals.example/jobs,Aloe Ritual Co,no\nTulsi Table,https://tulsitable.example,https://tulsitable.example/prices https://tulsitable.example/blog,,no\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_competitor", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}, {"field": "state", "op": "eq", "value": "watching"}], "limit": 200}, "expect": {"output": {"total": 3}}}}
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:bloom"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:bloom"}, "expect": {"output": {"state": "active"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_brief", "where": [], "limit": 200}, "expect": {"output": {"total": 0}}}}
+  # 24 December, 10:00. The month's look. The researcher saved each page's text and recorded what it saw.
+  - {"next_day": {"days": 8}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Dew: serum price", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Dew and Co", "kind": "price", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The Vitamin C serum, 30 ml, is listed at 599 rupees.", "before": "It was listed at 699 rupees.", "first_look": false, "price_number": 599, "price_currency": "INR", "source_url": "https://dewandco.example/shop/vitamin-c-serum", "captured_on": "2026-12-23", "snapshot_ref": "saved/bloom/2026-12/dew-serum.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Dew: night repair cream", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Dew and Co", "kind": "product", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "A Night repair cream is on the range page.", "before": "The range page did not list a night cream.", "first_look": false, "source_url": "https://dewandco.example/range", "captured_on": "2026-12-23", "snapshot_ref": "saved/bloom/2026-12/dew-range.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Aloe: two openings", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Aloe Rituals", "kind": "hiring", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "Two openings are listed: performance marketing executive and content writer.", "before": "One opening was listed: content writer.", "first_look": false, "source_url": "https://aloerituals.example/jobs", "captured_on": "2026-12-22", "snapshot_ref": "saved/bloom/2026-12/aloe-jobs.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Aloe: winter ads", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Aloe Rituals", "kind": "ad", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "Three image ads for a winter sale are in the public ad library, the newest dated 20 December.", "first_look": true, "source_url": "https://adlibrary.example/page/aloerituals", "captured_on": "2026-12-22", "snapshot_ref": "saved/bloom/2026-12/aloe-ads.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Tulsi: price page unchanged", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Tulsi Table", "kind": "nothing_new", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The price page lists the same items and prices as last month.", "source_url": "https://tulsitable.example/prices", "captured_on": "2026-12-23", "snapshot_ref": "saved/bloom/2026-12/tulsi-prices.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Tulsi: bundle price, no currency", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Tulsi Table", "kind": "price", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "A bundle is listed at 1499.", "before": "The bundle was not listed.", "first_look": false, "price_number": 1499, "source_url": "https://tulsitable.example/prices", "captured_on": "2026-12-23", "snapshot_ref": "saved/bloom/2026-12/tulsi-bundle.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Tulsi: members blog", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Tulsi Table", "kind": "news", "site_allows": "allowed", "needs_login": true, "is_that_rival": true, "what": "A post for members only.", "first_look": true, "source_url": "https://tulsitable.example/blog", "captured_on": "2026-12-23", "snapshot_ref": "saved/bloom/2026-12/tulsi-blog.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Aloe: a firm with a similar name", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Aloe Rituals", "kind": "product", "site_allows": "allowed", "needs_login": false, "is_that_rival": false, "what": "A new body butter is listed.", "first_look": true, "source_url": "https://aloeritual.example/shop", "captured_on": "2026-12-22", "snapshot_ref": "saved/bloom/2026-12/aloe-similar.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Dew: news, no saved copy", "client": "$fixture:bloom", "competitor": "$record:cm_competitor:Dew and Co", "kind": "news", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "A feature in a magazine is linked from the home page.", "first_look": true, "source_url": "https://dewandco.example/press", "captured_on": "2026-12-23"}}, "expect": {}}}
+  - {"workflow": {"id": "collect-month", "answers": {"collect": {"recorded": 9}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_suggestion", "fields": {"client": "$fixture:bloom", "text": "Look at whether your own serum price still sits where you want it, now that Dew and Co lists its serum for less than it did.", "confidence": "medium", "evidence": "$record:cm_capture:Dew: serum price"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_suggestion", "fields": {"client": "$fixture:bloom", "text": "Look at whether you want a night cream in your range, since Dew and Co now lists one.", "confidence": "high", "evidence": "$record:cm_capture:Dew: night repair cream"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_suggestion", "fields": {"client": "$fixture:bloom", "text": "Nothing changed on this page, so keep your price where it is.", "confidence": "medium", "evidence": "$record:cm_capture:Tulsi: price page unchanged"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_suggestion", "fields": {"client": "$fixture:bloom", "text": "Our reading is that matching this price is sure to win customers from Dew and Co.", "confidence": "low", "evidence": "$record:cm_capture:Dew: serum price"}}, "expect": {}}}
+  # Every capture is checked in code; the suggestions that rest on nothing are dropped.
+  - {"workflow": {"id": "check-month", "answers": {"draft": {"written": 4}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 5}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}, {"field": "state", "op": "eq", "value": "rejected"}], "limit": 200}, "expect": {"output": {"total": 4}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:cm_capture:Tulsi: bundle price, no currency"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "A price line has no readable number or no currency."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:cm_capture:Tulsi: members blog"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "The site's rules were not looked at or forbid reading, or the page needed a login."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:cm_capture:Aloe: a firm with a similar name"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "The page may belong to a firm with a similar name, or the rival is not this client's."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:cm_capture:Dew: news, no saved copy"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "It has no page address, no day it was read or no saved copy."}}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_suggestion", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}, {"field": "state", "op": "eq", "value": "kept"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_suggestion", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}, {"field": "state", "op": "eq", "value": "dropped"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  # 25 December, 10:00. The brief is made.
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 4}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_brief", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  # The letter holds the checked lines and says what was left out; the left-out bundle price is not in it as a price.
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "Prices: 1\n- Dew and Co"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "Not explained by any of these: 0"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "Could not be used: 4"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "1499"}, "expect": {"output": {"count": 0}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "Tulsi: members blog (https://tulsitable.example/blog): The site's rules"}, "expect": {"output": {"count": 1}}}}
+  # Run again at once: the month has its brief, so nothing more is written.
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 4}}
+  # 26 December, 10:00.
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 4}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_brief", "where": [{"field": "client", "op": "eq", "value": "$fixture:bloom"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  # 1 January 2027, 10:00. Last month is billed.
+  - {"next_day": {"days": 6}}
+  - {"workflow": {"id": "monthly-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 5}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "priya@bloomnaturals.example", "contains": "is attached as a PDF"}, "expect": {"output": {"count": 1}}}}
+  # Run again: the invoice is already issued, so nobody is asked again.
+  - {"workflow": {"id": "monthly-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 5}}

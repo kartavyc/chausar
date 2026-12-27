@@ -1,0 +1,189 @@
+channels:
+  - id: introductions
+    title: Introductions from clients and brokers' meetings
+    why: A broker who sees a colleague's buyer skip a pointless visit asks how it was done. One walkthrough shown on a phone at a meeting explains the service better than any note.
+    steps:
+      - After each handover, ask the client whether a colleague sells homes far from the centre and would want the same.
+      - Record an introduced broker with who introduced them, and write once from your mailbox, naming that person.
+      - At a brokers' meeting you attend, show a walkthrough only with its client's permission.
+    limits:
+      - One note per introduced firm; silence ends it.
+      - No referral fee, paid or asked for.
+      - Never a home shown to anyone without its client's yes.
+    needs: [mail]
+    messages: [first-note]
+  - id: own-listing-pages
+    title: Brokers' own listing pages
+    why: A home far from the centre shown with a handful of photos on a broker's own page is exactly the home a walkthrough helps. A note that names that home is worth reading.
+    steps:
+      - Each week the scout reads a few brokers' own pages in your city and records a broker and one home.
+      - Each new home gets one note that you approve word for word, naming where we saw it.
+      - A broker who answers gets the price for that home after your yes.
+    limits:
+      - One note per firm; silence ends it.
+      - Only an address the firm publishes for enquiries.
+      - Never a portal's listings, never a form filled in on anyone's site.
+    needs: [mail]
+    messages: [first-note]
+
+process:
+  - id: note
+    state: pw_property.written
+    goal: Learn whether the client has a home in mind and wants the price.
+    actions:
+      - Send the first note, naming who introduced us and the home they mentioned.
+      - Read the answer; a client who asks for the price gets it the same day after your yes.
+    owner: owner
+    messages: [first-note]
+    wait_days: 10
+    if_silent: decline
+    exit: They ask for the price (quote), say no (decline), or stay silent ten days (decline).
+  - id: price
+    state: pw_property.quoted
+    goal: A clear yes or no to the price for this home.
+    actions:
+      - Answer questions on what the walkthrough is and is not. Never call it 3D or 360.
+    owner: owner
+    messages: [price-for-one-home]
+    wait_days: 10
+    if_silent: decline
+    exit: Yes (accept) or no or silence (decline).
+  - id: intake
+    state: pw_property.booked
+    goal: Their answers on registrations, photos and people, then the photos and the room sheet.
+    actions:
+      - Send the intake questions and the advice on taking the photos.
+      - Store their answers once you have read both registrations on the register.
+      - Take the photos and the sheet, then make the walkthrough.
+    owner: owner
+    messages: [intake-and-photos]
+    wait_days: 10
+    exit: The walkthrough is made (build), or the client stops (decline).
+  - id: look
+    state: pw_property.shown
+    goal: The client says the walkthrough is right, after at most one round of corrections.
+    actions:
+      - Read their corrections; take the changed photos or sheet and make and show it again.
+    owner: owner
+    messages: [have-a-look, kept-for-good]
+    wait_days: 14
+    exit: They say it is right (settle).
+
+onboarding:
+  type: pw_property
+  message: intake-and-photos
+  form:
+    - field: phone
+      label: Which phone should the pages show, with the country code?
+      valid: "len(value) >= 10"
+      sample: "+91 90000 55555"
+      missing: Please give the phone with the country code, such as +91.
+    - field: whatsapp
+      required: false
+      label: Which WhatsApp number should the pages show?
+      sample: "+91 90000 55555"
+      missing: Please give the WhatsApp number, or say there is none.
+    - field: office
+      label: Where is your office, in the words a buyer would use?
+      sample: Dhole Patil Road, Pune
+      missing: Please give the road and the area of your office; never a home address.
+    - field: agent_rera
+      label: Your RERA agent registration, as the register shows it
+      sample: A52100000777
+      missing: Please give your registration; the pages show it.
+    - field: rera_authority
+      label: Which authority registered you?
+      sample: MahaRERA
+      missing: Please name the authority, such as MahaRERA.
+    - field: rera_project
+      required: false
+      label: The project's registration, if the home needs one
+      sample: P52100044120
+      missing: If the home is in a project under construction or newly launched, please give its registration; otherwise say it is a completed home.
+    - field: lived_in
+      label: Does anyone live in the home now?
+      sample: "no"
+      missing: Please tell us whether anyone lives in it.
+    - field: photos_own
+      label: Did you take the photos yourself, or do you hold them in writing?
+      sample: "yes"
+      missing: Please tell us who took the photos.
+    - field: people_cleared
+      label: Can no face, name plate, family picture or document be made out in any photo?
+      sample: "yes"
+      missing: Please look through the photos and tell us that no person or name can be made out.
+    - field: occupant_yes
+      required: false
+      label: If someone lives there, have they agreed in writing?
+      sample: "no"
+      missing: If someone lives there, we need their written yes before their rooms are shown.
+    - field: state_name
+      label: Which state is your office in?
+      sample: Maharashtra
+      missing: Please name the state; it goes on our invoices and tells us which authority's rules apply.
+    - field: gstin
+      required: false
+      label: Your GSTIN, if you are registered for GST
+      sample: none
+      missing: Please give your GSTIN, or say you are not registered.
+    - field: address
+      label: The address for our invoices
+      valid: "len(value) >= 10"
+      sample: "Office 7, Sai Arcade, Dhole Patil Road, Pune 411001"
+      missing: Please give the address for our invoices.
+  required:
+    - id: photos
+      what: One photo of each room as you walk the home, in the order you walk it, and the floor plan if you have one.
+      why: Each photo becomes one stop of the walk; nothing else is used.
+      how: Landscape, from the doorway, lights on, at chest height, nobody in the room, name plates and family pictures out of sight. Send the files as they are.
+      until: No walkthrough is made.
+    - id: room-sheet
+      what: The room sheet, one row a photo, with the columns Order, Room, Shows, Name, Photo, Ways, On plan.
+      why: Code reads it to join the rooms; a row that does not fit is sent back with the reason.
+      how: The intake note shows a filled-in example.
+      until: No walkthrough is made.
+
+research:
+  - id: own-pages
+    step: Find a home on a broker's own page that buyers would want to see before the trip.
+    source: The broker's own website or a directory page they keep themselves.
+    fills: [pw_client.found_at, pw_client.found_through]
+    rule: Read only, from pages the broker publishes. A firm without a published email address is skipped.
+    tools: [browser.read]
+  - id: introduced
+    step: Record a broker someone introduced, with the home they mentioned.
+    source: What the client who introduced them, or the broker at a meeting, told you.
+    fills: [pw_client.firm, pw_client.contact_name, pw_client.email, pw_client.city, pw_client.introduced_by, pw_property.ref, pw_property.locality, pw_property.city, pw_property.configuration]
+    rule: Only an address the broker gave you or publishes for enquiries. Nothing searched for, nothing guessed.
+  - id: the-home
+    step: Learn what the home is and whether it needs a registration to be advertised.
+    source: The broker's answers to the intake questions.
+    fills: [pw_property.project, pw_property.kind, pw_property.status, pw_property.needs_rera, pw_property.rera_project]
+    rule: Only what they wrote; both registrations are read on the authority's register by you.
+
+qualification:
+  type: pw_property
+  rules:
+    - {id: home-named, when: "not empty(fields.locality) and not empty(fields.configuration)", points: 2, reason: "They named one home, so the price is for something real."}
+    - {id: ready-home, when: "fields.status == 'ready'", points: 1, reason: "A finished home can be photographed as it is."}
+    - {id: registered, when: "not fields.needs_rera or not empty(fields.rera_project)", points: 2, reason: "The home's registration is known or not needed."}
+  disqualify:
+    - {id: no-registration, when: "fields.needs_rera and empty(fields.rera_project) and state != 'written'", reason: "The home needs a registration to be advertised and has none."}
+  tiers:
+    - {id: go, min: 4, action: "Send the price the same day after your yes."}
+    - {id: ask, min: 2, action: "Send the price and ask which home they mean and its registration."}
+    - {id: later, min: 0, action: "Thank them; a walkthrough needs a home to walk through."}
+
+retention:
+  - id: still-for-sale
+    type: pw_property
+    when: "state == 'handed'"
+    every: month
+    action: Ask once whether the home is still for sale or to let. A walkthrough of a home that has gone should come down; one whose price or registration changed may need a change you quote.
+
+upsell:
+  - id: next-home
+    type: pw_property
+    when: "state == 'handed' and metrics.corrections_asked <= 1"
+    every: month
+    action: The client was content with one round or none. Ask whether another home of theirs is far from the centre and would save buyers a trip.

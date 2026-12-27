@@ -1,0 +1,297 @@
+import type { Words } from "../../said-match";
+
+/** What the server crate says to the owner, in Hindi. */
+export const hi: Words = {
+  "Mark my direct messages as read": "मेरे सीधे संदेशों को पढ़ा हुआ मानें",
+  "Read my direct messages": "मेरे सीधे संदेश पढ़ें",
+  "Remove internal record links and IDs before sending a direct message.":
+    "सीधा संदेश भेजने से पहले आंतरिक रिकॉर्ड के लिंक और IDs हटा दें।",
+  "See people and unread direct messages": "लोग और अनपढ़े सीधे संदेश देखें",
+  "Send a direct message to a teammate": "टीम के सदस्य को सीधा संदेश भेजें",
+  "Show activity to this chat partner": "इस बातचीत में सामने वाले को गतिविधि दिखाएँ",
+  "This direct chat is unavailable. Check the workspace and who has access.":
+    "यह सीधी बातचीत उपलब्ध नहीं है। कार्यस्थान और पहुँच की जाँच करें।",
+  "This direct message was already sent with a different recipient or text. Check the conversation.":
+    "यह सीधा संदेश किसी दूसरे को या अलग शब्दों में भेजा जा चुका है। बातचीत जाँचें।",
+  "Write a direct message of up to 8,000 characters.": "सीधा संदेश 8,000 अक्षरों तक लिखें।",
+  "Check the device and both workspaces before confirming this person.":
+    "इस व्यक्ति की पुष्टि करने से पहले डिवाइस और दोनों वर्कस्पेस जाँचें।",
+  "Choose specific workspaces. For a team member’s personal space, use their saved team in Phones and computers.":
+    "अलग-अलग वर्कस्पेस चुनें। किसी सदस्य के निजी वर्कस्पेस के लिए फ़ोन और कंप्यूटर में उसकी सहेजी हुई टीम खोलें।",
+  "Confirm the member using this device": "इस डिवाइस का इस्तेमाल करने वाले सदस्य की पुष्टि करें",
+  "Open my team and personal chats": "मेरी टीम और निजी चैट खोलें",
+  "Check who can read workspace chats": "देखें कि वर्कस्पेस की चैट कौन पढ़ सकता है",
+  "Check workspace access before saving this attachment.": "यह फ़ाइल सहेजने से पहले देखें कि वर्कस्पेस कौन खोल सकता है।",
+  "Website links stay on this Chausar. Publish again on the new one.":
+    "वेबसाइट के लिंक इसी चौसर पर रहते हैं। नए चौसर पर फिर से प्रकाशित करें।",
+  "Sign out of this device": "इस डिवाइस से साइन आउट करें",
+  "Only a member or viewer can sign out here.": "यहाँ सिर्फ़ सदस्य या दर्शक साइन आउट कर सकते हैं।",
+  "This device no longer has that access.": "इस डिवाइस को अब वह पहुँच नहीं है।",
+  "Pair Chrome with one workspace as a member.": "Chrome को सदस्य के रूप में एक वर्कस्पेस से जोड़ें।",
+  "List unused device codes": "इस्तेमाल न हुए डिवाइस कोड देखें",
+  "List saved device teams": "सहेजी हुई टीमें देखें",
+  "Set up two people": "दो लोगों के लिए तैयार करें",
+  "That team no longer exists.": "यह टीम अब मौजूद नहीं है।",
+  "A member or viewer can see every workspace. Limit their access in Phones and computers before starting.":
+    "कोई सदस्य या दर्शक सारे कार्यक्षेत्र देख सकता है। शुरू करने से पहले फ़ोन और कंप्यूटर में उनकी पहुँच सीमित करें।",
+  "An unused code grants access to every workspace. Cancel it in Phones and computers or wait for it to expire.":
+    "एक बचे हुए कोड से सभी कार्यक्षेत्र खोले जा सकते हैं। फ़ोन और कंप्यूटर में इसे रद्द करें या इसकी अवधि ख़त्म होने दें।",
+  "Choose an active workspace of the right kind.": "सही तरह का चालू कार्यक्षेत्र चुनें।",
+  "Check the workspaces you selected and confirm who should have access.":
+    "चुने हुए कार्यक्षेत्र जाँचें और पुष्टि करें कि किसे पहुँच चाहिए।",
+  "This workspace already belongs to a saved team. Open that team to continue.":
+    "यह कार्यक्षेत्र किसी सहेजी हुई टीम का है। आगे बढ़ने के लिए वह टीम खोलें।",
+  "Choose a workspace name of up to 100 characters.": "कार्यक्षेत्र का नाम 100 अक्षरों तक रखें।",
+  "That workspace name already exists. Choose a new name or recover an earlier setup.":
+    "यह नाम पहले से है। नया नाम चुनें या पुरानी तैयारी जारी रखें।",
+  "Start a new team setup.": "नई टीम की तैयारी शुरू करें।",
+  "This team is already saved. Open it to continue.": "टीम पहले से सहेजी गई है। आगे बढ़ने के लिए इसे खोलें।",
+  "Choose two different names of up to 40 characters each.": "दो अलग नाम चुनें। हर एक 40 अक्षरों तक रखें।",
+  "Choose a different personal workspace for each member.": "हर सदस्य के लिए अलग निजी कार्यक्षेत्र चुनें।",
+  "Choose a member of this team.": "इसी टीम का सदस्य चुनें।",
+  "Choose only the shared workspace and this member’s personal workspace.":
+    "सिर्फ़ साझा कार्यक्षेत्र और इस सदस्य का निजी कार्यक्षेत्र चुनें।",
+  "A paired device already has access to this personal workspace. Review its access first.":
+    "एक जुड़े हुए डिवाइस को इस निजी कार्यक्षेत्र तक पहुँच है। पहले उसकी पहुँच जाँचें।",
+  "An unused code already opens this personal workspace. Cancel it before issuing another.":
+    "एक बचे हुए कोड से यह निजी कार्यक्षेत्र खुलता है। नया कोड बनाने से पहले उसे रद्द करें।",
+  "List people in this workspace": "इस कार्यक्षेत्र में जुड़े लोग देखें",
+  "A part of this file is larger than it may be, so nothing was brought in.":
+    "इस फ़ाइल का एक हिस्सा अनुमति से बड़ा है, इसलिए कुछ नहीं लाया गया।",
+  "A yes given here is never a yes somewhere else. Requests still open are asked again there.":
+    "यहाँ दी गई हाँ कहीं और की हाँ नहीं होती। जो अनुरोध अभी खुले हैं, उनके बारे में वहाँ फिर पूछा जाएगा।",
+  "AI services are connected on each computer; connect them there.":
+    "AI सेवाएँ हर कंप्यूटर पर अलग जोड़ी जाती हैं; उन्हें वहीं जोड़ें।",
+  "Add another Chausar": "एक और Chausar जोड़ें",
+  "Browser sign-ins and cookies stay on this computer.": "ब्राउज़र के साइन-इन और कुकी इसी कंप्यूटर पर रहते हैं।",
+  "Cancel a pairing code": "पेयरिंग कोड रद्द करें",
+  "Change what a device may do": "बदलें कि कोई डिवाइस क्या कर सकता है",
+  "Chausar at {url} is not answering.": "{url} पर Chausar जवाब नहीं दे रहा।",
+  "Chausar has no way to sign in to {name}.": "Chausar के पास {name} में साइन इन करने का कोई तरीका नहीं है।",
+  "Chausar would be reachable from other computers at {addr}.":
+    "Chausar दूसरे कंप्यूटरों से {addr} पर पहुँचा जा सकेगा।",
+  "Check another engine": "दूसरा इंजन जाँचें",
+  "Check that it is running and reachable from here (chausar status on that machine).":
+    "जाँचें कि वह चल रहा है और यहाँ से पहुँच में है (उस मशीन पर chausar status)।",
+  "Check the connection, then move it again; it goes on from where it stopped.":
+    "कनेक्शन जाँचें, फिर इसे दोबारा ले जाएँ; यह वहीं से आगे बढ़ेगा जहाँ रुका था।",
+  "Choose 1 to 100000 steps and at most an hour between them.":
+    "1 से 100000 कदम चुनें, और उनके बीच ज़्यादा से ज़्यादा एक घंटा।",
+  "Control of this computer's apps.": "इस कंप्यूटर के ऐप का नियंत्रण।",
+  "Disconnect a device": "डिवाइस को अलग करें",
+  "Expect a workspace from another engine": "दूसरे इंजन से आने वाले कार्यक्षेत्र की उम्मीद रखें",
+  "Export a workspace for another engine": "दूसरे इंजन के लिए कार्यक्षेत्र निर्यात करें",
+  "Export it again on the other computer.": "दूसरे कंप्यूटर पर इसे फिर निर्यात करें।",
+  "Export it again, and make sure it was copied whole.": "इसे फिर निर्यात करें, और पक्का करें कि यह पूरा कॉपी हुआ।",
+  "Export the workspace again.": "कार्यक्षेत्र फिर निर्यात करें।",
+  "Forget another engine": "दूसरे इंजन को भुला दें",
+  "Free some space, then try again.": "कुछ जगह खाली करें, फिर कोशिश करें।",
+  "Give PEM files: the certificate chain and its private key.": "PEM फ़ाइलें दें: सर्टिफ़िकेट चेन और उसकी निजी कुंजी।",
+  "Give a pairing code made on that engine.": "उस इंजन पर बना पेयरिंग कोड दें।",
+  "Give the device a name of up to 80 characters.": "डिवाइस को 80 अक्षरों तक का नाम दें।",
+  "Import a workspace from another engine": "दूसरे इंजन से कार्यक्षेत्र लाएँ",
+  "It is asleep here until that is known. Move it again when the other engine answers; it goes on from there.":
+    "जब तक यह पता नहीं चलता, यह यहाँ सोया हुआ है। दूसरा इंजन जवाब दे तो इसे फिर ले जाएँ; यह वहीं से आगे बढ़ेगा।",
+  "It stays here as it was. Look at its list on the other engine and switch it on there, or move it again.":
+    "यह यहाँ वैसा ही रहता है जैसा था। दूसरे इंजन पर इसकी सूची देखें और वहाँ इसे चालू करें, या फिर ले जाएँ।",
+  "Keys and passwords never leave this engine. Sign in again there.":
+    "कुंजियाँ और पासवर्ड इस इंजन से कभी बाहर नहीं जाते। वहाँ फिर साइन इन करें।",
+  "Links to folders on this computer never go to another one.":
+    "इस कंप्यूटर के फ़ोल्डर के लिंक कभी किसी दूसरे कंप्यूटर पर नहीं जाते।",
+  "List other engines": "दूसरे इंजन की सूची",
+  "List paired devices": "जोड़े गए डिवाइस की सूची",
+  "Listen on 127.0.0.1, or turn remote access on deliberately with --allow-remote (and use TLS or a tunnel).":
+    "127.0.0.1 पर सुनें, या --allow-remote से सोच-समझकर दूर से पहुँच चालू करें (और TLS या टनल इस्तेमाल करें)।",
+  "Look at what would start and switch it on first, then move it.":
+    "देखें कि क्या शुरू होगा और पहले उसे चालू करें, फिर ले जाएँ।",
+  "Look inside a workspace file": "कार्यक्षेत्र की फ़ाइल के अंदर देखें",
+  "Machine resources": "मशीन के संसाधन",
+  "Make a new code on the computer running Chausar and try again.":
+    "Chausar चलाने वाले कंप्यूटर पर नया कोड बनाएँ और फिर कोशिश करें।",
+  "More arrived than the file's size.": "फ़ाइल के आकार से ज़्यादा आ गया।",
+  "Move a workspace to another engine": "कार्यक्षेत्र को दूसरे इंजन पर ले जाएँ",
+  "Move it again. Its copy there is asleep and is replaced next time.":
+    "इसे फिर ले जाएँ। वहाँ इसकी प्रति सोई हुई है और अगली बार बदल दी जाएगी।",
+  "Only bring in a file that Chausar exported, from someone you trust.":
+    "सिर्फ़ वही फ़ाइल लाएँ जो Chausar ने निर्यात की हो, और किसी भरोसेमंद व्यक्ति से।",
+  "Only the owner can bring a workspace in.": "कार्यक्षेत्र सिर्फ़ मालिक ला सकते हैं।",
+  "Only the owner can manage devices.": "डिवाइस सिर्फ़ मालिक सँभाल सकते हैं।",
+  "Only the owner can manage servers.": "सर्वर सिर्फ़ मालिक सँभाल सकते हैं।",
+  "Only the owner can move a workspace.": "कार्यक्षेत्र सिर्फ़ मालिक ले जा सकते हैं।",
+  "Only the owner can move workspaces between engines.": "इंजनों के बीच कार्यक्षेत्र सिर्फ़ मालिक ले जा सकते हैं।",
+  "Only the owner can stop Chausar.": "Chausar को सिर्फ़ मालिक रोक सकते हैं।",
+  "Only the owner can switch a workspace on.": "कार्यक्षेत्र को सिर्फ़ मालिक चालू कर सकते हैं।",
+  "Open browser tabs on this computer.": "इस कंप्यूटर के खुले ब्राउज़र टैब।",
+  "Open it from the workspace list.": "इसे कार्यक्षेत्र की सूची से खोलें।",
+  "Pair a new device": "नया डिवाइस जोड़ें",
+  "Part of this engine itself, not of any workspace.": "यह इस इंजन का अपना हिस्सा है, किसी कार्यक्षेत्र का नहीं।",
+  "Port {addr} is already in use.": "पोर्ट {addr} पहले से इस्तेमाल में है।",
+  "Publishers' keys you trusted. A move takes them along; from a file, they are trusted again when you next install from them.":
+    "प्रकाशकों की वे कुंजियाँ जिन पर आपने भरोसा किया। ले जाने पर ये साथ जाती हैं; फ़ाइल से, अगली बार उनसे इंस्टॉल करने पर इन पर फिर भरोसा होता है।",
+  "Recent engine log lines": "इंजन की हाल की लॉग पंक्तियाँ",
+  "Recent log lines of another engine": "दूसरे इंजन की हाल की लॉग पंक्तियाँ",
+  "Records of what was sent from here. A move between your own engines takes them, so nothing is sent twice.":
+    "यहाँ से जो भेजा गया उसका रिकॉर्ड। आपके अपने इंजनों के बीच ले जाने पर यह साथ जाता है, ताकि कुछ दो बार न भेजा जाए।",
+  "Remove it and add it again with a new code.": "इसे हटाएँ और नए कोड से फिर जोड़ें।",
+  "Rename a device": "डिवाइस का नाम बदलें",
+  "Run test work": "परीक्षण का काम चलाएँ",
+  "Saved steps of work under way.": "चल रहे काम के सहेजे हुए कदम।",
+  "Saved website passwords stay here; add them again there.":
+    "सहेजे हुए वेबसाइट पासवर्ड यहीं रहते हैं; उन्हें वहाँ फिर जोड़ें।",
+  "Say how large the file is (x-chausar-size).": "बताएँ कि फ़ाइल कितनी बड़ी है (x-chausar-size)।",
+  "Send it again; an interrupted upload goes on from where it stopped.":
+    "इसे फिर भेजें; रुका हुआ अपलोड वहीं से आगे बढ़ता है जहाँ रुका था।",
+  "Set up for this computer; set it up again on the other one.":
+    "यह इस कंप्यूटर के लिए सेट है; दूसरे पर इसे फिर सेट करें।",
+  "Some files in this workspace file have no contents, so nothing was brought in.":
+    "इस कार्यक्षेत्र फ़ाइल की कुछ फ़ाइलों में सामग्री नहीं है, इसलिए कुछ नहीं लाया गया।",
+  "Some of this file could not be brought in, so nothing was.":
+    "इस फ़ाइल का कुछ हिस्सा लाया नहीं जा सका, इसलिए कुछ नहीं लाया गया।",
+  "Start the move again from the other engine.": "दूसरे इंजन से ले जाना फिर शुरू करें।",
+  "Stop whatever is using it, or choose another port with --addr.":
+    "जो इसे इस्तेमाल कर रहा है उसे रोकें, या --addr से कोई और पोर्ट चुनें।",
+  "Switch on a workspace that is asleep": "सोया हुआ कार्यक्षेत्र चालू करें",
+  "Terminals and programs running on this computer.": "इस कंप्यूटर पर चल रहे टर्मिनल और प्रोग्राम।",
+  "Test work progress": "परीक्षण के काम की प्रगति",
+  "That code did not work.": "वह कोड काम नहीं आया।",
+  "That code is not valid. It may have expired or been used already.":
+    "वह कोड सही नहीं है। हो सकता है वह खत्म हो गया हो या इस्तेमाल हो चुका हो।",
+  "That device no longer exists.": "वह डिवाइस अब नहीं है।",
+  "That file has not arrived completely yet.": "वह फ़ाइल अभी पूरी तरह नहीं पहुँची है।",
+  "That is not a workspace id.": "यह कार्यक्षेत्र की आईडी नहीं है।",
+  "That message is not understood.": "वह संदेश समझ नहीं आया।",
+  "That server no longer exists.": "वह सर्वर अब नहीं है।",
+  "That upload no longer exists.": "वह अपलोड अब नहीं है।",
+  "That workspace file no longer exists.": "वह कार्यक्षेत्र फ़ाइल अब नहीं है।",
+  "The TLS {what} could not be read.": "TLS {what} पढ़ा नहीं जा सका।",
+  "The address must start with http:// or https://.": "पता http:// या https:// से शुरू होना चाहिए।",
+  "The file could not be sent to the other engine.": "फ़ाइल दूसरे इंजन को भेजी नहीं जा सकी।",
+  "The other engine did not receive the same records and files, so the move stopped.":
+    "दूसरे इंजन को वही रिकॉर्ड और फ़ाइलें नहीं मिलीं, इसलिए ले जाना रुक गया।",
+  "The other engine stopped answering while it was being switched on there.":
+    "वहाँ चालू किए जाते समय दूसरे इंजन ने जवाब देना बंद कर दिया।",
+  "The owner switches it on in Settings, Data, after looking at what would start.":
+    "मालिक पहले देखते हैं कि क्या शुरू होगा, फिर सेटिंग, डेटा में इसे चालू करते हैं।",
+  "The record of what this engine did, kept by the engine that did it.":
+    "इस इंजन ने जो किया उसका रिकॉर्ड, उसी इंजन के पास रखा।",
+  "There is not enough free space on this computer for this file.":
+    "इस फ़ाइल के लिए इस कंप्यूटर पर पर्याप्त खाली जगह नहीं है।",
+  "There is not enough free space on this computer to bring this file in.":
+    "इस फ़ाइल को लाने के लिए इस कंप्यूटर पर पर्याप्त खाली जगह नहीं है।",
+  "This device was disconnected by the owner.": "इस डिवाइस को मालिक ने अलग कर दिया था।",
+  "This download link is no longer valid.": "यह डाउनलोड लिंक अब सही नहीं है।",
+  "This engine is older than the one the workspace comes from.":
+    "यह इंजन उस इंजन से पुराना है जिससे कार्यक्षेत्र आया है।",
+  "This engine stores some records differently.": "यह इंजन कुछ रिकॉर्ड अलग तरह से रखता है।",
+  "This file holds more than one workspace's own records, so nothing was brought in.":
+    "इस फ़ाइल में एक से ज़्यादा कार्यक्षेत्र के अपने रिकॉर्ड हैं, इसलिए कुछ नहीं लाया गया।",
+  "This file is larger than Chausar takes.": "यह फ़ाइल उससे बड़ी है जितनी Chausar लेता है।",
+  "This file is not a workspace file Chausar can bring in safely, so nothing was brought in.":
+    "यह फ़ाइल ऐसी कार्यक्षेत्र फ़ाइल नहीं है जिसे Chausar सुरक्षित रूप से ला सके, इसलिए कुछ नहीं लाया गया।",
+  "This file is not complete, so nothing was brought in.": "यह फ़ाइल पूरी नहीं है, इसलिए कुछ नहीं लाया गया।",
+  "This file was changed or damaged on the way, so nothing was brought in.":
+    "यह फ़ाइल रास्ते में बदल गई या खराब हो गई, इसलिए कुछ नहीं लाया गया।",
+  "This file was made by another version of Chausar.": "यह फ़ाइल Chausar के किसी दूसरे संस्करण से बनी थी।",
+  "This move was not expected here, so nothing was brought in.":
+    "इस ले जाने की यहाँ उम्मीद नहीं थी, इसलिए कुछ नहीं लाया गया।",
+  "This upload has {have} bytes; go on from there.": "इस अपलोड में {have} बाइट हैं; वहीं से आगे बढ़ें।",
+  "This workspace is already here, so nothing was brought in.":
+    "यह कार्यक्षेत्र यहाँ पहले से है, इसलिए कुछ नहीं लाया गया।",
+  "This workspace is asleep since it arrived.": "यह कार्यक्षेत्र आने के बाद से सोया हुआ है।",
+  "Threads kept by AI programs on this computer. On the other engine a conversation goes on in a new thread, from its own messages.":
+    "इस कंप्यूटर के AI प्रोग्राम के रखे थ्रेड। दूसरे इंजन पर बातचीत नए थ्रेड में, अपने संदेशों से आगे बढ़ती है।",
+  "Too many wrong codes. Wait a minute and try again.": "बहुत ज़्यादा गलत कोड। एक मिनट रुकें और फिर कोशिश करें।",
+  "Update this engine first, then bring it in again.": "पहले इस इंजन को अपडेट करें, फिर इसे फिर लाएँ।",
+  "Use an operation on another engine": "दूसरे इंजन पर कोई ऑपरेशन इस्तेमाल करें",
+  "Use the same version on both computers, then export it again.":
+    "दोनों कंप्यूटरों पर एक ही संस्करण इस्तेमाल करें, फिर इसे फिर निर्यात करें।",
+  "Use the same version on both engines, then export it again.":
+    "दोनों इंजनों पर एक ही संस्करण इस्तेमाल करें, फिर इसे फिर निर्यात करें।",
+  "Voice recordings kept on this computer.": "इस कंप्यूटर पर रखी आवाज़ की रिकॉर्डिंग।",
+  "Wait for it to finish, or stop it, then move it again.":
+    "इसके खत्म होने का इंतज़ार करें, या इसे रोकें, फिर दोबारा ले जाएँ।",
+  "Web addresses this engine has read, which agents may then follow.":
+    "वे वेब पते जो इस इंजन ने पढ़े हैं, जिन्हें एजेंट फिर खोल सकते हैं।",
+  "What travels with a workspace": "कार्यक्षेत्र के साथ क्या जाता है",
+  "What would start in a workspace": "किसी कार्यक्षेत्र में क्या शुरू होगा",
+  "What would start there differs from what you saw here, so it was not switched on there.":
+    "वहाँ जो शुरू होगा वह उससे अलग है जो आपने यहाँ देखा, इसलिए उसे वहाँ चालू नहीं किया गया।",
+  "Where packages are read from (folders on this computer and addresses); add them again.":
+    "जहाँ से पैकेज पढ़े जाते हैं (इस कंप्यूटर के फ़ोल्डर और पते); उन्हें फिर जोड़ें।",
+  "Which apps on this computer agents may use is decided on each computer.":
+    "एजेंट इस कंप्यूटर के कौन से ऐप इस्तेमाल कर सकते हैं, यह हर कंप्यूटर पर तय होता है।",
+  "Work in this workspace is still running, so it was not moved.":
+    "इस कार्यक्षेत्र में काम अब भी चल रहा है, इसलिए इसे नहीं ले जाया गया।",
+  "Work queued here. A move between your own engines takes it along; a file never does.":
+    "यहाँ कतार में लगा काम। आपके अपने इंजनों के बीच ले जाने पर यह साथ जाता है; फ़ाइल से कभी नहीं।",
+  "Your name as a publisher, whose secret key stays in this engine's safe.":
+    "प्रकाशक के रूप में आपका नाम, जिसकी गुप्त कुंजी इस इंजन की तिजोरी में रहती है।",
+  "no header": "कोई हेडर नहीं",
+  "Check the connection, then take it back again.": "कनेक्शन जाँचें, फिर उसे दोबारा वापस लें।",
+  "Finish letting a workspace go": "किसी वर्कस्पेस को छोड़ना पूरा करें",
+  "Give a workspace's work to another engine": "किसी वर्कस्पेस का काम दूसरे इंजन को दें",
+  "It is asleep there until that engine answers; then it works there again by itself.":
+    "वह इंजन जवाब देने तक वहाँ सोया रहता है; फिर अपने आप वहाँ दोबारा काम करने लगता है।",
+  "Let another engine take a workspace back": "दूसरे इंजन को कोई वर्कस्पेस वापस लेने दें",
+  "Look at its list again and take it back again.": "उसकी सूची फिर से देखें और उसे दोबारा वापस लें।",
+  "Only the owner can give work to another engine or take it back.":
+    "सिर्फ़ मालिक ही काम दूसरे इंजन को दे सकते हैं या वापस ले सकते हैं।",
+  "Take it back again.": "उसे दोबारा वापस लें।",
+  "Take it back again; it is packed anew.": "उसे दोबारा वापस लें; वह नए सिरे से पैक होगा।",
+  "Take that work back first, then remove it.": "पहले वह काम वापस लें, फिर उसे हटाएँ।",
+  "Take work back from another engine": "दूसरे इंजन से काम वापस लें",
+  "That worker no longer exists.": "वह काम अब मौजूद नहीं है।",
+  "That workspace is not being taken back from here.": "वह वर्कस्पेस यहाँ से वापस नहीं लिया जा रहा।",
+  "The file could not be fetched from the other engine.": "फ़ाइल दूसरे इंजन से नहीं लाई जा सकी।",
+  "The file there is no longer there to fetch.": "वहाँ की फ़ाइल अब लाने के लिए मौजूद नहीं है।",
+  "The other engine stopped answering while the work was being taken back.":
+    "काम वापस लेते समय दूसरे इंजन ने जवाब देना बंद कर दिया।",
+  "This work is not on another engine now.": "यह काम अभी किसी दूसरे इंजन पर नहीं है।",
+  "This workspace already works on another engine.": "यह वर्कस्पेस पहले से किसी दूसरे इंजन पर काम करता है।",
+  "This workspace does not work here, so it cannot be taken back from here.":
+    "यह वर्कस्पेस यहाँ काम नहीं करता, इसलिए इसे यहाँ से वापस नहीं लिया जा सकता।",
+  "This workspace is already being moved.": "यह वर्कस्पेस पहले से ले जाया जा रहा है।",
+  "Wait for it to finish, or stop it there, then take it back again.":
+    "उसके पूरा होने तक रुकें, या उसे वहाँ रोकें, फिर उसे दोबारा वापस लें।",
+  "Wait for that to finish.": "उसके पूरा होने तक रुकें।",
+  "What arrived here is not the same as what left there, so it stays there.":
+    "जो यहाँ आया वह वहाँ से निकले से अलग है, इसलिए वह वहीं रहता है।",
+  "What runs on another engine": "दूसरे इंजन पर क्या चल रहा है",
+  "What would start here differs from what you saw there, so it stays there.":
+    "यहाँ जो शुरू होगा वह आपके वहाँ देखे से अलग है, इसलिए वह वहीं रहता है।",
+  "What would start when work comes back": "काम वापस आने पर क्या शुरू होगा",
+  "Which agent may use which signed-in browser profile; the profiles stay on this computer.":
+    "कौन-सा एजेंट किस साइन-इन वाले ब्राउज़र प्रोफ़ाइल का इस्तेमाल कर सकता है; प्रोफ़ाइल इसी कंप्यूटर पर रहती हैं।",
+  "A person's yes that a record belongs to its client is never a yes somewhere else. The record asks again there.":
+    "किसी व्यक्ति की यह हाँ कि रिकॉर्ड उसके क्लाइंट का है, कहीं और कभी हाँ नहीं मानी जाती। वहाँ रिकॉर्ड फिर से पूछता है।",
+  "Which engine works in a workspace is this engine's to know.":
+    "किसी वर्कस्पेस में कौन-सा इंजन काम करता है, यह इसी इंजन के जानने की बात है।",
+  "Work given to other engines": "दूसरे इंजनों को दिया गया काम",
+  "Work in this workspace is still running there, so it was not taken back.":
+    "इस वर्कस्पेस का काम अभी वहाँ चल रहा है, इसलिए उसे वापस नहीं लिया गया।",
+  "Work of yours runs there, so it was not removed.": "आपका काम वहाँ चल रहा है, इसलिए उसे नहीं हटाया गया।",
+  "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.":
+    "जाँचें कि वहाँ Chausar चल रहा है (उस कंप्यूटर पर chausar status) और उसका पता या टनल अब भी काम करता है, फिर दोबारा जाँचें।",
+  "It answered with something that is not Chausar.": "उसने ऐसा जवाब दिया जो Chausar का नहीं है।",
+  "It could not be reached.": "उस तक पहुँचा नहीं जा सका।",
+  "It is not answering.": "वह जवाब नहीं दे रहा।",
+  "It no longer accepts this computer.": "वह अब इस कंप्यूटर को नहीं मानता।",
+  "It runs version {version}, and this computer runs {version2}.":
+    "उस पर संस्करण {version} चलता है, और इस कंप्यूटर पर {version2}।",
+  "It took too long to answer.": "उसने जवाब देने में बहुत देर लगाई।",
+  "Make a new pairing code there (chausar pair on that computer), remove it here and add it again.":
+    "वहाँ नया जोड़ने का कोड बनाएँ (उस कंप्यूटर पर chausar pair), इसे यहाँ से हटाएँ और फिर से जोड़ें।",
+  "Nothing answers at its address.": "उसके पते पर कोई जवाब नहीं देता।",
+  "Update the older one: chausar deploy for a server, or update this app.":
+    "जो पुराना है उसे अपडेट करें: सर्वर के लिए chausar deploy, या यह ऐप अपडेट करें।",
+  "A link to look at a website lasts two hours on the engine that made it.":
+    "वेबसाइट देखने का लिंक दो घंटे चलता है, और सिर्फ़ उसी इंजन पर जिसने उसे बनाया।",
+  "Change which workspaces a device sees": "किसी डिवाइस को कौन से कार्यक्षेत्र दिखें, यह बदलें",
+  "Choose at least one workspace, or every workspace.": "कम से कम एक कार्यक्षेत्र चुनें, या सभी कार्यक्षेत्र।",
+  "Choose which workspaces this device sees.": "चुनें कि इस डिवाइस को कौन से कार्यक्षेत्र दिखें।",
+  "Tick the workspaces it may see, or every workspace.": "वे कार्यक्षेत्र चुनें जो इसे दिख सकते हैं, या सभी कार्यक्षेत्र।",
+  "Tick the workspaces this person may see.": "वे कार्यक्षेत्र चुनें जो इस व्यक्ति को दिख सकते हैं।",
+  "Whether this data was put back from an older copy": "क्या यह डेटा किसी पुरानी कॉपी से वापस रखा गया था",
+  "What a browser on this computer held back belongs to that browser.":
+    "इस कंप्यूटर के ब्राउज़र ने जो रोक रखा है, वह उसी ब्राउज़र का है।",
+};

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d0e">
+<title>Chausar</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<style>
+  :root { color-scheme: light dark; --bg:#0b0d0e; --fg:#f4efe6; --muted:#a3a9ae; --accent:#2fb67c; --card:#1f2124; --line:#2c3035; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.5 Geist, system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; }
+  header { display:flex; align-items:center; gap:12px; margin-bottom: 18px; }
+  header img { width:36px; height:36px; border-radius:9px; }
+  h1 { font-size: 20px; margin:0; } h2 { font-size: 15px; margin: 22px 0 8px; color: var(--muted); font-weight:600; }
+  .pill { margin-left:auto; font-size:13px; padding:3px 10px; border-radius:999px; background:var(--card); color:var(--muted); }
+  .pill.ok { color:#9be39b; } .pill.bad { color:#ffb4a6; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:8px 0; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap: wrap; }
+  .muted { color: var(--muted); font-size: 13px; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: #23272b; color: var(--fg); padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #0b0d0e; border-color: var(--accent); }
+  ul { list-style:none; padding:0; margin:0; } li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  a { color: var(--accent); }
+  #offline { display:none; } body.offline #offline { display:block; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icons/icon.svg" alt=""><h1 data-t="title"></h1><span id="state" class="pill"></span></header>
+  <div id="offline" class="card muted"></div>
+  <div id="unpaired" class="card" hidden><p data-t="unpaired"></p><a href="/pair" data-t="pair_link"></a></div>
+  <section id="app" hidden>
+    <div class="card row"><span id="summary"></span></div>
+    <h2 data-t="needs_you"></h2>
+    <div id="approvals"><p class="muted" data-t="nothing_waiting"></p></div>
+    <h2 data-t="activity"></h2>
+    <ul id="activity"></ul>
+    <div id="dropped" class="card" hidden></div>
+  </section>
+  <p class="muted" data-t="ui_note"></p>
+</main>
+<script>
+const STRINGS = {
+  title: "Chausar",
+  connecting: "Connecting",
+  connected: "Connected",
+  disconnected: "Reconnecting",
+  unpaired: "This device is not connected to a Chausar yet.",
+  pair_link: "Connect it with a code",
+  needs_you: "Needs you",
+  nothing_waiting: "Nothing is waiting for you.",
+  activity: "Recent activity",
+  approve: "Approve",
+  decline: "Decline",
+  summary: (h) => `Version ${h.version}. Data ${h.database === "ok" ? "intact" : h.database}. Background work: ${Object.entries(h.jobs || {}).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}.`,
+  offline: (at) => `You are offline. Last connected ${at}.`,
+  dropped: (n) => `${n} file(s) dropped. The full app will import them; this page only lists them:`,
+  ui_note: "This is Chausar's built-in page. The full app appears here once it is installed.",
+};
+const t = (k, ...a) => { const s = STRINGS[k]; return typeof s === "function" ? s(...a) : s; };
+document.querySelectorAll("[data-t]").forEach((el) => (el.textContent = t(el.dataset.t)));
+const $ = (id) => document.getElementById(id);
+
+async function connection() {
+  const tauri = window.__TAURI__;
+  if (tauri && tauri.core) return await tauri.core.invoke("engine");
+  const token = localStorage.getItem("chausar.token");
+  return token ? { url: location.origin, token } : null;
+}
+function setState(kind) {
+  $("state").textContent = t(kind);
+  $("state").className = "pill " + (kind === "connected" ? "ok" : kind === "disconnected" ? "bad" : "");
+}
+// Forget the previous client's snapshots, even before a device is paired.
+for (const key of ["health", "approvals"]) localStorage.removeItem("chausar.cache." + key);
+let lastRefresh = null;
+
+let ws, nextId = 1, lastSeq = Number(localStorage.getItem("chausar.seq") || 0), pending = new Map(), conn;
+function call(op, input = {}) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== 1) return reject(new Error("offline"));
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, op, input }));
+  });
+}
+function renderHealth(h) { $("summary").textContent = t("summary", h); }
+function renderApprovals(list) {
+  const box = $("approvals");
+  box.replaceChildren();
+  if (!list.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = t("nothing_waiting"); box.append(p); return; }
+  for (const a of list) {
+    const c = document.createElement("div"); c.className = "card";
+    const s = document.createElement("div"); s.textContent = a.summary || a.title;
+    const r = document.createElement("div"); r.className = "row";
+    for (const [label, approve] of [[t("approve"), true], [t("decline"), false]]) {
+      const b = document.createElement("button"); b.textContent = label; if (approve) b.className = "primary";
+      b.onclick = () => call("approvals.answer", { id: a.id, approve }).then(refresh, (e) => alert(e.message));
+      r.append(b);
+    }
+    c.append(s, r); box.append(c);
+  }
+}
+function addActivity(e) {
+  const li = document.createElement("li");
+  li.textContent = `${new Date(e.at).toLocaleTimeString()}  ${e.topic} ${e.kind}`;
+  $("activity").prepend(li);
+  while ($("activity").children.length > 30) $("activity").lastChild.remove();
+}
+async function refresh() {
+  try {
+    const h = await call("system.health"); renderHealth(h);
+    const a = await call("approvals.list", {}); renderApprovals(a); lastRefresh = Date.now();
+  } catch (_) {}
+}
+function showOffline() {
+  $("offline").textContent = lastRefresh ? t("offline", new Date(lastRefresh).toLocaleString()) : t("disconnected");
+  $("approvals").querySelectorAll("button").forEach((b) => { b.disabled = true; });
+}
+let backoff = 500;
+function open() {
+  setState("connecting");
+  ws = new WebSocket(conn.url.replace(/^http/, "ws") + "/rpc");
+  ws.onopen = () => ws.send(JSON.stringify({ token: conn.token }));
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.hello) {
+      backoff = 500; setState("connected"); document.body.classList.remove("offline");
+      ws.send(JSON.stringify({ id: nextId++, subscribe: { from: lastSeq || msg.hello.seq, channels: [] } }));
+      refresh();
+    } else if (msg.event) {
+      lastSeq = msg.event.seq; localStorage.setItem("chausar.seq", String(lastSeq));
+      addActivity(msg.event);
+      if (msg.event.topic === "approvals" || msg.event.topic === "jobs") refresh();
+    } else if (msg.id && pending.has(msg.id)) {
+      const p = pending.get(msg.id); pending.delete(msg.id);
+      msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.ok);
+    } else if (msg.error && msg.error.code === "auth_required") {
+      localStorage.removeItem("chausar.token"); location.reload();
+    }
+  };
+  ws.onclose = () => {
+    setState("disconnected"); document.body.classList.add("offline"); showOffline();
+    for (const p of pending.values()) p.reject(new Error("offline")); pending.clear();
+    setTimeout(open, backoff); backoff = Math.min(backoff * 2, 10000);
+  };
+}
+(async () => {
+  if ("serviceWorker" in navigator && location.protocol !== "tauri:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+  conn = await connection().catch(() => null);
+  if (!conn) { $("unpaired").hidden = false; return; }
+  $("app").hidden = false; open();
+  const ev = window.__TAURI__ && window.__TAURI__.event;
+  if (ev) {
+    ev.listen("engine-changed", async () => { conn = await connection(); ws && ws.close(); });
+    ev.listen("files-dropped", (e) => {
+      const box = $("dropped"); box.hidden = false; box.textContent = t("dropped", e.payload.length) + " " + e.payload.join(", ");
+    });
+  }
+})();
+</script>
+</body>
+</html>

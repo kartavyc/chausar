@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: interface-critique
+version: 1.0.0
+title: Interface critique
+summary: Reviews a screen against one user goal and proposes a clearer path.
+category: design
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [design]

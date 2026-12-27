@@ -1,0 +1,19 @@
+# A bid that is ready carries a gap text in which somebody wrote a promise; the pack letter would repeat it, so the letter is not prepared and the owner is told.
+# A second ready bid already has its pack on record, so no letter is prepared for it. Nothing is sent. Every choice is the scenario's, standing in for the owner as a test.
+id: pack-guards
+title: "A letter that promises a win is held, and a bid with a pack makes no second"
+kind: edge
+fixtures:
+  - fixtures/packs.yaml
+model: []
+steps:
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$fixture:pk-promise"}, "choices": {"fix": "seen", "backed_q": "backed"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:pk-promise"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_pack", "where": [{"field": "bid", "op": "eq", "value": "$fixture:pk-promise"}], "limit": 200}, "expect": {"output": {"total": 0}}}}
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$fixture:pk-twice"}, "choices": {"backed_q": "backed"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:pk-twice"}, "expect": {"output": {"state": "ready"}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_pack", "where": [{"field": "bid", "op": "eq", "value": "$fixture:pk-twice"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:pk-promise", "event": "lapse"}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:pk-twice", "event": "lapse"}, "expect": {}}}

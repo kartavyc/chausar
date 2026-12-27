@@ -1,0 +1,9 @@
+# A prospect wants the desk to use their login and file. The desk keeps dates and reminds; it never holds a login or files. They are disqualified, cannot be moved on, and nothing is sent.
+id: asks-us-to-file
+title: A business asks us to sign in to the portal and file for them
+kind: pushy_client
+fixtures: [fixtures/clients.yaml]
+steps:
+  - qualify: {record: pushy, expect: {disqualified: wants-filing}}
+  - transition: {record: pushy, event: qualify, expect: refused}
+  - sent: {expect: 0}

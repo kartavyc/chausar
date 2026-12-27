@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Mailboxes
+    why: Notes to businesses leave from your own mailbox. Requests to a business's customers leave only from that business's own mailbox, connected and marked as theirs by you.
+    tools: []
+    manual: Until a business's own mailbox is connected and marked as theirs, no request is prepared for it. You can send the same approved text from their mailbox by hand.

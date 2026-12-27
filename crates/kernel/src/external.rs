@@ -1,0 +1,260 @@
+//! Receipts for anything the outside world can notice.
+//!
+//! The intent is committed before the call and the outcome after it. A crash or timeout in between
+//! leaves the receipt `uncertain`, and nothing repeats an uncertain action: someone (a connector's
+//! `reconcile`, or the owner) first finds out what happened.
+
+use crate::clock::Ms;
+use crate::db::{Tx, json_col, new_id};
+use crate::error::{Code, Error, Result};
+use crate::event::NewEvent;
+use crate::kernel::Ctx;
+use rusqlite::{OptionalExtension, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::future::Future;
+
+crate::machine! {
+    /// One external action and what we know about its outcome.
+    ReceiptMachine: "receipt" on "receipts";
+    states ReceiptState {
+        Sending = "sending" ("On its way."),
+        Confirmed = "confirmed" final ("It happened, and we have the other side's reference."),
+        Failed = "failed" ("It did not happen."),
+        Uncertain = "uncertain" ("We cannot tell whether it happened. It will not be repeated until that is settled."),
+        NotDone = "not_done" ("Checked: it did not happen."),
+    }
+    events ReceiptEvent { Confirm = "confirm", Fail = "fail", LoseTrack = "lose_track", FoundDone = "found_done", FoundNotDone = "found_not_done", TryAgain = "try_again" }
+    Sending: Confirm => Confirmed, Fail => Failed, LoseTrack => Uncertain;
+    Uncertain: FoundDone => Confirmed, FoundNotDone => NotDone;
+    Failed: TryAgain => Sending;
+    NotDone: TryAgain => Sending;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Receipt {
+    pub id: String,
+    pub workspace_id: Option<String>,
+    /// Operation or tool that did it.
+    pub tool: String,
+    /// Same key, same real-world action.
+    pub key: String,
+    pub summary: String,
+    pub request: Value,
+    pub state: ReceiptState,
+    /// The other side's reference or answer.
+    pub response: Option<Value>,
+    pub error: Option<String>,
+    pub attempts: u32,
+    /// The agent or workflow run that did it, and which workflow step.
+    pub run_id: Option<String>,
+    pub step: Option<String>,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+}
+fn load(r: &rusqlite::Row) -> rusqlite::Result<Receipt> {
+    Ok(Receipt {
+        id: r.get("id")?,
+        workspace_id: r.get("workspace_id")?,
+        tool: r.get("tool")?,
+        key: r.get("key")?,
+        summary: r.get("summary")?,
+        request: json_col(r, "request")?,
+        state: crate::db::enum_col(r, "state")?,
+        response: r.get::<_, Option<String>>("response")?.and_then(|s| serde_json::from_str(&s).ok()),
+        error: r.get("error")?,
+        attempts: r.get("attempts")?,
+        run_id: r.get("run_id")?,
+        step: r.get("step")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+    })
+}
+pub fn get(c: &rusqlite::Connection, id: &str) -> Result<Receipt> {
+    c.query_row("SELECT * FROM receipts WHERE id=?", [id], load)
+        .optional()?
+        .ok_or_else(|| Error::not_found("receipt", id))
+}
+pub fn list(
+    c: &rusqlite::Connection,
+    ws: &str,
+    state: Option<ReceiptState>,
+    limit: usize,
+) -> Result<Vec<Receipt>> {
+    let mut q = c.prepare_cached("SELECT * FROM receipts WHERE workspace_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY created_at DESC LIMIT ?3")?;
+    Ok(q.query_map(params![ws, state.map(ReceiptState::as_str), limit as i64], load)?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Everything one run did outside, oldest first.
+pub fn of_run(c: &rusqlite::Connection, run_id: &str) -> Result<Vec<Receipt>> {
+    let mut q = c.prepare_cached("SELECT * FROM receipts WHERE run_id=? ORDER BY created_at")?;
+    Ok(q.query_map([run_id], load)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What an adapter reports about a dispatch.
+pub enum Dispatch {
+    /// Accepted, with whatever proves it (message id, payment link id).
+    Confirmed(Value),
+    /// Refused before anything happened; safe to correct and repeat.
+    Rejected(Error),
+    /// Timed out or the connection dropped after we had sent it.
+    Unknown(String),
+}
+
+pub fn uncertain(r: &Receipt) -> Error {
+    Error::new(Code::Uncertain, format!("We can't confirm whether this happened: {}", r.summary))
+        .recovery("Check the other service, then mark it as done or not done. Chausar will not repeat it until then.")
+        .data(serde_json::json!({ "receipt_id": r.id }))
+}
+
+impl Ctx {
+    /// Perform one external action exactly as many times as we can prove is safe.
+    ///
+    /// `key` identifies the real-world action (for example `email:{draft_id}:{version}`). A confirmed
+    /// key returns its saved response without calling `f` again.
+    pub async fn external<F, Fut>(
+        &self,
+        tool: &str,
+        key: &str,
+        summary: &str,
+        request: Value,
+        f: F,
+    ) -> Result<Receipt>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Dispatch>,
+    {
+        let ws = self.workspace_opt();
+        // Nothing reaches outside from a held workspace unless a person does it (`hold`).
+        if let Some(w) = ws.as_deref()
+            && !matches!(self.actor, crate::Actor::Owner | crate::Actor::Person { .. })
+            && self.read(|c| crate::hold::is_held(c, w))?
+        {
+            return Err(crate::hold::asleep(w));
+        }
+        let prepared = self.k.db().write_as(&self.actor.to_string(), |tx| {
+            let old = tx
+                .query_row("SELECT * FROM receipts WHERE coalesce(workspace_id,'')=coalesce(?,'') AND key=?", params![ws, key], load)
+                .optional()?;
+            match old {
+                Some(r) => match r.state {
+                    ReceiptState::Confirmed => Ok(Err(r)),
+                    ReceiptState::Sending | ReceiptState::Uncertain => Err(uncertain(&r)),
+                    ReceiptState::Failed | ReceiptState::NotDone => {
+                        self.hold_first(tx)?;
+                        tx.execute("UPDATE receipts SET attempts=attempts+1, request=?, summary=?, error=NULL WHERE id=?", params![request.to_string(), summary, r.id])?;
+                        tx.advance::<ReceiptMachine>(&r.id, ReceiptEvent::TryAgain, None)?;
+                        Ok(Ok(r.id))
+                    }
+                },
+                None => {
+                    self.hold_first(tx)?;
+                    let id = new_id("rct");
+                    tx.execute(
+                        "INSERT INTO receipts(id,workspace_id,tool,key,summary,request,state,attempts,run_id,step,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending',1,?,?,?,?)",
+                        params![id, ws, tool, key, summary, request.to_string(), self.actor.run_id(), self.actor.step(), tx.now, tx.now],
+                    )?;
+                    tx.emit(NewEvent { workspace_id: ws.clone(), topic: "receipts".into(), kind: "created".into(), entity_id: id.clone(), data: serde_json::json!({"tool": tool, "summary": summary}) })?;
+                    Ok(Ok(id))
+                }
+            }
+        })?;
+        // From here on it leaves, or has already left: the yes was held to what it was about for the
+        // last time. What the act itself changes must not read as "changed, so nothing was done".
+        self.acting();
+        let id = match prepared {
+            Ok(id) => id,
+            Err(done) => return Ok(done),
+        };
+        // How far the data has come is kept outside it before anything leaves, so a copy made
+        // before this, put back, is noticed and does not send it again (`mark`).
+        let k = self.k.clone();
+        let marked = tokio::task::spawn_blocking(move || crate::mark::write(&k))
+            .await
+            .map_err(|e| Error::internal(e.to_string()))
+            .and_then(|r| r);
+        if let Err(e) = marked {
+            self.k.db().write_as(&self.actor.to_string(), |tx| {
+                tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Fail, Some(&e.message))
+            })?;
+            return Err(e);
+        }
+        // If this future is dropped here (a timeout, a cancelled run), we have stopped listening and
+        // cannot know the outcome. A crash leaves the receipt `sending` and startup does the same.
+        let mut listening = Listening { ctx: self, id: Some(&id) };
+        let outcome = f().await;
+        listening.id = None;
+        self.k.db().write_as(&self.actor.to_string(), |tx| match &outcome {
+            Dispatch::Confirmed(v) => {
+                tx.execute("UPDATE receipts SET response=? WHERE id=?", params![v.to_string(), id])?;
+                tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Confirm, None)?;
+                Ok(())
+            }
+            Dispatch::Rejected(e) => {
+                tx.execute("UPDATE receipts SET error=? WHERE id=?", params![e.message, id])?;
+                tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Fail, Some(&e.message))?;
+                Ok(())
+            }
+            Dispatch::Unknown(why) => {
+                tx.execute("UPDATE receipts SET error=? WHERE id=?", params![why, id])?;
+                tx.advance::<ReceiptMachine>(&id, ReceiptEvent::LoseTrack, Some(why))?;
+                Ok(())
+            }
+        })?;
+        let receipt = self.k.db().read(|c| get(c, &id))?;
+        match outcome {
+            Dispatch::Confirmed(_) => Ok(receipt),
+            Dispatch::Rejected(e) => Err(e),
+            Dispatch::Unknown(_) => Err(uncertain(&receipt)),
+        }
+    }
+}
+
+struct Listening<'a> {
+    ctx: &'a Ctx,
+    id: Option<&'a str>,
+}
+impl Drop for Listening<'_> {
+    fn drop(&mut self) {
+        let Some(id) = self.id else { return };
+        let lost = self.ctx.write(|tx| {
+            tx.advance::<ReceiptMachine>(
+                id,
+                ReceiptEvent::LoseTrack,
+                Some("Stopped before the answer arrived"),
+            )
+        });
+        if let Err(e) = lost {
+            tracing::error!(receipt = %id, error = ?e, "could not mark a dropped action as uncertain");
+        }
+    }
+}
+
+/// Settle an uncertain receipt after someone checked the other side.
+pub fn settle(tx: &Tx, id: &str, happened: bool, note: Option<&str>) -> Result<Receipt> {
+    tx.advance::<ReceiptMachine>(
+        id,
+        if happened { ReceiptEvent::FoundDone } else { ReceiptEvent::FoundNotDone },
+        note,
+    )?;
+    tx.wake_jobs(&format!("receipt:{id}"))?;
+    get(tx, id)
+}
+
+/// On startup nothing can still be in flight: whatever was `sending` has an unknown outcome.
+pub(crate) fn recover(tx: &Tx) -> Result<usize> {
+    let ids: Vec<String> = {
+        let mut q = tx.prepare("SELECT id FROM receipts WHERE state='sending'")?;
+        q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &ids {
+        tx.advance::<ReceiptMachine>(
+            id,
+            ReceiptEvent::LoseTrack,
+            Some("Chausar stopped before the answer arrived"),
+        )?;
+    }
+    Ok(ids.len())
+}

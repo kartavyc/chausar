@@ -1,0 +1,158 @@
+channels:
+  - id: weekly-search
+    title: Businesses in your city with rivals they can name
+    why: A business with a few obvious rivals and a published enquiry address can be written to once, in words that say how you found it.
+    steps:
+      - Each week the researcher finds a few businesses in your city from their own public pages and records each with the address it publishes for enquiries.
+      - Each new business gets one note, which you approve.
+    limits:
+      - Up to five businesses a week, and one note per business ever; one that does not answer is not written to again.
+    needs: [mail]
+    messages: [first-note]
+  - id: people-you-know
+    title: Founders and owners you already know
+    why: A founder you know will tell you which rivals keep them awake, and will read a sample brief on an invented market.
+    steps:
+      - Show the sample brief, which is about an invented market, to owners you already know and ask which of their rivals they watch.
+      - Record a business that wants one as found, with how you know it, and let the desk write to the address it gives you.
+    limits:
+      - Show only the sample on the invented market, never another client's brief or rivals.
+  - id: associations
+    title: Business associations and incubators
+    why: Members of one association share a few rivals and often ask the same question about them.
+    steps:
+      - Offer to show the sample brief to an association or incubator that invites you.
+      - Record each member who asks for a brief as found, with the association's name as how you found them.
+    limits:
+      - Only where you are invited, and one business per request.
+
+research:
+  - id: listings
+    step: Find businesses in your city with a published enquiry address and a few rivals they could name.
+    source: The business's own public page or a listing it controls.
+    fills: [cm_client.business_name, cm_client.contact_name, cm_client.email, cm_client.found_at, cm_client.found_through, cm_client.city]
+    rule: Use only what the business publishes. Never guess an address.
+    tools: [browser.read]
+  - id: what-they-watch
+    step: Learn what the business sells, which decisions the brief should help with and how many rivals it names.
+    source: What the business tells us in its answer.
+    fills: [cm_client.sector, cm_client.decisions, cm_client.competitors_named]
+    rule: Use only what the business says; never decide for it.
+  - id: asks
+    step: Learn whether the business asks for anything we do not do.
+    source: What the business tells us in its answer.
+    fills: [cm_client.wants_private_access, cm_client.wants_review_changes, cm_client.wants_share_advice]
+    rule: Mark only what is asked outright, such as a login, a private group, changed reviews or a brief to guide buying or selling shares.
+
+qualification:
+  type: cm_client
+  rules:
+    - {id: decision-named, when: "not empty(fields.decisions)", points: 2, reason: "A named decision tells us what to show first and whether anyone will act on the brief."}
+    - {id: rivals-fit-plan, when: "coalesce(fields.competitors_named, 0) >= 1 and coalesce(fields.competitors_named, 0) <= params.max_competitors", points: 2, reason: "The rivals it names fit the plan, so no new price has to be agreed."}
+    - {id: sector-known, when: "not empty(fields.sector)", points: 1, reason: What the business sells decides which pages of a rival matter.}
+  disqualify:
+    - {id: private-access, when: "fields.wants_private_access", reason: "They asked for something that is not public: a login, a private group, a rival's staff or documents, or a made-up identity."}
+    - {id: review-changes, when: "fields.wants_review_changes", reason: "They asked for reviews or ratings to be changed, bought or removed."}
+    - {id: share-advice, when: "fields.wants_share_advice", reason: "They asked for a brief that guides buying or selling shares, which needs a licensed adviser."}
+  tiers:
+    - {id: strong, min: 4, action: Send the proposal the same day.}
+    - {id: possible, min: 2, action: Send the proposal and say plainly what a monthly read of public pages does not include.}
+    - {id: later, min: 0, action: Thank them and suggest they write again when they can name a decision and the rivals.}
+
+process:
+  - id: find
+    state: cm_client.found
+    goal: Write once to each new business.
+    actions:
+      - The weekly search prepares the first note.
+    owner: researcher
+    messages: [first-note]
+    wait_days: 7
+    exit: The note is approved and sent (write).
+  - id: first-contact
+    state: cm_client.prospect
+    goal: Find out which decision the brief is for and how many rivals it would watch.
+    actions:
+      - Send the first note.
+      - Read their answer.
+    owner: researcher
+    messages: [first-note]
+    wait_days: 10
+    if_silent: decline
+    exit: They answer and fit (qualify), or do not (decline).
+  - id: decision
+    state: cm_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer their questions.
+    owner: owner
+    messages: [proposal]
+    wait_days: 10
+    if_silent: decline
+    exit: They agree (accept), or say no (decline).
+  - id: onboarding
+    state: cm_client.onboarding
+    goal: Have the reader, the decisions and every rival with its pages before the first look.
+    actions:
+      - Send the starting questions and read the answers.
+      - Add each rival with its pages.
+    owner: owner
+    messages: [questions]
+    wait_days: 10
+    exit: Everything is in and you start them (start).
+
+onboarding:
+  type: cm_client
+  message: questions
+  form:
+    - field: contact_name
+      label: Who reads the brief and says what to do about it?
+      sample: Rahul Mehta
+      missing: Please tell us who reads the brief.
+      sensitive: true
+    - field: decisions
+      label: Which decisions should the brief help with?
+      sample: "Whether to change our prices before the new year sale, and whether to add a second flavour range."
+      missing: Please tell us at least one decision the brief should help with.
+    - field: competitors_named
+      label: How many rivals should we watch?
+      sample: 3
+      missing: Please tell us how many rivals you want watched.
+    - field: address
+      label: What is your business address, as it should appear on invoices?
+      sample: 12 Baner Road, Pune 411045
+      missing: Please give your business address.
+    - field: region
+      label: In which state is that address?
+      sample: Maharashtra
+      missing: Please tell us the state.
+  required:
+    - id: rivals
+      what: The name and website of each rival, and any firm with a similar name that is not a rival.
+      why: A page read for the wrong firm makes a wrong line in the brief.
+      how: Tell us in your reply. The owner records each one with the pages to look at.
+      until: No page is read.
+    - id: pages
+      what: For each rival, which public pages matter, such as the price page, the products, the jobs page and the news page.
+      why: The monthly look is of these pages, and a page nobody named is not looked at.
+      how: Tell us in your reply, or leave it to us to propose and you confirm.
+      until: The first brief waits.
+    - id: mailbox-access
+      what: Access to send from your own mailbox.
+      why: Clients answer you, not an unknown sender.
+      how: You connect the mailbox inside Chausar yourself. Nobody asks you for a password.
+      until: Nothing is sent.
+
+retention:
+  - id: quiet-month
+    type: cm_client
+    when: "state == 'active' and metrics.changes_found == 0"
+    every: month
+    action: A month with nothing to report. Ask the client whether the pages we watch are still the ones that matter, and whether a rival has moved to a page we do not look at.
+
+upsell:
+  - id: quarter-page
+    type: cm_client
+    when: "state == 'active' and metrics.changes_found >= 3"
+    every: month
+    action: Offer to write the quarter's lines as one page the client can show a partner or a lender, with the same dated addresses, priced as you decide.

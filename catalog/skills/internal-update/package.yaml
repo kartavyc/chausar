@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: internal-update
+version: 1.0.0
+title: Team update
+summary: Turns mixed notes into a concise team update with explicit decisions and asks.
+category: coordination
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [coordination]

@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: resume-evidence
+version: 1.0.0
+title: Evidence-backed CV edits
+summary: Pairs tailored CV bullets with the exact project or result that supports each claim.
+category: careers
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [careers]

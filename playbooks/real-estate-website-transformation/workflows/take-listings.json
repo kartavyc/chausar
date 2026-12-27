@@ -1,0 +1,506 @@
+{
+ "id": "take-listings",
+ "title": "Read a broker's listing sheet",
+ "summary": "The listing sheet the broker sent is saved in Files and named here. Code reads it with the layout you confirmed for this broker: every column must be known and every row must fit, or the sheet is refused whole and the broker is told which row and column. A sheet that fits is shown to you on the Client files screen and used only when you accept it. The same sheet twice is read once.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand with the broker and the sheet's pl",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "broker",
+    "kind": "tool",
+    "title": "The broker",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.broker_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "file",
+    "kind": "tool",
+    "title": "The sheet",
+    "config": {
+     "tool": "files.get",
+     "input": {
+      "path": "{{ trigger.path }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "have",
+    "kind": "tool",
+    "title": "How this broker's sheets are read",
+    "config": {
+     "tool": "objects.layouts",
+     "input": {
+      "name": "Broker listing sheet",
+      "client": "{{ trigger.broker_id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "condition",
+    "title": "A reading exists?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose",
+    "kind": "tool",
+    "title": "Propose how the sheet is read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Broker listing sheet",
+      "client": "{{ trigger.broker_id }}",
+      "layout": {
+       "type": "re_listing",
+       "columns": [
+        {
+         "name": "Ref",
+         "field": "ref"
+        },
+        {
+         "name": "Project",
+         "field": "project"
+        },
+        {
+         "name": "Kind",
+         "field": "kind"
+        },
+        {
+         "name": "Configuration",
+         "field": "configuration"
+        },
+        {
+         "name": "Carpet sqft",
+         "field": "carpet_sqft"
+        },
+        {
+         "name": "Price",
+         "field": "price"
+        },
+        {
+         "name": "Locality",
+         "field": "locality"
+        },
+        {
+         "name": "City",
+         "field": "city"
+        },
+        {
+         "name": "Status",
+         "field": "status"
+        },
+        {
+         "name": "Possession",
+         "field": "possession"
+        },
+        {
+         "name": "RERA",
+         "field": "rera_project"
+        },
+        {
+         "name": "Needs RERA",
+         "field": "needs_rera"
+        },
+        {
+         "name": "Featured",
+         "field": "featured"
+        }
+       ],
+       "key": [
+        "ref"
+       ],
+       "on_existing": "update",
+       "set": [
+        "broker"
+       ],
+       "client_field": "broker"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirmed",
+    "kind": "condition",
+    "title": "Confirmed by you?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts.0.state }}",
+       "op": "eq",
+       "to": "confirmed"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm_layout",
+    "kind": "human",
+    "title": "How {{ nodes.broker.output.title }}'s listing shee",
+    "config": {
+     "question": "How {{ nodes.broker.output.title }}'s listing sheets are read has not been confirmed. Open Client files, read the columns against a few rows of {{ trigger.path }} and confirm it, then run this again. Nothing was read from the sheet.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will confirm it"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "tool",
+    "title": "Read the sheet in code",
+    "config": {
+     "tool": "objects.import_file",
+     "input": {
+      "layout": "Broker listing sheet",
+      "source": {
+       "file_id": "{{ nodes.file.output.id }}"
+      },
+      "set": {
+       "broker": "{{ trigger.broker_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "outcome",
+    "kind": "switch",
+    "title": "What the reading says",
+    "config": {
+     "value": "{{ nodes.read.output.state }}",
+     "cases": [
+      {
+       "id": "proposed",
+       "label": "Waits for you",
+       "op": "eq",
+       "to": "proposed"
+      },
+      {
+       "id": "waiting",
+       "label": "Waits for you",
+       "op": "eq",
+       "to": "waiting"
+      },
+      {
+       "id": "repeat",
+       "label": "Already taken in",
+       "op": "eq",
+       "to": "repeat"
+      },
+      {
+       "id": "refused",
+       "label": "Does not fit",
+       "op": "eq",
+       "to": "refused"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "to_accept",
+    "kind": "human",
+    "title": "{{ trigger.path }} fits. It would add {{ nodes.rea",
+    "config": {
+     "question": "{{ trigger.path }} fits. It would add {{ nodes.read.output.creates }} and change {{ nodes.read.output.updates }} listings of {{ nodes.broker.output.title }}. Open Client files, look at the rows and accept them; until you do nothing from this sheet is used.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "why",
+    "kind": "code",
+    "title": "Say which rows do not fit",
+    "config": {
+     "code": "\nconst p = input.problems || [];\nconst reasons = p.slice(0, 12).map((x) => {\n  const said = String(x.message || '').replace(/^Row \\d+(, column [^:]*)?: /, '');\n  if (!x.row) return said;\n  return 'Row ' + x.row + (x.column ? ', column \"' + x.column + '\"' : '') + ': ' + said;\n});\nif (p.length > 12) reasons.push('and ' + (p.length - 12) + ' more.');\nif (!p.length) reasons.push('The sheet could not be read at all; please send it as a spreadsheet or CSV.');\nreturn {reasons};\n",
+     "input": {
+      "problems": "{{ nodes.read.output.problems }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused_note",
+    "kind": "tool",
+    "title": "Write to the broker",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.broker_id }}",
+      "message": "listings-refused",
+      "with": {
+       "filename": "{{ nodes.file.output.name }}",
+       "reasons": "{{ nodes.why.output.result.reasons }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.broker.output.fields.email }}",
+       "name": "{{ nodes.broker.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.refused_note.output.subject }}",
+        "text": "{{ nodes.refused_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "odd",
+    "kind": "human",
+    "title": "Reading {{ trigger.path }} gave an answer this wor",
+    "config": {
+     "question": "Reading {{ trigger.path }} gave an answer this work does not know ({{ nodes.read.output.state }}). Nothing from it is used; look at Client files.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Waits for you on Client files",
+    "config": {},
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeat_end",
+    "kind": "end",
+    "title": "Read before; nothing new",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_read",
+    "kind": "end",
+    "title": "Nothing read",
+    "config": {},
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "told",
+    "kind": "end",
+    "title": "The broker is told what to change",
+    "config": {},
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "broker"
+   },
+   {
+    "from": "broker",
+    "to": "file"
+   },
+   {
+    "from": "file",
+    "to": "have"
+   },
+   {
+    "from": "have",
+    "to": "exists"
+   },
+   {
+    "from": "exists",
+    "to": "confirmed",
+    "port": "yes"
+   },
+   {
+    "from": "exists",
+    "to": "propose",
+    "port": "no"
+   },
+   {
+    "from": "propose",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "confirmed",
+    "to": "read",
+    "port": "yes"
+   },
+   {
+    "from": "confirmed",
+    "to": "confirm_layout",
+    "port": "no"
+   },
+   {
+    "from": "confirm_layout",
+    "to": "not_read"
+   },
+   {
+    "from": "read",
+    "to": "outcome"
+   },
+   {
+    "from": "outcome",
+    "to": "to_accept",
+    "port": "proposed"
+   },
+   {
+    "from": "outcome",
+    "to": "to_accept",
+    "port": "waiting"
+   },
+   {
+    "from": "outcome",
+    "to": "repeat_end",
+    "port": "repeat"
+   },
+   {
+    "from": "outcome",
+    "to": "why",
+    "port": "refused"
+   },
+   {
+    "from": "outcome",
+    "to": "odd",
+    "port": "other"
+   },
+   {
+    "from": "to_accept",
+    "to": "waiting"
+   },
+   {
+    "from": "why",
+    "to": "refused_note"
+   },
+   {
+    "from": "refused_note",
+    "to": "refused_send"
+   },
+   {
+    "from": "refused_send",
+    "to": "told"
+   },
+   {
+    "from": "odd",
+    "to": "not_read"
+   }
+  ]
+ }
+}

@@ -1,0 +1,134 @@
+{
+ "id": "record-payment",
+ "title": "Record a payment",
+ "summary": "You enter a payment the client told you about, with its bank reference. Code records it against the invoice; the total paid and what is still owed are worked out from the payments. The next daily run closes the invoice if it is covered, or thanks the customer for a part payment before any further reminder.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "invoice_id",
+    "label": "Invoice",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "amount",
+    "label": "Amount received, in rupees",
+    "kind": "number",
+    "required": true
+   },
+   {
+    "id": "received_on",
+    "label": "Received on",
+    "kind": "date",
+    "required": true
+   },
+   {
+    "id": "reference",
+    "label": "Bank reference (UTR)",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "invoice",
+    "kind": "tool",
+    "title": "The invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.invoice_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Record the payment",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "od_payment",
+      "fields": {
+       "invoice": "{{ trigger.invoice_id }}",
+       "client": "{{ nodes.invoice.output.fields.client }}",
+       "amount": {
+        "minor": "{{ (trigger.amount * 100) | round | int }}",
+        "currency": "INR"
+       },
+       "received_on": "{{ trigger.received_on }}",
+       "reference": "{{ trigger.reference }}"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "flag",
+    "kind": "tool",
+    "title": "Note it for acknowledgement",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.invoice_id }}",
+      "fields": {
+       "thank_part_payment": true,
+       "said_paid_reference": null
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "invoice"
+   },
+   {
+    "from": "invoice",
+    "to": "record"
+   },
+   {
+    "from": "record",
+    "to": "flag"
+   },
+   {
+    "from": "flag",
+    "to": "done"
+   }
+  ]
+ }
+}

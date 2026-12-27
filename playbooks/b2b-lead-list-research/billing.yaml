@@ -1,0 +1,19 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: bill
+    title: List invoice
+    every: once
+    for: {type: ll_order, bill_to: customer, if: "state == 'delivered'"}
+    components: [setup, per_row]
+    quantity: rows_delivered
+    message: client-invoice-note
+terms: Due within the number of days you set, from the date of the invoice. The invoice is for the setup and for the rows still on the list when it is made; a row reported as wrong is charged only when it has been replaced.
+late:
+  - A polite note a week after the due date, written by you from your own mailbox.
+  - Replacements of rows are never held back for a late payment.
+disputes: A client who questions the count writes to you. Each row is on the delivered list with its page and date, and the covering letter says how many rows were delivered; a row that bounced and was not replaced is not counted. A credit note corrects a count that was wrong.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

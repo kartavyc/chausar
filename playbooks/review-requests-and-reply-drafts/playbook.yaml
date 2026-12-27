@@ -1,0 +1,153 @@
+format: 1
+id: review-requests-and-reply-drafts
+version: 1.0.0
+title: Review requests and reply drafts desk
+summary: Ask real, consenting customers of a local business for an honest review after a visit, the same request to everyone, and draft a reply to each review that comes in for the business owner to approve and post. Nothing is posted by the desk.
+category: marketing
+tags: [reviews, reputation, local-business, replies, consent]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: star
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your review desk called, as the businesses you serve will see it?
+    kind: text
+    sample: Fair Words Desk
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Kavita Rao
+    shareable: false
+  - id: city
+    question: Which city do you look for clinics, salons, workshops and restaurants in?
+    help: The weekly search reads the public pages of local businesses here.
+    kind: text
+    sample: Bengaluru
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to the businesses you serve?
+    help: Your own mailbox, for notes to businesses. Requests to a business's customers never leave from it; they leave from the business's own mailbox.
+    kind: connection
+    sample: con_desk
+  - id: monthly_fee
+    question: What do you charge a business each month for the requests, the reply drafts and the monthly report?
+    help: A flat fee for the work. Never a fee per review or per star, because that pays you for what a customer writes.
+    kind: money
+    sample: "6000"
+  - id: part_months
+    question: When a business starts or leaves partway through a month, how is that month charged?
+    help: "Full month: the whole fee. By days: only the days they were with you."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: ask_within_days
+    question: How many days after a visit may a customer still be asked for a review?
+    help: A request long after the visit reads strangely and the customer may not remember. Customers on a list past this many days are not asked.
+    kind: integer
+    default: 14
+  - id: payment_terms_days
+    question: How many days do businesses have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should businesses pay you? Give the account name and UPI id or bank details exactly as they should appear on the note with your invoice.
+    help: Never a password or a card number.
+    kind: text
+    sample: "Fair Words Desk, UPI fairwords@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for businesses in another state, or CGST and SGST for businesses in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    sample: igst
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. Leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998371"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public web pages when looking for businesses
+    why: The weekly search reads a business's own public pages. It only reads; it never signs in, fills in a form or goes near a review site's account pages.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, reply-drafter, reply-reader]
+  - id: nothing-is-posted
+    title: No agent opens a page to post, reply or rate anything
+    why: Reviews and replies are posted by the business owner, from their own profile. The desk has no way to post and none is ever given.
+    rule: deny
+    tools: [browser.open]
+    agents: [desk-lead, reply-drafter, reply-reader]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a business
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: google-contribution-policy
+    title: Prohibited and restricted content, fake engagement and incentives
+    publisher: Google Maps contribution policy
+    url: https://support.google.com/contributionpolicy/answer/7400114
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: "Read directly on 17 December 2026. It says a merchant may not offer payment, discounts or free goods or services for a review, may not selectively solicit positive reviews, may not discourage negative ones, and may not ask staff to collect a set number of reviews or reviews with set content. A merchant may encourage genuine reviews without offering anything or trying to steer rating or content."
+  - id: google-reviews-help
+    title: Read and reply to reviews, and ask customers for reviews
+    publisher: Google Business Profile Help
+    url: https://support.google.com/business/answer/3474122
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: "Read directly on 17 December 2026. It says a link or QR code can be shared so customers can leave a review, that replies are public so they should be polite, brief and specific, that the same generic thank-you to everyone is to be avoided, that private details should not be shared, and that a review which seems to break the content policy can be flagged."
+  - id: google-penalties
+    title: Policy violations and their consequences for a profile
+    publisher: Google Business Profile Help
+    url: https://support.google.com/business/answer/14114287
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: "Seen only as a search listing in the research of December 2026, not read on the page. Used only to say that the consequences for a profile are the platform's to decide; nothing in a customer message states what they are."
+  - id: bis-online-reviews
+    title: Summary of the BIS standard on online consumer reviews
+    publisher: MediaNama
+    url: https://www.medianama.com/2022/12/223-summary-bis-standard-online-reviews-e-commerce/
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: "A secondary summary, dated 5 December 2022, read on 17 December 2026. It says IS 19000:2022 is voluntary for platforms at first, and calls for a ban on purchased or employee-written reviews and disclosure of incentivised ones. Used to show the rules here match where Indian practice is heading, not as a statement of a binding law."
+  - id: nicejob-compare
+    title: NiceJob compared with Birdeye
+    publisher: NiceJob
+    url: https://get.nicejob.com/resources/nicejob-vs.-birdeye-which-is-right-for-your-small-service-business
+    checked: "2026-12-17"
+    review_by: "2027-06-30"
+    supports: "A vendor comparison, seen as a search listing. It states the monthly prices of review-request software, in US dollars, which are the figure a small business compares this service with; it adds no person to write the replies."
+
+changes:
+  - "1.0.0: first release."

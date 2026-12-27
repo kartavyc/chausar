@@ -1,0 +1,31 @@
+name: git
+transport:
+  kind: stdio
+  command: uvx
+  args:
+    - mcp-server-git@2026.12.11
+    - "--repository"
+  env: {}
+sign_in: none
+values:
+  - name: repository
+    question: Which repository? Give the full path of its folder.
+    put: arg
+tools:
+  reads:
+    - git_status
+    - git_diff_unstaged
+    - git_diff_staged
+    - git_diff
+    - git_log
+    - git_show
+    - git_branch
+    - git_remote
+  changes:
+    - git_add
+    - git_reset
+    - git_commit
+    - git_create_branch
+    - git_checkout
+    - git_merge
+fetches: PyPI mcp-server-git 2026.12.11

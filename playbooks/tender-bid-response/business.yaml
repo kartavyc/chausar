@@ -1,0 +1,149 @@
+customer:
+  who: Owners of micro and small firms in India that make goods or provide services and want government orders from GeM, a central or state e-procurement portal or a public-sector buyer, but have not done it before or have had a bid turned down.
+  size: One to fifty people. The owner or one person in the office handles quotes, documents and the portal.
+  where: India, starting with firms the owner already knows in one city and firms that attend local chamber or association workshops.
+  buyer: The owner. One person signs the bid, holds the digital signature certificate and decides the price.
+  signals:
+    - A specific bid has been seen on a portal or in an alert, with a closing day a few days or weeks away.
+    - The firm has just registered as a seller and wants its first bid done properly.
+    - A bid was rejected and the firm does not know why.
+  not_for:
+    - Anyone who asks for a certificate, a turnover figure or an experience letter that does not exist, or to be named in a document it did not issue.
+    - Anyone who wants a rival's price, an insider's view of the bid or a price agreed with other bidders.
+    - Anyone who hands over a digital signature certificate or a portal password. The firm signs and uploads itself.
+    - Anyone whose bid closes in under the number of days the desk sets.
+    - Disputes over a contract, which need a lawyer.
+
+problem:
+  statement: A first-time bidder faces a long list of documents, an earnest money rule, a checklist of eligibility clauses and a portal with file limits, all against a closing day. A missing page, an expired certificate or a name that differs between two documents gets the bid rejected and the effort is lost.
+  cost: A rejected bid costs the days spent and the chance at the order. Consultants and listed services charge from a few hundred rupees a bid to tens of thousands a month (see classictenders, indiamart and freelancer-quote), and what they include is not stated.
+  alternatives:
+    - The owner reads the bid document alone and learns from the rejection.
+    - A tender consultant or freelancer prepares the bid; prices are self-reported and what is included is not clear (see classictenders and indiamart).
+    - A staff member who has done it before, which a first-time bidder does not have.
+
+outcome:
+  statement: For one bid the client gets, before the closing day, a list of what the bid asks and which gaps stop the firm from bidding, a check of every document against the closing day and the portal's file limit, a price sheet whose lines add up to the total the client chose, and one pack with a covering letter. The client signs and uploads it with their own certificate and portal login. The desk does not promise that the bid is accepted or won.
+  measured_by: [bids_handed_over, documents_rejected, bids_turned_down]
+
+offer:
+  name: Bid pack
+  summary: You send the bid and your documents. We read the bid, name every gap against what you hold, check each document, add up your price sheet and hand you one pack to sign and upload yourself before the closing day.
+  deliverables:
+    - what: A reading of the bid, with the documents it asks for, any clause the firm cannot meet and a plain go or no-go.
+      by: [open-bid]
+    - what: A check of every document you send against the closing day, the name on it and the portal's file limit, with the reason for any that fails.
+      by: [add-documents, check-bid]
+    - what: A price sheet whose lines add up to the total you chose.
+      by: [check-bid]
+    - what: One pack with a covering letter saying what is in it and that you sign and upload it yourself.
+      by: [hand-over]
+    - what: Two reminders before the closing day.
+      by: [remind-deadlines]
+    - what: An invoice for the pack.
+      by: [bid-billing]
+  includes:
+    - what: One bid, with one round of replacing documents that fail the check.
+      by: [check-bid]
+  excludes:
+    - Signing, uploading or logging in to a portal for you. The client keeps its own certificate and password.
+    - Deciding or suggesting a price. The client chooses the price; we add up what it chose.
+    - Paying earnest money or a fee to the buyer.
+    - A promise that the bid is accepted or won.
+    - Legal advice, and any dispute over a contract.
+  cycle: One bid at a time, from the day the bid is sent to us to the day the pack is handed over, which is at least the number of days before closing that you set.
+  pilot: Two bids for two firms you know, with your own hours timed on each before you fix the price.
+
+pricing:
+  model: One fee for each bid pack, billed once when the pack is handed over.
+  components:
+    - id: bid_fee
+      label: Bid pack
+      kind: fixed
+      price: fee_per_bid
+      when: Billed once for each bid, after the pack has been handed over.
+  guidance:
+    - Listed services charge per bid or per month (see classictenders, indiamart and freelancer-quote), and say little about what is included. Say plainly what yours includes and what the client does.
+    - Time your own hours on the first two bids before you fix the fee.
+    - Never take a fee that depends on the bid being won without first reading the buyer's rules on agents and commissions.
+
+economics:
+  assumptions:
+    - id: hours_read
+      label: Your hours to read the bid and name the gaps
+      value: 1.5
+      unit: hours
+      source: estimate
+      note: Time it on the first bid.
+    - id: hours_documents
+      label: Your hours to check the documents and get replacements
+      value: 2
+      unit: hours
+      source: estimate
+      note: Time it on the first bid.
+    - id: hours_pack
+      label: Your hours for the price sheet, the pack and the letter
+      value: 1.5
+      unit: hours
+      source: estimate
+      note: Time it on the first bid.
+    - id: tool_cost
+      label: What tools cost you for one bid
+      value: 200
+      unit: rupees
+      source: estimate
+      note: Your own subscriptions shared over your bids.
+    - id: owner_hour_value
+      label: What an hour of your time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: Your own figure.
+  formulas:
+    - id: hours_per_bid
+      label: Your hours for one bid
+      expr: a.hours_read + a.hours_documents + a.hours_pack
+      unit: hours
+    - id: cost_per_bid
+      label: Your time and tools for one bid
+      expr: f.hours_per_bid * a.owner_hour_value + a.tool_cost
+      unit: rupees
+    - id: margin_per_bid
+      label: Margin on one bid
+      expr: params.fee_per_bid - f.cost_per_bid
+      unit: rupees
+  sensitivity:
+    - The hours on the document round decide the margin. A client that sends documents late costs more than the fee covers.
+
+limits:
+  - id: client-signs
+    kind: ethics
+    rule: The client signs and uploads. The desk never holds a certificate, a password or a portal login.
+    handling: The handover letter says that the client signs and uploads it. A client who offers its certificate or password is told to keep it.
+    sources: [gem-emd]
+    enforced_by: [customer_signs]
+  - id: no-forgery
+    kind: ethics
+    rule: Nothing is written that is not true or not backed by a document the client holds, and nothing is made up to meet a clause.
+    handling: A client who asks for a certificate or experience letter that does not exist is declined. The owner confirms before a pack goes that each statement in a declaration is backed by a document.
+    sources: [gem-webinar]
+  - id: client-prices
+    kind: ethics
+    rule: The client decides the price. The desk adds up its lines and never suggests a price or shares one bidder's price with another.
+    handling: A price sheet without the client's own decision is not used, and a client who asks for a price agreed with other bidders is declined.
+    sources: [gem-webinar]
+    enforced_by: [price_is_clients, price_adds_up]
+  - id: no-promise
+    kind: ethics
+    rule: No letter promises that a bid is accepted or won.
+    handling: A letter with a promise of that kind is not prepared.
+    sources: [gem-emd]
+    enforced_by: [no_win_promise]
+
+check_before_relying:
+  - The earnest money rules and the exemption for micro and small enterprises come from older GeM slides and a guide read in December 2026. Each bid document says what applies to that bid, and the buyer makes the final call on eligibility. A person must read the live bid document for every bid.
+  - The purchase preference for micro and small enterprises (a share of the quantity within a margin of the lowest price) was read in older slides and not in the current rules. Confirm it before telling a client it applies.
+  - Whether a fee that depends on winning is allowed was not established. Read each buyer's rules on agents and commissions before taking such a fee.
+  - Prices of consultants and listed services are self-reported on listing pages in December 2026, and what they include is not stated.
+  - The desk is not a law firm. Whether the desk's work is legal assistance in any sense that needs a licence was not checked; a lawyer should confirm.
+  - Portals change their file limits and steps. The client's own reading of the bid's instructions decides the limit set at install.

@@ -1,0 +1,155 @@
+types:
+  - name: cm_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: "A business that may buy the monthly brief, from the first note to the end of its plan. It holds what only the owner and the client know: who reads the brief, which decisions it informs and how many rivals it names."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Contact who reads the brief, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the client would recognise, such as its own website's contact page."}
+      - {name: sector, title: What the business sells and to whom, kind: text}
+      - {name: decisions, title: Decisions the brief should help with, kind: long_text}
+      - {name: competitors_named, title: Rivals it named, kind: integer}
+      - {name: wants_private_access, title: Asked for anything that is not public, kind: boolean, help: "A login, a private group, a rival's staff or documents, a made-up identity."}
+      - {name: wants_review_changes, title: "Asked for reviews or ratings to be changed, bought or removed", kind: boolean}
+      - {name: wants_share_advice, title: Asked for a brief to guide buying or selling shares, kind: boolean}
+      - {name: address, title: Business address, kind: long_text, help: "Printed on our invoices to them."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: prospect, explain: "The first note is prepared or sent. We write to each business once."}
+        - {name: qualified, explain: "What they ask for fits the service; a proposal is waiting for the owner."}
+        - {name: proposed, explain: "Proposal sent; waiting for their answer."}
+        - {name: onboarding, explain: "They agreed; collecting their rivals, the decisions and the day the brief should arrive."}
+        - {name: active, explain: "Briefs are being made for them each month."}
+        - {name: declined, explain: "Not a fit, or they said no or asked us to stop. Nothing more is sent.", final: true}
+        - {name: ended, explain: "Their plan is over.", final: true}
+      transitions:
+        - {from: found, event: write, to: prospect, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_private_access and not fields.wants_review_changes and not fields.wants_share_advice", by: [system, owner]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [system, owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.decisions) and coalesce(fields.competitors_named, 0) >= 1 and coalesce(fields.competitors_named, 0) <= params.max_competitors", by: [system, owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: cm_competitor
+    title: Rival
+    plural: Rivals
+    icon: flag
+    description: "One named rival of one client, with the public pages to look at each month. A rival belongs to one client; nothing of it is shown to another."
+    title_field: name
+    fields:
+      - {name: name, title: Rival, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: cm_client}
+      - {name: website, title: Website, kind: url}
+      - {name: pages, title: Pages to look at, kind: long_text, help: "The addresses to look at, separated by spaces: the price page, the products, the jobs page, the news page."}
+      - {name: not_to_confuse, title: Firms with a similar name that are not this rival, kind: text}
+      - {name: listed_company, title: A company whose shares are traded, kind: boolean}
+    states:
+      states:
+        - {name: watching, explain: Looked at each month.}
+        - {name: dropped, explain: "No longer looked at.", final: true}
+      transitions:
+        - {from: watching, event: drop, to: dropped, by: [owner]}
+
+  - name: cm_capture
+    title: Page capture
+    plural: Page captures
+    icon: camera
+    description: "One thing seen on one public page of one rival, or one page looked at and found unchanged, with the address, the day, the saved copy and what the site's rules said. A capture that fails a check is kept with the reason and never used."
+    title_field: label
+    fields:
+      - {name: label, title: What it is, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: cm_client, required: true}
+      - {name: competitor, title: Rival, kind: relation, to: cm_competitor, required: true}
+      - {name: month, title: Month, kind: text, help: "Such as 2026-12. Set from the day it was read."}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [price, product, offer, hiring, ad, review_count, news, regulatory, nothing_new]
+        required: true
+      - {name: what, title: What the page shows now, kind: long_text}
+      - {name: before, title: What the same page showed last month, kind: text}
+      - {name: first_look, title: First time this page was looked at, kind: boolean}
+      - {name: price_number, title: Price as published, kind: number}
+      - name: price_currency
+        title: Currency of that price
+        kind: select
+        options: [INR, USD, other]
+      - {name: source_url, title: Page address, kind: url}
+      - {name: captured_on, title: Day it was read, kind: date}
+      - {name: snapshot_ref, title: Saved copy, kind: text, help: "The name of the file the page text was saved in, or an archive address."}
+      - name: site_allows
+        title: What the site's rules say
+        kind: select
+        options: [allowed, not_checked, forbids]
+        required: true
+      - {name: needs_login, title: The page needed a login, kind: boolean}
+      - {name: is_that_rival, title: The page is the named rival's own and not a similar name, kind: boolean}
+      - {name: reject_reason, title: Why it was left out, kind: text}
+      - {name: retracted_why, title: Why it was taken back, kind: text}
+    states:
+      states:
+        - {name: captured, explain: "Read from a public page; not checked yet."}
+        - {name: checked, explain: "Passed every check; it may go in the brief."}
+        - {name: rejected, explain: "Left out, with the reason on it.", final: true}
+        - {name: retracted, explain: "Found wrong after it was used and taken back, with the reason on it.", final: true}
+      transitions:
+        - {from: captured, event: check, to: checked, by: [system, owner]}
+        - {from: captured, event: reject, to: rejected, by: [system, owner]}
+        - {from: checked, event: retract, to: retracted, guard: "not empty(fields.retracted_why)", by: [owner]}
+
+  - name: cm_suggestion
+    title: Thing to consider
+    plural: Things to consider
+    icon: lightbulb
+    description: "One suggestion for one client's month, written as our reading and tied to one checked capture. It is never a fact about a rival."
+    title_field: text
+    fields:
+      - {name: client, title: Client, kind: relation, to: cm_client, required: true}
+      - {name: month, title: Month, kind: text}
+      - {name: text, title: The suggestion, kind: text, required: true}
+      - name: confidence
+        title: How sure
+        kind: select
+        options: [high, medium, low]
+      - {name: evidence, title: The capture it rests on, kind: relation, to: cm_capture}
+      - {name: made_on, title: Written on, kind: date}
+    states:
+      states:
+        - {name: drafted, explain: "Written by the analyst; not checked."}
+        - {name: kept, explain: "Rests on a checked capture of this client; it may go in the brief."}
+        - {name: dropped, explain: "Left out: no evidence, or the evidence was not this client's or not checked.", final: true}
+      transitions:
+        - {from: drafted, event: keep, to: kept, guard: "not empty(fields.evidence) and evidence.state == 'checked' and evidence.kind != 'nothing_new' and evidence.client == fields.client", by: [system, owner]}
+        - {from: drafted, event: drop, to: dropped, by: [system, owner]}
+        - {from: kept, event: drop, to: dropped, by: [owner]}
+
+  - name: cm_brief
+    title: Brief
+    plural: Briefs
+    icon: file-text
+    description: "The record that one brief was made for one client for one month, so a second run for the same month makes none."
+    title_field: label
+    fields:
+      - {name: label, title: Brief, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: cm_client, required: true}
+      - {name: month, title: Month, kind: text, required: true}
+      - {name: made_on, title: Made on, kind: date}
+    states:
+      states:
+        - {name: made, explain: "The letter was prepared for your approval, or has gone.", final: true}
+      transitions: []

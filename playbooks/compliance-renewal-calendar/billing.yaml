@@ -1,0 +1,18 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly calendar service
+    every: month
+    for: {type: rc_client, bill_to: customer, if: "state == 'active'"}
+    components: [retainer]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. Each invoice lists the reminders and the closed items of the month it covers.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - Reminders are never held back to press for payment; a date missed because a reminder was held would cost the client more than the invoice.
+disputes: A client who says a month's service was not given writes to you; you check the reminders and evidence of that month on the invoice's list and, if a month was not served, issue a credit note.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

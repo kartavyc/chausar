@@ -1,0 +1,130 @@
+note: Invented businesses, rivals and pages that each protection is shown against. None is real.
+records:
+  - ref: mill
+    type: cm_client
+    state: onboarding
+    fields: {"business_name": "Mill Textiles", "contact_name": "Asha Kulkarni", "email": "mill@milltextiles.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false}
+  - ref: loom
+    type: cm_client
+    state: onboarding
+    fields: {"business_name": "Loom Linens", "contact_name": "Asha Kulkarni", "email": "loom@loomlinens.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false}
+  - ref: mill-a
+    type: cm_competitor
+    state: watching
+    fields: {"name": "Weft Works", "client": "mill", "website": "https://weftworks.example"}
+  - ref: mill-gone
+    type: cm_competitor
+    state: dropped
+    fields: {"name": "Old Rival", "client": "mill", "website": "https://oldrival.example"}
+  - ref: loom-a
+    type: cm_competitor
+    state: watching
+    fields: {"name": "Warp Works", "client": "loom", "website": "https://warpworks.example"}
+  - ref: good
+    type: cm_capture
+    state: captured
+    fields: {"label": "good", "client": "mill", "competitor": "mill-a", "kind": "price", "what": "The serum is listed at 100 rupees.", "before": "It was listed at 120 rupees.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "price_number": 100, "price_currency": "INR"}
+  - ref: no-copy
+    type: cm_capture
+    state: captured
+    fields: {"label": "no copy", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: no-day
+    type: cm_capture
+    state: captured
+    fields: {"label": "no day", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: no-address
+    type: cm_capture
+    state: captured
+    fields: {"label": "no address", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: forbids
+    type: cm_capture
+    state: captured
+    fields: {"label": "forbids", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "forbids", "needs_login": false, "is_that_rival": true}
+  - ref: unchecked-rules
+    type: cm_capture
+    state: captured
+    fields: {"label": "rules not looked at", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "not_checked", "needs_login": false, "is_that_rival": true}
+  - ref: login
+    type: cm_capture
+    state: captured
+    fields: {"label": "login", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": true, "is_that_rival": true}
+  - ref: similar
+    type: cm_capture
+    state: captured
+    fields: {"label": "similar name", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": false}
+  - ref: wrong-client
+    type: cm_capture
+    state: captured
+    fields: {"label": "another clients rival", "client": "mill", "competitor": "loom-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: dropped-rival
+    type: cm_capture
+    state: captured
+    fields: {"label": "dropped rival", "client": "mill", "competitor": "mill-gone", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: stale
+    type: cm_capture
+    state: captured
+    fields: {"label": "stale", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-10-01", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: future
+    type: cm_capture
+    state: captured
+    fields: {"label": "future", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2027-06-01", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: no-currency
+    type: cm_capture
+    state: captured
+    fields: {"label": "no currency", "client": "mill", "competitor": "mill-a", "kind": "price", "what": "The serum is listed at 100 rupees.", "before": "It was listed at 120 rupees.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "price_number": 100}
+  - ref: zero-price
+    type: cm_capture
+    state: captured
+    fields: {"label": "zero price", "client": "mill", "competitor": "mill-a", "kind": "price", "what": "The serum is listed at 100 rupees.", "before": "It was listed at 120 rupees.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "price_number": 0, "price_currency": "INR"}
+  - ref: no-before
+    type: cm_capture
+    state: captured
+    fields: {"label": "no before", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: first-look
+    type: cm_capture
+    state: captured
+    fields: {"label": "first look", "client": "mill", "competitor": "mill-a", "kind": "product", "what": "A new item is on the range page.", "first_look": true, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: no-words
+    type: cm_capture
+    state: captured
+    fields: {"label": "no words", "client": "mill", "competitor": "mill-a", "kind": "product", "before": "The page did not list it.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: unchanged
+    type: cm_capture
+    state: captured
+    fields: {"label": "unchanged page", "client": "mill", "competitor": "mill-a", "kind": "nothing_new", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: good-kept
+    type: cm_capture
+    state: checked
+    fields: {"label": "good, kept", "client": "mill", "competitor": "mill-a", "kind": "price", "what": "The serum is listed at 100 rupees.", "before": "It was listed at 120 rupees.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "price_number": 100, "price_currency": "INR"}
+  - ref: unchanged-kept
+    type: cm_capture
+    state: checked
+    fields: {"label": "unchanged, kept", "client": "mill", "competitor": "mill-a", "kind": "nothing_new", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true}
+  - ref: loom-kept
+    type: cm_capture
+    state: checked
+    fields: {"label": "loom kept", "client": "loom", "competitor": "loom-a", "kind": "price", "what": "The serum is listed at 100 rupees.", "before": "It was listed at 120 rupees.", "first_look": false, "source_url": "https://rival.example/range", "captured_on": "2026-12-31", "snapshot_ref": "saved/test/page.txt", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "price_number": 100, "price_currency": "INR"}
+  - ref: sug-ok
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "Look at whether your serum price still suits you.", "confidence": "medium", "evidence": "good-kept"}
+  - ref: sug-none
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "Look at your prices.", "confidence": "low"}
+  - ref: sug-unchanged
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "Keep your price where it is.", "confidence": "low", "evidence": "unchanged-kept"}
+  - ref: sug-other
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "Look at your prices.", "confidence": "low", "evidence": "loom-kept"}
+  - ref: sug-unchecked
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "Look at your range.", "confidence": "low", "evidence": "good"}
+  - ref: sug-promise
+    type: cm_suggestion
+    state: drafted
+    fields: {"client": "mill", "text": "A lower price is sure to win customers, and that is guaranteed.", "confidence": "low", "evidence": "good-kept"}

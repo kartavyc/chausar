@@ -1,0 +1,15 @@
+note: Invented business and person. None is real.
+records:
+  - ref: bloom
+    type: cm_client
+    state: found
+    fields:
+      business_name: Bloom Naturals
+      contact_name: Priya Shah
+      email: priya@bloomnaturals.example
+      city: Pune
+      found_at: https://bloomnaturals.example/contact
+      found_through: the contact page of its website
+      wants_private_access: false
+      wants_review_changes: false
+      wants_share_advice: false

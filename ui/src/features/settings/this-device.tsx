@@ -1,0 +1,117 @@
+import { ActivityStrip } from "./activity-strip";
+import { Awake } from "./awake";
+import { PaletteSettings } from "./palette";
+import type { ReactNode } from "react";
+import { SettingTarget } from "./target";
+import { t } from "@/i18n";
+import { Section, Segmented, Switch, prefs, useStore } from "@/kit";
+import { DeviceAccess } from "./device-access";
+import { DeviceConnection } from "./device-connection";
+import { DesktopUpdates } from "./desktop-updates";
+import { Notices } from "./notices";
+import { BriefingSettings } from "./briefing";
+
+/** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
+export function ThisDevice() {
+  const p = useStore(prefs);
+  const set = (change: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...change }));
+  return (
+    <>
+      <Section title={t("Look")}>
+        <div className="flex flex-col gap-5 pt-2">
+          <SettingTarget name="appearance">
+            <Line label={t("Appearance")}>
+              <Segmented
+                label={t("Appearance")}
+                value={p.theme}
+                onChange={(theme) => set({ theme })}
+                options={[
+                  { value: "system", label: t("Same as computer") },
+                  { value: "light", label: t("Light") },
+                  { value: "dark", label: t("Dark") },
+                ]}
+              />
+            </Line>
+          </SettingTarget>
+          <SettingTarget name="accent">
+            <PaletteSettings />
+          </SettingTarget>
+          <ActivityStrip />
+          <SettingTarget name="text-size">
+            <Line label={t("Text size")}>
+              <Segmented
+                label={t("Text size")}
+                value={String(p.textScale)}
+                onChange={(v) => set({ textScale: Number(v) })}
+                options={[
+                  { value: "0.93", label: t("Small") },
+                  { value: "1", label: t("Normal") },
+                  { value: "1.12", label: t("Large") },
+                  { value: "1.25", label: t("Largest") },
+                ]}
+              />
+            </Line>
+          </SettingTarget>
+          <SettingTarget name="tool-names">
+            <Switch
+              label={t("Show exact tool names")}
+              hint={t(
+                "Show the names recorded for each step in chat and in How this was made. Applies across workspaces on this device.",
+              )}
+              checked={p.showToolNames === true}
+              onChange={(showToolNames) => set({ showToolNames })}
+            />
+          </SettingTarget>
+          <SettingTarget name="language">
+            <Line label={t("Language")}>
+              <Segmented
+                label={t("Language")}
+                value={p.language}
+                onChange={(language) => set({ language })}
+                options={[
+                  { value: "en", label: "English" },
+                  { value: "hi", label: "हिन्दी" },
+                ]}
+              />
+            </Line>
+          </SettingTarget>
+        </div>
+      </Section>
+      <DesktopUpdates />
+      <Awake />
+      <DeviceConnection />
+      <SettingTarget className="mb-10" name="access">
+        <DeviceAccess />
+      </SettingTarget>
+      <Section title={t("Writing")}>
+        <SettingTarget className="pt-2" name="send-key">
+          <Switch
+            label={t("Enter sends the message")}
+            hint={p.enterSends ? t("Shift and Enter makes a new line.") : t("Enter makes a new line.")}
+            checked={p.enterSends}
+            onChange={(enterSends) => set({ enterSends })}
+          />
+        </SettingTarget>
+      </Section>
+      <SettingTarget className="mb-10" name="notices">
+        <Section title={t("Notices")}>
+          <div className="pt-2">
+            <Notices />
+          </div>
+        </Section>
+      </SettingTarget>
+      <SettingTarget name="briefing">
+        <Section title={t("Daily briefing")}>
+          <BriefingSettings />
+        </Section>
+      </SettingTarget>
+    </>
+  );
+}
+
+const Line = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5">
+    <span className="font-medium">{label}</span>
+    {children}
+  </div>
+);

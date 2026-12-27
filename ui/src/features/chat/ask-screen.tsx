@@ -1,0 +1,240 @@
+import { Scan, Undo2 } from "lucide-react";
+import {
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { useWorkspace } from "@/engine";
+import { CommandKey, useCommands } from "@/shell/commands";
+import { t } from "@/i18n";
+import { Button, Dialog, IconButton, isMac, toast } from "@/kit";
+
+declare global {
+  interface Window {
+    /** Only the new local window the Mac shortcut opened, never a URL parameter. */
+    __CHAUSAR_SCREEN__?: boolean;
+  }
+}
+
+type Point = { x: number; y: number };
+type Mask = { start: Point; end: Point };
+type Shell = { core?: { invoke: (name: string) => Promise<ArrayBuffer | number[]> } };
+
+function point(e: PointerEvent<HTMLCanvasElement>): Point {
+  const c = e.currentTarget;
+  const rect = c.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) * c.width) / rect.width,
+    y: ((e.clientY - rect.top) * c.height) / rect.height,
+  };
+}
+
+// The canvas is also the export. Round outwards at native resolution so even
+// partially covered edge pixels disappear. Never pass the source file to upload.
+function paint(ctx: CanvasRenderingContext2D, image: HTMLImageElement, masks: Mask[]) {
+  ctx.drawImage(image, 0, 0);
+  ctx.fillStyle = "#000";
+  for (const { start: a, end: b } of masks) {
+    const x = Math.floor(Math.min(a.x, b.x)),
+      y = Math.floor(Math.min(a.y, b.y));
+    ctx.fillRect(x, y, Math.ceil(Math.max(a.x, b.x)) - x, Math.ceil(Math.max(a.y, b.y)) - y);
+  }
+}
+
+export function AskScreen({
+  shortcut,
+  disabled,
+  attach,
+}: {
+  shortcut: boolean;
+  disabled: boolean;
+  attach: (file: File, question: string) => void;
+}) {
+  const workspace = useWorkspace();
+  const command = useCommands().find((c) => c.id === "chat.screen");
+  const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
+  const [busy, setBusy] = useState(false);
+  const [image, setImage] = useState<HTMLImageElement>();
+  const [question, setQuestion] = useState("");
+  const [masks, setMasks] = useState<Mask[]>([]);
+  const [drag, setDrag] = useState<Mask>();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const ticket = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      ticket.current++;
+    },
+    [],
+  );
+  const draw = useCallback(
+    (c: HTMLCanvasElement | null) => {
+      canvas.current = c;
+      const ctx = c?.getContext("2d", { alpha: false });
+      if (ctx && image) paint(ctx, image, drag ? [...masks, drag] : masks);
+    },
+    [drag, image, masks],
+  );
+
+  const loadSelection = useEffectEvent(() => pick(true));
+  useEffect(() => {
+    if (!shortcut || !invoke || !isMac || !window.__CHAUSAR_SCREEN__) return;
+    // Wait for React to finish mounting before consuming a one-use selection.
+    const timer = window.setTimeout(() => {
+      if (!window.__CHAUSAR_SCREEN__) return;
+      delete window.__CHAUSAR_SCREEN__;
+      void loadSelection();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [shortcut, invoke]);
+
+  if (!invoke || !isMac) return null;
+  function reset() {
+    ticket.current++;
+    setBusy(false);
+    setImage(undefined);
+    setMasks([]);
+    setDrag(undefined);
+    setQuestion("");
+  }
+  async function pick(fromShortcut = false) {
+    if (!invoke || busy) return;
+    setBusy(true);
+    const current = ++ticket.current;
+    try {
+      const result = await invoke(fromShortcut ? "take_screen_selection" : "select_screen");
+      const data = Array.isArray(result) ? new Uint8Array(result).buffer : result;
+      if (!data.byteLength || current !== ticket.current) return;
+      const url = URL.createObjectURL(new Blob([data], { type: "image/png" }));
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (img.naturalWidth * img.naturalHeight > 16_000_000) throw new Error();
+        if (current === ticket.current) setImage(img);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch {
+      if (current === ticket.current)
+        toast(
+          fromShortcut
+            ? t("This selection expired. Select the area again.")
+            : t("Could not select that area. Check Mac screen recording access or try a smaller area."),
+        );
+    } finally {
+      if (current === ticket.current) setBusy(false);
+    }
+  }
+  function flatten() {
+    const c = canvas.current;
+    if (!c || !image || busy || drag || !c.getContext("2d")) return;
+    const current = ticket.current;
+    setBusy(true);
+    c.toBlob((blob) => {
+      if (current !== ticket.current) return;
+      if (!blob) {
+        setBusy(false);
+        toast(t("Could not prepare this image. Select a smaller area."));
+        return;
+      }
+      // Re-encoding discards capture metadata as well as the hidden pixels.
+      attach(new File([blob], "Screen selection.png", { type: "image/png" }), question.trim());
+      reset();
+    }, "image/png");
+  }
+  return (
+    <>
+      {/* The compact agent window doesn't mount the main desk's shortcuts. */}
+      {command && new URLSearchParams(location.search).get("compact") === "1" && (
+        <CommandKey command={command} />
+      )}
+      <IconButton
+        data-screen-selection=""
+        icon={Scan}
+        shortcut={command?.shortcut}
+        label={t("Ask about screen")}
+        disabled={disabled || busy}
+        onClick={() => void pick()}
+      />
+      {image && (
+        <Dialog
+          open
+          width="lg"
+          title={t("Ask about screen")}
+          about={
+            <>
+              <span className="block break-words font-medium">
+                {t("Workspace: {name}", { name: workspace.name })}
+              </span>
+              {t(
+                "Drag over private details to cover them. Only the edited image goes to your workspace when you send.",
+              )}
+            </>
+          }
+          onOpenChange={(open) => {
+            if (!open) reset();
+          }}
+          actions={
+            <>
+              <Button onClick={reset}>{t("Discard")}</Button>
+              <Button kind="primary" busy={busy} disabled={!!drag || disabled} onClick={flatten}>
+                {t("Add to message")}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <canvas
+              ref={draw}
+              width={image.naturalWidth}
+              height={image.naturalHeight}
+              className="mx-auto block h-auto max-h-[38vh] w-auto max-w-full shrink-0 cursor-crosshair touch-none select-none"
+              aria-label={t("Screen selection")}
+              onPointerDown={(e) => {
+                if (!e.isPrimary || busy || e.button !== 0) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                setDrag({ start: point(e), end: point(e) });
+              }}
+              onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId) && drag)
+                  setDrag({ ...drag, end: point(e) });
+              }}
+              onPointerUp={(e) => {
+                if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                const end = point(e);
+                if (drag.start.x !== end.x && drag.start.y !== end.y)
+                  setMasks([...masks, { start: drag.start, end }]);
+                setDrag(undefined);
+              }}
+              onLostPointerCapture={() => setDrag(undefined)}
+            />
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                icon={Undo2}
+                disabled={!masks.length || busy}
+                onClick={() => setMasks(masks.slice(0, -1))}
+              >
+                {t("Undo cover")}
+              </Button>
+            </div>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("Add a question")}
+              <textarea
+                rows={2}
+                className="rounded-md border border-field bg-surface p-2 text-base"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}

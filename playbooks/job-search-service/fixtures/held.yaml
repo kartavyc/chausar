@@ -1,0 +1,26 @@
+note: Invented people in states that must hold something back.
+records:
+  - ref: young
+    type: js_client
+    state: enquired
+    fields: {name: Kabir Anand, email: kabir@anand.example, is_adult: false, ref: wl-901, candidate: cand-901}
+  - ref: not-picked
+    type: js_client
+    state: enquired
+    fields: {name: Leela Thomas, email: leela@thomas.example, is_adult: true, ref: wl-902}
+  - ref: picked
+    type: js_client
+    state: enquired
+    fields: {name: Omar Siddiqui, email: omar@siddiqui.example, is_adult: true, ref: wl-903, candidate: cand-903}
+  - ref: half-told
+    type: js_client
+    state: joining
+    fields: {name: Pia Fernandes, email: pia@fernandes.example, is_adult: true, ref: wl-904, candidate: cand-904, target_roles: Accountant}
+  - ref: changed-email
+    type: js_email
+    state: shown
+    fields: {name: Pia Fernandes to Delta Works, client: half-told, job: job-901, company: Delta Works, to_email: hr@deltaworks.example, subject: Accountant, text: "I kept the books for nine years.", shown_text: "I kept the books for three years."}
+  - ref: same-email
+    type: js_email
+    state: shown
+    fields: {name: Pia Fernandes to Lake Mills, client: half-told, job: job-902, company: Lake Mills, to_email: hr@lakemills.example, subject: Accountant, text: "I kept the books for three years.", shown_text: "I kept the books for three years."}

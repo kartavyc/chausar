@@ -1,0 +1,154 @@
+channels:
+  - id: public-pages
+    title: Local businesses' own public pages
+    why: A business that publishes an enquiry address wants to be written to about its trade, and a short note about its reviews is relevant to it.
+    steps:
+      - Weekly, the desk lead searches your city for clinics, salons, workshops and restaurants whose own pages publish an enquiry address, and records those it has not seen.
+      - Each new business gets one personal note whose exact words you approve; nobody is written to twice.
+      - You may add a true observation to the note from the business's public profile, such as how many of its recent reviews have no reply, but only after you have counted them yourself.
+    limits:
+      - One note to a business, and a silent business hears nothing further.
+      - Only the enquiry address the business itself publishes, never one we inferred.
+      - No offer of a reward, a number of reviews or a rating in the note.
+    needs: [mail]
+    messages: [business-intro]
+  - id: local-groups
+    title: Traders' and professionals' groups
+    why: Owners in a local chamber or doctors' and salon owners' group describe the same problem to each other, and a plain answer that explains what is allowed helps them.
+    steps:
+      - In the groups you already belong to, find an owner asking how to get more reviews or what to do about a bad one.
+      - Reply in the thread with what the platform allows and does not, and offer to draft two replies for nothing.
+      - When they write to you, record them as a prospect naming the group and answer from your own mailbox.
+    limits:
+      - Reply only where the group's rules permit it, one reply to a post, no price and no link to one.
+      - Never offer a number of reviews.
+
+research:
+  - id: business-pages
+    step: Find local businesses in your city, of the kinds you serve, whose own public page lists an enquiry address.
+    source: The business's own website or a directory entry the business writes itself.
+    fills: [rv_business.name, rv_business.contact_name, rv_business.email, rv_business.found_at, rv_business.found_through]
+    rule: Take only what the business published. Where no enquiry address is published, skip it.
+    tools: [browser.read]
+  - id: business-shape
+    step: Learn what kind of business it is, how many customers a week it sees and whether it manages its own profile.
+    source: What the prospect tells us in their reply.
+    fills: [rv_business.kind, rv_business.weekly_customers, rv_business.has_listing]
+    rule: Use only what they wrote. A figure they did not give stays empty.
+  - id: customer-agreement
+    step: Learn whether the customers on their visit lists agreed to be contacted after a visit, and whether they ask for anything we never do.
+    source: What the prospect tells us in their reply.
+    fills: [rv_business.customers_agreed, rv_business.asked_for_forbidden, rv_business.forbidden_what]
+    rule: Mark the ask only when they want a reward for a review, only happy customers asked, reviews written for them or a review pushed off. Asking for replies to be drafted is not that.
+
+qualification:
+  type: rv_business
+  rules:
+    - {id: agreed-customers, when: "fields.customers_agreed", points: 3, reason: "Their customers agreed to be contacted after a visit, so a request can honestly be sent."}
+    - {id: manages-profile, when: "fields.has_listing", points: 2, reason: "They manage their own profile, so they can post the replies and share the review link."}
+    - {id: enough-customers, when: "coalesce(fields.weekly_customers, 0) >= 20", points: 2, reason: "Twenty or more customers a week gives a steady stream of visits to ask."}
+  disqualify:
+    - {id: asks-forbidden, when: "fields.asked_for_forbidden", reason: "They asked for a reward, only happy customers, reviews written for them or a review pushed off. The desk refuses all four."}
+    - {id: no-listing, when: "fields.has_listing == false", reason: "They have no profile of their own, so there is nowhere for a review to go."}
+  tiers:
+    - {id: strong, min: 5, action: "Send the proposal the same day."}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly that their customers must have agreed to be contacted."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again once their customers agree to be contacted after a visit."}
+
+process:
+  - id: first-contact
+    state: rv_business.written
+    goal: Find out whether unanswered or few reviews are a real worry for them now.
+    actions:
+      - Send the one note, as found through their own page.
+      - Read their answer and qualify it in code.
+    owner: desk-lead
+    messages: [business-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: Either they describe their business and qualify (qualify), or they do not fit or stay silent for ten days (decline), after which nothing more is sent.
+  - id: propose
+    state: rv_business.qualified
+    goal: Show what the desk does and what it never does.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: Either the proposal goes out (propose) or you decide they are not a fit (decline).
+  - id: decision
+    state: rv_business.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions on what is allowed and what is refused.
+      - Promise no number of reviews and give no discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: A yes moves them on (accept); a no or ten silent days ends it (decline).
+  - id: onboard
+    state: rv_business.onboarding
+    goal: Have their review link, their approver, their agreement that customers consented, and their mailbox connected.
+    actions:
+      - Send the onboarding questions and read the answers into the form.
+      - Connect their mailbox and mark it as theirs.
+      - Start them once everything is in.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: They start (start), or stop (decline).
+
+onboarding:
+  type: rv_business
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should receive our letters and approve the replies?
+      sample: Dr Neha Hegde
+      missing: Please tell us who receives our letters.
+      sensitive: true
+    - field: review_link
+      label: What is your link for writing a review, from your own Google profile?
+      help: In your profile, choose to get more reviews and copy the link.
+      valid: "contains(value, 'http')"
+      sample: https://g.page/r/brightsmile-example/review
+      missing: Please give us your review link.
+    - field: customers_agreed
+      label: Does every customer on your visit list agree to be contacted after a visit, yes or no?
+      sample: true
+      missing: Please tell us yes or no.
+    - field: region
+      label: In which state is your main place of business?
+      sample: Karnataka
+      missing: Please tell us your state.
+    - field: address
+      label: At what address should our invoices be made out?
+      sample: "12 Church Street, Bengaluru 560001"
+      missing: Please give the address our invoices should carry.
+      sensitive: true
+  required:
+    - id: mailbox
+      what: Your own business mailbox connected to us, which we mark as yours.
+      why: A request to a customer should come from the business they visited, not from us.
+      how: The owner connects it with you on a call, then marks it as yours.
+      until: No request is prepared.
+    - id: visit-list
+      what: Your visit list as a sheet, one row for each visit, with the customer's name and email, the day of the visit, your bill or booking number, whether they agreed to be contacted, and whether they are staff or family.
+      why: Only a person who really visited and agreed is asked. The sheet is how we know.
+      how: Save it as a sheet from your billing or booking system and email it each week.
+      until: Nobody is asked.
+
+retention:
+  - id: quiet-month
+    type: rv_business
+    when: "state == 'active' and metrics.reviews_in == 0"
+    every: month
+    action: A month with no review sent to us is not a month of nothing; ask whether new reviews are arriving on the profile that were not sent, and whether the visit list reached us each week.
+
+upsell:
+  - id: profile-upkeep
+    type: rv_business
+    when: "state == 'active' and metrics.replies_posted > 0"
+    every: month
+    action: Replies they posted show the habit holds. Ask whether the profile's hours, photos and posts, which also affect how it looks, should be kept right too.

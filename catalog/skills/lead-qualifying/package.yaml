@@ -1,0 +1,19 @@
+format: chausar.package/1
+kind: skill
+id: lead-qualifying
+version: 1.0.0
+title: Lead qualifying
+summary: Sorts a new lead into hot, warm or not a fit, with the reason, from what they actually said.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: lead
+tags: [sales]

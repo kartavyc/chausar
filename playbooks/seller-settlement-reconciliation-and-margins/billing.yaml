@@ -1,0 +1,19 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly reconciliation
+    every: month
+    for: {type: ss_seller, bill_to: customer, if: "state == 'active'"}
+    components: [retainer, recovery]
+    quantity: recovered_in_period
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. Each invoice lists the recoveries its share was worked out from.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - Reports are never held back to press for payment; the month's report is the service.
+disputes: A seller who questions a recovery in the share writes to you; you check it against the reference recorded on the finding and, if it should not count, issue a credit note. Recoveries recorded after a month was billed are found by the billing review and corrected with an adjustment.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each seller's state.

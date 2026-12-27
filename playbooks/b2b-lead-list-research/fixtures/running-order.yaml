@@ -1,0 +1,163 @@
+note: Invented client, order and rows, for the shorter scenarios. None is real.
+records:
+  - ref: lekha-client
+    type: ll_client
+    state: active
+    fields:
+      business_name: Lekha Ledger Software
+      contact_name: Anil Kulkarni
+      email: anil@lekhaledger.example
+      city: Nashik
+      sells: Payroll software for small manufacturers
+      target_rows: 50
+      channel: email
+      has_optout: true
+      wants_personal_emails: false
+      wants_forbidden_reading: false
+      wants_sensitive_data: false
+      plans_misleading_messages: false
+  - ref: nashik-order
+    type: ll_order
+    state: sourcing
+    fields:
+      name: Nashik manufacturers, heads of HR
+      client: lekha-client
+      client_name: Lekha Ledger Software
+      industry: Manufacturing
+      size_band: 50 to 200 staff
+      region: Nashik and Ambad
+      roles: Head of HR
+      target_rows: 50
+      brief_approved_on: 2026-12-15
+  - ref: good-row
+    type: ll_row
+    state: found
+    fields:
+      company: Kale Precision Parts
+      order: nashik-order
+      website: https://kaleprecision.example
+      city: Nashik
+      size_band: 50 to 200 staff
+      role: Head of HR
+      contact_kind: role_email
+      contact: hr@kaleprecision.example
+      source_url: https://kaleprecision.example/contact
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      fit_reason: A Nashik maker of precision parts with about a hundred staff, per its about page.
+      verifier_status: unchecked
+  - ref: no-source-row
+    type: ll_row
+    state: found
+    fields:
+      company: Nameless Works
+      order: nashik-order
+      contact_kind: role_email
+      contact: sales@namelessworks.example
+      site_allows: allowed
+      terms_checked_on: 2026-12-14
+      verifier_status: unchecked
+  - ref: forbidden-row
+    type: ll_row
+    state: found
+    fields:
+      company: Wagh Bearings
+      order: nashik-order
+      contact_kind: role_email
+      contact: info@waghbearings.example
+      source_url: https://directory.example/waghbearings
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: forbids
+      verifier_status: unchecked
+  - ref: stale-row
+    type: ll_row
+    state: found
+    fields:
+      company: Deshmukh Valves
+      order: nashik-order
+      contact_kind: role_email
+      contact: hr@deshmukhvalves.example
+      source_url: https://deshmukhvalves.example/contact
+      found_on: 2026-09-01
+      terms_checked_on: 2026-09-01
+      site_allows: allowed
+      verifier_status: unchecked
+  - ref: gmail-row
+    type: ll_row
+    state: found
+    fields:
+      company: Sahyadri Dies
+      order: nashik-order
+      contact_kind: role_email
+      contact: sahyadridies@gmail.com
+      source_url: https://sahyadridies.example/contact
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      verifier_status: unchecked
+  - ref: named-no-reason-row
+    type: ll_row
+    state: found
+    fields:
+      company: Bhosale Castings
+      order: nashik-order
+      person: Snehal Bhosale
+      role: Head of HR
+      contact_kind: named_email
+      contact: snehal@bhosalecastings.example
+      source_url: https://bhosalecastings.example/team
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      verifier_status: unchecked
+  - ref: guess-row
+    type: ll_row
+    state: found
+    fields:
+      company: Patil Forgings
+      order: nashik-order
+      contact_kind: guessed_email
+      contact: hr@patilforgings.example
+      source_url: https://patilforgings.example/about
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      verifier_status: unchecked
+  - ref: guess-verified-row
+    type: ll_row
+    state: found
+    fields:
+      company: Rane Gaskets
+      order: nashik-order
+      contact_kind: guessed_email
+      contact: hr@ranegaskets.example
+      source_url: https://ranegaskets.example/about
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      verifier_status: valid
+      verified_on: 2026-12-15
+  - ref: suppressed-row
+    type: ll_row
+    state: found
+    fields:
+      company: Joshi Moulds
+      order: nashik-order
+      contact_kind: role_email
+      contact: hr@joshimoulds.example
+      source_url: https://joshimoulds.example/contact
+      found_on: 2026-12-14
+      terms_checked_on: 2026-12-14
+      site_allows: allowed
+      on_suppression_list: true
+      verifier_status: unchecked
+  - ref: opted-out
+    type: ll_suppression
+    state: listed
+    fields:
+      name: hr@joshimoulds.example
+      email: hr@joshimoulds.example
+      reason: Asked to be left alone by an earlier client's report
+      added_on: 2026-11-20

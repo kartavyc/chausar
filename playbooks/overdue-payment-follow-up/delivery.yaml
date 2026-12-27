@@ -1,0 +1,230 @@
+steps:
+  - id: import
+    title: Import the invoice list
+    owner: owner
+    consumes: [the client's invoice list as a spreadsheet, od_client]
+    produces: [od_invoice.number, od_invoice.debtor_name, od_invoice.debtor_contact, od_invoice.debtor_email, od_invoice.debtor_is_business, od_invoice.issued_on, od_invoice.due_on, od_invoice.amount, od_invoice.paid_before, od_invoice.po_reference, od_invoice.delivery_proof, od_invoice.client, od_invoice.duplicate_of, od_client.ledger_shared]
+    workflow: invoice-intake#import
+    how: Paste the client's spreadsheet into the import. Code reads each row into an invoice, ties it to the client and marks any number already on file as a duplicate.
+    if_fails: Rows with a missing number, customer, due date or amount are listed and not imported. Ask the client for a corrected export; no reminder runs for those invoices meanwhile.
+  - id: confirm-contacts
+    title: The client confirms who may be written to
+    owner: client
+    consumes: [import, od_client.contacts_allowed]
+    produces: [od_invoice.contact_confirmed]
+    workflow: client-replies#confirm
+    approval: true
+    how: The client gets their imported list back and answers with the invoices whose contacts we may write to. You confirm what was read from their answer before it is stored.
+    if_fails: An invoice without a confirmed contact is never reminded.
+  - id: start
+    title: Connect the client's mailbox and start
+    owner: owner
+    consumes: [confirm-contacts]
+    produces: [the client's mailbox, marked as theirs, od_client.customer, od_client.address, od_client.region, od_client.gstin]
+    workflow: start-client#begin
+    how: Write the client's address and state (and GSTIN, if it has one) on its record, because your invoices to it print them. On a call with the client, connect their mailbox and mark it as belonging to them. Then start the client. Reminders for their invoices can leave only from that mailbox; Chausar picks it in code and never uses another client's or yours.
+    if_fails: Without a mailbox that belongs to the client, the sender's name, the tone, the contacts and the list, the start is refused and says what is missing.
+  - id: remind
+    title: Send the next reminder when it is due
+    owner: reminder-writer
+    consumes: [od_invoice.contact_confirmed, od_invoice.ladder_step, the client's own mailbox, od_client.sender_name]
+    produces: [od_invoice.ladder_step, reminder sent from the client's mailbox]
+    workflow: reminder-run#prepare
+    checks: [reminder_due, no_threats, invoice_number_in_text]
+    approval: true
+    how: Each working day code finds the invoices whose next step is due, renders it with what is owed today, and outreach holds it for your approval.
+    if_fails: An invoice that is paid, disputed, promised or already has a message waiting gets nothing that day.
+  - id: read-replies
+    title: Read each reply
+    owner: reminder-writer
+    consumes: [a reply to a reminder]
+    produces: [od_invoice.promise_date, od_invoice.said_paid_reference]
+    workflow: invoice-replies#classify
+    how: Outreach tells a reply from an automatic answer or a request to stop. The reminder writer reads what a real reply means; code records it and moves the invoice.
+    if_fails: Anything that is not clearly a promise, a payment or a dispute comes to you.
+  - id: missed-promise
+    title: Write after a missed promise
+    owner: reminder-writer
+    consumes: [od_invoice.promise_date]
+    produces: [missed promise note]
+    workflow: reminder-run#missed_send
+    approval: true
+    how: The day after a promised date passes with money still owed, the invoice goes back to reminders and its own note asks for a new date.
+    if_fails: You approve or change the note before it leaves.
+  - id: dispute
+    title: Hold a disputed invoice
+    owner: owner
+    consumes: [od_invoice.dispute_note]
+    produces: [dispute note to the client]
+    workflow: invoice-replies#tell
+    approval: true
+    how: Reminders stop at once and the client is told what their customer said, in the customer's own words. You record the client's decision.
+    if_fails: A dispute waiting more than three days is raised to you.
+  - id: record-payments
+    title: Record a payment
+    owner: owner
+    consumes: [payment advice or bank statement from the client]
+    produces: [od_payment.invoice, od_payment.client, od_payment.amount, od_payment.received_on, od_payment.reference, od_invoice.thank_part_payment]
+    workflow: record-payment#record
+    how: Enter each payment the client tells you about, with its bank reference. Code works out what is still owed; a paid invoice closes, and a part payment is thanked separately before reminders go on.
+    if_fails: A payment that would take an invoice below nothing is refused and comes to you.
+  - id: report
+    title: Weekly report to the client
+    owner: desk-lead
+    consumes: [od_invoice, od_payment]
+    produces: [weekly report]
+    workflow: weekly-report#report
+    approval: true
+    how: Code works out the week's figures for each active client and renders the report; you approve it.
+    if_fails: A client with nothing under follow-up gets a short report saying so.
+  - id: decide
+    title: Decide on an invoice whose reminders are used up
+    owner: owner
+    consumes: [od_invoice.ladder_step]
+    produces: [the client's decision]
+    workflow: decide-invoice#ask
+    how: Ask the client whether they will take it further with their adviser or leave it, and record what they say.
+    if_fails: An invoice waiting more than two days for a decision is raised to you.
+  - id: escalate
+    title: Send the summary for the client's adviser
+    owner: owner
+    consumes: [decide]
+    produces: [escalation summary to the client]
+    workflow: decide-invoice#summary
+    approval: true
+    how: Code gathers the invoice, every reminder date and every payment into a summary the client can give their adviser.
+    if_fails: You approve the summary before it goes.
+  - id: end
+    title: End the engagement
+    owner: owner
+    consumes: [od_client]
+    produces: [contact fields emptied, mailbox disconnected by the owner, closing note to the client]
+    workflow: end-engagement#erase
+    approval: true
+    how: Every open invoice is withdrawn and its reminders stopped, and the contact names and email addresses on the client's invoices are emptied. You disconnect the client's mailbox in Connections. The client gets a letter saying exactly what was removed, what is kept, why and for how long, and how to withdraw our access at their side.
+    if_fails: You approve the closing note before it goes.
+
+checks:
+  - id: reminder_due
+    title: The next reminder is due for this invoice
+    applies_to: od_invoice
+    kind: rule
+    rule: "state == 'reminding' and client.state == 'active' and fields.contact_confirmed and not empty(fields.debtor_email) and fields.outstanding > 0 and not fields.thank_part_payment and empty(fields.said_paid_reference) and outreach.waiting == 0 and coalesce(fields.ladder_step, 0) < params.max_reminders and ((coalesce(fields.ladder_step, 0) == 0 and fields.days_overdue >= 3) or (coalesce(fields.ladder_step, 0) == 1 and days_since(outreach.last_sent_on) >= params.first_gap_days) or (coalesce(fields.ladder_step, 0) >= 2 and days_since(outreach.last_sent_on) >= params.later_gap_days))"
+    severity: block
+    fail: No reminder today. It is not in reminders, the client is not active, nothing is owed, a thank-you is due first, the customer says they paid and the client has not confirmed it, a message is already waiting, all reminders are used, or the gap since the last message has not passed.
+  - id: paid_up
+    title: Recorded payments cover the invoice
+    applies_to: od_invoice
+    kind: rule
+    rule: "fields.outstanding <= 0"
+    severity: block
+    fail: Money is still owed on this invoice.
+  - id: ready_to_start
+    title: Reminders may start for this invoice
+    applies_to: od_invoice
+    kind: rule
+    rule: "client.state == 'active' and fields.debtor_is_business and fields.delivery_proof and fields.contact_confirmed and empty(fields.duplicate_of) and fields.outstanding > 0"
+    severity: block
+    fail: Not yet. The client is not active, or the customer is an individual, there is no delivery proof, the contact is not confirmed, it is a duplicate, or nothing is owed.
+  - id: thanks_due
+    title: A part payment is waiting to be acknowledged
+    applies_to: od_invoice
+    kind: rule
+    rule: "fields.thank_part_payment and fields.outstanding > 0 and outreach.waiting == 0 and client.state == 'active'"
+    severity: block
+    fail: No thank-you is due.
+  - id: promise_missed
+    title: The promised date has passed with money still owed
+    applies_to: od_invoice
+    kind: rule
+    rule: "state == 'promised' and not empty(fields.promise_date) and days_since(fields.promise_date) >= 1 and fields.outstanding > 0 and outreach.waiting == 0"
+    severity: block
+    fail: The promise has not been missed.
+  - id: used_up
+    title: All reminders have been sent
+    applies_to: od_invoice
+    kind: rule
+    rule: "state == 'reminding' and coalesce(fields.ladder_step, 0) >= params.max_reminders and outreach.waiting == 0 and days_since(outreach.last_sent_on) >= params.later_gap_days and fields.outstanding > 0"
+    severity: block
+    fail: Reminders are not used up yet.
+  - id: invoice_number_in_text
+    title: The message quotes the right invoice
+    applies_to: message
+    kind: rule
+    rule: "contains(text, fields.number)"
+    severity: block
+    fail: The message does not quote this invoice's number; it may be about the wrong invoice.
+  - id: no_threats
+    title: No threatening or legal language
+    applies_to: message
+    kind: rule
+    rule: "not any_of(text, ['legal action', 'court', 'police', 'blacklist', 'credit score', 'credit rating', 'family', 'final warning', 'consequences', 'defaulter'])"
+    severity: block
+    fail: The text contains threatening or legal language. Reminders state facts and ask politely; legal steps are the client's decision with their advocate.
+  - id: tone_review
+    title: The reminder reads as respectful and factual
+    applies_to: message
+    kind: judge
+    rubric:
+      - It is polite and would not embarrass the client if their customer forwarded it to a manager.
+      - It states facts (invoice, amount, dates) and asks one clear thing.
+      - It makes no promise, threat or legal claim.
+    severity: warn
+    fail: The reviewer found the tone off; change it before approving.
+
+evidence:
+  - id: reminder-log
+    what: The outreach record of each invoice, with each approved text, its send receipt and any reply.
+    proves: Which reminders were sent, when, with what words, and what the customer said.
+    kind: receipt
+    required_for: [remind, escalate]
+  - id: payment-record
+    what: Each payment with its date, amount and bank reference.
+    proves: That an invoice was really paid, by how much, and whether after our first reminder.
+    kind: record
+    required_for: [record-payments]
+
+exceptions:
+  - id: mailbox-still-connected
+    when: A client's engagement has ended and their mailbox is still connected.
+    handled_by: owner
+    action: Disconnect it in Connections. Chausar cannot do it for you, and nothing more is sent from it.
+    raise_after_hours: 1
+    detect: {type: od_client, state: ended, if: "len(mailboxes) > 0"}
+  - id: says-paid
+    when: A customer says they paid but we have no record of the payment.
+    handled_by: owner
+    action: The reference they gave is kept on the invoice and reminders pause. Ask the client to check their bank; record the payment when they confirm it.
+    raise_after_hours: 72
+    detect: {type: od_invoice, if: "not empty(fields.said_paid_reference) and fields.outstanding > 0"}
+  - id: dispute-waiting
+    when: A disputed invoice still has no decision from the client.
+    handled_by: owner
+    action: Ask the client again whether to resolve or leave the invoice.
+    raise_after_hours: 72
+    detect: {type: od_invoice, state: disputed}
+  - id: decision-waiting
+    when: An invoice whose reminders are used up still has no decision.
+    handled_by: owner
+    action: Ask the client whether they will take it further or leave it.
+    raise_after_hours: 48
+    detect: {type: od_invoice, state: decision}
+  - id: tone-complaint
+    when: A customer complains about a reminder or asks not to be written to.
+    handled_by: owner
+    action: Outreach stops the sequence and adds them to the do-not-contact list. Tell the client, and review the text that caused it.
+  - id: cheque-bounce
+    when: The client tells you a customer's cheque was returned unpaid.
+    handled_by: owner
+    action: Tell the client the same day to speak to their advocate; the time limits run from the bank's memo. Record the invoice as disputed so reminders stop.
+  - id: wrong-contact
+    when: A reminder bounces or reaches the wrong person.
+    handled_by: owner
+    action: Outreach stops the sequence. Ask the client for the right accounts contact.
+
+first_delivery:
+  - Answer the install questions, including your prices; nothing is sent until you approve it.
+  - Read the accountant note the first weekly search prepares, and change it until you would sign it.
+  - With your first client, connect their mailbox together and read every reminder before approving it.
+  - Check the first weekly report against the client's own figures.
+  - After a month, compare your own minutes and the payments recorded with the assumptions in the economics and adjust them.

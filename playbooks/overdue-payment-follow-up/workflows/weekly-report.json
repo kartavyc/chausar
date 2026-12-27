@@ -1,0 +1,324 @@
+{
+ "id": "weekly-report",
+ "title": "Weekly reports to clients",
+ "summary": "On your report day, code first closes invoices that recorded payments now cover; then, for each active client, it gathers their invoices and everything recorded since that client's last report, whatever day the money arrived, then renders the report. Each report waits in outreach for your approval.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "live",
+    "kind": "tool",
+    "title": "Invoices still open",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "open",
+         "reminding",
+         "promised",
+         "decision",
+         "escalated"
+        ]
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_paid",
+    "kind": "each",
+    "title": "For each open invoice",
+    "config": {
+     "items": "{{ nodes.live.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "covered",
+    "kind": "tool",
+    "title": "Fully paid?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "paid_up",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_paid",
+    "kind": "condition",
+    "title": "Paid?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.covered.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "close",
+    "kind": "tool",
+    "title": "Close it as paid",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "pay"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "still_owed",
+    "kind": "end",
+    "title": "Money still owed",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "clients",
+    "kind": "tool",
+    "title": "Active clients",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each client",
+    "config": {
+     "items": "{{ nodes.clients.output.rows }}"
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "invoices",
+    "kind": "tool",
+    "title": "Their invoices still owed",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "open",
+         "reminding",
+         "promised",
+         "disputed",
+         "decision",
+         "escalated"
+        ]
+       }
+      ],
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "Write the report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "weekly-report",
+      "with": {
+       "invoices": "{{ nodes.invoices.output.rows }}"
+      },
+      "since_last_report": true
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "od_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Reports wait for your approval",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "live"
+   },
+   {
+    "from": "live",
+    "to": "each_paid"
+   },
+   {
+    "from": "each_paid",
+    "port": "item",
+    "to": "covered"
+   },
+   {
+    "from": "each_paid",
+    "port": "done",
+    "to": "clients"
+   },
+   {
+    "from": "covered",
+    "to": "is_paid"
+   },
+   {
+    "from": "is_paid",
+    "port": "yes",
+    "to": "close"
+   },
+   {
+    "from": "is_paid",
+    "port": "no",
+    "to": "still_owed"
+   },
+   {
+    "from": "clients",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "port": "item",
+    "to": "invoices"
+   },
+   {
+    "from": "each",
+    "port": "done",
+    "to": "done"
+   },
+   {
+    "from": "invoices",
+    "to": "report"
+   },
+   {
+    "from": "report",
+    "to": "send"
+   }
+  ]
+ }
+}

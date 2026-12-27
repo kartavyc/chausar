@@ -1,0 +1,175 @@
+types:
+  - name: tb_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: "A small supplier that may buy a bid pack, from the first note to the end of its plan. It holds what only the firm knows: the name on its papers, who signs, and whether it has a bid in view."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: legal_name, title: Name exactly as on its registration and GST papers, kind: text}
+      - {name: contact_name, title: Contact who handles the bid, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the firm would recognise, such as its own website's contact page."}
+      - {name: sector, title: What the firm supplies, kind: text}
+      - {name: bid_named, title: Has named a bid it wants help with, kind: boolean}
+      - {name: wants_forged, title: Asked for a document that does not exist, kind: boolean, help: "A certificate, experience letter or authorisation that was never issued, or to be named in one."}
+      - {name: wants_inside_view, title: Asked for inside knowledge of a bid or buyer, kind: boolean}
+      - {name: wants_price_sharing, title: Asked for a price agreed or shared with other bidders, kind: boolean}
+      - {name: address, title: Business address, kind: long_text, help: "Printed on our invoices to them."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: prospect, explain: "The first note is prepared or sent. We write to each firm once."}
+        - {name: qualified, explain: "What they ask for fits the service; a proposal is waiting for the owner."}
+        - {name: proposed, explain: "Proposal sent; waiting for their answer."}
+        - {name: onboarding, explain: "They agreed; collecting the name on their papers, who signs and their address."}
+        - {name: active, explain: "Bids can be opened for them."}
+        - {name: declined, explain: "Not a fit, or they said no or asked us to stop. Nothing more is sent.", final: true}
+        - {name: ended, explain: "They are no longer a client.", final: true}
+      transitions:
+        - {from: found, event: write, to: prospect, by: [system]}
+        - {from: found, event: drop, to: declined, by: [owner]}
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_forged and not fields.wants_inside_view and not fields.wants_price_sharing", by: [system, owner]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [system, owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.legal_name) and not empty(fields.address)", by: [system, owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: tb_bid
+    title: Bid
+    plural: Bids
+    icon: file-check
+    description: "One bid a client wants to answer, from the day it is sent to us to the day the pack is handed over. It holds the closing day, what the bid asks and the gaps found."
+    title_field: label
+    fields:
+      - {name: label, title: Bid, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: tb_client, required: true}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+      - {name: bid_ref, title: Bid number on the portal, kind: text}
+      - name: portal
+        title: Where the bid is
+        kind: select
+        options: [gem, cppp, state_portal, public_sector, other]
+      - {name: deadline, title: Closing day, kind: date, required: true}
+      - {name: validity_days, title: Days the bid must stay valid after closing, kind: integer}
+      - name: emd
+        title: Earnest money
+        kind: select
+        options: [none, exempt_claimed, required]
+      - {name: gaps, title: Clauses the firm cannot meet or papers it lacks, kind: long_text}
+      - {name: gaps_count, title: Number of gaps, kind: integer}
+      - {name: docs_open, title: Documents not yet checked, kind: integer}
+      - {name: docs_ok, title: Documents checked, kind: integer}
+      - {name: price_ok, title: A price sheet has been checked, kind: boolean}
+      - {name: reminded, title: Which reminder has gone, kind: text, help: "Empty, first or last."}
+      - {name: turned_down_why, title: Why it was not taken, kind: text}
+      - {name: ack_ref, title: The portal's acknowledgement the client sent, kind: text}
+    states:
+      states:
+        - {name: received, explain: "The bid is on file; its closing day is not yet checked."}
+        - {name: assessed, explain: "The bid has been read and the gaps named; waiting for your go or no-go."}
+        - {name: working, explain: "Go. Documents are being collected and checked."}
+        - {name: ready, explain: "Every document and the price sheet are checked."}
+        - {name: handed_over, explain: "The pack is with the client, who signs and uploads it."}
+        - {name: submitted, explain: "The client sent us the portal's acknowledgement.", final: true}
+        - {name: turned_down, explain: "Not taken: too close to closing, or a gap the firm cannot meet, or you said no.", final: true}
+        - {name: lapsed, explain: "The closing day passed with no submission.", final: true}
+      transitions:
+        - {from: received, event: assess, to: assessed, by: [system, owner]}
+        - {from: received, event: turn_down, to: turned_down, by: [system, owner]}
+        - {from: assessed, event: go, to: working, by: [owner]}
+        - {from: assessed, event: turn_down, to: turned_down, by: [owner]}
+        - {from: working, event: ready, to: ready, guard: "coalesce(fields.docs_open, 1) == 0 and coalesce(fields.docs_ok, 0) >= 1 and fields.price_ok", by: [system, owner]}
+        - {from: working, event: turn_down, to: turned_down, by: [owner]}
+        - {from: working, event: lapse, to: lapsed, by: [owner]}
+        - {from: ready, event: hand_over, to: handed_over, by: [system, owner]}
+        - {from: ready, event: lapse, to: lapsed, by: [owner]}
+        - {from: handed_over, event: submit, to: submitted, guard: "not empty(fields.ack_ref)", by: [owner]}
+        - {from: handed_over, event: lapse, to: lapsed, by: [owner]}
+
+  - name: tb_document
+    title: Document
+    plural: Documents
+    icon: file
+    description: "One document a bid asks for, from the day it is asked for to the day it is checked. A document that fails a check stays on file with its reason and is asked for again."
+    title_field: label
+    fields:
+      - {name: label, title: Document, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: tb_client}
+      - {name: bid, title: Bid, kind: relation, to: tb_bid}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [udyam, gst, pan, bank, financials, experience, oem_authorisation, test_report, declaration, other]
+      - {name: holder_name, title: Name the document is issued to, kind: text}
+      - {name: expires_on, title: Valid until, kind: date}
+      - {name: file_ref, title: The file received, kind: text}
+      - name: file_type
+        title: File type
+        kind: select
+        options: [pdf, jpg, other]
+      - {name: size_kb, title: File size in kilobytes, kind: integer}
+      - {name: reject_reason, title: Why it was sent back, kind: text}
+      - {name: told, title: Whether the client has been told it was sent back, kind: text, help: "Empty, pending or yes."}
+    states:
+      states:
+        - {name: asked, explain: "Asked for; not received."}
+        - {name: received, explain: "A file has come; not checked yet."}
+        - {name: checked, explain: "Passed every check; it goes in the pack.", final: true}
+        - {name: rejected, explain: "Failed a check; the reason is on it and the client is asked again."}
+        - {name: set_aside, explain: "The same document was already on the list.", final: true}
+      transitions:
+        - {from: asked, event: receive, to: received, by: [owner]}
+        - {from: asked, event: set_aside, to: set_aside, by: [system, owner]}
+        - {from: received, event: check, to: checked, by: [system, owner]}
+        - {from: received, event: reject, to: rejected, by: [system, owner]}
+        - {from: rejected, event: ask_again, to: asked, by: [owner]}
+
+  - name: tb_price
+    title: Price sheet
+    plural: Price sheets
+    icon: calculator
+    description: "The price sheet for one bid, with the total the client chose and the total of its lines, so the two can be compared."
+    title_field: label
+    fields:
+      - {name: label, title: Price sheet, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: tb_client}
+      - {name: bid, title: Bid, kind: relation, to: tb_bid}
+      - {name: lines, title: Lines, kind: long_text}
+      - {name: lines_total, title: Total of the lines, kind: number}
+      - {name: stated_total, title: Total the client chose, kind: number}
+      - {name: client_decided, title: The client chose these prices, kind: boolean}
+      - {name: reject_reason, title: Why it was sent back, kind: text}
+    states:
+      states:
+        - {name: drafted, explain: "Added up; not checked."}
+        - {name: checked, explain: "The lines add up to the total and the client chose them.", final: true}
+        - {name: rejected, explain: "Failed a check; the reason is on it.", final: true}
+      transitions:
+        - {from: drafted, event: check, to: checked, by: [system, owner]}
+        - {from: drafted, event: reject, to: rejected, by: [system, owner]}
+
+  - name: tb_pack
+    title: Pack
+    plural: Packs
+    icon: package
+    description: "The record that one pack was prepared for one bid, so a second run for the same bid makes none."
+    title_field: label
+    fields:
+      - {name: label, title: Pack, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: tb_client, required: true}
+      - {name: bid, title: Bid, kind: relation, to: tb_bid, required: true}
+    states:
+      states:
+        - {name: made, explain: "The covering letter was prepared for your approval, or has gone.", final: true}
+      transitions: []

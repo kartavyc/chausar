@@ -1,0 +1,339 @@
+steps:
+  - id: brief
+    title: Agree the brief with the brand
+    owner: owner
+    consumes: [ic_brand answers to the starting questions, the budget you enter, the day the advance reached you]
+    produces: [ic_campaign.brief_approved_on, ic_brand.advance_received_on, ic_campaign.name, ic_campaign.brief, ic_campaign.claims_ok, ic_campaign.claims_not_ok, ic_campaign.disclosure_label, ic_campaign.rounds_included, ic_brand.budget]
+    workflow: open-campaign#send
+    approval: true
+    how: You enter the campaign, the ad label and the budget, and the brand's address, state and GSTIN (if it has one), which your invoices to it print. Code opens the campaign and sends the brief exactly as creators will read it to the brand. The brand's yes is read and recorded; nobody is asked before it.
+    if_fails: A brand without a contact, a product, claims in both directions, a yes to shipping and a budget cannot be started, and the message says what is missing.
+  - id: find
+    title: Find and list creators
+    owner: owner
+    consumes: [a CSV of creators with the published address, followers, average likes and comments, where each figure came from and its date]
+    produces: [ic_creator.handle, ic_creator.email, ic_creator.email_published, ic_creator.followers, ic_creator.avg_likes, ic_creator.avg_comments, ic_creator.figures_source, ic_creator.figures_as_of, ic_creator.duplicate_of]
+    workflow: add-creators#import
+    how: A person looks at each creator's public profile, or takes the screenshot or export the creator sent, and types what it shows into the sheet with its source and date. The import reads the rows in code and sets aside anyone already on file. No step reads Instagram.
+    if_fails: A row without a handle or a source is listed and not imported. A creator already on file under the same address or handle is marked as the same person and never written to twice.
+  - id: vet
+    title: Check each creator
+    owner: owner
+    consumes: [ic_creator figures, ic_creator.fake_signs, ic_creator.email_published]
+    produces: [ic_creator state vetted or rejected, ic_agreement shortlisted, ic_creator.fake_signs, ic_agreement.brand_approved, ic_creator.held_until, ic_creator.held_category]
+    workflow: add-creators#vet
+    checks: [figures_fresh]
+    how: Code lets a creator through only when their address is one they publish, their figures are recent and sourced, their engagement is above your minimum and no person saw signs of bought followers. The shortlist then goes to the brand with each figure's source and date, and no contact details.
+    if_fails: A creator that does not pass stays on the list with the reason; you may look again or leave them off. Nobody is asked before the brand approves.
+  - id: invite
+    title: Ask each approved creator once
+    owner: creator-liaison
+    consumes: [ic_agreement.brand_approved, ic_creator.email, ic_creator.found_through]
+    produces: [first message to the creator, ic_agreement state invited]
+    workflow: invite-creators#prepare
+    checks: [creator_may_be_asked, no_fees_in_creator_text]
+    approval: true
+    how: Each message says how the address was found, that the work is paid, and what is asked. Outreach holds it for your approval. A creator who says no or stop is never written to again, for any brand.
+    if_fails: A creator already tied to a competing brand in the same dates is not asked and comes to you. A creator who has not answered is not written to a second time about the same agreement.
+  - id: terms
+    title: Agree the terms in exact words
+    owner: owner
+    consumes: [what the creator replied, your fee and payment split, usage rights, exclusivity, what the brand may see, the posts and dates]
+    produces: [ic_agreement.terms_text, ic_agreement.terms_version, ic_agreement.terms_agreed_version, ic_agreement.agreed_on, ic_agreement.agreed_by, ic_deliverable, ic_payment]
+    workflow: draft-terms#send
+    checks: [no_fees_in_creator_text]
+    approval: true
+    how: You enter the fee and how it is paid. Code checks the advance is at least what you set, that the parts add up to the fee and that the creator fees do not pass the brand's budget, then writes the terms and keeps the exact words and their version. The creator agrees to those words; a person records it against the version.
+    if_fails: A split that does not add up, an advance too small or a fee that goes over the budget is refused with the reason. A creator who wants something else gets a new version; nothing starts on an old one.
+  - id: drafts
+    title: Collect each draft
+    owner: creator-liaison
+    consumes: [ic_agreement agreed, ic_deliverable.draft_due_on, the creator's reply with the caption and a link]
+    produces: [ic_deliverable.post_url, ic_deliverable.posted_on, ic_deliverable.caption, ic_deliverable.draft_link, ic_deliverable.draft_received_on, ic_deliverable.nudges]
+    workflow: deliverable-run#draft_note
+    checks: [label_in_caption, claims_not_in_caption]
+    approval: true
+    how: Code asks for a draft a few days before it is due and again after the gap you set, and reads the draft when it arrives. A caption without the exact ad label, or with a claim the brief forbids, goes back to the creator and never reaches the brand.
+    if_fails: A creator who has not answered after two reminders and the days you set comes to you as gone quiet; nothing sharper is sent.
+  - id: review
+    title: Take each draft through the brand's review
+    owner: brand-liaison
+    consumes: [ic_deliverable.caption, ic_deliverable.draft_link, the brand's answer]
+    produces: [ic_review, ic_deliverable.rounds_used, ic_deliverable.change_notes]
+    workflow: review-replies#ch_send
+    checks: [no_private_in_brand_text]
+    approval: true
+    how: Each draft goes to the brand with the result of the label check. The brand's answer is read as approved or as changes in its own words. Every round of changes is counted against the rounds in the agreement.
+    if_fails: A request for more rounds than agreed stops there. The brand is told what is possible, and you decide with the creator whether to allow one more or approve the last draft.
+  - id: verify
+    title: A person checks every live post
+    owner: owner
+    consumes: [ic_deliverable.post_url, the live post as a person sees it]
+    produces: [ic_agreement.last_verified_on, ic_deliverable.label_seen_live, ic_deliverable.label_right_first_time, ic_deliverable.verified_on, ic_deliverable.verified_by]
+    workflow: verify-posts#decide
+    checks: [label_seen_on_post]
+    how: Each day code lists the posts the creator says are live. You open each one yourself, in the app as an ordinary viewer, and say whether the ad label is visible, missing or the post is gone. Nothing reads the post for you.
+    if_fails: A post without the label goes back to the creator with the days you set to fix it. A post that cannot be found holds the balance until you decide.
+  - id: results
+    title: Collect each post's figures
+    owner: creator-liaison
+    consumes: [the creator's screenshot or export, ic_deliverable.posted_on]
+    produces: [ic_deliverable.first_figures_asked_on, ic_deliverable.second_figures_asked_on, ic_result.views, ic_result.likes, ic_result.comments, ic_result.saves, ic_result.shares, ic_result.link_clicks, ic_result.source, ic_result.as_of, ic_result.confirmed_by]
+    workflow: deliverable-replies#result
+    checks: [figure_labelled]
+    how: The creator is asked twice after the post is live, using the days you set, for the post's own insights. You compare the numbers typed with the screenshot, and code stores them with the source and the date the screenshot shows.
+    if_fails: A figure with no source or date is refused. A post whose creator never sends figures shows none in the report, and the report says so.
+  - id: payments
+    title: Prepare each creator payment and record it once paid
+    owner: owner
+    consumes: [ic_payment, ic_agreement.state, the brand's advance]
+    produces: [ic_payment.paid_on, ic_payment.reference, payment sheet, note to the creator]
+    workflow: record-payment#record
+    checks: [paid_has_reference]
+    approval: true
+    how: Code lists each payment that is due on your sheet, with who is owed what. You pay from your bank, then record the date and the bank reference; only then is it marked paid and the creator told.
+    if_fails: A payment without a reference is never marked paid. A payment for an agreement that is gone quiet or has a missing post is held and appears on no sheet until you decide.
+  - id: ask-advance
+    title: Ask the brand for the creators' advance
+    owner: owner
+    consumes: [ic_agreement fees and advance parts, ic_deliverable draft dates, where to pay]
+    produces: [ic_campaign.advance_asked_on, ic_campaign.advance_due_by, the request to the brand]
+    workflow: ask-advance#send
+    checks: [no_private_in_brand_text]
+    approval: true
+    how: When every creator asked has agreed, or you close recruiting, code adds up what the agreements say. The request names the creators' handles, their fees as one total, how much is needed now, by which day, where to pay and what to quote, that it is passed on in full and is not your fee, and the rest and when it is asked for. A creator's own fee is named only when that creator agreed that the brand may see it. Nobody is told to start and nobody is paid until you record that the advance arrived.
+    if_fails: With one creator who has not agreed to show the fee, the total would be that fee, so nothing is prepared and you are told. A request that holds a private amount or a creator's contact or bank detail is not prepared.
+  - id: ask-balance
+    title: Ask the brand for the rest of the creators' fees
+    owner: owner
+    consumes: [ic_agreement fees and balance parts, ic_deliverable dates]
+    produces: [ic_campaign.balance_asked_on, the request to the brand]
+    workflow: ask-balance#send
+    checks: [no_private_in_brand_text]
+    approval: true
+    how: Each working day code finds a running campaign whose first balance is near and whose brand was not yet asked, and prepares the request for your approval, with one total and the day it is needed by.
+    if_fails: A campaign whose first balance is not near is left alone.
+  - id: advance-watch
+    title: Tell the owner when the advance is late
+    owner: owner
+    consumes: [ic_campaign.advance_due_by, ic_brand.advance_received_on]
+    produces: [ic_campaign.advance_chased_on]
+    workflow: advance-watch#chased
+    approval: false
+    how: Each working day code finds a campaign that is still recruiting, whose advance was asked for by a day now past and not recorded, and tells you once.
+    if_fails: Nothing starts and nobody is paid while the advance is missing; the campaign stays as it is.
+  - id: update
+    title: Update the brand each week
+    owner: owner
+    consumes: [ic_deliverable states, ic_result figures]
+    produces: [weekly update to the brand]
+    workflow: brand-update#send
+    checks: [no_private_in_brand_text]
+    approval: true
+    how: Code lists every post with where it is and each figure with its source and date, and renders the update. It holds no creator's email, bank detail or fee.
+    if_fails: A week with nothing new gets a short update saying so.
+  - id: report
+    title: Report honestly at the end
+    owner: owner
+    consumes: [ic_deliverable, ic_result, metrics]
+    produces: [final report to the brand, the invoice]
+    workflow: final-report#send
+    checks: [no_private_in_brand_text]
+    approval: true
+    how: Code counts the posts checked live, those on time and those with the label right first time, and lists every figure with its source and date. The report says what could not be checked.
+    if_fails: A campaign with posts still waiting is not closed.
+
+checks:
+  - id: label_in_caption
+    title: The caption carries the exact ad label
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "not empty(fields.caption) and contains(lower(fields.caption), lower(campaign.disclosure_label))"
+    severity: block
+    fail: The caption does not carry the ad label the campaign names. Ask the creator to put it in the caption itself, not only in the profile or a comment.
+  - id: label_seen_on_post
+    title: A person saw the ad label on the live post
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "fields.label_seen_live and not empty(fields.verified_on) and not empty(fields.verified_by)"
+    severity: block
+    fail: Nobody has recorded seeing the ad label on the live post. Open the post and look before you say yes.
+  - id: claims_not_in_caption
+    title: The caption makes no health, cure or guarantee claim
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "not any_of(lower(fields.caption), ['cures', 'cure ', 'guaranteed', 'lose weight', 'weight loss', 'clinically proven', 'treats ', 'diabetes', 'cancer', 'detox', '100% safe'])"
+    severity: block
+    fail: The caption contains words that read as a health or guarantee claim. Do not send it to the brand; ask the creator to change it.
+  - id: creator_may_be_asked
+    title: This creator may be asked for this campaign
+    applies_to: ic_agreement
+    kind: rule
+    rule: "state == 'shortlisted' and fields.brand_approved and (creator.state == 'vetted' or creator.state == 'engaged') and creator.email_published and not empty(creator.email) and empty(creator.duplicate_of) and (empty(creator.held_until) or days_since(creator.held_until) >= 0 or creator.held_category != campaign.category)"
+    severity: block
+    fail: Not asked. The creator is not approved by the brand, did not pass the check, said no, has no published address, is a duplicate, or is tied to a competing brand for these dates.
+  - id: no_fees_in_creator_text
+    title: No other creator's fee and no budget in a creator's message
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['budget', 'other creators', 'another creator', 'other influencers', 'what we pay', 'paid to others'])"
+    severity: block
+    fail: The text mentions a budget or what other creators are paid. A creator is told only their own terms.
+  - id: no_private_in_brand_text
+    title: No creator contact detail or bank detail in a brand's message
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['upi', 'ifsc', 'account number', 'phone number', 'whatsapp number', 'mailto:', 'email:', 'e-mail:', 'contact email'])"
+    severity: block
+    fail: The text names a bank detail, a phone number or an email label. A brand sees handles, drafts, links and figures only, and the templates never read a creator's address; this check is a second line, not the first.
+  - id: figure_labelled
+    title: Every figure has a source and a date
+    applies_to: ic_result
+    kind: rule
+    rule: "not empty(fields.source) and not empty(fields.as_of) and not empty(fields.confirmed_by)"
+    severity: block
+    fail: A figure with no source, no date or nobody who compared it with the screenshot is not stored.
+  - id: figures_fresh
+    title: The creator's figures are recent
+    applies_to: ic_creator
+    kind: rule
+    rule: "not empty(fields.figures_as_of) and days_since(fields.figures_as_of) <= params.figures_fresh_days and not empty(fields.figures_source)"
+    severity: block
+    fail: The creator's figures are too old or have no source. A person looks again before they are shown to a brand.
+  - id: paid_has_reference
+    title: A paid payment has a date and a bank reference
+    applies_to: ic_payment
+    kind: rule
+    rule: "not empty(fields.reference) and not empty(fields.paid_on)"
+    severity: block
+    fail: A payment is not marked paid without the date and the bank reference you paid with.
+  - id: draft_due
+    title: A draft should be asked for or chased today
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "state == 'confirmed' and agreement.state == 'working' and days_since(fields.draft_due_on) >= -params.draft_lead_days and (coalesce(fields.nudges, 0) == 0 or days_since(fields.draft_due_on) >= coalesce(fields.nudges, 0) * params.nudge_gap_days - params.draft_lead_days) and coalesce(fields.nudges, 0) < 2 and outreach.waiting == 0"
+    severity: block
+    fail: No reminder today. It is not confirmed, the creator is not working, the draft is not close to due, the gap has not passed, three reminders have gone or one is already waiting.
+  - id: post_due
+    title: An approved post should be chased today
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "state == 'approved' and agreement.state == 'working' and days_since(fields.due_on) >= 0 and coalesce(fields.nudges, 0) < 2 and outreach.waiting == 0 and (outreach.last_sent_on == null or days_since(outreach.last_sent_on) >= params.nudge_gap_days)"
+    severity: block
+    fail: No reminder today. The post is not approved, its day has not come, the gap has not passed or three reminders have gone.
+  - id: first_figures_due
+    title: The first figures should be asked for today
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "state == 'verified' and empty(fields.first_figures_asked_on) and days_since(fields.posted_on) >= params.first_figures_days and outreach.waiting == 0"
+    severity: block
+    fail: Not yet, or already asked.
+  - id: second_figures_due
+    title: The second figures should be asked for today
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "state == 'verified' and not empty(fields.first_figures_asked_on) and empty(fields.second_figures_asked_on) and days_since(fields.posted_on) >= params.second_figures_days and outreach.waiting == 0"
+    severity: block
+    fail: Not yet, or already asked.
+  - id: advance_due
+    title: The advance is due to the creator
+    applies_to: ic_agreement
+    kind: rule
+    rule: "state == 'working' and campaign.state == 'running'"
+    severity: block
+    fail: The creator is not working yet or the campaign is not running; nothing is due.
+  - id: balance_due
+    title: The balance is due to the creator
+    applies_to: ic_agreement
+    kind: rule
+    rule: "state == 'complete' and not empty(fields.last_verified_on) and days_since(fields.last_verified_on) >= params.balance_days"
+    severity: block
+    fail: Not yet. The agreement is not complete, or the days you set have not passed since the last post was checked.
+  - id: gone_quiet
+    title: The creator owes work and has stopped answering
+    applies_to: ic_deliverable
+    kind: rule
+    rule: "agreement.state == 'working' and coalesce(fields.nudges, 0) >= 2 and ((state == 'confirmed' and days_since(fields.draft_due_on) >= params.silent_days) or (state == 'approved' and days_since(fields.due_on) >= params.silent_days))"
+    severity: block
+    fail: Not quiet yet.
+  - id: tone_review
+    title: The message reads as courteous and clear
+    applies_to: message
+    kind: judge
+    rubric:
+      - It is polite, and a creator or brand owner who forwarded it to a friend would not be embarrassed.
+      - It asks one clear thing and says what happens next.
+      - It makes no promise of results and no threat.
+    severity: warn
+    fail: The reviewer found the tone off; change it before approving.
+
+evidence:
+  - id: terms-record
+    what: The exact words of each version of the terms, the version the creator agreed to and the creator's reply saying so.
+    proves: What each creator agreed to, in which version, and who recorded it.
+    kind: reply
+    required_for: [terms]
+  - id: outreach-log
+    what: The outreach record of each creator and brand, with each approved text, its send receipt and any reply.
+    proves: Who was written to, when, with what words, and what they said, including every no.
+    kind: receipt
+    required_for: [invite, drafts, review]
+  - id: figure-source
+    what: The creator's own screenshot or export for each set of figures, kept with the record.
+    proves: That each figure in the report was shown by the platform's own insights, and on which date.
+    kind: file
+    required_for: [results, report]
+  - id: payment-record
+    what: Each payment with its date, amount and bank reference.
+    proves: That a creator was really paid, how much, and when.
+    kind: record
+    required_for: [payments]
+
+exceptions:
+  - id: creator-silent
+    when: A creator owes a draft or a post, has had two reminders and has not answered, perhaps after part of the fee was paid.
+    handled_by: owner
+    action: The balance is held and the owner chooses to wait, to ask once more, or to cancel the rest and tell the brand. Nothing sharper than a kind check is sent, and the part payment already made is not asked back without the owner deciding it.
+    raise_after_hours: 24
+    detect: {type: ic_agreement, state: silent}
+  - id: post-late
+    when: A post is approved and its day has passed.
+    handled_by: owner
+    action: Reminders go by the gap you set. After the days you set the creator is treated as gone quiet. Tell the brand in the weekly update.
+    raise_after_hours: 48
+    detect: {type: ic_deliverable, state: approved, if: "days_since(fields.due_on) >= 2"}
+  - id: label-missing
+    when: A post went live without the ad label.
+    handled_by: owner
+    action: The creator is asked to add it, kindly, with the days you set. If it is not added the balance is held and you talk to the creator and tell the brand. The brand is never shown the post as ready.
+    raise_after_hours: 24
+    detect: {type: ic_deliverable, state: fix_label, if: "days_since(fields.label_fix_asked_on) >= params.label_fix_days"}
+  - id: post-missing
+    when: A live post was taken down or cannot be found.
+    handled_by: owner
+    action: The creator is asked what happened and whether it can go back with the label. The balance is held. Tell the brand what happened before the update does.
+    raise_after_hours: 24
+    detect: {type: ic_deliverable, state: missing}
+  - id: third-round
+    when: The brand asks for more rounds of changes than were agreed.
+    handled_by: owner
+    action: The brand is told what is possible. You choose with the creator whether to allow one more, approve the last draft, or stop. A further round is never asked of a creator as if it were included.
+    raise_after_hours: 24
+    detect: {type: ic_deliverable, state: round_limit}
+  - id: double-booking
+    when: Two brands want the same creator in the same category and dates.
+    handled_by: owner
+    action: The creator is not asked for the second campaign. The first agreement's exclusivity decides, and you tell the second brand only that the creator is not available, never who the other brand is.
+    raise_after_hours: 24
+    detect: {type: ic_agreement, state: shortlisted, if: "not empty(creator.held_until) and days_since(creator.held_until) < 0 and creator.held_category == campaign.category"}
+  - id: cold-no
+    when: A creator says no, asks us to stop or complains about the message.
+    handled_by: owner
+    action: Outreach stops and adds them to the do-not-contact list. Their agreement and creator record close, for every brand. Nothing more is sent; do not ask a second time through another brand's campaign.
+
+first_delivery:
+  - Answer the install questions, including your prices and the ad label wording you will use; nothing is sent until you approve it.
+  - Read the note the first weekly search prepares for a brand and change it until you would sign it.
+  - With your first brand, agree the brief and the budget by hand, then open the campaign and read the brief exactly as creators will.
+  - For your first creators, look at each public profile yourself, type the figures with their source and date, and read every first message before approving it.
+  - Check the first weekly update against what you know of each post, and the first payment sheet against your agreements, before anyone is paid.

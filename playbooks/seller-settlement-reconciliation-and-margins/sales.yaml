@@ -1,0 +1,157 @@
+channels:
+  - id: practitioners
+    title: GST practitioners and CA firms
+    why: Practitioners who file for marketplace sellers receive the same payout statements every month and see which sellers cannot say what was paid. A matched settlement saves them questions at filing time.
+    steps:
+      - Each week the desk lead looks for practitioners in your city whose own pages show they file for e-commerce or marketplace sellers, and records new ones.
+      - Every new firm gets one personal note that you approve word for word, and no firm is written to twice.
+      - When a practitioner introduces a seller, you decide whether to write to them; the first note says who introduced them.
+    limits:
+      - A single note per firm. A firm that stays silent gets nothing more.
+      - We neither pay nor ask for referral fees.
+      - Only an enquiry address the firm itself publishes, never one we worked out.
+    needs: [mail]
+    messages: [practitioner-intro]
+  - id: seller-communities
+    title: Seller groups and forums
+    why: Sellers describe unmatched payouts in groups and forums, and a method answers them better than a pitch does.
+    steps:
+      - Search the groups you already belong to for a seller describing a payout that does not match, in their own words.
+      - Reply in the thread with how to find the cause, and offer to read one past month of their files for nothing.
+      - If they write to you, record them as a prospect with the group as the source and answer from your own mailbox.
+    limits:
+      - Only in groups whose rules allow a reply to a post; never an unasked private message.
+      - One reply per post, never a link to a price.
+      - Never ask for a login, and never ask for a file in public.
+
+research:
+  - id: practitioner-pages
+    step: Find GST practitioners and CA firms in your city whose clients include marketplace or e-commerce sellers.
+    source: The firm's own website, or a professional listing that the firm itself maintains.
+    fills: [ss_practitioner.firm, ss_practitioner.name, ss_practitioner.email, ss_practitioner.city, ss_practitioner.found_at, ss_practitioner.found_through]
+    rule: Use what the firm publishes and nothing else. A firm with no published enquiry address is skipped.
+    tools: [browser.read]
+  - id: seller-shape
+    step: Learn how many orders a month the seller has, on which marketplaces, and whether they can export the reports every month.
+    source: What the prospect tells us in their reply.
+    fills: [ss_seller.monthly_orders, ss_seller.marketplaces_text, ss_seller.downloads_reports, ss_seller.gst_registered]
+    rule: Use only numbers they gave. A seller who cannot export the reports is not a fit yet.
+  - id: books-and-pressure
+    step: Check whether their marketplace sales are mixed with cash sales in the same books, and whether they want anything other than the figures in the files.
+    source: What the prospect tells us in their reply.
+    fills: [ss_seller.cash_sales_mixed, ss_seller.wants_figures_changed]
+    rule: Mark pressure only when they ask for a figure to be changed, a fee left out or a return hidden. Asking what a figure means is not pressure.
+
+qualification:
+  type: ss_seller
+  rules:
+    - {id: enough-orders, when: "fields.monthly_orders >= 300", points: 3, reason: "Three hundred orders a month or more gives a month enough rows for the matching to find something."}
+    - {id: some-orders, when: "fields.monthly_orders >= 100 and fields.monthly_orders < 300", points: 1, reason: "A small month; the monthly fee may be more than the findings are worth."}
+    - {id: exports-reports, when: "fields.downloads_reports", points: 2, reason: "They already download the reports, so the files will arrive."}
+    - {id: gst-registered, when: "fields.gst_registered", points: 1, reason: "GST registered sellers have a practitioner who will use the figures."}
+  disqualify:
+    - {id: figures-changed, when: "fields.wants_figures_changed", reason: "They asked for figures to be changed; the desk reports what the files say."}
+    - {id: cash-mixed, when: "fields.cash_sales_mixed", reason: "Cash and offline sales are mixed into the same books; the desk reconciles marketplace files only."}
+    - {id: no-exports, when: "fields.downloads_reports == false and coalesce(fields.monthly_orders, 0) < 100", reason: "They cannot export the reports and have few orders; there is nothing to match yet."}
+  tiers:
+    - {id: strong, min: 5, action: "Send the proposal the same day."}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly what a small month will look like."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again when they have more orders."}
+
+process:
+  - id: first-contact
+    state: ss_seller.prospect
+    goal: Find out whether payouts they cannot explain are a real problem for them now.
+    actions:
+      - Send the first note, saying who introduced them.
+      - Read their answer and qualify it in code.
+    owner: desk-lead
+    messages: [seller-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe their business and qualify (qualify), do not fit (decline), or do not answer within ten days (decline, and nothing more is sent).
+  - id: propose
+    state: ss_seller.qualified
+    goal: Show them what the desk would do each month and what it costs.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: Either the proposal goes out (propose) or you decide the seller is not a fit (decline).
+  - id: decision
+    state: ss_seller.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about which files, which marketplaces and what is never done.
+      - No promise about what will be recovered, and no discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: They say yes (accept), they say no (decline), or ten days pass in silence (decline).
+  - id: onboard
+    state: ss_seller.onboarding
+    goal: Have the fee card, the product costs and the first month's files.
+    actions:
+      - Send the four onboarding questions and read the answers into the form.
+      - Receive the fee card and the cost sheet and open their first month.
+      - Start them once the fee card is in.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The answers and the fee card are in (start), or the seller stops (decline).
+
+onboarding:
+  type: ss_seller
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should we send the monthly report to?
+      sample: Kavita Rao
+      missing: Please tell us who receives the report.
+      sensitive: true
+    - field: main_marketplace
+      label: Which marketplace are the first files from, amazon or flipkart?
+      valid: "in(value, ['amazon', 'flipkart'])"
+      sample: amazon
+      missing: Please choose amazon or flipkart; the desk reads those two so far.
+    - field: claims_input_credit
+      label: Do you claim input credit on the GST that marketplace fees carry, yes or no?
+      help: Ask your CA. It decides whether the GST on fees counts as a cost in the margin.
+      sample: false
+      missing: Please tell us yes or no; the margin depends on it.
+    - field: gst_filed_by
+      label: Who files your GST returns?
+      sample: Sharma and Co
+      missing: Please tell us who files your returns, so we know whom the figures are for.
+  required:
+    - id: fee-card
+      what: Your fee card as a spreadsheet, one line for each SKU, with the commission as a percentage (15, 15% or 15.5 are all read), the fixed fee, the shipping fee, the reverse shipping fee and the GST on fees as a percentage, as your marketplace's own fee statement gives them.
+      why: Every fee the marketplace charged is compared with this card.
+      how: Copy the figures from the marketplace's fee page into a sheet with one line for each SKU and email it; the owner confirms with you how its columns are read.
+      until: No month is reconciled and the fee check cannot run.
+    - id: cost-sheet
+      what: What one unit of each SKU costs you to land, as a spreadsheet.
+      why: A product without a cost shows what is left after fees and ads, never a margin.
+      how: Two columns, SKU and landed cost per unit, as a spreadsheet.
+      until: Reports show each product's margin as not available.
+    - id: first-files
+      what: For the month you choose, the settlement report, the orders report, the returns report and your bank statement, each as you downloaded it, and the ad spend by SKU if you advertise.
+      why: Matching needs the settlement report, the orders report and the bank statement to tie an order to its payout and its bank credit; the returns report shows whether returned goods came back. The bank statement should run to the tenth of the next month.
+      how: Export each report from your seller account yourself, leave out buyers' names and addresses, and email the files. We never ask for your login.
+      until: The month waits and you are asked for what is missing.
+
+retention:
+  - id: clean-month
+    type: ss_seller
+    when: "state == 'active' and metrics.findings_listed == 0"
+    every: month
+    action: A month with no findings is a result. Tell the seller what was matched and that the files tied, and ask whether a second marketplace or older months should be added.
+
+upsell:
+  - id: second-marketplace
+    type: ss_seller
+    when: "state == 'active' and metrics.recovered_in_period > 0"
+    every: month
+    action: Money came back on a listed finding last month. Ask whether the seller's other marketplace or the past three months should be reconciled too.

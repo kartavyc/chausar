@@ -1,0 +1,26 @@
+export const workingHi = {
+  "Working together": "साथ मिलकर काम",
+  "Previous groups": "पिछले समूह",
+  "Next groups": "अगले समूह",
+  "{done} of {n} finished": "{n} में से {done} पूरे",
+  "This group is no longer available.": "यह समूह अब उपलब्ध नहीं है।",
+  Lead: "मुख्य एजेंट",
+  "Asked by {agent}": "{agent} ने सौंपा",
+  "Open chat": "चैट खोलें",
+  "Task and handoff": "काम देखें या किसी और को दें",
+  "Open task": "काम खोलें",
+  "{agent} received your guidance.": "{agent} को आपके निर्देश मिले।",
+  "Saved to this attempt. Waiting for confirmation.": "इस कोशिश में सहेजा गया। पुष्टि का इंतज़ार है।",
+  "No delivery confirmation. Check the task chat.": "मिलने की पुष्टि नहीं हुई। काम की चैट देखें।",
+  "Guidance for {agent}": "{agent} के लिए निर्देश",
+  "Add a correction to this attempt": "इस कोशिश में सुधार बताएँ",
+  "This attempt can no longer take guidance. Your note has not been sent.":
+    "यह कोशिश अब निर्देश नहीं ले सकती। आपकी बात नहीं भेजी गई।",
+  "Send guidance": "निर्देश भेजें",
+  "Stop this assignment?": "क्या यह काम रोकें?",
+  "Stop this assignment and its {n} linked jobs?": "क्या यह काम और इससे जुड़े {n} काम रोकें?",
+  "Other branches continue. Waiting messages in this task chat stay on hold.":
+    "दूसरे एजेंटों का काम जारी रहेगा। इस काम की चैट में कतार के संदेश रुके रहेंगे।",
+  "Confirm stop": "रोकने की पुष्टि करें",
+  "Stop assignment": "काम रोकें",
+};

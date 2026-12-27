@@ -1,0 +1,304 @@
+{
+ "id": "month-view",
+ "title": "Send each client their register",
+ "summary": "On the first of the month, one letter per active client names every item in the register in five groups: dates in the next ninety days, dates passed, items not yet checked, dates to be read again, and later dates. A client with nothing in the register gets no letter.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "clients",
+    "kind": "tool",
+    "title": "Active clients",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_client",
+    "kind": "each",
+    "title": "For each client",
+    "config": {
+     "items": "{{ nodes.clients.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "items",
+    "kind": "tool",
+    "title": "Their items",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_item",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "draft",
+         "checked",
+         "overdue"
+        ]
+       }
+      ],
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_read",
+    "kind": "condition",
+    "title": "Fewer than a thousand?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.items.output.total }}",
+       "op": "lte",
+       "to": 1000
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "too_many",
+    "kind": "human",
+    "title": "{{ item.title }} has {{ nodes.items.output.total }} items, m",
+    "config": {
+     "question": "{{ item.title }} has {{ nodes.items.output.total }} items, more than one letter reads. Nothing was sent to them. Tell the engineer.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "lists",
+    "kind": "code",
+    "title": "Sort the items into groups",
+    "config": {
+     "code": "\nconst today = String(input.today).slice(0, 10);\nconst day = (s) => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };\nconst t = day(today), recheck = Number(input.recheck);\nconst row = (f) => ({what: f.what, authority: f.authority, due_on: String(f.due_on).slice(0, 10), days: Math.round(day(f.due_on) - t), documents_needed: f.documents_needed || 'nothing named yet', ask_ca: !!f.ask_ca, read_on: f.read_on ? String(f.read_on).slice(0, 10) : ''});\nconst coming = [], passed = [], unchecked = [], reread = [], later = [];\nfor (const r of input.items || []) {\n  const f = r.fields, x = row(f);\n  if (r.state === 'draft') unchecked.push(x);\n  else if (r.state === 'overdue') passed.push(x);\n  else if (r.state === 'checked') {\n    if (f.read_on && t - day(f.read_on) > recheck) reread.push(x);\n    else if (x.days <= 90) coming.push(x);\n    else later.push(x);\n  }\n}\nreturn {month: today.slice(0, 7), coming, passed, unchecked, reread, later, any: coming.length + passed.length + unchecked.length + reread.length + later.length};\n",
+     "input": {
+      "items": "{{ nodes.items.output.rows }}",
+      "today": "{{ now[:10] }}",
+      "recheck": "{{ settings.params.recheck_days }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "any",
+    "kind": "condition",
+    "title": "Anything in the register?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.lists.output.result.any }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter",
+    "kind": "tool",
+    "title": "Write the letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "month-view",
+      "with": {
+       "month": "{{ nodes.lists.output.result.month }}",
+       "coming": "{{ nodes.lists.output.result.coming }}",
+       "passed": "{{ nodes.lists.output.result.passed }}",
+       "unchecked": "{{ nodes.lists.output.result.unchecked }}",
+       "reread": "{{ nodes.lists.output.result.reread }}",
+       "later": "{{ nodes.lists.output.result.later }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter.output.subject }}",
+        "text": "{{ nodes.letter.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rc_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet",
+    "kind": "end",
+    "title": "Nothing to send this client",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done; the letters wait for your approval",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "clients"
+   },
+   {
+    "from": "clients",
+    "to": "each_client"
+   },
+   {
+    "from": "each_client",
+    "to": "items",
+    "port": "item"
+   },
+   {
+    "from": "each_client",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "items",
+    "to": "all_read"
+   },
+   {
+    "from": "all_read",
+    "to": "lists",
+    "port": "yes"
+   },
+   {
+    "from": "all_read",
+    "to": "too_many",
+    "port": "no"
+   },
+   {
+    "from": "too_many",
+    "to": "quiet"
+   },
+   {
+    "from": "lists",
+    "to": "any"
+   },
+   {
+    "from": "any",
+    "to": "letter",
+    "port": "yes"
+   },
+   {
+    "from": "any",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "letter",
+    "to": "send"
+   }
+  ]
+ }
+}

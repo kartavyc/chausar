@@ -1,0 +1,30 @@
+note: Invented visits of an invented business.
+records:
+  - ref: v-nonagree
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Ivan Dias, email: ivan@mail.example, visit_on: "2027-01-06", visit_ref: "OS-11", agreed: false, related: false}
+  - ref: v-staff
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Rita Dias, email: rita@mail.example, visit_on: "2027-01-06", visit_ref: "OS-12", agreed: true, related: true}
+  - ref: v-noproof
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Sam Naik, email: sam@mail.example, visit_on: "2027-01-06", agreed: true, related: false}
+  - ref: v-old
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Uma Rao, email: uma@mail.example, visit_on: "2026-10-01", visit_ref: "OS-05", agreed: true, related: false}
+  - ref: v-noemail
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Vik Shah, visit_on: "2027-01-06", visit_ref: "OS-13", agreed: true, related: false}
+  - ref: v-bare
+    type: rv_customer
+    state: listed
+    fields: {business: bare, name: Bela Sen, email: bela@mail.example, visit_on: "2027-01-06", visit_ref: "SR-1", agreed: true, related: false}
+  - ref: v-good
+    type: rv_customer
+    state: listed
+    fields: {business: oak, name: Asha Kamat, email: asha@mail.example, visit_on: "2027-01-06", visit_ref: "OS-14", agreed: true, related: false}

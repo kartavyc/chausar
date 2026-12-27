@@ -1,0 +1,125 @@
+channels:
+  - id: walk-in
+    title: Practices near you
+    why: Dentists, physiotherapists and salons near you feel empty slots every week and can meet you in person.
+    steps:
+      - Each week the desk lead finds practices in your area with a published enquiry email and records new ones.
+      - Each new practice gets one note, which you approve.
+    limits:
+      - One note per practice; a practice that does not answer is not written to again.
+    needs: [mail]
+    messages: [practice-intro]
+  - id: associations
+    title: Dental and salon associations
+    why: Local chapters meet regularly and members compare notes on empty slots.
+    steps:
+      - Offer the chapter a short talk on reducing no-shows.
+      - Record any member who writes to you as a practice found through the association.
+    limits:
+      - Only through the association's own channels and with its permission.
+
+research:
+  - id: listings
+    step: Find appointment-based practices in your area that publish an enquiry email.
+    source: The practice's own website or a listing the practice controls.
+    fills: [ar_practice.name, ar_practice.contact_name, ar_practice.email, ar_practice.found_at]
+    rule: Use only what the practice publishes. Never guess an email address.
+    tools: [browser.read]
+  - id: appointments
+    step: Learn how many appointments a week they take and their no-show rate.
+    source: What the practice tells us in its answer.
+    fills: [ar_practice.weekly_appointments, ar_practice.baseline_no_show_pct]
+    rule: Use their own figures; never estimate for them.
+  - id: consent-and-intent
+    step: Check that their clients agreed to reminders and that they want reminders, not offers.
+    source: What the practice tells us in its answer.
+    fills: [ar_practice.has_consent, ar_practice.wants_promotions]
+    rule: Mark offers only when they ask to send promotions or discounts.
+
+qualification:
+  type: ar_practice
+  rules:
+    - {id: enough, when: "coalesce(fields.weekly_appointments, 0) >= 60", points: 3, reason: Enough appointments that a few kept slots pay for the desk.}
+    - {id: some, when: "coalesce(fields.weekly_appointments, 0) >= 20 and coalesce(fields.weekly_appointments, 0) < 60", points: 1, reason: Worth it if the slots are valuable.}
+    - {id: high-no-show, when: "coalesce(fields.baseline_no_show_pct, 0) >= 10", points: 2, reason: Enough no-shows to make a difference.}
+  disqualify:
+    - {id: too-small, when: "coalesce(fields.weekly_appointments, 0) < 20", reason: Fewer than twenty appointments a week.}
+    - {id: no-consent, when: "not fields.has_consent", reason: Their clients have not agreed to reminders.}
+    - {id: promotions, when: "fields.wants_promotions", reason: They want to send offers; the desk sends only reminders to people who booked.}
+  tiers:
+    - {id: strong, min: 4, action: Send the proposal the same day.}
+    - {id: possible, min: 1, action: Send the proposal and say plainly what it costs against their slot value.}
+
+process:
+  - id: first-contact
+    state: ar_practice.written
+    goal: Find out whether empty slots cost them money now.
+    actions:
+      - Send the first note.
+      - Read their answer.
+    owner: desk-lead
+    messages: [practice-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They answer and fit (propose), or do not (decline).
+  - id: find
+    state: ar_practice.found
+    goal: Write once to each new practice.
+    actions:
+      - The weekly search prepares the first note.
+    owner: desk-lead
+    messages: [practice-intro]
+    wait_days: 7
+    exit: The note is approved and sent (write).
+  - id: decision
+    state: ar_practice.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer their questions.
+    owner: owner
+    messages: [proposal]
+    wait_days: 10
+    if_silent: decline
+    exit: They agree and you start them (start), or they say no (decline).
+
+onboarding:
+  type: ar_practice
+  message: proposal
+  form:
+    - field: contact_name
+      label: Who should we speak to about the diary?
+      sample: Dr Anita Pillai
+      missing: Please tell us who answers our questions.
+      sensitive: true
+    - field: weekly_appointments
+      label: How many appointments do you take in a week?
+      sample: 70
+      missing: Please tell us roughly how many appointments a week.
+    - field: baseline_no_show_pct
+      label: About what share of clients do not come, in percent?
+      sample: 15
+      missing: Please give your best estimate; we measure it from your diary too.
+    - field: has_consent
+      label: Have your clients agreed to receive reminders from you?
+      sample: true
+      missing: Please tell us yes or no; without it no reminder is sent.
+  required:
+    - id: diary
+      what: The last eight weeks of the diary, and upcoming bookings with each client's phone number and whether they agreed to reminders.
+      why: The baseline shows whether reminders made a difference, and only clients who agreed are reminded.
+      how: Export it from your booking software or photograph the diary and send it to us.
+      until: No reminder is prepared.
+
+retention:
+  - id: no-cancellations-read
+    type: ar_practice
+    when: "state == 'active' and metrics.appointments_held == 0"
+    every: month
+    action: No appointments were recorded as held last month. Ask the practice to send who came, so the report means something.
+
+upsell:
+  - id: recall
+    type: ar_practice
+    when: "state == 'active' and metrics.appointments_held > 50"
+    every: month
+    action: Offer recall reminders (six-month check-ups) to clients who agreed.

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.chausar.MacPlanner</string>
+    <key>CFBundleExecutable</key><string>MacPlanner</string>
+    <key>CFBundleName</key><string>Chausar Mac Planner</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Chausar reads event titles and times or adds a timed event after you choose a calendar and confirm the request.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Chausar reads, adds or completes reminders after you choose a list and confirm the request.</string>
+</dict>
+</plist>

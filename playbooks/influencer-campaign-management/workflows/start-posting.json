@@ -1,0 +1,127 @@
+{
+ "id": "start-posting",
+ "title": "Start posting once the advance has reached you",
+ "summary": "You record the day the brand's advance reached you. Code starts the campaign, and from then on each creator's first payment is released to your sheet when that creator is working.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.campaign_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "advance",
+    "kind": "tool",
+    "title": "Record the advance",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}",
+      "fields": {
+       "advance_received_on": "{{ trigger.advance_received_on }}"
+      }
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "run",
+    "kind": "tool",
+    "title": "Start the campaign",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.campaign_id }}",
+      "event": "start_posting"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "no",
+    "kind": "human",
+    "title": "Not started",
+    "config": {
+     "question": "The campaign was not started. It must have its brief approved and the brand's advance recorded.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Running",
+    "config": {},
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "advance"
+   },
+   {
+    "from": "advance",
+    "to": "run"
+   },
+   {
+    "from": "run",
+    "to": "done"
+   },
+   {
+    "from": "run",
+    "to": "no",
+    "port": "error"
+   },
+   {
+    "from": "no",
+    "to": "done"
+   }
+  ]
+ }
+}

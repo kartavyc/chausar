@@ -1,0 +1,11 @@
+agents:
+  - id: helper
+    name: Helper
+    role: Reads a client's emailed answers.
+    responsibilities: [Read answers.]
+    never: [Never sends anything.]
+    instructions: instructions/helper.md
+    tools: [objects.get]
+    autonomy: prepare
+    icon: book
+    color: "#4f46e5"

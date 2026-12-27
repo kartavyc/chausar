@@ -1,0 +1,326 @@
+# The deciding scenario. Nisha Rao, the employers and every address are invented. Every answer of a
+# model or an assistant is scripted and says so in the correspondence; every approval and choice is
+# the scenario's, standing in for the owner as a test.
+id: the-story
+title: From the sign-up form to the last letter
+kind: normal
+fixtures: [fixtures/found-places.yaml]
+model:
+  - when: "- not_now:"
+    step: 4
+    data: {"intent": "interested", "summary": "They passed the form on.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 4
+    data: {"intent": "shares", "summary": "They passed the form on.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 16
+    data: {"intent": "interested", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 16
+    data: {"intent": "yes", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 18
+    data: {"intent": "interested", "summary": "She answers the five questions.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 18
+    data: {"intent": "answers", "summary": "She answers the five questions.", "asks_to_stop": false}
+  - when: "answered our five questions"
+    step: 18
+    data: {"roles": ["Product Manager"], "cities": ["Bengaluru"], "employer": "Zenith Corp", "site": "zenith.example", "works_now": true, "done": ["I ran the billing product for 3 years", "We cut refund time by 18% using SQL"]}
+  - when: "- not_now:"
+    step: 21
+    data: {"intent": "interested", "summary": "She says the profile is right.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 21
+    data: {"intent": "yes", "summary": "She says the profile is right.", "asks_to_stop": false}
+  - when: "Orbit Labs"
+    step: 28
+    data: {"grade": "strong", "summary": "They want somebody who has run a billing product, and you have for three years.", "gaps": ["It asks for three days a week in the office."], "reasons": [{"says": "You ran a billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"says": "You know SQL.", "posting_quote": "SQL is a plus", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}]}
+  - when: "Meridian Foods"
+    step: 28
+    data: {"grade": "good", "summary": "You know how a product is run. The app is for shoppers, which would be new.", "gaps": ["It asks for two years with a consumer app."], "reasons": [{"says": "You ran a product for three years.", "posting_quote": "Own the product roadmap", "evidence_ids": ["$named:I ran the billing product for 3 years"]}]}
+  - when: "- not_now:"
+    step: 33
+    data: {"intent": "interested", "summary": "She wants Orbit Labs and not Meridian Foods.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 33
+    data: {"intent": "chooses", "summary": "She wants Orbit Labs and not Meridian Foods.", "asks_to_stop": false}
+  - when: "has said which jobs on their list they want"
+    step: 33
+    data: {"wanted": ["$named:Product Manager, Payments at Orbit Labs"], "turned_down": ["$named:Product Manager at Meridian Foods"]}
+  - when: "Write the lines of a CV"
+    step: 34
+    data: {"lines": [{"kind": "heading", "text": "Experience", "evidence_ids": []}, {"kind": "claim", "text": "Ran the billing product for 3 years", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"kind": "claim", "text": "Cut refund time by 18% using SQL", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}]}
+  - when: "Write a cover letter of four"
+    step: 34
+    data: {"lines": [{"kind": "plain", "text": "Thank you for reading my application.", "evidence_ids": []}, {"kind": "claim", "text": "I ran the billing product for 3 years", "evidence_ids": ["$named:I ran the billing product for 3 years"]}, {"kind": "claim", "text": "We cut refund time by 18% using SQL", "evidence_ids": ["$named:We cut refund time by 18% using SQL"]}, {"kind": "plain", "text": "I would be glad to talk.", "evidence_ids": []}]}
+  - when: "- not_now:"
+    step: 37
+    data: {"intent": "interested", "summary": "She says yes to the papers.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 37
+    data: {"intent": "yes", "summary": "She says yes to the papers.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 40
+    data: {"intent": "interested", "summary": "She sent it herself.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 40
+    data: {"intent": "applied", "summary": "She sent it herself.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 48
+    data: {"intent": "interested", "summary": "She says yes to the email.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 48
+    data: {"intent": "yes", "summary": "She says yes to the email.", "asks_to_stop": false}
+  - when: "- talk:"
+    step: 52
+    data: {"intent": "talk", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 52
+    data: {"intent": "interested", "summary": "They offer Tuesday 22 December at 11:00 by video call.", "asks_to_stop": false}
+  - when: "An employer wants to talk to a candidate"
+    step: 52
+    data: {"clear": true, "start": "2026-12-22T11:00", "end": "2026-12-22T11:30", "place": "Video call"}
+  - when: "- not_now:"
+    step: 56
+    data: {"intent": "interested", "summary": "She can make it.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 56
+    data: {"intent": "yes", "summary": "She can make it.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 59
+    data: {"intent": "interested", "summary": "She told them and confirms.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 59
+    data: {"intent": "yes", "summary": "She told them and confirms.", "asks_to_stop": false}
+  - when: "Prepare a candidate for an interview"
+    step: 60
+    data: {"strengths": [{"says": "Tell them how you ran the billing product.", "posting_quote": "You have run a billing or payments product", "evidence_ids": ["$named:I ran the billing product for 3 years"]}], "topics": ["the roadmap for billing and refunds", "working in the office three days a week"]}
+  - when: "- not_now:"
+    step: 74
+    data: {"intent": "interested", "summary": "She agrees and gives her address.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 74
+    data: {"intent": "yes", "summary": "She agrees and gives her address.", "asks_to_stop": false}
+  - when: "has agreed to our fee"
+    step: 74
+    data: {"address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}
+  - when: "- not_now:"
+    step: 76
+    data: {"intent": "question", "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 76
+    data: {"intent": null, "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 86
+    data: {"intent": "interested", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 86
+    data: {"intent": "leaves", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
+steps:
+  - workflow: {"id": "find-places", "answers": {"look": {"recorded": 2}}, "expect": {}}
+  # One note each. The second entry with the same address is dropped, not written to twice.
+  - approve: {"expect": 1}
+  - call:
+      op: "objects.query"
+      input: {"type": "js_place", "where": [{"field": "state", "op": "eq", "value": "declined"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - reply:
+      from: "lakshmi@vasanth-alumni.example"
+      text: "What a good idea. I have put your form in this month's letter to our members."
+      expect: "reply"
+  - call:
+      op: "objects.query"
+      input: {"type": "js_place", "where": [{"field": "state", "op": "eq", "value": "sharing"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  # She sends the form, and sends it again because she is not sure it went.
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Nisha Rao", "phone": "+447700900123", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "nisha@rao-family.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
+      expect: {"output": {"ok": true}}
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Nisha Rao", "phone": "+447700900123", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "nisha@rao-family.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
+      expect: {"output": {"ok": true}}
+  - workflow: {"id": "new-sign-up", "expect": {}}
+  - call:
+      op: "objects.query"
+      input: {"type": "js_client", "where": [{"field": "name", "op": "eq", "value": "Nisha Rao"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - call:
+      op: "playbooks.qualify"
+      input: {"installation": "$installation", "record": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"tier": "strong", "points": 8}}
+  # Nothing goes to somebody who has not been chosen.
+  - workflow: {"id": "desk-round", "expect": {}}
+  - sent: {"expect": 1}
+  - owner: {"op": "careers.lead_pick", "input": {"name": "Nisha Rao"}, "expect": {"output": {"name": "Nisha Rao"}}}
+  # The next round ties her file to the candidate and prepares the invitation.
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
+  - approve: {"expect": 1}
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "1. Product manager.\n2. Bengaluru only.\n3. I work at Zenith Corp now.\n4. zenith.example\n5. I ran the billing product for 3 years. We cut refund time by 18% using SQL."
+      expect: "reply"
+  - answer: {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes, that is right", "expect": "reply"}
+  - call:
+      op: "objects.query"
+      input: {"type": "js_client", "where": [{"field": "state", "op": "eq", "value": "active"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  # Jobs the scout read. The same one twice, and one at the place she works now.
+  - call:
+      op: "careers.role_add"
+      input: {"company": "Orbit Labs", "company_domain": "orbitlabs.example", "title": "Product Manager, Payments", "city": "Bengaluru", "url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4011", "posted_on": "2026-12-14", "text": "Product Manager, Payments. Own the product roadmap for billing and refunds. You have run a billing or payments product. SQL is a plus. Bengaluru, in the office three days a week."}
+      expect: {"output": {"added": true}}
+  - call:
+      op: "careers.role_add"
+      input: {"company": "Orbit Labs", "company_domain": "orbitlabs.example", "title": "Product Manager, Payments", "city": "Bengaluru", "url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4011", "posted_on": "2026-12-14", "text": "Product Manager, Payments. Own the product roadmap for billing and refunds. You have run a billing or payments product. SQL is a plus. Bengaluru, in the office three days a week."}
+      expect: {"output": {"added": false}}
+  - call:
+      op: "careers.role_add"
+      input: {"company": "Meridian Foods", "company_domain": "meridianfoods.example", "title": "Product Manager", "city": "Bengaluru", "url": "https://job-boards.greenhouse.io/meridianfoods/jobs/77", "posted_on": "2026-12-15", "text": "Product Manager for our ordering app. Own the product roadmap. Two years with a consumer app. Bengaluru."}
+      expect: {"output": {"added": true}}
+  - call:
+      op: "careers.role_add"
+      input: {"company": "Zenith Corp", "company_domain": "zenith.example", "title": "Product Manager, Billing", "city": "Bengaluru", "url": "https://job-boards.greenhouse.io/zenith/jobs/9", "posted_on": "2026-12-15", "text": "Product Manager for billing. Own the product roadmap."}
+      expect: {"output": {"added": true}}
+  - next_day: {"days": 1}
+  - workflow: {"id": "find-jobs", "answers": {"look": {"recorded": 3}}, "expect": {}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  # The job at the place she works now was left out of the list.
+  - call:
+      op: "sandbox.outbox"
+      input: {"contains": "Product Manager, Billing"}
+      expect: {"output": {"count": 0}}
+  - call:
+      op: "sandbox.outbox"
+      input: {"contains": "Product Manager, Payments, Orbit Labs"}
+      expect: {"output": {"count": 1}}
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "I would like the Orbit Labs one. Not Meridian Foods, I do not want to work on shopping."
+      expect: "reply"
+  # This round writes the papers; the next one prepares the letter.
+  - workflow: {"id": "desk-round", "expect": {}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes, they are good", "expect": "reply"}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "I sent the application to Orbit Labs this evening."
+      expect: "reply"
+  # One email to a person at the employer. She reads the exact words first.
+  - call: {"op": "sandbox.connect", "input": {"ids": ["con_nisha"]}, "expect": {}}
+  - call:
+      op: "sandbox.belongs"
+      input: {"id": "con_nisha", "to": {"type": "candidate", "id": "$record:candidate:Nisha Rao"}}
+      expect: {}
+  # She chose nothing at Harbour Bank, so nobody there is written to.
+  - workflow:
+      id: "write-to-employer"
+      input: {"client_id": "$record:js_client:Nisha Rao", "company": "Harbour Bank", "to_email": "jobs@harbourbank.example"}
+      choices: {"not_chosen": "noted"}
+      expect: {}
+  # A first text says something she never told the desk. It is not kept and she is not asked about it.
+  - workflow:
+      id: "write-to-employer"
+      input: {"client_id": "$record:js_client:Nisha Rao", "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": "dev@orbitlabs.example"}
+      answers: {"draft": {"subject": "Product Manager, Payments", "text": "Hello Dev Menon,\n\nI led a team of 40 people for 7 years and I am sure to double your revenue.\n\nNisha Rao"}}
+      choices: {"refused": "noted"}
+      expect: {}
+  - approve: {"expect": 0}
+  - workflow:
+      id: "write-to-employer"
+      input: {"client_id": "$record:js_client:Nisha Rao", "company": "Orbit Labs", "to_name": "Dev Menon", "to_email": "dev@orbitlabs.example"}
+      answers: {"draft": {"subject": "Product Manager, Payments: my application", "text": "Hello Dev Menon,\n\nI have applied for the job of Product Manager, Payments. Your advertisement asks for somebody who has run a billing or payments product. I ran the billing product for 3 years, and we cut refund time by 18% using SQL.\n\nWould a short conversation make sense?\n\nNisha Rao"}}
+      expect: {}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
+  # It leaves from her own mailbox, once, after the owner has read it too.
+  - approve: {"expect": 1}
+  - call: {"op": "sandbox.outbox", "input": {"to": "dev@orbitlabs.example"}, "expect": {"output": {"count": 1}}}
+  - next_day: {"days": 1}
+  - reply:
+      from: "dev@orbitlabs.example"
+      text: "Thank you, Nisha. Could we talk on Tuesday 22 December at 11:00 for half an hour, by video call?"
+      expect: "reply"
+  # Her week cannot be reported while another letter to her waits. That goes on the owner's list.
+  - workflow: {"id": "weekly-report", "expect": {}}
+  - call:
+      op: "tasks.list"
+      input: {"open": true}
+      expect: {"output": [{"title": "Weekly report for Nisha Rao was not prepared"}]}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply: {"from": "nisha@rao-family.example", "text": "Yes", "expect": "reply"}
+  # This round writes the notes; the next one prepares the letter.
+  - workflow: {"id": "desk-round", "expect": {}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  # Monday. The report is made from the records and waits for approval; a second run prepares nothing.
+  - next_day: {"days": 3}
+  - workflow: {"id": "weekly-report", "expect": {}}
+  - approve: {"expect": 1}
+  - workflow: {"id": "weekly-report", "expect": {}}
+  - approve: {"expect": 0}
+  # No price has been decided, so nobody is told one and nothing is billed.
+  - workflow:
+      id: "say-the-fee"
+      input: {"client_id": "$record:js_client:Nisha Rao"}
+      choices: {"not_decided": "noted"}
+      expect: {}
+  - workflow: {"id": "bill-agreed-fees", "expect": {}}
+  - approve: {"expect": 0}
+  # The owner decides a price, with the one sentence that may be used for it.
+  - owner:
+      op: "careers.terms_set"
+      input: {"term": "price", "value": {"minor": 300000, "currency": "INR"}, "sentence": "Our help costs 3,000 rupees once, for as long as you look."}
+      expect: {"output": {"is_set": true}}
+  - workflow: {"id": "say-the-fee", "input": {"client_id": "$record:js_client:Nisha Rao"}, "expect": {}}
+  - approve: {"expect": 1}
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "Yes, I agree. Please use 14 Lake Road, Jayanagar, Bengaluru 560041, Karnataka."
+      expect: "reply"
+  - next_day: {"days": 3}
+  # She is unhappy. She is told that a person is reading it, and nothing else.
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "I am not happy. Nobody called me after the interview, and I want my money back."
+      expect: "reply"
+  - answer: {"workflow": "client-replies", "step": "you", "choice": "done"}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  # December is over, so the fee she agreed to in it is billed, once.
+  - next_day: {"days": 9}
+  - workflow: {"id": "bill-agreed-fees", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}
+  - approve: {"expect": 1}
+  - workflow: {"id": "bill-agreed-fees", "expect": {}}
+  - approve: {"expect": 0}
+  - next_day: {"days": 2}
+  - reply:
+      from: "nisha@rao-family.example"
+      text: "Orbit Labs made me an offer and I accepted it. Please end the service now, and thank you."
+      expect: "reply"
+  - answer: {"workflow": "client-replies", "step": "stop", "choice": "stop"}
+  # Nothing is erased before the last letter has left.
+  - workflow: {"id": "forget", "expect": {}}
+  - approve: {"expect": 1}
+  - workflow: {"id": "forget", "choices": {"erase": "approve"}, "expect": {}}
+  - call:
+      op: "objects.query"
+      input: {"type": "js_client", "where": [{"field": "name", "op": "eq", "value": "Nisha Rao"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 0}}]}}
+  - call:
+      op: "sandbox.find_anywhere"
+      input: {"text": "nisha@rao-family.example"}
+      expect: {"output": {"found": []}}

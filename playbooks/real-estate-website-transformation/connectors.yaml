@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Notes to brokers, proposals, the words for approval, handovers, enquiry alerts and invoices all leave from your mailbox. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until your mailbox is connected nothing is sent. You can write the same notes yourself from the approved texts.

@@ -1,0 +1,25 @@
+name: playwright
+transport:
+  kind: stdio
+  command: npx
+  args:
+    - "-y"
+    - "@playwright/mcp@0.0.87"
+  env: {}
+sign_in: none
+tools:
+  reads:
+    - browser_snapshot
+    - browser_take_screenshot
+    - browser_console_messages
+    - browser_network_requests
+  changes:
+    - browser_navigate
+    - browser_click
+    - browser_type
+    - browser_fill_form
+    - browser_file_upload
+  runs_code:
+    - browser_evaluate
+    - browser_run_code_unsafe
+fetches: npm @playwright/mcp@0.0.87 and a browser

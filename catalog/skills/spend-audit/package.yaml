@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: spend-audit
+version: 1.0.0
+title: Spending review
+summary: Flags possible duplicate charges and unusual expenses for review.
+category: finance
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [finance]

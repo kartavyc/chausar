@@ -1,0 +1,262 @@
+{
+ "id": "take-visits",
+ "title": "Take a business's visit list",
+ "summary": "Reads the sheet in code by its exact headings, ties each visit to the business and names any column that was not read.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "business_id",
+    "label": "Business",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The sheet, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Read the rows in code",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "rv_customer",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Name": "name",
+       "Email": "email",
+       "Visit date": "visit_on",
+       "Bill or booking number": "visit_ref",
+       "Agreed to be contacted": "agreed",
+       "Staff or family": "related"
+      }
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each row read",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the business",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "business": "{{ trigger.business_id }}",
+       "listed_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "cols",
+    "kind": "condition",
+    "title": "Every column was read?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.import.output.unmapped }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Keep the names of the columns left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.business_id }}",
+      "fields": {
+       "left_out": "{{ nodes.import.output.unmapped | join(', ') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "unread",
+    "kind": "human",
+    "title": "Columns left out",
+    "config": {
+     "question": "Columns left out. Some columns of the sheet are not ones we read and were left out: {{ nodes.import.output.unmapped | join(', ') }}. Tell the business which they were. Nothing in them was used.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Every row was read?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.import.output.problems }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "note_rows",
+    "kind": "tool",
+    "title": "Keep what was not read",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.business_id }}",
+      "fields": {
+       "rows_not_read": "{{ nodes.import.output.problems | length }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "problems",
+    "kind": "human",
+    "title": "Rows not read",
+    "config": {
+     "question": "Rows not read. Some rows could not be read and were left out, with their row numbers and reasons: {{ nodes.import.output.problems }}. Ask the business to send them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "tie",
+    "port": "item"
+   },
+   {
+    "from": "rows",
+    "to": "cols",
+    "port": "done"
+   },
+   {
+    "from": "cols",
+    "to": "clean",
+    "port": "yes"
+   },
+   {
+    "from": "cols",
+    "to": "note",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "unread"
+   },
+   {
+    "from": "unread",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "done",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "note_rows",
+    "port": "no"
+   },
+   {
+    "from": "note_rows",
+    "to": "problems"
+   },
+   {
+    "from": "problems",
+    "to": "done"
+   }
+  ]
+ }
+}

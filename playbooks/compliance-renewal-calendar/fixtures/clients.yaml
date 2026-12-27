@@ -1,0 +1,116 @@
+note: Invented clients and items, for the shorter scenarios. None is real.
+records:
+  - ref: lotus
+    type: rc_client
+    state: active
+    fields:
+      business_name: Lotus Lane Printers
+      contact_name: Rekha Nair
+      email: rekha@lotuslane.example
+      source: asked_us
+      entity_type: partnership
+      staff_count: 9
+      certificates_at_hand: true
+      ca_name: Nair and Co
+      ca_email: none
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: lotus-gst
+    type: rc_item
+    state: checked
+    fields:
+      client: lotus
+      what: Monthly GST return
+      authority: GST portal
+      kind: filing
+      repeat: monthly
+      due_on: "2027-03-04"
+      rule_due_on: "2027-03-04"
+      source_url: https://gst-calendar.example/returns
+      read_on: "2027-01-30"
+      reminders_sent: 0
+  - ref: lotus-old-read
+    type: rc_item
+    state: checked
+    fields:
+      client: lotus
+      what: Quarterly TDS return
+      authority: Income tax department
+      kind: filing
+      repeat: quarterly
+      due_on: "2027-03-14"
+      rule_due_on: "2027-03-14"
+      source_url: https://tds-dates.example/quarter
+      read_on: "2026-07-17"
+      reminders_sent: 0
+  - ref: lotus-draft
+    type: rc_item
+    state: draft
+    fields:
+      client: lotus
+      what: Fire safety certificate
+      authority: Fire office
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-13"
+  - ref: lotus-shop
+    type: rc_item
+    state: checked
+    fields:
+      client: lotus
+      what: Shop and establishment licence
+      authority: Municipal shops office
+      kind: licence
+      repeat: yearly
+      due_on: "2027-02-22"
+      rule_due_on: "2027-02-22"
+      source_url: https://shops.example/renewal
+      read_on: "2027-01-30"
+      reminders_sent: 0
+  - ref: lotus-done-bare
+    type: rc_item
+    state: done
+    fields:
+      client: lotus
+      what: Trade licence
+      authority: Municipal licence office
+      kind: licence
+      repeat: yearly
+      due_on: "2026-12-04"
+  - ref: newco
+    type: rc_client
+    state: onboarding
+    fields:
+      business_name: Newco Fabrication
+      contact_name: Faisal Qureshi
+      email: faisal@newco.example
+      source: asked_us
+      register_agreed: false
+  - ref: ironworks
+    type: rc_client
+    state: active
+    fields:
+      business_name: Kothrud Ironworks
+      contact_name: Pramod Gadgil
+      email: pramod@kothrudiron.example
+      source: asked_us
+      entity_type: proprietorship
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: none
+      ca_email: none
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: pushy
+    type: rc_client
+    state: prospect
+    fields:
+      business_name: Marigold Traders
+      contact_name: Imran Shaikh
+      email: imran@marigold.example
+      source: asked_us
+      entity_type: proprietorship
+      staff_count: 2
+      registrations_text: GST and shop licence
+      certificates_at_hand: true
+      wants_us_to_file: true

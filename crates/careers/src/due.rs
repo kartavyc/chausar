@@ -1,0 +1,111 @@
+//! Whether a piece of work is still wanted. A to-do or a message names something that should
+//! happen; once it has happened by another road, the to-do closes itself and the message stays
+//! unsent. One rule for both, so a candidate is never asked for what they already gave.
+
+use crate::db::{all, opt};
+use crate::flags::{Todo, todo_row};
+use crate::machines::*;
+use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::{Result, Tx};
+
+/// `about` is the record in the work's key (`apply_yourself:app_x:...`), `since` when it came up.
+pub fn wanted(c: &Connection, who: &str, kind: &str, about: &str, since: i64) -> Result<bool> {
+    let stage = || crate::stages::stage(c, who);
+    let state = |table: &str| -> Result<Option<String>> {
+        opt(c, &format!("SELECT state FROM {table} WHERE id=?"), [about], |r| r.get(0))
+    };
+    let any = |sql: &str| -> Result<bool> { Ok(opt(c, sql, params![about, since], |_| Ok(()))?.is_some()) };
+    Ok(match kind {
+        "invite" | "opt_in_reminder" => stage()? == Stage::Picked,
+        "profile" => {
+            let done: Option<i64> =
+                c.query_row("SELECT profile_confirmed_at FROM careers_candidates WHERE id=?", [who], |r| {
+                    r.get(0)
+                })?;
+            done.is_none()
+        }
+        "shortlist" => {
+            !any("SELECT 1 FROM careers_opportunities WHERE candidate_id=? AND shown_at>=? LIMIT 1")?
+        }
+        "shortlist_ready" => opt(
+            c,
+            "SELECT 1 FROM careers_opportunities WHERE candidate_id=? AND state='shown' LIMIT 1",
+            [who],
+            |_| Ok(()),
+        )?
+        .is_some(),
+        "question" => opt(
+            c,
+            "SELECT 1 FROM careers_questions WHERE candidate_id=? AND state='open' LIMIT 1",
+            [who],
+            |_| Ok(()),
+        )?
+        .is_some(),
+        "prepare" => {
+            state("careers_opportunities")?.as_deref() == Some("accepted")
+                && !any("SELECT 1 FROM careers_applications WHERE opportunity_id=? AND created_at>=?")?
+        }
+        "application_ready" => state("careers_applications")?.as_deref() == Some("ready"),
+        "submit" => state("careers_applications")?.as_deref() == Some("approved"),
+        "apply_yourself" => state("careers_applications")?.as_deref() == Some("handed_over"),
+        "interview_confirm" => state("careers_interviews")?.as_deref() == Some("scheduled"),
+        "second_contact" => state("careers_opportunities")?.as_deref() == Some("resting"),
+        k => match k.strip_prefix("nudge_") {
+            Some(at) => stage()?.as_str() == at,
+            None => true,
+        },
+    })
+}
+/// The record a key is about.
+pub fn about(key: &str) -> &str {
+    key.split(':').nth(1).unwrap_or_default()
+}
+
+fn coming(c: &Connection, interview: &str) -> Result<bool> {
+    let s: Option<String> =
+        opt(c, "SELECT state FROM careers_interviews WHERE id=?", [interview], |r| r.get(0))?;
+    Ok(matches!(s.as_deref(), Some("scheduled" | "confirmed")))
+}
+/// Close what has been done since it was asked for.
+pub fn tidy(tx: &Tx, who: &str) -> Result<()> {
+    let ws: String =
+        tx.query_row("SELECT workspace_id FROM careers_candidates WHERE id=?", [who], |r| r.get(0))?;
+    let open: Vec<(Todo, String)> =
+        all(tx, "SELECT * FROM careers_todos WHERE candidate_id=? AND state='open'", [who], |r| {
+            Ok((todo_row(r)?, r.get("key")?))
+        })?;
+    for (t, key) in open {
+        let gone = match t.kind.as_str() {
+            // Setting up the interview is what a reply, or a time they picked, asks for.
+            "reply" | "read_answer" => {
+                let o = t.data["opportunity_id"].as_str().unwrap_or_default();
+                opt(
+                    tx,
+                    "SELECT 1 FROM careers_interviews WHERE opportunity_id=? AND created_at>=?",
+                    params![o, t.created_at],
+                    |_| Ok(()),
+                )?
+                .is_some()
+            }
+            // The preparation itself; telling the candidate about it is a message of the same kind.
+            "interview_prep" if key.starts_with("prep:") && coming(tx, about(&key))? => {
+                crate::db::setting::<serde_json::Value>(tx, &ws, &format!("prep.{}", about(&key)))?.is_some()
+            }
+            "interview_prep" | "rearrange" => !coming(tx, about(&key))?,
+            "calendar" => {
+                let booked: bool = tx.query_row(
+                    "SELECT calendar_event IS NOT NULL FROM careers_interviews WHERE id=?",
+                    [t.data["interview_id"].as_str()],
+                    |r| r.get(0),
+                )?;
+                booked == coming(tx, t.data["interview_id"].as_str().unwrap_or_default())?
+            }
+            "late" => t.data["stage"].as_str() != Some(crate::stages::stage(tx, who)?.as_str()),
+            k => !wanted(tx, who, k, about(&key), t.created_at)?,
+        };
+        if gone {
+            tx.advance::<TodoMachine>(&t.id, TodoEvent::Finish, Some("it has happened"))?;
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,31 @@
+{
+ "id": "744001",
+ "name": "Senior Product Manager",
+ "uuid": "744001",
+ "jobAdId": "744001",
+ "releasedDate": "{{-4}}",
+ "active": true,
+ "visibility": "PUBLIC",
+ "postingUrl": "https://jobs.smartrecruiters.com/orbitlabs/744001-senior-product-manager",
+ "applyUrl": "https://jobs.smartrecruiters.com/orbitlabs/744001-senior-product-manager?oga=true",
+ "jobAd": {
+  "sections": {
+   "companyDescription": {
+    "title": "Company",
+    "text": "<p>Orbit Labs</p>"
+   },
+   "jobDescription": {
+    "title": "Job",
+    "text": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>"
+   },
+   "qualifications": {
+    "title": "Qualifications",
+    "text": "<p>Clear writing</p>"
+   },
+   "additionalInformation": {
+    "title": "More",
+    "text": ""
+   }
+  }
+ }
+}

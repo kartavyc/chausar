@@ -1,0 +1,183 @@
+# A post is found taken down, the balance is held and the creator is asked what happened. Another
+# creator then writes "stop": the answer is final, nothing more goes to them, and the agreement ends.
+# The owner's choices and approvals are the scenario's, standing in for the owner as a test.
+id: post-taken-down
+title: "A live post cannot be found and a creator says stop"
+kind: edge
+fixtures:
+  - fixtures/found-brands-td.yaml
+model:
+  - when: "- not_now:"
+    step: 4
+    data: {"intent": "interested", "summary": "Wants Jaipur creators for the Winter Spice gift box td launching 24 December; can ship, will pay an advance; the aim is sales.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 4
+    data: {"intent": "describes_campaign", "summary": "Wants Jaipur creators for the Winter Spice gift box td launching 24 December; can ship, will pay an advance; the aim is sales.", "asks_to_stop": false}
+  - when: "described the campaign it wants to run"
+    step: 4
+    data: {"product": "Winter Spice gift box td", "goal": "sales", "launch_on": "2027-02-11", "can_ship": true, "pays_advance": true, "wants_undisclosed": false, "wants_fake_engagement": false, "makes_health_claims": false, "restricted_product": false}
+  - when: "- not_now:"
+    step: 7
+    data: {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 7
+    data: {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 9
+    data: {"intent": "interested", "summary": "Answers the five starting questions.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 9
+    data: {"intent": "answers_questions", "summary": "Answers the five starting questions.", "asks_to_stop": false}
+  - when: "answered our starting questions"
+    step: 9
+    data: {"contact_name": "Nisha Rao", "product": "the Winter Spice gift box td, a tin of four chai blends", "claims_ok": "Hand-blended in Jaipur. Made with whole spices. Ships in a reusable tin.", "claims_not_ok": "Nothing about health benefits or weight loss.", "can_ship": true}
+  - when: "- not_now:"
+    step: 13
+    data: {"intent": "interested", "summary": "Approves the brief.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 13
+    data: {"intent": "approves", "summary": "Approves the brief.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 17
+    data: {"intent": "interested", "summary": "Approves both creators.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 17
+    data: {"intent": "approves", "summary": "Approves both creators.", "asks_to_stop": false}
+  - when: "answered our list of creators"
+    step: 17
+    data: {"handles": ["@priya.bakes.td", "@jugnu.eats.td"]}
+  - when: "- not_now:"
+    step: 20
+    data: {"intent": "interested", "summary": "Interested; asks for the terms.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 20
+    data: {"intent": "interested", "summary": "Interested; asks for the terms.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 21
+    data: {"intent": "interested", "summary": "Interested; asks for the terms.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 21
+    data: {"intent": "interested", "summary": "Interested; asks for the terms.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 26
+    data: {"intent": "interested", "summary": "Agrees to the terms.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 26
+    data: {"intent": "agrees", "summary": "Agrees to the terms.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 29
+    data: {"intent": "interested", "summary": "Agrees to the terms.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 29
+    data: {"intent": "agrees", "summary": "Agrees to the terms.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 45
+    data: {"intent": "interested", "summary": "Sends a draft with a caption and a link.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 45
+    data: {"intent": "sent_draft", "summary": "Sends a draft with a caption and a link.", "asks_to_stop": false}
+  - when: "has sent a draft for a post"
+    step: 45
+    data: {"caption": "Winter mornings with Aroma Chai's Winter Spice tin. #ad", "draft_link": "https://drafts.example/priya-a"}
+  - when: "- not_now:"
+    step: 47
+    data: {"intent": "interested", "summary": "Approves the draft.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 47
+    data: {"intent": "approves", "summary": "Approves the draft.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 50
+    data: {"intent": "interested", "summary": "Says the post is live and gives the link.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 50
+    data: {"intent": "posted", "summary": "Says the post is live and gives the link.", "asks_to_stop": false}
+  - when: "says a post is live"
+    step: 50
+    data: {"post_url": "https://instagram.example/p/priya-winter", "posted_on": "2027-02-11"}
+  - when: "- not_now:"
+    step: 55
+    data: {"intent": "interested", "summary": "Asks us to stop.", "asks_to_stop": true}
+  - when: "Say what they mean"
+    step: 55
+    data: {"intent": "declines", "summary": "Asks us to stop.", "asks_to_stop": true}
+  - when: "- not_now:"
+    step: 58
+    data: {"intent": "interested", "summary": "Asks us to stop.", "asks_to_stop": true}
+  - when: "Say what they mean"
+    step: 58
+    data: {"intent": "declines", "summary": "Asks us to stop.", "asks_to_stop": true}
+  - when: "described the campaign it wants to run"
+    step: 5
+    data: {"product": "Winter Spice gift box td", "goal": "sales", "launch_on": "2027-02-11", "can_ship": true, "pays_advance": true, "wants_undisclosed": false, "wants_fake_engagement": false, "makes_health_claims": false, "restricted_product": false}
+  - when: "answered our starting questions"
+    step: 10
+    data: {"contact_name": "Nisha Rao", "product": "the Winter Spice gift box td, a tin of four chai blends", "claims_ok": "Hand-blended in Jaipur. Made with whole spices. Ships in a reusable tin.", "claims_not_ok": "Nothing about health benefits or weight loss.", "can_ship": true}
+  - when: "answered our list of creators"
+    step: 18
+    data: {"handles": ["@priya.bakes.td", "@jugnu.eats.td"]}
+  - when: "has sent a draft for a post"
+    step: 46
+    data: {"caption": "Winter mornings with Aroma Chai's Winter Spice tin. #ad", "draft_link": "https://drafts.example/priya-a"}
+  - when: "says a post is live"
+    step: 51
+    data: {"post_url": "https://instagram.example/p/priya-winter", "posted_on": "2027-02-11"}
+steps:
+  - {"workflow": {"id": "find-brands", "answers": {"search": {"recorded": 1}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "Hello Meera, thank you for the note. We are launching a Winter Spice gift box td on 24 December and want a few Jaipur creators to show it. We can ship the boxes to each creator and would pay part of the creator budget up front. The aim is sales from the Aroma Chai website.", "expect": "reply"}}
+  - {"answer": {"workflow": "brand-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "This sounds right for us. Please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "1. Nisha Rao approves drafts. 2. The Winter Spice gift box td, a tin of four chai blends, on aromachai-td.example/winter. 3. They may say it is hand-blended in Jaipur, made with whole spices and ships in a reusable tin. 4. They must never say anything about health benefits or weight loss. 5. Yes, we can ship the box to each creator.", "expect": "reply"}}
+  - {"answer": {"workflow": "brand-replies", "step": "confirm_answers", "choice": "store"}}
+  - {"workflow": {"id": "open-campaign", "input": {"brand_id": "$record:ic_brand:Aroma Chai Co TD", "address": "12 Linking Road, Mumbai 400050", "region": "Maharashtra", "name": "Winter Spice gift box td", "brand_name": "Aroma Chai", "category": "food and drink", "brief": "A short, warm reel or post showing the Winter Spice tin in a real morning: the pour, the first sip, and the tin on the shelf. Keep it relaxed and in your own voice.", "hashtags": "#AromaChai #WinterSpice", "promo_code": "AROMA10", "link": "https://aromachai-td.example/winter", "disclosure_label": "#ad", "starts_on": "2027-02-11", "ends_on": "2027-02-23", "budget": 150000}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "The brief is approved, thank you.", "expect": "reply"}}
+  - {"workflow": {"id": "add-creators", "input": {"csv": "Handle,Name,Email,Published,FoundAt,FoundThrough,City,Niche,Followers,Likes,Comments,Source,AsOf,SeenBy,FakeSigns\n@priya.bakes.td,Priya Menon,collab@priyabakes-td.example,yes,https://priyabakes-td.example/contact,the collaboration address on your website's contact page,Jaipur,home baking,42000,1800,120,public_page,2027-02-01,Meera,no\n@jugnu.eats.td,Jugnu Arora,hello@jugnueats-td.example,yes,https://jugnueats-td.example/work-with-me,the business address on your work-with-me page,Jaipur,street food,18500,700,45,public_page,2027-02-01,Meera,no\n@priya.bakes.td,Priya Menon,collab@priyabakes-td.example,yes,https://priyabakes-td.example/contact,the collaboration address on your website's contact page,Jaipur,home baking,42000,1800,120,public_page,2027-02-01,Meera,no\n@old.numbers.td,Kabir Soni,kabir@oldnumbers-td.example,yes,https://oldnumbers-td.example/contact,the contact page on your website,Jaipur,tea and travel,30000,900,40,public_page,2026-11-08,Meera,no\n@bought.boost.td,Rhea Jain,rhea@boughtboost-td.example,yes,https://boughtboost-td.example/contact,the contact page on your website,Jaipur,lifestyle,60000,3000,10,public_page,2027-01-31,Meera,yes\n"}, "expect": {}}}
+  - {"workflow": {"id": "shortlist", "input": {"campaign_id": "$record:ic_campaign:Winter Spice gift box td", "creator_ids": ["$record:ic_creator:@priya.bakes.td", "$record:ic_creator:@jugnu.eats.td"], "offer_note": "one Instagram post or reel showing the tin"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "We approve @priya.bakes.td and @jugnu.eats.td.", "expect": "reply"}}
+  - {"workflow": {"id": "invite-creators", "input": {"campaign_id": "$record:ic_campaign:Winter Spice gift box td"}, "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"reply": {"from": "collab@priyabakes-td.example", "text": "Thank you for writing, I would be glad to hear the terms.", "expect": "reply"}}
+  - {"reply": {"from": "hello@jugnueats-td.example", "text": "Sounds good, please send the terms.", "expect": "reply"}}
+  - {"workflow": {"id": "draft-terms", "input": {"agreement_id": "$record:ic_agreement:@priya.bakes.td for Winter Spice gift box td", "fee": 12000, "advance": 6000, "balance": 6000, "usage": "organic_only", "usage_days": 0, "exclusivity_days": 14, "exclusive_category": "food and drink", "held_until": "2027-02-26", "brand_sees": "posts_and_results", "deliverables": [{"label": "Priya's Winter Spice reel td", "format": "reel", "draft_due_on": "2027-02-07", "due_on": "2027-02-11"}]}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"workflow": {"id": "draft-terms", "input": {"agreement_id": "$record:ic_agreement:@jugnu.eats.td for Winter Spice gift box td", "fee": 8000, "advance": 4000, "balance": 4000, "usage": "organic_only", "usage_days": 0, "exclusivity_days": 7, "exclusive_category": "food and drink", "held_until": "2027-02-20", "brand_sees": "posts_and_results", "deliverables": [{"label": "Jugnu's Winter Spice reel td", "format": "reel", "draft_due_on": "2027-02-08", "due_on": "2027-02-13"}]}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "collab@priyabakes-td.example", "text": "I agree to these terms.", "expect": "reply"}}
+  - {"answer": {"workflow": "creator-replies", "step": "record", "choice": "agreed"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "hello@jugnueats-td.example", "text": "I agree to these terms.", "expect": "reply"}}
+  - {"answer": {"workflow": "creator-replies", "step": "record", "choice": "agreed"}}
+  - {"approve": {"expect": 1}}
+  - {"workflow": {"id": "start-posting", "input": {"campaign_id": "$record:ic_campaign:Winter Spice gift box td", "advance_received_on": "2027-02-03"}, "expect": {}}}
+  - {"workflow": {"id": "deliverable-run", "choices": {"pay": "noted"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"workflow": {"id": "deliverable-run", "choices": {"pay": "noted"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"workflow": {"id": "record-payment", "input": {"payment_id": "$record:ic_payment:@priya.bakes.td for Winter Spice gift box td, paid before posting", "paid_on": "2027-02-03", "reference": "UTR KKBK0000501"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"workflow": {"id": "record-payment", "input": {"payment_id": "$record:ic_payment:@jugnu.eats.td for Winter Spice gift box td, paid before posting", "paid_on": "2027-02-03", "reference": "UTR KKBK0000502"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "deliverable-run", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 14}}
+  - {"reply": {"from": "collab@priyabakes-td.example", "text": "Draft 1. Caption: Winter mornings with Aroma Chai's Winter Spice tin. #ad  Draft: https://drafts.example/priya-a", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "nisha@aromachai-td.example", "text": "Approved.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 7}}
+  - {"reply": {"from": "collab@priyabakes-td.example", "text": "It is live today: https://instagram.example/p/priya-winter", "expect": "reply"}}
+  - {"workflow": {"id": "verify-posts", "choices": {"decide": "gone"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ic_payment:@priya.bakes.td for Winter Spice gift box td, paid after the posts are checked"}, "expect": {"output": {"state": "held"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ic_deliverable:Priya's Winter Spice reel td"}, "expect": {"output": {"state": "missing"}}}}
+  - {"reply": {"from": "hello@jugnueats-td.example", "text": "Please stop writing to me.", "expect": "stop"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ic_agreement:@jugnu.eats.td for Winter Spice gift box td"}, "expect": {"output": {"state": "declined"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ic_creator:@jugnu.eats.td"}, "expect": {"output": {"state": "declined"}}}}
+  - {"reply": {"from": "collab@priyabakes-td.example", "text": "Sorry, I would rather not go on with this. Please stop writing to me.", "expect": "stop"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:ic_agreement:@priya.bakes.td for Winter Spice gift box td"}, "expect": {"output": {"state": "declined"}}}}

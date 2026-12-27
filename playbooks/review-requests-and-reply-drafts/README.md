@@ -1,0 +1,16 @@
+# Review requests and reply drafts: what is open
+
+The check passes with six scenarios. The story runs from a first letter to a clinic on 16 December 2026 to the first invoice on 2 January 2027. The others cover a customer who asks to stop, a prospect and a client who want a reward or only happy customers asked, a review that names a treatment, the same list sent twice, and details that are missing.
+
+Still open:
+
+1. **Reviews and visits come in as sheets.** There is no Google Business Profile connection. The business sends two sheets by email or hand, a visit list and a reviews list, and we read them in code by their exact headings. A column we do not read (one about how the customer felt, say) is named to the owner and kept in `left_out`; nothing in it is ever used. A review we were never sent is never answered.
+2. **Requests go by email only.** No text message or WhatsApp request is written. A customer with no email is not asked and is counted as such.
+3. **Nothing is posted by us.** Every reply is a draft the business reads and posts from its own profile, and tells us the day. The desk is denied `browser.open` and `inbox.send`. The check cannot run a denied permission, so no scenario proves the denial; it is stated in `playbook.yaml` and judged when installed.
+4. **Asking after a visit under the consent rules.** Requests go as a follow-up from the business's own mailbox, on the business's word that every customer on the list agreed to be contacted. Whether a business needs a more explicit consent than a tick on its form, and whether this counts as marketing under the rules that apply to the business, is under `check_before_relying` in `business.yaml`. It was not settled here.
+5. **Platform rules change.** The reward, steering and fake-review rules rest on Google's own pages for contributed content and for business replies, read on 17 December 2026, and on a summary of the Bureau of Indian Standards' standard for online reviews. The page on penalties for a profile was seen only as a search result and not read; nothing sent to a customer or a business states what the penalty is.
+6. **A medical review is only recognised by words.** The check that holds back a written draft for a review that names a health matter looks for a list of words. A review that hints at a matter without those words gets a written draft, and the written draft is itself checked for numbers, links and health words before it is shown. The owner always reads it before anything is posted.
+7. **Asking is limited to fourteen days after a visit** (changeable at install). A business that sends a list late asks nobody on it; they are counted as too old.
+8. **Billing is one flat fee a month**, charged for the month before, with GST as the owner set it. The story bills a part month by days (14 of 31). A full month and a month of leaving are not run in a scenario. The invoice never depends on the number of reviews or stars.
+9. **The correspondence** in `docs/verification/playbooks/review-requests-and-reply-drafts/` was rendered from the check's transcript by a script. Every model answer, approval and choice in it was the scenario's.
+10. **Protections** were taken out one at a time in a copy and the check run. The list and what was not caught are in `docs/handover/playbooks-batch-b.md`.

@@ -1,0 +1,173 @@
+format: 1
+id: real-estate-website-transformation
+version: 1.0.0
+title: Real estate website desk
+summary: Rebuild a broker's or small developer's website from their own listing sheet, with each RERA registration shown, an enquiry form that sorts buyers hot, warm and cold, checks before every handover, and a monthly care plan.
+category: real-estate
+tags: [real-estate, website, rera, enquiries, brokers]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: home
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, sites]
+
+parameters:
+  - id: business_name
+    question: What is your website desk called, as brokers will see it?
+    kind: text
+    sample: Chhaya Web Desk
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Neha Kulkarni
+    shareable: false
+  - id: city
+    question: In which city do you look for brokers and small developers?
+    help: The weekly search reads brokers' own pages and public registers for this city only.
+    kind: text
+    sample: Nashik
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to brokers?
+    help: Your own mailbox. Notes to brokers, proposals, handovers, enquiry alerts and invoices all leave from it.
+    kind: connection
+    sample: con_desk
+  - id: build_fee
+    question: What do you charge once for building a broker's site and handing it over?
+    help: Weigh how many listings and projects the broker has and how long their words take to approve. What agencies quote is in the sources.
+    kind: money
+    sample: "35000"
+  - id: monthly_fee
+    question: What do you charge each month for keeping the site up to date and passing on its enquiries?
+    help: Listing changes, rebuilding after each change, the form running on your Chausar, and the enquiry alerts.
+    kind: money
+    sample: "3000"
+  - id: part_months
+    question: For the month a broker's care plan starts and the month it ends, do you charge the full month or only the days?
+    help: "Full month: the whole monthly fee. By days: only the days the site was live with you."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: design
+    question: Which of the four designs do you show a new broker first?
+    help: "Plain suits many listings, Ledger an established firm, Courtyard family homes and launches, and Tower a premium single project. The broker can change it before the handover."
+    kind: select
+    options: [plain, ledger, courtyard, tower]
+    default: plain
+  - id: also_hindi
+    question: Should a new broker's site have Hindi pages as well as English?
+    help: Every Hindi word is approved like the English ones before it goes on the site.
+    kind: boolean
+    default: true
+  - id: payment_terms_days
+    question: How many days do brokers have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should brokers pay you? Give the account name and UPI id or bank details exactly as they should appear on the note with your invoice.
+    help: Never a password or a card number.
+    kind: text
+    sample: "Chhaya Web Desk, UPI chhaya@okhdfc"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for brokers in another state, or CGST and SGST for brokers in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998314"
+  - id: reverse_charge
+    question: Do your brokers pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public web pages when looking for brokers
+    why: The weekly search reads brokers' own websites and the state RERA authority's public register of agents. It only reads; it never fills in a form or signs in.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, copywriter]
+  - id: no-publishing
+    title: Nothing is put online by this desk
+    why: A site is handed over as a folder and a zip for the broker's own web person. Putting it on a server would need a connection you set up and agree to each time; this playbook has none.
+    rule: deny
+    tools: [sites.form_address, sites.restore, sites.archive]
+    agents: [desk-lead, copywriter]
+
+sources:
+  - id: maharera-ads
+    title: MahaRERA mandates prominent display of regulatory details in real estate ads
+    publisher: Free Press Journal
+    url: https://www.freepressjournal.in/mumbai/maharera-mandates-prominent-display-of-regulatory-details-in-real-estate-ads
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: "A news report that MahaRERA asks for the registration number, the authority's website and a QR code to be shown prominently in project advertisements, social media included, under sections 11(1)(a) and 11(2) of the RERA Act as reported. The circular itself was not read."
+  - id: completed-projects
+    title: Registration number not a must to market completed projects, says MahaRERA
+    publisher: Housing.com
+    url: https://housing.com/news/registration-number-not-must-to-market-completed-projects-maharera
+    checked: "2026-12-16"
+    review_by: "2027-03-31"
+    supports: A news report that completed projects may be exempt from showing a registration; unconfirmed, so the desk asks the broker for every project's number and holds a listing that needs one and has none.
+  - id: site-cost-brokers
+    title: Real estate website development cost in India
+    publisher: Codingclave
+    url: https://codingclave.com/guides/real-estate-website-development-cost-india-2026
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: "A vendor's guide putting a broker brochure site of ten to thirty listings at fifty thousand to one and a half lakh rupees and two to three weeks. Vendor figures, not a survey."
+  - id: site-cost-agents
+    title: Real estate agent website in India
+    publisher: Codingclave
+    url: https://codingclave.com/guides/real-estate-agent-website-india-2026
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: "The same vendor puts a solo agent's site at fifteen to forty thousand rupees and seven to fourteen days."
+  - id: portal-complaints
+    title: 99acres complaints
+    publisher: ConsumerComplaints.in
+    url: https://www.consumercomplaints.in/bycompany/99-acres-a536854.html
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Brokers complain of paying portals for leads that did not come or were not what was promised. Complaint posts, unverified one by one; they show the feeling, not a rate.
+  - id: response-time
+    title: The average real estate agent responds to leads in 917 minutes
+    publisher: DEV Community, citing Inman
+    url: https://dev.to/wilsonhoe/the-average-real-estate-agent-responds-to-leads-in-917-minutes-and-its-costing-them-56000year-4p8j
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A second-hand, US-based figure that web enquiries wait many hours for an answer. Used only to explain why enquiries are passed on at once, never quoted to a broker as a fact about India.
+  - id: dpdp-phasing
+    title: Analysis of India's DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    checked: "2026-12-16"
+    review_by: "2027-05-31"
+    supports: The Digital Personal Data Protection rules come into force in phases, with most duties reported for about May 2027; the form asks for consent and says what the number is used for already.
+
+changes:
+  - "1.0.0: first release."

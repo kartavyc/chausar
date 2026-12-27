@@ -1,0 +1,196 @@
+steps:
+  - id: start
+    title: Start the client once their answers are in
+    owner: owner
+    consumes: [the client's onboarding answers, mm_client]
+    produces: [mm_client.customer, mm_client.address, mm_month.month, mm_month.due_on, mm_month.needs_bank]
+    workflow: start-client#begin
+    how: Check that someone receives the report, that our invoices have an address and that the first month has ended, then start them. Their first month opens at once. The start is refused and says what is missing.
+    if_fails: A first month that has not ended is the usual cause; ask the client for a month that is over.
+  - id: layouts
+    title: Confirm how each kind of file is read
+    owner: owner
+    consumes: [the client's first file of each kind]
+    produces: [the layout of the client's trial balance and bank balances]
+    workflow: take-file#propose_own
+    how: "The first time a kind of file comes, the file reader names its columns and code checks they are really in the file and builds the layout. Open Client files, read each column against real rows and confirm it."
+    if_fails: If the file reader cannot name a needed column, you are told which, and you propose the layout yourself or ask the client for a plainer export, one row for each ledger with debit and credit columns.
+  - id: intake
+    title: Read each file the client sends
+    owner: owner
+    consumes: [the file as the client exported it, mm_month]
+    produces: [mm_ledger.ledger, mm_ledger.ledger_group, mm_ledger.opening_dr, mm_ledger.opening_cr, mm_ledger.debit, mm_ledger.credit, mm_ledger.closing_dr, mm_ledger.closing_cr, mm_ledger.client, mm_ledger.month, mm_bank.bank_ledger, mm_bank.statement_balance, mm_bank.client, mm_bank.month, mm_refused.reasons]
+    workflow: take-file#read
+    checks: [files_complete]
+    how: "Save the file as the client sent it, then give its month, its kind and where it is saved. It is read with the layout confirmed for this client and kind: every column must be known to the layout and every row must fit, or the file is refused whole and the client gets a note naming the row and column. A trial balance that names another business is refused. A file that fits waits for you on Client files and counts only when you accept it. The same file twice is not read twice."
+    if_fails: A refused file is listed in the client's note and nothing from it is kept. If the same file keeps failing, look at its header together with the client; if their software changed its export, propose the layout again and confirm it.
+  - id: accept
+    title: Note each accepted file on its month
+    owner: owner
+    consumes: [a file you accepted on Client files]
+    produces: [mm_month.has_tb, mm_month.has_bank, mm_month.tb_import, mm_month.bank_import, mm_month.tb_file, mm_month.bank_file, mm_month.tb_names_client]
+    workflow: file-accepted#note
+    how: When you accept a file, code notes it on its month. A newer file of the same kind replaces the earlier one, whose lines are archived so nothing counts twice.
+    if_fails: A trial balance accepted by mistake that names another business is not noted, and you are told.
+  - id: groups
+    title: Place a group the desk does not know
+    owner: owner
+    consumes: [a month that stopped on a group it does not know, the client's answer]
+    produces: [mm_group.client, mm_group.group_name, mm_group.section]
+    how: "Ask the client which line of the report the group belongs to (sales, purchases, direct expenses, other income, indirect expenses, bank, cash, receivables, payables, or another balance sheet line), add it as a group line on the client, and move the month back to ready."
+    if_fails: If the client cannot say, the month is held; a group placed on a guess would change a margin.
+  - id: check
+    title: Work out the month in code
+    owner: owner
+    consumes: [mm_ledger, mm_bank, mm_group, last month's report, the tolerance and the percent you set]
+    produces: [mm_month.ledgers_count, mm_month.placed_count, mm_month.bank_ledgers_count, mm_month.rows_off_count, mm_month.tb_opening_dr, mm_month.tb_opening_cr, mm_month.tb_debits, mm_month.tb_credits, mm_month.tb_closing_dr, mm_month.tb_closing_cr, mm_month.sales, mm_month.purchases, mm_month.direct_expenses, mm_month.stock_change, mm_month.cost_of_sales, mm_month.gross_profit, mm_month.other_income, mm_month.operating_expenses, mm_month.net_profit, mm_month.cash_bank, mm_month.receivables, mm_month.payables, mm_month.gross_margin_bp, mm_month.net_margin_bp, mm_month.bank_diff_total, mm_month.bank_diff_count, mm_month.exceptions_count, mm_exception.amount]
+    workflow: close-month#calc
+    checks: [tb_balances, rows_agree, all_placed, profit_adds_up, exception_traceable]
+    how: "Each working day code works out months whose files are in, in whole paise: the trial balance must balance and agree row by row, every ledger goes to one line by its group, the profit and loss and the ratios are added up, each bank ledger is compared with the balance sent, and the month is compared ledger by ledger with the month before when the desk reported it."
+    if_fails: A month with an unknown group, a trial balance that does not balance, rows that do not agree or more ledgers than one run reads comes to you with the reason, and nothing is prepared.
+  - id: report
+    title: Prepare the month's report
+    owner: owner
+    consumes: [mm_month, the items found]
+    produces: [the monthly report to the client, mm_month.reported_on]
+    workflow: close-month#report_send
+    checks: [no_tax_advice, unaudited_shown, plain_words]
+    approval: true
+    how: Code renders the report from the month's figures and items, and outreach holds it for your approval. Read the items against the client's rows before you approve.
+    if_fails: A report that fails its checks is not prepared; the month comes to you with the reason.
+  - id: chase
+    title: Ask for files that are missing
+    owner: owner
+    consumes: [mm_month]
+    produces: [mm_month.last_chased_on, a request for the missing files]
+    workflow: close-month#chase_send
+    checks: [chase_due]
+    approval: true
+    how: Once the files were due and the days you set have passed, the desk asks for exactly the missing ones, then waits a week before asking again.
+    if_fails: A month still waiting long after its due date comes to you to decide whether to hold it.
+
+checks:
+  - id: files_complete
+    title: Every file the month needs is in
+    applies_to: mm_month
+    kind: rule
+    rule: "fields.has_tb and (fields.has_bank or not fields.needs_bank)"
+    severity: block
+    fail: The trial balance, or the bank balances the client asked to have compared, has not been accepted for this month.
+  - id: chase_due
+    title: The client should be asked for what is missing
+    applies_to: mm_month
+    kind: rule
+    rule: "state == 'waiting' and days_since(fields.due_on) >= params.chase_after_days and (empty(fields.last_chased_on) or days_since(fields.last_chased_on) >= 7)"
+    severity: block
+    fail: Not yet. The month is not waiting, the files are not yet late, or the client was asked less than a week ago.
+  - id: tb_balances
+    title: The trial balance balances
+    applies_to: mm_month
+    kind: rule
+    rule: "fields.tb_opening_dr == fields.tb_opening_cr and fields.tb_debits == fields.tb_credits and fields.tb_closing_dr == fields.tb_closing_cr"
+    severity: block
+    fail: The opening balances, the debits and credits of the month, or the closing balances do not balance, so the books cannot be reported on.
+  - id: rows_agree
+    title: Every ledger's opening, debits, credits and closing agree
+    applies_to: mm_month
+    kind: rule
+    rule: "fields.rows_off_count == 0"
+    severity: block
+    fail: For some ledgers the opening balance plus debits less credits is not the closing balance, so the file cannot be relied on.
+  - id: all_placed
+    title: Every ledger is on one line of the report
+    applies_to: mm_month
+    kind: rule
+    rule: "fields.ledgers_count > 0 and fields.placed_count == fields.ledgers_count"
+    severity: block
+    fail: Some ledger is on no line of the report, so a figure would be left out.
+  - id: profit_adds_up
+    title: The profit is the sum of its lines
+    applies_to: mm_month
+    kind: rule
+    rule: "fields.cost_of_sales == fields.purchases + fields.direct_expenses and fields.gross_profit == fields.sales - fields.cost_of_sales and fields.net_profit == fields.gross_profit + fields.other_income - fields.operating_expenses"
+    severity: block
+    fail: The gross profit or the net profit is not what its lines add up to.
+  - id: unaudited_shown
+    title: The report says it is management information and unaudited
+    applies_to: message
+    kind: rule
+    rule: "any_of(text, ['Management information, unaudited'])"
+    severity: block
+    fail: The report does not say in its first lines that it is management information and unaudited.
+  - id: exception_traceable
+    title: An item says what the files show and the rows it comes from
+    applies_to: mm_exception
+    kind: rule
+    rule: "not empty(fields.detail) and not empty(fields.rows) and (fields.amount >= 0)"
+    severity: block
+    fail: The item has no explanation or no rows behind it.
+  - id: no_tax_advice
+    title: The text gives information, not advice
+    applies_to: message
+    kind: rule
+    rule: "not any_of(text, ['you should claim', 'you must file', 'tax advice on', 'reduce your tax', 'lower your tax', 'save tax', 'avoid tax', 'evade', 'guaranteed', 'you should invest', 'you should borrow', 'we certify', 'audited by'])"
+    severity: block
+    fail: The text advises, certifies or promises a result. Reports show what the books say and leave the meaning to the client and their accountant.
+  - id: plain_words
+    title: The report reads plainly
+    applies_to: message
+    kind: judge
+    rubric:
+      - Every item says which ledger, how much and which row, in words an owner would use.
+      - Nothing is stated as certain that depends on the accountant's view, and no result is promised.
+      - A missing file, a file not compared or an unchecked part is said plainly and not hidden in a total.
+    severity: warn
+    fail: The reviewer found the report unclear or too certain; change it before approving.
+
+evidence:
+  - id: file-register
+    what: Each file received, with its checksum, kind, rows read, rows left out and whether it was accepted or refused with the reason.
+    proves: Which files each figure was worked out from, and that a file seen twice was read once.
+    kind: record
+    required_for: [intake, accept]
+  - id: item-rows
+    what: Each item with its kind, its amount, what the files show and the rows of the trial balance or the bank balances it comes from.
+    proves: That every item in the report traces to rows in the client's own files.
+    kind: record
+    required_for: [check, report]
+
+exceptions:
+  - id: month-late
+    when: A month's files are long overdue after the client was asked.
+    handled_by: owner
+    action: Ask the client what is stopping them. A month is never reported without the trial balance; hold it if a file cannot be had.
+    raise_after_hours: 120
+    detect: {type: mm_month, state: waiting, if: "days_since(fields.due_on) >= 14"}
+  - id: month-stopped
+    when: The work stopped a month, because its trial balance does not balance or its rows do not agree, a group is unknown, it has more ledgers than one run reads, its figures did not tie or its report failed its words check.
+    handled_by: owner
+    action: Read the reason on the month. For an unknown group, ask the client which line it belongs to and add it as a group line on the client. For a trial balance that does not balance, ask the client's accountant for a corrected export. When it is put right, move the month back to ready.
+    raise_after_hours: 24
+    detect: {type: mm_month, state: needs_owner}
+  - id: bank-differs
+    when: A bank ledger does not agree with the balance on the bank statement.
+    handled_by: owner
+    action: The report asks the client and their accountant and the month still goes. Do not suggest what the difference is.
+  - id: changed-columns
+    when: A client's software exports its trial balance with different columns.
+    handled_by: owner
+    action: The file is refused and the client told. If the new columns are how they will export from now on, propose the layout again from the new file and confirm it with real rows.
+  - id: figures-change-request
+    when: A client asks for a figure to be changed, left out or shown differently.
+    handled_by: owner
+    action: Decline in writing. The desk reports what the books say and shows the rows; the client and their accountant decide what to do with them.
+    raise_after_hours: 24
+    detect: {type: mm_client, if: "fields.wants_figures_changed and state != 'declined' and state != 'ended'"}
+  - id: wrong-business
+    when: A trial balance names a business that is not the client's.
+    handled_by: owner
+    action: It is refused and the client asked for their own. If you accepted it by mistake, it is not noted on the month and nothing is worked out from it.
+
+first_delivery:
+  - Answer the install questions, including your price and the amounts at which a bank difference or a moved ledger is asked about; nothing is sent until you approve it.
+  - Read the note the first weekly search prepares for an accountant and change it until you would sign it.
+  - With your first client, report one past month together. Open their real trial balance export and see that it has one row for each ledger with its group and separate debit and credit columns, and confirm its layout against real rows, before promising a date.
+  - Read every figure of the first report against the client's own books before you approve it, and ask their accountant whether the groups put each ledger on the right line.
+  - After three months, compare your own minutes with the assumptions in the economics, and replace the estimates.

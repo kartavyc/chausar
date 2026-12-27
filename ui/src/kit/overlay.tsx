@@ -1,0 +1,285 @@
+import { X } from "lucide-react";
+import { Dialog as D, Popover as P, Tooltip as T } from "radix-ui";
+import { type ComponentProps, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { t } from "@/i18n";
+import { Button, IconButton } from "./button";
+import { cx } from "./cx";
+import { store, useStore } from "./store";
+
+export const TipProvider = ({ children }: { children: ReactNode }) => (
+  <T.Provider delayDuration={450} skipDelayDuration={200}>
+    {children}
+  </T.Provider>
+);
+/** A short label on hover or focus. Never the only place something is said. */
+export function Tip({
+  text,
+  children,
+  side,
+}: {
+  text: ReactNode;
+  children: ReactNode;
+  side?: "top" | "right" | "bottom" | "left";
+}) {
+  return (
+    <T.Root>
+      <T.Trigger asChild>{children}</T.Trigger>
+      <T.Portal>
+        <T.Content
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          className="anim-pop z-50 max-w-72 rounded-sm bg-fg px-2 py-1 text-sm text-bg [&_kbd]:text-inherit"
+        >
+          {text}
+        </T.Content>
+      </T.Portal>
+    </T.Root>
+  );
+}
+
+export const panelLook = "z-40 rounded-lg border border-line bg-surface text-fg shadow-lift outline-none";
+
+export function Popover({
+  trigger,
+  children,
+  align = "start",
+  side,
+  className,
+  open,
+  onOpenChange,
+  label,
+}: {
+  trigger: ReactNode;
+  children: ReactNode;
+  align?: "start" | "center" | "end";
+  side?: "top" | "bottom" | "left" | "right";
+  className?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  label?: string;
+}) {
+  return (
+    <P.Root open={open} onOpenChange={onOpenChange}>
+      <P.Trigger asChild>{trigger}</P.Trigger>
+      <P.Portal>
+        <P.Content
+          aria-label={label}
+          align={align}
+          side={side}
+          sideOffset={6}
+          collisionPadding={8}
+          className={cx(
+            "anim-pop",
+            panelLook,
+            "max-h-(--radix-popover-content-available-height) overflow-auto p-3",
+            className,
+          )}
+        >
+          {children}
+        </P.Content>
+      </P.Portal>
+    </P.Root>
+  );
+}
+export const PopoverClose = P.Close;
+
+type DialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  /** One line under the title when the title alone does not say what will happen. */
+  about?: ReactNode;
+  children?: ReactNode;
+  /** Buttons, main one last. */
+  actions?: ReactNode;
+  width?: "sm" | "md" | "lg";
+  onOpenAutoFocus?: ComponentProps<typeof D.Content>["onOpenAutoFocus"];
+  /** Where focus goes back to when it closes, for a dialog opened without a trigger of its own. */
+  returnTo?: RefObject<HTMLElement | null>;
+};
+const widths = { sm: "max-w-[26rem]", md: "max-w-[34rem]", lg: "max-w-[48rem]" };
+
+/**
+ * The last thing that had focus outside any window. A window can take focus before it is told it
+ * opened (a field with autoFocus), so this is what it gives focus back to.
+ */
+let lastOutside: HTMLElement | null = null;
+if (typeof document !== "undefined")
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const el = e.target;
+      if (el instanceof HTMLElement && !el.closest("[role=dialog],[role=alertdialog]")) lastOutside = el;
+    },
+    true,
+  );
+
+/** What scrolls in a window. With nothing in it to stop at, it is a stop itself, so the arrow keys can scroll it. */
+function Body({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [stop, setStop] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const look = () =>
+      setStop(
+        el.scrollHeight > el.clientHeight + 1 &&
+          !el.querySelector("a[href],button:not(:disabled),input,select,textarea,[tabindex='0']"),
+      );
+    look();
+    const size = new ResizeObserver(look);
+    size.observe(el);
+    const more = new MutationObserver(look);
+    more.observe(el, { childList: true, subtree: true });
+    return () => {
+      size.disconnect();
+      more.disconnect();
+    };
+  }, []);
+  return (
+    <div ref={ref} tabIndex={stop ? 0 : undefined} className="min-h-0 flex-1 overflow-auto px-5 py-4">
+      {children}
+    </div>
+  );
+}
+
+/** For a decision or a short form. On a phone it rises from the bottom. */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  about,
+  children,
+  actions,
+  width = "md",
+  onOpenAutoFocus,
+  returnTo,
+}: DialogProps) {
+  // Whatever had focus outside when it first showed opened it, trigger or not.
+  const [opener] = useState(() => ({ current: lastOutside }));
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      <D.Portal>
+        <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
+        <D.Content
+          onOpenAutoFocus={onOpenAutoFocus}
+          onCloseAutoFocus={(e) => {
+            const back = returnTo?.current ?? opener.current;
+            if (!back?.isConnected) return;
+            e.preventDefault();
+            back.focus();
+          }}
+          {...(about ? {} : { "aria-describedby": undefined })}
+          className={cx(
+            "anim-sheet fixed left-1/2 top-[12vh] z-40 flex max-h-[80vh] w-[calc(100vw-2rem)] -translate-x-1/2 flex-col [--sheet-x:0] [--sheet-y:8px]",
+            "narrow:bottom-0 narrow:left-0 narrow:top-auto narrow:max-h-[calc(100dvh-5.5rem-env(safe-area-inset-top))] narrow:w-full narrow:max-w-none narrow:translate-x-0 narrow:rounded-b-none",
+            panelLook,
+            widths[width],
+          )}
+        >
+          <header className="flex items-start gap-3 px-5 pt-4">
+            <div className="min-w-0 flex-1">
+              <D.Title className="text-lg font-semibold">{title}</D.Title>
+              {about && <D.Description className="mt-1 text-fg2">{about}</D.Description>}
+            </div>
+            <D.Close asChild>
+              <IconButton icon={X} label={t("Close")} size="sm" className="-mr-1.5 touch:-mt-1.5" plainTip />
+            </D.Close>
+          </header>
+          <Body>{children}</Body>
+          {actions && (
+            <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+              {actions}
+            </footer>
+          )}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+/** Slides in from the side and keeps the screen behind it in view. */
+export function Sheet({
+  open,
+  onOpenChange,
+  title,
+  side = "right",
+  children,
+  className,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  side?: "left" | "right";
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      <D.Portal>
+        <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
+        <D.Content
+          aria-describedby={undefined}
+          className={cx(
+            "anim-sheet fixed inset-y-0 z-40 flex w-[min(28rem,92vw)] flex-col border-line bg-bg shadow-lift outline-none",
+            side === "right" ? "right-0 border-l" : "left-0 border-r [--sheet-x:-16px]",
+            className,
+          )}
+        >
+          <D.Title className="sr-only">{title}</D.Title>
+          {children}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+// --- asking before something that cannot be undone -------------------------------------------------
+
+type Ask = { title: string; about?: ReactNode; action: string; danger?: boolean };
+const asking = store<{ ask: (Ask & { answer: (yes: boolean) => void }) | null }>(null, { ask: null });
+
+/** `if (await confirm({ title: "Delete 3 files?", action: "Delete", danger: true })) ...` */
+export function confirm(ask: Ask): Promise<boolean> {
+  return new Promise((resolve) =>
+    asking.set({
+      ask: {
+        ...ask,
+        answer: (yes) => {
+          asking.set({ ask: null });
+          resolve(yes);
+        },
+      },
+    }),
+  );
+}
+export function ConfirmHost() {
+  const { ask } = useStore(asking);
+  // Keep the words while it closes.
+  const [last, setLast] = useState(ask);
+  if (ask && ask !== last) setLast(ask);
+  const shown = ask ?? last;
+  return (
+    <Dialog
+      open={ask !== null}
+      onOpenChange={(o) => !o && ask?.answer(false)}
+      title={shown?.title ?? ""}
+      about={shown?.about}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={() => ask?.answer(false)}>{t("Cancel")}</Button>
+          <Button
+            kind="primary"
+            autoFocus
+            className={shown?.danger ? "bg-fail! text-bg! hover:brightness-95" : undefined}
+            onClick={() => ask?.answer(true)}
+          >
+            {shown?.action}
+          </Button>
+        </>
+      }
+    />
+  );
+}

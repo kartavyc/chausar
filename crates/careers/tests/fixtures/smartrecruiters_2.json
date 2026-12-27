@@ -1,0 +1,56 @@
+{
+ "offset": 2,
+ "limit": 2,
+ "totalFound": 3,
+ "content": [
+  {
+   "id": "744003",
+   "name": "Product Operations Manager",
+   "uuid": "744003",
+   "jobAdId": "744003",
+   "defaultJobAd": false,
+   "refNumber": "REF1",
+   "company": {
+    "identifier": "orbitlabs",
+    "name": "Orbit Labs"
+   },
+   "releasedDate": "{{-7}}",
+   "location": {
+    "city": "Bengaluru",
+    "region": "KA",
+    "country": "in",
+    "remote": true,
+    "hybrid": false,
+    "fullLocation": "Bengaluru, India"
+   },
+   "industry": {
+    "id": "computer_software",
+    "label": "Computer Software"
+   },
+   "department": {
+    "id": "1",
+    "label": "Engineering"
+   },
+   "function": {
+    "id": "information_technology",
+    "label": "Information Technology"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "mid_senior_level",
+    "label": "Mid-Senior Level"
+   },
+   "customField": [],
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/orbitlabs/postings/744003",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   }
+  }
+ ]
+}

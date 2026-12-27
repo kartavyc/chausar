@@ -1,0 +1,200 @@
+customer:
+  who: Owner or marketer at a small direct-to-consumer brand, restaurant, clinic, coaching business or local shop that wants a handful of creators to promote one launch, sale, festival or new outlet, and has no one to find creators, agree terms, brief them and chase the posts.
+  size: One to fifty people; the owner or one marketer decides, and answers on drafts between other work.
+  where: India, starting with brands in the owner's own city that already tag or pay creators and with D2C founders the owner can reach through communities and introductions.
+  buyer: The founder or marketing lead who holds the budget. The same person, or a nominated approver, must answer drafts quickly.
+  signals:
+    - A launch, a festival season, a new outlet or a sale is a few weeks away and nothing is planned for creators yet.
+    - Their own account tags a few creators from time to time, mostly arranged by direct message, with no written terms.
+    - "They tell you a collaboration went badly: a post that never came, a missing ad label, a creator who was never paid, or reach that was not what was shown."
+    - They ask what a creator should cost and cannot tell a fair quote from an inflated one.
+  not_for:
+    - Brands that want reviews or comments written by people who did not use the product, bought followers or likes, or posts that hide that they are paid. The desk declines these.
+    - Health, medical, supplement or finance claims that no qualified professional has checked, and alcohol or tobacco promoted under another name. The desk declines these and says why.
+    - Brands that cannot ship a product or hold the budget before posting starts, or that will not pay creators on written terms.
+    - Brands that want a promise of sales or followers. The desk reports what happened, with where each figure came from.
+
+problem:
+  statement: Brands lose weeks finding creators who are real, getting each one to a clear written agreement, and chasing drafts, ad labels, posts and figures. Creators say brands and agencies pay late. Results are reported as screenshots with no date or source, so nobody can say what a campaign did.
+  cost: Posts arrive late or not at all, go live without the ad label, and creators who feel unpaid go quiet. The brand carries the risk of a regulator's notice that names both the brand and the creator, and cannot tell afterwards what the money bought. See the sources on payment delays and on what each side pays.
+  alternatives:
+    - The founder messages creators one by one on the app, agrees things in chat and never writes terms down; nothing is tracked and payment is whenever someone remembers.
+    - A creator marketplace or agency sets the whole campaign up for a fee; see the pricing sources for what they say creators cost. The agency fee itself is unknown and must be learned from quotes.
+    - Spreadsheets and chat groups kept by one person; they work for three creators and break at ten.
+    - Paying for reach by buying followers or engagement, which is a platform and consumer-law risk and is refused here.
+
+outcome:
+  statement: An agreed number of creator posts go live, each carrying the ad label the agreement names, each followed from brief to draft to approval to live post, with the figures the creator or the brand supplied kept with their source and date, creators paid on the agreed days by the owner, and a final report that says what was done and what could not be checked.
+  measured_by: [posts_live, posts_on_time, label_right_first_time, creator_payments_paid, creators_in_campaign]
+
+offer:
+  name: Influencer campaign, run end to end
+  summary: We agree the brief with you, find and check creators, invite them politely, put every fee, usage right, date and ad label in written terms before work starts, follow each post from draft to live, collect the figures with their source and date, track what each creator is owed, and report what the campaign did.
+  deliverables:
+    - what: A written brief you approve, naming the product, what may and may not be said, the hashtags, the link and code, the dates and the ad label every post must carry.
+      by: [brief]
+    - what: A checked shortlist of creators, each with followers and engagement shown with where the figure came from and on what date, for you to approve before anyone is written to.
+      by: [find, vet]
+    - what: One polite first message to each approved creator from our desk, and written terms for each who says yes, in exact words the creator agrees to before any work starts.
+      by: [invite, terms]
+    - what: Every post followed from draft to approval to live link, with at most the rounds of changes you agreed, the ad label checked in the draft and again on the live post, and a stop for you when something is wrong.
+      by: [drafts, review, verify]
+    - what: Figures for each post at two points after it goes live, taken from what the creator or you send, each with its source and date, never estimated by us.
+      by: [results]
+    - what: A sheet of who is owed what and when, so you can pay each creator yourself, and a note to each creator once you have paid.
+      by: [payments]
+    - what: A weekly update while the campaign runs, and a final report that says what was delivered, what each figure rests on and what we could not check.
+      by: [update, report]
+  includes:
+    - what: A fixed number of rounds of changes on each draft, set when we agree the brief. A further round needs your yes and the creator's.
+      by: [review]
+    - what: Our invoice for the campaign, listing what it covers.
+      by: [bill]
+  excludes:
+    - Paying creators. We prepare the sheet and track it; you pay from your own bank, and nothing here moves money.
+    - Reading or posting on Instagram or any other platform by machine, direct messages to creators, buying followers or likes, and fake reviews.
+    - Medical, supplement and finance claims, and promotion of alcohol or tobacco under another name.
+    - Legal advice, contracts beyond the plain terms in our templates, tax filings, and replying to a regulator's notice for you.
+    - Promising sales, reach or followers.
+  cycle: One campaign, usually four to eight weeks from brief to final report, with a daily run for drafts, posts and payments and a weekly update to the brand.
+  pilot: A first campaign of five creators with one brand, with fees paid half before posting, to learn the owner's real hours per creator before pricing more.
+
+pricing:
+  model: A fixed fee for the campaign plus a fee for each creator who completes their posts. Creator fees are the brand's cost and are agreed separately with each creator; they are not our price.
+  components:
+    - id: campaign_fee
+      label: Campaign set-up and management
+      kind: fixed
+      price: campaign_fee
+      when: Billed once, when the campaign's final report has gone to the brand.
+    - id: per_creator
+      label: Each creator who completed their posts
+      kind: per_unit
+      price: per_creator_fee
+      unit: creator
+      when: Billed once with the campaign fee, for the creators counted at the final report.
+  guidance:
+    - Agencies sell creator campaigns at a fee on top of creator fees or as a share of the whole budget; the actual figure is unknown. Ask three agencies for a quote before you set yours.
+    - Weigh your own hours per creator on drafts, changes and chasing. The first campaign should be timed, because that number sets what one person can run.
+    - Creator fees are the brand's money and are never part of your price; show them as a separate pass-through line on your own invoice, from the payment sheet.
+    - Require the brand to pay a part of the creator budget before creators are asked to post, so you are never paying creators with your own money while the brand is late.
+    - Never price by promising a result. Report what the figures show, with their sources.
+
+economics:
+  assumptions:
+    - id: creators_per_campaign
+      label: Creators in one campaign
+      value: 8
+      unit: creators
+      source: estimate
+      note: From the research note's pilot of eight micro creators for a new outlet. Measure with the first three campaigns by counting agreements that reach the complete state.
+    - id: creator_fee_avg
+      label: Average creator fee
+      value: 8000
+      unit: rupees
+      source: lilach-rates
+      note: A vendor's range for micro creators; most quotes sit at its low end. Replace with the average of the fees actually agreed, which the agreements hold.
+    - id: owner_hours_per_creator
+      label: Owner hours per creator for the whole campaign
+      value: 3
+      unit: hours
+      source: estimate
+      note: Approvals, terms, changes, verifying live posts and paying. Time it on the first campaign and replace it.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn on other paid work.
+    - id: compute_cost
+      label: Model and messaging cost per campaign
+      value: 1500
+      unit: rupees
+      source: estimate
+      note: Reading perhaps eighty replies and drafts. Check the provider's usage report after the first campaign.
+  formulas:
+    - id: creator_fees_total
+      label: Creator fees the brand carries
+      expr: a.creators_per_campaign * a.creator_fee_avg
+      unit: rupees
+    - id: our_revenue
+      label: Our revenue per campaign
+      expr: params.campaign_fee + params.per_creator_fee * a.creators_per_campaign
+      unit: rupees
+    - id: our_cost
+      label: Our cost per campaign
+      expr: a.owner_hours_per_creator * a.creators_per_campaign * a.owner_hour_value + a.compute_cost
+      unit: rupees
+    - id: margin_per_campaign
+      label: Margin per campaign
+      expr: f.our_revenue - f.our_cost
+      unit: rupees
+    - id: float_at_risk
+      label: Most the owner pays out before the brand's final payment, if the brand has paid nothing
+      expr: f.creator_fees_total * params.advance_percent / 100
+      unit: rupees
+    - id: brand_budget_needed
+      label: Budget a brand needs for one campaign
+      expr: f.creator_fees_total + f.our_revenue
+      unit: rupees
+  sensitivity:
+    - Owner hours per creator decide how many campaigns one person can run; time the first campaign.
+    - The number of rounds of changes you allow is the main place hours leak away.
+    - The share of the creator budget the brand pays up front decides the float risk; never start posting without it.
+
+limits:
+  - id: ad-disclosure
+    kind: ethics
+    rule: Under the advertising self-regulator's influencer guidelines an ad must carry a clear disclosure label that is upfront in the post itself; a note in the profile is not enough, and both the brand and the creator can receive a notice. The label has accepted wordings and, for video, a rule about how long it stays on screen.
+    handling: Every agreement names the label for the campaign. The draft caption is checked for that label before the brand sees it, the live post is looked at by a person and the label recorded, and a post without it goes back to the creator for a fix within a day, with the payment of the balance held. The exact accepted wordings and the on-screen duration rule are in check_before_relying and are not quoted to anyone.
+    sources: [asci-faq]
+    enforced_by: [label_in_caption, label_seen_on_post]
+  - id: endorsement-rules
+    kind: law
+    rule: The Central Consumer Protection Authority's endorsement guidance makes advertisers and endorsers answerable for undisclosed paid promotion and for claims they have not checked, with fines reported for a first and a repeat offence. Reports of the dates and amounts conflict.
+    handling: The amounts and dates are never stated to anyone. Brand claims allowed and not allowed are written into the brief, creators agree to say only what the brief allows, and a campaign that needs claims nobody has substantiated is declined.
+    sources: [inc42-ccpa]
+    enforced_by: [claims_not_in_caption]
+  - id: health-finance
+    kind: professional
+    rule: Health, medical, supplement and finance promotions carry extra rules from the advertising self-regulator, including review by a qualified professional.
+    handling: A brand that sells in these areas, or asks creators to claim a cure or a return, is declined by the qualification rules before anyone is written to. The desk does not advise on what such a claim may say.
+    sources: [entrepreneur-asci-health]
+    enforced_by: [claims_not_in_caption]
+  - id: platform-terms
+    kind: platform
+    rule: Instagram's platform rules allow reading an account's own insights through Meta's official interface after app review, and they do not allow automated collection or messaging that the rules do not permit. The research note says no scraping against terms and publishing only through official tools.
+    handling: No step in this playbook reads Instagram, sends a direct message, follows, likes or posts. A person looks at public profiles and posts and records what they saw with the date. Creator figures come from the creator's own screenshot or export, or from the brand's own account where the owner has been given access. The official interface needs a connector that does not exist yet; its manual path is the creator's export.
+    sources: [meta-graph]
+  - id: cold-contact
+    kind: privacy
+    rule: A creator's business email address is personal data. The first message to someone who has not asked for it is sent once, says how the address was found, says plainly that it is an offer of paid work, and can be stopped by replying stop; a no or a stop is final.
+    handling: Outreach sends one first message per creator, ever, holds each text for the owner's approval, honours the do-not-contact list across all brands, and a creator who says no or stop is marked declined and never written to again by any campaign. Only addresses a creator publishes for business enquiries are used.
+    sources: [asci-faq]
+    enforced_by: [creator_may_be_asked]
+  - id: creator-privacy
+    kind: privacy
+    rule: What one creator is paid, and the brand's budget, are private to the owner. A creator sees only their own fee, terms and posts. The brand sees what the agreement says it may see; unless a creator agreed to it, the brand sees fees only as one total.
+    handling: Messages to a creator are rendered from that creator's own agreement, the campaign brief and the creator's own record, and nothing else; the brand's budget is never on a record a creator message can read. The messages to the brand list handles, drafts, live links and figures, never contact details. Two checks read the finished text for the other creators' fee and the budget before it leaves.
+    sources: [asci-faq]
+    enforced_by: [no_fees_in_creator_text, no_private_in_brand_text]
+  - id: honest-figures
+    kind: ethics
+    rule: A reach or result figure is a fact about something on a date, from a person or a document. A model's guess presented as a measurement misleads the brand.
+    handling: Every figure is stored with its source (creator screenshot, creator export, what a person saw on a public page, or the brand's own report) and the date it was true. A person confirms what was read from a screenshot. Reports show the source and date beside each figure and say which numbers we did not check. Nothing is estimated.
+    sources: [meta-graph]
+    enforced_by: [figure_labelled, figures_fresh]
+  - id: owner-pays
+    kind: professional
+    rule: Money moves only when the owner moves it.
+    handling: The playbook prepares a sheet of payments due and records each one the owner says was made, with its bank reference. It never pays, never holds the brand's money and never stores a creator's bank details; the creator sends them in their own reply and the owner reads them there.
+    sources: [exchange4media-delays]
+    enforced_by: [paid_has_reference]
+
+check_before_relying:
+  - The exact list of disclosure labels the advertising self-regulator accepts, where the label must appear, and the rule on how long it stays on screen for video. The research note reports a list and a one-third-of-length rule from the regulator's FAQ page, but this playbook's author could not re-open that page. The label is the owner's choice for each campaign, and the owner should read the page before the first campaign. No message quotes any of it.
+  - What the endorsement guidance requires of advertisers and endorsers, and the fines and effective dates. Press reports conflict between 2022 and 2023, and the note says to verify through the government's own press release. Nothing a customer reads mentions fines.
+  - Whether Instagram's terms allow a person at the desk to look at a public profile while working for a client, and what the official interface for branded-content insights needs from a creator. Not read in an official text. The playbook has no step that reads Instagram by machine.
+  - Whether cold email to a creator's published business address needs anything more under India's data protection rules than outreach already does (one message, how found, stop). The rules were read only through news reports. The first message says how the address was found and can be stopped by a reply.
+  - What a fee and usage-right clause should say for paid advertising use of a creator's post. The terms template names usage as organic only, brand repost, or paid advertising for a number of days, and the owner should have a lawyer look at the template once before the first agreement.
+  - How tax applies to the owner's pass-through of creator fees, and whether creators in the roster need to be paid with tax deducted. Ask your accountant; nothing here works it out.

@@ -1,0 +1,21 @@
+# Every page of a rival is looked at and none shows a change, and one needed a login. The brief still goes: it lists the pages that were looked at and found
+# unchanged, the page that could not be used and why, and says there is nothing to suggest. Every approval and choice is the scenario's, standing in for the owner as a test.
+id: quiet-month
+title: "A month in which nothing changed still gets a brief"
+kind: edge
+fixtures:
+  - fixtures/lotus.yaml
+model: []
+steps:
+  # Mid January 2027.
+  - {"next_day": {"days": 13}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Lamp: price page", "client": "$fixture:lotus", "competitor": "$fixture:lamp", "kind": "nothing_new", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The price page lists the same items and prices as last month.", "source_url": "https://lamplane.example/prices", "captured_on": "2027-01-12", "snapshot_ref": "saved/lotus/2027-01/lamp-prices.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Lamp: new arrivals", "client": "$fixture:lotus", "competitor": "$fixture:lamp", "kind": "nothing_new", "site_allows": "allowed", "needs_login": false, "is_that_rival": true, "what": "The new arrivals page lists the same items as last month.", "source_url": "https://lamplane.example/new", "captured_on": "2027-01-12", "snapshot_ref": "saved/lotus/2027-01/lamp-new.txt"}}, "expect": {}}}
+  - {"call": {"op": "objects.create", "input": {"type": "cm_capture", "fields": {"label": "Lamp: trade page", "client": "$fixture:lotus", "competitor": "$fixture:lamp", "kind": "news", "site_allows": "allowed", "needs_login": true, "is_that_rival": true, "what": "A page for trade buyers.", "first_look": true, "source_url": "https://lamplane.example/trade", "captured_on": "2027-01-12", "snapshot_ref": "saved/lotus/2027-01/lamp-trade.txt"}}, "expect": {}}}
+  - {"workflow": {"id": "check-month", "answers": {"draft": {"written": 0}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_capture", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  - {"workflow": {"id": "prepare-briefs", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "dev@lotuslamps.example", "contains": "Showed something to report, a change since last month or a page seen for the first time: 0"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:lotus", "event": "end"}, "expect": {}}}

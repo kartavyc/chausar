@@ -1,0 +1,29 @@
+format: chausar.package/1
+kind: workflow
+id: friday-money-note
+version: 1.0.0
+title: Friday money note
+summary: Every Friday afternoon, an agent writes you five lines on the week's money.
+description: |
+  Every Friday at 16:00 it reads the month's money summary and who owes what, asks your lead agent
+  to write five plain lines on them, and puts the note on your board. The agent only reads what
+  this workflow gives it.
+category: reports
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+may:
+  - agents.ask
+  - money.receivables
+  - money.summary
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+  - records: payment
+tags: [reports, weekly]

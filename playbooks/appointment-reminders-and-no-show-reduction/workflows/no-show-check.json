@@ -1,0 +1,241 @@
+{
+ "id": "no-show-check",
+ "title": "Ask whether clients came",
+ "summary": "Every hour, code finds appointments that started more than an hour ago and are still booked or confirmed, and asks you once for each whether the client came. You ask the practice and answer; it feeds the weekly report.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Appointments not yet recorded",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ar_appointment",
+      "where": [
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "booked",
+         "confirmed"
+        ]
+       }
+      ],
+      "sort": [
+       {
+        "field": "starts_at",
+        "dir": "asc"
+       }
+      ],
+      "limit": 2000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.open.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "Time to ask?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "visit_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "asked",
+    "kind": "tool",
+    "title": "Note that you were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "asked_if_came": true
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "came",
+    "kind": "human",
+    "title": "Did they come?",
+    "config": {
+     "question": "Did {{ item.title }} come to the appointment on {{ item.fields.starts_at | date('%-d %B at %H:%M', workspace.timezone) }}? Ask the practice if you do not know.",
+     "choices": [
+      {
+       "id": "came",
+       "label": "They came"
+      },
+      {
+       "id": "missed",
+       "label": "They did not come"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "attend",
+    "kind": "tool",
+    "title": "Record it",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "attend"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "miss",
+    "kind": "tool",
+    "title": "Record the no-show",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "miss"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_due",
+    "kind": "end",
+    "title": "Not yet",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "open"
+   },
+   {
+    "from": "open",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "port": "item",
+    "to": "due"
+   },
+   {
+    "from": "each",
+    "port": "done",
+    "to": "done"
+   },
+   {
+    "from": "due",
+    "to": "is_due"
+   },
+   {
+    "from": "is_due",
+    "port": "yes",
+    "to": "asked"
+   },
+   {
+    "from": "is_due",
+    "port": "no",
+    "to": "not_due"
+   },
+   {
+    "from": "asked",
+    "to": "came"
+   },
+   {
+    "from": "came",
+    "port": "came",
+    "to": "attend"
+   },
+   {
+    "from": "came",
+    "port": "missed",
+    "to": "miss"
+   }
+  ]
+ }
+}

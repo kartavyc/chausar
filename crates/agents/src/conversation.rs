@@ -1,0 +1,582 @@
+//! Conversations: direct, group, side and the working threads behind tasks.
+
+use crate::agent;
+use crate::message;
+use crate::run::RunState;
+use crate::types::*;
+use chausar_kernel::kernel::{ChatReader, ChatReaders};
+use chausar_kernel::{
+    ById, Ctx, DONE, Effect, Error, Machine, Ms, NewEvent, Op, Result, Setup, Tx, enum_col, enum_str, new_id,
+};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+mod import;
+mod reads;
+
+/// Resolve the current workspace grant in the same transaction as the
+/// read. Editing, reactions, queue ownership and steering stay per device.
+pub(crate) fn reader(c: &Ctx, db: &Connection) -> Result<Option<ChatReader>> {
+    let chausar_kernel::Actor::Person { device_id, role } = &c.actor else { return Ok(None) };
+    if *role != chausar_kernel::Role::Member {
+        return Ok(Some(ChatReader {
+            cursor: format!("viewer:{device_id}"),
+            devices: vec![device_id.clone()],
+        }));
+    }
+    if let Some(resolve) = c.k.ext::<ChatReaders>() {
+        return resolve.0(db, c.workspace()?, device_id).map(Some);
+    }
+    Ok(Some(ChatReader { cursor: device_id.clone(), devices: vec![device_id.clone()] }))
+}
+
+pub(crate) fn read_key(c: &Ctx, db: &Connection) -> Result<Option<String>> {
+    Ok(reader(c, db)?.map(|r| r.cursor))
+}
+
+fn read_params(reader: Option<&ChatReader>) -> Result<(Option<&str>, Option<String>)> {
+    Ok((reader.map(|r| r.cursor.as_str()), reader.map(|r| serde_json::to_string(&r.devices)).transpose()?))
+}
+
+chausar_kernel::machine! {
+    /// Whether a conversation takes turns.
+    ConversationMachine: "conversation" on "conversations";
+    states ConversationState {
+        Open = "open" ("Open. New messages are answered in order."),
+        Paused = "paused" ("Paused. Messages wait in the queue until you resume."),
+        Archived = "archived" ("Put away. Writing in it brings it back."),
+    }
+    events ConversationEvent { Pause = "pause", Resume = "resume", Archive = "archive", Restore = "restore" }
+    Open: Pause => Paused, Archive => Archived;
+    Paused: Resume => Open, Archive => Archived;
+    Archived: Restore => Open;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationKind {
+    #[default]
+    Direct,
+    /// Several agents. Name them with @ or one is chosen.
+    Group,
+    /// Asked beside another conversation without disturbing it.
+    Side,
+    /// The thread where a task or background question is worked on.
+    Work,
+}
+
+/// The run in progress in a conversation.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ActiveRun {
+    pub id: String,
+    pub agent_id: String,
+    pub state: RunState,
+    pub turn: u32,
+    /// A human who started the work, for choosing a safe delivery default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_by: Option<Sender>,
+    /// What it is waiting for, in words.
+    pub waiting_for: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Conversation {
+    pub id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub kind: ConversationKind,
+    pub state: ConversationState,
+    pub agent_ids: Vec<String>,
+    /// The conversation this one branched from or sits beside.
+    pub parent_id: Option<String>,
+    pub about: Option<About>,
+    pub pinned: bool,
+    /// Start of the newest message with text.
+    pub preview: String,
+    /// The author of that exact excerpt, independent of the current order of the team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_sender: Option<Sender>,
+    pub unread: u32,
+    pub queued: u32,
+    /// The owner's choice for replies in just this conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<chausar_providers::Choice>,
+    pub active: Vec<ActiveRun>,
+    pub last_at: Ms,
+    pub origin: String,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+}
+
+fn load(c: &Connection, r: &Row) -> Result<Conversation> {
+    let id: String = r.get("id")?;
+    let mut q = c.prepare_cached(
+        "SELECT agent_id FROM conversation_agents WHERE conversation_id=? ORDER BY position",
+    )?;
+    let agent_ids = q.query_map([&id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut q = c.prepare_cached(
+        "SELECT id, agent_id, state, turn, actor FROM runs WHERE conversation_id=? AND state IN ('queued','working','checking','waiting','blocked') ORDER BY created_at",
+    )?;
+    let runs = q
+        .query_map([&id], |r| {
+            let actor: chausar_kernel::Actor = chausar_kernel::json_col(r, "actor")?;
+            let by = matches!(actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. })
+                .then(|| Sender::of(&actor));
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, u32>(3)?,
+                by,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut active = vec![];
+    for (run, agent_id, state, turn, requested_by) in runs {
+        let state =
+            crate::run::RunMachine::parse(&state).ok_or_else(|| Error::internal("unknown run state"))?;
+        let mut q = c.prepare_cached(
+            "SELECT title FROM run_waits WHERE run_id=? AND state='open' ORDER BY created_at",
+        )?;
+        let waiting_for = q.query_map([&run], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        active.push(ActiveRun { id: run, agent_id, state, turn, requested_by, waiting_for });
+    }
+    let (preview, preview_sender) = c
+        .prepare_cached(
+            "SELECT text,sender,agent_id,device_id FROM messages WHERE conversation_id=? AND text<>'' ORDER BY seq DESC LIMIT 1",
+        )?
+        .query_row([&id], |r| {
+            let from = message::sender(&r.get::<_, String>(1)?, r.get(2)?, r.get(3)?);
+            Ok((r.get::<_, String>(0)?, Some(from)))
+        })
+        .optional()?.unwrap_or_default();
+    Ok(Conversation {
+        agent_ids,
+        active,
+        preview: brief(&preview, 140),
+        preview_sender,
+        workspace_id: r.get("workspace_id")?,
+        title: r.get("title")?,
+        kind: enum_col(r, "kind")?,
+        state: enum_col(r, "state")?,
+        parent_id: r.get("parent_id")?,
+        about: r.get::<_, Option<String>>("about")?.and_then(|s| serde_json::from_str(&s).ok()),
+        pinned: r.get("pinned")?,
+        unread: r.get("unread")?,
+        queued: r.get("queued")?,
+        choice: crate::chat_ai::decode(r.get("ai_choice")?)?,
+        last_at: r.get("last_at")?,
+        origin: r.get("origin")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+        id,
+    })
+}
+const SELECT: &str = "SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
+  AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner' ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END) AS unread,
+  (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued FROM conversations c
+  LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1";
+
+pub fn get(c: &Connection, id: &str) -> Result<Conversation> {
+    get_for(c, id, None)
+}
+pub(crate) fn get_for(c: &Connection, id: &str, device: Option<&ChatReader>) -> Result<Conversation> {
+    let mut q = c.prepare_cached(&format!("{SELECT} WHERE c.id=?3"))?;
+    let (cursor, devices) = read_params(device)?;
+    let mut rows = q.query(params![cursor, devices, id])?;
+    match rows.next()? {
+        Some(r) => load(c, r),
+        None => Err(Error::not_found("conversation", id)),
+    }
+}
+pub fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Conversation> {
+    in_workspace_for(c, ws, id, None)
+}
+fn in_workspace_for(c: &Connection, ws: &str, id: &str, device: Option<&ChatReader>) -> Result<Conversation> {
+    let v = get_for(c, id, device)?;
+    if v.workspace_id == ws { Ok(v) } else { Err(Error::not_found("conversation", id)) }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ConversationCreate {
+    pub title: Option<String>,
+    /// Leave empty to talk to the lead agent.
+    pub agent_ids: Vec<String>,
+    pub kind: Option<ConversationKind>,
+    pub about: Option<About>,
+    /// For a side conversation: the one it sits beside. It starts knowing what was said there.
+    pub parent_id: Option<String>,
+    pub origin: Option<String>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ConversationsList {
+    pub agent_id: Option<String>,
+    /// Include archived ones.
+    pub include_archived: bool,
+    /// Include the working threads behind tasks and background questions.
+    pub include_work: bool,
+    pub limit: Option<u32>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ConversationUpdate {
+    pub id: String,
+    pub title: Option<String>,
+    pub pinned: Option<bool>,
+    /// Replace who takes part. A direct conversation with more than one agent becomes a group.
+    pub agent_ids: Option<Vec<String>>,
+    pub about: Option<About>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationBranch {
+    pub id: String,
+    /// The last message to keep. Leave out to branch from the end.
+    #[serde(default)]
+    pub message_id: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ConversationRead {
+    pub id: String,
+    /// The last message seen. Leave out for all of them.
+    #[serde(default)]
+    pub message_id: Option<String>,
+    /// Mark this message and everything after it unread instead.
+    #[serde(default)]
+    pub unread: bool,
+    /// Auto-read an exact visible message without undoing progress made in another window.
+    #[serde(default)]
+    pub advance_only: bool,
+}
+
+pub struct New<'a> {
+    pub title: String,
+    pub kind: ConversationKind,
+    pub agent_ids: &'a [String],
+    pub about: Option<About>,
+    pub parent: Option<(String, i64)>,
+    pub origin: String,
+}
+pub fn insert(tx: &Tx, ws: &str, n: New) -> Result<String> {
+    let id = new_id("cnv");
+    let (parent, at) = n.parent.map_or((None, None), |(p, s)| (Some(p), Some(s)));
+    tx.execute(
+        "INSERT INTO conversations(id,workspace_id,title,kind,state,pinned,parent_id,branched_at,about,last_at,origin,created_at,updated_at) VALUES(?1,?2,?3,?4,'open',0,?5,?6,?7,?8,?9,?8,?8)",
+        params![id, ws, n.title, enum_str(&n.kind)?, parent, at, n.about.map(|a| serde_json::to_string(&a)).transpose()?, tx.now, n.origin],
+    )?;
+    seat(tx, &id, n.agent_ids)?;
+    tx.emit(NewEvent::new(ws, "conversations", "created", &id, json!({"kind": n.kind})))?;
+    Ok(id)
+}
+fn seat(tx: &Tx, id: &str, agents: &[String]) -> Result<()> {
+    tx.execute("DELETE FROM conversation_agents WHERE conversation_id=?", [id])?;
+    for (n, a) in agents.iter().enumerate() {
+        tx.execute(
+            "INSERT OR IGNORE INTO conversation_agents(conversation_id,agent_id,position) VALUES(?,?,?)",
+            params![id, a, n as i64],
+        )?;
+    }
+    Ok(())
+}
+pub fn last_seq(c: &Connection, id: &str) -> Result<i64> {
+    Ok(c.query_row("SELECT coalesce(max(seq),0) FROM messages WHERE conversation_id=?", [id], |r| r.get(0))?)
+}
+
+pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> {
+    let mut agents = i.agent_ids;
+    let parent = i.parent_id.as_deref().map(|p| in_workspace(tx, ws, p)).transpose()?;
+    if agents.is_empty() {
+        agents = match &parent {
+            Some(p) => p.agent_ids.iter().take(1).cloned().collect(),
+            None => vec![agent::lead(tx, ws)?.id],
+        };
+    }
+    let mut seen = std::collections::HashSet::new();
+    agents.retain(|a| seen.insert(a.clone()));
+    if agents.len() > 12 {
+        return Err(Error::invalid("A group can have up to 12 agents."));
+    }
+    let mut names = vec![];
+    for a in &agents {
+        names.push(agent::in_workspace(tx, ws, a)?.name);
+    }
+    let kind = match (i.kind, &parent) {
+        (Some(ConversationKind::Direct) | None, _) if agents.len() > 1 => ConversationKind::Group,
+        (None, Some(_)) => ConversationKind::Side,
+        (k, _) => k.unwrap_or_default(),
+    };
+    if kind == ConversationKind::Side && parent.is_none() {
+        return Err(Error::invalid("Say which conversation this sits beside."));
+    }
+    let title = i.title.map(|t| brief(&t, 120)).filter(|t| !t.is_empty());
+    let new = New {
+        title: title.unwrap_or_else(|| {
+            if kind == ConversationKind::Group { names.join(", ") } else { String::new() }
+        }),
+        kind,
+        agent_ids: &agents,
+        about: i.about,
+        parent: parent.map(|p| last_seq(tx, &p.id).map(|s| (p.id, s))).transpose()?,
+        origin: i.origin.unwrap_or_else(|| tx.actor().into()),
+    };
+    let id = insert(tx, ws, new)?;
+    get(tx, &id)
+}
+
+fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>) -> Result<Conversation> {
+    let old = in_workspace(tx, ws, &i.id)?;
+    let upto = match &i.message_id {
+        Some(m) => {
+            let m = message::get(tx, m)?;
+            if m.conversation_id != old.id {
+                return Err(Error::not_found("message", &m.id));
+            }
+            m.seq
+        }
+        None => last_seq(tx, &old.id)?,
+    };
+    let title = i.title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
+        if old.title.is_empty() { "Branch".into() } else { format!("{} (branch)", old.title) }
+    });
+    let kind =
+        if old.kind == ConversationKind::Group { ConversationKind::Group } else { ConversationKind::Direct };
+    let id = insert(
+        tx,
+        ws,
+        New {
+            title: brief(&title, 120),
+            kind,
+            agent_ids: &old.agent_ids,
+            about: old.about,
+            parent: Some((old.id.clone(), upto)),
+            origin: tx.actor().into(),
+        },
+    )?;
+    // A real copy, so later edits to either side stay there.
+    message::copy(tx, &old.id, &id, upto)?;
+    if old.choice.is_some() {
+        tx.execute(
+            "UPDATE conversations SET ai_choice=(SELECT ai_choice FROM conversations WHERE id=?) WHERE id=?",
+            params![old.id, id],
+        )?;
+    }
+    let (summary, at): (Option<String>, i64) =
+        tx.query_row("SELECT summary, summary_upto FROM conversations WHERE id=?", [&old.id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    if at <= upto && summary.is_some() {
+        // Sequence numbers differ in the copy: find the copy of the last summarised message.
+        let covered: i64 = tx.query_row(
+            "SELECT count(*) FROM messages WHERE conversation_id=? AND seq<=?",
+            params![old.id, at],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "UPDATE conversations SET summary=?1, summary_upto=coalesce((SELECT seq FROM messages WHERE conversation_id=?2 ORDER BY seq LIMIT 1 OFFSET ?3 - 1),0) WHERE id=?2",
+            params![summary, id, covered.max(1)],
+        )?;
+    }
+    reads::save(tx, &id, device.map(|r| r.cursor.as_str()), last_seq(tx, &id)?, false)?;
+    get_for(tx, &id, device)
+}
+
+pub fn remove(tx: &Tx, id: &str) -> Result<()> {
+    let v = get(tx, id)?;
+    crate::run::stop_conversation(tx, id, "The conversation was deleted.")?;
+    crate::session::drop_all(tx, id, None, None)?;
+    tx.execute(
+        "DELETE FROM messages_fts WHERE rowid IN (SELECT seq FROM messages WHERE conversation_id=?)",
+        [id],
+    )?;
+    tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
+    tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, json!({})))?;
+    Ok(())
+}
+/// Give it a title from the first thing said, once.
+pub fn title_from(tx: &Tx, id: &str, text: &str) -> Result<()> {
+    tx.execute("UPDATE conversations SET title=? WHERE id=? AND title=''", params![brief(text, 60), id])?;
+    Ok(())
+}
+/// Writing in an archived conversation brings it back.
+pub fn reopen(tx: &Tx, c: &Conversation) -> Result<()> {
+    if c.state == ConversationState::Archived {
+        tx.advance::<ConversationMachine>(&c.id, ConversationEvent::Restore, Some("New message"))?;
+    }
+    Ok(())
+}
+
+fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
+    let ws = c.workspace()?.to_string();
+    c.write(|tx| {
+        in_workspace(tx, &ws, id)?;
+        tx.advance::<ConversationMachine>(id, e, None)?;
+        match e {
+            ConversationEvent::Archive => {
+                crate::run::stop_conversation(tx, id, "The conversation was archived.")?
+            }
+            ConversationEvent::Resume | ConversationEvent::Restore => crate::run::next(tx, id)?,
+            ConversationEvent::Pause => {}
+        }
+        get_for(tx, id, reader(c, tx)?.as_ref())
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct TeamChatLookup {
+    team_id: String,
+    personal: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TeamChat {
+    id: Option<String>,
+    archived: bool,
+    ambiguous: bool,
+}
+
+/// A setup may be resumed after a crash, including a workspace created
+/// by an older setup. Do not guess from titles or a partial recent list.
+fn starter(db: &Connection, ws: &str, input: TeamChatLookup) -> Result<TeamChat> {
+    let kind = if input.personal { "direct" } else { "group" };
+    let mut query = db.prepare(
+        "SELECT id,state,origin=?1 FROM conversations WHERE workspace_id=?2
+        AND kind=?3 AND parent_id IS NULL AND origin GLOB 'team-setup:?*'
+        ORDER BY origin=?1 DESC,created_at,id LIMIT 2",
+    )?;
+    let mut rows = query.query(params![format!("team-setup:{}", input.team_id), ws, kind])?;
+    let Some(first) = rows.next()? else {
+        return Ok(TeamChat { id: None, archived: false, ambiguous: false });
+    };
+    let id = first.get(0)?;
+    let archived = first.get::<_, String>(1)? == "archived";
+    let exact: bool = first.get(2)?;
+    if let Some(second) = rows.next()?
+        && second.get::<_, bool>(2)? == exact
+    {
+        return Ok(TeamChat { id: None, archived: false, ambiguous: true });
+    }
+    Ok(TeamChat { id: Some(id), archived, ambiguous: false })
+}
+
+pub(crate) fn register(s: &mut Setup) {
+    s.machine::<ConversationMachine>();
+    import::register(s);
+    reads::register(s);
+    let o = &mut s.ops;
+    o.add(
+        Op::read("conversations.team_chat", "Find this workspace’s team chat").ui_only(),
+        |c: Ctx, i: TeamChatLookup| async move {
+            let ws = c.workspace()?;
+            c.read(|db| starter(db, ws, i))
+        },
+    );
+    o.add(
+        Op::write("conversations.create", "Start a conversation")
+            .describe("Open a conversation with one agent or a group. Nothing is sent until messages.send."),
+        |c: Ctx, i: ConversationCreate| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| create(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::read("conversations.list", "List conversations").describe("Recent conversations, newest first, pinned on top."),
+        |c: Ctx, i: ConversationsList| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| {
+                let mut q = db.prepare_cached(&format!(
+                    "{SELECT} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work')
+                     AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=c.id AND x.agent_id=?6))
+                     ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
+                ))?;
+                let current = reader(&c, db)?;
+                let (cursor, devices) = read_params(current.as_ref())?;
+                let mut rows = q.query(params![cursor, devices, ws, i.include_archived, i.include_work, i.agent_id, i.limit.unwrap_or(200).min(1000)])?;
+                let mut out: Vec<Conversation> = vec![];
+                while let Some(r) = rows.next()? {
+                    out.push(load(db, r)?);
+                }
+                Ok(out)
+            })
+        },
+    );
+    o.add(Op::read("conversations.get", "Look at one conversation"), |c: Ctx, i: ById| async move {
+        let ws = c.workspace()?.to_string();
+        c.read(|db| in_workspace_for(db, &ws, &i.id, reader(&c, db)?.as_ref()))
+    });
+    o.add(
+        Op::write("conversations.update", "Change a conversation"),
+        |c: Ctx, i: ConversationUpdate| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                let old = in_workspace(tx, &ws, &i.id)?;
+                if let Some(ids) = &i.agent_ids {
+                    if ids.is_empty() || ids.len() > 12 {
+                        return Err(Error::invalid("A conversation needs between 1 and 12 agents."));
+                    }
+                    for a in ids {
+                        agent::in_workspace(tx, &ws, a)?;
+                    }
+                    seat(tx, &i.id, ids)?;
+                    if ids.len() > 1 && old.kind == ConversationKind::Direct {
+                        tx.execute("UPDATE conversations SET kind='group' WHERE id=?", [&i.id])?;
+                    }
+                }
+                let about = i.about.or(old.about).map(|a| serde_json::to_string(&a)).transpose()?;
+                tx.execute(
+                    "UPDATE conversations SET title=?, pinned=?, about=?, updated_at=? WHERE id=?",
+                    params![
+                        i.title.map_or(old.title, |t| brief(&t, 120)),
+                        i.pinned.unwrap_or(old.pinned),
+                        about,
+                        tx.now,
+                        i.id
+                    ],
+                )?;
+                tx.emit(NewEvent::new(&ws, "conversations", "updated", &i.id, json!({})))?;
+                get_for(tx, &i.id, reader(&c, tx)?.as_ref())
+            })
+        },
+    );
+    o.add(
+        Op::write("conversations.branch", "Branch a conversation")
+            .describe("Copy a conversation up to a message and carry on separately from there."),
+        |c: Ctx, i: ConversationBranch| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| branch(tx, &ws, i, reader(&c, tx)?.as_ref()))
+        },
+    );
+    for (name, title, event) in [
+        ("conversations.pause", "Pause a conversation", ConversationEvent::Pause),
+        ("conversations.resume", "Resume a conversation", ConversationEvent::Resume),
+        ("conversations.archive", "Archive a conversation", ConversationEvent::Archive),
+        ("conversations.restore", "Bring back a conversation", ConversationEvent::Restore),
+    ] {
+        o.add(Op::write(name, title), move |c: Ctx, i: ById| async move { set(&c, &i.id, event) });
+    }
+    o.add(
+        Op::new(Effect::Delete, "conversations.remove", "Delete a conversation")
+            .describe("Delete a conversation and everything said in it.")
+            .shows_or(|c: Ctx, v: serde_json::Value| async move {
+                crate::gone::conversation_shown(&c, v["id"].as_str().unwrap_or_default())
+            }),
+        |c: Ctx, i: ById| async move {
+            let ws = c.workspace()?.to_string();
+            let agreed = c.agreed()?;
+            c.write(|tx| {
+                in_workspace(tx, &ws, &i.id)?;
+                // Exactly what the owner's yes named goes, or nothing.
+                chausar_kernel::shown::hold_to_all(
+                    agreed.as_ref(),
+                    crate::gone::GONE,
+                    &crate::gone::conversation_gone(tx, &i.id)?,
+                )?;
+                remove(tx, &i.id)?;
+                Ok(DONE)
+            })
+        },
+    );
+}

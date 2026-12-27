@@ -1,0 +1,152 @@
+channels:
+  - id: accountants
+    title: CA firms and bookkeepers
+    why: An accountant who keeps a small business's books is asked for numbers by phone all month and writes no monthly pack. A report made from the trial balance they already export saves them that, and the owner stops asking.
+    steps:
+      - Each week the desk lead looks for CA firms and bookkeepers in your city whose own pages show they keep books for small businesses, and records new ones.
+      - Every firm found gets one note written for that firm; you read and approve it first, and a firm we have already written to is not written to a second time.
+      - When a firm names one of its clients, you decide whether we write, and our first note to that client says which firm named them.
+    limits:
+      - One note to a firm, and silence is taken as no.
+      - Nothing is paid to a firm for introducing a client, and nothing is asked of them.
+      - We use only an address the firm itself publishes for enquiries; an address worked out from a person's name is never used.
+    needs: [mail]
+    messages: [firm-intro]
+  - id: business-groups
+    title: Business groups and trade associations
+    why: Owners ask each other in their group how they see their margins during the year, and a plain method answers them better than a pitch.
+    steps:
+      - In the groups you already belong to, look for an owner saying they only see their numbers at year end, in their own words.
+      - Reply in the thread with what a monthly report would show, and offer to prepare one past month from their trial balance for nothing.
+      - A person who writes to you after a group post is recorded as a prospect from that group, and you answer from your own mailbox.
+    limits:
+      - Answer a post only where the group lets members reply, and do not write privately to a member who has not written first.
+      - A single reply to a post, with no prices and no links to them.
+      - No member is ever asked for a password, or to post a file in the group.
+
+research:
+  - id: firm-pages
+    step: Find CA firms and bookkeepers in your city whose clients include small traders, manufacturers, clinics, restaurants or service businesses.
+    source: A page run by the firm, such as its own website or a directory listing it maintains.
+    fills: [mm_firm.firm, mm_firm.name, mm_firm.email, mm_firm.city, mm_firm.found_at, mm_firm.found_through]
+    rule: Take only what the firm itself states on that page. With no published enquiry address the firm is not recorded.
+    tools: [browser.read]
+  - id: books-shape
+    step: Learn which software the business keeps books in, who keeps them, whether they are up to date to each month end and whether a trial balance can be sent each month.
+    source: The prospect's own answer to our first note.
+    fills: [mm_client.software, mm_client.keeper, mm_client.books_kept, mm_client.sends_monthly, mm_client.reconciled]
+    rule: Use only what they said. A business whose books are behind is not a fit yet.
+  - id: pressure
+    step: Check whether they want any figure changed, left out or shown differently.
+    source: The words of the prospect's answer.
+    fills: [mm_client.wants_figures_changed]
+    rule: Mark it only when they ask for expenses to be shown lower, profit higher, a number left out or a figure presented differently for a bank, an investor or anyone. Asking what a figure means is not pressure.
+
+qualification:
+  type: mm_client
+  rules:
+    - {id: books-kept, when: "fields.books_kept", points: 3, reason: "Their books are kept up to date to each month end, so there is a trial balance worth reading."}
+    - {id: sends-monthly, when: "fields.sends_monthly", points: 2, reason: "They can send the trial balance each month in the first days of the next, so the report is on time."}
+    - {id: reconciled, when: "fields.reconciled", points: 1, reason: "Last month was reconciled with the bank, so the bank ledgers can be trusted to be near the statement."}
+  disqualify:
+    - {id: figures-changed, when: "fields.wants_figures_changed", reason: "They asked for a figure to be changed, left out or shown differently; the desk reports what the books say."}
+    - {id: books-behind, when: "fields.books_kept == false", reason: "Their books are not kept up to date to each month end; that is bookkeeping first, and nothing yet to report on."}
+  tiers:
+    - {id: strong, min: 5, action: "Prepare the proposal now and hold it for your approval."}
+    - {id: possible, min: 3, action: "Prepare the proposal, and tell them plainly that the first months may raise questions about the books."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again when their books are up to date each month."}
+
+process:
+  - id: first-contact
+    state: mm_client.prospect
+    goal: Find out whether a monthly view of their numbers is something they miss now.
+    actions:
+      - Write once, naming the firm that introduced them.
+      - Their answer is read and qualified in code against the rules above.
+    owner: desk-lead
+    messages: [client-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe how their books are kept and qualify (qualify), do not fit (decline), or do not answer within ten days (decline, and nothing more is sent).
+  - id: propose
+    state: mm_client.qualified
+    goal: Show them what they would get each month and what it costs.
+    actions:
+      - The proposal goes only if you decide it should, after reading it.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: The proposal goes out (propose), or you decide the business does not fit (decline).
+  - id: decision
+    state: mm_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer what they ask about the files needed, what the report contains and what the desk never does.
+      - Promise nothing about results, and offer no discount you have not set yourself.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: A yes starts onboarding (accept); a no, or ten days of silence, closes it (decline).
+  - id: onboard
+    state: mm_client.onboarding
+    goal: Have their answers and the first month's files.
+    actions:
+      - Send the five onboarding questions and read the answers into the form.
+      - Start them once someone is named to receive the report, the first month is named and our invoices have an address; their first month opens then.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The answers are in and they are started (start), or they stop (decline).
+
+onboarding:
+  type: mm_client
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should receive the monthly report?
+      sample: Anita Joshi
+      missing: Please name the person the report should go to.
+      sensitive: true
+    - field: books_name
+      label: What name is printed at the top of your trial balance?
+      sample: Joshi Auto Components
+      missing: Please send the name your books carry, as printed at the top of the trial balance; a file that names another business is refused.
+    - field: sends_bank
+      label: Will you also send the balances on your bank statements each month, yes or no?
+      help: If yes, a month waits for them, and each bank ledger is compared with them.
+      sample: true
+      missing: Please tell us yes or no; a month waits for the bank balances only if you want that check.
+    - field: first_month
+      label: Which past month should we report first, written like 2026-11?
+      valid: "len(value) == 7"
+      sample: 2026-11
+      missing: Please name a month that has ended, written like 2026-11.
+    - field: address
+      label: What address should our invoices to you carry?
+      sample: "Plot 12, Bhosari MIDC, Pune 411026"
+      missing: Please send your business address; our invoices to you print it.
+  required:
+    - id: trial_balance
+      what: Your trial balance for the month as your software exports it, one row for each ledger with its group, the opening balance, the debits and credits of the month and the closing balance, each as debit and credit.
+      why: Every figure of the report is worked out from it; nothing else is read.
+      how: Export the trial balance from Tally, Zoho Books or Busy as a spreadsheet and email it as it is. The first time, the owner checks with you how its columns are read.
+      until: The month waits and you are asked for it.
+    - id: bank_balances
+      what: If you asked for the bank check, a short list with the name of each bank ledger as your books call it and the balance your bank statement shows on the last day of the month.
+      why: Each bank ledger is compared with it, and a difference is asked about.
+      how: Copy the closing balance from each bank statement into a two-column sheet.
+      until: The month waits for it, because you asked for the check.
+
+retention:
+  - id: agreeing-month
+    type: mm_client
+    when: "state == 'active' and metrics.exceptions_listed == 0"
+    every: month
+    action: A month with nothing to ask about is a result. Tell the client that the books balanced, the bank agreed and nothing moved unexpectedly, and ask whether a longer comparison with earlier months would help.
+upsell:
+  - id: earlier-months
+    type: mm_client
+    when: "state == 'active' and metrics.exceptions_listed >= 8"
+    every: month
+    action: Many items were asked about last month. Offer to report the months since April before the annual statements are made, at your monthly fee for each.

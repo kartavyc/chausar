@@ -1,0 +1,21 @@
+routines:
+  - id: find-accountants
+    title: Find accountants to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-accountants}
+    why: One small batch a week keeps every note personal and gives you time to read each before approving it.
+  - id: daily-reminders
+    title: Prepare today's reminders
+    schedule: {working_days: true, at: "10:30"}
+    do: {workflow: reminder-run}
+    why: A morning run on working days leaves time to approve before your clients' customers finish for the day.
+  - id: weekly-report
+    title: Weekly client reports
+    schedule: {weekly: params.report_day, at: "09:00"}
+    do: {workflow: weekly-report}
+    why: Clients plan the week's cash on the day they chose.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the first, from recorded payments, keeps every figure on your invoice traceable.

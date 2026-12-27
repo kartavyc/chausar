@@ -1,0 +1,46 @@
+note: Invented businesses, bids and files. None is real.
+records:
+  - ref: poly
+    type: tb_client
+    state: active
+    fields: {"business_name": "Pune Polymers", "legal_name": "Pune Polymers", "contact_name": "Sunita Rao", "email": "poly@punepolymers.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "7 MIDC, Pune 411019"}
+  - ref: other
+    type: tb_client
+    state: active
+    fields: {"business_name": "Other Offices", "legal_name": "Other Offices", "contact_name": "Asha Kulkarni", "email": "other@otheroffices.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}
+  - ref: poly-bid
+    type: tb_bid
+    state: working
+    fields: {"label": "Polymer sheets bid", "client": "poly", "deadline": "2027-04-15", "validity_days": 30, "portal": "cppp", "emd": "required", "docs_open": 0}
+  - ref: other-bid
+    type: tb_bid
+    state: working
+    fields: {"label": "Office chairs bid", "client": "other", "deadline": "2027-04-15", "validity_days": 30, "portal": "cppp", "emd": "none", "docs_open": 0}
+  - ref: f-good
+    type: tb_document
+    state: received
+    fields: {"kind": "gst", "holder_name": "Pune Polymers", "file_ref": "f.pdf", "file_type": "pdf", "size_kb": 300, "label": "Pune Polymers GST certificate", "bid": "poly-bid", "client": "poly"}
+  - ref: f-nofile
+    type: tb_document
+    state: received
+    fields: {"kind": "gst", "holder_name": "Pune Polymers", "size_kb": 300, "label": "Pune Polymers PAN card", "bid": "poly-bid", "client": "poly"}
+  - ref: f-jpg
+    type: tb_document
+    state: received
+    fields: {"kind": "gst", "holder_name": "Pune Polymers", "file_ref": "f.pdf", "file_type": "jpg", "size_kb": 300, "label": "Pune Polymers cancelled cheque", "bid": "poly-bid", "client": "poly"}
+  - ref: f-big
+    type: tb_document
+    state: received
+    fields: {"kind": "gst", "holder_name": "Pune Polymers", "file_ref": "f.pdf", "file_type": "pdf", "size_kb": 9000, "label": "Pune Polymers balance sheet", "bid": "poly-bid", "client": "poly"}
+  - ref: f-wrongclient
+    type: tb_document
+    state: received
+    fields: {"kind": "gst", "holder_name": "Other Offices", "file_ref": "f.pdf", "file_type": "pdf", "size_kb": 300, "label": "Pune Polymers experience letter", "bid": "poly-bid", "client": "other"}
+  - ref: s-sum
+    type: tb_price
+    state: drafted
+    fields: {"label": "Polymer sheets price sheet, wrong sum", "client": "poly", "bid": "poly-bid", "lines": "A line", "lines_total": 900, "stated_total": 1000, "client_decided": true}
+  - ref: s-undecided
+    type: tb_price
+    state: drafted
+    fields: {"label": "Polymer sheets price sheet, not chosen", "client": "poly", "bid": "poly-bid", "lines": "A line", "lines_total": 1000, "stated_total": 1000, "client_decided": false}

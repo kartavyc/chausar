@@ -1,0 +1,33 @@
+[package]
+name = "chausar-social"
+description = "Posts to a client's social accounts: scheduled, said yes to exactly as they are, posted through the official API once, or listed to post by hand."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chausar-connect = { path = "../connect" }
+chausar-kernel.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+hex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+chausar-business = { path = "../business" }
+chausar-content = { path = "../content" }
+chausar-files = { path = "../files" }
+tokio.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+base64.workspace = true

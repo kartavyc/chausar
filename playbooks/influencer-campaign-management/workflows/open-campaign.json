@@ -1,0 +1,419 @@
+{
+ "id": "open-campaign",
+ "title": "Open a campaign and send the brief for approval",
+ "summary": "You enter the campaign, its ad label and the brand's budget. Code starts the brand if its details are complete, opens the campaign and prepares the brief exactly as creators will read it, for the brand's approval. The budget stays on the brand's record, which no creator message can reach.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.brand_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "money",
+    "kind": "tool",
+    "title": "Keep the budget on the brand",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.brand_id }}",
+      "fields": {
+       "budget": {
+        "minor": "{{ (trigger.budget * 100) | round | int }}",
+        "currency": "INR"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "stage",
+    "kind": "switch",
+    "title": "Where the brand is",
+    "config": {
+     "value": "{{ nodes.brand.output.state }}",
+     "cases": [
+      {
+       "id": "onboarding",
+       "label": "Onboarding",
+       "op": "eq",
+       "to": "onboarding"
+      },
+      {
+       "id": "active",
+       "label": "Already active",
+       "op": "eq",
+       "to": "active"
+      }
+     ]
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Start the brand",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.brand_id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "org",
+    "kind": "tool",
+    "title": "Record who your invoices go to",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "organisation",
+      "fields": {
+       "name": "{{ nodes.brand.output.fields.business_name }}",
+       "address": "{{ trigger.address | default('') }}",
+       "region": "{{ trigger.region | default('') }}",
+       "tax_id": "{{ trigger.gstin | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "details",
+    "kind": "tool",
+    "title": "Bill them as that organisation",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.brand_id }}",
+      "fields": {
+       "customer": "{{ nodes.org.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "Not ready to start",
+    "config": {
+     "question": "{{ nodes.brand.output.title }} was not started: before a campaign opens we need who approves drafts, what is promoted, what creators may and must not say, a yes to shipping the product and the budget. Get what is missing from them, then open the campaign again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand2",
+    "kind": "tool",
+    "title": "The brand as it stands",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.brand_id }}"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "Open the campaign",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ic_campaign",
+      "fields": {
+       "name": "{{ trigger.name }}",
+       "brand": "{{ trigger.brand_id }}",
+       "brand_name": "{{ trigger.brand_name }}",
+       "product": "{{ nodes.brand2.output.fields.product }}",
+       "category": "{{ trigger.category }}",
+       "brief": "{{ trigger.brief }}",
+       "claims_ok": "{{ nodes.brand2.output.fields.claims_ok }}",
+       "claims_not_ok": "{{ nodes.brand2.output.fields.claims_not_ok }}",
+       "hashtags": "{{ trigger.hashtags }}",
+       "promo_code": "{{ trigger.promo_code }}",
+       "link": "{{ trigger.link }}",
+       "disclosure_label": "{{ trigger.disclosure_label }}",
+       "starts_on": "{{ trigger.starts_on }}",
+       "ends_on": "{{ trigger.ends_on }}",
+       "rounds_included": "{{ settings.params.rounds_included }}",
+       "customer": "{{ nodes.brand2.output.fields.customer }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "brief",
+    "kind": "tool",
+    "title": "Write the brief for the brand",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.campaign.output.id }}",
+      "message": "brief-for-approval"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ nodes.campaign.output.id }}",
+      "text": "{{ nodes.brief.output.body }}"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ nodes.campaign.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.brief.output.subject }}",
+        "text": "{{ nodes.brief.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ trigger.brand_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The brief failed a check",
+    "config": {
+     "question": "The brief for {{ trigger.name }} failed a check, so it was not prepared. Look at it before you open the campaign again.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.brief.output.body }}"
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not opened",
+    "config": {},
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Opened; the brief waits for your approval",
+    "config": {},
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "money"
+   },
+   {
+    "from": "money",
+    "to": "stage"
+   },
+   {
+    "from": "stage",
+    "to": "begin",
+    "port": "onboarding"
+   },
+   {
+    "from": "stage",
+    "to": "brand2",
+    "port": "active"
+   },
+   {
+    "from": "stage",
+    "to": "not_ready",
+    "port": "other"
+   },
+   {
+    "from": "begin",
+    "to": "org"
+   },
+   {
+    "from": "begin",
+    "to": "not_ready",
+    "port": "error"
+   },
+   {
+    "from": "org",
+    "to": "details"
+   },
+   {
+    "from": "details",
+    "to": "brand2"
+   },
+   {
+    "from": "brand2",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brief"
+   },
+   {
+    "from": "brief",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "fix",
+    "to": "waiting"
+   },
+   {
+    "from": "not_ready",
+    "to": "waiting"
+   }
+  ]
+ }
+}

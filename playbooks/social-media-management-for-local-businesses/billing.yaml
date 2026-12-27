@@ -1,0 +1,16 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: monthly
+    title: Monthly posts
+    every: month
+    for: {type: sm_shop, bill_to: customer, if: "state == 'active'"}
+    components: [retainer, extra_posts]
+    quantity: extra_posts
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice.
+late:
+  - A polite note a week after the due date, written by you from your own mailbox.
+disputes: A shop that questions the count of extra posts writes to you. The month's report lists every post with its day and where it is live, so each can be counted by eye; a credit note corrects a count that was wrong.
+tax: GST is added as you chose when installing; your accountant decides the treatment.

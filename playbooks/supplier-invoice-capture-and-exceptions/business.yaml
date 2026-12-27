@@ -1,0 +1,172 @@
+customer:
+  who: Small Indian traders, manufacturers, restaurant groups and clinics that book 50 to 500 supplier invoices a month in Tally, Zoho Books or Busy, usually through a part-time operator, and whose CA files their GST returns.
+  size: One to twenty people. The owner signs off; one person keys purchase bills, often late and in a hurry before the return.
+  where: India, found through the accountants and bookkeepers who file their returns, and through trade associations that let a member share a method.
+  buyer: The owner pays. The CA or bookkeeper who files the return usually recommends it, because they want a clean register and a list of what does not match before they file.
+  signals:
+    - The CA has asked which purchase invoices are missing from the GSTR-2B, and nobody can answer without going through every bill.
+    - A supplier invoice was booked twice, or a bill was found months later still unpaid, and the owner wants to know what else is wrong.
+    - The operator who kept the register has left, and the owner does not trust what was keyed.
+    - Year end or an audit is near, and the purchase register has never been compared with the GSTR-2B invoice by invoice.
+  not_for:
+    - Businesses that want their returns filed, input credit decided or tax advice given. That is the CA's work; this desk checks and lists.
+    - Anyone who asks for invoice dates to be changed, invoices to be added that the supplier never issued, or credit to be claimed without an invoice. Turned away, in writing.
+    - Businesses whose purchases are mostly cash bills without tax invoices, or whose bills are only on paper and never keyed into a register.
+
+problem:
+  statement: Supplier invoices arrive by WhatsApp, email and paper and are keyed into the books late. Before the return, nobody compares the register with the GSTR-2B invoice by invoice, so invoices the supplier never filed, invoices keyed twice or with the wrong GSTIN, and bills left unpaid for months are found late or not at all.
+  cost: Credit is claimed on invoices that are not in the GSTR-2B and later questioned, or not claimed on invoices that are. A bill keyed twice can be paid twice. An unpaid bill crosses the CA's limit and its credit has to be reversed with interest, which nobody saw coming.
+  alternatives:
+    - The operator or the CA ticks the register against the GSTR-2B by hand in a spreadsheet, usually for totals only and usually the night before the return.
+    - A bookkeeping or virtual accountant firm; the monthly fees are in the aiaccountant-plans and registerkaro-costs sources, and they cover far more than invoice checks.
+    - Reconciliation inside the accounting software, where the owner has the version and the person who knows how to read its output.
+    - Nothing. Most small businesses accept what the CA files.
+
+outcome:
+  statement: Each month the client gets one report that compares their purchase register with their GSTR-2B invoice by invoice, explains the whole difference in tax between the two in lines that add up, names every invoice that is missing, keyed twice, keyed with a wrong GSTIN or whose figures do not add up, with the row of the file it comes from, lists the unpaid bills nearing the limit their CA gave, and says plainly what could not be checked.
+  measured_by: [months_reported, exceptions_listed, invoices_checked, files_refused]
+
+offer:
+  name: Monthly supplier invoice check
+  summary: Each month you send your purchase register, the GSTR-2B and, if you want the old-bill list, your payables, as you download them. We read them in code with a layout you see once, check every supplier invoice against the GSTR-2B, its own figures and the GSTIN rules, and send you one report in which every item names the row it comes from.
+  deliverables:
+    - what: Each file you send is read in code as it comes, with a layout of its columns that you are shown once with real rows. A file whose columns changed, that cannot be opened or that we already have is not read, and you are told why; nothing from it is kept.
+      by: [layouts, intake, accept]
+    - what: Every invoice in your register matched to the GSTR-2B by supplier GSTIN and invoice number, with numbers written differently matched in code and each difference in tax listed with both figures.
+      by: [check]
+    - what: Invoices in your register that the GSTR-2B does not have, invoices in the GSTR-2B that your register does not have, lines keyed twice, invoices already booked in an earlier month, GSTINs that are not valid, figures that do not add up and tax types that do not fit the two states, each with its row.
+      by: [check, report]
+    - what: The difference between the tax in your register and in the GSTR-2B explained in lines that add up to it, with what no item explains shown as its own line.
+      by: [check, report]
+    - what: Unpaid bills from your payables list that are past or nearing the number of days your CA gave us, with the date each reaches it.
+      by: [check, report]
+    - what: One report a month, and a request for any file still missing, so a month is never reported when a file is not in.
+      by: [report, chase]
+  includes:
+    - what: A monthly invoice from us, with the number of invoices checked worked out in code from your own register.
+      by: [monthly]
+  excludes:
+    - Typing invoices in from photos, scans or PDFs. Your operator keeps keying them into your books; we check what was keyed. Reading pictures of bills needs an AI that reads pictures, which this desk does not use.
+    - Filing returns, deciding which credit to claim, or any tax advice. Every item is information from your files for your CA.
+    - Logging in to the GST portal or your accounting software, or writing to your suppliers. You download the files and you or your CA speak to suppliers.
+    - Credit notes, debit notes, imports and the other sheets of the GSTR-2B. Only the B2B invoices sheet is read in this version.
+  cycle: Monthly, after the month's GSTR-2B is available, with a daily check for files that have not arrived.
+  pilot: The first month is checked free on a past month the client chooses, so they see the report on their own files before they pay.
+
+pricing:
+  model: A monthly fee per client, plus an optional charge for each supplier invoice checked.
+  components:
+    - id: retainer
+      label: Monthly supplier invoice check
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every client who was active during it; a month they start or leave partway through is charged as the owner chose.
+    - id: per_invoice
+      label: Supplier invoices checked
+      kind: per_unit
+      price: per_invoice_fee
+      unit: invoice in a register reported that month
+  guidance:
+    - Bookkeeping firms and virtual accountants charge a monthly fee for far wider work, shown in the aiaccountant-plans and registerkaro-costs sources. This desk does one narrow check; price it by the client's volume of invoices, not by comparison alone.
+    - A charge per invoice keeps a client with 60 bills and a client with 600 bills fair. Set it to 0 if you prefer one fee.
+    - Charge every month, including months where nothing is wrong. A clean month is what the client is paying to know.
+    - Never promise credit saved or tax recovered. The report lists what the files show; the CA decides what it means.
+
+economics:
+  assumptions:
+    - id: invoices_per_month
+      label: Supplier invoices a client books in a month
+      value: 220
+      unit: invoices
+      source: estimate
+      note: The research gives 50 to 500. The invoices_checked metric gives the real figure after the first months.
+    - id: owner_minutes
+      label: Owner minutes per client per month on layouts, refused files, exceptions and the report
+      value: 75
+      unit: minutes
+      source: estimate
+      note: Time the first three months with a stopwatch; a client whose files keep their columns needs far less after the first month.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 500
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn doing other paid work.
+    - id: compute_cost
+      label: Messaging and model cost per client per month
+      value: 150
+      unit: rupees
+      source: estimate
+      note: Models only read replies and column names; check the provider's usage report after the first month.
+    - id: operator_salary
+      label: What a fresher data entry executive is paid a month
+      value: 20000
+      unit: rupees
+      source: jobhai-data-entry
+      note: The low end of the listing; for comparison with what a client spends keying bills today.
+    - id: bookkeeping_plan
+      label: The entry plan of an outsourced bookkeeping firm
+      value: 9999
+      unit: rupees
+      source: aiaccountant-plans
+      note: For comparison only; the service is much wider.
+  formulas:
+    - id: revenue_per_client
+      label: Revenue per client per month
+      expr: params.monthly_fee + a.invoices_per_month * params.per_invoice_fee
+      unit: rupees
+    - id: cost_per_client
+      label: Cost per client per month
+      expr: a.compute_cost + a.owner_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_client
+      label: Margin per client per month
+      expr: f.revenue_per_client - f.cost_per_client
+      unit: rupees
+    - id: share_of_operator
+      label: What the client pays as a share of a data entry executive's monthly pay
+      expr: round(f.revenue_per_client * 100 / a.operator_salary, 1)
+      unit: percent
+    - id: share_of_bookkeeping
+      label: What the client pays as a share of an entry bookkeeping plan
+      expr: round(f.revenue_per_client * 100 / a.bookkeeping_plan, 1)
+      unit: percent
+  sensitivity:
+    - Owner minutes per client decide how many clients one person can run. A client whose register changes its columns every month costs far more than the fee covers.
+    - The number of invoices is the client's own; the per-invoice charge follows it exactly, so the fee does not need to guess it.
+    - Clients who send files late every month need chasing, which takes time the fee does not count.
+
+check_before_relying:
+  - The columns of the GSTR-2B download. The layout in this playbook names the columns of the B2B sheet as we understand the portal's Excel file, with one row of headings. No official sample could be opened here. If the real download has its headings over two rows, the reader refuses it until the engine can read two rows of headings; test the first client's real file before promising a date.
+  - What section 16(2)(aa) of the CGST Act and rule 37 of the CGST Rules require. Both were read in commentaries and partly in search summaries, not in the official text. The report says only what the files show and the number of days the owner entered from the CA; it states no rule.
+  - The GSTIN check character. The desk works out the fifteenth character from the first fourteen in the way published for GSTINs, and a GSTIN that fails is listed as one to look at, never declared fake. Confirm the method with a CA before relying on it for a new client.
+  - Whether a tax type is right. An invoice from a supplier in the client's own state normally carries CGST and SGST, and one from another state IGST, but the place of supply can make it otherwise. The report lists a mismatch for the CA and never calls it wrong.
+  - How many rows a month can be read. One run reads at most 1,500 lines of each file. A client with more needs the month sent in two parts until the engine can read more.
+  - Pictures, scans and PDFs of single bills are not read. The register is whatever the client's operator keyed.
+
+limits:
+  - id: not-tax-advice
+    kind: professional
+    rule: Returns, input credit and what a mismatch means belong to the client's CA. The desk checks files and lists what it finds; it files nothing and advises on nothing.
+    handling: Every item in the report is worded as information from the files. The number of days for old bills is the owner's answer from the CA. A message that advises on tax fails its check and is not prepared.
+    sources: [caclubindia-2b, cleartax-rule37]
+    enforced_by: [no_tax_advice]
+  - id: portal-access
+    kind: platform
+    rule: The GSTR-2B comes from the GST portal under the taxpayer's own login. The desk never logs in to the portal or to the client's accounting software and never asks for a password.
+    handling: The client or their CA downloads the file and sends it. The desk reads only files sent to it.
+    sources: [caclubindia-2b, tally-2b-mismatch]
+    enforced_by: [no_tax_advice]
+  - id: no-made-up-invoices
+    kind: ethics
+    rule: Dates are never changed, invoices are never added that a supplier did not issue, and no figure in a report is altered to make credit look larger or a mismatch disappear.
+    handling: A prospect who asks is turned away in code at qualification. A client who asks later is declined in writing by the owner, and the report still shows what the files say.
+    sources: [caclubindia-2b]
+    enforced_by: [exception_traceable, gap_adds_up]
+  - id: unpaid-bill-days
+    kind: tax
+    rule: How long a bill may stay unpaid before the CA wants it flagged is the CA's answer, entered by the owner. The desk does not fix the number.
+    handling: Bills past or nearing that number of days are listed with the date each reaches it, for the client to pay or ask the CA about.
+    sources: [cleartax-rule37]
+    enforced_by: [no_tax_advice]

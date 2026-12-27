@@ -1,0 +1,556 @@
+//! Connecting, checking, repairing and removing accounts: `connectors.*` and `connections.*`.
+
+mod native;
+mod yes;
+use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
+use crate::hub::Hub;
+use crate::manifest::{Field, Manifest, SignIn, SignInKind};
+use chausar_kernel::rusqlite::params;
+use chausar_kernel::{
+    ById, Ctx, DONE, Done, Effect, Error, JobCtx, JobHandler, Ms, NewEvent, Op, Outcome, Result, SECOND,
+    Secret, Setup,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+pub const DEVICE_JOB: &str = "connect.device_poll";
+
+/// What the owner does next to finish connecting.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "step", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
+#[schemars(rename = "ConnectStep")]
+pub enum Step {
+    /// Fill in these fields, then call `connections.finish` with `values`.
+    Form {
+        connection_id: String,
+        title: String,
+        fields: Vec<Field>,
+        setup: Vec<String>,
+        /// When the same key is already saved for chat under Settings: the words for the offer.
+        /// Using it needs the owner to choose it (`connections.finish {use_settings_key: true}`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reuse: Option<String>,
+    },
+    /// Open this address in a browser. The connection becomes ready by itself when you return.
+    OpenUrl { connection_id: String, url: String },
+    /// Open the address and type the code. The connection becomes ready by itself.
+    Device { connection_id: String, verification_uri: String, user_code: String, expires_at: Ms },
+    Done {
+        connection_id: String,
+        connection: Connection,
+        /// The service charges per call: ask the owner for a monthly allowance
+        /// (`connections.allowance_set`). Until one is set, every call is asked about.
+        #[serde(default)]
+        ask_allowance: bool,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct ConnectionStart {
+    /// Connector id from `connectors.list`, such as `gmail`.
+    pub connector: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Which way to sign in, when the connector offers several.
+    #[serde(default)]
+    pub method: Option<SignInKind>,
+    /// Settings that are not secret, such as `base_url` for a self-hosted service.
+    #[serde(default)]
+    pub config: Option<Value>,
+    /// Form values, if already known. Secret fields go straight to the vault.
+    #[serde(default)]
+    pub values: Option<BTreeMap<String, String>>,
+    /// The record this account belongs to, usually a client. Only a person may say so.
+    #[serde(default)]
+    pub belongs_to: Option<crate::belongs::RecordRef>,
+}
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct ConnectionFinish {
+    pub connection_id: String,
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
+    /// Use the key already saved for this provider under Settings, AI. Only the owner may.
+    #[serde(default)]
+    pub use_settings_key: bool,
+}
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct ConnectionsList {
+    #[serde(default)]
+    pub connector: Option<String>,
+}
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct ConnectionSettings {
+    pub id: String,
+    /// Keys to change. `null` removes a key. Secrets cannot be set here.
+    pub config: serde_json::Map<String, Value>,
+}
+
+fn method(m: &Manifest, want: Option<SignInKind>) -> Result<&SignIn> {
+    match want {
+        Some(k) => m.sign_in.iter().find(|s| s.kind == k),
+        None => m.sign_in.first(),
+    }
+    .ok_or_else(|| Error::invalid(format!("{} cannot be connected that way.", m.name)))
+}
+
+fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
+    ctx.k.ext::<Hub>().ok_or_else(|| Error::internal("connect hub missing"))
+}
+
+pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
+    let ws = ctx.workspace()?.to_string();
+    let hub = hub(ctx)?;
+    let (_, m) = hub.connector(&i.connector)?;
+    let how = method(&m, i.method)?.clone();
+    if i.belongs_to.is_some() {
+        crate::belongs::require_person(ctx)?;
+    }
+    let mut config = i.config.unwrap_or_else(|| json!({}));
+    if !config.is_object() {
+        return Err(Error::invalid("Settings must be a set of named values."));
+    }
+    // Secret-looking keys never go into the database, even by mistake.
+    if let Some(o) = config.as_object_mut() {
+        o.retain(|k, _| !how.fields.iter().any(|f| f.secret && &f.name == k));
+    }
+    crate::hub::carries_secrets(&config, how.kind, None)?;
+    // The ordinary Gmail setup is reachable from Inbox and Connections.
+    // Two open windows must not create two sign-in flows for the same step.
+    let first_gmail = m.id == "gmail" && i.belongs_to.is_none() && i.label.is_none() && config == json!({});
+    let label = i.label.unwrap_or_else(|| m.name.clone());
+    let c = ctx.write(|tx| {
+        if first_gmail
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM connections WHERE workspace_id=? AND connector='gmail'
+                    AND state='signing_in' AND belongs_id IS NULL AND label=?)",
+                params![ws, label],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::conflict("This connection changed during the check. Review it again."));
+        }
+        let c = connection::create(tx, &ws, &m.id, &label, how.kind, &config)?;
+        tx.advance::<ConnectionMachine>(&c.id, ConnectionEvent::Start, None)?;
+        connection::get(tx, &ws, &c.id)
+    })?;
+    if let Some(to) = &i.belongs_to {
+        crate::belongs::set(ctx, &c.id, Some(to)).await?;
+    }
+    proceed(ctx, &hub, c, &how, i.values.unwrap_or_default()).await
+}
+
+pub async fn finish(ctx: &Ctx, i: ConnectionFinish) -> Result<Step> {
+    let ws = ctx.workspace()?;
+    let hub = hub(ctx)?;
+    let c = ctx.read(|db| connection::get(db, ws, &i.connection_id))?;
+    if c.state != ConnectionState::SigningIn {
+        return Err(Error::new(
+            chausar_kernel::Code::NotAllowedNow,
+            "This connection is not waiting for a sign-in.",
+        )
+        .recovery("Use repair to sign in again."));
+    }
+    let (_, m) = hub.connector(&c.connector)?;
+    let how = method(&m, Some(c.method))?.clone();
+    let mut values = i.values;
+    if i.use_settings_key {
+        if !matches!(ctx.actor, chausar_kernel::Actor::Owner) || !values.is_empty() {
+            return Err(Error::new(
+                chausar_kernel::Code::Denied,
+                "Only the owner can reuse a key saved in Settings.",
+            ));
+        }
+        let key = settings_key(ctx, &c).ok_or_else(|| {
+            Error::invalid(format!("There is no {} key saved in Settings.", m.name))
+                .recovery("Paste a key instead.")
+        })?;
+        values.insert("token".into(), key.expose().to_string());
+    }
+    proceed(ctx, &hub, c, &how, values).await
+}
+
+/// The key saved for chat models under Settings, for a connector that can use the same one.
+fn settings_key(ctx: &Ctx, c: &Connection) -> Option<Secret> {
+    // A saved provider key must never follow a user-supplied destination.
+    if c.config != json!({}) {
+        return None;
+    }
+    let id = crate::adapters::studio::settings_provider(&c.connector)?;
+    ctx.k.vault().get(&format!("provider:{id}:key")).ok().flatten()
+}
+
+async fn proceed(
+    ctx: &Ctx,
+    hub: &Arc<Hub>,
+    c: Connection,
+    how: &SignIn,
+    values: BTreeMap<String, String>,
+) -> Result<Step> {
+    let lock = hub.sign_in_lock(&c.id);
+    let _attempt = lock.lock().await;
+    let previous = &c;
+    let c = ctx.read(|db| connection::get(db, &c.workspace_id, &c.id))?;
+    if c.state != ConnectionState::SigningIn
+        || c.config != previous.config
+        || c.updated_at != previous.updated_at
+    {
+        return Err(Error::new(
+            chausar_kernel::Code::NotAllowedNow,
+            "This connection is not waiting for a sign-in.",
+        ));
+    }
+    let (_, m) = hub.connector(&c.connector)?;
+    let have = |f: &Field| {
+        values.get(&f.name).is_some_and(|v| !v.trim().is_empty())
+            || (!f.secret && c.config.get(&f.name).and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
+    };
+    if how.fields.iter().any(|f| f.required && !have(f)) {
+        return Ok(Step::Form {
+            connection_id: c.id.clone(),
+            title: how.title.clone(),
+            fields: how.fields.clone(),
+            setup: m.setup.clone(),
+            reuse: settings_key(ctx, &c)
+                .map(|_| format!("Use the {} key already saved in Settings, AI", m.name)),
+        });
+    }
+    let unknown: Vec<_> =
+        values.keys().filter(|k| !how.fields.iter().any(|f| &f.name == *k)).cloned().collect();
+    if !unknown.is_empty() {
+        return Err(Error::invalid(format!(
+            "These fields are not part of this sign-in: {}.",
+            unknown.join(", ")
+        )));
+    }
+    // Store what was given: secrets in the vault, the rest in config.
+    let c = ctx.write(|tx| {
+        let now = connection::get(tx, &c.workspace_id, &c.id)?;
+        if now.config != c.config || now.updated_at != c.updated_at || now.state != c.state {
+            return Err(Error::conflict(
+                "This sign-in changed. Open the connection again before entering a key.",
+            ));
+        }
+        let mut config = c.config.clone();
+        for f in &how.fields {
+            let v =
+                values.get(&f.name).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| {
+                    (!f.secret && config.get(&f.name).is_none()).then(|| f.default.clone()).flatten()
+                });
+            let Some(v) = v else { continue };
+            if f.secret {
+                ctx.k.vault().put(tx, &secret_name(&c.id, &f.name), &Secret::new(v))?;
+            } else {
+                config[&f.name] = Value::String(v);
+            }
+        }
+        // A saved secret belongs to the address it was given for: one not given again here stays
+        // behind when the address changes.
+        if moved(&c.config, &config) {
+            for f in how.fields.iter().filter(|f| f.secret && !values.contains_key(&f.name)) {
+                ctx.k.vault().remove_prefix(tx, &secret_name(&c.id, &f.name))?;
+            }
+        }
+        tx.execute("UPDATE connections SET config=? WHERE id=?", params![config.to_string(), c.id])?;
+        connection::get(tx, &c.workspace_id, &c.id)
+    })?;
+    match how.kind {
+        SignInKind::Oauth => {
+            let spec = hub.oauth_spec(&c)?;
+            let url = crate::oauth::begin_browser(ctx, hub, &c, &spec).await?;
+            Ok(Step::OpenUrl { connection_id: c.id, url })
+        }
+        SignInKind::DeviceCode => {
+            let (verification_uri, user_code, expires_at, _) =
+                crate::oauth::begin_device(ctx, hub, &c).await?;
+            Ok(Step::Device { connection_id: c.id, verification_uri, user_code, expires_at })
+        }
+        _ => {
+            let done = complete(ctx, hub, &c.id).await?;
+            Ok(Step::Done {
+                connection_id: done.id.clone(),
+                ask_allowance: crate::allowance::priced(&m),
+                connection: done,
+            })
+        }
+    }
+}
+
+/// Credentials are in place: check them with the provider and mark the connection ready.
+pub async fn complete(ctx: &Ctx, hub: &Arc<Hub>, id: &str) -> Result<Connection> {
+    let row = ctx.read(|db| connection::get_any(db, id))?;
+    let (adapter, _) = hub.connector(&row.connector)?;
+    let conn = hub.conn(ctx, row.clone())?;
+    match adapter.identify(&conn).await {
+        Ok(who) => connection::checked(ctx, &row, &who),
+        Err(e) => {
+            let auth = e.code == chausar_kernel::Code::AuthRequired;
+            connection::mark_problem(ctx, id, &e.message, auth && row.state != ConnectionState::SigningIn);
+            Err(e)
+        }
+    }
+}
+
+pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
+    let ws = ctx.workspace()?;
+    let hub = hub(ctx)?;
+    let row = ctx.read(|db| connection::get(db, ws, id))?;
+    if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
+        return Err(Error::new(
+            chausar_kernel::Code::NotAllowedNow,
+            "Sign in before checking this connection.",
+        )
+        .recovery("Use repair to sign in again."));
+    }
+    let (adapter, _) = hub.connector(&row.connector)?;
+    let conn = hub.conn(ctx, row.clone())?;
+    match adapter.identify(&conn).await {
+        Ok(who) => connection::checked(ctx, &row, &who),
+        Err(e) => {
+            connection::mark_problem(ctx, id, &e.message, e.code == chausar_kernel::Code::AuthRequired);
+            ctx.read(|db| connection::get(db, ws, id))
+        }
+    }
+}
+
+pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
+    let ws = ctx.workspace()?.to_string();
+    let hub = hub(ctx)?;
+    let row = ctx.read(|db| connection::get(db, &ws, id))?;
+    if row.state != ConnectionState::SigningIn {
+        ctx.write(|tx| tx.advance::<ConnectionMachine>(id, ConnectionEvent::Repair, Some("owner asked")))?;
+    }
+    let row = ctx.read(|db| connection::get(db, &ws, id))?;
+    let (_, m) = hub.connector(&row.connector)?;
+    let how = method(&m, Some(row.method))?.clone();
+    // OAuth keeps the client the owner already pasted; keys must be entered again.
+    let values = BTreeMap::new();
+    if matches!(how.kind, SignInKind::Oauth | SignInKind::DeviceCode) {
+        let client_secret_needed = how.fields.iter().any(|f| f.secret && f.required);
+        if !client_secret_needed || ctx.k.vault().get(&secret_name(id, "client_secret"))?.is_some() {
+            let mut light = how.clone();
+            light.fields.retain(|f| !f.secret);
+            return proceed(ctx, &hub, row, &light, values).await;
+        }
+    }
+    proceed(ctx, &hub, row, &how, values).await
+}
+
+pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
+    let ws = ctx.workspace()?.to_string();
+    let hub = hub(ctx)?;
+    let row = ctx.read(|db| connection::get(db, &ws, id))?;
+    let (adapter, _) = hub.connector(&row.connector)?;
+    hub.pending().retain(|_, p| p.connection_id != row.id);
+    if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
+        let conn = hub.conn(ctx, row.clone())?;
+        if let Err(e) = adapter.revoke(&conn).await {
+            // Removing locally still matters more than the provider's answer.
+            tracing::warn!(connection = id, error = ?e, "could not revoke at the provider");
+        }
+    }
+    ctx.write(|tx| {
+        ctx.k.vault().remove_prefix(tx, &format!("connection:{id}:"))?;
+        tx.execute("UPDATE connections SET account=NULL, cursor=NULL WHERE id=?", [id])?;
+        tx.execute("DELETE FROM inbox_reply_facts WHERE id=?", [id])?;
+        tx.execute("DELETE FROM inbox_reply_library WHERE id=?", [id])?;
+        tx.advance::<ConnectionMachine>(id, ConnectionEvent::Remove, Some("owner removed it"))?;
+        Ok(())
+    })?;
+    Ok(DONE)
+}
+
+pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
+    let ws = ctx.workspace()?.to_string();
+    let hub = hub(ctx)?;
+    ctx.write(|tx| {
+        let c = connection::get(tx, &ws, &i.id)?;
+        let (_, m) = hub.connector(&c.connector)?;
+        let secret = |k: &str| m.sign_in.iter().flat_map(|s| &s.fields).any(|f| f.secret && f.name == k);
+        let mut config = c.config.clone();
+        for (k, v) in i.config {
+            if secret(&k) {
+                return Err(Error::invalid(format!("\"{k}\" is a secret. Use repair to change it.")));
+            }
+            match v {
+                Value::Null => {
+                    config.as_object_mut().map(|o| o.remove(&k));
+                }
+                v => config[&k] = v,
+            }
+        }
+        crate::hub::carries_secrets(&config, c.method, None)?;
+        // Settings never carry a saved key or password to another address: it is taken off, and the
+        // connection asks to be signed in again there.
+        if moved(&c.config, &config) {
+            ctx.k.vault().remove_prefix(tx, &format!("connection:{}:", c.id))?;
+        }
+        tx.execute("UPDATE connections SET config=? WHERE id=?", params![config.to_string(), c.id])?;
+        tx.emit(NewEvent::new(&ws, "connections", "updated", &c.id, json!({})))?;
+        connection::get(tx, &ws, &c.id)
+    })
+}
+
+struct DevicePoller;
+#[async_trait::async_trait]
+impl JobHandler for DevicePoller {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        #[derive(Deserialize)]
+        struct P {
+            connection_id: String,
+            interval: i64,
+            until: Ms,
+        }
+        let p: P = job.payload()?;
+        let hub = hub(&job)?;
+        let row = job.read(|db| connection::get_any(db, &p.connection_id))?;
+        if row.state != ConnectionState::SigningIn {
+            return Outcome::done();
+        }
+        if job.k.now() > p.until {
+            connection::mark_problem(&job, &row.id, "The code expired before the sign-in finished.", false);
+            return Outcome::done();
+        }
+        match crate::oauth::poll_device(&job, &hub, &p.connection_id).await? {
+            crate::oauth::DevicePoll::Done => Outcome::done(),
+            crate::oauth::DevicePoll::Pending { slow_down } => {
+                let wait = if slow_down { p.interval + 5 } else { p.interval };
+                if slow_down {
+                    let payload =
+                        json!({ "connection_id": p.connection_id, "interval": wait, "until": p.until });
+                    job.write(|tx| {
+                        tx.execute(
+                            "UPDATE jobs SET payload=? WHERE id=?",
+                            params![payload.to_string(), job.job.id],
+                        )?;
+                        Ok(())
+                    })?;
+                }
+                Ok(Outcome::Again { at: job.k.now() + wait * SECOND })
+            }
+            crate::oauth::DevicePoll::Refused(why) => {
+                connection::mark_problem(
+                    &job,
+                    &row.id,
+                    &format!("The sign-in was not completed ({why})."),
+                    false,
+                );
+                Outcome::done()
+            }
+        }
+    }
+}
+
+pub fn register(s: &mut Setup) {
+    s.job(DEVICE_JOB, DevicePoller);
+    let o = &mut s.ops;
+    o.add(
+        Op::new(Effect::Admin, "connections.start", "Connect an account")
+            .ready(|c: Ctx, v: Value| async move {
+                // Nobody is asked to agree to what only a person may do.
+                if v.get("belongs_to").is_some_and(|b| !b.is_null()) {
+                    crate::belongs::require_person(&c)?;
+                }
+                Ok(())
+            })
+            .describe("Begin connecting a service. Returns the next step: a form to fill, a web address to open, a code to type, or done. Only the owner can complete a sign-in; agents should offer it and continue when the connection is ready.")
+            .shows_or(yes::start),
+        |c: Ctx, i: ConnectionStart| async move { start(&c, i).await },
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.belongs", "Say whose an account is")
+            .describe("An account can belong to one record, usually a client (their mailbox or WhatsApp number). It is then never chosen by guessing, and a new message from it has to be about that client. Only a person may say so; null makes it nobody's.")
+            .ui_only(),
+        |c: Ctx, i: crate::belongs::BelongsInput| async move {
+            crate::belongs::set(&c, &i.id, i.to.as_ref()).await
+        },
+    );
+    o.add(
+        Op::read("connections.record_belongs", "Does this record belong to that client")
+            .describe("True when the record is the client, or its type declares a relation field that holds the client now. Other services use it to check that something about a record may leave from a client's account."),
+        |c: Ctx, i: crate::belongs::RecordBelongs| async move {
+            crate::belongs::record_belongs(&c, &i.record_id, &i.client_id).await
+        },
+    );
+    o.add(
+        Op::read("connections.moved_waiting", "Records moved to another client that wait for a person")
+            .describe("Records an agent or workflow moved from one client to another, for which a message was refused and which nobody has settled yet. The owner confirms (`connections.confirm_record`) or puts the record back.")
+            .ui_only(),
+        |c: Ctx, _: chausar_kernel::Empty| async move { crate::belongs::waiting(&c).await },
+    );
+    o.add(
+        Op::new(Effect::Write, "connections.confirm_record", "Confirm whose a moved record is")
+            .describe("An agent or workflow moved a record from one client to another, so it is nobody's for sending until a person says so. This is that person's yes that the record belongs to the client it holds now. It is kept with who and when, and stops covering the record as soon as its client field changes again. Only a person may say it.")
+            .ui_only()
+            .for_team(),
+        |c: Ctx, i: crate::belongs::ConfirmRecord| async move {
+            crate::belongs::confirm(&c, &i.record_id, &i.client_id).await
+        },
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.native_key", "Check a key from the Mac secure field").ui_only(),
+        native::finish,
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.finish", "Finish connecting an account").ui_only(),
+        |c: Ctx, i: ConnectionFinish| async move { finish(&c, i).await },
+    );
+    o.add(
+        Op::read("connections.list", "List connected accounts")
+            .describe("Connected accounts with their health, who they are signed in as, what they were granted, and when they last worked."),
+        |c: Ctx, i: ConnectionsList| async move {
+            let ws = c.workspace()?;
+            c.read(|db| connection::list(db, ws, i.connector.as_deref()))
+        },
+    );
+    o.add(Op::read("connections.get", "Look at one connection"), |c: Ctx, i: ById| async move {
+        let ws = c.workspace()?;
+        c.read(|db| connection::get(db, ws, &i.id))
+    });
+    o.add(
+        Op::new(Effect::Fetch, "connections.test", "Check a connection")
+            .describe("Ask the provider whether the connection still works and who it belongs to."),
+        |c: Ctx, i: ById| async move { test(&c, &i.id).await },
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.repair", "Sign in again").ui_only(),
+        |c: Ctx, i: ById| async move { repair(&c, &i.id).await },
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.remove", "Disconnect an account")
+            .describe("Revoke the grant at the provider where possible and delete the stored credentials.")
+            // Which account, on which service, with what it was allowed; read from the connection.
+            .shows_or(|c: Ctx, v: Value| async move {
+                let ws = c.workspace()?.to_string();
+                let id = v.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let conn = c.read(|db| connection::get(db, &ws, &id))?;
+                let mut out = vec![
+                    chausar_kernel::shown::Shown::new("Account", crate::who::account_name(&conn)),
+                    chausar_kernel::shown::Shown::new("Service", conn.connector.clone()),
+                ];
+                if !conn.scopes.is_empty() {
+                    out.push(chausar_kernel::shown::Shown::new("It could", conn.scopes.join(", ")));
+                }
+                out.push(chausar_kernel::shown::Shown::new(
+                    "Goes",
+                    "Its stored sign-in, and its access at the service where that can be taken back",
+                ));
+                Ok(out)
+            }),
+        |c: Ctx, i: ById| async move { remove(&c, &i.id).await },
+    );
+    o.add(
+        Op::new(Effect::Admin, "connections.settings", "Change a connection's settings").ui_only(),
+        |c: Ctx, i: ConnectionSettings| async move { settings(&c, i) },
+    );
+}
+
+/// Whether where a connection connects has changed: an address, a host, a port or plain text.
+fn moved(before: &Value, after: &Value) -> bool {
+    let place = |k: &str| k.ends_with("_url") || k.ends_with("_host") || k.ends_with("_port") || k == "plain";
+    let keys = before.as_object().into_iter().chain(after.as_object()).flat_map(|o| o.keys());
+    keys.filter(|k| place(k)).any(|k| before.get(k) != after.get(k))
+}

@@ -1,0 +1,158 @@
+format: 1
+id: social-media-management-for-local-businesses
+version: 0.1.0
+title: Monthly posts for local shops
+summary: Plan a month of Facebook and Instagram posts for a local shop from its own pictures and its one offer, get the shop's yes to every post, hand you the list to post on the day, and report in plain numbers at month end.
+category: marketing
+tags: [social-media, instagram, facebook, local-business, posts]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: megaphone
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your social media desk called, as shops will see it?
+    kind: text
+    sample: Postwise
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Neha Joshi
+  - id: desk_mailbox
+    question: Which of your mailboxes should notes to shops come from?
+    kind: connection
+    sample: con_desk
+  - id: city
+    question: In which city or area do you look for shops?
+    kind: text
+    sample: Nashik
+  - id: posts_in_plan
+    question: How many posts a month does your monthly fee include?
+    kind: integer
+    default: 12
+  - id: min_pictures
+    question: How many of a shop's own pictures do you need before you start them?
+    kind: integer
+    default: 20
+  - id: monthly_fee
+    question: What do you charge a shop each month for the posts in the plan?
+    kind: money
+    sample: "12000"
+  - id: extra_post_fee
+    question: What do you charge for each extra post a shop asks for, beyond the plan?
+    kind: money
+    sample: "700"
+  - id: part_months
+    question: For the month a shop starts and the month it leaves, do you charge the full month or only the days you worked?
+    help: "Full month charges the whole month; By days charges the share of the month's days the shop was active."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: payment_terms_days
+    question: How many days does a shop have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should shops pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice.
+    kind: text
+    sample: "Postwise, UPI postwise@okicici"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices?
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public pages when looking for shops
+    why: The weekly search reads a shop's own public page and its public listing. It only reads.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends a message itself
+    why: Every message goes through outreach, which checks consent and do-not-contact lists and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, post-writer]
+
+sources:
+  - id: upgrowth-pricing
+    title: Social media management pricing in India
+    publisher: Upgrowth
+    url: https://upgrowth.in/social-media-management-pricing/
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Content creation alone sells at about INR 5,000 to 15,000 a month and freelancers at INR 15,000 to 50,000. Reels and video are often priced separately or left out of basic plans, so buyers are told to ask the post count and whether ad spend is included. An agency page; prices are the vendor's claims.
+  - id: upgrowth-packages
+    title: Social media packages in India
+    publisher: Upgrowth
+    url: https://upgrowth.in/social-media-packages-india/
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Basic agency plans of 8 to 12 posts sell at about INR 15,000 to 40,000 a month, and plans with reels at INR 40,000 to 90,000. An agency page.
+  - id: indiamart-listing
+    title: Social media services listing
+    publisher: IndiaMART
+    url: https://m.indiamart.com/infineural/seo-services.html
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Sellers list monthly social media plans at INR 2,000 and INR 4,999, with unclear scope.
+  - id: buffer-meta
+    title: Buffer compared with Meta Business Suite
+    publisher: Buffer
+    url: https://buffer.com/resources/buffer-vs-meta-business-suite/
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Meta Business Suite schedules Facebook and Instagram posts, Stories and Reels at no cost, which is the free alternative a shop can use itself. A vendor's comparison.
+  - id: meta-publishing
+    title: Instagram content publishing
+    publisher: Meta for Developers
+    url: https://developers.facebook.com/docs/instagram-platform/content-publishing/
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Instagram publishing through the platform's own interface has limits on posts per day, needs a professional account, and needs a picture on a public web address. Official documentation.
+  - id: asci-faq
+    title: ASCI questions and answers on social media
+    publisher: Advertising Standards Council of India
+    url: https://www.ascionline.in/social/faqs/
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Paid partnerships and testimonials from creators or customers have to be labelled as advertising. The regulator's own page.
+  - id: asci-health
+    title: ASCI guidelines that add responsibility for health and finance advertising
+    publisher: Entrepreneur India
+    url: https://india.entrepreneur.com/social-media/new-guidelines-asci-places-additional-responsibility-on/457617
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: Health and finance claims carry extra rules from 2023. A news summary of the regulator's guidance; see what to check before relying.
+  - id: dpdp-rollout
+    title: India's DPDP Rules 2025 and their phased rollout
+    publisher: YourStory
+    url: https://yourstory.com/2025/11/digital-personal-data-protection-dpdp-rules-2025-rollout-over-18-months
+    checked: "2026-12"
+    review_by: "2027-05-13"
+    supports: Customers' messages to a shop are personal data under the Digital Personal Data Protection Rules 2025, which start in phases from November 2025. A news summary.
+  - id: indeed-roles
+    title: Social media manager roles in India
+    publisher: Indeed India
+    url: https://in.indeed.com/Social-Media-Manager-jobs
+    checked: "2026-12"
+    review_by: "2027-06-30"
+    supports: A cafe or restaurant social role is advertised at INR 40,000 to 45,000 a month full time, which is what a small shop compares a monthly plan against.
+
+changes: ["0.1.0: written from the research note, run with no connected account."]

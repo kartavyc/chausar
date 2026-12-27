@@ -1,0 +1,6 @@
+note: An invented shop, for engine tests.
+records:
+  - ref: asha
+    type: tb_client
+    state: prospect
+    fields: {name: Asha Stores, plan: monthly}

@@ -1,0 +1,358 @@
+{
+ "id": "invite-creators",
+ "title": "Ask the creators the brand approved, once each",
+ "summary": "For each creator the brand approved, code checks that the creator may be asked for this campaign: passed the check, a published address, not a duplicate, not tied to a competing brand for these dates. Each first message says how the address was found and that the work is paid, and waits in outreach for your approval. A creator is asked once for an agreement; a no or a stop is final.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.campaign_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "approved",
+    "kind": "tool",
+    "title": "Agreements the brand approved",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ trigger.campaign_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "shortlisted"
+       },
+       {
+        "field": "brand_approved",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.approved.output.rows }}"
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "may",
+    "kind": "tool",
+    "title": "May this creator be asked?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "creator_may_be_asked",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok",
+    "kind": "condition",
+    "title": "May be asked?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.may.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "invite",
+    "kind": "tool",
+    "title": "Write the first message",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "creator-invite"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "fees",
+    "kind": "tool",
+    "title": "No budget and no other fee in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_fees_in_creator_text",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.invite.output.body }}"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.fees.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_agreement",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "partnership",
+      "steps": [
+       {
+        "subject": "{{ nodes.invite.output.subject }}",
+        "text": "{{ nodes.invite.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "invited",
+    "kind": "tool",
+    "title": "Mark the agreement invited",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "invite"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "asked",
+    "kind": "tool",
+    "title": "Mark the creator asked",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.fields.creator }}",
+      "event": "ask"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "held",
+    "kind": "end",
+    "title": "Not asked; it comes to you",
+    "config": {},
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The message failed a check",
+    "config": {
+     "question": "The first message to a creator failed a check, so it was not prepared. Look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.invite.output.body }}"
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Messages wait for your approval",
+    "config": {},
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "approved"
+   },
+   {
+    "from": "approved",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "creator",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "creator",
+    "to": "may"
+   },
+   {
+    "from": "may",
+    "to": "ok"
+   },
+   {
+    "from": "ok",
+    "to": "invite",
+    "port": "yes"
+   },
+   {
+    "from": "ok",
+    "to": "held",
+    "port": "no"
+   },
+   {
+    "from": "invite",
+    "to": "fees"
+   },
+   {
+    "from": "fees",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "prepare",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "prepare",
+    "to": "invited"
+   },
+   {
+    "from": "invited",
+    "to": "asked"
+   }
+  ]
+ }
+}

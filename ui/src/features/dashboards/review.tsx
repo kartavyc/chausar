@@ -1,0 +1,406 @@
+import { useEffect, useRef, useState } from "react";
+import type { Comment, Dashboard } from "@/contracts";
+import { asError, type EngineError, useCall, useHas, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Select, Textarea } from "@/kit";
+import { useCan } from "@/shell/role";
+import {
+  type Edit,
+  type Selection,
+  before,
+  readEdits,
+  reviewPrompt,
+  reviewSchema,
+  revise,
+  selection,
+  stillCurrent,
+} from "./revision";
+
+export function useReview() {
+  const can = useCan();
+  return useHas("agents.ask") && can("agents.ask") && can("dashboards.save") && can("dashboards.comments");
+}
+
+type Props = { d: Dashboard; initial?: string; widget?: string; close: () => void; saved: () => void };
+type Step = "choose" | "check" | "compare";
+
+function toggled<T>(old: Set<T>, id: T, on: boolean) {
+  const next = new Set(old);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
+export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
+  // Keep a snapshot of everything the person approved sharing. A changing
+  // query must never put different content behind the same checkboxes.
+  const [base] = useState(d);
+  const [index, show] = useState(() =>
+    Math.max(
+      0,
+      base.pages.findIndex((p) => (widget ? p.widgets?.some((w) => w.id === widget) : p.id === initial)),
+    ),
+  );
+  const page = base.pages[index];
+  const [ids, select] = useState(new Set<string>(widget ? [widget] : []));
+  const [chosen, include] = useState<Comment[]>([]);
+  const [notes, share] = useState(false);
+  const [request, write] = useState("");
+  const [step, go] = useState<Step>("choose");
+  const [edits, propose] = useState<Edit[]>([]);
+  const [accepted, accept] = useState(new Set<Edit>());
+  const [noteId] = useState(() => crypto.randomUUID());
+  const [busy, working] = useState(false);
+  const [error, fail] = useState<EngineError>();
+  const [problem, warn] = useState("");
+  const [obsolete, invalidate] = useState(false);
+  const call = useCall();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const all = useOp("dashboards.comments", { id: base.id }, { topics: ["dashboards"] });
+  if (!page) return null;
+  const cards = page.widgets ?? [];
+  const shown = (all.data ?? []).filter((c) =>
+    widget ? c.widget_id === widget : !c.widget_id || cards.some((w) => w.id === c.widget_id),
+  );
+  const scope = selection(page, ids, chosen, notes, request);
+  const input = JSON.stringify(scope.context);
+  const changes = edits.filter((e) => accepted.has(e));
+  const updated = revise(page, scope, changes, { id: noteId, title: t("Next steps") });
+  const relocated = cards.filter((w, i) => {
+    const to = updated.widgets?.[i]?.layout;
+    return to?.x !== w.layout?.x || to?.y !== w.layout?.y;
+  });
+  const stale = obsolete || !stillCurrent(base, d, chosen, all.data ?? []);
+  const tooLong = input.length > 12000;
+  const canAsk = !!(request.trim() || chosen.length) && !tooLong && (scope.canAdd || scope.cards.length > 0);
+  const back = () => {
+    fail(undefined);
+    warn("");
+    go("choose");
+  };
+
+  async function run() {
+    if (stale || pending.current || !canAsk) return;
+    const save = step === "compare";
+    if (save && !changes.length) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    pending.current = controller;
+    working(true);
+    fail(undefined);
+    warn("");
+    const current = async () => {
+      const [board, list] = await Promise.all([
+        call("dashboards.get", { id: base.id }, signal),
+        call("dashboards.comments", { id: base.id }, signal),
+      ]);
+      if (signal.aborted) return false;
+      if (stillCurrent(base, board, chosen, list)) return true;
+      invalidate(true);
+      return false;
+    };
+    try {
+      if (!(await current())) return;
+      if (save) {
+        await call(
+          "dashboards.save",
+          {
+            id: base.id,
+            version: base.version,
+            title: base.title,
+            pages: base.pages.map((p, i) => (i === index ? updated : p)),
+            note: t("Applied reviewed edits"),
+          },
+          signal,
+        );
+        if (!signal.aborted) saved();
+        return;
+      }
+      // No key or existing conversation. Closing this ask cancels the wait
+      // and avoids a detached background job. Never pass tools or record IDs.
+      const reply = await call(
+        "agents.ask",
+        {
+          title: t("Suggest dashboard edits"),
+          prompt: reviewPrompt,
+          context: scope.context,
+          tools: [],
+          output_schema: reviewSchema,
+        },
+        signal,
+      );
+      if (signal.aborted || !(await current())) return;
+      const suggestions = readEdits(reply.data, scope);
+      if (!suggestions?.length) {
+        warn(
+          suggestions
+            ? t("No changes suggested. Try a more specific request.")
+            : t("The suggestions could not be checked. Your draft is still here."),
+        );
+        return;
+      }
+      propose(suggestions);
+      accept(new Set());
+      go("compare");
+    } catch (e) {
+      if (!signal.aborted) fail(asError(e));
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) working(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      width="lg"
+      onOpenChange={(o) => {
+        if (!o && !(busy && step === "compare")) close();
+      }}
+      title={
+        step === "choose" ? t("Suggest edits") : step === "check" ? t("Review request") : t("Compare changes")
+      }
+      about={t("Page {page} · Version {n}", { page: t(page.title), n: base.version })}
+      actions={
+        <>
+          <Button onClick={close} disabled={busy && step === "compare"}>
+            {t("Close")}
+          </Button>
+          {step !== "choose" && (
+            <Button disabled={busy} onClick={back}>
+              {t("Edit request")}
+            </Button>
+          )}
+          {step === "choose" ? (
+            <Button kind="primary" onClick={() => go("check")} disabled={stale || !canAsk}>
+              {t("Review request")}
+            </Button>
+          ) : (
+            <Button
+              kind="primary"
+              busy={busy}
+              onClick={() => void run()}
+              disabled={stale || !canAsk || (step === "compare" && !changes.length)}
+            >
+              {step === "check" ? t("Ask AI") : t("Apply selected ({n})", { n: changes.length })}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div key={step} className="space-y-4 wrap-anywhere">
+        {stale && (
+          <p role="alert" className="text-danger">
+            {t(
+              "The dashboard or a selected comment changed. Copy your request and reopen the latest dashboard.",
+            )}
+          </p>
+        )}
+        {all.error && <ErrorNote error={all.error} />}
+        {step === "choose" && (
+          <>
+            {!widget && base.pages.length > 1 && (
+              <Field label={t("Page")}>
+                <Select
+                  value={String(index)}
+                  options={base.pages.map((p, i) => ({ value: String(i), label: t(p.title) }))}
+                  onChange={(value) => {
+                    show(Number(value));
+                    select(new Set());
+                    include([]);
+                    share(false);
+                  }}
+                />
+              </Field>
+            )}
+            <Field label={t("What should change?")}>
+              <Textarea
+                rows={2}
+                maxLength={2000}
+                value={request}
+                onChange={(e) => write(e.target.value)}
+                placeholder={t("For example, make the headline clearer and suggest next steps.")}
+              />
+            </Field>
+            <div className="space-y-2">
+              <p className="font-medium">{t("Cards the AI may edit")}</p>
+              <div className="grid grid-cols-2 narrow:grid-cols-1 gap-2">
+                {cards.map(
+                  (w, i) =>
+                    w.id && (
+                      <div key={w.id} className="rounded-lg border border-line p-3">
+                        <Checkbox
+                          checked={ids.has(w.id)}
+                          onChange={(on) => select(toggled(ids, w.id!, on))}
+                          label={
+                            cards.some((other) => other !== w && other.title === w.title)
+                              ? t("Card {n}", { n: i + 1 }) + " · " + t(w.title)
+                              : t(w.title) || t("Card {n}", { n: i + 1 })
+                          }
+                        />
+                      </div>
+                    ),
+                )}
+              </div>
+              {scope.cards.some((w) => w.kind === "text") && (
+                <Checkbox checked={notes} label={t("Include text from selected notes")} onChange={share} />
+              )}
+              {!scope.cards.length && (
+                <p className="text-sm text-mute">
+                  {scope.canAdd
+                    ? t("With no cards selected, the AI can only suggest a new note.")
+                    : t("This page is full. Choose a card to edit.")}
+                </p>
+              )}
+            </div>
+            {!!shown.length && (
+              <div className="space-y-2">
+                <p className="font-medium">{t("Comments to share")}</p>
+                {shown.map((c) => (
+                  <div key={c.id} className="space-y-1 rounded-lg bg-wash p-3">
+                    <Checkbox
+                      checked={chosen.some((m) => m.id === c.id)}
+                      label={c.text}
+                      onChange={(on) => include(on ? [...chosen, c] : chosen.filter((m) => m.id !== c.id))}
+                    />
+                    <p className="text-xs text-mute pl-6">
+                      {t(cards.find((w) => w.id === c.widget_id)?.title ?? "Dashboard")}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!request.trim() && !chosen.length && (
+              <p className="text-sm text-mute">{t("Write a request or select a comment to continue.")}</p>
+            )}
+            {tooLong && <p role="alert">{t("Too much text. Choose fewer items or shorten the request.")}</p>}
+          </>
+        )}
+        {step === "check" && <Preview scope={scope} />}
+        {step === "compare" && (
+          <>
+            <p>
+              {t("Only checked changes will be saved. Check the wording and any numbers before applying.")}
+            </p>
+            {edits.map((e) => (
+              <Change
+                key={e.card + e.field}
+                scope={scope}
+                edit={e}
+                checked={accepted.has(e)}
+                disabled={busy || stale}
+                onChange={(on) => accept(toggled(accepted, e, on))}
+              />
+            ))}
+            {!!relocated.length && (
+              <p className="text-sm text-fg2">
+                {t("Also moves these cards to fit: {cards}", {
+                  cards: relocated.map((w) => t(w.title)).join(", "),
+                })}
+              </p>
+            )}
+            {base.published && (
+              <p className="text-sm text-fg2">
+                {t("This dashboard is published. Its viewers may see saved changes.")}
+              </p>
+            )}
+          </>
+        )}
+        {error && <ErrorNote error={error} />}
+        {problem && <p role="status">{problem}</p>}
+      </div>
+    </Dialog>
+  );
+}
+
+function Preview({ scope }: { scope: Selection }) {
+  const { request, cards, comments } = scope.context;
+  return (
+    <>
+      <p>
+        {t(
+          "Your lead agent gets the items below plus its profile, standing instructions and basic workspace details such as name, currency, language and time zone. This run is saved. It has no tools.",
+        )}
+      </p>
+      <p className="text-sm text-fg2">
+        {t(
+          "Record rows and filters are excluded. Remove any private details in the text before sending. Your usual AI charges may apply.",
+        )}
+      </p>
+      {request && <p className="whitespace-pre-wrap rounded-lg bg-wash p-3">{request}</p>}
+      {cards.map((c) => (
+        <div key={c.card} className="rounded-lg border border-line p-3">
+          <p className="font-medium">
+            {t("Card {n}", { n: c.card })} · {c.title}
+          </p>
+          <p className="text-sm text-fg2">
+            {c.kind} {c.width && c.height && " · " + c.width + " × " + c.height}
+          </p>
+          {c.note && <p className="whitespace-pre-wrap">{c.note}</p>}
+        </div>
+      ))}
+      {comments.map((c, i) => (
+        <p key={i} className="whitespace-pre-wrap border-l-2 border-line pl-3">
+          {c.card ? t("Card {n}", { n: c.card }) : t("Comment")} · {c.text}
+        </p>
+      ))}
+      <details>
+        <summary className="cursor-pointer text-sm">{t("Exact request and selected data")}</summary>
+        <pre
+          dir="auto"
+          className="max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-wash p-3 text-sm"
+        >
+          {reviewPrompt}
+          {"\n\n"}
+          {JSON.stringify(scope.context, null, 2)}
+        </pre>
+      </details>
+    </>
+  );
+}
+
+function Change({
+  scope,
+  edit,
+  checked,
+  disabled,
+  onChange,
+}: {
+  scope: Selection;
+  edit: Edit;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const names = {
+    title: t("Title"),
+    width: t("Width in columns"),
+    height: t("Height in rows"),
+    note: t("Note text"),
+    chart: t("Chart type"),
+    add_note: t("Add a note"),
+  };
+  const item = scope.context.cards[edit.card - 1];
+  const duplicate = item && scope.context.cards.some((c) => c !== item && c.title === item.title);
+  const label =
+    names[edit.field] +
+    " · " +
+    (duplicate ? t("Card {n}", { n: edit.card }) + " · " : "") +
+    (item?.title ?? t("Next steps"));
+  return (
+    <div className="space-y-2 rounded-lg border border-line p-3">
+      <Checkbox label={label} disabled={disabled} checked={checked} onChange={onChange} />
+      <div className="grid grid-cols-2 narrow:grid-cols-1 gap-2">
+        <div className="rounded-md bg-wash p-2">
+          <p className="text-xs text-mute">{t("Current")}</p>
+          <p className="whitespace-pre-wrap">{before(scope, edit) || "—"}</p>
+        </div>
+        <div className="rounded-md bg-wash p-2">
+          <p className="text-xs text-mute">{t("Suggested")}</p>
+          <p className="whitespace-pre-wrap font-medium">{edit.value}</p>
+        </div>
+      </div>
+    </div>
+  );
+}

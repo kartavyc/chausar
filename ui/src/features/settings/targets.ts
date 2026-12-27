@@ -1,0 +1,138 @@
+/** Stable names for preferences. A reply can identify rows, never supply a location or action. */
+import type { OpName } from "@/engine";
+
+export type Destination = {
+  id: string;
+  title: string;
+  section: "this-device" | "workspace" | "privacy" | "ai" | "usage";
+  words: string;
+  owner?: boolean;
+  needs?: readonly OpName[];
+};
+
+export const destinations = [
+  { id: "appearance", title: "Appearance", section: "this-device", words: "theme system light dark mode रंग" },
+  {
+    id: "accent",
+    title: "Accent colour",
+    section: "this-device",
+    words: "accent color palette theme buttons रंग",
+  },
+  { id: "text-size", title: "Text size", section: "this-device", words: "font scale large zoom अक्षर" },
+  {
+    id: "tool-names",
+    title: "Show exact tool names",
+    section: "this-device",
+    words: "agent steps trace activity mcp calls debugging टूल नाम चरण",
+  },
+  { id: "language", title: "Language", section: "this-device", words: "English Hindi हिन्दी अँग्रेज़ी" },
+  {
+    id: "send-key",
+    title: "Enter sends the message",
+    section: "this-device",
+    words: "send key enter newline keyboard shortcut composer chat भेजें",
+  },
+  {
+    id: "notices",
+    title: "Notices",
+    section: "this-device",
+    words: "notifications previews mute alerts pause सूचनाएँ",
+  },
+  {
+    id: "access",
+    title: "Your access",
+    section: "this-device",
+    words: "account role member workspace owner team sign out अनुमति",
+    needs: ["people.me"],
+  },
+  {
+    id: "briefing",
+    title: "Daily briefing",
+    section: "this-device",
+    words: "morning evening quiet hours report सुबह शाम",
+    needs: ["briefings.settings", "briefings.settings_save"],
+  },
+  {
+    id: "chat-previews",
+    title: "Show chat excerpts",
+    section: "privacy",
+    words: "chat message previews hide recent list झलक",
+  },
+  {
+    id: "photo-previews",
+    title: "Show attached pictures automatically",
+    section: "privacy",
+    words: "photo image attachments chat preview hide तस्वीर",
+  },
+  {
+    id: "timezone",
+    title: "Time zone",
+    section: "workspace",
+    words: "timezone clock local time zone समय",
+    owner: true,
+    needs: ["workspaces.update"],
+  },
+  {
+    id: "currency",
+    title: "Currency",
+    section: "workspace",
+    words: "money rupee dollar prices INR USD रुपये",
+    owner: true,
+    needs: ["workspaces.update"],
+  },
+  {
+    id: "learning",
+    title: "Learning from work",
+    section: "workspace",
+    words: "agents learn skills memory teach suggestions सीखना",
+    owner: true,
+    needs: ["skills.set_learning"],
+  },
+  {
+    id: "ai-accounts",
+    title: "Whose account and limits apply?",
+    section: "ai",
+    words: "subscription plan AI account sign in provider pricing key खाता",
+    owner: true,
+    needs: ["providers.list", "providers.connect"],
+  },
+  {
+    id: "default-ai",
+    title: "What agents use",
+    section: "ai",
+    words: "model default provider switch backups fallback AI मॉडल",
+    owner: true,
+    needs: ["providers.list", "providers.connect", "providers.choices", "providers.set_default"],
+  },
+  {
+    id: "usage-period",
+    title: "Reporting period",
+    section: "usage",
+    words: "AI usage costs spend tokens dates खर्च",
+    owner: true,
+    needs: ["usage.summary"],
+  },
+] as const satisfies readonly Destination[];
+export type SettingName = (typeof destinations)[number]["id"];
+
+export function setting(id: string) {
+  return destinations.find((d) => d.id === id);
+}
+
+export function requestedSettings(source: string) {
+  if (!source || source.length > 96) return;
+  const lines = source.split("\n");
+  if (lines.length > 3 || new Set(lines).size !== lines.length) return;
+  const result: SettingName[] = [];
+  for (const id of lines) {
+    const d = setting(id);
+    if (!d) return;
+    result.push(d.id);
+  }
+  return result;
+}
+
+export function settingPath(id: SettingName) {
+  const d = setting(id)!;
+  return "/settings/" + d.section + "?show=" + d.id;
+}

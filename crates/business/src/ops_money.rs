@@ -1,0 +1,603 @@
+//! `money.*` operations. Documents are changed only here; `objects.update` refuses them.
+
+use crate::money::docs::{self, CreditInput, InvoiceInput, OfferInput, OrderInput, RecurringInput};
+use crate::money::machines::{OfferEvent, OrderEvent, PaymentEvent, RecurringEvent, RecurringMachine};
+use crate::money::payments::{self, ExpenseInput, PaymentInput, RefundInput};
+use crate::money::reconcile::{self, ConfirmInput, ImportInput};
+use crate::money::reports::{self, Period};
+use crate::money::{calc, render};
+use crate::objects::{self, Object};
+use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Money, Op, Receipt, Setup, Tx};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Id {
+    pub id: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Issue {
+    pub id: String,
+    /// Defaults to today in the workspace time zone.
+    #[serde(default)]
+    pub issue_date: Option<String>,
+    /// The version you checked. Issuing a changed draft is refused.
+    #[serde(default)]
+    pub version: Option<u32>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WithReason {
+    pub id: String,
+    pub reason: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Step {
+    pub id: String,
+    /// For orders: `deliver close reopen cancel`. For offers: `accept decline withdraw expire revise`.
+    /// For payments: `clear bounce reverse`. For recurring plans: `pause resume end`.
+    pub event: String,
+    #[serde(default)]
+    pub on: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Breakdown {
+    #[serde(flatten)]
+    pub period: Period,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AsOf {
+    #[serde(default)]
+    pub as_of: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Months {
+    #[serde(default)]
+    pub months: Option<u32>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Lines {
+    #[serde(default)]
+    pub state: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct LineId {
+    #[serde(default)]
+    pub line: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Ignore {
+    pub line: String,
+    #[serde(default)]
+    pub restore: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Priced {
+    pub lines: Vec<calc::LineInput>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub tax_treatment: Option<calc::Treatment>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Rendered {
+    pub html: String,
+    pub filename: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Made {
+    pub invoices: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct GstinCheck {
+    /// Leave out to only get the list of states.
+    gstin: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct StateName {
+    /// The two digits a GSTIN begins with.
+    code: String,
+    name: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct GstinChecked {
+    /// Whether the GSTIN is good: its shape and its check character.
+    ok: bool,
+    /// The two digits of the state, when it is good.
+    state_code: Option<String>,
+    state: Option<String>,
+    /// Why it is not good.
+    problem: Option<String>,
+    /// Every state a GSTIN can begin with.
+    states: Vec<StateName>,
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+/// Make a money document final, once. The step runs inside `ctx.external` under a key made from the
+/// document and the action, so a repeat finds the receipt instead of doing it again.
+async fn final_step(
+    c: &Ctx,
+    tool: &str,
+    key: &str,
+    summary: &str,
+    request: Value,
+    run: impl FnOnce(&Tx) -> chausar_kernel::Result<Object>,
+) -> chausar_kernel::Result<Receipt> {
+    c.external(tool, key, summary, request, || async move {
+        match c.write(run) {
+            Ok(o) => Dispatch::Confirmed(json!({"id": o.id, "number": o.fields.get("number")})),
+            Err(e) => Dispatch::Rejected(e),
+        }
+    })
+    .await
+}
+fn short_hash(s: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(&Sha256::digest(s.as_bytes())[..8])
+}
+
+fn about(id: String, summary: String) -> Facts {
+    Facts { object_id: Some(id).filter(|x| !x.is_empty()), summary: Some(summary), ..Default::default() }
+}
+fn ev<E: Copy>(name: &str, all: &[(&str, E)]) -> chausar_kernel::Result<E> {
+    all.iter().find(|(n, _)| *n == name).map(|x| x.1).ok_or_else(|| {
+        Error::invalid(format!("\"{name}\" is not a step here."))
+            .recovery(format!("Use one of: {}.", all.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))
+    })
+}
+
+pub fn register(st: &mut Setup) {
+    let o = &mut st.ops;
+    o.add(
+        Op::read("money.price", "Work out totals for lines").facts_in(crate::says::of("money.price")).describe(
+            "Prices lines without saving anything: discounts, tax per line and totals, in whole minor units.",
+        ),
+        |_: Ctx, i: Priced| async move {
+            let cur = i.currency.unwrap_or_else(|| "INR".into()).to_uppercase();
+            let t = i.tax_treatment.unwrap_or(if i.lines.iter().any(|l| l.tax_bps > 0) {
+                calc::Treatment::Single
+            } else {
+                calc::Treatment::None
+            });
+            let (lines, totals) = calc::price(&i.lines, &cur, t)?;
+            Ok(serde_json::json!({"currency": cur, "lines": lines, "totals": totals}))
+        },
+    );
+    o.add(
+        Op::read("money.gstin_check", "Check a GSTIN")
+            .facts_in(crate::says::of("money.gstin_check"))
+            .input_says("The input is the one GSTIN to check; nothing is changed.")
+            .describe(
+                "Checks a GSTIN with the same check the invoices use: its shape and its check character. Never fails: says whether it is good and, if not, why. Also lists the states by code.",
+            ),
+        |_: Ctx, i: GstinCheck| async move {
+            let (ok, code, problem) = match i.gstin.as_deref().map(str::trim).filter(|g| !g.is_empty()) {
+                None => (false, None, None),
+                Some(g) => match calc::gstin_state(g) {
+                    Ok(code) => (true, Some(code), None),
+                    Err(e) => (false, None, Some(e.message)),
+                },
+            };
+            let state = code.as_deref().and_then(crate::money::paper::state_of).map(str::to_string);
+            Ok(GstinChecked {
+                ok,
+                state_code: code,
+                state,
+                problem,
+                states: crate::money::paper::states()
+                    .into_iter()
+                    .map(|(code, name)| StateName { code, name: name.to_string() })
+                    .collect(),
+            })
+        },
+    );
+    o.add(
+        Op::read("money.tax_suggest", "Suggest how tax applies")
+            .facts_in(crate::says::of("money.tax_suggest"))
+            .describe(
+                "Suggests a GST treatment from both parties' details. A suggestion only: nothing is assumed.",
+            ),
+        |_: Ctx, i: calc::TaxContext| async move { Ok(calc::suggest(&i)) },
+    );
+
+    o.add(
+        Op::write("money.offer_save", "Create or change an offer")
+            .facts_in(crate::says::of("money.offer_save"))
+            .facts(|v| about(s(v, "customer"), "Prepare an offer".into())),
+        |c: Ctx, i: OfferInput| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| docs::offer_save(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::write("money.offer_send", "Mark an offer as sent")
+            .facts_in(crate::says::of("money.offer_send"))
+            .shows_or(crate::yes::offer_send)
+            .describe(
+                "Numbers the offer and marks it sent. Sending the message itself is done with the inbox.",
+            ),
+        |c: Ctx, i: Id| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                c.hold_to_yes(tx)?;
+                docs::offer_send(tx, &ws, &i.id)
+            })
+        },
+    );
+    o.add(
+        Op::write("money.offer_accept", "Accept an offer")
+            .facts_in(crate::says::of("money.offer_accept"))
+            .shows_or(crate::yes::work::offer_accept)
+            .describe("Records the customer's yes and turns the offer into an order at the same prices.")
+            .facts(|v| about(s(v, "id"), "Accept an offer and open an order".into())),
+        |c: Ctx, i: Id| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| docs::offer_accept(tx, &ws, &i.id))
+        },
+    );
+    o.add(
+        Op::write("money.offer_step", "Close or revise an offer")
+            .facts_in(crate::says::of("money.offer_step")),
+        |c: Ctx, i: Step| async move {
+            let ws = c.workspace()?.to_string();
+            let e = ev(
+                &i.event,
+                &[
+                    ("decline", OfferEvent::Decline),
+                    ("withdraw", OfferEvent::Withdraw),
+                    ("expire", OfferEvent::Expire),
+                    ("revise", OfferEvent::Revise),
+                ],
+            )?;
+            c.write(|tx| docs::offer_close(tx, &ws, &i.id, e))
+        },
+    );
+    o.add(
+        Op::write("money.order_create", "Record an order")
+            .facts_in(crate::says::of("money.order_create"))
+            .facts(|v| about(s(v, "customer"), "Record an order".into())),
+        |c: Ctx, i: OrderInput| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| docs::order_create(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::write("money.order_step", "Deliver, close, reopen or cancel an order")
+            .facts_in(crate::says::of("money.order_step")),
+        |c: Ctx, i: Step| async move {
+            let ws = c.workspace()?.to_string();
+            let e = ev(
+                &i.event,
+                &[
+                    ("deliver", OrderEvent::Deliver),
+                    ("close", OrderEvent::Close),
+                    ("reopen", OrderEvent::Reopen),
+                    ("cancel", OrderEvent::Cancel),
+                ],
+            )?;
+            c.write(|tx| docs::order_step(tx, &ws, &i.id, e, i.on))
+        },
+    );
+
+    o.add(
+        Op::write("money.invoice_create", "Draft an invoice").facts_in(crate::says::of("money.invoice_create"))
+            .describe("Drafts an invoice from lines, or from an order (whole, advance or milestone share, partial amount, or the final balance). Tax is applied only when a treatment or rate is given.")
+            .facts(|v| about(s(v, "customer"), "Draft an invoice".into())),
+        |c: Ctx, mut i: InvoiceInput| async move {
+            i.id = None;
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| docs::invoice_save(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::write("money.invoice_update", "Change a draft invoice")
+            .facts_in(crate::says::of("money.invoice_update"))
+            .describe("Only drafts can change. Send the version you read."),
+        |c: Ctx, i: InvoiceInput| async move {
+            if i.id.is_none() {
+                return Err(Error::invalid("Say which draft to change."));
+            }
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| docs::invoice_save(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::new(Effect::Publish, "money.invoice_issue", "Issue an invoice")
+            .facts_in(crate::says::of("money.invoice_issue"))
+            .shows_or(crate::yes::invoice_issue)
+            .describe("Makes a draft official: locks it, gives it the next number of the financial year and sets its due date. An issued invoice is never edited: void it or issue a credit note. Agents ask first. Repeating it never issues twice."),
+        |c: Ctx, i: Issue| async move {
+            let ws = c.workspace()?.to_string();
+            let key = format!("money.invoice_issue:{}", i.id);
+            let summary = format!("Issue invoice {}", i.id);
+            final_step(&c, "money.invoice_issue", &key, &summary, json!({"invoice": i.id}), |tx| {
+                // In the same transaction that issues: the draft is still what the yes was to.
+                c.hold_to_yes(tx)?;
+                docs::invoice_issue(tx, &ws, &i.id, i.issue_date.clone(), i.version)
+            })
+            .await?;
+            crate::money::document_file::after_issue(&c, &i.id).await;
+            c.read(|db| objects::load(db, &ws, &i.id))
+        },
+    );
+    o.add(
+        Op::write("money.invoice_void", "Cancel an invoice")
+            .facts_in(|c: Ctx, v: Value| async move {
+                // Discarding a draft is ordinary work; voiding an issued invoice is final.
+                let mut f = crate::says::facts(&c, "money.invoice_void", &v);
+                let draft = v.get("id").and_then(Value::as_str).is_some_and(|id| {
+                    c.workspace()
+                        .ok()
+                        .and_then(|ws| c.read(|db| objects::load(db, ws, id)).ok())
+                        .is_some_and(|o| o.state.as_deref() == Some("draft"))
+                });
+                if !draft {
+                    f.effect = Some(Effect::Publish);
+                }
+                f
+            })
+            .describe("Discards a draft, or voids an issued invoice nobody has paid or credited; it keeps its number. Otherwise issue a credit note. Voiding asks first when an agent does it.")
+            .shows_or(crate::yes::invoice_void),
+        |c: Ctx, i: WithReason| async move {
+            let ws = c.workspace()?.to_string();
+            let draft = c.read(|db| objects::load(db, &ws, &i.id))?.state.as_deref() == Some("draft");
+            if draft {
+                return c.write(|tx| docs::invoice_void(tx, &ws, &i.id, &i.reason));
+            }
+            let key = format!("money.invoice_void:{}", i.id);
+            let summary = format!("Void invoice {}", i.id);
+            final_step(&c, "money.invoice_void", &key, &summary, json!({"invoice": i.id, "reason": i.reason}), |tx| {
+                c.hold_to_yes(tx)?;
+                docs::invoice_void(tx, &ws, &i.id, &i.reason)
+            })
+            .await?;
+            let now = c.read(|db| objects::load(db, &ws, &i.id))?;
+            if now.state.as_deref() == Some("void") {
+                crate::money::document_file::withhold(&c, &i.id, "This invoice was voided, so its file is not to be sent.").await;
+            }
+            Ok(now)
+        },
+    );
+    o.add(
+        Op::new(Effect::Publish, "money.credit_note_issue", "Issue a credit note")
+            .facts_in(crate::says::of("money.credit_note_issue"))
+            .shows_or(crate::yes::credit_note)
+            .describe("Credits all or part of an issued invoice, with its own numbering. Tax is credited in proportion. Final once issued; agents ask first. The same request repeated issues one note."),
+        |c: Ctx, i: CreditInput| async move {
+            let ws = c.workspace()?.to_string();
+            let request = serde_json::to_value(&i)?;
+            let key = format!("money.credit_note_issue:{}:{}", i.invoice, short_hash(&request.to_string()));
+            let summary = format!("Credit invoice {}", i.invoice);
+            let r = final_step(&c, "money.credit_note_issue", &key, &summary, request, |tx| {
+                c.hold_to_yes(tx)?;
+                docs::credit_note(tx, &ws, i.clone())
+            })
+            .await?;
+            let id = r.response.as_ref().and_then(|v| v.get("id")).and_then(Value::as_str).unwrap_or_default().to_string();
+            crate::money::document_file::after_issue(&c, &id).await;
+            c.read(|db| objects::load(db, &ws, &id))
+        },
+    );
+    o.add(
+        Op::read("money.render", "Printable invoice")
+            .facts_in(crate::says::of("money.render"))
+            .describe("A self-contained HTML page for an invoice or credit note. Print it to PDF."),
+        |c: Ctx, i: Id| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| {
+                let d = objects::load(db, &ws, &i.id)?;
+                if d.type_ != "invoice" && d.type_ != "credit_note" {
+                    return Err(Error::invalid("Only invoices and credit notes can be printed."));
+                }
+                let html = render::invoice_html(db, &ws, &d)?;
+                let n = docs::text(&d.fields, "number").unwrap_or("draft").replace('/', "-");
+                Ok(Rendered { html, filename: format!("{n}.html") })
+            })
+        },
+    );
+    o.add(Op::write("money.recurring_save", "Create or change a recurring plan").facts_in(crate::says::of("money.recurring_save")).shows_or(crate::yes::work::recurring_save).describe("Bills the same lines every month, quarter or year. Drafts are raised on schedule; issuing stays your call."), |c: Ctx, i: RecurringInput| async move {
+        let ws = c.workspace()?.to_string();
+        c.write(|tx| docs::recurring_save(tx, &ws, i))
+    });
+    o.add(
+        Op::write("money.recurring_step", "Pause, resume or end a recurring plan")
+            .facts_in(crate::says::of("money.recurring_step"))
+            .shows_or(crate::yes::work::recurring_step),
+        |c: Ctx, i: Step| async move {
+            let ws = c.workspace()?.to_string();
+            let e = ev(
+                &i.event,
+                &[
+                    ("pause", RecurringEvent::Pause),
+                    ("resume", RecurringEvent::Resume),
+                    ("end", RecurringEvent::End),
+                ],
+            )?;
+            c.write(|tx| {
+                docs::load_typed(tx, &ws, &i.id, "recurring_plan")?;
+                docs::step::<RecurringMachine>(tx, &ws, &i.id, e, i.reason.as_deref())?;
+                objects::load(tx, &ws, &i.id)
+            })
+        },
+    );
+    o.add(
+        Op::write("money.recurring_run", "Raise due recurring drafts now")
+            .facts_in(crate::says::of("money.recurring_run"))
+            .shows_or(crate::yes::work::recurring_run),
+        |c: Ctx, _: chausar_kernel::Empty| async move {
+            let ws = c.workspace()?.to_string();
+            let invoices = c.write(|tx| docs::recurring_run(tx, &ws))?;
+            Ok(Made { invoices })
+        },
+    );
+
+    o.add(
+        Op::write("money.payment_record", "Record a payment received").facts_in(crate::says::of("money.payment_record"))
+            .describe("Records money already received against one invoice or split across several. Tax deducted at source settles too. A cheque waits until cleared. Agents must give the evidence: the bank statement line, or the id of the message or file that shows it. Undo with money.payment_step reverse.")
+            .facts(|v| {
+                let amount = v.get("amount_minor").and_then(Value::as_i64).zip(v.get("currency").and_then(Value::as_str)).and_then(|(n, c)| Money::new(n, c).ok());
+                Facts { amount, ..about(s(v, "invoice"), "Record a payment received".into()) }
+            }),
+        |c: Ctx, i: PaymentInput| async move {
+            let ws = c.workspace()?.to_string();
+            let agent = matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. });
+            let none = |x: &Option<String>| x.as_deref().is_none_or(|x| x.trim().is_empty());
+            if agent && none(&i.bank_line) && none(&i.evidence) {
+                return Err(Error::new(Code::Missing, "Say what shows this money arrived.")
+                    .recovery("Give bank_line (a bank statement line) or evidence (the id of the message or file that shows the payment)."));
+            }
+            c.write(|tx| payments::record(tx, &ws, i))
+        },
+    );
+    o.add(
+        Op::write("money.payment_step", "Clear, bounce or reverse a payment")
+            .facts_in(crate::says::of("money.payment_step"))
+            .shows_or(crate::yes::work::payment_step),
+        |c: Ctx, i: Step| async move {
+            let ws = c.workspace()?.to_string();
+            let e = ev(
+                &i.event,
+                &[
+                    ("clear", PaymentEvent::Clear),
+                    ("bounce", PaymentEvent::Bounce),
+                    ("reverse", PaymentEvent::Reverse),
+                ],
+            )?;
+            c.write(|tx| payments::payment_step(tx, &ws, &i.id, e, i.reason.as_deref()))
+        },
+    );
+    o.add(
+        Op::write("money.refund_record", "Record a refund paid back")
+            .facts_in(crate::says::of("money.refund_record"))
+            .shows_or(crate::yes::refund)
+            .describe("Records money already returned to a customer. Chausar does not move the money.")
+            .facts(|v| about(s(v, "payment"), "Record a refund".into())),
+        |c: Ctx, i: RefundInput| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                c.hold_to_yes(tx)?;
+                payments::refund(tx, &ws, i)
+            })
+        },
+    );
+    o.add(Op::write("money.expense_record", "Record an expense").facts_in(crate::says::of("money.expense_record")).describe("Records a cost, optionally for a customer, order, service or project. Agents record their own run costs with run_id; the same run is recorded once."), |c: Ctx, i: ExpenseInput| async move {
+        let ws = c.workspace()?.to_string();
+        c.write(|tx| payments::expense(tx, &ws, i))
+    });
+
+    o.add(Op::read("money.summary", "Money for a period").facts_in(crate::says::of("money.summary")).describe("Billed, credited, received, refunded, earned, expenses, profit and outstanding, per currency, each with the ids behind it."), |c: Ctx, i: Period| async move {
+        let ws = c.workspace()?.to_string();
+        let now = c.k.now();
+        c.read(|db| reports::summary(db, &ws, now, &i))
+    });
+    o.add(
+        Op::read("money.receivables", "Who owes what")
+            .facts_in(crate::says::of("money.receivables"))
+            .describe("Open balances by age: not due, 1 to 30, 31 to 60, 61 to 90 and over 90 days late."),
+        |c: Ctx, i: AsOf| async move {
+            let ws = c.workspace()?.to_string();
+            let now = c.k.now();
+            c.read(|db| reports::receivables(db, &ws, now, i.as_of.as_deref()))
+        },
+    );
+    o.add(
+        Op::read("money.profit_by_customer", "Profit by customer")
+            .facts_in(crate::says::of("money.profit_by_customer")),
+        |c: Ctx, i: Breakdown| async move {
+            let ws = c.workspace()?.to_string();
+            let now = c.k.now();
+            c.read(|db| reports::breakdown(db, &ws, now, &i.period, "customer"))
+        },
+    );
+    o.add(
+        Op::read("money.unit_economics", "Unit economics")
+            .facts_in(crate::says::of("money.unit_economics"))
+            .describe("Earned, costs and agent costs by service, and per customer and per order."),
+        |c: Ctx, i: Period| async move {
+            let ws = c.workspace()?.to_string();
+            let now = c.k.now();
+            c.read(|db| reports::unit_economics(db, &ws, now, &i))
+        },
+    );
+    o.add(
+        Op::read("money.customer_economics", "What customers cost to win and how many stay")
+            .facts_in(crate::says::of("money.customer_economics"))
+            .describe("Customers won in a period, what winning them cost (marketing spend divided by customers won, per currency), and how many of last period's customers were invoiced again. Always an estimate; the notes say what is and is not counted, and every figure lists the customers behind it."),
+        |c: Ctx, i: Period| async move {
+            let ws = c.workspace()?.to_string();
+            let now = c.k.now();
+            c.read(|db| reports::economics(db, &ws, now, &i))
+        },
+    );
+    o.add(
+        Op::read("money.recurring_revenue", "Recurring revenue")
+            .facts_in(crate::says::of("money.recurring_revenue")),
+        |c: Ctx, _: chausar_kernel::Empty| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| reports::recurring(db, &ws))
+        },
+    );
+    o.add(Op::read("money.forecast", "Revenue forecast").facts_in(crate::says::of("money.forecast")).describe("A projection, not a promise: recurring plans, open invoices by due date and usual billing, with the assumptions listed."), |c: Ctx, i: Months| async move {
+        let ws = c.workspace()?.to_string();
+        let now = c.k.now();
+        c.read(|db| reports::forecast(db, &ws, now, i.months.unwrap_or(3)))
+    });
+
+    o.add(Op::write("money.bank_import", "Import a bank statement").facts_in(crate::says::of("money.bank_import")).describe("Reads a CSV statement. With preview it only shows the lines and the column mapping it guessed. Importing the same lines again adds nothing."), |c: Ctx, i: ImportInput| async move {
+        let ws = c.workspace()?.to_string();
+        c.write(|tx| reconcile::import(tx, &ws, i))
+    });
+    o.add(
+        Op::read("money.bank_lines", "Bank statement lines").facts_in(crate::says::of("money.bank_lines")),
+        |c: Ctx, i: Lines| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| reconcile::list(db, &ws, i.state.as_deref()))
+        },
+    );
+    o.add(
+        Op::read("money.document_check", "What a document's paper still needs")
+            .facts_in(crate::says::of("money.document_check"))
+            .input_says("It only lists what is missing; the input is the one document, and nothing is changed.")
+            .describe("Lists what the record lacks for its paper (an Indian tax invoice needs the GSTINs, addresses, place of supply, HSN or SAC and reverse charge), so it can be filled in before issuing."),
+        |c: Ctx, i: crate::money::document_file::DocumentIn| async move { crate::money::document_file::check(&c, &i.id) },
+    );
+    o.add(
+        Op::write("money.document_file", "Get a document as a file")
+            .facts_in(crate::says::of("money.document_file"))
+            .input_says("The input is the one document; its file is made from the record as issued, nothing in the record changes.")
+            .describe("An issued invoice, credit note, quote or receipt as a PDF in Files, made once from the record: the same file and hash every time. A draft gives a file with DRAFT across it, in Invoices/Drafts, which is never sent to a client. Without a browser the web page version is given, named as that.")
+            .for_team(),
+        |c: Ctx, i: crate::money::document_file::DocumentIn| async move { crate::money::document_file::make(&c, &i.id).await },
+    );
+    o.add(
+        Op::read("money.bank_suggest", "Suggest matches for bank lines").facts_in(crate::says::of("money.bank_suggest")).describe(
+            "Likely invoices for money that came in, with reasons. Nothing is recorded until you confirm.",
+        ),
+        |c: Ctx, i: LineId| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| reconcile::suggest(db, &ws, i.line.as_deref()))
+        },
+    );
+    o.add(
+        Op::write("money.bank_confirm", "Confirm a bank line").facts_in(crate::says::of("money.bank_confirm")).describe("Records the payment (or the expense, for money out) for a statement line and marks it matched.").facts(|v| about(s(v, "invoice"), "Match a bank line".into())),
+        |c: Ctx, i: ConfirmInput| async move {
+            let ws = c.workspace()?.to_string();
+            let out: Object = c.write(|tx| reconcile::confirm(tx, &ws, i))?;
+            Ok(out)
+        },
+    );
+    o.add(
+        Op::write("money.bank_ignore", "Ignore a bank line").facts_in(crate::says::of("money.bank_ignore")),
+        |c: Ctx, i: Ignore| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| reconcile::ignore(tx, &ws, &i.line, i.restore))
+        },
+    );
+}

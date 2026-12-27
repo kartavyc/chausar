@@ -1,0 +1,239 @@
+steps:
+  - id: enquiry
+    title: Open a file for each sign-up
+    owner: concierge
+    consumes: [the sign-up form]
+    produces: [js_client.name, js_client.email, js_client.phone, js_client.ref, js_client.city, js_client.is_adult, js_client.years, js_client.works_as, js_client.works_at, js_client.wants, js_client.why, js_client.asked]
+    workflow: new-sign-up#open
+    how: The form's answers become one candidate file, however often the form is sent, and code says how well the person fits. Nobody is written to yet.
+    if_fails: A form without the statement that the person is 18 or older is refused when it is sent.
+  - id: choose
+    title: Choose a person and invite them
+    owner: owner
+    consumes: [enquiry]
+    produces: [js_client.candidate, js_client.asked_on, js_client.asked_about, js_client.asked_version, invitation]
+    workflow: desk-round#invite_send
+    approval: true
+    how: You choose the person on the Job search screen, under Waiting list. The next round ties their file to the candidate there and prepares the invitation, which holds the exact notice they agree to.
+    if_fails: Without a clear yes nothing more is recorded and nothing is looked for.
+  - id: answers
+    title: Read their answers
+    owner: concierge
+    consumes: [choose, the person's answer to the five questions]
+    produces: [js_client.target_roles, js_client.cities, js_client.current_employer, js_client.employer_site, js_client.can_show]
+    workflow: client-replies#answers
+    approval: true
+    how: The concierge copies what they wrote, sentence by sentence, and you confirm that it is what they wrote. Code checks that every answer is there, keeps each fact with the message it came from, and blocks the employer they work for now.
+    if_fails: A missing answer is asked for by name, and nothing is guessed.
+  - id: profile
+    title: The candidate confirms their profile
+    owner: client
+    consumes: [answers]
+    produces: [profile confirmed by the candidate]
+    workflow: client-replies#confirm
+    approval: true
+    how: They get every line the desk holds about them and answer whether it is right. Their yes covers exactly the lines they were shown.
+    if_fails: Anything but a clear yes comes to you. No papers are written from a profile that is not confirmed.
+  - id: find-jobs
+    title: Look for jobs
+    owner: scout
+    consumes: [profile]
+    produces: [jobs with the text of their advertisement]
+    workflow: find-jobs#look
+    how: Each working day the scout reads employers' own pages. Code notices the same job under another address, leaves out closed ones and the employer they work for now, and grades the rest against what each candidate confirmed.
+    if_fails: A day without new jobs is a day without a new list. Nothing weaker is put on the list to fill it.
+  - id: shortlist
+    title: Put a short list to the candidate
+    owner: scout
+    consumes: [find-jobs]
+    produces: [list of jobs with reasons and gaps]
+    workflow: desk-round#choose_send
+    checks: [may_ask]
+    approval: true
+    how: The letter names each job, why it may fit and what they may lack, with the link. They answer which they want. A job they turn down is not shown again.
+    if_fails: If it is not clear which job they mean, their message comes to you.
+  - id: papers
+    title: Write the papers for a chosen job
+    owner: writer
+    consumes: [shortlist, profile]
+    produces: [a CV and a letter for this job]
+    workflow: desk-round#pack
+    checks: [may_ask]
+    approval: true
+    how: A CV and a letter are written from confirmed facts only. Code refuses a line that rests on none, or that holds a figure they did not give. The candidate reads both and says yes to exactly these files.
+    if_fails: Papers with a line that rests on nothing are not sent. The job goes on your list, with the line.
+  - id: hand-over
+    title: Hand the application to the candidate to send
+    owner: client
+    consumes: [papers]
+    produces: [the final papers and the link, the candidate's word that they applied]
+    workflow: desk-round#apply_send
+    approval: true
+    how: They get the approved papers and the link, and send the application themselves. When they say they have, it is noted with their message.
+    if_fails: If they do not say, it stays marked as with them. It is never counted as sent.
+  - id: write-employer
+    title: Write to somebody at the employer, if they want it
+    owner: writer
+    consumes: [a chosen job, a published address, the candidate's own mailbox]
+    produces: [js_email.name, js_email.client, js_email.job, js_email.company, js_email.to_name, js_email.to_email, js_email.subject, js_email.text, js_email.shown_text, js_email.sequence]
+    workflow: write-to-employer#draft
+    checks: [may_ask]
+    approval: true
+    how: One email in the candidate's name. They read the exact words first, then you do. It leaves once, from their own mailbox, and never to the place they work at now.
+    if_fails: Without their yes, or without their own mailbox, nothing goes to an employer.
+  - id: interview
+    title: Arrange the interview and prepare them
+    owner: coordinator
+    consumes: [write-employer, the employer's answer]
+    produces: [js_email.offered_start, js_email.offered_end, js_email.place, js_email.offered_in, js_email.offered_on, interview in the plan, notes for the conversation]
+    workflow: employer-replies#time
+    approval: true
+    how: The coordinator reads the time out of the employer's email. The candidate says whether they can, and only then is it in the plan. They tell the employer themselves, and get notes made from the advertisement and their own facts.
+    if_fails: A time that is not clear is never guessed. You read the message and write to the candidate.
+  - id: report
+    title: Weekly report
+    owner: concierge
+    consumes: [the week's records]
+    produces: [js_client.last_report, weekly report]
+    workflow: weekly-report#report
+    checks: [may_write, no_promises]
+    approval: true
+    how: The report is made by code for the last whole week, on the day you chose. It waits for your approval and leaves from your mailbox.
+    if_fails: If another letter still waits, the report goes on your list. A week without results is reported as one.
+  - id: fee
+    title: Tell them the fee, and bill it once
+    owner: owner
+    consumes: [profile, shortlist, the price you decided under Terms]
+    produces: [js_client.fee_agreed_on, js_client.fee_words, js_client.customer, js_client.address, js_client.region, invoice]
+    workflow: bill-agreed-fees#bill
+    approval: true
+    how: When you have decided a price, run "Tell a candidate the fee". Their yes is kept with the sentence they read. The billing on the first of the next month drafts one invoice, which you issue.
+    if_fails: While no price is decided the step stops and says so. Nobody is told a price, and nothing is billed.
+  - id: person
+    title: Answer what only a person should answer
+    owner: owner
+    consumes: [a question, a worry, a complaint]
+    produces: [a person's answer]
+    workflow: client-replies#you
+    how: Anything about money, health, family, promises or being unhappy stops with you. The candidate is told that a person has read it, and nothing else.
+    if_fails: It stays open, and is raised again after a day.
+  - id: leave
+    title: End the service
+    owner: owner
+    consumes: [the candidate's wish to stop]
+    produces: [the last letter]
+    workflow: client-replies#last_send
+    approval: true
+    how: Work stops when you confirm it. The last letter says what is erased, what is kept and for how long.
+    if_fails: If you want to talk to them first, nothing is closed and nothing new is sent.
+  - id: forget
+    title: Erase their details
+    owner: owner
+    consumes: [leave]
+    produces: [their details erased, a one-way mark of their address]
+    workflow: forget#erase
+    checks: [was_told]
+    approval: true
+    how: After the last letter has left, you say yes once more and everything the desk holds about them is erased. An issued invoice is kept.
+    if_fails: Nothing is erased before they were told, and you are reminded until it is done.
+
+checks:
+  - id: may_write
+    title: We may write to this person now
+    applies_to: js_client
+    kind: rule
+    rule: "not in(state, ['left', 'declined']) and not empty(fields.candidate) and not empty(fields.email) and outreach.waiting == 0"
+    severity: block
+    fail: Not now. Another letter to them still waits, they have left or were never chosen, or we have no address for them.
+  - id: may_ask
+    title: We may ask this person something now
+    applies_to: js_client
+    kind: rule
+    rule: "not in(state, ['leaving', 'left', 'declined']) and not empty(fields.email) and outreach.waiting == 0 and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)"
+    severity: block
+    fail: Not now. Another letter to them still waits, or they have not answered the last question yet.
+  - id: was_told
+    title: They were told what is erased
+    applies_to: js_client
+    kind: rule
+    rule: "state == 'leaving' and outreach.waiting == 0 and outreach.sent > 0"
+    severity: block
+    fail: The last letter has not left yet.
+  - id: no_promises
+    title: No promise and no pressure
+    applies_to: message
+    kind: rule
+    rule: "not any_of(text, ['guarantee', 'guaranteed', 'we promise', 'you will get', 'assured', 'money back', 'refund', 'last chance', 'hurry', '100%'])"
+    severity: block
+    fail: The text promises something, or speaks of a refund. Those are terms only you decide, and they are said in your own sentence or not at all.
+  - id: kind_review
+    title: It reads as honest and kind
+    applies_to: message
+    kind: judge
+    rubric:
+      - It says what happened and what is asked, and one thing is asked at a time.
+      - It would not make somebody who has heard nothing for weeks feel small.
+      - It claims no more than the records show.
+    severity: warn
+    fail: The reviewer found the tone off; change it before approving.
+
+evidence:
+  - id: candidate-words
+    what: Each yes and each fact, kept with the whole message it came from and its date.
+    proves: That the candidate agreed, to what, and that every line in their papers is their own.
+    kind: record
+    required_for: [profile, papers, write-employer]
+  - id: letter-log
+    what: The outreach record of each letter, with the approved text, its send receipt and the answer.
+    proves: What was sent to whom, when, and with whose approval.
+    kind: receipt
+    required_for: [hand-over, report, leave]
+
+exceptions:
+  - id: complaint
+    when: A candidate is unhappy, or asks for money back.
+    handled_by: owner
+    action: They are told that a person is reading it. Read it on the Job search screen and answer them yourself, today if you can. No refund terms are decided until you set them, so say only what you decide for this person.
+  - id: asks-for-invented
+    when: A candidate asked for experience to be written in that they do not have.
+    handled_by: owner
+    action: Write to them yourself that the desk writes only what is true. End the service if they insist.
+    raise_after_hours: 24
+    detect: {type: js_client, state: active, if: "fields.wants_invented"}
+  - id: never-chosen
+    when: Somebody has been on the waiting list for a month.
+    handled_by: owner
+    action: Choose them, or tell them there is no room and decline them.
+    raise_after_hours: 720
+    detect: {type: js_client, state: enquired}
+  - id: not-erased
+    when: Somebody has left and their details are still here.
+    handled_by: owner
+    action: Check that the last letter has left, then run "Erase people who have left".
+    raise_after_hours: 72
+    detect: {type: js_client, state: leaving}
+  - id: email-unanswered
+    when: An email was shown to a candidate and they have not said yes or no.
+    handled_by: owner
+    action: Ask them once, or drop the email. It is never sent without their yes.
+    raise_after_hours: 120
+    detect: {type: js_email, state: shown}
+  - id: fraud
+    when: An employer asks for money, identity papers or bank details before a conversation.
+    handled_by: owner
+    action: Stop. Tell the candidate what was asked and why it looks like a fraud, and close the job.
+  - id: mailbox-left
+    when: A candidate has left and their mailbox is still connected.
+    handled_by: owner
+    action: Disconnect it in Connections. Chausar cannot do it for you.
+  - id: employer-finds-out
+    when: A candidate fears that their present employer has heard of the search.
+    handled_by: owner
+    action: Stop everything for them, look in the letter log at what went where, and tell them exactly that.
+
+first_delivery:
+  - Answer the install questions. Leave the fee empty until you have decided it.
+  - Fill in your own sign-up form with an invented name and your own second address, choose yourself, and go through the whole service once as a candidate.
+  - With your first three people, read every letter twice before you approve it, and keep a note of your minutes.
+  - Read the first papers against the candidate's own sentences. If you would change a line, tell the writer why.
+  - Decide the price and the other terms after those three, with the hours and the costs in front of you.

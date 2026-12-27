@@ -1,0 +1,123 @@
+steps:
+  - id: import
+    title: Import the practice's diary
+    owner: owner
+    consumes: [the practice's bookings as a spreadsheet, ar_practice]
+    produces: [ar_appointment.client_name, ar_appointment.phone, ar_appointment.service, ar_appointment.starts_at, ar_appointment.agreed_to_reminders, ar_appointment.practice]
+    workflow: import-diary#import
+    how: Paste the practice's bookings into the import. Code reads each row into an appointment and ties it to the practice.
+    if_fails: Rows without a name, or with a time that does not exist or happens twice on that day where the practice is, are refused by name; ask the practice for a corrected export.
+  - id: start
+    title: Connect the practice's number and start
+    owner: owner
+    consumes: [import]
+    produces: [the practice's own number, marked as theirs, ar_practice.customer, ar_practice.address, ar_practice.region, ar_practice.gstin]
+    workflow: start-practice#begin
+    how: Write the practice's address and state (and GSTIN, if it has one) on its record, because your invoices to it print them. Connect the practice's WhatsApp Business number with them, mark it as theirs, then start the practice.
+    if_fails: Without a number of theirs, the start is refused and says what to do.
+  - id: remind
+    title: Remind two hours before
+    owner: owner
+    consumes: [ar_appointment.starts_at, ar_appointment.agreed_to_reminders, the practice's own number, the practice's approved reminder template]
+    produces: [reminder sent from the practice's number, ar_appointment.reminded_for]
+    workflow: reminder-run#send
+    checks: [reminder_due, no_service_named]
+    approval: true
+    how: Every hour code finds booked appointments that start in the next day and have no reminder for their present time, renders the reminder from the practice's approved template and outreach holds it for your approval, set for two hours before. It goes only while the appointment is still booked at that time; code looks again at the moment it leaves.
+    if_fails: An appointment without agreement, at a practice that is not active, or starting in less than three hours gets nothing. A moved appointment gets a new reminder and the old one never goes; a cancelled one gets none.
+  - id: read-replies
+    title: Read each answer
+    owner: owner
+    consumes: [an answer to a reminder]
+    produces: [ar_appointment.state, a cancellation note to the practice]
+    workflow: appointment-replies#classify
+    how: Outreach classifies the answer in code; a confirmation or cancellation is recorded, and the practice hears of a cancellation the same day.
+    if_fails: An answer that cannot be placed comes to you.
+  - id: visit
+    title: Ask whether each client came
+    owner: owner
+    consumes: [ar_appointment.starts_at, ar_appointment.state]
+    produces: [ar_appointment.state, ar_appointment.asked_if_came]
+    workflow: no-show-check#came
+    checks: [visit_due]
+    how: Every hour code finds appointments that started more than an hour ago and are still booked or confirmed, and asks you once whether the client came. You ask the practice and answer.
+    if_fails: An appointment nobody answers for stays open and is not counted in the report.
+  - id: report
+    title: Weekly report
+    owner: owner
+    consumes: [ar_appointment.state]
+    produces: [weekly report to the practice]
+    workflow: weekly-report#report
+    approval: true
+    how: Code counts appointments held, cancelled and missed since the last report and renders the report.
+    if_fails: You approve the report before it goes.
+
+checks:
+  - id: visit_due
+    title: Time to ask whether the client came
+    applies_to: ar_appointment
+    kind: rule
+    rule: "(state == 'booked' or state == 'confirmed') and hours_until(fields.starts_at) <= -1 and not coalesce(fields.asked_if_came, false)"
+    severity: block
+    fail: Not yet. The appointment started less than an hour ago, was cancelled or recorded already, or you were already asked.
+  - id: reminder_due
+    title: A reminder is due now for this appointment
+    applies_to: ar_appointment
+    kind: rule
+    rule: "state == 'booked' and practice.state == 'active' and fields.agreed_to_reminders and not empty(fields.phone) and hours_until(fields.starts_at) >= 3 and hours_until(fields.starts_at) < 26 and coalesce(fields.reminded_for, 0) != fields.starts_at"
+    severity: block
+    fail: No reminder now. The appointment is more than a day away or less than three hours away, the client did not agree, there is no phone number, the practice is not active, or a reminder for this time is already prepared.
+  - id: no_service_named
+    title: The reminder does not name the treatment
+    applies_to: message
+    kind: rule
+    rule: "empty(fields.service) or not contains(lower(text), lower(fields.service))"
+    severity: block
+    fail: The reminder names the service, which may reveal health details.
+  - id: tone_review
+    title: The reminder is short and kind
+    applies_to: message
+    kind: judge
+    rubric:
+      - It names only the practice, the day and the time.
+      - It makes cancelling as easy as confirming.
+    severity: warn
+    fail: The reviewer found the wording off; change it before approving.
+
+evidence:
+  - id: reminder-log
+    what: The outreach record of each appointment, with the approved text, its send receipt and any answer.
+    proves: Which reminders were sent, when, and what the client said.
+    kind: receipt
+    required_for: [remind]
+  - id: visit-record
+    what: Each appointment's final state, held, cancelled or missed, as the practice reported it.
+    proves: The no-show rate in the weekly report.
+    kind: record
+    required_for: [report]
+
+exceptions:
+  - id: no-consent
+    when: A practice's bookings include clients who did not agree to reminders.
+    handled_by: owner
+    action: They are never reminded. Ask the practice to ask them at the next visit.
+    raise_after_hours: 24
+    detect: {type: ar_appointment, state: booked, if: "not fields.agreed_to_reminders"}
+  - id: never-agreed
+    when: A client says they never agreed to messages.
+    handled_by: owner
+    action: Outreach stops and records them as do-not-contact. Tell the practice and check its consent record.
+  - id: wrong-time
+    when: A reminder named the wrong day or time.
+    handled_by: owner
+    action: Apologise through the practice, and fix the diary import.
+  - id: number-down
+    when: The practice's WhatsApp number is disconnected or its template paused.
+    handled_by: owner
+    action: Nothing is sent; tell the practice so the receptionist can ring the day's clients.
+
+first_delivery:
+  - Answer the install questions; nothing is sent until you approve it.
+  - With your first practice, measure the baseline from its last eight weeks of diary before starting.
+  - Read every reminder before approving it for the first week.
+  - After the first month, compare the no-show rate with the baseline and your own minutes with the economics.

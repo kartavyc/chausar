@@ -1,0 +1,8 @@
+# The same reminder run twice on one day prepares nothing the second time.
+id: same-diary-twice
+title: Running the reminders twice prepares nothing new
+kind: duplicate
+fixtures: [fixtures/practices.yaml]
+steps:
+  - workflow: {id: reminder-run, expect: {}}
+  - approve: {expect: 0}

@@ -1,0 +1,1972 @@
+{
+ "id": "desk-round",
+ "title": "Go round the desk",
+ "summary": "Every hour of the working day the desk reads what came due on the Job search screen and does it: it makes the first list of jobs, writes the papers for a chosen job and the notes before an interview, and prepares the letter each step needs. One question to a person at a time, and no letter while another still waits. Every letter waits in outreach for your approval. What only a person can do stays on the list.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "tool",
+    "title": "Files of people you have not chosen yet",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "enquired"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "people",
+    "kind": "tool",
+    "title": "Candidates",
+    "config": {
+     "tool": "careers.candidates",
+     "input": {}
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "link",
+    "kind": "each",
+    "title": "For each of those files",
+    "config": {
+     "items": "{{ nodes.new.output.rows }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "chosen",
+    "kind": "condition",
+    "title": "Have you chosen them since?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.people.output | selectattr('ref', 'eq', item.fields.ref) | list | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie the file to the candidate",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "candidate": "{{ (nodes.people.output | selectattr('ref', 'eq', item.fields.ref) | first).id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "waits",
+    "kind": "end",
+    "title": "Still on the waiting list",
+    "config": {},
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "What came due",
+    "config": {
+     "tool": "careers.todos",
+     "input": {}
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each piece of work",
+    "config": {
+     "items": "{{ nodes.due.output }}"
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "file",
+    "kind": "tool",
+    "title": "Whose it is",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "candidate",
+        "op": "eq",
+        "value": "{{ item.candidate_id | default('none') }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   },
+   {
+    "id": "has_file",
+    "kind": "condition",
+    "title": "Do we have their file?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.file.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "no_file",
+    "kind": "end",
+    "title": "No file. It stays on your list",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   },
+   {
+    "id": "work",
+    "kind": "switch",
+    "title": "What has to be done",
+    "config": {
+     "value": "{{ 'notes' if item.kind == 'interview_prep' and item.data.interview_id is defined else item.kind }}",
+     "cases": [
+      {
+       "id": "shortlist",
+       "label": "The first list of jobs",
+       "op": "eq",
+       "to": "shortlist"
+      },
+      {
+       "id": "prepare",
+       "label": "Papers for a job they chose",
+       "op": "eq",
+       "to": "prepare"
+      },
+      {
+       "id": "notes",
+       "label": "Notes before an interview",
+       "op": "eq",
+       "to": "notes"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 160
+    }
+   },
+   {
+    "id": "match",
+    "kind": "tool",
+    "title": "Match and grade jobs",
+    "config": {
+     "tool": "careers.match",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "list",
+    "kind": "tool",
+    "title": "Make the list",
+    "config": {
+     "tool": "careers.shortlist_build",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}",
+      "count": "{{ settings.params.list_size }}"
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "listed",
+    "kind": "end",
+    "title": "The letter follows with the next round",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 160
+    }
+   },
+   {
+    "id": "not_now",
+    "kind": "end",
+    "title": "Not possible now. It stays on your list, the next round tries again, and the others go on",
+    "config": {},
+    "position": {
+     "x": 1920,
+     "y": 160
+    }
+   },
+   {
+    "id": "cv",
+    "kind": "tool",
+    "title": "Write the CV",
+    "config": {
+     "tool": "careers.document_draft",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}",
+      "opportunity_id": "{{ item.data.opportunity_id }}",
+      "kind": "cv"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "cover",
+    "kind": "tool",
+    "title": "Write the letter that goes with it",
+    "config": {
+     "tool": "careers.document_draft",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}",
+      "opportunity_id": "{{ item.data.opportunity_id }}",
+      "kind": "cover_letter"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "true_lines",
+    "kind": "condition",
+    "title": "Does every line rest on something they confirmed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.cv.output.state }}",
+       "op": "eq",
+       "to": "ready"
+      },
+      {
+       "value": "{{ nodes.cover.output.state }}",
+       "op": "eq",
+       "to": "ready"
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 320
+    }
+   },
+   {
+    "id": "cv_file",
+    "kind": "tool",
+    "title": "Make the CV's file",
+    "config": {
+     "tool": "careers.document_file",
+     "input": {
+      "id": "{{ nodes.cv.output.id }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "cover_file",
+    "kind": "tool",
+    "title": "Make the letter's file",
+    "config": {
+     "tool": "careers.document_file",
+     "input": {
+      "id": "{{ nodes.cover.output.id }}"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "pack",
+    "kind": "tool",
+    "title": "Put the application together",
+    "config": {
+     "tool": "careers.application_prepare",
+     "input": {
+      "opportunity_id": "{{ item.data.opportunity_id }}",
+      "cv_id": "{{ nodes.cv.output.id }}",
+      "letter_id": "{{ nodes.cover.output.id }}",
+      "checklist": [
+       "Your notice period",
+       "A copy of this CV"
+      ]
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 320
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "packed",
+    "kind": "end",
+    "title": "The letter follows with the next round",
+    "config": {},
+    "position": {
+     "x": 1440,
+     "y": 320
+    }
+   },
+   {
+    "id": "papers_task",
+    "kind": "tool",
+    "title": "Put it on your list",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Papers for {{ nodes.file.output.rows.0.fields.name }} could not be written: {{ item.detail }}",
+      "brief": "A line had nothing confirmed behind it. Open the papers on the Job search screen to see which, and ask the candidate for what is missing.",
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 320
+    }
+   },
+   {
+    "id": "papers_left",
+    "kind": "tool",
+    "title": "Leave the rest to you",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "A line had nothing confirmed behind it. Yours to look at."
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 480
+    }
+   },
+   {
+    "id": "notes",
+    "kind": "tool",
+    "title": "Write the notes",
+    "config": {
+     "tool": "careers.interview_prep",
+     "input": {
+      "id": "{{ item.data.interview_id }}"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 480
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "noted",
+    "kind": "end",
+    "title": "The letter follows with the next round",
+    "config": {},
+    "position": {
+     "x": 480,
+     "y": 480
+    }
+   },
+   {
+    "id": "free",
+    "kind": "tool",
+    "title": "May we write to them now?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_write",
+      "record": "{{ nodes.file.output.rows.0.id }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 480
+    }
+   },
+   {
+    "id": "is_free",
+    "kind": "condition",
+    "title": "No other letter waiting?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.free.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 480
+    }
+   },
+   {
+    "id": "next_round",
+    "kind": "end",
+    "title": "Another letter waits. This one comes with a later round",
+    "config": {},
+    "position": {
+     "x": 1200,
+     "y": 480
+    }
+   },
+   {
+    "id": "plain",
+    "kind": "switch",
+    "title": "Which letter",
+    "config": {
+     "value": "{{ item.kind }}",
+     "cases": [
+      {
+       "id": "holding",
+       "label": "Something for a person",
+       "op": "eq",
+       "to": "holding"
+      },
+      {
+       "id": "apply_yourself",
+       "label": "Papers ready to send",
+       "op": "eq",
+       "to": "apply_yourself"
+      },
+      {
+       "id": "interview_prep",
+       "label": "Notes before an interview",
+       "op": "eq",
+       "to": "interview_prep"
+      },
+      {
+       "id": "role_closed",
+       "label": "A job has closed",
+       "op": "eq",
+       "to": "role_closed"
+      },
+      {
+       "id": "nudge",
+       "label": "No answer yet",
+       "op": "contains",
+       "to": "nudge_"
+      },
+      {
+       "id": "opt_in_reminder",
+       "label": "No answer to the invitation",
+       "op": "eq",
+       "to": "opt_in_reminder"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 480
+    }
+   },
+   {
+    "id": "holding_text",
+    "kind": "tool",
+    "title": "Write the letter: a person will read this",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "a-person-will-read-this"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 480
+    }
+   },
+   {
+    "id": "holding_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.holding_text.output.subject }}",
+        "text": "{{ nodes.holding_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 640
+    }
+   },
+   {
+    "id": "holding_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 640
+    }
+   },
+   {
+    "id": "sent_apps",
+    "kind": "tool",
+    "title": "The papers they said yes to",
+    "config": {
+     "tool": "careers.applications",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 640
+    }
+   },
+   {
+    "id": "sent_app",
+    "kind": "transform",
+    "title": "This application",
+    "config": {
+     "value": "{{ (nodes.sent_apps.output | selectattr('state', 'eq', 'handed_over') | selectattr('pack.company', 'eq', item.data.company) | selectattr('pack.title', 'eq', item.data.title) | first) }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 640
+    }
+   },
+   {
+    "id": "apply_text",
+    "kind": "tool",
+    "title": "Write the letter: ready for them to send",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "apply-yourself",
+      "with": {
+       "job": {
+        "title": "{{ nodes.sent_app.output.pack.title }}",
+        "company": "{{ nodes.sent_app.output.pack.company }}",
+        "link": "{{ nodes.sent_app.output.pack.link | default('') }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 640
+    }
+   },
+   {
+    "id": "apply_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.apply_text.output.subject }}",
+        "text": "{{ nodes.apply_text.output.body }}",
+        "files": [
+         "{{ nodes.sent_app.output.pack.cv.file_id }}",
+         "{{ nodes.sent_app.output.pack.letter.file_id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 640
+    }
+   },
+   {
+    "id": "apply_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 640
+    }
+   },
+   {
+    "id": "talks",
+    "kind": "tool",
+    "title": "Their interviews",
+    "config": {
+     "tool": "careers.interviews",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 640
+    }
+   },
+   {
+    "id": "talk",
+    "kind": "transform",
+    "title": "This interview",
+    "config": {
+     "value": "{{ nodes.talks.output | selectattr('state', 'eq', 'confirmed') | selectattr('company', 'eq', item.data.company) | first }}"
+    },
+    "position": {
+     "x": 0,
+     "y": 800
+    }
+   },
+   {
+    "id": "their_notes",
+    "kind": "tool",
+    "title": "The notes",
+    "config": {
+     "tool": "careers.interview_prep_get",
+     "input": {
+      "id": "{{ nodes.talk.output.id }}"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 800
+    }
+   },
+   {
+    "id": "prep_text",
+    "kind": "tool",
+    "title": "Write the letter: notes before an interview",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "interview-notes",
+      "with": {
+       "talk": {
+        "company": "{{ nodes.talk.output.company }}"
+       },
+       "notes": "{{ nodes.their_notes.output }}"
+      }
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 800
+    }
+   },
+   {
+    "id": "prep_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.prep_text.output.subject }}",
+        "text": "{{ nodes.prep_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 800
+    }
+   },
+   {
+    "id": "prep_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 800
+    }
+   },
+   {
+    "id": "closed_text",
+    "kind": "tool",
+    "title": "Write the letter: a job has closed",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "job-closed",
+      "with": {
+       "job": {
+        "company": "{{ item.data.company }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 800
+    }
+   },
+   {
+    "id": "closed_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.closed_text.output.subject }}",
+        "text": "{{ nodes.closed_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 800
+    }
+   },
+   {
+    "id": "closed_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 800
+    }
+   },
+   {
+    "id": "nudge_text",
+    "kind": "tool",
+    "title": "Write the letter: still waiting",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "still-waiting"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 960
+    }
+   },
+   {
+    "id": "nudge_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.nudge_text.output.subject }}",
+        "text": "{{ nodes.nudge_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 960
+    }
+   },
+   {
+    "id": "nudge_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 960
+    }
+   },
+   {
+    "id": "ask",
+    "kind": "tool",
+    "title": "Is there room for a question?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_ask",
+      "record": "{{ nodes.file.output.rows.0.id }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 960
+    }
+   },
+   {
+    "id": "can_ask",
+    "kind": "condition",
+    "title": "Have they answered the last one?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.ask.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 960
+    }
+   },
+   {
+    "id": "one_at_a_time",
+    "kind": "end",
+    "title": "One question at a time. This one comes later",
+    "config": {},
+    "position": {
+     "x": 1200,
+     "y": 960
+    }
+   },
+   {
+    "id": "question",
+    "kind": "switch",
+    "title": "Which question",
+    "config": {
+     "value": "{{ item.kind }}",
+     "cases": [
+      {
+       "id": "invite",
+       "label": "The invitation",
+       "op": "eq",
+       "to": "invite"
+      },
+      {
+       "id": "shortlist_ready",
+       "label": "Jobs to choose from",
+       "op": "eq",
+       "to": "shortlist_ready"
+      },
+      {
+       "id": "application_ready",
+       "label": "Papers to check",
+       "op": "eq",
+       "to": "application_ready"
+      },
+      {
+       "id": "interview_confirm",
+       "label": "A time to confirm",
+       "op": "eq",
+       "to": "interview_confirm"
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 960
+    }
+   },
+   {
+    "id": "yours",
+    "kind": "end",
+    "title": "Only a person can do this. It stays on your list",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 960
+    }
+   },
+   {
+    "id": "invite_text",
+    "kind": "tool",
+    "title": "Write the letter: the invitation",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "invitation",
+      "with": {
+       "notice": "{{ settings.params.business_name }} keeps what I tell them about my work, and writes to me by email about my job search, until I tell them to stop. I can stop at any time and have my details erased."
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 1120
+    }
+   },
+   {
+    "id": "invite_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.invite_text.output.subject }}",
+        "text": "{{ nodes.invite_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 1120
+    }
+   },
+   {
+    "id": "invite_asked",
+    "kind": "tool",
+    "title": "Note what they were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.file.output.rows.0.id }}",
+      "fields": {
+       "asked": "agreement",
+       "asked_on": "{{ now | date('%Y-%m-%d') }}",
+       "asked_about": "",
+       "asked_version": ""
+      }
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 1120
+    }
+   },
+   {
+    "id": "invite_move",
+    "kind": "tool",
+    "title": "Mark them invited",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "event": "choose"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 1120
+    }
+   },
+   {
+    "id": "invite_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 1120
+    }
+   },
+   {
+    "id": "jobs",
+    "kind": "tool",
+    "title": "The jobs on the list",
+    "config": {
+     "tool": "careers.shortlist",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 1120
+    }
+   },
+   {
+    "id": "choose_text",
+    "kind": "tool",
+    "title": "Write the letter: jobs to choose from",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "jobs-to-choose",
+      "with": {
+       "jobs": "{{ nodes.jobs.output | selectattr('state', 'eq', 'shown') | list }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 1120
+    }
+   },
+   {
+    "id": "choose_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.choose_text.output.subject }}",
+        "text": "{{ nodes.choose_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 1120
+    }
+   },
+   {
+    "id": "choose_asked",
+    "kind": "tool",
+    "title": "Note what they were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.file.output.rows.0.id }}",
+      "fields": {
+       "asked": "choice",
+       "asked_on": "{{ now | date('%Y-%m-%d') }}",
+       "asked_about": "",
+       "asked_version": ""
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 1280
+    }
+   },
+   {
+    "id": "choose_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 1280
+    }
+   },
+   {
+    "id": "ready_apps",
+    "kind": "tool",
+    "title": "The papers for this job",
+    "config": {
+     "tool": "careers.applications",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 1280
+    }
+   },
+   {
+    "id": "ready_app",
+    "kind": "transform",
+    "title": "This application",
+    "config": {
+     "value": "{{ (nodes.ready_apps.output | selectattr('state', 'eq', 'ready') | selectattr('pack.company', 'eq', item.data.company) | selectattr('pack.title', 'eq', item.data.title) | first) }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 1280
+    }
+   },
+   {
+    "id": "papers_text",
+    "kind": "tool",
+    "title": "Write the letter: papers to check",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "papers-to-check",
+      "with": {
+       "job": {
+        "title": "{{ nodes.ready_app.output.pack.title }}",
+        "company": "{{ nodes.ready_app.output.pack.company }}",
+        "checklist": "{{ nodes.ready_app.output.pack.checklist }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 1280
+    }
+   },
+   {
+    "id": "papers_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.papers_text.output.subject }}",
+        "text": "{{ nodes.papers_text.output.body }}",
+        "files": [
+         "{{ nodes.ready_app.output.pack.cv.file_id }}",
+         "{{ nodes.ready_app.output.pack.letter.file_id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 1280
+    }
+   },
+   {
+    "id": "papers_asked",
+    "kind": "tool",
+    "title": "Note what they were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.file.output.rows.0.id }}",
+      "fields": {
+       "asked": "papers",
+       "asked_on": "{{ now | date('%Y-%m-%d') }}",
+       "asked_about": "{{ nodes.ready_app.output.id }}",
+       "asked_version": "{{ nodes.ready_app.output.fingerprint }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 1280
+    }
+   },
+   {
+    "id": "papers_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 1280
+    }
+   },
+   {
+    "id": "plan",
+    "kind": "tool",
+    "title": "Their interviews",
+    "config": {
+     "tool": "careers.interviews",
+     "input": {
+      "candidate_id": "{{ item.candidate_id }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 1440
+    }
+   },
+   {
+    "id": "planned",
+    "kind": "transform",
+    "title": "This interview",
+    "config": {
+     "value": "{{ nodes.plan.output | selectattr('state', 'eq', 'scheduled') | selectattr('company', 'eq', item.data.company) | first }}"
+    },
+    "position": {
+     "x": 240,
+     "y": 1440
+    }
+   },
+   {
+    "id": "booked_text",
+    "kind": "tool",
+    "title": "Write the letter: an interview in the plan",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.file.output.rows.0.id }}",
+      "message": "interview-booked",
+      "with": {
+       "talk": {
+        "company": "{{ item.data.company }}",
+        "when": "{{ item.data.when }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 1440
+    }
+   },
+   {
+    "id": "booked_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.file.output.rows.0.fields.email }}",
+       "name": "{{ nodes.file.output.rows.0.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.booked_text.output.subject }}",
+        "text": "{{ nodes.booked_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ nodes.file.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 1440
+    }
+   },
+   {
+    "id": "booked_asked",
+    "kind": "tool",
+    "title": "Note what they were asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.file.output.rows.0.id }}",
+      "fields": {
+       "asked": "interview",
+       "asked_on": "{{ now | date('%Y-%m-%d') }}",
+       "asked_about": "{{ nodes.planned.output.id }}",
+       "asked_version": ""
+      }
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 1440
+    }
+   },
+   {
+    "id": "booked_done",
+    "kind": "tool",
+    "title": "Take it off the list",
+    "config": {
+     "tool": "careers.todo_finish",
+     "input": {
+      "id": "{{ item.id }}",
+      "note": "The letter is prepared."
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 1440
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The round is done",
+    "config": {},
+    "position": {
+     "x": 1440,
+     "y": 1440
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "people"
+   },
+   {
+    "from": "people",
+    "to": "link"
+   },
+   {
+    "from": "link",
+    "to": "chosen",
+    "port": "item"
+   },
+   {
+    "from": "chosen",
+    "to": "tie",
+    "port": "yes"
+   },
+   {
+    "from": "chosen",
+    "to": "waits",
+    "port": "no"
+   },
+   {
+    "from": "link",
+    "to": "due",
+    "port": "done"
+   },
+   {
+    "from": "due",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "file",
+    "port": "item"
+   },
+   {
+    "from": "file",
+    "to": "has_file"
+   },
+   {
+    "from": "has_file",
+    "to": "no_file",
+    "port": "no"
+   },
+   {
+    "from": "has_file",
+    "to": "work",
+    "port": "yes"
+   },
+   {
+    "from": "work",
+    "to": "match",
+    "port": "shortlist"
+   },
+   {
+    "from": "match",
+    "to": "list"
+   },
+   {
+    "from": "list",
+    "to": "listed"
+   },
+   {
+    "from": "work",
+    "to": "cv",
+    "port": "prepare"
+   },
+   {
+    "from": "cv",
+    "to": "cover"
+   },
+   {
+    "from": "cover",
+    "to": "true_lines"
+   },
+   {
+    "from": "true_lines",
+    "to": "cv_file",
+    "port": "yes"
+   },
+   {
+    "from": "cv_file",
+    "to": "cover_file"
+   },
+   {
+    "from": "cover_file",
+    "to": "pack"
+   },
+   {
+    "from": "pack",
+    "to": "packed"
+   },
+   {
+    "from": "true_lines",
+    "to": "papers_task",
+    "port": "no"
+   },
+   {
+    "from": "papers_task",
+    "to": "papers_left"
+   },
+   {
+    "from": "work",
+    "to": "notes",
+    "port": "notes"
+   },
+   {
+    "from": "notes",
+    "to": "noted"
+   },
+   {
+    "from": "work",
+    "to": "free",
+    "port": "other"
+   },
+   {
+    "from": "free",
+    "to": "is_free"
+   },
+   {
+    "from": "is_free",
+    "to": "plain",
+    "port": "yes"
+   },
+   {
+    "from": "is_free",
+    "to": "next_round",
+    "port": "no"
+   },
+   {
+    "from": "holding_text",
+    "to": "holding_send"
+   },
+   {
+    "from": "plain",
+    "to": "holding_text",
+    "port": "holding"
+   },
+   {
+    "from": "holding_send",
+    "to": "holding_done"
+   },
+   {
+    "from": "plain",
+    "to": "sent_apps",
+    "port": "apply_yourself"
+   },
+   {
+    "from": "sent_apps",
+    "to": "sent_app"
+   },
+   {
+    "from": "apply_text",
+    "to": "apply_send"
+   },
+   {
+    "from": "sent_app",
+    "to": "apply_text"
+   },
+   {
+    "from": "apply_send",
+    "to": "apply_done"
+   },
+   {
+    "from": "plain",
+    "to": "talks",
+    "port": "interview_prep"
+   },
+   {
+    "from": "talks",
+    "to": "talk"
+   },
+   {
+    "from": "talk",
+    "to": "their_notes"
+   },
+   {
+    "from": "prep_text",
+    "to": "prep_send"
+   },
+   {
+    "from": "their_notes",
+    "to": "prep_text"
+   },
+   {
+    "from": "prep_send",
+    "to": "prep_done"
+   },
+   {
+    "from": "closed_text",
+    "to": "closed_send"
+   },
+   {
+    "from": "plain",
+    "to": "closed_text",
+    "port": "role_closed"
+   },
+   {
+    "from": "closed_send",
+    "to": "closed_done"
+   },
+   {
+    "from": "nudge_text",
+    "to": "nudge_send"
+   },
+   {
+    "from": "plain",
+    "to": "nudge_text",
+    "port": "nudge"
+   },
+   {
+    "from": "plain",
+    "to": "nudge_text",
+    "port": "opt_in_reminder"
+   },
+   {
+    "from": "nudge_send",
+    "to": "nudge_done"
+   },
+   {
+    "from": "plain",
+    "to": "ask",
+    "port": "other"
+   },
+   {
+    "from": "ask",
+    "to": "can_ask"
+   },
+   {
+    "from": "can_ask",
+    "to": "question",
+    "port": "yes"
+   },
+   {
+    "from": "question",
+    "to": "yours",
+    "port": "other"
+   },
+   {
+    "from": "can_ask",
+    "to": "one_at_a_time",
+    "port": "no"
+   },
+   {
+    "from": "invite_text",
+    "to": "invite_send"
+   },
+   {
+    "from": "question",
+    "to": "invite_text",
+    "port": "invite"
+   },
+   {
+    "from": "invite_send",
+    "to": "invite_asked"
+   },
+   {
+    "from": "invite_asked",
+    "to": "invite_move"
+   },
+   {
+    "from": "invite_move",
+    "to": "invite_done"
+   },
+   {
+    "from": "question",
+    "to": "jobs",
+    "port": "shortlist_ready"
+   },
+   {
+    "from": "choose_text",
+    "to": "choose_send"
+   },
+   {
+    "from": "jobs",
+    "to": "choose_text"
+   },
+   {
+    "from": "choose_send",
+    "to": "choose_asked"
+   },
+   {
+    "from": "choose_asked",
+    "to": "choose_done"
+   },
+   {
+    "from": "question",
+    "to": "ready_apps",
+    "port": "application_ready"
+   },
+   {
+    "from": "ready_apps",
+    "to": "ready_app"
+   },
+   {
+    "from": "papers_text",
+    "to": "papers_send"
+   },
+   {
+    "from": "ready_app",
+    "to": "papers_text"
+   },
+   {
+    "from": "papers_send",
+    "to": "papers_asked"
+   },
+   {
+    "from": "papers_asked",
+    "to": "papers_done"
+   },
+   {
+    "from": "question",
+    "to": "plan",
+    "port": "interview_confirm"
+   },
+   {
+    "from": "plan",
+    "to": "planned"
+   },
+   {
+    "from": "booked_text",
+    "to": "booked_send"
+   },
+   {
+    "from": "planned",
+    "to": "booked_text"
+   },
+   {
+    "from": "booked_send",
+    "to": "booked_asked"
+   },
+   {
+    "from": "booked_asked",
+    "to": "booked_done"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "match",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "list",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "cv",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "cover",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "cv_file",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "cover_file",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "pack",
+    "to": "not_now",
+    "port": "error"
+   },
+   {
+    "from": "notes",
+    "to": "not_now",
+    "port": "error"
+   }
+  ],
+  "settings": {
+   "max_running": 1
+  }
+ }
+}

@@ -1,0 +1,130 @@
+types:
+  - name: sm_shop
+    title: Shop
+    plural: Shops
+    icon: store
+    description: A local business whose Facebook page and Instagram account the desk writes posts for.
+    title_field: name
+    fields:
+      - {name: name, title: Shop name, kind: text, required: true}
+      - {name: contact_name, title: Contact person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_note, title: What the page showed, kind: text, help: "Only what could be seen, such as: The newest post on its Facebook page is from September."}
+      - {name: kind_of_shop, title: What kind of shop, kind: select, options: [salon, clinic, boutique, cafe, gym, coaching, other]}
+      - {name: regulated, title: "Health, finance or legal", kind: boolean, help: "Such a shop gets plain posts only, read by its own licensed person."}
+      - {name: offer_now, title: The one offer this month, kind: text, help: "Exactly as it may be quoted in a post, such as: Haircut and spa, 20 percent off until 31 December."}
+      - {name: can_send_pictures, title: Can send its own pictures, kind: boolean}
+      - {name: wants_bought_followers, title: Asked for bought followers or likes, kind: boolean}
+      - {name: wants_guaranteed_sales, title: Asked for a promise of sales, kind: boolean}
+      - {name: gave_password, title: Offered a password, kind: boolean, help: "We never take one. We ask for partner access instead."}
+      - {name: page_access, title: Gave us partner access to the page, kind: boolean}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+      - {name: full_charge_period, title: Month charged in full though some posts were ours to do, kind: text}
+      - {name: full_charge_posts, title: Posts that were ours to do in that month, kind: integer}
+      - {name: awaiting_yes, title: A month is waiting for its yes, kind: boolean}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our first note is prepared or sent.}
+        - {name: proposed, explain: A proposal is with them.}
+        - {name: active, explain: Posts are being planned and posted.}
+        - {name: paused, explain: "Nothing is posted until the owner says so, for example after the page was hacked."}
+        - {name: declined, explain: "Not a fit, or they said no.", final: true}
+        - {name: ended, explain: Posts stopped., final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: written, event: propose, to: proposed, guard: "fields.can_send_pictures and not fields.wants_bought_followers and not fields.wants_guaranteed_sales", by: [system, owner]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: proposed, event: start, to: active, by: [owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: active, event: pause, to: paused, by: [owner]}
+        - {from: paused, event: resume, to: active, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+        - {from: paused, event: end, to: ended, by: [owner]}
+
+  - name: sm_picture
+    title: Picture
+    plural: Pictures
+    icon: image
+    description: One of a shop's own pictures, with whether the people in it agreed.
+    title_field: name
+    fields:
+      - {name: shop, title: Shop, kind: relation, to: sm_shop}
+      - {name: name, title: File name, kind: text, required: true}
+      - {name: received_on, title: Received on, kind: date}
+      - {name: people_agreed, title: Anyone who can be recognised agreed, kind: boolean}
+    states:
+      states:
+        - {name: received, explain: The shop sent it and nobody has looked.}
+        - {name: usable, explain: "Its own, and permission is recorded."}
+        - {name: refused, explain: "Not used: no permission, or not the shop's own.", final: true}
+      transitions:
+        - {from: received, event: accept, to: usable, guard: "fields.people_agreed", by: [system, owner]}
+        - {from: received, event: refuse, to: refused, by: [system, owner]}
+        - {from: usable, event: refuse, to: refused, by: [system, owner]}
+
+  - name: sm_post
+    title: Post
+    plural: Posts
+    icon: send
+    description: One post for one shop on one day, from the plan to the day it went out or the reason it did not.
+    title_field: topic
+    fields:
+      - {name: shop, title: Shop, kind: relation, to: sm_shop}
+      - {name: month, title: Month, kind: text, help: "Such as 2026-12."}
+      - {name: channel, title: Where, kind: select, options: [facebook, instagram], required: true}
+      - {name: day, title: Day, kind: date}
+      - {name: publish_on, title: Day and time, kind: datetime, required: true, help: "In the shop's own time zone, such as 2026-12-19 18:30."}
+      - {name: topic, title: What it is about, kind: text, required: true}
+      - {name: picture_name, title: Picture asked for, kind: text}
+      - {name: picture, title: Picture, kind: relation, to: sm_picture}
+      - {name: extra, title: An extra post beyond the plan, kind: boolean}
+      - {name: text, title: The words, kind: long_text}
+      - {name: alt_text, title: Picture description, kind: text}
+      - {name: mentions_offer, title: Quotes the offer, kind: boolean}
+      - {name: offer_ref, title: The offer it quotes, kind: text}
+      - {name: professional_ok, title: Read by the shop's licensed person, kind: boolean}
+      - {name: shown_text, title: The words the shop was shown, kind: long_text}
+      - {name: live_url, title: Where it is live, kind: url}
+      - {name: why_not, title: Why it was not posted, kind: select, options: [no_picture, not_approved, not_posted_by_us]}
+    states:
+      states:
+        - {name: planned, explain: "On the plan, with its day; no words yet."}
+        - {name: drafted, explain: Written and waiting for the shop's yes.}
+        - {name: shop_said_yes, explain: "The shop said yes to these exact words; it waits for its day."}
+        - {name: delivered, explain: "Posted, with the address where it is live.", final: true}
+        - {name: withdrawn, explain: "The shop took it off the plan.", final: true}
+        - {name: dropped, explain: "Planned twice by mistake; this copy is set aside.", final: true}
+        - {name: not_posted, explain: "Its day passed and it did not go; the reason is on it.", final: true}
+      transitions:
+        - {from: planned, event: write, to: drafted, guard: "not empty(fields.picture) and picture.state == 'usable' and picture.shop == fields.shop and shop.state == 'active'", by: [system, owner]}
+        - {from: drafted, event: yes, to: shop_said_yes, guard: "hours_until(fields.publish_on) > 0 and fields.text == fields.shown_text and not empty(fields.alt_text) and picture.shop == fields.shop and picture.state == 'usable' and (not shop.regulated or fields.professional_ok) and (not fields.mentions_offer or fields.offer_ref == shop.offer_now)", by: [system, owner]}
+        - {from: shop_said_yes, event: reopen, to: drafted, by: [system, owner]}
+        - {from: shop_said_yes, event: replan, to: planned, by: [system, owner]}
+        - {from: shop_said_yes, event: deliver, to: delivered, guard: "not empty(fields.live_url)", by: [owner]}
+        - {from: planned, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: drafted, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: shop_said_yes, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: planned, event: drop, to: dropped, by: [system, owner]}
+        - {from: planned, event: miss, to: not_posted, by: [system, owner]}
+        - {from: drafted, event: miss, to: not_posted, by: [system, owner]}
+        - {from: shop_said_yes, event: miss, to: not_posted, by: [system, owner]}
+
+  - name: sm_figure
+    title: Figures the shop gave
+    plural: Figures
+    icon: chart
+    description: Numbers somebody gave us, with who gave them and when. The desk never works one out or fills one in.
+    title_field: label
+    fields:
+      - {name: shop, title: Shop, kind: relation, to: sm_shop}
+      - {name: label, title: What it is, kind: text, required: true}
+      - {name: given_on, title: Given on, kind: date, required: true}
+      - {name: given_by, title: Given by, kind: select, options: [the_shop, the_page, you], required: true}
+      - {name: reach, title: People reached, kind: integer}
+      - {name: profile_visits, title: Profile visits, kind: integer}
+      - {name: enquiries, title: Enquiries the shop logged, kind: integer}

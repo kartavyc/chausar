@@ -1,0 +1,30 @@
+note: Invented firms and people. They stand for what the desk lead's weekly search records from public pages; no real firm is named.
+records:
+  - ref: joshi
+    type: rc_referrer
+    state: found
+    fields:
+      firm: Joshi and Kulkarni Associates
+      name: Anand Joshi
+      email: anand@joshikulkarni.example
+      city: Pune
+      found_at: https://joshikulkarni.example/small-business
+      found_through: your firm's own website, which says you look after small manufacturers in Pune
+  - ref: patil
+    type: rc_referrer
+    state: found
+    fields:
+      firm: Patil Company Secretaries
+      name: Sunita Patil
+      email: sunita@patilcs.example
+      city: Pune
+      found_at: https://patilcs.example/
+      found_through: your firm's website
+  - ref: patil-old
+    type: rc_referrer
+    state: written
+    fields:
+      firm: Patil Company Secretaries (Kothrud office)
+      name: Sunita Patil
+      email: sunita@patilcs.example
+      city: Pune

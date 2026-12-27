@@ -1,0 +1,37 @@
+[package]
+name = "chausar-kernel"
+description = "Operations, persistence, state machines, jobs, effects, policy and events. Everything else is a client of this crate."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+futures.workspace = true
+hex.workspace = true
+idna = "1.1"
+regex = "1"
+unicode-normalization = "0.1"
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+rusqlite.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true

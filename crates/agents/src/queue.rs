@@ -1,0 +1,598 @@
+//! Sending a message: start work, steer the work in progress, or wait in a queue the owner can edit.
+
+use crate::agent;
+use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
+use crate::hand::{self, Hand};
+use crate::mark;
+use crate::message::{self, MessageState, NewMessage};
+use crate::run::flow::{self, NewRun};
+use crate::run::live::Live;
+use crate::run::waits::{self, WaitKind, kind};
+use crate::run::{self, Run, RunKind, RunState};
+use crate::types::*;
+use chausar_kernel::tool_choice::RequestedTool;
+use chausar_kernel::{Actor, Code, Ctx, Error, Ms, NewEvent, Result, Tx, enum_col, json_col, new_id};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+mod ops;
+pub(crate) mod request;
+mod route;
+mod skills;
+pub(crate) use ops::register;
+pub use ops::{QueueEdit, QueueOf, QueueReorder, QueueSnapshot};
+
+chausar_kernel::machine! {
+    /// A message waiting for its turn.
+    QueueMachine: "queued message" on "queued_messages";
+    states QueueState {
+        Waiting = "waiting" ("Waiting for its turn."),
+        Held = "held" ("Held while you edit it."),
+        AfterStop = "after_stop" ("Waiting for you to send it again after Stop."),
+        Sent = "sent" final ("Delivered."),
+        Cancelled = "cancelled" final ("Taken out of the queue."),
+    }
+    events QueueEvent { Hold = "hold", Release = "release", Deliver = "deliver", Cancel = "cancel", Stop = "stop", Continue = "continue" }
+    Waiting: Hold => Held, Deliver => Sent, Cancel => Cancelled, Stop => AfterStop;
+    Held: Release => Waiting, Cancel => Cancelled, Stop => AfterStop;
+    AfterStop: Continue => Waiting, Cancel => Cancelled;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SendMode {
+    /// Start if nobody is working. Otherwise do what the agent is set to: join or wait.
+    #[default]
+    Auto,
+    /// Join the work in progress.
+    Steer,
+    /// Wait until the work in progress has ended.
+    Queue,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MessageSend {
+    pub conversation_id: String,
+    pub text: String,
+    /// Text reviewed by the person in the browser side panel. Always treated as outside data.
+    pub page_excerpt: Option<String>,
+    /// File ids.
+    pub files: Vec<String>,
+    /// Revisions in the same order as files. Older callers bind the current ones on send.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expect_files: Option<Vec<AttachmentRevision>>,
+    pub mode: Option<SendMode>,
+    pub reply_to: Option<String>,
+    /// Skills to use for this message.
+    pub skills: Vec<String>,
+    /// Exact revision ids in the order of skills. Older callers bind the current versions on send.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expect_skills: Option<Vec<String>>,
+    /// An owner-selected tool, bound to this account, definition and agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requested_tool: Option<RequestedTool>,
+    /// Agents it is for. Leave empty to go by @names in the text.
+    pub to: Vec<String>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    Started,
+    /// Joined the work in progress.
+    Steered,
+    Queued,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct MessageSent {
+    pub message_id: String,
+    /// Missing while the message waits in the queue.
+    pub run_id: Option<String>,
+    pub delivery: Delivery,
+    /// Why it waits, when it does.
+    pub reason: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueuedMessage {
+    pub sender: Sender,
+    /// Becomes the message's id when it is delivered.
+    pub id: String,
+    pub conversation_id: String,
+    pub text: String,
+    pub files: Vec<Part>,
+    pub skills: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_tool: Option<RequestedTool>,
+    #[serde(skip)]
+    expect_skills: Option<Vec<String>>,
+    pub reply_to: Option<String>,
+    pub state: QueueState,
+    pub reason: String,
+    pub created_at: Ms,
+    #[serde(skip)]
+    actor: Option<Actor>,
+    #[serde(skip)]
+    to: Vec<String>,
+}
+fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
+    let (actor, to): (Actor, Vec<String>) = json_col(r, "sender")?;
+    let (skills, expect_skills, requested_tool) = json_col::<skills::Saved>(r, "skills")?.parts();
+    Ok(QueuedMessage {
+        id: r.get("id")?,
+        conversation_id: r.get("conversation_id")?,
+        text: r.get("text")?,
+        files: json_col(r, "files")?,
+        skills,
+        expect_skills,
+        requested_tool,
+        reply_to: r.get("reply_to")?,
+        state: enum_col(r, "state")?,
+        reason: r.get("reason")?,
+        created_at: r.get("created_at")?,
+        sender: Sender::of(&actor),
+        actor: Some(actor),
+        to,
+    })
+}
+fn list(c: &Connection, conversation: &str) -> Result<Vec<QueuedMessage>> {
+    let mut q = c.prepare_cached(
+        "SELECT * FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop') ORDER BY position, created_at",
+    )?;
+    Ok(q.query_map([conversation], load)?.collect::<rusqlite::Result<_>>()?)
+}
+fn item(c: &Connection, ws: &str, id: &str) -> Result<QueuedMessage> {
+    let q = c
+        .query_row("SELECT * FROM queued_messages WHERE id=? AND workspace_id=?", [id, ws], load)
+        .optional()?
+        .ok_or_else(|| Error::not_found("queued message", id))?;
+    if matches!(q.state, QueueState::Sent | QueueState::Cancelled) {
+        return Err(Error::new(Code::NotAllowedNow, "That message is no longer waiting.")
+            .recovery("It was already delivered or taken out."));
+    }
+    Ok(q)
+}
+
+/// Look up attached files with the files module, so the message keeps their real names and sizes.
+async fn attach(c: &Ctx, ids: &[String], expected: Option<&[AttachmentRevision]>) -> Result<Vec<Part>> {
+    if ids.len() > 20 {
+        return Err(Error::invalid("Attach up to 20 files at a time."));
+    }
+    if expected.is_some_and(|e| e.iter().map(|file| &file.id).ne(ids)) {
+        return Err(Error::invalid("The attachments do not match the files you selected."));
+    }
+    let ws = c.workspace()?;
+    let mut out = vec![];
+    for (index, id) in ids.iter().enumerate() {
+        let f = c.call("files.get", json!({ "id": id })).await?;
+        let revision = AttachmentRevision::current(&f, ws, id)
+            .filter(|r| expected.is_none_or(|e| &e[index] == r))
+            .ok_or_else(|| Error::conflict("An attachment changed. Check the file and attach it again."))?;
+        out.push(Part::File {
+            file_id: id.clone(),
+            version: Some(revision.version),
+            sha256: Some(revision.sha256),
+            name: f["name"].as_str().unwrap_or("file").into(),
+            mime: f["mime"].as_str().unwrap_or("application/octet-stream").into(),
+            size: f["size"].as_u64().unwrap_or(0),
+        });
+    }
+    Ok(out)
+}
+
+/// Agents named with @ in the text, in the order they are named. `@everyone` is all of them.
+pub fn mentions(text: &str, team: &[(String, String)]) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let mut by_length: Vec<&(String, String)> = team.iter().collect();
+    by_length.sort_by_key(|(_, n)| std::cmp::Reverse(n.len()));
+    let mut out: Vec<String> = vec![];
+    for (at, _) in lower.match_indices('@') {
+        // An address such as a@b.in is not a mention.
+        if lower[..at].chars().next_back().is_some_and(char::is_alphanumeric) {
+            continue;
+        }
+        let rest = &lower[at + 1..];
+        let ends = |n: &str| {
+            rest.strip_prefix(n).is_some_and(|r| !r.chars().next().is_some_and(char::is_alphanumeric))
+        };
+        if ends("everyone") || ends("all") {
+            for (id, _) in team {
+                if !out.contains(id) {
+                    out.push(id.clone());
+                }
+            }
+        } else if let Some((id, _)) = by_length.iter().find(|(_, n)| ends(&n.to_lowercase()))
+            && !out.contains(id)
+        {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+// Explicit recipients are all-or-nothing, even after a long pause. Never interpret a
+// missing recipient as an invitation to choose from the words or the rest of the team.
+fn available(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<bool> {
+    if to.len() > c.agent_ids.len() {
+        return Ok(false);
+    }
+    for (n, id) in to.iter().enumerate() {
+        if Some(id.as_str()) == sender
+            || !c.agent_ids.contains(id)
+            || to[..n].contains(id)
+            || !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=? AND workspace_id=? AND state='active')",
+                params![id, c.workspace_id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn check_recipient(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<()> {
+    if !available(tx, c, to, sender)? {
+        return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+    }
+    Ok(())
+}
+
+/// Who answers: those named, else whoever is being replied to, else the first agent.
+fn speakers(
+    tx: &Tx,
+    c: &Conversation,
+    text: &str,
+    to: &[String],
+    reply_to: Option<&str>,
+    but: Option<&str>,
+) -> Result<Vec<String>> {
+    if !to.is_empty() {
+        check_recipient(tx, c, to, but)?;
+        return Ok(to.to_vec());
+    }
+    let mut out = if c.kind == ConversationKind::Group {
+        let mut team = vec![];
+        for id in &c.agent_ids {
+            team.push((id.clone(), agent::get(tx, id)?.name));
+        }
+        mentions(text, &team)
+    } else {
+        vec![]
+    };
+    if out.is_empty()
+        && let Some(m) = reply_to.and_then(|id| message::get(tx, id).ok())
+        && let Some(a) = m.sender.agent_id()
+        && c.agent_ids.iter().any(|x| x == a)
+    {
+        out.push(a.to_string());
+    }
+    out.retain(|a| Some(a.as_str()) != but);
+    if out.is_empty() {
+        out.extend(c.agent_ids.iter().find(|a| Some(a.as_str()) != but).cloned());
+    }
+    Ok(out)
+}
+fn open_run(c: &Connection, conversation: &str, agent: &str) -> Result<Option<Run>> {
+    let f =
+        format!("conversation_id=?1 AND agent_id=?2 AND state IN {} ORDER BY created_at LIMIT 1", run::OPEN);
+    Ok(run::many(c, &f, params![conversation, agent])?.into_iter().next())
+}
+
+/// Automatic delivery, including older clients' default "steer", must not
+/// redirect another person's task. An explicit join is a separate, run-
+/// and turn-bound request from the author of an already queued message.
+fn follows_request(actor: &Actor, run: &Run) -> bool {
+    match (actor, &run.actor) {
+        (Actor::Person { device_id: a, .. }, Actor::Person { device_id: b, .. }) => a == b,
+        (Actor::Owner, Actor::Person { .. }) | (Actor::Person { .. }, Actor::Owner) => false,
+        _ => true,
+    }
+}
+
+/// Put a message in the transcript and give it to whoever should answer.
+fn deliver(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<Option<String>> {
+    request::check(tx, c, m)?;
+    let actor = m.actor.clone().unwrap_or(Actor::Owner);
+    let sender = Sender::of(&actor);
+    let mut parts = vec![];
+    if !m.text.is_empty() {
+        parts.push(Part::text(m.text.clone()));
+    }
+    parts.extend(m.files.iter().cloned());
+    message::insert(
+        tx,
+        NewMessage {
+            id: Some(m.id.clone()),
+            reply_to: m.reply_to.clone(),
+            ..NewMessage::new(&c.workspace_id, &c.id, &sender, parts)
+        },
+    )?;
+    if let Some(pin) = &m.requested_tool {
+        request::remember(tx, &m.id, pin)?;
+    }
+    conversation::title_from(tx, &c.id, &m.text)?;
+    let mut first = None;
+    let hand = Hand::of(tx, &actor)?;
+    for a in speakers(tx, c, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())? {
+        let id = match open_run(tx, &c.id, &a)? {
+            // It is waiting for something else; what was just said may be what it needs. Someone who
+            // may do less than that work does not join it: what they ask is work of its own.
+            Some(r)
+                if m.requested_tool.is_none()
+                    && matches!(r.state, RunState::Waiting | RunState::Blocked)
+                    && follows_request(&actor, &r)
+                    && !hand.is_below(&r) =>
+            {
+                if sender == Sender::Owner {
+                    waits::drop_all(tx, &r.id, &[WaitKind::Owner])?;
+                }
+                hand::join(tx, &r, &actor)?;
+                waits::tell(tx, &r.id, kind::MESSAGE, Some(&m.id), &m.text)?;
+                for s in &m.skills {
+                    let (key, words) = crate::skill::request(tx, &c.workspace_id, s, &sender)?;
+                    waits::tell(tx, &r.id, kind::NEWS, Some(&key), &words)?;
+                }
+                r.id
+            }
+            _ => {
+                let mut n = NewRun::new(&c.id, &a, RunKind::Chat, &m.text, &actor).input(
+                    kind::MESSAGE,
+                    Some(m.id.clone()),
+                    m.text.clone(),
+                );
+                for s in &m.skills {
+                    let (key, words) = crate::skill::request(tx, &c.workspace_id, s, &sender)?;
+                    n = n.input(kind::NEWS, Some(key), words);
+                }
+                flow::start(tx, &c.workspace_id, request::input(n, m.requested_tool.as_ref())?)?
+            }
+        };
+        first.get_or_insert(id);
+    }
+    Ok(first)
+}
+/// Preserve pending instructions at Stop, including an edit in another window. A
+/// late save or dismissal of that editor must not re-enable the original message.
+pub(crate) fn after_stop(tx: &Tx, ws: &str, conversation: &str) -> Result<()> {
+    let mut changed_any = false;
+    for m in list(tx, conversation)? {
+        if m.state != QueueState::AfterStop {
+            tx.advance::<QueueMachine>(&m.id, QueueEvent::Stop, None)?;
+            changed_any = true;
+        }
+    }
+    if changed_any {
+        changed(tx, ws, conversation)?;
+    }
+    Ok(())
+}
+
+/// Deliver the next queued message. Skip stopped messages but still respect edit ordering.
+pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
+    for m in list(tx, &c.id)? {
+        // A paused conversation or editor can outlive the device, its workspace grant or
+        // its ability to write. Retire the stale item instead of blocking everyone behind it.
+        if let Sender::Person { device_id } = &m.sender
+            && !tx.member_can_write(device_id, &c.workspace_id)?
+        {
+            tx.advance::<QueueMachine>(&m.id, QueueEvent::Cancel, None)?;
+            changed(tx, &c.workspace_id, &c.id)?;
+            continue;
+        }
+        match m.state {
+            QueueState::AfterStop => continue,
+            QueueState::Waiting => {
+                let reason = if !available(tx, c, &m.to, m.sender.agent_id())? {
+                    Some("recipient_unavailable")
+                } else if skills::unavailable(tx, c, &m)? {
+                    Some("skill_unavailable")
+                } else if request::check(tx, c, &m).is_err() {
+                    Some("tool_unavailable")
+                } else {
+                    None
+                };
+                if let Some(reason) = reason {
+                    tx.advance::<QueueMachine>(&m.id, QueueEvent::Stop, None)?;
+                    tx.execute("UPDATE queued_messages SET reason=? WHERE id=?", [reason, m.id.as_str()])?;
+                    changed(tx, &c.workspace_id, &c.id)?;
+                    continue;
+                }
+                tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+                deliver(tx, c, &m)?;
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        }
+    }
+    Ok(false)
+}
+
+pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
+    let ws = c.workspace()?.to_string();
+    let text = i.text.trim().to_string();
+    if text.is_empty() && i.files.is_empty() {
+        return Err(Error::invalid("Write something or attach a file."));
+    }
+    if text.len() > 400_000 {
+        return Err(
+            Error::invalid("That is too long for one message.").recovery("Attach it as a file instead.")
+        );
+    }
+    let mut files = attach(c, &i.files, i.expect_files.as_deref()).await?;
+    if let Some(quote) = i.page_excerpt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        // A pasted @name on a web page must never route work to another agent.
+        if i.to.len() != 1 || quote.chars().count() > 12_256 {
+            return Err(Error::invalid("Choose one agent and share a shorter page excerpt."));
+        }
+        files.push(Part::WebExcerpt { text: quote.to_owned() });
+    }
+    let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
+    let mode = i.mode.unwrap_or_default();
+    let mut m = QueuedMessage {
+        id: new_id("msg"),
+        conversation_id: i.conversation_id.clone(),
+        text,
+        files,
+        skills: i.skills,
+        expect_skills: i.expect_skills,
+        requested_tool: i.requested_tool,
+        reply_to: i.reply_to,
+        state: QueueState::Waiting,
+        reason: String::new(),
+        created_at: c.k.now(),
+        sender: Sender::of(&c.actor),
+        actor: Some(c.actor.clone()),
+        to: i.to,
+    };
+    let (mut sent, steer) = c.write(|tx| {
+        let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
+        conversation::reopen(tx, &conv)?;
+        let conv = conversation::get(tx, &conv.id)?;
+        if let Some(r) = &m.reply_to
+            && message::get(tx, r)?.conversation_id != conv.id
+        {
+            return Err(Error::not_found("message", r));
+        }
+        let sender = Sender::of(&c.actor);
+        let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
+        skills::bind(tx,&conv,&mut m,&who)?;
+        if m.requested_tool.is_some() {
+            m.to = who.clone();
+            request::check(tx,&conv,&m)?;
+        }
+        let target = who.first().ok_or_else(|| Error::invalid("There is nobody here to answer.").recovery("Add an agent to this conversation."))?;
+        let busy: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND state IN ('queued','working','checking'))",
+            [&conv.id],
+            |r| r.get(0),
+        )?;
+        let queue = |reason: &str| -> Result<(MessageSent, Option<route::Push>)> {
+            enqueue(tx, &ws, &m, reason)?;
+            flow::next(tx, &conv.id)?;
+            Ok((MessageSent { message_id: m.id.clone(), run_id: None, delivery: Delivery::Queued, reason: Some(reason.into()) }, None))
+        };
+        if conv.state == ConversationState::Paused {
+            return queue("This conversation is paused.");
+        }
+        if !busy && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
+            let run_id = deliver(tx, &conv, &m)?;
+            flow::next(tx, &conv.id)?;
+            return Ok((MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None));
+        }
+        let wants = match mode {
+            SendMode::Queue => return queue("You asked for it to wait."),
+            SendMode::Steer => true,
+            SendMode::Auto => agent::get(tx, target)?.profile.steer,
+        };
+        // Files and skills need a fresh start; a steered turn only takes words.
+        let working = open_run(tx, &conv.id, target)?.filter(|r| r.state == RunState::Working);
+        match working {
+            Some(r) if wants && follows_request(&c.actor, &r) && who.len() == 1 && !Hand::of(tx, &c.actor)?.is_below(&r) && m.files.is_empty() && m.skills.is_empty() && m.requested_tool.is_none() && live.steerable(&r.id, r.turn) => {
+                let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
+                Ok((sent, Some(push)))
+            }
+            Some(_) if wants => queue("It could not join the work in progress, so it goes next."),
+            _ => queue("Waiting for the work in progress."),
+        }
+    })?;
+    if let Some(push) = steer {
+        push.offer(&live, &mut sent);
+    }
+    Ok(sent)
+}
+fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, reason: &str) -> Result<()> {
+    let n: i64 = tx.query_row(
+        "SELECT count(*) FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop')",
+        [&m.conversation_id],
+        |r| r.get(0),
+    )?;
+    if n >= 50 {
+        return Err(Error::new(Code::NotAllowedNow, "There are already 50 messages waiting here.")
+            .recovery("Take some out of the queue first."));
+    }
+    tx.execute(
+        "INSERT INTO queued_messages(id,workspace_id,conversation_id,position,text,files,skills,reply_to,sender,reason,state,created_at,updated_at)
+         VALUES(?1,?2,?3,(SELECT coalesce(max(position),0)+1 FROM queued_messages WHERE conversation_id=?3),?4,?5,?6,?7,?8,?9,'waiting',?10,?10)",
+        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&(&m.actor, &m.to))?, reason, tx.now],
+    )?;
+    changed(tx, ws, &m.conversation_id)
+}
+fn changed(tx: &Tx, ws: &str, conversation: &str) -> Result<()> {
+    tx.emit(NewEvent::new(
+        ws,
+        "queued_messages",
+        "updated",
+        conversation,
+        json!({ "conversation_id": conversation }),
+    ))?;
+    Ok(())
+}
+
+/// Answer an edited message again, as a new piece of work.
+pub fn answer_again(tx: &Tx, ws: &str, actor: &Actor, id: &str) -> Result<()> {
+    let m = message::get(tx, id)?;
+    let c = conversation::in_workspace(tx, ws, &m.conversation_id)?;
+    let text = plain(&m.parts);
+    let who = speakers(tx, &c, &text, &[], m.reply_to.as_deref(), None)?;
+    let pin = request::previous(tx, &c, id, actor, &who)?;
+    for a in who {
+        let n = NewRun::new(&c.id, &a, RunKind::Chat, &text, actor).input(
+            kind::MESSAGE,
+            Some(id.into()),
+            text.clone(),
+        );
+        flow::start(tx, ws, request::input(n, pin.as_ref())?)?;
+    }
+    flow::next(tx, &c.id)
+}
+
+/// How many times agents may answer each other before the owner says something.
+const MAX_HANDOFFS: u32 = 8;
+/// In a group, an agent that names another gives it the floor.
+pub fn pass_floor(tx: &Tx, r: &Run) -> Result<()> {
+    let c = conversation::get(tx, &r.conversation_id)?;
+    if c.kind != ConversationKind::Group || r.kind != RunKind::Chat {
+        return Ok(());
+    }
+    let text = r.result.clone().unwrap_or_default();
+    let mut team = vec![];
+    for id in c.agent_ids.iter().filter(|a| **a != r.agent_id) {
+        team.push((id.clone(), agent::get(tx, id)?.name));
+    }
+    let said: u32 = tx.query_row(
+        "SELECT count(*) FROM messages WHERE conversation_id=?1 AND sender='agent' AND seq>coalesce((SELECT max(seq) FROM messages WHERE conversation_id=?1 AND sender IN ('owner','person')),0)",
+        [&c.id],
+        |x| x.get(0),
+    )?;
+    for a in mentions(&text, &team) {
+        if said >= MAX_HANDOFFS {
+            message::note(
+                tx,
+                &c.workspace_id,
+                &c.id,
+                vec![Part::note(
+                    "The agents have answered each other several times, so they stopped here. Say something to let them go on.",
+                )],
+            )?;
+            break;
+        }
+        // Already in line: it will see this when its turn comes.
+        if open_run(tx, &c.id, &a)?.is_some() {
+            continue;
+        }
+        let from = Actor::Agent { agent_id: r.agent_id.clone(), run_id: r.id.clone() };
+        let who = mark::name_of(tx, &Sender::of(&from));
+        let mut n = NewRun::new(&c.id, &a, RunKind::Chat, &text, &from).input(
+            kind::NEWS,
+            None,
+            format!(
+                "{who} named you in the group. Their message is above. Answer if you have something to add."
+            ),
+        );
+        // The reply belongs to the group, not to a run that has ended. Its limits still hold.
+        n.parent_run_id = None;
+        flow::start(tx, &c.workspace_id, n)?;
+    }
+    Ok(())
+}

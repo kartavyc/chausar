@@ -1,0 +1,661 @@
+//! Doing one step that reaches beyond the database: a tool, a web call, code or a model.
+//!
+//! A step is claimed in one transaction and recorded in another. In between, the process may die.
+//! `recover` is what happens then: look things up again, trust the receipt, or ask the owner.
+
+use super::data;
+use super::flow::{Flow, Verdict};
+use super::store::{self, Mode, Preview, Run, Step, Wait, WaitKind};
+use crate::def::*;
+use crate::expr;
+use crate::graph::Plan;
+use crate::machines::{StepEvent, StepMachine, StepState};
+use crate::shape::{self, Shape};
+use crate::validate::keyed;
+use chausar_kernel::external::{self, ReceiptState};
+use chausar_kernel::job::{Job, JobCtx, JobHandler, Outcome};
+use chausar_kernel::{
+    Actor, Code, Effect, Error, HOUR, Kernel, MINUTE, Ms, Reach, Result, SECOND, ToolSpec, Tx, approval,
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Turn {
+    pub step_id: String,
+    pub turn: u32,
+}
+
+/// Everything needed to do the step without reading the journal again.
+#[derive(Clone)]
+struct Work {
+    run: Run,
+    step: Step,
+    node: Node,
+    /// False when an earlier attempt was cut off in the middle.
+    fresh: bool,
+    /// When this turn was first claimed.
+    since: Ms,
+    /// How far it may go, worked out when the step begins.
+    reach: Option<Reach>,
+}
+impl Work {
+    fn actor(&self) -> Actor {
+        self.run.actor(&self.step.tag(), self.reach.clone())
+    }
+    fn resume(&self, key: &str) -> Option<&Value> {
+        self.step.resume.as_ref()?.get(key)
+    }
+}
+/// What came of it.
+struct Report {
+    verdict: Verdict,
+    preview: Option<Preview>,
+    cost: Option<i64>,
+}
+impl From<Verdict> for Report {
+    fn from(verdict: Verdict) -> Report {
+        Report { verdict, preview: None, cost: None }
+    }
+}
+
+pub struct StepJob;
+#[async_trait::async_trait]
+impl JobHandler for StepJob {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        let t: Turn = job.payload()?;
+        let claimed = job.k.db().write_as("system:workflows", |tx| claim(tx, &t));
+        let mut work = match claimed {
+            Ok(Some(w)) => w,
+            Ok(None) => return Outcome::done(),
+            Err(e) if e.code == Code::NotFound => return Outcome::done(), // the run was deleted
+            Err(e) => return Err(e),
+        };
+        work.reach = crate::hands::reach(&job.k, &work.run.workspace_id, &work.run.hands);
+        // The work goes on in its own task: if this job is cancelled while something is being sent,
+        // its outcome is still recorded. Whatever can safely be cut off listens to `light`.
+        let light = job.k.stopping().child_token();
+        let task = tokio::spawn({
+            let (k, light) = (job.k.clone(), light.clone());
+            async move {
+                let report = perform(&k, &work, &light).await;
+                record(&k, &work, report).await
+            }
+        });
+        tokio::select! {
+            r = task => r??,
+            _ = job.cancel.cancelled() => {
+                light.cancel();
+                return Err(Error::new(Code::Cancelled, "Stopped."));
+            }
+        }
+        Outcome::done()
+    }
+    async fn gave_up(&self, k: &Kernel, job: &Job, e: &Error) {
+        let Ok(t) = serde_json::from_value::<Turn>(job.payload.clone()) else { return };
+        let r =
+            k.db().write_as("system:workflows", |tx| settle(tx, &t, Report::from(Verdict::Fail(e.clone()))));
+        if let Err(e) = r {
+            tracing::error!(step = %t.step_id, error = ?e, "could not record a failed step");
+        }
+    }
+}
+
+/// Take the step for this turn. A step claimed before and never finished comes back as not fresh.
+fn claim(tx: &Tx, t: &Turn) -> Result<Option<Work>> {
+    let mut step = store::step(tx, &t.step_id)?;
+    if step.turn != t.turn {
+        return Ok(None);
+    }
+    let fresh = match step.state {
+        StepState::Ready => true,
+        StepState::Running => false,
+        _ => return Ok(None),
+    };
+    let since = if fresh { tx.now } else { step.updated_at };
+    let run = store::run(tx, &step.run_id)?;
+    let plan = store::plan(tx, &run.hash)?;
+    let node = plan.find(&step.node_id).map(|i| plan.node(i).clone());
+    let node =
+        node.ok_or_else(|| Error::internal(format!("step {} is not in this version", step.node_id)))?;
+    if fresh {
+        step.attempt += 1;
+        step.started_at = step.started_at.or(Some(tx.now));
+        if step.input.is_none() {
+            match prepare(tx, &run, &plan, &node, &step.iter) {
+                Ok(v) => step.input = Some(v),
+                Err(e) => {
+                    store::put_step(tx, &step)?;
+                    step.state = tx.advance::<StepMachine>(&step.id, StepEvent::Start, None)?;
+                    settle(tx, t, Report::from(Verdict::Fail(e)))?;
+                    return Ok(None);
+                }
+            }
+        }
+        store::put_step(tx, &step)?;
+        step.state = tx.advance::<StepMachine>(&step.id, StepEvent::Start, None)?;
+    }
+    Ok(Some(Work { run, step, node, fresh, since, reach: None }))
+}
+
+/// Fill in the step's settings. The result is saved, so every later try does exactly the same.
+fn prepare(tx: &Tx, run: &Run, plan: &Plan, node: &Node, iter: &str) -> Result<Value> {
+    let bad = |e: ConfigError| Error::invalid("One of this step's settings cannot be read.").recovery(e.0);
+    // A version saved before this was checked: what it reaches must still be written in it.
+    crate::fixed::check(node, &plan.def.settings.values)?;
+    let wanted = data::wanted(&Value::Object(node.config.clone()));
+    let v = data::values(tx, run, plan, iter, &wanted, tx.now)?;
+    let ctx = expr::context(&v);
+    let text = |t: &str| expr::fill(t, &ctx).map(|v| expr::text(&v));
+    let some = |t: &Option<String>| t.as_deref().map(text).transpose();
+    Ok(match node.kind {
+        k if k.is_tool() => {
+            let c: ToolConfig = node.config().map_err(bad)?;
+            let (mut tool, mut input) =
+                (text(&c.tool)?.trim().to_string(), Value::Object(expr::fill_map(&c.input, &ctx)?));
+            // Look through the generic door, so what is behind it is judged and not the door.
+            while tool == "tools.call" {
+                tool = input["name"].as_str().unwrap_or_default().to_string();
+                input = input["input"].take();
+            }
+            json!({"tool": tool, "input": if input.is_null() { json!({}) } else { input }})
+        }
+        Kind::Http => {
+            let c: HttpConfig = node.config().map_err(bad)?;
+            json!({
+                "method": c.method, "url": text(&c.url)?, "query": expr::fill_map(&c.query, &ctx)?,
+                "headers": expr::fill_map(&c.headers, &ctx)?, "secrets": c.secrets, "body": expr::fill_all(&c.body, &ctx)?,
+            })
+        }
+        Kind::Code => {
+            let c: CodeConfig = node.config().map_err(bad)?;
+            json!({"input": expr::fill_all(&c.input, &ctx)?})
+        }
+        Kind::Agent | Kind::Model => {
+            let c: AgentConfig = node.config().map_err(bad)?;
+            // A prompt that is nothing but the owner's own words from the start form stays theirs.
+            let own = run.cause.by == "owner"
+                && run.cause.source == store::Source::Manual
+                && expr::plain_path(&c.prompt).is_some_and(|p| p.starts_with("trigger."));
+            let prompt = if own { text(&c.prompt)? } else { expr::prompt(&c.prompt, &ctx)? };
+            let context = c.context.as_ref().map(|x| expr::fill_all(x, &ctx)).transpose()?;
+            json!({
+                "prompt": prompt, "context": context, "agent_id": some(&c.agent_id)?,
+                "conversation_id": some(&c.conversation_id)?, "budget_micros": c.budget_micros,
+            })
+        }
+        other => return Err(Error::internal(format!("{} has no work of its own", other.as_str()))),
+    })
+}
+
+/// Save the result and line up what follows, trying again if the disk is briefly busy.
+async fn record(k: &Kernel, w: &Work, report: Report) -> Result<()> {
+    if let Verdict::Fail(e) = &report.verdict {
+        // Chausar is closing. The step is picked up again at the next start.
+        if e.code == Code::Cancelled && k.stopping().is_cancelled() {
+            return Err(e.clone());
+        }
+    }
+    let asked = match &report.verdict {
+        Verdict::Wait(x) if x.kind == WaitKind::Agent => x.key.split_once(':').map(|k| k.1.to_string()),
+        _ => None,
+    };
+    let t = Turn { step_id: w.step.id.clone(), turn: w.step.turn };
+    let mut report = Some(report);
+    let mut pause = 50;
+    loop {
+        let r = k.db().write_as("system:workflows", |tx| {
+            let report = report.take().ok_or_else(|| Error::internal("nothing left to record"))?;
+            settle(tx, &t, report)
+        });
+        match r {
+            Ok(()) => break,
+            // The report is consumed by a try that got as far as using it; only a busy database
+            // refuses before that.
+            Err(_) if report.is_some() && pause < 5_000 => {
+                tokio::time::sleep(Duration::from_millis(pause)).await;
+                pause *= 4;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    // The agent may have finished, or got stuck, while the wait was being written.
+    if let Some(id) = asked {
+        if agent_settled(k, &w.run.workspace_id, &id).await {
+            super::jobs::heard(k, &format!("agent_run:{id}"))?;
+        } else {
+            super::jobs::agent_asks(k, &w.run.workspace_id, &id).await?;
+        }
+    }
+    Ok(())
+}
+fn settle(tx: &Tx, t: &Turn, r: Report) -> Result<()> {
+    let mut s = store::step(tx, &t.step_id)?;
+    if s.turn != t.turn || s.state != StepState::Running {
+        return Ok(()); // stopped meanwhile
+    }
+    s.preview = r.preview;
+    if let Some(c) = r.cost.filter(|c| *c > 0) {
+        s.cost_micros = Some(s.cost_micros.unwrap_or(0) + c);
+    }
+    let mut flow = Flow::open(tx, &s.run_id)?;
+    flow.settle(s, r.verdict)?;
+    flow.pump()
+}
+
+async fn perform(k: &Kernel, w: &Work, light: &CancellationToken) -> Report {
+    let input = w.step.input.clone().unwrap_or(Value::Null);
+    match w.node.kind {
+        Kind::Agent | Kind::Model => think(k, w, &input).await,
+        Kind::Http => call(k, w, "workflows.http", input, light).await,
+        Kind::Code => code(w, &input).await.into(),
+        _ => {
+            let name = input["tool"].as_str().unwrap_or_default().to_string();
+            call(k, w, &name, input["input"].clone(), light).await
+        }
+    }
+}
+
+async fn code(w: &Work, input: &Value) -> Verdict {
+    let Ok(c) = w.node.config::<CodeConfig>() else {
+        return Verdict::Fail(Error::invalid("There is no code to run."));
+    };
+    let input = input["input"].clone();
+    match tokio::task::spawn_blocking(move || crate::code::run(&c.code, &input)).await {
+        Ok(Ok(o)) => Verdict::out(json!({"result": o.result, "logs": o.logs})),
+        Ok(Err(e)) => Verdict::Fail(e),
+        Err(e) => Verdict::Fail(e.into()),
+    }
+}
+
+// ---- tools --------------------------------------------------------------------------------------
+
+/// What we know about a call before making it.
+struct Call<'a> {
+    name: &'a str,
+    spec: ToolSpec,
+    effect: Effect,
+    /// Cutting it off or repeating it does no harm.
+    harmless: bool,
+    /// The tool recognises a repeat by a key that we give it.
+    keyed: bool,
+}
+
+async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &CancellationToken) -> Report {
+    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id));
+    let probe = ctx.clone().with_cancel(light.clone());
+    if let Ok(spec) = probe.tool(name).await {
+        Shape::new(spec.input_schema, true).fit(&mut input);
+    }
+    let (spec, facts) = match probe.facts(name, &input).await {
+        Ok(x) => x,
+        Err(e) => return absent(k, w, name, e).await.into(),
+    };
+    let effect = facts.effect.unwrap_or(spec.effect);
+    let c = Call {
+        name,
+        harmless: effect <= Effect::Fetch || spec.idempotent,
+        keyed: keyed(&spec),
+        effect,
+        spec,
+    };
+    if c.keyed
+        && input.get("key").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty())
+        && let Some(o) = input.as_object_mut()
+    {
+        // The same step of the same run is the same action, however often it is tried.
+        o.insert("key".into(), json!(format!("wf:{}:{}", w.run.id, w.step.tag())));
+    }
+    if w.run.mode == Mode::Dry && effect > Effect::Fetch {
+        let output = c.spec.output_schema.clone().map_or(json!({}), |s| Shape::new(s, true).sample());
+        return Report {
+            verdict: Verdict::out(output),
+            preview: Some(Preview {
+                tool: name.into(),
+                title: c.spec.title.clone(),
+                effect,
+                summary: facts.summary.unwrap_or_else(|| c.spec.title.clone()),
+            }),
+            cost: None,
+        };
+    }
+    if !w.fresh && !c.harmless {
+        match recover(k, w, &c, facts.summary.as_deref()) {
+            Ok(Some(v)) => return v.into(),
+            Ok(None) => {}
+            Err(e) => return Verdict::Fail(e).into(),
+        }
+    }
+    let limit = w.node.timeout_secs.filter(|t| *t > 0 && c.harmless).map(|t| Duration::from_secs(t.into()));
+    let r = match limit {
+        Some(t) => tokio::time::timeout(t, probe.call(name, input)).await.unwrap_or_else(|_| {
+            Err(Error::new(
+                Code::Timeout,
+                format!("\"{}\" took longer than {} seconds.", c.spec.title, t.as_secs()),
+            )
+            .recovery("Allow it more time, or try again."))
+        }),
+        None if c.harmless => probe.call(name, input).await,
+        None => ctx.call(name, input).await,
+    };
+    match r {
+        Ok(v) => Verdict::out(v).into(),
+        Err(e) => troubled(k, w, &c, e).into(),
+    }
+}
+
+/// The last attempt was cut off and we do not know how far it got. `None` means it is safe to make
+/// the call again.
+fn recover(k: &Kernel, w: &Work, c: &Call, summary: Option<&str>) -> Result<Option<Verdict>> {
+    let tag = w.step.tag();
+    let mine =
+        |run: Option<&str>, step: Option<&str>| run == Some(w.run.id.as_str()) && step == Some(tag.as_str());
+    k.db().read(|db| {
+        let asked = approval::list(db, Some(&w.run.workspace_id), None)?
+            .into_iter()
+            .find(|a| a.tool == c.name && a.created_at >= w.since && mine(a.actor.run_id(), a.actor.step()));
+        if let Some(a) = asked {
+            return Ok(Some(Verdict::Wait(Wait::new(
+                WaitKind::Approval,
+                format!("approval:{}", a.id),
+                a.summary,
+            ))));
+        }
+        if c.effect.leaves_chausar() {
+            let receipts: Vec<_> = external::of_run(db, &w.run.id)?
+                .into_iter()
+                .filter(|r| r.step.as_deref() == Some(tag.as_str()) && r.updated_at >= w.since)
+                .collect();
+            if let Some(r) =
+                receipts.iter().find(|r| matches!(r.state, ReceiptState::Uncertain | ReceiptState::Sending))
+            {
+                return Ok(Some(unclear(&r.id, &r.summary)));
+            }
+            // Asking again with the same key only returns what is already known. Without a key, the
+            // receipt is the answer.
+            if !c.keyed
+                && let Some(r) = receipts.iter().rev().find(|r| r.state == ReceiptState::Confirmed)
+            {
+                return Ok(Some(Verdict::out(r.response.clone().unwrap_or(Value::Null))));
+            }
+            return Ok(None);
+        }
+        Ok((!c.keyed).then(|| check(summary.unwrap_or(&c.spec.title))))
+    })
+}
+fn unclear(receipt: &str, summary: &str) -> Verdict {
+    Verdict::Wait(Wait::new(
+        WaitKind::Receipt,
+        format!("receipt:{receipt}"),
+        format!("We can't tell whether this happened: {summary}. Check, then say so."),
+    ))
+}
+/// Ask the owner whether it was done. Nothing else can know.
+fn check(summary: &str) -> Verdict {
+    Verdict::Wait(
+        Wait::new(
+            WaitKind::Check,
+            "check",
+            format!("Chausar stopped in the middle of this and can't tell whether it was done: {summary}."),
+        )
+        .data(json!({
+            "details": "Look at what it should have changed, then choose.",
+            "choices": [{"id": "done", "label": "It was done"}, {"id": "again", "label": "Do it again"}],
+            "fields": [],
+        })),
+    )
+}
+
+/// The tool is not there. If it belongs to an app that is not connected, wait for the app.
+async fn absent(k: &Kernel, w: &Work, name: &str, e: Error) -> Verdict {
+    if e.code != Code::NotFound {
+        return trouble(k.now(), w, true, e);
+    }
+    let area = name.split('.').next().unwrap_or_default();
+    let house = k.ctx(Actor::system("workflows"), Some(&w.run.workspace_id));
+    let known = match k.ops().get("connectors.list") {
+        Some(_) => house.call("connectors.list", json!({})).await.unwrap_or_default(),
+        None => Value::Null,
+    };
+    let card = known["connectors"].as_array().into_iter().flatten().find(|c| c["id"] == area).cloned();
+    match card {
+        Some(c) if c["connected"] != json!(true) => {
+            let title = c["name"].as_str().unwrap_or(area).to_string();
+            connection(w, area, &format!("{title} is not connected."))
+        }
+        _ => Verdict::Fail(
+            Error::new(Code::NotFound, format!("There is no tool called \"{name}\" any more."))
+                .recovery("Choose another tool for this step."),
+        ),
+    }
+}
+/// Wait until an app or a model provider is there again. Between quiet attempts the pause grows
+/// from a minute to an hour, in case nobody tells us.
+fn connection(w: &Work, key: &str, because: &str) -> Verdict {
+    let knocks = w.resume("knocks").and_then(Value::as_u64).unwrap_or(0);
+    let key = if key.contains(':') { key.to_string() } else { format!("connection:{key}") };
+    Verdict::Wait(Wait::new(WaitKind::Connection, key, because).data(json!({"knocks": knocks})))
+}
+
+fn troubled(k: &Kernel, w: &Work, c: &Call, e: Error) -> Verdict {
+    if e.code == Code::Uncertain {
+        let named = e.data.as_ref().and_then(|d| d["receipt_id"].as_str()).map(str::to_string);
+        // A call that ran out of time does not name its receipt.
+        let found = named.or_else(|| {
+            let all = k.db().read(|db| external::of_run(db, &w.run.id)).ok()?;
+            let tag = w.step.tag();
+            let mut open = all.into_iter().filter(|r| r.step.as_deref() == Some(tag.as_str()));
+            open.rfind(|r| matches!(r.state, ReceiptState::Uncertain | ReceiptState::Sending)).map(|r| r.id)
+        });
+        let receipt = found.and_then(|id| k.db().read(|db| external::get(db, &id)).ok());
+        return match receipt {
+            Some(r) => unclear(&r.id, &r.summary),
+            None => check(&c.spec.title),
+        };
+    }
+    // Cut off in the middle of a change to our own data: it may have gone through.
+    let repeatable = c.harmless || c.keyed || c.effect.leaves_chausar();
+    trouble(k.now(), w, repeatable, e)
+}
+/// Turn an error into waiting, another try, or failure.
+fn trouble(now: Ms, w: &Work, repeatable: bool, e: Error) -> Verdict {
+    let named = |key: &str| e.data.as_ref().and_then(|d| d[key].as_str()).map(str::to_string);
+    match e.code {
+        Code::ApprovalRequired => {
+            if let Some(id) = named("approval_id") {
+                return Verdict::Wait(Wait::new(WaitKind::Approval, format!("approval:{id}"), e.message));
+            }
+        }
+        Code::AuthRequired | Code::Missing => {
+            if let Some(c) = named("connector") {
+                return connection(w, &c, &e.message);
+            }
+            if let Some(p) = named("provider").or_else(|| named("need").filter(|n| n == "provider")) {
+                return connection(w, &format!("provider:{p}"), &e.message);
+            }
+        }
+        _ => {}
+    }
+    let asked_for = w.node.retry.is_some();
+    let tries = w.node.retry.map_or(3, |r| r.attempts.clamp(1, 10));
+    let worth_it = e.code.is_transient() || (asked_for && matches!(e.code, Code::Internal | Code::Conflict));
+    let safe = repeatable || e.code == Code::RateLimited;
+    if !worth_it || !safe || w.step.attempt >= tries {
+        return Verdict::Fail(e);
+    }
+    let first = w.node.retry.and_then(|r| r.delay_secs).unwrap_or(5).max(1);
+    let pause =
+        (Ms::from(first) * SECOND).saturating_mul(1 << w.step.attempt.saturating_sub(1).min(10)).min(HOUR);
+    let told = e.data.as_ref().and_then(|d| d["retry_after"].as_i64()).unwrap_or(0).clamp(0, 86_400) * SECOND;
+    let mut wait = Wait::new(WaitKind::Retry, "retry", format!("{} Trying again shortly.", e.message))
+        .data(json!({"error": e, "tries": tries}));
+    wait.until = Some(now + pause.max(told));
+    Verdict::Wait(wait)
+}
+
+// ---- thinking -----------------------------------------------------------------------------------
+
+async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
+    let cfg: AgentConfig = match w.node.config() {
+        Ok(c) => c,
+        Err(e) => {
+            return Verdict::Fail(Error::invalid("This step's instructions cannot be read.").recovery(e.0))
+                .into();
+        }
+    };
+    if w.run.mode == Mode::Dry && w.node.kind == Kind::Agent {
+        // An agent can act, so a trial does not let it. A plain model only thinks and runs for real.
+        let mut output = json!({"text": "", "run_id": ""});
+        if !cfg.answer.is_empty() {
+            output["data"] = Shape::new(shape::fields_schema(&cfg.answer), true).sample();
+        }
+        let summary = format!("Would ask an agent: {}", brief(input["prompt"].as_str().unwrap_or_default()));
+        return Report {
+            verdict: Verdict::out(output),
+            preview: Some(Preview {
+                tool: "agents.ask".into(),
+                title: w.node.label().into(),
+                effect: Effect::Act,
+                summary,
+            }),
+            cost: None,
+        };
+    }
+    let tries = w.resume("tries").and_then(Value::as_u64).unwrap_or(0);
+    let id = match w.resume("agent_run").and_then(Value::as_str) {
+        Some(id) => id.to_string(),
+        None => match ask(k, w, &cfg, input, None, 0).await {
+            Ok(id) => id,
+            Err(e) => return trouble(k.now(), w, true, e).into(),
+        },
+    };
+    let house = k.ctx(Actor::system("workflows"), Some(&w.run.workspace_id));
+    let run = match house.call("runs.get", json!({"id": id})).await {
+        Ok(r) => r,
+        Err(e) => return trouble(k.now(), w, true, e).into(),
+    };
+    let state = run["state"].as_str().unwrap_or_default();
+    if !settled(state) {
+        return waiting(&id, tries).into();
+    }
+    let cost = run.pointer("/used/cost_micros").and_then(Value::as_i64);
+    let report = |verdict| Report { verdict, preview: None, cost };
+    if state != "done" {
+        return report(trouble(k.now(), w, true, ended(&run)));
+    }
+    let mut output = json!({"text": run["result"].as_str().unwrap_or_default(), "run_id": id});
+    if !cfg.answer.is_empty() {
+        let given = run["data"].as_object().cloned().unwrap_or_default();
+        match shape::check_fields(&cfg.answer, &given) {
+            Ok(v) => output["data"] = Value::Object(v),
+            Err(bad) => {
+                let problems = bad.into_iter().map(|b| b.1).collect::<Vec<_>>().join(" ");
+                if tries > 0 {
+                    return report(Verdict::Fail(
+                        Error::conflict(format!("The answer did not fit the form. {problems}"))
+                            .recovery("Make the instructions clearer, or make that field optional."),
+                    ));
+                }
+                return match ask(k, w, &cfg, input, Some(&problems), 1).await {
+                    Ok(next) => report(waiting(&next, 1)),
+                    Err(e) => report(trouble(k.now(), w, true, e)),
+                };
+            }
+        }
+    }
+    report(Verdict::out(output))
+}
+fn waiting(id: &str, tries: u64) -> Verdict {
+    Verdict::Wait(
+        Wait::new(WaitKind::Agent, format!("agent_run:{id}"), "An agent is working on it.")
+            .data(json!({"agent_run": id, "tries": tries})),
+    )
+}
+async fn ask(
+    k: &Kernel,
+    w: &Work,
+    cfg: &AgentConfig,
+    input: &Value,
+    problems: Option<&str>,
+    n: u32,
+) -> Result<String> {
+    let mut i = Map::new();
+    let prompt = input["prompt"].as_str().unwrap_or_default();
+    i.insert(
+        "prompt".into(),
+        match problems {
+            Some(p) => json!(format!(
+                "{prompt}\n\nYour last answer did not fit: {p} Answer again, complete this time."
+            )),
+            None => json!(prompt),
+        },
+    );
+    for key in ["context", "agent_id", "conversation_id", "budget_micros"] {
+        if !input[key].is_null() {
+            i.insert(key.into(), input[key].clone());
+        }
+    }
+    // So that what is asked about a person goes when they are forgotten. A conversation of its own.
+    if let Some(a) = about(&w.run).filter(|_| input["conversation_id"].is_null()) {
+        i.insert("about".into(), a);
+    }
+    if !cfg.answer.is_empty() {
+        i.insert("output_schema".into(), shape::fields_schema(&cfg.answer));
+    }
+    // A model only thinks. An agent has its own tools, which must be said: left out means none.
+    let tools = if w.node.kind == Kind::Model { json!([]) } else { json!(["*"]) };
+    i.insert("tools".into(), tools);
+    i.insert("title".into(), json!(format!("{}: {}", w.run.title, w.node.label())));
+    i.insert("background".into(), json!(true));
+    // The turn makes a second go after a failure a new piece of work; a crash keeps it the same.
+    i.insert("key".into(), json!(format!("wf:{}:{}:{}:{n}", w.run.id, w.step.tag(), w.step.turn)));
+    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id));
+    let out = ctx.call("agents.ask", Value::Object(i)).await?;
+    out["run_id"].as_str().map(str::to_string).ok_or_else(|| Error::internal("agents.ask gave no run"))
+}
+/// The one record a run is about, when a record or a message from a person started it.
+pub(crate) fn about(run: &Run) -> Option<Value> {
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let (kind, id) = match run.cause.source {
+        store::Source::Object => (text(&run.input["object"]["type"])?, text(&run.input["object"]["id"])?),
+        store::Source::Message => ("person".to_string(), text(&run.input["person_id"])?),
+        _ => return None,
+    };
+    Some(json!({"type": kind, "id": id}))
+}
+/// Why an agent's run came to nothing.
+pub(crate) fn ended(run: &Value) -> Error {
+    let told: Option<Error> = run.get("error").and_then(|e| serde_json::from_value(e.clone()).ok());
+    told.unwrap_or_else(|| {
+        let state = run["state"].as_str().unwrap_or_default();
+        let code = if state == "over_budget" { Code::BudgetExceeded } else { Code::Conflict };
+        let m = run["stuck"].as_str().unwrap_or(match state {
+            "over_budget" => "The agent reached its limit before it finished.",
+            "stopped" => "The agent was stopped.",
+            _ => "The agent could not finish this.",
+        });
+        Error::new(code, m).recovery("Open the agent's work to see how far it got, then continue the run.")
+    })
+}
+/// Whether an agent's run will not move by itself any more.
+pub(crate) fn settled(state: &str) -> bool {
+    matches!(state, "done" | "failed" | "stopped" | "blocked" | "over_budget")
+}
+pub async fn agent_settled(k: &Kernel, ws: &str, id: &str) -> bool {
+    let house = k.ctx(Actor::system("workflows"), Some(ws));
+    house.call("runs.get", json!({"id": id})).await.is_ok_and(|r| r["state"].as_str().is_some_and(settled))
+}
+pub fn brief(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(140) {
+        Some((i, _)) => format!("{}…", &line[..i]),
+        None => line,
+    }
+}
+
+/// How long a step waiting for a connection sleeps before it quietly tries again.
+pub fn knock_after(knocks: u64) -> Ms {
+    (MINUTE * 4_i64.pow(knocks.min(3) as u32)).min(HOUR)
+}

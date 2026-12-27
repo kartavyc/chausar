@@ -1,0 +1,13 @@
+# A list far short of the agreed rows is not sent when the owner chooses to search again: the order goes back to
+# searching and nothing is prepared for the client.
+id: short-list
+title: A short list goes back to searching when the owner says so
+kind: edge
+fixtures: [fixtures/running-order.yaml]
+steps:
+  - call: {op: objects.create, input: {type: ll_row, fields: {company: "Ampersand Works", order: "$fixture:nashik-order", website: "https://ampersandworks.example", city: Nashik, contact_kind: role_email, contact: "hr@ampersandworks.example", source_url: "https://ampersandworks.example/contact", found_on: "2026-12-14", terms_checked_on: "2026-12-14", site_allows: allowed, verifier_status: unchecked}}, expect: {}}
+  - workflow: {id: source-rows, input: {order_id: "$fixture:nashik-order", count: 3}, answers: {find: {recorded: 1}}, expect: {}}
+  - workflow: {id: deliver-list, input: {order_id: "$fixture:nashik-order"}, choices: {sample_q: ok, short_q: again}, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}
+  - call: {op: objects.get, input: {id: "$fixture:nashik-order"}, expect: {output: {state: sourcing}}}

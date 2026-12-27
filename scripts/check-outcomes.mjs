@@ -1,0 +1,105 @@
+/** Match user outcomes to a Playwright JSON report and its fresh output directory. */
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const guide = readFileSync(join(root, "docs/research/outcomes.md"), "utf8");
+const rows = guide
+  .split("\n")
+  .filter((line) => line.startsWith("| "))
+  .slice(2);
+if (!rows.length) throw Error("No user outcomes found.");
+const checks = new Map();
+for (const line of rows) {
+  const [entry, risk, file, n, proof] = line
+    .slice(1, -1)
+    .split("|")
+    .map((s) => s.trim());
+  const name = file + ".spec.ts";
+  if (
+    !entry ||
+    !risk ||
+    proof === undefined ||
+    !/^[a-z0-9-]+$/.test(file) ||
+    !/^[1-9]\d*$/.test(n) ||
+    checks.has(name) ||
+    !existsSync(join(root, "ui/tests/e2e", name))
+  )
+    throw Error("Check the outcome row for " + entry);
+  checks.set(name, {
+    entry,
+    file,
+    min: Number(n),
+    proof: proof.split(" ").filter(Boolean),
+    cases: new Map(),
+  });
+}
+
+const [, , report, dir] = process.argv;
+if (report === "--files") {
+  console.log([...checks.keys()].join(" "));
+} else {
+  if (!report || !dir)
+    throw Error(
+      "Give a Playwright JSON report and the fresh output directory.",
+    );
+  const data = JSON.parse(readFileSync(report, "utf8"));
+  if (
+    data.errors?.length ||
+    data.stats?.unexpected ||
+    data.stats?.flaky ||
+    data.stats?.skipped
+  )
+    throw Error(
+      "Resolve failed, flaky or skipped tests before accepting this run.",
+    );
+  function collect(suite) {
+    for (const spec of suite.specs ?? []) {
+      const check = checks.get(basename(spec.file ?? suite.file));
+      if (!check) continue;
+      const passed =
+        spec.ok &&
+        spec.tests?.length > 0 &&
+        spec.tests.every(
+          (test) =>
+            test.expectedStatus === "passed" &&
+            test.results.length === 1 &&
+            test.results[0].status === "passed",
+        );
+      const id = spec.id || spec.line + " " + spec.title;
+      check.cases.set(id, Boolean(passed && check.cases.get(id) !== false));
+    }
+    for (const child of suite.suites ?? []) collect(child);
+  }
+  collect(data);
+  const folders = readdirSync(dir, { withFileTypes: true }).filter((f) =>
+    f.isDirectory(),
+  );
+  const started = Date.parse(data.stats.startTime);
+  for (const { entry, file, min, proof, cases } of checks.values()) {
+    const missing = proof.filter(
+      (name) =>
+        !folders.some((f) => {
+          if (!f.name.startsWith(file + "-")) return false;
+          const path = join(dir, f.name, name);
+          if (!existsSync(path)) return false;
+          const stat = statSync(path);
+          return (
+            stat.isFile() && stat.size > 0 && stat.mtimeMs >= started - 1000
+          );
+        }),
+    );
+    const ok =
+      cases.size >= min &&
+      [...cases.values()].every(Boolean) &&
+      !missing.length;
+    console.log(
+      ok ? "PASS" : "CHECK",
+      entry,
+      cases.size + "/" + min,
+      missing.join(" "),
+    );
+    if (!ok) process.exitCode = 1;
+  }
+}

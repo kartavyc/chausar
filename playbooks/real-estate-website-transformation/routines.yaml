@@ -1,0 +1,11 @@
+routines:
+  - id: find-brokers
+    title: Find brokers to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-brokers}
+    why: A few brokers a week keeps each note personal and leaves you time to read it before it goes.
+  - id: monthly-billing
+    title: Bill builds and last month's care
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the first keeps every month whole and every invoice traceable to a handover.

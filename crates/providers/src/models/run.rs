@@ -1,0 +1,467 @@
+//! The loop that turns a plain model API into an agent: ask, run the tools it wants, tell it the
+//! results, and again, until it answers.
+
+use super::http::{self, Events, Gap, Trouble};
+use super::wire::*;
+use super::{Api, now};
+use crate::attach::{Part, read};
+use crate::runtime::*;
+use crate::{fault, schema};
+use chausar_kernel::Result;
+use futures::StreamExt;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+/// Enough for long work, low enough to end a model that goes round in circles.
+const MAX_ROUNDS: usize = 100;
+pub const RETRIES: u32 = 3;
+const AT_ONCE: usize = 8;
+/// Longest tool result passed on, in characters. The rest stays available through the tool itself.
+const RESULT_LIMIT: usize = 100_000;
+/// Above this share of the window the conversation is condensed before going on.
+const FULL: f64 = 0.85;
+
+const WRAP_UP: &str = "You have reached the limit of tool calls for this turn. Do not call any more tools. \
+Answer now with what you have, and say plainly what is unfinished.";
+const NOTES: &str = "This conversation is close to the model's limit and will be shortened now. Write notes to \
+yourself so you can carry on without it: the request and its constraints, what has been done and found (exact \
+names, ids, numbers and file paths), and what is left to do. Do not call tools. Write only the notes.";
+
+/// `retries` is how often a request may be repeated after trouble of the passing kind.
+pub async fn turn(
+    api: &Api,
+    mut req: TurnRequest,
+    events: mpsc::Sender<TurnEvent>,
+    retries: u32,
+    receipts: &mut Steering,
+) -> Result<Ended> {
+    let wire = api.wire();
+    let model = match &req.model {
+        Some(m) => m.clone(),
+        None => api.default_model().await?,
+    };
+    if api.manual.as_ref().is_some_and(|chosen| chosen != &model) {
+        return Err(crate::fault::no_model(api.id(), api.name(), Some(&model)));
+    }
+    let info = api.info(&model).await;
+    let (tools, real) = offer(req.tools.tools().await?);
+    let mut format = req.output_schema.as_ref().and_then(schema::strict);
+    if info.as_ref().is_some_and(|i| !i.capabilities.structured) {
+        format = None;
+    }
+    let mut talk: Vec<Value> = vec![];
+    if req.history.first().is_some_and(|p| p.from_agent) {
+        talk.push(wire.past(false, "Continue our conversation."));
+    }
+    talk.extend(req.history.iter().map(|p| wire.past(p.from_agent, &p.text)));
+    talk.push(wire.user(&read(&req.input).await?));
+    if format.is_none()
+        && let Some(s) = &req.output_schema
+    {
+        talk.push(wire.user(&[Part::Text(schema::instruct(s))]));
+    }
+    let start = talk.clone();
+    let _ = events.send(TurnEvent::Started { session: None, model: Some(model.clone()) }).await;
+
+    let mut ask = Ask {
+        model,
+        system: std::mem::take(&mut req.system),
+        talk,
+        tools,
+        may_call: true,
+        effort: req.effort,
+        format,
+        without: vec![],
+        official: api.official(),
+        info,
+    };
+    let mut t =
+        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 0, model: None, retries };
+    t.usage.context_window = ask.info.as_ref().and_then(|i| i.context_window);
+    let cancel = req.cancel.clone();
+    let mut corrected = false;
+    // Reading a correction locally is not enough. The next successful model reply
+    // confirms that request, including all the corrections added between rounds.
+    let mut pending = Vec::new();
+    let mut round = 0;
+    loop {
+        round += 1;
+        if round == MAX_ROUNDS {
+            ask.may_call = false;
+            ask.talk.push(t.wire.user(&[Part::Text(WRAP_UP.into())]));
+        }
+        let reply = tokio::select! {
+            r = t.ask(&mut ask, req.output_schema.as_ref(), true) => r?,
+            _ = cancel.cancelled() => return Err(fault::stopped()),
+        };
+        // An ordinary answer can infer the name from the request. A selection
+        // check needs the server itself to report the exact model that answered.
+        if api.verify_model
+            && (reply.model.as_deref() != Some(ask.model.as_str())
+                || reply.inconsistent_model
+                || !reply.calls.is_empty()
+                || reply.stop != Stop::Done)
+        {
+            return Err(chausar_kernel::Error::conflict(
+                "The server did not confirm the model you selected. Choose again.",
+            ));
+        }
+        for ticket in pending.drain(..) {
+            receipts.confirm(ticket);
+        }
+        ask.talk.extend(reply.native);
+        let last_text = reply.texts.last().map(|x| x.1.clone()).unwrap_or_default();
+
+        if reply.stop == Stop::Paused {
+            t.say(&reply.texts, false).await;
+            continue;
+        }
+        if !reply.calls.is_empty() {
+            t.say(&reply.texts, false).await;
+            let done = if reply.stop == Stop::Cut {
+                // The last call may be half there and still look complete.
+                let why = "Not run: your message was cut off at the output limit. Use smaller inputs.";
+                reply.calls.iter().map(|c| refused(c, why)).collect()
+            } else {
+                tokio::select! {
+                    d = t.run(&reply.calls, &real, &req) => d,
+                    _ = cancel.cancelled() => return Err(fault::stopped()),
+                }
+            };
+            ask.talk.extend(t.wire.results(&done));
+            while let Ok(more) = req.steer.try_recv() {
+                pending.push(receipts.received());
+                ask.talk.push(t.wire.user(&read(&more).await?));
+            }
+            if t.is_full() {
+                tokio::select! {
+                    r = t.condense(&mut ask, &start) => r?,
+                    _ = cancel.cancelled() => return Err(fault::stopped()),
+                }
+            }
+            continue;
+        }
+
+        // An answer, unless more input arrived while it was being written.
+        let late = leftover_or_more(&mut req.steer, round < MAX_ROUNDS, receipts, &mut pending);
+        if !late.is_empty() {
+            t.say(&reply.texts, false).await;
+            ask.talk.push(t.wire.user(&read(&late).await?));
+            continue;
+        }
+        let data = req.output_schema.as_ref().map(|s| schema::answer(&last_text, s));
+        if let Some(Err(why)) = &data
+            && !corrected
+            && round < MAX_ROUNDS
+        {
+            corrected = true;
+            t.say(&reply.texts, false).await;
+            let s = req.output_schema.as_ref().unwrap_or(&Value::Null);
+            let fix = format!("That does not fit: {why}. {}", schema::instruct(s));
+            ask.talk.push(t.wire.user(&[Part::Text(fix)]));
+            continue;
+        }
+        t.say(&reply.texts, true).await;
+        if reply.stop == Stop::Cut {
+            let text = "The answer stops early because it reached the model's output limit.".into();
+            let _ = t.events.send(TurnEvent::Notice { text }).await;
+        }
+        return Ok(Ended {
+            session: None,
+            model: t.model.or(Some(ask.model)),
+            text: last_text,
+            data: data.and_then(|d| d.inspect_err(|e| tracing::warn!(e, "answer does not match")).ok()),
+            usage: t.usage,
+            leftover: leftover(&mut req.steer),
+        });
+    }
+}
+
+/// Steering that is already here. Closes the channel when there is none, so nothing can slip in
+/// between this look and the end of the turn.
+fn leftover_or_more(
+    steer: &mut mpsc::Receiver<Vec<Input>>,
+    open: bool,
+    receipts: &mut Steering,
+    pending: &mut Vec<usize>,
+) -> Vec<Input> {
+    if !open {
+        return vec![];
+    }
+    if let Ok(more) = steer.try_recv() {
+        pending.push(receipts.received());
+        return more;
+    }
+    // A sender may have got through just before close. Keep a ticket for each batch
+    // even though their content joins a single user message.
+    steer.close();
+    let mut late = Vec::new();
+    while let Ok(more) = steer.try_recv() {
+        pending.push(receipts.received());
+        late.extend(more);
+    }
+    late
+}
+
+struct Turn<'a> {
+    api: &'a Api,
+    wire: &'a dyn Wire,
+    events: mpsc::Sender<TurnEvent>,
+    usage: Usage,
+    /// Whether every request so far had a known cost.
+    costed: bool,
+    /// Requests that produced a reply, to number the messages.
+    asked: usize,
+    model: Option<String>,
+    retries: u32,
+}
+
+impl Turn<'_> {
+    /// One reply, trying again when the failure is the passing kind.
+    async fn ask(&mut self, ask: &mut Ask, shape: Option<&Value>, show: bool) -> Result<Reply> {
+        self.asked += 1;
+        let (mut tries, mut shown) = (0, !show);
+        loop {
+            let trouble = match self.once(ask, &mut shown).await {
+                Ok(r) => {
+                    self.count(ask, &r).await;
+                    return match r.stop {
+                        Stop::Refused => Err(fault::refused(self.api.id(), self.api.name())),
+                        Stop::ContextFull => Err(fault::too_long(self.api.id())),
+                        _ => Ok(r),
+                    };
+                }
+                Err(t) => t,
+            };
+            if self.api.verify_model {
+                return Err(trouble.error);
+            }
+            if let Some(said) = &trouble.said
+                && let Some(field) = adapt(ask, said)
+            {
+                tracing::info!(
+                    ?field,
+                    provider = self.api.id(),
+                    "leaving out a field this server does not take"
+                );
+                if field == Extra::Format
+                    && let Some(s) = shape
+                {
+                    ask.talk.push(self.wire.user(&[Part::Text(schema::instruct(s))]));
+                }
+                continue;
+            }
+            let Some(wait) = trouble.again.filter(|_| tries < self.retries) else {
+                return Err(trouble.error);
+            };
+            let pause = wait.max(Duration::from_millis((400 << tries) + now().unsigned_abs() % 250));
+            tries += 1;
+            tracing::info!(provider = self.api.id(), error = ?trouble.error.detail, ?pause, tries, "trying again");
+            tokio::time::sleep(pause).await;
+        }
+    }
+
+    /// `shown` becomes true once any text went out. After that a new attempt stays quiet and its
+    /// complete message replaces what was streamed, so nobody sees the same words twice.
+    async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
+        let quiet = *shown;
+        let peer = self.api.peer(Some(&ask.model));
+        let request = self.api.post(self.wire.path())?.json(&self.wire.body(ask));
+        let idle = self.api.idle();
+        let sent = tokio::time::timeout(idle, request.send()).await;
+        let sent =
+            sent.map_err(|_| Trouble::passing(fault::down(peer.id, peer.name).detail("no answer in time")))?;
+        let response = http::check(sent.map_err(|e| http::failed(&e, peer))?, peer, now()).await?;
+        let mut stream = Events::new(response, idle);
+        let mut reader = self.wire.reader();
+        loop {
+            let data = match stream.next().await {
+                Ok(Some(d)) => d,
+                Ok(None) => break,
+                Err(Gap::Broken(why)) => {
+                    return Err(Trouble::passing(fault::lost(peer.id, peer.name).detail(why)));
+                }
+            };
+            let pieces = reader.on(&data).map_err(|c| http::sort(None, &c, None, peer, now()))?;
+            for piece in pieces.into_iter().filter(|_| !quiet) {
+                let e = match piece {
+                    Piece::Text { part, text } => {
+                        *shown = true;
+                        TurnEvent::TextDelta { item: self.item(part), text }
+                    }
+                    Piece::Thinking { text } => {
+                        TurnEvent::Thinking { item: format!("t{}", self.asked), text }
+                    }
+                };
+                let _ = self.events.send(e).await;
+            }
+        }
+        let cut = || Trouble::passing(fault::lost(peer.id, peer.name).detail("the stream ended early"));
+        reader.finish().ok_or_else(cut)
+    }
+    fn item(&self, part: usize) -> String {
+        format!("m{}.{part}", self.asked)
+    }
+
+    async fn say(&self, texts: &[(usize, String)], last: bool) {
+        let n = texts.len();
+        for (i, (part, text)) in texts.iter().enumerate().filter(|(_, t)| !t.1.trim().is_empty()) {
+            let last = last && i + 1 == n;
+            let _ =
+                self.events.send(TurnEvent::Text { item: self.item(*part), text: text.clone(), last }).await;
+        }
+    }
+
+    async fn count(&mut self, ask: &Ask, r: &Reply) {
+        if r.model.is_some() {
+            self.model.clone_from(&r.model);
+        }
+        let t = &r.tokens;
+        self.usage.input_tokens += t.input();
+        self.usage.cached_tokens += t.cached;
+        self.usage.output_tokens += t.output;
+        self.usage.context_tokens = Some(t.input() + t.output);
+        let cost = r.charged.or_else(|| {
+            let seller = self.wire.seller().filter(|_| ask.official && !r.other_tier)?;
+            crate::prices::cost(seller, r.model.as_deref().unwrap_or(&ask.model), t, now())
+        });
+        // One unknown part makes the whole unknown: a partial sum would look like the real cost.
+        self.costed &= cost.is_some();
+        self.usage.cost_micros =
+            cost.filter(|_| self.costed).map(|c| c + self.usage.cost_micros.unwrap_or(0));
+        let _ = self.events.send(TurnEvent::Usage(self.usage.clone())).await;
+    }
+    fn is_full(&self) -> bool {
+        match (self.usage.context_tokens, self.usage.context_window) {
+            (Some(now), Some(fits)) => now as f64 > fits as f64 * FULL,
+            _ => false,
+        }
+    }
+
+    /// Replace a conversation that is nearly too long by the request and the model's own notes.
+    async fn condense(&mut self, ask: &mut Ask, start: &[Value]) -> Result<()> {
+        let mut quiet = Ask { may_call: false, format: None, ..ask.clone() };
+        quiet.talk.push(self.wire.user(&[Part::Text(NOTES.into())]));
+        let reply = self.ask(&mut quiet, None, false).await?;
+        let notes = reply.texts.into_iter().map(|t| t.1).collect::<Vec<_>>().join("\n\n");
+        ask.talk = start.to_vec();
+        ask.talk.push(self.wire.past(true, &notes));
+        let on =
+            "Those are your notes; the steps before them were removed to make room. Carry on from there.";
+        ask.talk.push(self.wire.user(&[Part::Text(on.into())]));
+        Ok(())
+    }
+
+    /// Run the calls of one reply side by side and return their results in the order asked.
+    async fn run(&self, calls: &[Call], real: &Names, req: &TurnRequest) -> Vec<Done> {
+        let mut jobs = vec![];
+        for c in calls {
+            jobs.push(self.one(c, real, &*req.tools));
+        }
+        futures::stream::iter(jobs).buffered(AT_ONCE).collect().await
+    }
+    async fn one(&self, c: &Call, real: &Names, tools: &dyn ToolHost) -> Done {
+        let Some((name, title)) = real.get(&c.name) else {
+            return refused(c, "There is no tool with that name.");
+        };
+        let Ok(input) = c.args.clone() else {
+            return refused(c, "Not run: the input was not a valid JSON object.");
+        };
+        let _ = self
+            .events
+            .send(TurnEvent::ToolStarted {
+                call: c.id.clone(),
+                name: name.clone(),
+                title: title.clone(),
+                input: input.clone(),
+            })
+            .await;
+        let (ok, output) = match tools.call(name, input).await {
+            Ok(v) => (true, v),
+            Err(e) => {
+                let told =
+                    json!({ "code": e.code, "message": e.message, "recovery": e.recovery, "data": e.data });
+                (false, json!({ "error": told }))
+            }
+        };
+        let text = match &output {
+            Value::String(s) => s.clone(),
+            v => v.to_string(),
+        };
+        let _ = self.events.send(TurnEvent::ToolEnded { call: c.id.clone(), ok, output }).await;
+        Done { id: c.id.clone(), name: c.name.clone(), text: crate::mcp::cut(&text, RESULT_LIMIT), ok }
+    }
+}
+/// From the name on the wire to the real one and its title.
+type Names = HashMap<String, (String, String)>;
+fn refused(c: &Call, why: &str) -> Done {
+    Done {
+        id: c.id.clone(),
+        name: c.name.clone(),
+        text: json!({ "error": { "message": why } }).to_string(),
+        ok: false,
+    }
+}
+
+/// Leave out one optional field the server complained about. `None` when it was about something else.
+fn adapt(ask: &mut Ask, said: &str) -> Option<Extra> {
+    let s = said.to_lowercase();
+    let about = |words: &[&str]| words.iter().any(|w| s.contains(w));
+    let effort = ask.effort.is_some() && about(&["effort", "thinking_level", "thinking level"]);
+    let field = if about(&["summar", "display"]) && ask.has(Extra::Summary) {
+        Extra::Summary
+    } else if effort && ask.effort == Some(Effort::Max) && ask.has(Extra::TopEffort) {
+        Extra::TopEffort
+    } else if effort && ask.has(Extra::Effort) {
+        Extra::Effort
+    } else if ask.format.is_some()
+        && ask.has(Extra::Format)
+        && about(&["response_format", "json_schema", "schema", "output_config", "structured", "text.format"])
+    {
+        Extra::Format
+    } else if about(&["stream_options", "include_usage"]) && ask.has(Extra::UsageInStream) {
+        Extra::UsageInStream
+    } else if about(&["thinking", "reasoning"]) && ask.has(Extra::Summary) {
+        Extra::Summary
+    } else if about(&["thinking", "reasoning"]) && ask.effort.is_some() && ask.has(Extra::Effort) {
+        Extra::Effort
+    } else {
+        return None;
+    };
+    ask.without.push(field);
+    Some(field)
+}
+
+/// Tools under names every provider takes, and the way back to the real name and title.
+fn offer(specs: Vec<chausar_kernel::ToolSpec>) -> (Vec<Tool>, Names) {
+    let mut real = Names::new();
+    let mut out = vec![];
+    for s in specs {
+        let safe = s.name.replace('.', "__");
+        let safe: String = safe
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || "_-".contains(c) { c } else { '_' })
+            .collect();
+        let mut name: String = safe.chars().take(60).collect();
+        let mut n = 2;
+        while real.contains_key(&name) {
+            name = format!("{}_{n}", safe.chars().take(56).collect::<String>());
+            n += 1;
+        }
+        let mut schema = s.input_schema;
+        if schema["type"] != "object" {
+            schema = json!({ "type": "object", "properties": {} });
+        } else if schema["properties"].is_null() {
+            schema["properties"] = json!({}); // OpenAI insists on it
+        }
+        if let Some(o) = schema.as_object_mut() {
+            o.remove("$schema");
+            o.remove("title");
+        }
+        real.insert(name.clone(), (s.name, s.title));
+        out.push(Tool { name, description: s.description, schema });
+    }
+    (out, real)
+}

@@ -1,0 +1,379 @@
+{
+ "id": "take-walkthrough",
+ "title": "Take a listing's walkthrough",
+ "summary": "The broker sends a photo of each room as they walk it, with a room sheet: the order, what each photo shows, the ways from room to room and, when there is a floor plan, where each room is on it. Code reads the sheet; a sheet with a way to a room that is not there, a place off the photo or a kind of room we cannot show is refused whole, and the broker is told which row. Each photo goes into the content library as the broker's own, for the web only; a staged or AI-made picture is refused by the site's checks. The site is then remade with the walkthrough, and nothing is handed over here.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand with the broker, the listing and t",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "broker",
+    "kind": "tool",
+    "title": "The broker",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.broker_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "listing",
+    "kind": "tool",
+    "title": "The listing",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.listing_id }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "sheet",
+    "kind": "tool",
+    "title": "The room sheet",
+    "config": {
+     "tool": "files.read",
+     "input": {
+      "path": "{{ trigger.folder }}/rooms.csv"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "code",
+    "title": "Read the room sheet in code",
+    "config": {
+     "code": "\n// The broker's room sheet, read in code. Every row must fit or nothing is taken, and the broker is told why.\n// Columns: Order, Room, Shows, Name, Photo, Ways, On plan. Ways are room@x y; places are in percent.\nconst kinds = ['entrance', 'living_room', 'kitchen', 'bedroom', 'bathroom', 'balcony', 'view', 'exterior', 'amenity', 'plot', 'other', 'floor_plan'];\nconst text = String(input.text || '').replace(/\\r/g, '');\nconst lines = text.split('\\n').filter((l) => l.trim());\nconst reasons = [];\nconst want = ['order', 'room', 'shows', 'name', 'photo', 'ways', 'on plan'];\nconst head = (lines[0] || '').split(',').map((h) => h.trim().toLowerCase());\nconst miss = want.filter((h) => !head.includes(h));\nif (!lines.length) reasons.push('The sheet is empty.');\nelse if (miss.length) reasons.push('The sheet has no column ' + miss.map((m) => '\"' + m + '\"').join(', ') + '.');\nconst rows = [];\nif (!reasons.length) {\n  for (let i = 1; i < lines.length; i++) {\n    const c = lines[i].split(',').map((x) => x.trim());\n    const v = (h) => c[head.indexOf(h)] || '';\n    rows.push({line: i + 1, position: Number(v('order')), room_id: v('room').toLowerCase(), room: v('shows').toLowerCase().replace(/ /g, '_'),\n      name: v('name'), file: v('photo'), ways: v('ways'), on_plan: v('on plan')});\n  }\n  const ids = rows.map((r) => r.room_id);\n  const place = (t) => /^\\s*(\\d+(\\.\\d+)?)\\s+(\\d+(\\.\\d+)?)\\s*$/.exec(t) && t.trim().split(/\\s+/).every((n) => Number(n) <= 100);\n  for (const r of rows) {\n    const at = 'Row ' + r.line + ': ';\n    if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(r.room_id)) reasons.push(at + 'the room needs a short name of small letters, digits and hyphens.');\n    if (ids.filter((x) => x === r.room_id).length > 1) reasons.push(at + 'the room ' + r.room_id + ' is on the sheet twice.');\n    if (!Number.isInteger(r.position) || r.position < 1) reasons.push(at + 'the order must be a whole number from 1.');\n    if (!kinds.includes(r.room)) reasons.push(at + '\"' + r.room + '\" is not something we can show; use one of ' + kinds.join(', ') + '.');\n    if (!/\\.(jpe?g|png|webp)$/i.test(r.file)) reasons.push(at + 'name the photo file, such as kitchen.jpg.');\n    for (const w of r.ways.split(';').map((x) => x.trim()).filter(Boolean)) {\n      const [to, where] = w.split('@');\n      if (!ids.includes((to || '').trim()) || (to || '').trim() === r.room_id) reasons.push(at + 'the way to \"' + (to || '').trim() + '\" leads to no other room on the sheet.');\n      else if (!place(where || '')) reasons.push(at + 'say where the way to ' + to.trim() + ' is on the photo, as two numbers from 0 to 100, such as kitchen@78 52.');\n    }\n    if (r.on_plan && !place(r.on_plan)) reasons.push(at + 'say where the room is on the plan as two numbers from 0 to 100, such as 35 60.');\n  }\n  if (rows.filter((r) => r.room === 'floor_plan').length > 1) reasons.push('Send one floor plan for the listing.');\n  if (!rows.some((r) => r.room !== 'floor_plan')) reasons.push('The sheet has no room to walk through.');\n}\nreturn {ok: !reasons.length, reasons: reasons.slice(0, 12), rows: reasons.length ? [] : rows, count: rows.length};\n",
+     "input": {
+      "text": "{{ nodes.sheet.output.text }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "fits",
+    "kind": "condition",
+    "title": "Every row fits?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.read.output.result.ok }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each room",
+    "config": {
+     "items": "{{ nodes.read.output.result.rows }}"
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "photo",
+    "kind": "tool",
+    "title": "Take the photo into the library as theirs",
+    "config": {
+     "tool": "content.asset_import",
+     "input": {
+      "file_path": "{{ trigger.folder }}/{{ item.file }}",
+      "name": "{{ nodes.listing.output.title }} {{ item.room_id }}",
+      "tags": [
+       "walkthrough",
+       "{{ nodes.listing.output.title }}"
+      ],
+      "rights": {
+       "licence": "owned",
+       "owner": "{{ nodes.broker.output.fields.firm }}",
+       "uses": [
+        "web"
+       ]
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "had",
+    "kind": "tool",
+    "title": "This room on file already",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_room",
+      "where": [
+       {
+        "field": "listing",
+        "op": "eq",
+        "value": "{{ trigger.listing_id }}"
+       },
+       {
+        "field": "room_id",
+        "op": "eq",
+        "value": "{{ item.room_id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "condition",
+    "title": "On file?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.had.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "change",
+    "kind": "tool",
+    "title": "Change the room",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.had.output.rows.0.id }}",
+      "fields": {
+       "position": "{{ item.position }}",
+       "room": "{{ item.room }}",
+       "name": "{{ item.name }}",
+       "photo": "{{ nodes.photo.output.asset.id }}",
+       "ways": "{{ item.ways }}",
+       "on_plan": "{{ item.on_plan }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "add",
+    "kind": "tool",
+    "title": "Record the room",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "re_room",
+      "fields": {
+       "listing": "{{ trigger.listing_id }}",
+       "broker": "{{ trigger.broker_id }}",
+       "room_id": "{{ item.room_id }}",
+       "position": "{{ item.position }}",
+       "room": "{{ item.room }}",
+       "name": "{{ item.name }}",
+       "photo": "{{ nodes.photo.output.asset.id }}",
+       "ways": "{{ item.ways }}",
+       "on_plan": "{{ item.on_plan }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write to the broker",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.broker_id }}",
+      "message": "walkthrough-refused",
+      "with": {
+       "listing": "{{ nodes.listing.output.title }}",
+       "reasons": "{{ nodes.read.output.result.reasons }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.broker.output.fields.email }}",
+       "name": "{{ nodes.broker.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_listing",
+       "id": "{{ trigger.listing_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "re_listing",
+       "id": "{{ trigger.listing_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "taken",
+    "kind": "end",
+    "title": "Rooms taken; remake the site to show them",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "told",
+    "kind": "end",
+    "title": "The broker is told what to change",
+    "config": {},
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "broker"
+   },
+   {
+    "from": "broker",
+    "to": "listing"
+   },
+   {
+    "from": "listing",
+    "to": "sheet"
+   },
+   {
+    "from": "sheet",
+    "to": "read"
+   },
+   {
+    "from": "read",
+    "to": "fits"
+   },
+   {
+    "from": "fits",
+    "to": "each",
+    "port": "yes"
+   },
+   {
+    "from": "fits",
+    "to": "note",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "tell"
+   },
+   {
+    "from": "tell",
+    "to": "told"
+   },
+   {
+    "from": "each",
+    "to": "photo",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "taken",
+    "port": "done"
+   },
+   {
+    "from": "photo",
+    "to": "had"
+   },
+   {
+    "from": "had",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "change",
+    "port": "yes"
+   },
+   {
+    "from": "known",
+    "to": "add",
+    "port": "no"
+   }
+  ]
+ }
+}

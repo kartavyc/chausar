@@ -1,0 +1,147 @@
+types:
+  - name: re_broker
+    title: Broker
+    plural: Brokers
+    icon: building
+    description: "A broker, small brokerage or small developer whose website the desk rebuilds and keeps, from the first note to the end of the care plan."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm as it trades, kind: text, required: true}
+      - {name: contact_name, title: Person we deal with, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: phone, title: Office phone for the site, kind: phone, help: "With country code, as the site shows it."}
+      - {name: whatsapp, title: WhatsApp number for the site, kind: phone}
+      - {name: office, title: Office, kind: text, help: "Where the office is in words people use, such as College Road, Nashik. Never a home address."}
+      - {name: city, title: City, kind: text}
+      - {name: state_name, title: State, kind: text, help: "The Indian state, as its RERA authority names it."}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the broker would recognise, such as their own website."}
+      - {name: old_site, title: Their present website, kind: url}
+      - {name: listings_count, title: Listings they advertise, kind: integer}
+      - {name: agent_rera, title: Their RERA agent registration, kind: text, help: "As the authority's register shows it, such as A51700000991."}
+      - {name: rera_authority, title: Authority that registered them, kind: text, help: "Such as MahaRERA."}
+      - {name: rera_site, title: The authority's website, kind: url}
+      - {name: rera_checked_on, title: Registrations read on the register on, kind: date, help: "The day you read the broker's registration and every registration on their listing sheet on the authority's register."}
+      - {name: answers_within_hours, title: Hours they take to answer an enquiry, kind: integer}
+      - {name: wants_banned_claims, title: Asked for words we will not write, kind: boolean, help: "Set when they ask for guaranteed returns, RERA approved, fake scarcity or reviews nobody gave."}
+      - {name: owns_photos, title: Owns the photos they send, kind: boolean}
+      - {name: domain, title: Address the site will live at, kind: text, help: "Such as www.godavarihomes.in, when the broker has one."}
+      - {name: address, title: Address for our invoices, kind: long_text, help: "The firm's office address as it should stand on our invoices to them."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST; you add it from their letter. Needed on an invoice above ₹50,000 when GST is added."}
+      - {name: site_id, title: Site in Websites, kind: text, help: "Written by the desk when it first saves the site."}
+      - {name: old_measured, title: Present site measured, kind: boolean, help: "Set when the pages of their present site were measured for a before and after."}
+      - {name: built_version, title: Last version built, kind: integer}
+      - {name: handed_version, title: Last version handed over, kind: integer}
+      - {name: handed_on, title: Last handed over on, kind: date}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices to this broker are made out to.}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our one note to them is prepared or sent; no second note follows.}
+        - {name: proposed, explain: The proposal is with them.}
+        - {name: onboarding, explain: "They agreed; their listing sheet, registration and words are being collected."}
+        - {name: building, explain: The site is being made and checked; nothing is handed over yet.}
+        - {name: live, explain: "A version passed the checks and was handed over; the care plan runs."}
+        - {name: declined, explain: "Not a fit, said no, or did not answer; nothing more is sent.", final: true}
+        - {name: ended, explain: "The care plan has ended; their site, versions and handovers stay with you.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: propose, to: proposed, guard: "not fields.wants_banned_claims and coalesce(fields.answers_within_hours, 999) <= 48", by: [system, owner]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: build, to: building, guard: "not empty(fields.agent_rera) and not empty(fields.phone) and not empty(fields.office)", by: [system, owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: building, event: hand_over, to: live, by: [system]}
+        - {from: building, event: decline, to: declined, by: [owner]}
+        - {from: live, event: end, to: ended, by: [owner]}
+
+  - name: re_listing
+    title: Listing
+    plural: Listings
+    icon: home
+    description: "One property from the broker's own listing sheet, read in code. Its registration decides whether it may go on the site."
+    title_field: ref
+    fields:
+      - {name: broker, title: Broker, kind: relation, to: re_broker, required: true}
+      - {name: ref, title: Short name for its page, kind: text, required: true, help: "Letters, digits and hyphens, such as gangapur-2bhk. It becomes the page's address."}
+      - {name: project, title: Project, kind: text}
+      - name: kind
+        title: Kind of property
+        kind: select
+        options: [apartment, villa, row_house, plot, office, shop]
+        required: true
+      - {name: configuration, title: Configuration, kind: text, help: "Such as 2 BHK, as written."}
+      - {name: carpet_sqft, title: Carpet area in square feet, kind: integer}
+      - {name: price, title: Price, kind: money}
+      - {name: locality, title: Locality, kind: text, required: true}
+      - {name: city, title: City, kind: text, required: true}
+      - name: status
+        title: Status
+        kind: select
+        options: [ready, under_construction, new_launch]
+        required: true
+      - {name: possession, title: Possession as registered, kind: text, help: "Year and month, such as 2027-06."}
+      - {name: rera_project, title: Project's RERA registration, kind: text}
+      - {name: needs_rera, title: Needs a registration to be advertised, kind: boolean, help: "Yes for anything under construction or newly launched. The broker's advocate decides a completed project."}
+      - {name: featured, title: Shown first on the home page, kind: boolean}
+
+  - name: re_room
+    title: Walkthrough room
+    plural: Walkthrough rooms
+    icon: door
+    description: "One stop of a listing's walkthrough, from the broker's own room sheet and photo: where it comes in the walk, the ways to other rooms and where it is on the floor plan. The floor plan itself is a row of its own."
+    title_field: room_id
+    fields:
+      - {name: listing, title: Listing, kind: relation, to: re_listing, required: true}
+      - {name: broker, title: Broker, kind: relation, to: re_broker, required: true}
+      - {name: room_id, title: Short name of the room, kind: text, required: true, help: "Letters, digits and hyphens, such as kitchen."}
+      - {name: position, title: Place in the walk, kind: integer, required: true}
+      - name: room
+        title: What it shows
+        kind: select
+        options: [entrance, living_room, kitchen, bedroom, bathroom, balcony, view, exterior, amenity, plot, other, floor_plan]
+        required: true
+      - {name: name, title: The broker's own name for it, kind: text}
+      - {name: photo, title: Photo in the library, kind: text, required: true}
+      - {name: ways, title: Ways to other rooms, kind: text, help: "Each as room@x,y in percent of the photo, separated by semicolons."}
+      - {name: on_plan, title: Place on the floor plan, kind: text, help: "x,y in percent of the plan."}
+
+  - name: re_enquiry
+    title: Enquiry
+    plural: Enquiries
+    icon: inbox
+    description: "One enquiry a visitor sent through a broker's site form, sorted hot, warm or cold in code from what the visitor chose. What the visitor wrote stays in Websites as outside text; only their choices are copied here."
+    title_field: listing_ref
+    fields:
+      - {name: broker, title: Broker, kind: relation, to: re_broker, required: true}
+      - {name: enquiry_id, title: Enquiry in Websites, kind: text, required: true}
+      - {name: listing_ref, title: Listing it came from, kind: text, required: true}
+      - name: timeline
+        title: When they want to buy
+        kind: select
+        options: [3m, 6m, later, not_said]
+      - name: visit
+        title: Wants a site visit
+        kind: select
+        options: ["yes", "no", unsure, not_said]
+      - name: loan
+        title: Needs a home loan
+        kind: select
+        options: ["yes", "no", unsure, not_said]
+      - {name: budget, title: Budget band chosen, kind: text}
+      - name: tier
+        title: Hot, warm or cold
+        kind: select
+        options: [hot, warm, cold]
+      - {name: received_on, title: Received on, kind: date}
+      - {name: test, title: A test enquiry, kind: boolean}
+    states:
+      states:
+        - {name: new, explain: Received and sorted; the alert to the broker is prepared.}
+        - {name: passed_on, explain: The broker has the alert., final: true}
+        - {name: set_aside, explain: "Came past the form's limits, perhaps in a flood; kept for you to look at, not passed on.", final: true}
+      transitions:
+        - {from: new, event: pass_on, to: passed_on, by: [system]}
+        - {from: new, event: set_aside, to: set_aside, by: [system, owner]}

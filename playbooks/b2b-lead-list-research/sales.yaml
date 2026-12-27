@@ -1,0 +1,176 @@
+channels:
+  - id: own-search
+    title: Small sellers in your city that sell to other businesses
+    why: Agencies, makers and consultancies in your city show on their own websites what they sell and to whom, and publish an address for enquiries. Many of them would buy a list and have nobody to build one.
+    steps:
+      - Each week the researcher finds a few such businesses from their own websites and records the address each one publishes for enquiries.
+      - Each gets one personal note, which you approve word for word. A business is written to once, ever.
+      - When one describes what it needs, you read the proposal before it goes.
+    limits:
+      - One note per business, ever. A business that does not answer is not written to again.
+      - Only an address the business publishes for enquiries; never a guessed one, and never one from a social network.
+      - Businesses that sell to private people, or that sell health or financial products, are left out.
+    needs: [mail, web]
+    messages: [client-intro]
+  - id: community
+    title: Your own network, communities and incubators
+    why: A founder you know, a startup community or a business association is a warmer start than any search. A free sample of twenty-five rows for their own best customer shows what you do.
+    steps:
+      - Tell people what you do in your own words in the places you already belong to, and offer a small free sample.
+      - Record anybody who writes to you as a prospect with the source, and answer them yourself.
+    limits:
+      - Use your own channels and obey each group's rules; no bulk message to a list that was not gathered for this purpose.
+      - A sample is a few real rows with sources, never a list you did not research.
+
+research:
+  - id: client-pages
+    step: Find small sellers in your city that sell to other businesses and publish an address for enquiries.
+    source: The seller's own website.
+    fills: [ll_client.business_name, ll_client.email, ll_client.city, ll_client.found_at, ll_client.found_through]
+    rule: Use only what the site publishes. Never guess an address, and never read a social network for this.
+    tools: [browser.read]
+  - id: client-need
+    step: Learn what they sell, who they want to reach, how many companies, how they will use the list and how a person on it can opt out.
+    source: What the client tells us in its reply.
+    fills: [ll_client.sells, ll_client.target_rows, ll_client.channel, ll_client.has_optout]
+    rule: Use only what they said. Leave a value empty rather than guess.
+  - id: not-allowed
+    step: Notice whether they ask for anything the desk will not do.
+    source: What the client tells us in its reply.
+    fills: [ll_client.wants_personal_emails, ll_client.wants_forbidden_reading, ll_client.wants_sensitive_data, ll_client.plans_misleading_messages]
+    rule: Mark one only when the client asks for it. A short deadline is not one of them.
+  - id: company-pages
+    step: Find companies that fit the brief on their own pages, public member lists and public registers, and read the contact point each publishes.
+    source: The public page itself, read on a date, after looking at the site's own rules for readers.
+    fills: [ll_row.company, ll_row.website, ll_row.city, ll_row.size_band, ll_row.role, ll_row.person, ll_row.contact_kind, ll_row.contact, ll_row.source_url, ll_row.found_on, ll_row.terms_checked_on, ll_row.site_allows, ll_row.reason, ll_row.fit_reason]
+    rule: Read only public pages that allow it. Never guess an address and call it found, never read a social network, never sign in.
+    tools: [browser.read]
+
+qualification:
+  type: ll_client
+  rules:
+    - {id: has-optout, when: "fields.has_optout", points: 2, reason: The client can say how a person on the list asks to be left alone; the list is only lawful to use with it.}
+    - {id: size-known, when: "not empty(fields.target_rows) and fields.target_rows >= 25", points: 2, reason: A list of a stated size can be priced and checked.}
+    - {id: sells-known, when: "not empty(fields.sells)", points: 1, reason: What they sell decides which companies fit.}
+    - {id: channel-known, when: "not empty(fields.channel)", points: 1, reason: The way they will reach the rows decides which contact points are useful.}
+  disqualify:
+    - {id: personal, when: "fields.wants_personal_emails", reason: "They asked for personal addresses of private people; the desk lists only contact points a company publishes for business."}
+    - {id: forbidden, when: "fields.wants_forbidden_reading", reason: "They asked for sites to be read that forbid it, for a social network to be read, or for a login on somebody else's site."}
+    - {id: sensitive, when: "fields.wants_sensitive_data", reason: "Health, financial and children's data are not collected."}
+    - {id: misleading, when: "fields.plans_misleading_messages", reason: "They plan messages that mislead or sell something illegal or regulated."}
+  tiers:
+    - {id: strong, min: 5, action: Send the proposal the same day.}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly that a way to opt out is needed before the list is used."}
+    - {id: later, min: 0, action: Thank them and suggest they write again when they can say who the list is for and how people can opt out.}
+
+process:
+  - id: first-contact
+    state: ll_client.prospect
+    goal: Find out whether they need a list now.
+    actions:
+      - Send the first note.
+      - Read their answer and qualify it in code.
+    owner: client-liaison
+    messages: [client-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe a need and qualify (qualify), do not fit (decline), or do not answer in ten days (decline, and nothing more is sent).
+  - id: propose
+    state: ll_client.qualified
+    goal: Let them see what we do, what they must do and what it costs before they decide.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [client-proposal]
+    wait_days: 2
+    exit: The proposal is sent (propose) or you decide it is not a fit (decline).
+  - id: decision
+    state: ll_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about what a row holds, where it comes from and what is never collected.
+      - Never promise replies or sales, and never a discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: A yes moves them on (accept); a no, or ten days of silence, ends it (decline).
+  - id: onboard
+    state: ll_client.onboarding
+    goal: Have who the list is for, what to leave out and how a person can opt out.
+    actions:
+      - Send the questions and read the answers into the form.
+    owner: owner
+    messages: [client-questions]
+    wait_days: 7
+    follow_up: client-questions
+    exit: The answers are in place (start), or the client stops (decline).
+
+onboarding:
+  type: ll_client
+  message: client-questions
+  form:
+    - field: contact_name
+      label: Who approves the brief?
+      sample: Meera Joshi
+      missing: Please tell us who approves the brief.
+      sensitive: true
+    - field: sells
+      label: What do you sell, and to whom?
+      sample: Payroll software for small manufacturers
+      missing: Please tell us what you sell.
+    - field: channel
+      label: How will you reach the people on the list?
+      sample: email
+      missing: Please tell us whether you will use email, calls or both.
+    - field: address
+      label: What is your business address, as it should appear on invoices and in your own messages?
+      sample: 21 Bhosari Industrial Area, Pune 411026
+      missing: Please give your business address.
+    - field: region
+      label: In which state is that business address?
+      sample: Maharashtra
+      missing: Please tell us the state of your business address.
+    - field: gstin
+      label: What is your GSTIN, if you are registered for GST?
+      sample: 27AAPFU0939F1ZV
+      missing: Please give your GSTIN, or say that you are not registered.
+      required: false
+    - field: leave_out
+      label: Which companies should we leave out, such as your best customers and any company you would rather not reach?
+      sample: "Our best customers: Apex Mills (apexmills.example), Zenith Tools. Also leave out any distributor."
+      missing: Please name the companies to leave out, or say that there are none.
+      required: false
+    - field: has_optout
+      label: Does every message you send say how a person can ask not to hear from you again, and carry your business address?
+      sample: true
+      missing: Please tell us yes or no.
+  required:
+    - id: brief
+      what: Who the list is for, as industry, size, region and role, and the companies to leave out, such as your best customers. We ask for the companies in our first questions.
+      why: A fitting list cannot be built from a guess, and a company you already sell to or work against is a wasted row.
+      how: Answer our first questions in one reply to our email, naming the companies to leave out one to a line. We write it down as the brief and you approve it.
+      until: No list is started.
+    - id: sender
+      what: The business address and the opt-out you will use when you send.
+      why: Without a way to opt out the list is not lawful to use.
+      how: Tell us in your reply.
+      until: The list is built but not delivered.
+    - id: mailbox-access
+      what: Access to send from your own mailbox.
+      why: Clients answer you, not an unknown sender.
+      how: You connect the mailbox inside Chausar yourself. Nobody asks you for a password.
+      until: Nothing is sent.
+
+retention:
+  - id: next-list
+    type: ll_client
+    when: "state == 'ended'"
+    every: month
+    action: A month after a list was delivered, ask how the first fifty sends went and whether the rows that bounced were few enough, and offer a refreshed list for the same description.
+
+upsell:
+  - id: monthly-refresh
+    type: ll_client
+    when: "state == 'ended'"
+    every: month
+    action: Offer a monthly refresh of the same list by segment, with new companies and with rows that bounced replaced.

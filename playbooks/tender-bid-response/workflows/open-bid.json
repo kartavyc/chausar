@@ -1,0 +1,379 @@
+{
+ "id": "open-bid",
+ "title": "Open a bid and read it",
+ "summary": "You paste a bid's number, closing day, validity, place and text. Code checks how many days are left; the scout lists what the bid asks for and names each gap; the bid waits for your go or no-go.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "bid",
+    "kind": "tool",
+    "title": "Make the bid record",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "tb_bid",
+      "fields": {
+       "label": "{{ trigger.label }}",
+       "client": "{{ trigger.client_id }}",
+       "bid_ref": "{{ trigger.bid_ref | default('') }}",
+       "portal": "{{ trigger.portal | default('other') }}",
+       "deadline": "{{ trigger.deadline }}",
+       "validity_days": "{{ trigger.validity_days | default(0) }}",
+       "emd": "{{ trigger.emd | default('none') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "has_org",
+    "kind": "condition",
+    "title": "Does it have a billing record?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.client.output.fields.customer | default('') }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "bill_to",
+    "kind": "tool",
+    "title": "Bill this bid to it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.bid.output.id }}",
+      "fields": {
+       "customer": "{{ nodes.client.output.fields.customer }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "time",
+    "kind": "tool",
+    "title": "Check: bid_time_left",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "bid_time_left",
+      "record": "{{ nodes.bid.output.id }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "enough",
+    "kind": "condition",
+    "title": "Enough days left?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.time.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "why",
+    "kind": "tool",
+    "title": "Say why",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.bid.output.id }}",
+      "fields": {
+       "turned_down_why": "The bid closes in fewer days than the desk takes on."
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "refuse",
+    "kind": "tool",
+    "title": "Move: turn down",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.bid.output.id }}",
+      "event": "turn_down"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "too_close",
+    "kind": "human",
+    "title": "The bid closes too soon",
+    "config": {
+     "question": "{{ trigger.label }} closes in fewer days than you set, so it was turned down. Write to the client yourself and say why, and ask it to write again for the next bid.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "agent",
+    "title": "Read the bid",
+    "config": {
+     "agent_id": "scout",
+     "prompt": "Read the bid text below for the client {{ nodes.client.output.title }} and write each gap you find between what the bid asks for and what the firm holds, using only the bid's words. Write each gap to the firm as you. List each clause that looks like a condition you may not meet, such as turnover, past experience, an authorisation from a maker or a test report. If the text does not say something, say that it does not. Never fill in what bids usually say. Answer with the gaps, one to a line, and how many.",
+     "context": {
+      "bid_text": "{{ trigger.bid_text }}",
+      "what_the_firm_supplies": "{{ nodes.client.output.fields.sector }}"
+     },
+     "answer": [
+      {
+       "id": "gaps",
+       "label": "Gaps, one to a line",
+       "kind": "long_text"
+      },
+      {
+       "id": "gaps_count",
+       "label": "Number of gaps",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "write",
+    "kind": "tool",
+    "title": "Write the gaps on the bid",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.bid.output.id }}",
+      "fields": {
+       "gaps": "{{ nodes.read.output.data.gaps }}",
+       "gaps_count": "{{ nodes.read.output.data.gaps_count }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "assess",
+    "kind": "tool",
+    "title": "Move: assess",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.bid.output.id }}",
+      "event": "assess"
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "turned",
+    "kind": "end",
+    "title": "Turned down",
+    "config": {},
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Waiting for your go or no-go",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "bid"
+   },
+   {
+    "from": "bid",
+    "to": "has_org"
+   },
+   {
+    "from": "has_org",
+    "to": "time",
+    "port": "yes"
+   },
+   {
+    "from": "has_org",
+    "to": "bill_to",
+    "port": "no"
+   },
+   {
+    "from": "bill_to",
+    "to": "time"
+   },
+   {
+    "from": "time",
+    "to": "enough"
+   },
+   {
+    "from": "enough",
+    "to": "read",
+    "port": "yes"
+   },
+   {
+    "from": "enough",
+    "to": "why",
+    "port": "no"
+   },
+   {
+    "from": "why",
+    "to": "refuse"
+   },
+   {
+    "from": "refuse",
+    "to": "too_close"
+   },
+   {
+    "from": "too_close",
+    "to": "turned"
+   },
+   {
+    "from": "read",
+    "to": "write"
+   },
+   {
+    "from": "write",
+    "to": "assess"
+   },
+   {
+    "from": "assess",
+    "to": "done"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "label",
+    "label": "Bid, as you will call it",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "bid_ref",
+    "label": "Bid number on the portal",
+    "kind": "text"
+   },
+   {
+    "id": "portal",
+    "label": "Where it is: gem, cppp, state_portal, public_sector, other",
+    "kind": "text"
+   },
+   {
+    "id": "deadline",
+    "label": "Closing day, as 2027-01-20",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "validity_days",
+    "label": "Days it must stay valid after closing",
+    "kind": "integer"
+   },
+   {
+    "id": "emd",
+    "label": "Earnest money: none, exempt_claimed, required",
+    "kind": "text"
+   },
+   {
+    "id": "bid_text",
+    "label": "The bid's text, pasted",
+    "kind": "long_text",
+    "required": true
+   }
+  ]
+ }
+}

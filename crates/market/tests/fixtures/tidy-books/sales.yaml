@@ -1,0 +1,38 @@
+channels:
+  - id: friends
+    title: People the owner knows
+    why: A test channel.
+    steps: [Ask them.]
+    limits: [Only people who ask.]
+research: []
+qualification:
+  type: tb_client
+  rules:
+    - {id: any, when: "true", points: 1, reason: Everyone fits in a test.}
+  disqualify: []
+  tiers:
+    - {id: all, min: 0, action: Start.}
+process:
+  - id: start
+    state: tb_client.prospect
+    goal: Start them.
+    actions: [Welcome them.]
+    owner: owner
+    messages: [welcome]
+    wait_days: 5
+    follow_up: welcome
+    if_silent: decline
+    exit: Started or declined.
+onboarding:
+  type: tb_client
+  message: welcome
+  form:
+    - {field: name, label: Your shop's name, sample: Asha Stores, missing: We need your shop's name.}
+    - {field: email, label: Your email, valid: "contains(value, '@')", sample: asha@example.invalid, missing: We need an email address.}
+    - {field: plan, label: Monthly or pilot?, valid: "in(value, ['monthly', 'pilot'])", sample: monthly, missing: Say monthly or pilot.}
+    - {field: mailbox, label: Which mailbox should we use?, sample: con_desk, missing: Connect a mailbox first.}
+  required: []
+retention:
+  - {id: quiet, when: "state == 'active' and metrics.hours_in_month == 0", action: Ask whether they still need help., type: tb_client}
+upsell:
+  - {id: busy, when: "state == 'active' and metrics.hours_in_month > 10", action: Offer a bigger plan., type: tb_client}

@@ -1,0 +1,381 @@
+/**
+ * One WebSocket per engine, as described in docs/protocol.md. Calls, cancellation, durable events
+ * replayed from the last one seen, and live signals. Nothing here knows about React.
+ */
+import type { Error as EngineErrorShape, Event } from "@/contracts";
+import { t } from "@/i18n";
+import type { Input, OpName, Output } from "./ops";
+
+export type Link = { url: string; token: string };
+export type Status =
+  /** First connection, or coming back after a drop. `since` is when we last had the engine. */
+  | { state: "connecting"; since: number | null; attempt: number; nextAt?: number }
+  | { state: "online"; version: string }
+  /** The engine answered and does not know this device. */
+  | { state: "denied"; message: string };
+export type Signal = { workspace_id?: string; channel: string; kind: string; data: unknown };
+export type CallOptions = {
+  workspace?: string | null;
+  signal?: AbortSignal;
+  /** Safe to send again after a dropped connection. Reads are; actions are not. */
+  repeatable?: boolean;
+};
+
+export class EngineError extends Error implements EngineErrorShape {
+  code: EngineErrorShape["code"];
+  recovery?: string | null;
+  data?: unknown;
+  constructor(e: {
+    code: EngineErrorShape["code"];
+    message: string;
+    recovery?: string | null;
+    data?: unknown;
+  }) {
+    super(e.message);
+    this.name = "EngineError";
+    this.code = e.code;
+    this.recovery = e.recovery ?? null;
+    this.data = e.data ?? null;
+  }
+  /** A named part of `data`, such as `connector` or `approval_id`. */
+  get(key: string): string | undefined {
+    const d = this.data as Record<string, unknown> | null;
+    const v = d && typeof d === "object" ? d[key] : undefined;
+    return typeof v === "string" ? v : undefined;
+  }
+}
+
+type Frame = {
+  id?: number;
+  ok?: unknown;
+  error?: ConstructorParameters<typeof EngineError>[0];
+  hello?: { version: string; seq: number };
+  event?: Event;
+  signal?: Signal;
+};
+type Pending = {
+  frame: string;
+  repeatable: boolean;
+  sent: boolean;
+  resolve(v: unknown): void;
+  reject(e: unknown): void;
+};
+
+const PING_TIMEOUT = 6_000;
+const MAX_WAIT = 15_000;
+const HELLO_TIMEOUT = 10_000;
+
+// Safari lacks the connection API. The regular browser lifecycle events still work there.
+const network = () => (navigator as Navigator & { connection?: EventTarget }).connection;
+
+export class Engine {
+  private socket: WebSocket | null = null;
+  private nextId = 1;
+  private pending = new Map<number, Pending>();
+  private lastSeq: number | null = null;
+  private lastSeen: number | null = null;
+  private attempt = 0;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private handshake: ReturnType<typeof setTimeout> | undefined;
+  private resubscribe: ReturnType<typeof setTimeout> | undefined;
+  private closed = true;
+  private listeners = new Set<() => void>();
+  private eventListeners = new Set<(e: Event) => void>();
+  private resetListeners = new Set<() => void>();
+  private channels = new Map<string, Set<(s: Signal) => void>>();
+  status: Status = { state: "connecting", since: null, attempt: 0 };
+
+  constructor(readonly link: Link) {}
+
+  open() {
+    if (!this.closed) return;
+    this.closed = false;
+    window.addEventListener("online", this.nudge);
+    window.addEventListener("offline", this.nudge);
+    window.addEventListener("pageshow", this.nudge);
+    network()?.addEventListener("change", this.nudge);
+    document.addEventListener("visibilitychange", this.nudge);
+    this.connect();
+  }
+  close() {
+    this.closed = true;
+    clearTimeout(this.retry);
+    clearTimeout(this.resubscribe);
+    clearTimeout(this.handshake);
+    window.removeEventListener("online", this.nudge);
+    window.removeEventListener("offline", this.nudge);
+    window.removeEventListener("pageshow", this.nudge);
+    network()?.removeEventListener("change", this.nudge);
+    document.removeEventListener("visibilitychange", this.nudge);
+    const ws = this.socket;
+    this.socket = null;
+    ws?.close();
+    this.status = { state: "connecting", since: null, attempt: 0 };
+    // React may close and reopen in the same breath; calls only fail if it stays closed.
+    setTimeout(() => {
+      if (!this.closed) return;
+      for (const p of this.pending.values()) p.reject(cancelled());
+      this.pending.clear();
+    });
+  }
+  /** Try now instead of waiting for the next attempt. */
+  retryNow = () => {
+    if (this.closed || this.status.state !== "connecting") return;
+    clearTimeout(this.retry);
+    this.connect();
+  };
+
+  // --- calls -----------------------------------------------------------------------------------
+
+  call<N extends OpName>(op: N, input: Input<N>, opts: CallOptions = {}): Promise<Output<N>> {
+    const id = this.nextId++;
+    const frame = JSON.stringify({ id, op, input, workspace: opts.workspace ?? undefined });
+    return new Promise<Output<N>>((resolve, reject) => {
+      if (opts.signal?.aborted) return reject(cancelled());
+      // A disconnected click must never turn into a delayed approval, payment or send.
+      // Reads can wait for the next authenticated connection. An action needs a fresh click.
+      if (this.status.state === "online" && this.socket?.readyState !== WebSocket.OPEN) this.dropped();
+      if (this.status.state === "connecting" && !opts.repeatable) {
+        return reject(
+          new EngineError({
+            code: "unavailable",
+            message: t("No connection. This action was not sent."),
+            recovery: t("Try again once Chausar reconnects."),
+          }),
+        );
+      }
+      const p: Pending = {
+        frame,
+        repeatable: opts.repeatable ?? false,
+        sent: false,
+        resolve: resolve as (v: unknown) => void,
+        reject,
+      };
+      this.pending.set(id, p);
+      opts.signal?.addEventListener(
+        "abort",
+        () => {
+          if (!this.pending.delete(id)) return;
+          if (p.sent) this.send(JSON.stringify({ cancel: id }));
+          reject(cancelled());
+        },
+        { once: true },
+      );
+      if (this.status.state === "online") {
+        this.send(frame);
+        p.sent = true;
+      } else if (this.status.state === "denied") {
+        this.pending.delete(id);
+        reject(new EngineError({ code: "auth_required", message: this.status.message }));
+      }
+    });
+  }
+
+  // --- subscriptions ---------------------------------------------------------------------------
+
+  /** Connection status, shaped for `useSyncExternalStore`. */
+  onStatus = (f: () => void) => {
+    this.listeners.add(f);
+    return () => void this.listeners.delete(f);
+  };
+  getStatus = () => this.status;
+  /** Every durable event, in order, once. */
+  onEvent(f: (e: Event) => void) {
+    this.eventListeners.add(f);
+    return () => void this.eventListeners.delete(f);
+  }
+  /** The engine behind this address changed, so nothing cached can be trusted. */
+  onReset(f: () => void) {
+    this.resetListeners.add(f);
+    return () => void this.resetListeners.delete(f);
+  }
+  onSignal(channel: string, f: (s: Signal) => void) {
+    const set = this.channels.get(channel) ?? new Set();
+    if (set.size === 0) {
+      this.channels.set(channel, set);
+      this.follow();
+    }
+    set.add(f);
+    return () => {
+      set.delete(f);
+      if (set.size === 0 && this.channels.get(channel) === set) {
+        this.channels.delete(channel);
+        this.follow();
+      }
+    };
+  }
+
+  // --- connection ------------------------------------------------------------------------------
+
+  private connect() {
+    if (this.closed || this.status.state !== "connecting") return;
+    clearTimeout(this.handshake);
+    const old = this.socket;
+    this.socket = null;
+    old?.close();
+    this.setStatus({ state: "connecting", since: this.lastSeen, attempt: this.attempt });
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.link.url.replace(/^http/, "ws").replace(/\/$/, "") + "/rpc");
+    } catch {
+      this.dropped();
+      return;
+    }
+    this.socket = ws;
+    // Some networks accept a socket without returning the authenticated hello.
+    this.handshake = setTimeout(() => this.expire(ws), HELLO_TIMEOUT);
+    ws.onopen = () => {
+      if (this.socket === ws) ws.send(JSON.stringify({ token: this.link.token }));
+    };
+    ws.onmessage = (m) => {
+      if (this.socket === ws) this.receive(JSON.parse(m.data as string) as Frame);
+    };
+    ws.onclose = () => {
+      if (this.socket === ws) this.dropped();
+    };
+  }
+
+  private expire(ws: WebSocket) {
+    if (this.socket !== ws) return;
+    this.dropped();
+    ws.close();
+  }
+
+  private dropped() {
+    clearTimeout(this.handshake);
+    clearTimeout(this.resubscribe);
+    this.socket = null;
+    if (this.status.state === "online") this.lastSeen = Date.now();
+    for (const [id, p] of this.pending) {
+      if (!p.sent) continue;
+      if (p.repeatable) {
+        p.sent = false;
+      } else {
+        this.pending.delete(id);
+        p.reject(
+          new EngineError({
+            code: "uncertain",
+            message: "The connection dropped before Chausar answered.",
+            recovery: "Check whether it happened before trying again.",
+          }),
+        );
+      }
+    }
+    if (this.closed || this.status.state === "denied") return;
+    const wait = Math.min(MAX_WAIT, 250 * 2 ** Math.min(this.attempt, 6)) * (0.75 + Math.random() / 2);
+    this.attempt++;
+    this.setStatus({
+      state: "connecting",
+      since: this.lastSeen,
+      attempt: this.attempt,
+      nextAt: Date.now() + wait,
+    });
+    this.retry = setTimeout(() => this.connect(), wait);
+  }
+
+  private receive(f: Frame) {
+    if (f.event) {
+      if (this.lastSeq !== null && f.event.seq <= this.lastSeq) return;
+      this.lastSeq = f.event.seq;
+      for (const l of this.eventListeners) l(f.event);
+    } else if (f.signal) {
+      for (const l of this.channels.get(f.signal.channel) ?? []) l(f.signal);
+      for (const l of this.channels.get("*") ?? []) l(f.signal);
+    } else if (f.id !== undefined) {
+      const p = this.pending.get(f.id);
+      if (!p) return;
+      this.pending.delete(f.id);
+      if (f.error) p.reject(new EngineError(f.error));
+      else p.resolve(f.ok);
+    } else if (f.hello) {
+      this.welcome(f.hello);
+    } else if (f.error && this.status.state !== "online") {
+      clearTimeout(this.handshake);
+      const message = f.error.message;
+      const ws = this.socket;
+      this.socket = null;
+      ws?.close();
+      this.setStatus({ state: "denied", message });
+      for (const p of this.pending.values()) p.reject(new EngineError({ code: "auth_required", message }));
+      this.pending.clear();
+    }
+  }
+
+  private welcome(hello: { version: string; seq: number }) {
+    clearTimeout(this.handshake);
+    // A lower sequence means a different or restored database at the same address.
+    if (this.lastSeq !== null && hello.seq < this.lastSeq) {
+      this.lastSeq = hello.seq;
+      for (const l of this.resetListeners) l();
+    }
+    this.lastSeq ??= hello.seq;
+    this.attempt = 0;
+    this.setStatus({ state: "online", version: hello.version });
+    this.follow(0);
+    for (const p of this.pending.values()) {
+      if (p.sent) continue;
+      this.send(p.frame);
+      p.sent = true;
+    }
+  }
+
+  private follow(wait = 10) {
+    clearTimeout(this.resubscribe);
+    this.resubscribe = setTimeout(() => void this.subscribeNow().catch(() => {}), wait);
+  }
+  /** Also serves as a ping: the engine answers it at once. */
+  private subscribeNow(): Promise<unknown> {
+    if (this.status.state !== "online") return Promise.resolve();
+    const id = this.nextId++;
+    const frame = JSON.stringify({
+      id,
+      subscribe: { from: this.lastSeq, channels: [...this.channels.keys()] },
+    });
+    this.send(frame);
+    return new Promise((resolve, reject) =>
+      this.pending.set(id, { frame, repeatable: false, sent: true, resolve, reject }),
+    );
+  }
+  /** After sleep or a network change the socket can look open and be dead. Ask, and reconnect if silent. */
+  private nudge = () => {
+    if (this.closed || document.visibilityState === "hidden") return;
+    if (this.status.state !== "online") return this.retryNow();
+    void this.checkConnection();
+  };
+
+  /** Check the actual authenticated channel. A browser's online flag cannot tell us whether
+   * a private server is reachable, and losing Wi-Fi need not affect a local engine. */
+  async checkConnection(): Promise<number | null> {
+    const ws = this.socket;
+    if (!ws || this.status.state !== "online") return null;
+    // This ping subscribes to the current channels too. Do not immediately replace it.
+    clearTimeout(this.resubscribe);
+    const start = performance.now();
+    const dead = setTimeout(() => this.expire(ws), PING_TIMEOUT);
+    try {
+      await this.subscribeNow();
+      return ws === this.socket ? Math.max(1, Math.round(performance.now() - start)) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(dead);
+    }
+  }
+
+  private send(frame: string) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(frame);
+  }
+  private setStatus(s: Status) {
+    this.status = s;
+    for (const l of this.listeners) l();
+  }
+}
+
+function cancelled() {
+  return new EngineError({ code: "cancelled", message: "Stopped." });
+}
+/** Anything thrown, as something a person can read. */
+export function asError(e: unknown): EngineError {
+  if (e instanceof EngineError) return e;
+  return new EngineError({ code: "internal", message: "Something went wrong.", data: { detail: String(e) } });
+}

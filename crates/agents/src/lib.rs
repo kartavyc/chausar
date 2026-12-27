@@ -1,0 +1,179 @@
+//! Agents, conversations, durable runs, goals, teams, memory and skills.
+//!
+//! - `agent`, `bundle`: who works here, and moving them between engines.
+//! - `conversation`, `message`, `queue`: what is said, and how a message starts, joins or waits.
+//! - `run`: work as a state machine that survives restarts; `toolbox`, `mcp`, `own`: what it can use.
+//! - `context`, `compact`: what a model is told, and keeping it inside its window.
+//! - `mark`, `hand`: whose words those are, and what work does with the freedom of whoever asked.
+//! - `task`, `ask`: handing work over, inside a team or from another module.
+//! - `memory`, `skill`, `learn`: what is kept afterwards.
+
+pub mod agent;
+pub mod ask;
+pub mod brain;
+pub mod bundle;
+mod chat_ai;
+pub mod compact;
+pub mod context;
+pub mod conversation;
+pub mod forget;
+pub mod gone;
+pub mod hand;
+pub mod heard;
+pub mod json;
+pub mod learn;
+pub mod mark;
+pub mod mcp;
+pub mod memory;
+pub mod message;
+mod next_message;
+pub mod only;
+pub mod own;
+mod permit;
+pub mod plan;
+pub mod queue;
+pub mod redact;
+pub mod run;
+pub mod session;
+pub mod skill;
+pub mod skill_md;
+pub mod sources;
+pub mod task;
+pub mod toolbox;
+pub mod types;
+pub mod view;
+pub mod waking;
+mod year;
+
+pub use mark::untrusted;
+pub use mcp::Mcp;
+
+use chausar_kernel::{
+    Actor, Autonomy, Event, Forget, Kept, Kernel, Migration, Module, Result, Setup, Subscriber, Tx,
+};
+use std::sync::Arc;
+
+/// The agents module. Add it in the engine's module list, with the providers module.
+#[derive(Default)]
+pub struct Agents;
+
+#[async_trait::async_trait]
+impl Module for Agents {
+    fn name(&self) -> &'static str {
+        "agents"
+    }
+    fn migrations(&self) -> Vec<Migration> {
+        vec![
+            Migration { module: "agents", version: 1, sql: include_str!("schema.sql") },
+            // The only tools a run may use, when it was started with fewer than its agent has.
+            Migration { module: "agents", version: 2, sql: "ALTER TABLE runs ADD COLUMN tools TEXT;" },
+            // Who wrote a goal or had a hand in a task. Version 3 belongs to the providers' permissions.
+            Migration {
+                module: "agents",
+                version: 4,
+                sql: "ALTER TABLE runs ADD COLUMN goal_by TEXT; ALTER TABLE tasks ADD COLUMN hand TEXT;",
+            },
+            // Every agent that wrote, changed, started or joined a run.
+            Migration {
+                module: "agents",
+                version: 5,
+                sql: "ALTER TABLE runs ADD COLUMN hands TEXT NOT NULL DEFAULT '[]';",
+            },
+            // Plan first: the question about this run's plan that the owner said yes to (`plan`).
+            Migration { module: "agents", version: 6, sql: "ALTER TABLE runs ADD COLUMN plan_gate TEXT;" },
+            // An optional model for a conversation, independent of every agent's settings.
+            Migration {
+                module: "agents",
+                version: 7,
+                sql: "ALTER TABLE conversations ADD COLUMN ai_choice TEXT;",
+            },
+            // Personal read positions belong to pairings on this engine.
+            Migration { module: "agents", version: 8, sql: include_str!("conversation/reads.sql") },
+            // Old runs did not record who joined them. Keep those runs and
+            // their normal work, but require a fresh request for host access.
+            Migration {
+                module: "agents",
+                version: 9,
+                sql: "ALTER TABLE runs ADD COLUMN computer_blocked INTEGER NOT NULL DEFAULT 1;",
+            },
+            Migration { module: "agents", version: 10, sql: include_str!("task/people.sql") },
+            Migration { module: "agents", version: 11, sql: include_str!("agent/portrait.sql") },
+        ]
+    }
+    fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
+        forget::forget(tx, f).map(Some)
+    }
+    fn waking(
+        &self,
+        c: &rusqlite::Connection,
+        ws: &str,
+    ) -> Result<Option<Vec<chausar_kernel::hold::Waking>>> {
+        waking::waking(c, ws).map(Some)
+    }
+    fn wake(&self, tx: &Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> {
+        waking::wake(tx, ws, keep)
+    }
+    fn register(&self, s: &mut Setup) {
+        s.ops.export::<types::Part>();
+        s.ops.export::<types::Sender>();
+        s.provide(Arc::new(mcp::Desk::default()));
+        s.autonomy(|k, actor, _ws| match actor {
+            Actor::Agent { agent_id, run_id } => k.db().read(|c| agent::autonomy(c, agent_id, run_id)),
+            _ => Ok(Autonomy::default()),
+        });
+        s.gate(plan::gate);
+        s.provide(Arc::new(chausar_kernel::kernel::ComputerOrigin(hand::computer_origin)));
+        s.hands(|c, actor| match actor {
+            Actor::Agent { agent_id, run_id } => hand::of_run(c, agent_id, run_id),
+            _ => Ok(vec![]),
+        });
+        s.subscribe("agents.workspaces", &["workspaces"], NewWorkspace);
+        agent::register(s);
+        agent::portrait::register(s);
+        ask::register(s);
+        bundle::register(s);
+        compact::register(s);
+        conversation::register(s);
+        chat_ai::register(s);
+        next_message::register(s);
+        year::register(s);
+        heard::register(s);
+        learn::register(s);
+        memory::register(s);
+        message::register(s);
+        own::register(s);
+        permit::register(s);
+        queue::register(s);
+        run::register(s);
+        session::register(s);
+        skill::register(s);
+        sources::register(s);
+        task::register(s);
+        toolbox::register(s);
+        view::register(s);
+    }
+    async fn start(&self, k: &Kernel) -> Result<()> {
+        let all: Vec<String> = k.db().read(|c| {
+            let mut q = c.prepare("SELECT id FROM workspaces WHERE state='active'")?;
+            Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        })?;
+        for ws in all {
+            settle_in(k, &ws)?;
+        }
+        run::drive::recover(k)
+    }
+}
+/// Every workspace has its lead agent and tidies its memory.
+fn settle_in(k: &Kernel, ws: &str) -> Result<()> {
+    k.db().write(|tx| {
+        agent::lead(tx, ws)?;
+        memory::schedule(tx, ws)
+    })
+}
+struct NewWorkspace;
+#[async_trait::async_trait]
+impl Subscriber for NewWorkspace {
+    async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
+        if e.kind == "created" { settle_in(k, &e.entity_id) } else { Ok(()) }
+    }
+}

@@ -1,0 +1,459 @@
+{
+ "id": "reminder-run",
+ "title": "Reminders for the day ahead",
+ "summary": "Every hour, code finds booked appointments at active practices, whose clients agreed to reminders, that start within the next day and have no reminder for their present time. It renders a short reminder with only the practice, the day and the time, and prepares it from the practice's own number as its approved WhatsApp template, set for two hours before. Each waits in outreach for your approval. It goes only while the appointment is still booked at that time: code looks again at the moment it leaves, so a moved or cancelled appointment's reminder never goes, even if nobody told this workflow. When an appointment has moved, the next run writes its reminder again for the new time, and it waits for your approval again.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "booked",
+    "kind": "tool",
+    "title": "Appointments still booked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ar_appointment",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "booked"
+       }
+      ],
+      "sort": [
+       {
+        "field": "starts_at",
+        "dir": "asc"
+       }
+      ],
+      "limit": 2000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.booked.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "Reminder due now?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "reminder_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "practice",
+    "kind": "tool",
+    "title": "The practice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.practice }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "text",
+    "kind": "tool",
+    "title": "Write the reminder",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "reminder"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "tool",
+    "title": "Nothing about the treatment?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_service_named",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.text.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.clean.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.phone }}",
+       "name": "{{ item.fields.client_name }}",
+       "channel": "whatsapp"
+      },
+      "from": {
+       "whose": {
+        "type": "ar_practice",
+        "id": "{{ item.fields.practice }}"
+       }
+      },
+      "about": {
+       "type": "ar_appointment",
+       "id": "{{ item.id }}"
+      },
+      "if_open": "give_back",
+      "purpose": "service",
+      "basis": {
+       "type": "ar_appointment",
+       "id": "{{ item.id }}"
+      },
+      "steps": [
+       {
+        "at": "{{ item.fields.starts_at - 7200000 }}",
+        "timing": "Two hours before the appointment",
+        "template": {
+         "name": "appointment_reminder",
+         "language": "en",
+         "params": [
+          "{{ item.fields.client_name }}",
+          "{{ nodes.practice.output.fields.name }}",
+          "{{ item.fields.starts_at | date('%-d %B %Y at %H:%M', workspace.timezone) }}"
+         ]
+        },
+        "text": "{{ nodes.text.output.body }}",
+        "only_while": [
+         {
+          "id": "{{ item.id }}",
+          "field": "starts_at",
+          "is": "{{ item.fields.starts_at }}",
+          "words": "The appointment is still on {{ item.fields.starts_at | date('%-d %B %Y at %H:%M', workspace.timezone) }}"
+         },
+         {
+          "id": "{{ item.id }}",
+          "field": "state",
+          "is": "booked",
+          "words": "The appointment is still booked"
+         }
+        ]
+       }
+      ],
+      "approval": "each",
+      "intents": [
+       {
+        "id": "confirm",
+        "means": "They will come"
+       },
+       {
+        "id": "cancel",
+        "means": "They cannot come"
+       }
+      ]
+     }
+    },
+    "on_error": "branch",
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "moved",
+    "kind": "condition",
+    "title": "One was already prepared?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.send.output.existing }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "revise",
+    "kind": "tool",
+    "title": "Write it again for the new time",
+    "config": {
+     "tool": "outreach.revise",
+     "input": {
+      "id": "{{ nodes.send.output.id }}",
+      "step": "1",
+      "at": "{{ item.fields.starts_at - 7200000 }}",
+      "timing": "Two hours before the appointment",
+      "template": {
+       "name": "appointment_reminder",
+       "language": "en",
+       "params": [
+        "{{ item.fields.client_name }}",
+        "{{ nodes.practice.output.fields.name }}",
+        "{{ item.fields.starts_at | date('%-d %B %Y at %H:%M', workspace.timezone) }}"
+       ]
+      },
+      "text": "{{ nodes.text.output.body }}",
+      "only_while": [
+       {
+        "id": "{{ item.id }}",
+        "field": "starts_at",
+        "is": "{{ item.fields.starts_at }}",
+        "words": "The appointment is still on {{ item.fields.starts_at | date('%-d %B %Y at %H:%M', workspace.timezone) }}"
+       },
+       {
+        "id": "{{ item.id }}",
+        "field": "state",
+        "is": "booked",
+        "words": "The appointment is still booked"
+       }
+      ]
+     }
+    },
+    "on_error": "branch",
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "noted",
+    "kind": "tool",
+    "title": "Note the time it was written for",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reminded_for": "{{ item.fields.starts_at }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "held",
+    "kind": "human",
+    "title": "A reminder was held back",
+    "config": {
+     "question": "The reminder for {{ item.title }} named their treatment, so it was not prepared. Check the practice's message wording.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused",
+    "kind": "human",
+    "title": "A reminder could not be prepared",
+    "config": {
+     "question": "The reminder for {{ item.title }} at {{ nodes.practice.output.title }} could not be prepared: {{ nodes.send.output.error.message | default(nodes.revise.output.error.message) }} Until it is fixed, ask the practice to ring this client.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_due",
+    "kind": "end",
+    "title": "Not due now",
+    "config": {},
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Reminders wait for your approval",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "booked"
+   },
+   {
+    "from": "booked",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "port": "item",
+    "to": "due"
+   },
+   {
+    "from": "each",
+    "port": "done",
+    "to": "done"
+   },
+   {
+    "from": "due",
+    "to": "is_due"
+   },
+   {
+    "from": "is_due",
+    "port": "yes",
+    "to": "practice"
+   },
+   {
+    "from": "is_due",
+    "port": "no",
+    "to": "not_due"
+   },
+   {
+    "from": "practice",
+    "to": "text"
+   },
+   {
+    "from": "text",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "is_clean"
+   },
+   {
+    "from": "is_clean",
+    "port": "yes",
+    "to": "send"
+   },
+   {
+    "from": "is_clean",
+    "port": "no",
+    "to": "held"
+   },
+   {
+    "from": "send",
+    "to": "moved"
+   },
+   {
+    "from": "send",
+    "port": "error",
+    "to": "refused"
+   },
+   {
+    "from": "moved",
+    "port": "yes",
+    "to": "revise"
+   },
+   {
+    "from": "moved",
+    "port": "no",
+    "to": "noted"
+   },
+   {
+    "from": "revise",
+    "to": "noted"
+   },
+   {
+    "from": "revise",
+    "port": "error",
+    "to": "refused"
+   }
+  ]
+ }
+}

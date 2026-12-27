@@ -1,0 +1,154 @@
+channels:
+  - id: communities
+    title: Alumni groups, communities and placement cells
+    why: People change jobs on the word of somebody they trust. A placement cell sees alumni come back for help every month, and has nobody to give them to.
+    steps:
+      - Each week the scout looks for alumni groups, professional communities and placement cells in your city that publish an address for enquiries.
+      - Each gets one personal note with the address of your form, which you approve word for word. Nobody is written to twice.
+      - Members fill in the form themselves. You never ask a community for a list of its members.
+    limits:
+      - One note for each community, ever.
+      - Never ask for, buy or accept a list of people.
+      - No reward for passing the form on.
+    needs: [mail]
+    messages: [place-note]
+  - id: word-of-mouth
+    title: People you have helped
+    why: Somebody who has just started a good job is asked about it by everyone they worked with.
+    steps:
+      - When somebody has found a job and tells you they are happy, ask once whether they know anybody who is looking.
+      - Give them the address of the form. The friend fills it in, or does not.
+    limits:
+      - Only after the service has ended well, and only once.
+      - Never write to a friend whose address somebody gave you. The friend comes to you.
+
+research:
+  - id: community-pages
+    step: Find alumni groups, professional communities, placement cells and training institutes in your city.
+    source: Their own public pages.
+    fills: [js_place.name, js_place.sort, js_place.person, js_place.email, js_place.city, js_place.found_at, js_place.found_through]
+    rule: Only an address published for enquiries. A group without one is left out.
+    tools: [browser.read]
+  - id: form-answers
+    step: Read what the person wrote on the sign-up form.
+    source: The sign-up form itself.
+    fills: [js_client.is_adult, js_client.years, js_client.works_as, js_client.works_at, js_client.wants, js_client.why]
+    rule: Take it as written. An empty answer stays empty and is asked about later.
+  - id: what-they-ask-for
+    step: Notice when somebody asks for experience they do not have to be written in.
+    source: What they wrote to you.
+    fills: [js_client.wants_invented]
+    rule: Mark it only when they ask for something untrue. Asking for better wording is what the desk is for.
+
+qualification:
+  type: js_client
+  rules:
+    - {id: has-worked, when: "fields.years >= 2 and fields.years <= 15", points: 3, reason: There is enough work behind them to write truthful papers from.}
+    - {id: knows-the-work, when: "not empty(fields.wants)", points: 2, reason: "They can say what they want to move to, so jobs can be looked for at once."}
+    - {id: clear-reason, when: "len(coalesce(fields.why, '')) > 25", points: 2, reason: They gave a reason for moving.}
+    - {id: says-the-present, when: "not empty(fields.works_as)", points: 1, reason: They said what they do now.}
+  disqualify:
+    - {id: under-18, when: "not fields.is_adult", reason: "They did not say they are 18 or older."}
+    - {id: invented, when: "fields.wants_invented", reason: "They asked for experience they do not have. The desk writes only what is true."}
+  tiers:
+    - {id: strong, min: 6, action: Choose them when you next have room.}
+    - {id: possible, min: 3, action: Read their form. A short call tells you more than the form did.}
+    - {id: early, min: 0, action: Leave them on the list and ask for what is missing when you have room.}
+
+process:
+  - id: waiting
+    state: js_client.enquired
+    goal: Choose whom you have room for, and nobody by chance.
+    actions:
+      - Read new sign-ups on the Job search screen, under Waiting list.
+      - Choose a person there. Only you can.
+    owner: owner
+    wait_days: 30
+    if_silent: decline
+    exit: You choose them (choose) or tell them there is no room (decline).
+  - id: invite
+    state: js_client.invited
+    goal: A clear yes to being helped, with what is kept and how to stop in front of them.
+    actions:
+      - Send the invitation. It says exactly what they agree to.
+      - Their yes is recorded with the notice they read and their own message.
+    owner: concierge
+    messages: [invitation]
+    wait_days: 7
+    follow_up: still-waiting
+    if_silent: decline
+    exit: They answer yes (agree) or no (decline).
+  - id: join
+    state: js_client.joining
+    goal: A profile they say is right.
+    actions:
+      - Send the questions, and ask again only for what is missing.
+      - Send the profile for them to check line by line.
+    owner: concierge
+    messages: [first-questions, still-missing, profile-to-check]
+    wait_days: 7
+    follow_up: still-waiting
+    exit: They say the profile is right (start) or stop (leave).
+
+onboarding:
+  type: js_client
+  message: first-questions
+  form:
+    - field: target_roles
+      label: Which jobs do you want, by their usual names?
+      help: One to three, such as product analyst or store manager.
+      sample: Product manager
+      missing: Please tell us the names of one to three jobs you would like.
+    - field: cities
+      label: Where could you work?
+      help: Cities, or from home.
+      sample: Bengaluru
+      missing: Please tell us in which cities you could work, or whether only from home.
+    - field: current_employer
+      label: Where do you work now?
+      help: So that we never write to them. Write "nowhere" if you are between jobs.
+      sample: Zenith Corp
+      missing: Please tell us where you work now. We keep away from them, and until we know we write to no employer for you.
+      sensitive: true
+    - field: employer_site
+      label: What is your employer's web address?
+      help: Their email addresses usually end the same way.
+      sample: zenith.example
+      missing: Please give us your employer's web address, so that we can keep away from every address of theirs.
+      sensitive: true
+    - field: can_show
+      label: What have you done that a new employer should know?
+      help: Two to six plain sentences with the figures you are sure of. Only what is true.
+      sample: I ran the billing product for 3 years.
+      missing: Please write at least one thing you have done at work that you would be glad to be asked about.
+      sensitive: true
+  required:
+    - id: agreement
+      what: A yes, in your own words, to being helped and written to by us.
+      why: We keep things about you, and that needs your agreement.
+      how: Answer yes to the invitation.
+      until: We record nothing beyond the form you sent.
+    - id: profile-yes
+      what: A yes to the profile, or what is wrong with it.
+      why: Your papers are written from it and from nothing else.
+      how: Answer the letter that shows it to you.
+      until: No jobs are looked for and no papers are written.
+    - id: own-mailbox
+      what: Only if you want us to prepare emails to employers, your own mailbox connected on a call.
+      why: An email in your name has to come from you.
+      how: You sign in yourself while we are on the call. We never ask for your password.
+      until: No email goes to an employer. Everything else works without it.
+
+retention:
+  - id: nothing-new
+    type: js_client
+    when: "state == 'active' and fields.asked == 'nothing' and days_since(fields.asked_on) > 14"
+    every: month
+    action: They have heard of nothing new from you for two weeks. Ask whether what they want is still the same, or whether the list of jobs should be wider.
+
+upsell:
+  - id: found-a-job
+    type: js_client
+    when: "state == 'active' and not empty(fields.fee_agreed_on) and days_since(fields.fee_agreed_on) > 60"
+    every: month
+    action: They have been with you for two months. Offer an hour on the phone about what to change in the search. A renewal is a term you have not set until you set it, so name no price for one.

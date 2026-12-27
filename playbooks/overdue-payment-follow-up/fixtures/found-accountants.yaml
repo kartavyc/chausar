@@ -1,0 +1,31 @@
+note: Invented firms and people. They stand for what the desk lead's weekly search records from public pages; no real firm is named.
+records:
+  - ref: kulkarni
+    type: od_accountant
+    state: found
+    fields:
+      firm: Kulkarni and Associates
+      name: Anand Kulkarni
+      email: anand@kulkarni-ca.example
+      city: Pune
+      found_at: https://kulkarni-ca.example/services
+      found_through: your firm's website, which lists bookkeeping and GST returns for manufacturers in Bhosari
+  - ref: deshpande
+    type: od_accountant
+    state: found
+    fields:
+      firm: Deshpande Tax Services
+      name: Leela Deshpande
+      email: leela@deshpande-tax.example
+      city: Pune
+      found_at: https://deshpande-tax.example/
+      found_through: your firm's website, which says you keep books for printers and small contractors in Chakan
+  - ref: deshpande-old
+    type: od_accountant
+    state: written
+    fields:
+      firm: Deshpande Tax Services (Chakan office)
+      name: Leela Deshpande
+      email: leela@deshpande-tax.example
+      city: Pune
+      found_through: a listing of chartered accountants in Chakan

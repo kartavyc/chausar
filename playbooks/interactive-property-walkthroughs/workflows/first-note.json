@@ -1,0 +1,141 @@
+{
+  "id": "first-note",
+  "title": "Write to an introduced client about one home",
+  "summary": "Code writes our one note to a broker someone introduced, about the home they mentioned, naming who introduced us and saying plainly what a walkthrough is and is not. It waits for your approval. Nothing more is sent if they stay silent.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Started by hand with the home",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "home",
+        "kind": "tool",
+        "title": "The home",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.property_id }}"
+          }
+        },
+        "position": {
+          "x": 220,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "The client",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.home.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 440,
+          "y": 0
+        }
+      },
+      {
+        "id": "letter",
+        "kind": "tool",
+        "title": "Write the note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.property_id }}",
+            "message": "first-note",
+            "with": {
+              "client": "{{ nodes.client.output.fields }}"
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Prepare it for your approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.client.output.fields.email }}",
+              "name": "{{ nodes.client.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.letter.output.subject }}",
+                "text": "{{ nodes.letter.output.body }}"
+              }
+            ],
+            "approval": "each",
+            "basis": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 880,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The note waits for your approval",
+        "config": {},
+        "position": {
+          "x": 1100,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "home"
+      },
+      {
+        "from": "home",
+        "to": "client"
+      },
+      {
+        "from": "client",
+        "to": "letter"
+      },
+      {
+        "from": "letter",
+        "to": "send"
+      },
+      {
+        "from": "send",
+        "to": "done"
+      }
+    ]
+  }
+}

@@ -1,0 +1,244 @@
+format: 1
+id: influencer-campaign-management
+version: 1.0.0
+title: Influencer campaign desk
+summary: Run a small brand's creator campaign from the brief to the final report, with every term in exact words and every figure labelled with its source and date, and with the owner paying creators.
+category: creators
+tags: [influencer, creators, campaigns, disclosure, d2c]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: megaphone
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your campaign business called, as brands and creators will see it?
+    kind: text
+    sample: Reelwise Studio
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    help: Used on emails from your desk to brands and creators.
+    kind: text
+    sample: Neha Kapoor
+    shareable: false
+  - id: city
+    question: Which city do you work from and look for brands in?
+    kind: text
+    sample: Jaipur
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to brands and creators?
+    help: Your own mailbox. Every message waits for your approval before it leaves.
+    kind: connection
+    sample: con_desk
+  - id: campaign_fee
+    question: What do you charge a brand for setting up and managing one campaign?
+    help: Weigh the hours you will spend on terms, drafts and chasing. What agencies and marketplaces say they charge is in the sources.
+    kind: money
+    sample: "20000"
+  - id: per_creator_fee
+    question: What do you charge for each creator who completes all their posts?
+    help: Creator fees are the brand's cost and are agreed separately. This is your own price for managing one more creator.
+    kind: money
+    sample: "1500"
+  - id: rounds_included
+    question: How many rounds of changes on each draft are included in your price?
+    help: A round is one set of changes the brand asks for and the creator makes. Two is usual.
+    kind: integer
+    default: 2
+  - id: advance_percent
+    question: What share of each creator's fee must be paid before they post, in percent?
+    help: Creators say late payment is the common complaint. The brand pays you this share first, so you never pay creators with your own money.
+    kind: percent
+    sample: "50"
+  - id: balance_days
+    question: How many days after a creator's last post is checked live do you pay the balance?
+    kind: integer
+    default: 14
+  - id: figures_fresh_days
+    question: How many days old may a creator's follower and engagement figures be when you ask them?
+    help: A figure older than this is looked at again by a person before the creator is asked.
+    kind: integer
+    default: 30
+  - id: min_engagement_pct
+    question: What is the lowest engagement you will accept from a creator, in percent?
+    help: Average likes and comments on recent posts, as a share of followers. Your own judgement; a person still looks at the comments.
+    kind: percent
+    sample: "2"
+  - id: first_figures_days
+    question: How many days after a post goes live do you ask the creator for its first figures?
+    kind: integer
+    default: 2
+  - id: second_figures_days
+    question: How many days after a post goes live do you ask for its second figures?
+    kind: integer
+    default: 7
+  - id: draft_lead_days
+    question: How many days before a draft is due do you first ask the creator for it?
+    kind: integer
+    default: 3
+  - id: nudge_gap_days
+    question: How many days between reminders to a creator about a draft or a post that is due?
+    kind: integer
+    default: 2
+  - id: silent_days
+    question: After how many days without an answer, once two reminders have gone, is a creator treated as gone quiet?
+    help: The owner is told and decides; nothing sharp is sent.
+    kind: integer
+    default: 5
+  - id: label_fix_days
+    question: How many days does a creator have to add a missing ad label to a live post?
+    kind: integer
+    default: 1
+  - id: report_day
+    question: On which day should brands get their weekly update?
+    kind: select
+    options: [monday, tuesday, wednesday, thursday, friday]
+    default: monday
+  - id: brand_pay_lead_days
+    question: How many days before a creator is due to start, or to be paid the rest, must the brand's money be with you?
+    help: The brand is asked to pay this many days before the first creator needs it, never for a day that has gone.
+    kind: integer
+    default: 5
+  - id: payment_terms_days
+    question: How many days does a brand have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should brands pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice note.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Reelwise Studio, UPI reelwise@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for brands in another state, or CGST and SGST for brands in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: research-brand-sites
+    title: The brand scout may read a brand's own public website when looking for brands
+    why: The weekly search for brands reads each business's own website for what it sells and the address it publishes for enquiries. It only reads; it never fills in forms or signs in, and it never reads Instagram or any other social platform.
+    rule: allow
+    tools: [browser.read]
+    agents: [brand-liaison]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval. An agent sending directly would skip all of that.
+    rule: deny
+    tools: [inbox.send]
+    agents: [brand-liaison, creator-liaison]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a brand
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: asci-faq
+    title: Influencer advertising guidelines, frequently asked questions
+    publisher: Advertising Standards Council of India
+    url: https://www.ascionline.in/social/faqs/
+    review_by: "2027-06-30"
+    supports: "The disclosure label must be upfront in every post and a note in the bio is not enough; both the brand and the influencer receive notices; agreements are expected to carry clauses on disclosure, filters and due diligence; the research note also reports a list of accepted labels and a rule on how long a label stays on screen for video. Read by the research note in December 2026; the playbook's author did not re-open it, so the details are under check before relying."
+  - id: inc42-ccpa
+    title: Endorsement guidelines for social media influencers, liable to pay up to 50 lakh fine
+    publisher: Inc42
+    url: https://inc42.com/buzz/endorsement-guidelines-social-media-influencers-liable-to-pay-up-to-inr-50-lakh-fine
+    review_by: "2027-03-31"
+    supports: A press report of the consumer authority's endorsement guidance, with fines for a first and a repeat offence and a bar on endorsing. Dates conflict between reports; the research note says to verify with the government's own release. Nothing from it is stated to customers.
+  - id: entrepreneur-asci-health
+    title: New guidelines, ASCI places additional responsibility on health and finance influencers
+    publisher: Entrepreneur India
+    url: https://india.entrepreneur.com/social-media/new-guidelines-asci-places-additional-responsibility-on/457617
+    review_by: "2027-06-30"
+    supports: Health and finance influencers carry extra rules from 2023, including review of claims by a qualified professional. A trade press report; the desk declines these categories.
+  - id: meta-graph
+    title: Instagram platform, content publishing
+    publisher: Meta for Developers
+    url: https://developers.facebook.com/docs/instagram-platform/content-publishing/
+    review_by: "2027-06-30"
+    supports: The official interface is free and needs app review; it serves a business's own account. The research note says to use official Meta interfaces only, with no scraping against the terms. There is no connector for it in the catalogue yet, so figures come from the creator's own export or screenshot.
+  - id: lilach-rates
+    title: Micro influencer earnings per post in India
+    publisher: Lilach Bullock
+    url: https://www.lilachbullock.com/micro-influencer-earnings-per-post-india/
+    review_by: "2027-03-31"
+    supports: A vendor's range for micro creators per post, most quotes at the low end of it, with about a fifth more for usage rights and another fifth for exclusivity. Read by the research note in December 2026.
+  - id: upgrowth-rates
+    title: Influencer marketing pricing in India, 2026
+    publisher: Upgrowth
+    url: https://upgrowth.in/influencer-marketing-pricing-india-2026/
+    review_by: "2027-03-31"
+    supports: A vendor's tiers by follower size, from a few thousand rupees per post for the smallest creators to a crore or more for the largest per campaign. Rates vary widely between sources.
+  - id: bosswallah-rates
+    title: Micro influencer rates in India, what to charge in 2026
+    publisher: Boss Wallah
+    url: https://bosswallah.com/blog/brand-collaborations/micro-influencer-rates-in-india-what-to-actually-charge-in-2026/
+    review_by: "2027-03-31"
+    supports: A vendor's per-reel range for micro creators, with an earlier guide giving a lower range for creators with ten to fifty thousand followers.
+  - id: tring-rates
+    title: Influencer price list in India
+    publisher: Tring
+    url: https://www.tring.co.in/influencer-marketing/influencer-price-list-in-india
+    review_by: "2027-03-31"
+    supports: An older price list by tier, lower than the newer guides; a reminder that rates are old quickly.
+  - id: dazzlerr-pricing
+    title: Influencer pricing depends on the campaign
+    publisher: Dazzlerr
+    url: https://www.dazzlerr.com/?p=59291
+    review_by: "2027-03-31"
+    supports: Brands find pricing opaque; it is customised to each campaign and depends on followers, engagement, niche, format and usage rights.
+  - id: fpj-delays
+    title: Brands under fire after a creator calls out delayed payments
+    publisher: Free Press Journal
+    url: https://www.freepressjournal.in/tech/nykaa-flipkart-lakme-under-fire-after-beauty-influencer-ayesha-sanghi-calls-out-big-brands-for-delayed-payments
+    review_by: "2027-06-30"
+    supports: A named creator says agencies and brands have not paid on time.
+  - id: buzz-delays
+    title: Creator calls out agency over pending dues, others echo similar claims
+    publisher: Buzz in Content
+    url: https://www.buzzincontent.com/creator-entrepreneur-ravinder-singh-calls-out-big-bang-social-over-pending-dues-others-echo-similar-claims
+    review_by: "2027-06-30"
+    supports: A creator publicly claims 61 days unpaid after delivery, and others report the same. A claim by one creator, not a finding.
+  - id: storyboard-delays
+    title: Payment delays plague influencer marketing agencies
+    publisher: Storyboard18
+    url: https://www.storyboard18.com/amp/brand-makers/payment-delays-plague-influencer-marketing-agencies-as-major-brands-lag-behind-77033.htm
+    review_by: "2027-06-30"
+    supports: Agencies themselves report that major brands pay them late, which is why the desk asks for an advance before creators are paid.
+  - id: exchange4media-delays
+    title: Payment delays cripple the creator economy
+    publisher: Exchange4media
+    url: https://www.exchange4media.com/influence-zone-news/payment-delays-cripple-creator-economy-will-the-industry-wake-up-141434.html
+    review_by: "2027-06-30"
+    supports: Creators report delays beyond sixty to ninety days as common, and an agreed advance and written reminders as the remedy.
+
+changes:
+  - "1.0.0: first release."

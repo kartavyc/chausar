@@ -1,0 +1,1697 @@
+note: "One invented client with 120 invented items: three due within thirty days, then one every four days from forty days out, each read on an official page six days before the scenario begins."
+records:
+  - ref: harbour
+    type: rc_client
+    state: active
+    fields:
+      business_name: Harbour Foods
+      contact_name: Zoya Merchant
+      email: zoya@harbourfoods.example
+      source: asked_us
+      entity_type: private_limited
+      staff_count: 40
+      certificates_at_hand: true
+      ca_name: none
+      ca_email: none
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: h001
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 001
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-03-07"
+      rule_due_on: "2027-03-07"
+      source_url: https://harbour-dates.example/001
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h002
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 002
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-03-19"
+      rule_due_on: "2027-03-19"
+      source_url: https://harbour-dates.example/002
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h003
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 003
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-03-31"
+      rule_due_on: "2027-03-31"
+      source_url: https://harbour-dates.example/003
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h004
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 004
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-14"
+      rule_due_on: "2027-04-14"
+      source_url: https://harbour-dates.example/004
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h005
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 005
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-18"
+      rule_due_on: "2027-04-18"
+      source_url: https://harbour-dates.example/005
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h006
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 006
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-22"
+      rule_due_on: "2027-04-22"
+      source_url: https://harbour-dates.example/006
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h007
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 007
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-26"
+      rule_due_on: "2027-04-26"
+      source_url: https://harbour-dates.example/007
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h008
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 008
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-30"
+      rule_due_on: "2027-04-30"
+      source_url: https://harbour-dates.example/008
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h009
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 009
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-04"
+      rule_due_on: "2027-05-04"
+      source_url: https://harbour-dates.example/009
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h010
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 010
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-08"
+      rule_due_on: "2027-05-08"
+      source_url: https://harbour-dates.example/010
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h011
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 011
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-12"
+      rule_due_on: "2027-05-12"
+      source_url: https://harbour-dates.example/011
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h012
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 012
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-16"
+      rule_due_on: "2027-05-16"
+      source_url: https://harbour-dates.example/012
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h013
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 013
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-20"
+      rule_due_on: "2027-05-20"
+      source_url: https://harbour-dates.example/013
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h014
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 014
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-24"
+      rule_due_on: "2027-05-24"
+      source_url: https://harbour-dates.example/014
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h015
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 015
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-05-28"
+      rule_due_on: "2027-05-28"
+      source_url: https://harbour-dates.example/015
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h016
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 016
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-01"
+      rule_due_on: "2027-06-01"
+      source_url: https://harbour-dates.example/016
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h017
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 017
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-05"
+      rule_due_on: "2027-06-05"
+      source_url: https://harbour-dates.example/017
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h018
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 018
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-09"
+      rule_due_on: "2027-06-09"
+      source_url: https://harbour-dates.example/018
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h019
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 019
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-13"
+      rule_due_on: "2027-06-13"
+      source_url: https://harbour-dates.example/019
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h020
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 020
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-17"
+      rule_due_on: "2027-06-17"
+      source_url: https://harbour-dates.example/020
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h021
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 021
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-21"
+      rule_due_on: "2027-06-21"
+      source_url: https://harbour-dates.example/021
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h022
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 022
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-25"
+      rule_due_on: "2027-06-25"
+      source_url: https://harbour-dates.example/022
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h023
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 023
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-06-29"
+      rule_due_on: "2027-06-29"
+      source_url: https://harbour-dates.example/023
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h024
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 024
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-03"
+      rule_due_on: "2027-07-03"
+      source_url: https://harbour-dates.example/024
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h025
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 025
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-07"
+      rule_due_on: "2027-07-07"
+      source_url: https://harbour-dates.example/025
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h026
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 026
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-11"
+      rule_due_on: "2027-07-11"
+      source_url: https://harbour-dates.example/026
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h027
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 027
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-15"
+      rule_due_on: "2027-07-15"
+      source_url: https://harbour-dates.example/027
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h028
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 028
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-19"
+      rule_due_on: "2027-07-19"
+      source_url: https://harbour-dates.example/028
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h029
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 029
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-23"
+      rule_due_on: "2027-07-23"
+      source_url: https://harbour-dates.example/029
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h030
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 030
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-27"
+      rule_due_on: "2027-07-27"
+      source_url: https://harbour-dates.example/030
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h031
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 031
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-07-31"
+      rule_due_on: "2027-07-31"
+      source_url: https://harbour-dates.example/031
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h032
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 032
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-04"
+      rule_due_on: "2027-08-04"
+      source_url: https://harbour-dates.example/032
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h033
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 033
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-08"
+      rule_due_on: "2027-08-08"
+      source_url: https://harbour-dates.example/033
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h034
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 034
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-12"
+      rule_due_on: "2027-08-12"
+      source_url: https://harbour-dates.example/034
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h035
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 035
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-16"
+      rule_due_on: "2027-08-16"
+      source_url: https://harbour-dates.example/035
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h036
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 036
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-20"
+      rule_due_on: "2027-08-20"
+      source_url: https://harbour-dates.example/036
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h037
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 037
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-24"
+      rule_due_on: "2027-08-24"
+      source_url: https://harbour-dates.example/037
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h038
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 038
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-08-28"
+      rule_due_on: "2027-08-28"
+      source_url: https://harbour-dates.example/038
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h039
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 039
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-01"
+      rule_due_on: "2027-09-01"
+      source_url: https://harbour-dates.example/039
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h040
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 040
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-05"
+      rule_due_on: "2027-09-05"
+      source_url: https://harbour-dates.example/040
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h041
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 041
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-09"
+      rule_due_on: "2027-09-09"
+      source_url: https://harbour-dates.example/041
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h042
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 042
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-13"
+      rule_due_on: "2027-09-13"
+      source_url: https://harbour-dates.example/042
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h043
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 043
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-17"
+      rule_due_on: "2027-09-17"
+      source_url: https://harbour-dates.example/043
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h044
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 044
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-21"
+      rule_due_on: "2027-09-21"
+      source_url: https://harbour-dates.example/044
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h045
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 045
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-25"
+      rule_due_on: "2027-09-25"
+      source_url: https://harbour-dates.example/045
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h046
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 046
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-09-29"
+      rule_due_on: "2027-09-29"
+      source_url: https://harbour-dates.example/046
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h047
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 047
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-03"
+      rule_due_on: "2027-10-03"
+      source_url: https://harbour-dates.example/047
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h048
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 048
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-07"
+      rule_due_on: "2027-10-07"
+      source_url: https://harbour-dates.example/048
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h049
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 049
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-11"
+      rule_due_on: "2027-10-11"
+      source_url: https://harbour-dates.example/049
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h050
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 050
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-15"
+      rule_due_on: "2027-10-15"
+      source_url: https://harbour-dates.example/050
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h051
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 051
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-19"
+      rule_due_on: "2027-10-19"
+      source_url: https://harbour-dates.example/051
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h052
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 052
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-23"
+      rule_due_on: "2027-10-23"
+      source_url: https://harbour-dates.example/052
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h053
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 053
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-27"
+      rule_due_on: "2027-10-27"
+      source_url: https://harbour-dates.example/053
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h054
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 054
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-10-31"
+      rule_due_on: "2027-10-31"
+      source_url: https://harbour-dates.example/054
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h055
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 055
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-04"
+      rule_due_on: "2027-11-04"
+      source_url: https://harbour-dates.example/055
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h056
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 056
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-08"
+      rule_due_on: "2027-11-08"
+      source_url: https://harbour-dates.example/056
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h057
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 057
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-12"
+      rule_due_on: "2027-11-12"
+      source_url: https://harbour-dates.example/057
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h058
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 058
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-16"
+      rule_due_on: "2027-11-16"
+      source_url: https://harbour-dates.example/058
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h059
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 059
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-20"
+      rule_due_on: "2027-11-20"
+      source_url: https://harbour-dates.example/059
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h060
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 060
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-24"
+      rule_due_on: "2027-11-24"
+      source_url: https://harbour-dates.example/060
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h061
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 061
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-11-28"
+      rule_due_on: "2027-11-28"
+      source_url: https://harbour-dates.example/061
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h062
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 062
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-02"
+      rule_due_on: "2027-12-02"
+      source_url: https://harbour-dates.example/062
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h063
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 063
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-06"
+      rule_due_on: "2027-12-06"
+      source_url: https://harbour-dates.example/063
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h064
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 064
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-10"
+      rule_due_on: "2027-12-10"
+      source_url: https://harbour-dates.example/064
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h065
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 065
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-14"
+      rule_due_on: "2027-12-14"
+      source_url: https://harbour-dates.example/065
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h066
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 066
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-18"
+      rule_due_on: "2027-12-18"
+      source_url: https://harbour-dates.example/066
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h067
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 067
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-22"
+      rule_due_on: "2027-12-22"
+      source_url: https://harbour-dates.example/067
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h068
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 068
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-26"
+      rule_due_on: "2027-12-26"
+      source_url: https://harbour-dates.example/068
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h069
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 069
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-12-30"
+      rule_due_on: "2027-12-30"
+      source_url: https://harbour-dates.example/069
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h070
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 070
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-03"
+      rule_due_on: "2028-01-03"
+      source_url: https://harbour-dates.example/070
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h071
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 071
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-07"
+      rule_due_on: "2028-01-07"
+      source_url: https://harbour-dates.example/071
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h072
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 072
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-11"
+      rule_due_on: "2028-01-11"
+      source_url: https://harbour-dates.example/072
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h073
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 073
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-15"
+      rule_due_on: "2028-01-15"
+      source_url: https://harbour-dates.example/073
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h074
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 074
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-19"
+      rule_due_on: "2028-01-19"
+      source_url: https://harbour-dates.example/074
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h075
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 075
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-23"
+      rule_due_on: "2028-01-23"
+      source_url: https://harbour-dates.example/075
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h076
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 076
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-27"
+      rule_due_on: "2028-01-27"
+      source_url: https://harbour-dates.example/076
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h077
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 077
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-01-31"
+      rule_due_on: "2028-01-31"
+      source_url: https://harbour-dates.example/077
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h078
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 078
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-04"
+      rule_due_on: "2028-02-04"
+      source_url: https://harbour-dates.example/078
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h079
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 079
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-08"
+      rule_due_on: "2028-02-08"
+      source_url: https://harbour-dates.example/079
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h080
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 080
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-12"
+      rule_due_on: "2028-02-12"
+      source_url: https://harbour-dates.example/080
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h081
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 081
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-16"
+      rule_due_on: "2028-02-16"
+      source_url: https://harbour-dates.example/081
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h082
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 082
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-20"
+      rule_due_on: "2028-02-20"
+      source_url: https://harbour-dates.example/082
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h083
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 083
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-24"
+      rule_due_on: "2028-02-24"
+      source_url: https://harbour-dates.example/083
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h084
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 084
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-02-28"
+      rule_due_on: "2028-02-28"
+      source_url: https://harbour-dates.example/084
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h085
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 085
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-03"
+      rule_due_on: "2028-03-03"
+      source_url: https://harbour-dates.example/085
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h086
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 086
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-07"
+      rule_due_on: "2028-03-07"
+      source_url: https://harbour-dates.example/086
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h087
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 087
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-11"
+      rule_due_on: "2028-03-11"
+      source_url: https://harbour-dates.example/087
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h088
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 088
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-15"
+      rule_due_on: "2028-03-15"
+      source_url: https://harbour-dates.example/088
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h089
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 089
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-19"
+      rule_due_on: "2028-03-19"
+      source_url: https://harbour-dates.example/089
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h090
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 090
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-23"
+      rule_due_on: "2028-03-23"
+      source_url: https://harbour-dates.example/090
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h091
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 091
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-27"
+      rule_due_on: "2028-03-27"
+      source_url: https://harbour-dates.example/091
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h092
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 092
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-03-31"
+      rule_due_on: "2028-03-31"
+      source_url: https://harbour-dates.example/092
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h093
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 093
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-04"
+      rule_due_on: "2028-04-04"
+      source_url: https://harbour-dates.example/093
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h094
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 094
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-08"
+      rule_due_on: "2028-04-08"
+      source_url: https://harbour-dates.example/094
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h095
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 095
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-12"
+      rule_due_on: "2028-04-12"
+      source_url: https://harbour-dates.example/095
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h096
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 096
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-16"
+      rule_due_on: "2028-04-16"
+      source_url: https://harbour-dates.example/096
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h097
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 097
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-20"
+      rule_due_on: "2028-04-20"
+      source_url: https://harbour-dates.example/097
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h098
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 098
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-24"
+      rule_due_on: "2028-04-24"
+      source_url: https://harbour-dates.example/098
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h099
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 099
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-04-28"
+      rule_due_on: "2028-04-28"
+      source_url: https://harbour-dates.example/099
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h100
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 100
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-02"
+      rule_due_on: "2028-05-02"
+      source_url: https://harbour-dates.example/100
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h101
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 101
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-06"
+      rule_due_on: "2028-05-06"
+      source_url: https://harbour-dates.example/101
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h102
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 102
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-10"
+      rule_due_on: "2028-05-10"
+      source_url: https://harbour-dates.example/102
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h103
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 103
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-14"
+      rule_due_on: "2028-05-14"
+      source_url: https://harbour-dates.example/103
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h104
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 104
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-18"
+      rule_due_on: "2028-05-18"
+      source_url: https://harbour-dates.example/104
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h105
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 105
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-22"
+      rule_due_on: "2028-05-22"
+      source_url: https://harbour-dates.example/105
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h106
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 106
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-26"
+      rule_due_on: "2028-05-26"
+      source_url: https://harbour-dates.example/106
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h107
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 107
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-05-30"
+      rule_due_on: "2028-05-30"
+      source_url: https://harbour-dates.example/107
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h108
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 108
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-03"
+      rule_due_on: "2028-06-03"
+      source_url: https://harbour-dates.example/108
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h109
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 109
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-07"
+      rule_due_on: "2028-06-07"
+      source_url: https://harbour-dates.example/109
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h110
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 110
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-11"
+      rule_due_on: "2028-06-11"
+      source_url: https://harbour-dates.example/110
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h111
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 111
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-15"
+      rule_due_on: "2028-06-15"
+      source_url: https://harbour-dates.example/111
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h112
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 112
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-19"
+      rule_due_on: "2028-06-19"
+      source_url: https://harbour-dates.example/112
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h113
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 113
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-23"
+      rule_due_on: "2028-06-23"
+      source_url: https://harbour-dates.example/113
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h114
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 114
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-06-27"
+      rule_due_on: "2028-06-27"
+      source_url: https://harbour-dates.example/114
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h115
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 115
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-01"
+      rule_due_on: "2028-07-01"
+      source_url: https://harbour-dates.example/115
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h116
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 116
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-05"
+      rule_due_on: "2028-07-05"
+      source_url: https://harbour-dates.example/116
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h117
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 117
+      authority: Harbour office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-09"
+      rule_due_on: "2028-07-09"
+      source_url: https://harbour-dates.example/117
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h118
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 118
+      authority: Harbour office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-13"
+      rule_due_on: "2028-07-13"
+      source_url: https://harbour-dates.example/118
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h119
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 119
+      authority: Harbour office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-17"
+      rule_due_on: "2028-07-17"
+      source_url: https://harbour-dates.example/119
+      read_on: "2027-02-27"
+      reminders_sent: 0
+  - ref: h120
+    type: rc_item
+    state: checked
+    fields:
+      client: harbour
+      what: Licence 120
+      authority: Harbour office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2028-07-21"
+      rule_due_on: "2028-07-21"
+      source_url: https://harbour-dates.example/120
+      read_on: "2027-02-27"
+      reminders_sent: 0

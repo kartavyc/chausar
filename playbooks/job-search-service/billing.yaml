@@ -1,0 +1,17 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+invoices:
+  - id: service
+    title: The service
+    every: once
+    for: {type: js_client, bill_to: customer, if: "not empty(fields.fee_agreed_on) and state == 'active'"}
+    components: [service]
+    message: our-invoice
+terms: One invoice for each person, drafted only after you decided a price and they agreed to that price in writing. Due within the number of days you set.
+late:
+  - You write a polite note yourself, a week after the due date.
+  - The service is not stopped, slowed or held back by a program because of money. You decide, and you tell them.
+disputes: A person who questions the invoice writes to you. Open their agreement, which is kept word for word with its date. If it does not cover what was billed, issue a credit note. What is refunded, and when, is a term you have not set until you set it under Job search, Terms; until then answer each request yourself.
+tax: GST is added as you chose when installing. Your accountant decides the treatment.

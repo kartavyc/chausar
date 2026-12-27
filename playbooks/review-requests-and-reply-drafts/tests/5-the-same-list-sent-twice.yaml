@@ -1,0 +1,26 @@
+# The same list is sent on two days. The second time every row is already asked, so nobody is asked again, and no second request leaves. The same reviews sheet sent twice makes one review each.
+id: "the-same-list-sent-twice"
+title: "The same sheet arrives twice and every customer is asked once"
+kind: "duplicate"
+fixtures: ["fixtures/oak.yaml"]
+steps:
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "take-visits", "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nGita Rao,gita@mail.example,2027-01-04,OS-51,yes,no\nHari Nair,hari@mail.example,2027-01-04,OS-52,yes,no\n"}, "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"next_hours": {"hours": 1}}
+  - {"sent": {"expect": 2}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "take-visits", "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nGita Rao,gita@mail.example,2027-01-04,OS-51,yes,no\nHari Nair,hari@mail.example,2027-01-04,OS-52,yes,no\n"}, "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "skip_reason", "op": "eq", "value": "asked_before"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 2}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nJay P,4,2026-12-17,Good cut and friendly.,https://g.example/r/s1\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Jay, thank you for the kind words about the cut and the welcome. We are glad it was a good visit and hope to see you again. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nJay P,4,2026-12-17,Good cut and friendly.,https://g.example/r/s1\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Jay, thank you for the kind words about the cut and the welcome. We are glad it was a good visit and hope to see you again. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_review", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "left_alone"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_review", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "drafted"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}

@@ -1,0 +1,66 @@
+note: Invented businesses and people. None is real.
+records:
+  - ref: oak
+    type: rv_business
+    state: active
+    fields:
+      name: Oak Street Hair Studio
+      contact_name: Mala Fernandes
+      email: mala@oakstreet.example
+      kind: salon
+      review_link: https://g.page/r/oakstreet-example/review
+      customers_agreed: true
+      asked_for_forbidden: false
+      region: Goa
+      address: "4 Oak Street, Panaji 403001"
+      has_listing: true
+      weekly_customers: 60
+  - ref: glow
+    type: rv_business
+    state: found
+    fields:
+      found_at: https://glowgarage.example/contact
+      found_through: your workshop's own website
+      name: Glow Garage Workshop
+      contact_name: Sunil Pereira
+      email: sunil@glowgarage.example
+      kind: workshop
+  - ref: mix
+    type: rv_business
+    state: found
+    fields:
+      name: Mixed Grill Kitchen
+      contact_name: Nina Dsouza
+      email: nina@mixedgrill.example
+      found_at: https://mixedgrill.example/contact
+      found_through: your restaurant's own website
+      kind: restaurant
+  - ref: pushy
+    type: rv_business
+    state: onboarding
+    fields:
+      name: Rush Rewards Cafe
+      contact_name: Omar Syed
+      email: omar@rushrewards.example
+      review_link: https://g.page/r/rush-example/review
+      customers_agreed: true
+      asked_for_forbidden: true
+  - ref: unsure
+    type: rv_business
+    state: onboarding
+    fields:
+      name: Maybe Bakery
+      contact_name: Lia Pinto
+      email: lia@maybe.example
+      review_link: https://g.page/r/maybe-example/review
+      customers_agreed: false
+      asked_for_forbidden: false
+  - ref: bare
+    type: rv_business
+    state: onboarding
+    fields:
+      name: Spice Route Kitchen
+      contact_name: Tara Menon
+      email: tara@spiceroute.example
+      kind: restaurant
+      customers_agreed: true

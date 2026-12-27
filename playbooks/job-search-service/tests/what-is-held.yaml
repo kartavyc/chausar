@@ -1,0 +1,23 @@
+# What the desk does not do, whoever asks for it. The people are invented.
+id: what-is-held
+title: Nobody is invited, started, promised or quoted who should not be
+kind: edge
+fixtures: [fixtures/held.yaml]
+steps:
+  # Only somebody who says they are 18 or older, and whom the owner chose, is invited.
+  - transition: {record: young, event: choose, expect: refused}
+  - transition: {record: not-picked, event: choose, expect: refused}
+  - transition: {record: picked, event: choose, expect: invited}
+  # Nobody is looked for before they said what they want and what they can show.
+  - transition: {record: half-told, event: start, expect: refused}
+  # Her yes was to other words than the email now holds.
+  - transition: {record: changed-email, event: agree, expect: refused}
+  - transition: {record: same-email, event: agree, expect: agreed}
+  - call:
+      op: "playbooks.run_check"
+      input: {"installation": "$installation", "check": "no_promises", "record": "$fixture:picked", "text": "Hello. We found a job for you, and an interview is guaranteed within a month."}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: "playbooks.run_check"
+      input: {"installation": "$installation", "check": "no_promises", "record": "$fixture:picked", "text": "Hello. We found a job you may want to look at."}
+      expect: {"output": {"pass": true}}

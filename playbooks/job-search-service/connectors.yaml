@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Your own mailbox, and a candidate's if they want emails sent to employers
+    why: Letters to the people you help and to communities leave from yours, and their answers come back to it. An email to an employer comes from the candidate, so it leaves from their own address and the answer reaches them. They connect it themselves while you are on a call, and you mark it as theirs. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until your mailbox is connected nothing is sent; the Job search screen still shows every letter that is due, and you can write it from your own mail. Without the candidate's, no email goes to an employer, and the candidate can send the same words themselves.

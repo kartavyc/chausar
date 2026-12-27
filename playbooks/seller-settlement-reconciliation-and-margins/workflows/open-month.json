@@ -1,0 +1,163 @@
+{
+ "id": "open-month",
+ "title": "Open a seller's month",
+ "summary": "When a month has ended, open it for one marketplace with the date its files are due. Opening a month that already exists changes nothing.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "seller_id",
+    "label": "Seller",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "marketplace",
+    "label": "Marketplace (amazon or flipkart)",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "month",
+    "label": "Month, like 2026-11",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "due_on",
+    "label": "Files due on",
+    "kind": "date",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "tool",
+    "title": "Is it open already",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_month",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.seller_id }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ trigger.month }}"
+       },
+       {
+        "field": "marketplace",
+        "op": "eq",
+        "value": "{{ trigger.marketplace }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "Not open yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.exists.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "create",
+    "kind": "tool",
+    "title": "Open the month",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ss_month",
+      "fields": {
+       "client": "{{ trigger.seller_id }}",
+       "month": "{{ trigger.month }}",
+       "marketplace": "{{ trigger.marketplace }}",
+       "due_on": "{{ trigger.due_on }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "already",
+    "kind": "end",
+    "title": "Already open; nothing changed",
+    "config": {},
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Opened",
+    "config": {},
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "exists"
+   },
+   {
+    "from": "exists",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "create",
+    "port": "yes"
+   },
+   {
+    "from": "new",
+    "to": "already",
+    "port": "no"
+   },
+   {
+    "from": "create",
+    "to": "done"
+   }
+  ]
+ }
+}

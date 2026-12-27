@@ -1,0 +1,10 @@
+note: Invented business, rival and pages. None is real.
+records:
+  - ref: lotus
+    type: cm_client
+    state: active
+    fields: {"business_name": "Lotus Lamps", "contact_name": "Dev Malhotra", "email": "dev@lotuslamps.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to raise prices in March", "competitors_named": 1}
+  - ref: lamp
+    type: cm_competitor
+    state: watching
+    fields: {"name": "Lamp Lane", "client": "lotus", "website": "https://lamplane.example"}

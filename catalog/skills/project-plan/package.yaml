@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: project-plan
+version: 1.0.0
+title: Project breakdown
+summary: Breaks a deliverable into dependencies, milestones and decision points.
+category: coordination
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [coordination]

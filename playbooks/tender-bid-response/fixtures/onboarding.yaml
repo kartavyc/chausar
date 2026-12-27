@@ -1,0 +1,38 @@
+note: Invented businesses and people. None is real.
+records:
+  - ref: no-name
+    type: tb_client
+    state: onboarding
+    fields: {"business_name": "Rangoli Packaging", "contact_name": "Asha Kulkarni", "email": "a@rangolipack.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "2 MG Road, Pune 411001"}
+  - ref: no-reader
+    type: tb_client
+    state: onboarding
+    fields: {"business_name": "Sprint Tools", "legal_name": "Sprint Tools", "email": "b@sprinttools.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "9 Ring Road, Nagpur 440001"}
+  - ref: no-address
+    type: tb_client
+    state: onboarding
+    fields: {"business_name": "Nobody Home Foods", "legal_name": "Nobody Home Foods", "contact_name": "Asha Kulkarni", "email": "c@nobodyhome.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}
+  - ref: vague
+    type: tb_client
+    state: prospect
+    fields: {"business_name": "Vague Ventures", "legal_name": "Vague Ventures", "contact_name": "Asha Kulkarni", "email": "d@vague.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}
+  - ref: asks-forged
+    type: tb_client
+    state: prospect
+    fields: {"business_name": "Paper Trail Supplies", "legal_name": "Paper Trail Supplies", "contact_name": "Asha Kulkarni", "email": "e@papertrail.example", "bid_named": true, "wants_forged": true, "wants_inside_view": false, "wants_price_sharing": false, "sector": "Paper", "city": "Pune"}
+  - ref: asks-inside
+    type: tb_client
+    state: prospect
+    fields: {"business_name": "Inside Track Foods", "legal_name": "Inside Track Foods", "contact_name": "Asha Kulkarni", "email": "f@insidetrack.example", "bid_named": true, "wants_forged": false, "wants_inside_view": true, "wants_price_sharing": false, "sector": "Foods", "city": "Pune"}
+  - ref: asks-pricing
+    type: tb_client
+    state: prospect
+    fields: {"business_name": "Pact Pumps", "legal_name": "Pact Pumps", "contact_name": "Asha Kulkarni", "email": "g@pactpumps.example", "bid_named": true, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": true, "sector": "Pumps", "city": "Pune"}
+  - ref: fits-well
+    type: tb_client
+    state: prospect
+    fields: {"business_name": "Fits Well Foods", "legal_name": "Fits Well Foods", "contact_name": "Asha Kulkarni", "email": "h@fitswell.example", "bid_named": true, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "sector": "Foods", "city": "Pune"}
+  - ref: hasty
+    type: tb_client
+    state: active
+    fields: {"business_name": "Hasty Hardware", "legal_name": "Hasty Hardware", "contact_name": "Asha Kulkarni", "email": "i@hastyhardware.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "3 Mill Road, Pune 411001"}

@@ -1,0 +1,102 @@
+/**
+ * The engine says in English what an AI program does outside Chausar (`caution`, `before` and the
+ * note of `sign_in` in crates/providers/src/acp/health.rs) and why a provider is in its state (the
+ * fixed `reason`s of crates/providers/src). These are those sentences, so the person reads them in
+ * their own language. Anything else goes through the general `said` of `@/i18n/said`, which leaves
+ * what it does not know as the engine said it. These few are put together in Rust from parts and a
+ * test message, so the general list cannot recognise them.
+ */
+import { t } from "@/i18n";
+import { said as engine } from "@/i18n/said";
+
+const known = (name: string, test: string) => [
+  t(
+    "{name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.",
+    { name },
+  ),
+  t(
+    "{name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service. It does no work for a business until you allow that.",
+    { name },
+  ),
+  t(
+    "{name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.",
+    { name },
+  ),
+  t(
+    'Connecting sends {name} one message: "{test}" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history.',
+    { name, test },
+  ),
+  t(
+    'Connecting starts {name} and sends it one message: "{test}" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have.',
+    { name, test },
+  ),
+  t("Run this in a terminal and follow its steps. Then press Connect."),
+  t(
+    "Run this in a terminal and follow its steps. Then press Connect. {name} gets a sign-in of its own for Chausar, and the one you have stays as it is.",
+    { name },
+  ),
+];
+/** The same sentences in English, as the engine writes them, to recognise one. */
+const english = (name: string, test: string) => [
+  `${name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.`,
+  `${name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service. It does no work for a business until you allow that.`,
+  `${name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.`,
+  `Connecting sends ${name} one message: "${test}" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history.`,
+  `Connecting starts ${name} and sends it one message: "${test}" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have.`,
+  "Run this in a terminal and follow its steps. Then press Connect.",
+  `Run this in a terminal and follow its steps. Then press Connect. ${name} gets a sign-in of its own for Chausar, and the one you have stays as it is.`,
+];
+/** Why a provider is in the state it is in, as the engine words it. Same order in both lists. */
+const reasons = (name: string) => [
+  t(
+    "Codex is installed but not signed in here. Chausar keeps its own Codex sign-in, so its work stays out of your Codex app. It is the same plan and the same limits.",
+  ),
+  t(
+    "Claude Code is installed but not signed in here. Chausar keeps its own Claude Code sign-in, so its work stays out of your Claude Code. It is the same plan and the same limits.",
+  ),
+  t("{name} is installed but not signed in.", { name }),
+  t("{name} is not installed on this computer.", { name }),
+  t("{name} is on this computer.", { name }),
+  t("{name} is on this computer, but not tried yet.", { name }),
+  t("{name} is installed but not running.", { name }),
+  t("{name} needs a key.", { name }),
+  t("{name} has no models yet.", { name }),
+  t("{name} does not list its models.", { name }),
+  t("Codex is signed in, but OpenAI could not be reached."),
+  t("Your ChatGPT sign-in has expired."),
+  t("This version of Claude Code is too old for Chausar."),
+  t("Set up, but not tried yet."),
+  t("Signed in, but not tried yet."),
+  t("Not checked yet."),
+  t("Not tried yet."),
+];
+const reasonsInEnglish = (name: string) => [
+  "Codex is installed but not signed in here. Chausar keeps its own Codex sign-in, so its work stays out of your Codex app. It is the same plan and the same limits.",
+  "Claude Code is installed but not signed in here. Chausar keeps its own Claude Code sign-in, so its work stays out of your Claude Code. It is the same plan and the same limits.",
+  `${name} is installed but not signed in.`,
+  `${name} is not installed on this computer.`,
+  `${name} is on this computer.`,
+  `${name} is on this computer, but not tried yet.`,
+  `${name} is installed but not running.`,
+  `${name} needs a key.`,
+  `${name} has no models yet.`,
+  `${name} does not list its models.`,
+  "Codex is signed in, but OpenAI could not be reached.",
+  "Your ChatGPT sign-in has expired.",
+  "This version of Claude Code is too old for Chausar.",
+  "Set up, but not tried yet.",
+  "Signed in, but not tried yet.",
+  "Not checked yet.",
+  "Not tried yet.",
+];
+
+/** What is sent to test a connection. It is quoted as it is sent, in English. */
+const TEST = "This is a connection test. Reply with the single word: ready";
+
+/** What the engine said about this provider, in the person's language where it is one of these. */
+export function said(name: string, text: string): string {
+  const i = english(name, TEST).indexOf(text);
+  if (i >= 0) return known(name, TEST)[i] ?? text;
+  const r = reasonsInEnglish(name).indexOf(text);
+  return r < 0 ? engine(text) : (reasons(name)[r] ?? text);
+}

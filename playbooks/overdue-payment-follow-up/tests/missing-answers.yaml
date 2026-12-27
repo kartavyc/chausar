@@ -1,0 +1,42 @@
+# Something needed is missing: a row with no contact email, and onboarding answers without the
+# tone or the name that signs. Nothing is guessed; the client is not started and no reminder can
+# go to the row without an email. Model answers are scripted; choices are the scenario's, standing
+# in for the owner as a test.
+id: missing-answers
+title: A list with a missing email and onboarding answers with gaps
+kind: missing_information
+fixtures: [fixtures/clients.yaml]
+model:
+  - {when: "- not_now:", step: 3, data: {intent: question, summary: Answers some questions., asks_to_stop: false}}
+  - {when: Say what they mean, step: 3, data: {intent: answers_questions, summary: Answers some of the onboarding questions., asks_to_stop: false}}
+  - when: answered our onboarding questions
+    step: 3
+    data: {contact_name: Sunil Patil, udyam_registered: true, tone: null, sender_name: null, contacts_allowed: Only the accounts people.}
+steps:
+  - workflow:
+      id: invoice-intake
+      input:
+        client_id: $fixture:patil
+        csv: |
+          Invoice,Customer,Contact,Email,Business,Date,Due,Amount,Paid,PO,Proof
+          PP-301,Gokul Traders,Ravi Kulkarni,,yes,2026-10-12,2026-11-11,22000,0,PO-55,yes
+          PP-302,Sai Plastics,Anita Joshi,anita@saiplastics.example,yes,2026-10-20,2026-11-19,18000,0,PO-58,yes
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: sunil@patilpackaging.example
+      text: "1. Sunil Patil. 2. Yes, Udyam registered. 5. Only the accounts people. We will tell you about the tone later."
+      expect: reply
+  - answer: {workflow: client-replies, step: incomplete, choice: noted}
+  - call: {op: sandbox.connect, input: {ids: [con_patil]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_patil, to: {type: od_client, id: $fixture:patil}}, expect: {}}
+  - workflow:
+      id: start-client
+      input: {client_id: $fixture:patil}
+      choices: {not_ready: noted}
+      expect: {}
+  - call: {op: objects.get, input: {id: $fixture:patil}, expect: {output: {state: onboarding}}}
+  - call:
+      op: playbooks.render
+      input: {installation: $installation, message: confirm-contacts, record: $fixture:patil, with: {invoices: []}}
+      expect: {}

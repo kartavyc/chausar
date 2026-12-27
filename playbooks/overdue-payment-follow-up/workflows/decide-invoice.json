@@ -1,0 +1,373 @@
+{
+ "id": "decide-invoice",
+ "title": "Record the client's decision on an invoice",
+ "summary": "For a disputed invoice, or one whose reminders are used up, you record what the client decided. Settled restarts reminders; taking it further sends the client a summary for their adviser; leaving it closes the invoice.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "invoice_id",
+    "label": "Invoice",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "invoice",
+    "kind": "tool",
+    "title": "The invoice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.invoice_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.invoice.output.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "state",
+    "kind": "switch",
+    "title": "Where it is",
+    "config": {
+     "value": "{{ nodes.invoice.output.state }}",
+     "cases": [
+      {
+       "id": "disputed",
+       "label": "Disputed",
+       "op": "eq",
+       "to": "disputed"
+      },
+      {
+       "id": "decision",
+       "label": "Reminders used up",
+       "op": "eq",
+       "to": "decision"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "dispute",
+    "kind": "human",
+    "title": "The client's decision on the dispute",
+    "config": {
+     "question": "What did {{ nodes.client.output.title }} decide about invoice {{ nodes.invoice.output.fields.number }}?",
+     "choices": [
+      {
+       "id": "resolved",
+       "label": "Settled with the customer: carry on with reminders"
+      },
+      {
+       "id": "leave",
+       "label": "Leave it"
+      }
+     ],
+     "details": "{{ nodes.invoice.output.fields.dispute_note }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "resolve",
+    "kind": "tool",
+    "title": "Carry on with reminders",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.invoice_id }}",
+      "event": "resolve"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "ask",
+    "kind": "human",
+    "title": "The client's decision",
+    "config": {
+     "question": "All reminders for invoice {{ nodes.invoice.output.fields.number }} have been sent. What did {{ nodes.client.output.title }} decide?",
+     "choices": [
+      {
+       "id": "further",
+       "label": "Take it further with their adviser"
+      },
+      {
+       "id": "leave",
+       "label": "Leave it"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "escalate",
+    "kind": "tool",
+    "title": "Mark it as with their adviser",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.invoice_id }}",
+      "event": "escalate"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "payments",
+    "kind": "tool",
+    "title": "Payments recorded on it",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_payment",
+      "where": [
+       {
+        "field": "invoice",
+        "op": "eq",
+        "value": "{{ trigger.invoice_id }}"
+       }
+      ],
+      "sort": [
+       {
+        "field": "received_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 100
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "summary",
+    "kind": "tool",
+    "title": "Write the summary",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.invoice_id }}",
+      "message": "escalation-summary",
+      "with": {
+       "payments": "{{ nodes.payments.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "od_client",
+       "id": "{{ nodes.invoice.output.fields.client }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.summary.output.subject }}",
+        "text": "{{ nodes.summary.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_invoice",
+       "id": "{{ trigger.invoice_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "write_off",
+    "kind": "tool",
+    "title": "Close it, unpaid",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.invoice_id }}",
+      "event": "write_off"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "other",
+    "kind": "human",
+    "title": "Nothing to decide",
+    "config": {
+     "question": "Invoice {{ nodes.invoice.output.fields.number }} is not waiting for a decision.",
+     "choices": [
+      {
+       "id": "ok",
+       "label": "Close"
+      }
+     ]
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "invoice"
+   },
+   {
+    "from": "invoice",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "state"
+   },
+   {
+    "from": "state",
+    "port": "disputed",
+    "to": "dispute"
+   },
+   {
+    "from": "state",
+    "port": "decision",
+    "to": "ask"
+   },
+   {
+    "from": "state",
+    "port": "other",
+    "to": "other"
+   },
+   {
+    "from": "dispute",
+    "port": "resolved",
+    "to": "resolve"
+   },
+   {
+    "from": "dispute",
+    "port": "leave",
+    "to": "write_off"
+   },
+   {
+    "from": "resolve",
+    "to": "done"
+   },
+   {
+    "from": "ask",
+    "port": "further",
+    "to": "escalate"
+   },
+   {
+    "from": "ask",
+    "port": "leave",
+    "to": "write_off"
+   },
+   {
+    "from": "escalate",
+    "to": "payments"
+   },
+   {
+    "from": "payments",
+    "to": "summary"
+   },
+   {
+    "from": "summary",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "write_off",
+    "to": "done"
+   },
+   {
+    "from": "other",
+    "to": "done"
+   }
+  ]
+ }
+}

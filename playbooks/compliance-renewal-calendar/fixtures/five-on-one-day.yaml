@@ -1,0 +1,87 @@
+note: "One invented client with five items due on the same day, twenty-nine days after the scenario begins."
+records:
+  - ref: ironworks
+    type: rc_client
+    state: active
+    fields:
+      business_name: Kothrud Ironworks
+      contact_name: Pramod Gadgil
+      email: pramod@kothrudiron.example
+      source: asked_us
+      entity_type: proprietorship
+      staff_count: 6
+      certificates_at_hand: true
+      ca_name: none
+      ca_email: none
+      ca_may_be_written: false
+      register_agreed: true
+  - ref: m1
+    type: rc_item
+    state: checked
+    fields:
+      client: ironworks
+      what: Boiler certificate
+      authority: Office 1
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-11"
+      rule_due_on: "2027-04-11"
+      source_url: https://iron-dates.example/1
+      read_on: "2027-03-11"
+      reminders_sent: 0
+  - ref: m2
+    type: rc_item
+    state: checked
+    fields:
+      client: ironworks
+      what: Factory licence
+      authority: Office 2
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-11"
+      rule_due_on: "2027-04-11"
+      source_url: https://iron-dates.example/2
+      read_on: "2027-03-11"
+      reminders_sent: 0
+  - ref: m3
+    type: rc_item
+    state: checked
+    fields:
+      client: ironworks
+      what: Water permit
+      authority: Office 3
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-11"
+      rule_due_on: "2027-04-11"
+      source_url: https://iron-dates.example/3
+      read_on: "2027-03-11"
+      reminders_sent: 0
+  - ref: m4
+    type: rc_item
+    state: checked
+    fields:
+      client: ironworks
+      what: Trade licence
+      authority: Office 4
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-11"
+      rule_due_on: "2027-04-11"
+      source_url: https://iron-dates.example/4
+      read_on: "2027-03-11"
+      reminders_sent: 0
+  - ref: m5
+    type: rc_item
+    state: checked
+    fields:
+      client: ironworks
+      what: Pollution consent
+      authority: Office 5
+      kind: licence
+      repeat: yearly
+      due_on: "2027-04-11"
+      rule_due_on: "2027-04-11"
+      source_url: https://iron-dates.example/5
+      read_on: "2027-03-11"
+      reminders_sent: 0

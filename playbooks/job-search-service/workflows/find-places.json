@@ -1,0 +1,282 @@
+{
+ "id": "find-places",
+ "title": "Find communities to write to",
+ "summary": "Each week the scout looks for alumni groups, communities and placement cells in your city that publish an address, and records the new ones. Code drops any that is already on file, and prepares one note to each new one. Every note waits for you to approve its exact words.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Communities already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_place",
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "look",
+    "kind": "agent",
+    "title": "Read public pages",
+    "config": {
+     "agent_id": "scout",
+     "prompt": "Find up to five alumni groups, professional communities, placement cells or training institutes in {{ settings.params.city }} that work with people who already have work experience. Record each new one as a Community with objects.create: the name, the sort, the person named on the page, the address they publish for enquiries, the city, the page you read, and in a few plain words how we found them. Leave out any already on file and any without a published address. Answer with how many you recorded.",
+     "context": {
+      "already_on_file": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "How many were recorded",
+       "kind": "integer",
+       "required": true
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Not yet written to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_place",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each new one",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Others with this address",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_place",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "only",
+    "kind": "condition",
+    "title": "The only one with this address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "note_text",
+    "kind": "tool",
+    "title": "Write the note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "place-note"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "note_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.person }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_place",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "partnership",
+      "steps": [
+       {
+        "subject": "{{ nodes.note_text.output.subject }}",
+        "text": "{{ nodes.note_text.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Mark it written to",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Already on file, so never written to twice",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Notes wait for your approval",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "look"
+   },
+   {
+    "from": "look",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "same",
+    "to": "only"
+   },
+   {
+    "from": "only",
+    "to": "note_text",
+    "port": "yes"
+   },
+   {
+    "from": "note_text",
+    "to": "note_send"
+   },
+   {
+    "from": "note_send",
+    "to": "written"
+   },
+   {
+    "from": "only",
+    "to": "drop",
+    "port": "no"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   }
+  ]
+ }
+}

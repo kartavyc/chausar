@@ -1,0 +1,37 @@
+# Three clients in onboarding are each short of something: no rival recorded, a different number recorded from the one named, too many for the plan,
+# and no reader named. None is started and nothing is read for any of them. A client that names no decision and no rival gets no proposal.
+# Every approval, choice and answer is the scenario's, standing in for the owner as a test.
+id: details-missing
+title: "A client that has not given everything is not started"
+kind: missing_information
+fixtures:
+  - fixtures/onboarding.yaml
+model: []
+steps:
+  # Rangoli Sweets named three rivals and none is recorded.
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:rangoli"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:rangoli"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"workflow": {"id": "add-competitors", "input": {"client_id": "$fixture:rangoli", "csv": "Name,Website,Pages,Not to confuse,Listed\nMithai House,https://mithaihouse.example,https://mithaihouse.example/menu,,no\nLadoo Lane,https://ladoolane.example,https://ladoolane.example/prices,,no\n"}, "expect": {}}}
+  # Two are recorded and three were named.
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:rangoli"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:rangoli"}, "expect": {"output": {"state": "onboarding"}}}}
+  # Sprint Fitness names six and the plan covers five.
+  - {"workflow": {"id": "add-competitors", "input": {"client_id": "$fixture:sprint", "csv": "Name,Website,Pages,Not to confuse,Listed\nIron Works,https://ironworks.example,https://ironworks.example/fees,,no\nFlex Hub,https://flexhub.example,https://flexhub.example/fees,,no\nPulse Gym,https://pulsegym.example,https://pulsegym.example/fees,,no\nCore Club,https://coreclub.example,https://coreclub.example/fees,,no\nStride Fit,https://stridefit.example,https://stridefit.example/fees,,no\nLift Lab,https://liftlab.example,https://liftlab.example/fees,,no\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_competitor", "where": [{"field": "client", "op": "eq", "value": "$fixture:sprint"}, {"field": "state", "op": "eq", "value": "watching"}], "limit": 200}, "expect": {"output": {"total": 6}}}}
+  # Six rivals recorded, the plan covers five: the guard refuses and the owner is told.
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:sprint"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:sprint"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"transition": {"record": "sprint", "event": "start", "expect": "refused"}}
+  # No reader is named, so the guard refuses.
+  - {"transition": {"record": "nocontact", "event": "start", "expect": "refused"}}
+  - {"form": {"answers": {"contact_name": "Rahul Mehta"}, "expect": {"missing": ["decisions", "competitors_named", "address", "region"]}}}
+  # No decision and no rival named: no proposal.
+  - {"qualify": {"record": "vague", "expect": {"tier": "later", "points": 0}}}
+  - {"qualify": {"record": "asks-private", "expect": {"disqualified": "private-access"}}}
+  - {"qualify": {"record": "asks-reviews", "expect": {"disqualified": "review-changes"}}}
+  - {"qualify": {"record": "asks-shares", "expect": {"disqualified": "share-advice"}}}
+  - {"qualify": {"record": "fits-well", "expect": {"tier": "strong", "points": 5}}}
+  # A covering note cannot be written before an invoice is issued.
+  - {"render": {"message": "our-invoice", "record": "rangoli", "expect": {"refused": "invoice"}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

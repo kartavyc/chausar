@@ -1,0 +1,5 @@
+note: "Invented firms and people. They stand for what the desk lead's weekly search records from public pages; no real firm is named."
+records:
+  - {"ref": "kulkarni", "type": "mm_firm", "state": "found", "fields": {"firm": "Kulkarni and Co", "name": "Sameer Kulkarni", "email": "sameer@kulkarni-co.example", "city": "Pune", "found_at": "https://kulkarni-co.example/monthly-accounts", "found_through": "your firm’s website, which lists monthly accounting for manufacturers in Bhosari and Chakan"}}
+  - {"ref": "deshpande", "type": "mm_firm", "state": "found", "fields": {"firm": "Deshpande Associates", "name": "Madhavi Deshpande", "email": "madhavi@deshpande-assoc.example", "city": "Pune", "found_at": "https://deshpande-assoc.example/", "found_through": "your listing, which says you keep books for traders in Budhwar Peth"}}
+  - {"ref": "deshpande-old", "type": "mm_firm", "state": "written", "fields": {"firm": "Deshpande Associates (Budhwar Peth)", "name": "Madhavi Deshpande", "email": "madhavi@deshpande-assoc.example", "city": "Pune"}}

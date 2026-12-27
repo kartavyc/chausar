@@ -1,0 +1,182 @@
+//! Providers the owner adds, and what their programs may reach.
+
+use super::Desk;
+use super::ops::{Connect, payer};
+use super::roster;
+use super::service::{self, AccountService};
+use super::store::{self, Provider, Reach};
+use crate::{fault, models};
+use chausar_kernel::{Code, Ctx, Error, Result, new_id};
+use schemars::JsonSchema;
+use serde::Deserialize;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Add {
+    /// Another named API key on the service's own address. Mutually exclusive with a server or program.
+    #[serde(default)]
+    pub service: Option<AccountService>,
+    /// Model ID for a Chat Completions server that does not list its own models.
+    #[serde(default)]
+    pub manual_model: Option<String>,
+    pub name: String,
+    /// The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1.
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Or a program that speaks the Agent Client Protocol: its name or full path.
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// The addresses of that program's service, such as api.example.com. It reaches no others.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// As for `providers.connect`.
+    #[serde(default)]
+    pub agreed: bool,
+}
+#[derive(Deserialize, JsonSchema)]
+pub struct Hosts {
+    pub id: String,
+    /// All of them, such as api.example.com or *.example.com. Replaces the earlier ones.
+    pub hosts: Vec<String>,
+}
+impl Desk {
+    pub async fn add(&self, c: &Ctx, i: Add) -> Result<Provider> {
+        let name = i.name.trim();
+        service::safe_label(
+            i.key.as_deref(),
+            &[name, i.base_url.as_deref().unwrap_or_default(), i.manual_model.as_deref().unwrap_or_default()],
+        )?;
+        if name.is_empty()
+            || name.chars().count() > 60
+            || name.chars().any(char::is_control)
+            || fault::scrub(name) != name
+        {
+            return Err(Error::invalid("Give it a name of up to 60 letters."));
+        }
+        let given =
+            |t: &Option<String>| t.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+        let (base_url, command) = (given(&i.base_url), given(&i.command));
+        let name = i.service.map_or_else(|| name.to_string(), |s| format!("{} · {name}", s.label()));
+        let server = i.args.is_empty() && i.hosts.is_empty();
+        let reach = match (i.service, &base_url, &command) {
+            (Some(s), None, None) if server && i.manual_model.is_none() => {
+                if i.key.as_deref().is_none_or(|k| k.trim().is_empty()) {
+                    return Err(Error::invalid("Enter the key for this account."));
+                }
+                Reach { service: Some(s), scoped: true, custom: true, ..Reach::default() }
+            }
+            (None, Some(u), None) if server => Reach {
+                base_url: models::address(u)?,
+                manual_model: service::model_id(i.manual_model.as_deref().unwrap_or_default())?,
+                scoped: true,
+                custom: true,
+                ..Reach::default()
+            },
+            (None, None, Some(cmd)) if i.key.is_none() && i.manual_model.is_none() => Reach {
+                command: cmd.clone(),
+                args: good_args(&i.args)?,
+                hosts: good_hosts(&i.hosts)?,
+                custom: true,
+                ..Reach::default()
+            },
+            _ => {
+                return Err(Error::invalid(
+                    "Give either the address of a server or the command of a program.",
+                ));
+            }
+        };
+        let id = new_id("provider");
+        let listed = roster::Listed::custom(&id, &name, &reach);
+        let backend = listed.build(c.k.home(), &reach, roster::saved_key(c.k.vault(), &listed, &reach))?;
+        if let Some(what) = backend.before().filter(|_| !i.agreed) {
+            return Err(fault::not_agreed(&id, &name, &what));
+        }
+        c.write(|tx| {
+            if store::list(tx)?.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
+                return Err(Error::conflict(
+                    "There is already an AI with that name. Choose a different name.",
+                ));
+            }
+            store::ensure(tx, &id, &name, listed.kind, &reach)
+        })?;
+        self.hub.add_backend(&id, &name, backend);
+        let connect =
+            Connect { id: id.clone(), key: i.key, base_url: None, manual_model: None, agreed: i.agreed };
+        let done = self.connect(c, connect).await;
+        if done.is_err() {
+            self.forget(c, &id).await?; // half added helps nobody
+        }
+        done
+    }
+    pub async fn forget(&self, c: &Ctx, id: &str) -> Result<()> {
+        c.write(|tx| {
+            c.k.vault().remove_prefix(tx, &roster::key_name(id))?;
+            tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
+            tx.execute("DELETE FROM providers WHERE id=?", [id])?;
+            tx.emit(chausar_kernel::NewEvent {
+                workspace_id: None,
+                topic: "providers".into(),
+                kind: "deleted".into(),
+                entity_id: id.into(),
+                data: serde_json::json!({}),
+            })
+        })?;
+        if let Some(b) = self.hub.remove(id).and_then(|e| e.backend) {
+            b.stop().await;
+            b.clear().await;
+        }
+        Ok(())
+    }
+    /// Let a program reach these too, and try it again with them.
+    pub async fn set_hosts(&self, c: &Ctx, i: Hosts) -> Result<Provider> {
+        let p = c.read(|db| store::get(db, &i.id))?;
+        let listed = self.listed(&p).filter(|l| matches!(l.make, roster::Make::Acp(_))).ok_or_else(|| {
+            Error::new(Code::NotAllowedNow, format!("{} needs no addresses.", p.name))
+                .recovery("This is only for programs that Chausar shuts in.")
+        })?;
+        let reach = Reach { hosts: good_hosts(&i.hosts)?, ..p.reach.clone() };
+        c.write(|tx| store::set_reach(tx, &p.id, &reach))?;
+        let backend = listed.build(c.k.home(), &reach, roster::saved_key(c.k.vault(), &listed, &reach))?;
+        self.hub.add_backend(&p.id, &p.name, backend);
+        self.answer(&c.k, &payer(c)?, &p.id).await
+    }
+}
+
+/// Arguments are kept as they are, and every program on the computer can read them.
+fn good_args(all: &[String]) -> Result<Vec<String>> {
+    if all.iter().any(|a| fault::scrub(a) != *a) {
+        return Err(Error::invalid("One of these arguments looks like a key or a password.").recovery(
+            "Leave it out: every program on this computer could read it. Sign in to the program itself instead.",
+        ));
+    }
+    Ok(all.to_vec())
+}
+fn good_hosts(all: &[String]) -> Result<Vec<String>> {
+    let good = |h: &String| {
+        let h = h.trim().trim_start_matches("https://").trim_end_matches('/').to_ascii_lowercase();
+        let name = h.strip_prefix("*.").unwrap_or(&h);
+        let label = |l: &str| {
+            !l.is_empty()
+                && l.len() < 64
+                && !l.starts_with('-')
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        };
+        let named = name.split('.').next_back().is_some_and(|l| l.chars().any(|c| c.is_ascii_alphabetic()));
+        (name.len() < 254 && name.contains('.') && name.split('.').all(label) && named)
+            .then_some(h.clone())
+            .ok_or_else(|| {
+                Error::invalid(format!("\"{h}\" is not an address Chausar can allow."))
+                    .recovery("Write names only, such as api.example.com or *.example.com.")
+            })
+    };
+    if all.len() > 50 {
+        return Err(Error::invalid("That is more than 50 addresses."));
+    }
+    let mut out = all.iter().filter(|h| !h.trim().is_empty()).map(good).collect::<Result<Vec<_>>>()?;
+    out.sort();
+    out.dedup();
+    Ok(out)
+}

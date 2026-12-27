@@ -1,0 +1,37 @@
+[package]
+name = "chausar-plans"
+description = "From the first conversation to work that runs: what we know about the person, honest options with their sums, and the plan that is switched on."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Talks with a real AI. Off unless somebody runs them on purpose: see tests/people_live.rs.
+live = []
+
+[dependencies]
+async-trait.workspace = true
+chausar-kernel.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+hex.workspace = true
+regex = "1"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+chausar-agents = { path = "../agents" }
+chausar-business = { path = "../business" }
+chausar-files = { path = "../files" }
+chausar-workflows = { path = "../workflows" }
+chausar-providers.workspace = true
+proptest.workspace = true
+tokio.workspace = true

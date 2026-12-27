@@ -1,0 +1,26 @@
+routines:
+  - id: find-practices
+    title: Find practices to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-practices}
+    why: One small batch a week keeps every note personal.
+  - id: hourly-reminders
+    title: Prepare reminders for the day ahead
+    schedule: {cron: "5 * * * *"}
+    do: {workflow: reminder-run}
+    why: Every hour, so an appointment booked or moved today still gets its reminder, and each waits a day for your approval at most.
+  - id: hourly-visits
+    title: Ask whether clients came
+    schedule: {cron: "35 * * * *"}
+    do: {workflow: no-show-check}
+    why: An hour after each appointment, while the practice still remembers it.
+  - id: weekly-report
+    title: Weekly practice reports
+    schedule: {weekly: params.report_day, at: "09:00"}
+    do: {workflow: weekly-report}
+    why: Practices see last week before the new one fills.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: monthly-billing}
+    why: Billing on the first keeps every month whole.

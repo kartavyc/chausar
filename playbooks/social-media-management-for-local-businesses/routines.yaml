@@ -1,0 +1,31 @@
+routines:
+  - id: find-businesses
+    title: Find shops to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-businesses}
+    why: One small batch a week keeps every note personal.
+  - id: keep-yes
+    title: Take back a yes that no longer stands
+    schedule: {cron: "0 7 * * *"}
+    do: {workflow: keep-yes}
+    why: Every morning before the day's list, so a post whose words or offer changed after the shop said yes never reaches the list.
+  - id: post-day
+    title: List what to post today
+    schedule: {cron: "30 7 * * *"}
+    do: {workflow: post-day}
+    why: After the check above, so the list holds only what still stands.
+  - id: close-month
+    title: Close last month and report it
+    schedule: {monthly: 1, at: "09:00"}
+    do: {workflow: close-month}
+    why: On the first, so every post of the month has either gone or has its reason.
+  - id: monthly-billing
+    title: Bill last month
+    schedule: {monthly: 1, at: "09:30"}
+    do: {workflow: monthly-billing}
+    why: After the report, so the invoice and the report count the same posts.
+  - id: chase-silent
+    title: Ask a shop that has not answered
+    schedule: {cron: "0 10 * * *"}
+    do: {workflow: chase-silent}
+    why: Mid-morning, once the day's list is done, so a month that waits for a yes or for pictures is not left to wait for ever.

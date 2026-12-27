@@ -1,0 +1,374 @@
+/**
+ * AI programs that must be asked about, against the real engine and stand-ins for Hermes, OpenCode
+ * and Gemini CLI that speak the Agent Client Protocol. No real program is started: the engine's home
+ * and HOME are throwaway folders, and only the stand-ins are on its path.
+ *
+ *   SHOTS=../docs/verification/providers/screens npx playwright test tests/e2e/ai-programs.spec.ts
+ */
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { startEngine } from "./engine";
+
+const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
+const shots = process.env.SHOTS;
+const PORT = Number(process.env.CHAUSAR_E2E_PORT ?? 4810) + 60;
+
+/** One program for all three, told apart by its name. It writes down every start. */
+const standIn = (log: string) => `#!${process.execPath}
+const fs = require("fs"), path = require("path"), net = require("net");
+const name = path.basename(process.argv[1]);
+const log = ${JSON.stringify(log)};
+try { fs.appendFileSync(path.join(log, name + ".starts"), "started\\n"); } catch {}
+const home = process.env.HOME || "";
+const signed = () => name === "hermes" || fs.existsSync(path.join(log, name + ".signed")) || fs.existsSync(path.join(home, "signed"));
+const say = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
+// Shut in, it asks for an address of its own on every turn after the first.
+function reach(done) {
+  const counted = path.join(home, "turns");
+  const n = (Number(fs.existsSync(counted) ? fs.readFileSync(counted, "utf8") : 0) || 0) + 1;
+  fs.writeFileSync(counted, String(n));
+  const proxy = process.env.HTTPS_PROXY;
+  if (name !== "gemini" || n < 2 || !proxy) return done(true);
+  const u = new URL(proxy);
+  const c = net.connect(Number(u.port), u.hostname, () => c.write("CONNECT api.example.test:443 HTTP/1.1\\r\\nHost: api.example.test\\r\\n\\r\\n"));
+  let got = "";
+  c.on("data", (d) => { got += d; if (got.includes("\\r\\n")) { c.destroy(); done(!got.startsWith("HTTP/1.1 403")); } });
+  c.on("error", () => done(false));
+}
+let buf = "", waiting = null;
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.id === undefined) continue;
+    // The owner's answer to what it asked to run.
+    if (!m.method) {
+      if (m.id !== "ask-make" || !waiting) continue;
+      const chose = (m.result && m.result.outcome && (m.result.outcome.optionId || m.result.outcome.outcome)) || "none";
+      fs.writeFileSync(path.join(log, name + ".answer"), chose);
+      say({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: chose === "yes" ? "Built." : "Not built." } } } });
+      say({ id: waiting, result: { stopReason: "end_turn" } });
+      waiting = null;
+      continue;
+    }
+    const ok = (result) => say({ id: m.id, result });
+    if (m.method === "session/prompt" && JSON.stringify(m.params.prompt).includes("Please run make")) {
+      waiting = m.id;
+      say({ id: "ask-make", method: "session/request_permission", params: { sessionId: "s1",
+        toolCall: { toolCallId: "c1", kind: "execute", title: "Run make", rawInput: { command: "make menu" } },
+        options: [{ optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "yes", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }] } });
+      continue;
+    }
+    if (m.method === "initialize") ok({ protocolVersion: 1, agentCapabilities: { auth: { status: {} } }, authMethods: [], agentInfo: { name, version: "0.0.1" } });
+    else if (m.method === "auth/status") ok({ state: signed() ? "authenticated" : "unauthenticated" });
+    else if (m.method === "session/new" && !signed()) say({ id: m.id, error: { code: -32000, message: "Authentication required" } });
+    else if (m.method === "session/new") ok({ sessionId: "s1", modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }, { id: "plan", name: "Plan" }] } });
+    else if (m.method === "session/prompt") reach((fine) => {
+      if (!fine) return say({ id: m.id, error: { code: -32603, message: "Could not reach api.example.test" } });
+      say({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ready" } } } });
+      ok({ stopReason: "end_turn" });
+    });
+    else ok({});
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+/** Codex's app server, signed out, as an empty folder of its own leaves it. It writes down its folder. */
+const codexStandIn = (log: string) => `#!${process.execPath}
+const fs = require("fs"), path = require("path");
+fs.writeFileSync(${JSON.stringify(log)} + "/codex.home", process.env.CODEX_HOME || "");
+const say = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+const signed = () => fs.existsSync(${JSON.stringify(log)} + "/codex.signed");
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.id === undefined) continue;
+    const ok = (result) => say({ id: m.id, result });
+    if (m.method === "initialize") ok({ userAgent: "chausar/0.178.0 (Mac OS)" });
+    else if (m.method === "config/read") ok({ config: { cli_auth_credentials_store: "file" } });
+    else if (m.method === "account/read")
+      ok({ account: signed() ? { type: "chatgpt", email: "asha@example.com", planType: "plus" } : null, requiresOpenaiAuth: true });
+    else if (m.method === "account/login/start") {
+      ok({ type: "chatgpt", loginId: "l1", authUrl: "https://auth.openai.com/oauth/authorize?test=1" });
+      const look = setInterval(() => {
+        if (!signed()) return;
+        clearInterval(look);
+        say({ method: "account/login/completed", params: { loginId: "l1", success: true } });
+        say({ method: "account/updated", params: { authMode: "chatgpt" } });
+      }, 100);
+    }
+    else if (m.method === "model/list")
+      ok({ data: signed() ? [{ id: "m1", model: "m1", displayName: "M1", isDefault: true, hidden: false, supportedReasoningEfforts: [], defaultReasoningEffort: "medium", inputModalities: ["text"] }] : [], nextCursor: null });
+    else if (m.method === "thread/start") ok({ thread: { id: "t1" }, model: "m1", activePermissionProfile: { id: "chausar" } });
+    else if (m.method === "turn/start") {
+      fs.appendFileSync(${JSON.stringify(log)} + "/codex.asked", "x");
+      ok({ turn: { id: "u1", status: "inProgress" } });
+      const note = (method, params) => say({ method, params: { threadId: "t1", turnId: "u1", ...params } });
+      note("item/agentMessage/delta", { itemId: "i1", delta: "OK" });
+      note("item/completed", { item: { type: "agentMessage", id: "i1", text: "OK", phase: null } });
+      note("turn/completed", { turn: { id: "u1", status: "completed", error: null } });
+    }
+    else ok({});
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+type P = {
+  id: string;
+  connected: boolean;
+  state: string;
+  works_here?: boolean | null;
+  fix?: { kind: string; hosts?: string[] } | null;
+};
+
+// The phone layout puts settings on pages of their own, so each width goes through all of it.
+const widths = [
+  [1440, 900],
+  [390, 844],
+] as const;
+for (const language of ["en", "hi"] as const)
+  for (const scheme of ["light", "dark"] as const)
+    for (const [width, height] of widths)
+      test(`programs that must be asked about, ${language} ${scheme} ${width}`, async ({ page }, info) => {
+        test.setTimeout(150_000);
+        const bare = mkdtempSync(join(tmpdir(), "chausar-programs-"));
+        const log = join(bare, "log");
+        mkdirSync(join(bare, "bin"));
+        mkdirSync(log);
+        for (const name of ["hermes", "opencode", "gemini"]) {
+          writeFileSync(join(bare, "bin", name), standIn(log));
+          chmodSync(join(bare, "bin", name), 0o755);
+        }
+        writeFileSync(join(bare, "bin", "codex"), codexStandIn(log));
+        chmodSync(join(bare, "bin", "codex"), 0o755);
+        const app = await startEngine(PORT + info.workerIndex, {
+          ui,
+          env: { HOME: bare, PATH: "/usr/bin:/bin", CODEX_HOME: join(bare, "codex") },
+        });
+        try {
+          const ws = (
+            (await app.call("workspaces.create", { name: "Kaveri Dental Studio", kind: "business" })) as {
+              id: string;
+            }
+          ).id;
+          const one = async (id: string) =>
+            ((await app.call("providers.list", {}, ws)) as P[]).find((p) => p.id === id) as P;
+          const starts = (name: string) => existsSync(join(log, `${name}.starts`));
+          await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+          await page.setViewportSize({ width, height });
+          await page.addInitScript(
+            ([host, w, l]) => {
+              localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: w }));
+              localStorage.setItem("chausar.prefs", JSON.stringify({ language: l }));
+            },
+            [new URL(app.url).host, ws, language] as const,
+          );
+          // The first start lists them too, with the same rows.
+          await page.goto(`${app.url}/#token=${app.token}`);
+          await expect(page.locator("main").first()).toBeVisible();
+          const row = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+          const shoot = async (what: string) => {
+            expect
+              .soft(await page.evaluate(() => document.body.scrollWidth), what)
+              .toBeLessThanOrEqual(width);
+            if (!shots) return;
+            await page.waitForTimeout(300);
+            await page.screenshot({ path: join(shots, `${what}-${width}-${scheme}-${language}.png`) });
+          };
+          const words = language === "en";
+          // The window closes by itself once the engine sees the sign-in, often before anybody can press.
+          const connectIfAsked = async () => {
+            const press = dialog.getByRole("button", { name: words ? "Connect" : "जोड़ें", exact: true });
+            await press.click({ timeout: 3000 }).catch(() => undefined);
+            await expect(dialog).toBeHidden({ timeout: 30_000 });
+          };
+          const use = (name: string) => row(name).getByRole("button").first();
+          // The check finishes on the server before the row has necessarily refreshed.
+          // Its overflow menu can briefly be the only button in that row.
+          const signIn = (name: string) =>
+            row(name).getByRole("button", {
+              name: (words ? "Sign in " : "साइन इन करें ") + name,
+              exact: true,
+            });
+          await expect(row("Hermes")).toBeVisible({ timeout: 20_000 });
+          await expect(row("OpenCode")).toBeVisible();
+          await shoot("1-found");
+
+          // Hermes: what connecting does is read first, and No starts nothing.
+          await use("Hermes").click();
+          const dialog = page.getByRole("dialog");
+          await expect(dialog).toContainText("This is a connection test");
+          await shoot("2-agree");
+          await dialog.getByRole("button").first().click(); // Cancel
+          await expect(dialog).toBeHidden();
+          expect(starts("hermes"), "No started nothing").toBe(false);
+          expect((await one("hermes")).connected).toBe(false);
+
+          await use("Hermes").click();
+          await dialog.getByRole("button").last().click(); // Agree and connect
+          await expect.poll(async () => (await one("hermes")).state, { timeout: 30_000 }).toBe("ready");
+          expect(starts("hermes")).toBe(true);
+          await page.goto(`${app.url}/settings/ai`);
+          // It does no work for this business until the owner switches it on, here.
+          const allow = row("Hermes").getByRole("switch");
+          await expect(allow).not.toBeChecked();
+          await shoot("3-connected");
+          await allow.click();
+          await expect.poll(async () => (await one("hermes")).works_here).toBe(true);
+          await expect(allow).toBeChecked();
+
+          // A plan's limits, as Codex reports them. No stand-in reports any, so they are written in
+          // here, only to see how the card holds them.
+          const now = Date.now();
+          const limits = [
+            { name: "5 hours", used_percent: 23, window_minutes: 300, resets_at: now + 2 * 3_600_000 },
+            { name: "Weekly", used_percent: 61, window_minutes: 10_080, resets_at: now + 3 * 86_400_000 },
+          ];
+          const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+          db.exec("PRAGMA busy_timeout = 4000");
+          db.prepare("UPDATE providers SET limits = ? WHERE id = 'hermes'").run(JSON.stringify(limits));
+          db.close();
+          await page.reload();
+          await expect(
+            row("Hermes").getByRole("list", { name: words ? "Plan limits" : "प्लान की सीमाएँ" }),
+          ).toContainText("23");
+          await shoot("3-limits");
+
+          // OpenCode: signed out. Its own command, then Connect, which asks first.
+          await use("OpenCode").click();
+          await expect(dialog).toContainText("This is a connection test");
+          await dialog.getByRole("button").last().click();
+          await expect
+            .poll(async () => (await one("opencode")).state, { timeout: 30_000 })
+            .toBe("needs_sign_in");
+          await signIn("OpenCode").click();
+          await expect(dialog.locator("code, pre").first()).toContainText("opencode auth login");
+          await shoot("4-sign-in-command");
+          writeFileSync(join(log, "opencode.signed"), "yes"); // what running the command does
+          await connectIfAsked();
+          await expect.poll(async () => (await one("opencode")).state, { timeout: 30_000 }).toBe("ready");
+
+          // Gemini CLI is shut in: nothing to agree to, its sign-in place is made by Chausar.
+          await use("Gemini CLI").click();
+          await expect
+            .poll(async () => (await one("gemini-cli")).state, { timeout: 30_000 })
+            .toBe("needs_sign_in");
+          expect((await one("gemini-cli")).fix?.kind).toBe("sign_in");
+          await signIn("Gemini CLI").click();
+          const command = dialog.locator("code, pre").first();
+          await expect(command).toContainText("HOME='");
+          await shoot("5-sign-in-shut-in");
+          const place = readdirSync(app.home, { recursive: true, withFileTypes: true }).find(
+            (d) => d.isDirectory() && d.name.startsWith("sign-in"),
+          );
+          if (!place) throw new Error("No sign-in place was made");
+          writeFileSync(join(place.parentPath, place.name, "signed"), "yes");
+          await connectIfAsked();
+          await expect.poll(async () => (await one("gemini-cli")).state, { timeout: 30_000 }).toBe("ready");
+
+          // Asked again, it wants an address nobody allowed. The owner sees which, and allows it.
+          await app.call("providers.test", { id: "gemini-cli" }, ws);
+          await expect
+            .poll(async () => (await one("gemini-cli")).fix?.kind, { timeout: 30_000 })
+            .toBe("allow_hosts");
+          expect((await one("gemini-cli")).fix?.hosts).toEqual(["api.example.test"]);
+          await page.reload();
+          await use("Gemini CLI").click();
+          await expect(dialog).toContainText("api.example.test");
+          await shoot("6-allow-hosts");
+          await dialog.getByRole("button").last().click();
+          await expect.poll(async () => (await one("gemini-cli")).state, { timeout: 30_000 }).toBe("ready");
+          await expect(dialog).toBeHidden();
+          await shoot("7-all-connected");
+
+          // Codex: Chausar's own folder, never the one in the environment it was started in, and
+          // the card says why it asks for a sign-in of its own.
+          await app.call("providers.detect", { id: "codex" }, ws);
+          await expect
+            .poll(async () => (await one("codex")).state, { timeout: 30_000 })
+            .toBe("needs_sign_in");
+          const folder = readFileSync(join(log, "codex.home"), "utf8");
+          expect(folder.startsWith(app.home), folder).toBe(true);
+          expect(folder).not.toBe(join(bare, "codex"));
+          await page.reload();
+          await expect(row("Codex")).toContainText(
+            words ? "Chausar keeps its own Codex sign-in" : "Chausar का Codex साइन इन अलग रहता है",
+          );
+          await row("Codex").scrollIntoViewIfNeeded();
+          await shoot("8-codex-own-sign-in");
+
+          // Signing in started and cancelled: back where it was, with no sign of trouble.
+          await app.call("providers.connect", { id: "codex" }, ws).catch(() => undefined);
+          await app.call("providers.sign_in_cancel", { id: "codex" }, ws).catch(() => undefined);
+          await page.reload();
+          await expect(row("Codex")).toContainText(
+            words ? "Chausar keeps its own Codex sign-in" : "Chausar का Codex साइन इन अलग रहता है",
+          );
+          await expect(row("Codex").locator(".text-fail")).toHaveCount(0);
+          await row("Codex").scrollIntoViewIfNeeded();
+          await shoot("8-codex-cancelled");
+
+          // Signing in finished in the browser: the window goes away by itself, and Codex was asked
+          // its one question once.
+          await row("Codex")
+            .getByRole("button", { name: words ? /^Sign in/ : /^साइन इन/ })
+            .click();
+          const signing = page.getByRole("dialog");
+          await expect(signing.getByRole("link")).toHaveAttribute("href", /^https:\/\/auth\.openai\.com\//);
+          await shoot("8-codex-signing-in");
+          writeFileSync(join(log, "codex.signed"), "yes"); // what finishing on the page does
+          await expect(signing).toBeHidden({ timeout: 30_000 });
+          await expect.poll(async () => (await one("codex")).state, { timeout: 30_000 }).toBe("ready");
+          await page.waitForTimeout(1500);
+          expect(readFileSync(join(log, "codex.asked"), "utf8")).toBe("x");
+
+          // Hermes asks to run a command by itself. The owner's card says what and that nothing
+          // holds it; the answer goes back to Hermes alone.
+          const agents = (await app.call("agents.list", {}, ws)) as { id: string; lead: boolean }[];
+          const lead = agents.find((a) => a.lead)!.id;
+          await app.call("agents.update", { id: lead, provider_id: "hermes" }, ws);
+          const conv = ((await app.call("conversations.create", { agent_ids: [lead] }, ws)) as { id: string })
+            .id;
+          await app.call(
+            "messages.send",
+            { conversation_id: conv, text: "Please run make for the menu." },
+            ws,
+          );
+          await page.goto(`${app.url}/chat/${conv}`);
+          await expect(page.getByText("make menu").first()).toBeVisible({ timeout: 30_000 });
+          await shoot("9-own-request");
+          const pending = (await app.call("approvals.list", { state: "pending" }, ws)) as {
+            id: string;
+            tool: string;
+          }[];
+          expect(pending.map((a) => a.tool)).toEqual(["runs.own_tool"]);
+          await app.call("approvals.answer", { id: pending[0]!.id, approve: false }, ws);
+          await expect.poll(() => existsSync(join(log, "hermes.answer")), { timeout: 30_000 }).toBe(true);
+          expect(readFileSync(join(log, "hermes.answer"), "utf8")).toBe("no");
+        } finally {
+          app.stop();
+          rmSync(bare, { recursive: true, force: true });
+        }
+      });

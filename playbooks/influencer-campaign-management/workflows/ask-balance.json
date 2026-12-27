@@ -1,0 +1,503 @@
+{
+ "id": "ask-balance",
+ "title": "Ask the brand for the rest of the creators' fees",
+ "summary": "Each working day code finds a running campaign whose first balance to a creator is near and whose brand was not yet asked for the rest, adds up what the agreements say and prepares the request for your approval. It names one total.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaigns",
+    "kind": "tool",
+    "title": "Running campaigns whose brand was not asked for the rest",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_campaign",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "running"
+       },
+       {
+        "field": "balance_asked_on",
+        "op": "empty"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each campaign",
+    "config": {
+     "items": "{{ nodes.campaigns.output.rows }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreed",
+    "kind": "tool",
+    "title": "Creators working or done",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "working",
+         "silent",
+         "complete"
+        ]
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "name",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "Their posts",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "ne",
+        "value": "cancelled"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "figures",
+    "kind": "code",
+    "title": "Work out what is asked, in code",
+    "config": {
+     "code": "\n// What the brand is asked to pay, worked out in code from the creators' agreements. Nothing is estimated:\n// each figure is a sum of what the agreements say. A creator's own fee is named only when that creator\n// agreed in the terms that the brand may see it; otherwise only the total is given.\nconst rows = (input.agreements || []).filter((a) => a && a.fields);\nconst posts = (input.deliverables || []).filter((d) => d && d.fields);\nconst mode = input.mode;\nconst lead = Number(input.lead_days || 0);\nconst wait = Number(input.balance_days || 0);\nconst minor = (m) => (m && m.minor ? Number(m.minor) : 0);\nconst handle = (a) => String(a.fields.name || '').split(' for ')[0];\nconst day = (s) => { const t = Date.parse(String(s) + 'T00:00:00Z'); return Number.isNaN(t) ? null : t; };\nconst iso = (t) => new Date(t).toISOString().slice(0, 10);\nconst DAY = 86400000;\nconst today = day(input.today);\nif (!rows.length) return {ok: false, reason: 'No creator has agreed yet, so there is nothing to ask the brand for.'};\nlet total = 0, now = 0, rest = 0;\nconst handles = [], shared = [], hidden = [];\nfor (const a of rows) {\n  const f = a.fields;\n  total += minor(f.fee); now += minor(f.advance_amount); rest += minor(f.balance_amount);\n  handles.push(handle(a));\n  if (f.brand_sees === 'posts_results_and_fee') shared.push({handle: handle(a), fee: minor(f.fee) / 100});\n  else for (const m of [f.fee, f.advance_amount, f.balance_amount]) if (m && m.minor) hidden.push(minor(m) / 100);\n}\nconst alone = rows.length === 1 && shared.length === 0;\n// The day the first advance is due: the earliest first draft any agreed creator owes. The brand is asked to\n// have paid some days before it, and never for a day already gone.\nconst drafts = posts.map((p) => day(p.fields.draft_due_on)).filter((t) => t !== null).sort((x, y) => x - y);\nlet by = null;\nif (drafts.length) by = Math.max(today, drafts[0] - lead * DAY);\n// The day the first balance is due: after a creator's last post, the days the owner promised.\nconst lasts = rows.map((a) => {\n  const mine = posts.filter((p) => p.fields.agreement === a.id).map((p) => day(p.fields.due_on)).filter((t) => t !== null);\n  return mine.length ? Math.max(...mine) + wait * DAY : null;\n}).filter((t) => t !== null).sort((x, y) => x - y);\nlet restBy = null;\nif (lasts.length) restBy = Math.max(today, lasts[0] - lead * DAY);\nif (mode === 'advance' && by === null) return {ok: false, reason: 'No post has a first draft date, so no date can be given for the advance.'};\nif (mode === 'balance' && restBy === null) return {ok: false, reason: 'No post has a date, so no date can be given for the balance.'};\nconst western = (n) => String(Math.round(n)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\nconst indian = (n) => { const t = String(Math.round(n)); const last = t.slice(-3); const head = t.slice(0, -3); return head ? head.replace(/\\B(?=(\\d{2})+(?!\\d))/g, ',') + ',' + last : last; };\nconst leak = [...new Set(hidden)].flatMap((n) => [String(n), western(n), indian(n)]);\nreturn {ok: true, reason: '', alone_private: alone, leak,\n  ask_now: restBy !== null && today >= restBy - 7 * DAY,\n  request: {handles, count: handles.length, total: total / 100, now: now / 100, rest: rest / 100,\n    by: by === null ? '' : iso(by), rest_by: restBy === null ? '' : iso(restBy), shared}};\n",
+     "input": {
+      "agreements": "{{ nodes.agreed.output.rows }}",
+      "deliverables": "{{ nodes.posts.output.rows }}",
+      "mode": "balance",
+      "today": "{{ today }}",
+      "lead_days": "{{ settings.params.brand_pay_lead_days }}",
+      "balance_days": "{{ settings.params.balance_days }}"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "soon",
+    "kind": "condition",
+    "title": "Is the first balance near?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.figures.output.result.ok }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.figures.output.result.ask_now }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "shared_ok",
+    "kind": "condition",
+    "title": "More than one creator, or one who allows the fee to be shown?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.figures.output.result.alone_private }}",
+       "op": "is_false"
+      }
+     ]
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "text",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "balance-request",
+      "with": {
+       "request": "{{ nodes.figures.output.result.request }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "scan",
+    "kind": "code",
+    "title": "Take our own payment details out, look for any private amount",
+    "config": {
+     "code": "\n// The words as they will go, with the owner's own payment details taken out (they name an account on purpose),\n// and with every amount a creator did not agree to show looked for in what is left.\nconst details = String(input.details || '').trim();\nlet text = String(input.body || '');\nif (details) text = text.split(details).join('');\nconst found = (input.leak || []).filter((n) => new RegExp('(^|[^0-9,.])' + String(n).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|[^0-9,])').test(text));\nreturn {text, fees_ok: found.length === 0, found};\n",
+     "input": {
+      "body": "{{ nodes.text.output.body }}",
+      "details": "{{ settings.params.payment_details }}",
+      "leak": "{{ nodes.figures.output.result.leak }}"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.scan.output.result.text }}"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.scan.output.result.fees_ok }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.text.output.subject }}",
+        "text": "{{ nodes.text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ item.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark",
+    "kind": "tool",
+    "title": "Note that the brand was asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "balance_asked_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The request failed a check",
+    "config": {
+     "question": "The request for the balance failed a check, so it was not prepared. Look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.text.output.body }}"
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "alone_q",
+    "kind": "human",
+    "title": "Only one creator, who has not agreed to show the fee",
+    "config": {
+     "question": "Only one creator has agreed, and has not agreed that the brand may see the fee. The amount asked for would be that creator's fee, so nothing was prepared for {{ item.fields.name }}. Ask the creator, or ask the brand yourself.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_yet",
+    "kind": "end",
+    "title": "The first balance is not near yet",
+    "config": {},
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Requests wait for your approval",
+    "config": {},
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaigns"
+   },
+   {
+    "from": "campaigns",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "campaign",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "soon",
+    "to": "not_yet",
+    "port": "no"
+   },
+   {
+    "from": "shared_ok",
+    "to": "alone_q",
+    "port": "no"
+   },
+   {
+    "from": "alone_q",
+    "to": "not_yet"
+   },
+   {
+    "from": "fix",
+    "to": "not_yet"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "agreed"
+   },
+   {
+    "from": "agreed",
+    "to": "posts"
+   },
+   {
+    "from": "posts",
+    "to": "figures"
+   },
+   {
+    "from": "figures",
+    "to": "soon"
+   },
+   {
+    "from": "soon",
+    "to": "shared_ok",
+    "port": "yes"
+   },
+   {
+    "from": "shared_ok",
+    "to": "text",
+    "port": "yes"
+   },
+   {
+    "from": "text",
+    "to": "scan"
+   },
+   {
+    "from": "scan",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "send",
+    "to": "mark"
+   }
+  ]
+ }
+}

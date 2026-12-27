@@ -1,0 +1,41 @@
+# cargo deny check: licences, advisories, bans and sources. Run through `just deny`.
+# Chausar's own crates are AGPL-3.0-only; nothing GPL, AGPL or source-available may be linked in.
+
+[graph]
+all-features = false
+exclude-dev = true
+
+[advisories]
+# Uses the RustSec database (fetched by cargo-deny); offline runs use the cached copy.
+version = 2
+yanked = "deny"
+# Accepted findings: unmaintained only, no known vulnerability. Review again by the date given.
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no known vulnerability; most of the engine uses it. Review by 2027-03-16." },
+  { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained with no known vulnerability; used with chrono for time zones. Review by 2027-03-16." },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+  "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+  "ISC", "Zlib", "0BSD", "Unicode-3.0", "CC0-1.0", "BSL-1.0",
+  "MPL-2.0", "CDLA-Permissive-2.0", "bzip2-1.0.6",
+]
+# Our own crates (publish = false) are skipped.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  { crate = "openssl-sys", reason = "rustls with aws-lc-rs or ring only" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

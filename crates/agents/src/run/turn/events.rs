@@ -1,0 +1,155 @@
+//! What a runtime reports while it works, and what is saved and shown of it.
+
+use super::{Turn, UNSEEN, short};
+use crate::agent;
+use crate::context::{Assembled, Session};
+use crate::redact;
+use crate::run::flow;
+use crate::run::live;
+use crate::session;
+use crate::toolbox;
+use crate::types::*;
+use chausar_kernel::Result;
+use chausar_providers::runtime::TurnEvent;
+use serde_json::{Value, json};
+
+impl Turn<'_> {
+    fn name(&self, raw: &str, title: &str, input: &Value) -> (String, String) {
+        let flat = raw.rsplit("__").next().unwrap_or(raw).replace(['.', '-'], "_");
+        if flat == "tools_call"
+            && let Some(inner) = input["name"].as_str()
+        {
+            return self.name(inner, inner, &Value::Null);
+        }
+        // Runtimes may put the server's name in front: `chausar.objects_query`.
+        let bare = flat.strip_prefix("chausar_").unwrap_or(&flat);
+        self.names
+            .get(bare)
+            .or_else(|| self.names.get(&flat))
+            .cloned()
+            .unwrap_or_else(|| (raw.to_string(), if title.is_empty() { raw.into() } else { title.into() }))
+    }
+    pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled) -> Result<()> {
+        match e {
+            TurnEvent::Started { session, model } => {
+                if session.is_some() {
+                    // A new session knows the history it was given and nothing later yet.
+                    let seen = if s.id.is_some() { s.seen_upto } else { told.cut };
+                    self.k.db().write(|tx| {
+                        let (by, had) = (&self.r.provider_id, self.had);
+                        session::save(tx, &self.run, by, session.as_deref(), seen, None, had)
+                    })?;
+                    self.had = true;
+                }
+                self.writer.model(model)?;
+            }
+            TurnEvent::TextDelta { item, text } => self.writer.delta(&item, &text, false)?,
+            TurnEvent::Thinking { item, text } => self.writer.delta(&item, &text, true)?,
+            TurnEvent::Text { item, text, last } => {
+                if !text.trim().is_empty() {
+                    if last || self.last_words.is_none() {
+                        self.last_words = Some(text.clone());
+                    }
+                    self.writer.item(&item, Part::Text { text })?;
+                }
+            }
+            TurnEvent::ToolStarted { call, name, title, input } => {
+                self.calls += 1;
+                let through = name.replace('.', "_").ends_with("tools_call");
+                let (name, title) = self.name(&name, &title, &input);
+                let input = if through { input["input"].clone() } else { input };
+                let key = toolbox::call_key(&name, &input);
+                live::signal(self.k, &self.run, Some(title.clone()));
+                if !UNSEEN.contains(&name.as_str()) {
+                    let part = Part::Tool {
+                        call: call.clone(),
+                        name,
+                        title,
+                        summary: None,
+                        state: ToolState::Running,
+                        input: Some(short(&redact::value(&input))),
+                        output: None,
+                    };
+                    self.writer.step(&call, &key, part)?;
+                }
+            }
+            TurnEvent::Helper { call, report } => {
+                use chausar_providers::helper::Status;
+                // Do not route helper observations to the tool host. The provider
+                // already made its own call. Only update that call's transcript row.
+                let key = format!("provider_helper:{call}");
+                if self.writer.part(&key).is_none() {
+                    self.calls += 1;
+                }
+                let state = match report.status {
+                    Status::Pending | Status::Running => ToolState::Running,
+                    Status::Launched | Status::Done => ToolState::Done,
+                    Status::Failed => ToolState::Failed,
+                    Status::Stopped => ToolState::Interrupted,
+                };
+                self.writer.item(
+                    &key,
+                    Part::Tool {
+                        call,
+                        name: "provider_helper".into(),
+                        title: "Provider helper".into(),
+                        summary: None,
+                        state,
+                        input: Some(json!(report)),
+                        output: None,
+                    },
+                )?;
+            }
+            TurnEvent::ToolOutput { .. } => {}
+            TurnEvent::ToolEnded { call, ok, output } => {
+                if let Some(Part::Tool { name, title, summary, input, .. }) = self.writer.part(&call) {
+                    let text = output.to_string();
+                    let waiting =
+                        text.contains("waiting_for_owner") || text.contains("waiting_for_connection");
+                    let state = match (ok, waiting) {
+                        (true, true) => ToolState::Waiting,
+                        (true, false) => ToolState::Done,
+                        (false, _) => ToolState::Failed,
+                    };
+                    self.writer.item(
+                        &call,
+                        Part::Tool {
+                            call: call.clone(),
+                            name,
+                            title,
+                            summary,
+                            state,
+                            input,
+                            output: Some(short(&redact::value(&output))),
+                        },
+                    )?;
+                }
+            }
+            TurnEvent::Plan { steps } => {
+                self.k.db().write(|tx| flow::set_json(tx, &self.run.id, "plan", &steps))?;
+                self.writer.item("plan", Part::Plan { steps })?;
+            }
+            TurnEvent::Changed { paths } => {
+                self.changed = true;
+                let root = agent::files_root(self.k.home(), &self.run.workspace_id)?;
+                let names: Vec<String> = paths
+                    .iter()
+                    .map(|p| p.strip_prefix(&root).unwrap_or(p).to_string_lossy().into_owned())
+                    .collect();
+                let part = Part::Tool {
+                    call: "changed".into(),
+                    name: "files.changed".into(),
+                    title: "Changed files".into(),
+                    summary: None,
+                    state: ToolState::Done,
+                    input: None,
+                    output: Some(json!(names)),
+                };
+                self.writer.add(None, part)?;
+            }
+            TurnEvent::Usage(u) => self.usage = u,
+            TurnEvent::Notice { text } => self.writer.add(None, Part::Note { text })?,
+        }
+        Ok(())
+    }
+}

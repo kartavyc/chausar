@@ -1,0 +1,86 @@
+format: 1
+id: tidy-books
+version: 1.0.0
+title: Tidy books (engine test)
+summary: A deliberately small playbook used only to test the playbook engine. It is not a business and is never published.
+category: professional-services
+tags: [test]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: book
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, workflows]
+
+parameters:
+  - id: business_name
+    question: What is your business called?
+    kind: text
+    sample: Tidy Books Test
+  - id: monthly_fee
+    question: What is the monthly fee?
+    kind: money
+    sample: "3000"
+  - id: setup_fee
+    question: What is the one-time setup fee?
+    kind: money
+    sample: "1000"
+  - id: hourly_rate
+    question: What do you charge an hour?
+    kind: money
+    sample: "800"
+  - id: success_share
+    question: What share of money collected do you charge, in percent?
+    kind: percent
+    sample: "5"
+  - id: terms_days
+    question: How many days do clients have to pay you?
+    kind: integer
+    default: 7
+  - id: report_day
+    question: Which day should the weekly note go out?
+    kind: select
+    options: [monday, friday]
+    default: friday
+  - id: tax_treatment
+    question: How is tax added to your invoices?
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what rate, in percent?
+    kind: percent
+    sample: "18"
+  - id: service_code
+    question: What is the SAC code of your service?
+    kind: text
+    required: false
+    sample: "998221"
+  - id: reverse_charge
+    question: Do your clients pay the GST themselves (reverse charge)?
+    kind: boolean
+    default: false
+  - id: part_months
+    question: How is a month a client starts or leaves partway through charged?
+    kind: select
+    options: [full, by_days]
+    sample: full
+  - id: desk_mailbox
+    question: Which mailbox sends the weekly note?
+    kind: connection
+    sample: con_desk
+
+permissions:
+  - id: ask-invoices
+    title: Ask before issuing any invoice
+    why: The owner sees each invoice before it goes out.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources: []
+changes:
+  - "1.0.0: first version, for tests."

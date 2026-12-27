@@ -1,0 +1,22 @@
+format: chausar.package/1
+kind: workflow
+id: new-lead-first-reply
+version: 1.0.0
+title: Answer every new lead
+summary: When a lead is added, puts a task on your board to answer them within a day.
+description: |
+  Whenever a new lead is filed, by you, an agent or an import, it puts a task on your board to
+  answer them, with what they asked for. It sends nothing.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: lead
+tags: [leads]

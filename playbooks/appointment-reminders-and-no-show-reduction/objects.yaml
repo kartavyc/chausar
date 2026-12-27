@@ -1,0 +1,66 @@
+types:
+  - name: ar_practice
+    title: Practice
+    plural: Practices
+    icon: building
+    description: A clinic, salon, tutor or school that hires the desk to remind its booked clients.
+    title_field: name
+    fields:
+      - {name: name, title: Practice name, kind: text, required: true}
+      - {name: contact_name, title: Contact person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: weekly_appointments, title: Appointments a week, kind: integer}
+      - {name: baseline_no_show_pct, title: No-show rate before we started, kind: integer}
+      - {name: has_consent, title: Clients agreed to reminders, kind: boolean}
+      - {name: wants_promotions, title: Asked to send offers, kind: boolean}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our first note is prepared or sent.}
+        - {name: proposed, explain: A proposal is with them.}
+        - {name: active, explain: Reminders running.}
+        - {name: declined, explain: "Not a fit, or they said no.", final: true}
+        - {name: ended, explain: "Reminders stopped.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: written, event: propose, to: proposed, guard: "coalesce(fields.weekly_appointments, 0) >= 20 and fields.has_consent and not fields.wants_promotions", by: [system, owner]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: proposed, event: start, to: active, by: [owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: ar_appointment
+    title: Appointment
+    plural: Appointments
+    icon: calendar
+    description: One booked appointment at a practice.
+    title_field: client_name
+    fields:
+      - {name: practice, title: Practice, kind: relation, to: ar_practice}
+      - {name: client_name, title: Client, kind: text, required: true, sensitive: true}
+      - {name: phone, title: Phone, kind: phone, sensitive: true}
+      - {name: service, title: Service, kind: text, sensitive: true}
+      - {name: starts_at, title: Starts at, kind: datetime, required: true, help: "The day and time in the practice's own time zone, such as 2026-12-17 10:30."}
+      - {name: agreed_to_reminders, title: Agreed to reminders, kind: boolean}
+      - {name: reminded_for, title: Reminder prepared for, kind: datetime, help: "The time the last reminder was written for. When the appointment moves, a new reminder is prepared and the old one never goes."}
+      - {name: asked_if_came, title: Asked whether they came, kind: boolean}
+    states:
+      states:
+        - {name: booked, explain: On the diary.}
+        - {name: confirmed, explain: The client said they will come.}
+        - {name: cancelled, explain: "The client cancelled, or the practice took it off its diary.", final: true}
+        - {name: attended, explain: They came., final: true}
+        - {name: missed, explain: They did not come and did not cancel., final: true}
+      transitions:
+        - {from: booked, event: confirm, to: confirmed, by: [system, owner]}
+        - {from: booked, event: cancel, to: cancelled, by: [system, owner]}
+        - {from: confirmed, event: cancel, to: cancelled, by: [system, owner]}
+        - {from: booked, event: attend, to: attended, by: [owner]}
+        - {from: confirmed, event: attend, to: attended, by: [owner]}
+        - {from: booked, event: miss, to: missed, by: [owner]}
+        - {from: confirmed, event: miss, to: missed, by: [owner]}

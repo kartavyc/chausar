@@ -1,0 +1,19 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly follow-up
+    every: month
+    for: {type: od_client, bill_to: customer, if: "state == 'active'"}
+    components: [retainer, success]
+    quantity: collected_after_reminders
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. Each invoice lists the payments its share was worked out from.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - Reminders to clients are never automated; the owner writes them.
+disputes: A client who questions a fee or a payment in the share writes to you; you check the payment against their bank statement and, if it should not count, issue a credit note. Payments recorded after a month was billed are found by the billing review and corrected with an adjustment.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

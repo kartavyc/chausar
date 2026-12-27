@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Your mailbox and each client's mailbox
+    why: Notes to accountants and clients leave from your own mailbox. Reminders leave from the client's own address, so their customers recognise and answer them. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until a client's mailbox is connected, no reminder is sent for that client. Reminders never go from your own address instead.

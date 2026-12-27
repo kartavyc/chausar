@@ -1,0 +1,28 @@
+# Every creator asked has agreed, so the brand is asked for the creators' advance: handles, the fees as one
+# total, how much is needed now, by which day, where to pay and what to quote. One creator allowed the brand to
+# see the fee and the other did not, so only the first fee is named. The advance does not arrive: no creator is
+# told to start, no payment is released, and the owner is told once the day has passed. The owner's choices
+# and approvals are the scenario's, standing in for the owner as a test. The scenarios share one clock, so
+# this one runs after the others and its dates lie well ahead of where it starts.
+id: unpaid-advance
+title: "The brand is asked for the advance and it does not arrive"
+kind: timeout
+fixtures:
+  - fixtures/advance-and-balance.yaml
+steps:
+  - {"workflow": {"id": "ask-advance", "input": {"campaign_id": "$fixture:advance-campaign"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "nisha@saffronchai.example", "contains": "- @dev.eats\n- @riya.cooks\n\nTheir fees come to \u20b952,000 in all."}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "nisha@saffronchai.example", "contains": "Together that part is \u20b926,000, and we ask you to send it by 5 March 2027, before the first creator is due to start."}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "nisha@saffronchai.example", "contains": "These creators agreed that you may see their fee:\n- @dev.eats: \u20b912,000\n\nThe rest"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:advance-campaign"}, "expect": {"output": {"fields": {"advance_due_by": "2027-03-05"}}}}}
+  - {"next_day": {"days": 14}}
+  - {"workflow": {"id": "advance-watch", "choices": {"late": "chased"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:advance-campaign"}, "expect": {"output": {"state": "recruiting"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:riya-advance"}, "expect": {"output": {"state": "planned"}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:dev-advance"}, "expect": {"output": {"state": "planned"}}}}
+  - {"sent": {"expect": 1}}
+  - {"workflow": {"id": "ask-advance", "input": {"campaign_id": "$fixture:lone-campaign"}, "choices": {"alone_q": "noted"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}

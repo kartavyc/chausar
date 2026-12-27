@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.chausar.MacDesk</string>
+    <key>CFBundleExecutable</key><string>MacDesk</string>
+    <key>CFBundleName</key><string>Chausar Mac Desk</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSContactsUsageDescription</key>
+    <string>After review, Chausar can search names and share up to ten contacts with one email address and phone number each.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>After review, Chausar can search or read Notes and Mail, add a note or open an unsent draft in Mail.</string>
+</dict>
+</plist>

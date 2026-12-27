@@ -1,0 +1,170 @@
+{
+ "id": "start-client",
+ "title": "Start a client",
+ "summary": "Code checks that the firm has given a reader, the name on its papers and its address, then starts it and records who your invoices go to.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "{{ nodes.client.output.title }} was not started",
+    "config": {
+     "question": "{{ nodes.client.output.title }} was not started. It has not given who handles the bid, the name on its papers or its address. Ask for what is missing, record it, then start it again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will sort it out"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Move: start",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "org",
+    "kind": "tool",
+    "title": "Record who your invoices go to",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "organisation",
+      "fields": {
+       "name": "{{ nodes.client.output.fields.legal_name }}",
+       "address": "{{ nodes.client.output.fields.address | default('') }}",
+       "region": "{{ nodes.client.output.fields.region | default('') }}",
+       "tax_id": "{{ nodes.client.output.fields.gstin | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "bill_as",
+    "kind": "tool",
+    "title": "Bill them as that organisation",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "customer": "{{ nodes.org.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not started",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Started",
+    "config": {},
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "begin"
+   },
+   {
+    "from": "not_ready",
+    "to": "waiting"
+   },
+   {
+    "from": "begin",
+    "to": "not_ready",
+    "port": "error"
+   },
+   {
+    "from": "begin",
+    "to": "org"
+   },
+   {
+    "from": "org",
+    "to": "bill_as"
+   },
+   {
+    "from": "bill_as",
+    "to": "done"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   }
+  ]
+ }
+}

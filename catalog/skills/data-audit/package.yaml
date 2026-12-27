@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: data-audit
+version: 1.0.0
+title: Data audit
+summary: Identifies missing values, duplicate records and incompatible units before analysis.
+category: data
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [data]

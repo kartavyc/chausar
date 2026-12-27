@@ -1,0 +1,22 @@
+# Things a person must supply are missing: a brand that has not said who approves drafts, a creator
+# whose figures are three months old, a draft whose caption has no ad label, a figure nobody
+# compared with the screenshot, and terms written before a fee was set. Nothing is guessed: each
+# check fails or refuses and says what is missing.
+id: details-missing
+title: Missing answers, stale figures, an unlabelled caption and terms without a fee
+kind: missing_information
+fixtures: [fixtures/running-campaign.yaml]
+steps:
+  - form: {answers: {product: "A tin of chai", can_ship: true}, expect: {missing: [contact_name, claims_ok, claims_not_ok]}}
+  - check: {id: figures_fresh, record: old-numbers, expect: fail}
+  - check: {id: label_in_caption, record: bare-reel, expect: fail}
+  - check: {id: label_in_caption, record: meera-reel, expect: pass}
+  - check: {id: figure_labelled, record: unlabelled-result, expect: fail}
+  - render:
+      message: creator-terms
+      record: no-fee-agreement
+      with:
+        deliverables:
+          - fields: {label: "A reel", format: reel, draft_due_on: "2026-12-21", due_on: "2026-12-27"}
+      expect: {refused: fee}
+  - transition: {record: no-fee-agreement, event: send_terms, expect: refused}

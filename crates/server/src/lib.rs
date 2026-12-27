@@ -1,0 +1,551 @@
+//! The engine's doors. Every client speaks the same protocol, described in `docs/protocol.md`.
+//!
+//! - `GET /rpc` WebSocket: `{id, op, input, workspace}` in; `{id, ok}` or `{id, error}` out; plus
+//!   `{event}` (durable, replayable from a sequence) and `{signal}` (live only) once subscribed.
+//! - `POST /api/op/{name}` for scripts and one-off calls.
+//! - Feature routes (`/mcp`, `/hooks`, `/files`) come from `Routes` implementations.
+//! - `POST /api/pair` turns a one-time code into a device token (see `devices`).
+//! - Every request passes the Host and Origin checks in `guard`; the engine listens only on this
+//!   computer unless `allow_remote` is set.
+
+pub mod devices;
+pub mod guard;
+pub mod headers;
+pub mod moving;
+pub mod pwa;
+pub mod resources;
+pub mod servers;
+pub mod teammates;
+pub mod tls;
+pub mod transfer;
+pub mod workers;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chausar_kernel::{Actor, Code, Error, Kernel, Migration, Module, Result, Setup};
+use futures::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{broadcast, mpsc};
+
+/// Extra HTTP routes contributed by a feature crate.
+pub trait Routes: Send + Sync {
+    fn routes(&self, k: &Kernel) -> Router;
+}
+
+/// Who is knocking: the actor, and the paired device if it is one (so a revoke can close it).
+#[derive(Debug, Clone)]
+pub struct Admitted {
+    pub actor: Actor,
+    pub device: Option<String>,
+}
+/// Who may connect. The owner token is created on first start and readable only by this user.
+pub trait Gate: Send + Sync {
+    /// The actor behind a bearer token, or `None`.
+    fn admit(&self, k: &Kernel, token: &str) -> Option<Admitted>;
+}
+pub struct OwnerToken(pub String);
+impl Gate for OwnerToken {
+    fn admit(&self, _: &Kernel, token: &str) -> Option<Admitted> {
+        use sha2::{Digest, Sha256};
+        // Compare digests so timing says nothing about the token.
+        (Sha256::digest(token.as_bytes()) == Sha256::digest(self.0.as_bytes()))
+            .then_some(Admitted { actor: Actor::Owner, device: None })
+    }
+}
+
+/// The server's own tables and operations: devices and pairing, other engines, workspace
+/// transfer, machine resources and test work. List it in the engine assembly.
+#[derive(Default)]
+pub struct ServerModule {
+    pub sessions: Arc<devices::Sessions>,
+    pub reach: Arc<devices::Reach>,
+}
+#[async_trait::async_trait]
+impl Module for ServerModule {
+    fn name(&self) -> &'static str {
+        "server"
+    }
+    fn migrations(&self) -> Vec<Migration> {
+        vec![
+            Migration { module: "server", version: 1, sql: include_str!("server.sql") },
+            Migration { module: "server", version: 2, sql: include_str!("server_2.sql") },
+            // The lifecycles of other engines and of work given to them, under a name of their own.
+            Migration { module: "servers", version: 1, sql: include_str!("servers_1.sql") },
+            Migration { module: "server", version: 3, sql: teammates::MIGRATION },
+            Migration { module: "server", version: 4, sql: devices::teams::MIGRATION },
+            Migration { module: "server", version: 5, sql: include_str!("server_5.sql") },
+            Migration { module: "server", version: 6, sql: include_str!("server_6.sql") },
+            Migration { module: "server", version: 7, sql: include_str!("server_7.sql") },
+        ]
+    }
+    fn register(&self, s: &mut Setup) {
+        s.provide(self.sessions.clone());
+        s.provide(self.reach.clone());
+        s.people(teammates::theirs);
+        devices::register(s, self.sessions.clone(), self.reach.clone());
+        resources::register(s);
+        servers::register(s);
+        transfer::register(s);
+    }
+    async fn start(&self, k: &Kernel) -> Result<()> {
+        let k = k.clone();
+        tokio::spawn(async move { moving::settle(&k).await });
+        Ok(())
+    }
+    /// Powers that arrived switched off: consents, shared links, candidates' pages.
+    fn waking(
+        &self,
+        c: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+    ) -> Result<Option<Vec<chausar_kernel::hold::Waking>>> {
+        transfer::waking(c, ws).map(Some)
+    }
+    fn wake(&self, tx: &chausar_kernel::Tx, ws: &str, keep: &chausar_kernel::hold::Keep) -> Result<()> {
+        transfer::wake(tx, ws, keep)
+    }
+}
+/// Read or create the owner token in the engine's home.
+pub fn owner_token(k: &Kernel) -> Result<String> {
+    let path = k.home().root().join("owner.token");
+    if let Ok(t) = std::fs::read_to_string(&path)
+        && t.trim().len() >= 32
+    {
+        return Ok(t.trim().to_string());
+    }
+    let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    std::io::Write::write_all(&mut opts.open(&path)?, token.as_bytes())?;
+    Ok(token)
+}
+
+#[derive(Clone)]
+pub struct App {
+    pub k: Kernel,
+    pub gate: Arc<dyn Gate>,
+}
+impl App {
+    /// The actor behind a request, from `Authorization: Bearer`.
+    pub fn who(&self, headers: &HeaderMap) -> Result<Actor, ApiError> {
+        Ok(self.admitted(headers)?.actor)
+    }
+
+    fn admitted(&self, headers: &HeaderMap) -> Result<Admitted, ApiError> {
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|h| h.strip_prefix("Bearer "))
+            .and_then(|t| self.gate.admit(&self.k, t))
+            .ok_or_else(|| {
+                ApiError(Error::new(Code::AuthRequired, "This device is not connected to Chausar."))
+            })
+    }
+}
+
+pub struct ApiError(pub Error);
+impl From<Error> for ApiError {
+    fn from(e: Error) -> Self {
+        ApiError(e)
+    }
+}
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status = match self.0.code {
+            Code::InvalidInput => StatusCode::BAD_REQUEST,
+            Code::NotFound => StatusCode::NOT_FOUND,
+            Code::Conflict | Code::NotAllowedNow | Code::Uncertain => StatusCode::CONFLICT,
+            Code::Denied | Code::ApprovalRequired | Code::BudgetExceeded => StatusCode::FORBIDDEN,
+            Code::AuthRequired => StatusCode::UNAUTHORIZED,
+            Code::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            Code::Missing | Code::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Code::Timeout => StatusCode::GATEWAY_TIMEOUT,
+            Code::Cancelled | Code::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, Json(json!({ "error": public(self.0) }))).into_response()
+    }
+}
+/// Log the private detail and strip it from what leaves the engine.
+fn public(mut e: Error) -> Error {
+    if let Some(d) = e.detail.take() {
+        tracing::warn!(code = ?e.code, detail = %d, "{}", e.message);
+    }
+    e
+}
+
+pub struct Config {
+    pub addr: SocketAddr,
+    /// Built UI to serve at `/`. Without one, `/` is the built-in status and pairing page.
+    pub ui: Option<PathBuf>,
+    /// Development servers allowed to call across origins.
+    pub origins: Vec<String>,
+    /// Host names this engine answers to besides IP addresses and `localhost`.
+    pub hosts: Vec<String>,
+    /// Listen on addresses other computers can reach. Off unless asked for.
+    pub allow_remote: bool,
+    /// Certificate chain and private key (PEM) to serve HTTPS directly.
+    pub tls: Option<(PathBuf, PathBuf)>,
+}
+impl Config {
+    pub fn local(addr: SocketAddr) -> Self {
+        Self { addr, ui: None, origins: vec![], hosts: vec![], allow_remote: false, tls: None }
+    }
+}
+
+pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
+    let limit = Arc::new(guard::RateLimit::pairing());
+    let mut r = Router::new()
+        .route("/rpc", get(rpc))
+        .route("/api/op/{name}", post(one_call))
+        .route("/api/shutdown", post(shutdown))
+        .route("/health", get(|| async { Json(json!({ "ok": true, "version": chausar_kernel::VERSION })) }))
+        .with_state(app.clone())
+        .merge(
+            Router::new()
+                .route("/api/pair", post(devices::pair))
+                .route("/api/pair/preview", post(devices::invites::preview))
+                .layer(DefaultBodyLimit::max(4096))
+                .layer(axum::middleware::map_response(|mut r: axum::response::Response| async move {
+                    r.headers_mut().insert(
+                        axum::http::header::CACHE_CONTROL,
+                        axum::http::HeaderValue::from_static("no-store"),
+                    );
+                    r
+                }))
+                .with_state((app.clone(), limit)),
+        )
+        .merge(pwa::routes(cfg.ui.clone()))
+        .merge(transfer::http::routes(app.clone()));
+    for x in extra {
+        r = r.merge(x.routes(&app.k));
+    }
+    if let Some(ui) = &cfg.ui {
+        r = r.fallback_service(
+            tower_http::services::ServeDir::new(ui).fallback(get(pwa::index_handler(ui.clone()))),
+        );
+    }
+    let allowed = Arc::new(guard::Allowed { hosts: cfg.hosts.clone(), origins: cfg.origins.clone() });
+    let origins: Vec<_> = cfg
+        .origins
+        .iter()
+        .map(String::as_str)
+        .chain(guard::DESKTOP_ORIGINS)
+        .filter_map(|o| o.parse().ok())
+        .collect();
+    r.layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+        .layer(
+            tower_http::cors::CorsLayer::new()
+                .allow_origin(origins)
+                .allow_methods(tower_http::cors::Any)
+                .allow_headers(tower_http::cors::Any),
+        )
+        .layer(axum::middleware::from_fn_with_state(allowed, guard::check))
+        .layer(axum::middleware::from_fn(headers::guard))
+}
+
+/// Refuse to listen beyond this computer unless asked, and say how.
+pub fn check_reach(cfg: &Config) -> Result<()> {
+    if !cfg.addr.ip().is_loopback() && !cfg.allow_remote {
+        return Err(Error::invalid(format!("Chausar would be reachable from other computers at {}.", cfg.addr))
+            .recovery("Listen on 127.0.0.1, or turn remote access on deliberately with --allow-remote (and use TLS or a tunnel)."));
+    }
+    Ok(())
+}
+
+/// Serve until the kernel stops. Returns the bound address through `ready`.
+pub async fn serve(
+    app: App,
+    extra: Vec<Box<dyn Routes>>,
+    cfg: Config,
+    ready: impl FnOnce(SocketAddr),
+) -> Result<()> {
+    check_reach(&cfg)?;
+    let acceptor = match &cfg.tls {
+        Some((cert, key)) => Some(tls::acceptor(cert, key)?),
+        None => None,
+    };
+    let listener = tokio::net::TcpListener::bind(cfg.addr).await.map_err(|e| {
+        Error::unavailable(format!("Port {} is already in use.", cfg.addr.port()))
+            .recovery("Stop whatever is using it, or choose another port with --addr.")
+            .detail(e)
+    })?;
+    let local = listener.local_addr()?;
+    if let Some(reach) = app.k.ext::<devices::Reach>() {
+        let scheme = if acceptor.is_some() { "https" } else { "http" };
+        *reach.hosts.write().unwrap_or_else(|p| p.into_inner()) = cfg.hosts.clone();
+        *reach.url.write().unwrap_or_else(|p| p.into_inner()) = Some(format!("{scheme}://{local}"));
+    }
+    ready(local);
+    let stop = app.k.stopping();
+    let r = router(app, &extra, &cfg);
+    match acceptor {
+        Some(a) => {
+            let service = r
+                .layer(axum::middleware::from_fn(tls::peer_addr))
+                .into_make_service_with_connect_info::<tls::Peer>();
+            axum::serve(tls::TlsListener::new(listener, a)?, service)
+                .with_graceful_shutdown(async move { stop.cancelled().await })
+                .await?
+        }
+        None => {
+            let service = r.into_make_service_with_connect_info::<SocketAddr>();
+            axum::serve(listener, service)
+                .with_graceful_shutdown(async move { stop.cancelled().await })
+                .await?
+        }
+    }
+    Ok(())
+}
+
+/// `POST /api/shutdown`: the owner (the desktop app, `chausar stop`) asks the engine to stop.
+async fn shutdown(State(app): State<App>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    if app.who(&headers)? != Actor::Owner {
+        return Err(ApiError(Error::new(Code::Denied, "Only the owner can stop Chausar.")));
+    }
+    tracing::info!("stop requested over the API");
+    let k = app.k.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        k.shutdown().await;
+    });
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn one_call(
+    State(app): State<App>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, ApiError> {
+    let Admitted { actor, device } = app.admitted(&headers)?;
+    if guard::panel(&headers) {
+        let Actor::Person { device_id, role: chausar_kernel::Role::Member } = &actor else {
+            return Err(ApiError(Error::new(Code::Denied, "Pair Chrome with one workspace as a member.")));
+        };
+        let valid = app.k.db().read(|db| {
+            let access: Option<String> = db.query_row(
+                "SELECT workspaces FROM devices WHERE id=?", [device_id], |row| row.get(0))?;
+            Ok(matches!(access.and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()), Some(ids) if ids.len() == 1))
+        })?;
+        if !valid {
+            return Err(ApiError(Error::new(Code::Denied, "Pair Chrome with one workspace as a member.")));
+        }
+    }
+    let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
+    let ctx = app.k.ctx(actor, ws).with_paired(device.is_some());
+    let out = ctx.call(&name, body.map_or(Value::Null, |b| b.0)).await?;
+    Ok(Json(json!({ "ok": out })))
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Incoming {
+    /// First message on every socket.
+    Hello {
+        token: String,
+    },
+    Subscribe {
+        id: u64,
+        subscribe: Subscribe,
+    },
+    Cancel {
+        cancel: u64,
+    },
+    Call {
+        id: u64,
+        op: String,
+        #[serde(default)]
+        input: Value,
+        #[serde(default)]
+        workspace: Option<String>,
+    },
+}
+#[derive(Deserialize)]
+struct Subscribe {
+    /// Replay durable events after this sequence first. Leave out to start from now.
+    #[serde(default)]
+    from: Option<i64>,
+    /// Live signal channels to follow. `*` follows all.
+    #[serde(default)]
+    channels: Vec<String>,
+}
+
+async fn rpc(State(app): State<App>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(64 * 1024 * 1024).on_upgrade(move |s| socket(app, s))
+}
+
+async fn socket(app: App, socket: WebSocket) {
+    let (mut sink, mut stream) = socket.split();
+    let hello = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
+    let admitted = match hello {
+        Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<Incoming>(&t) {
+            Ok(Incoming::Hello { token }) => app.gate.admit(&app.k, &token),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(Admitted { actor, device }) = admitted else {
+        let e = Error::new(Code::AuthRequired, "This device is not connected to Chausar.");
+        let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
+        return;
+    };
+    let (tx, mut rx) = mpsc::channel::<Value>(1024);
+    let _ = tx
+        .send(json!({ "hello": { "version": chausar_kernel::VERSION, "seq": app.k.db().last_seq().unwrap_or(0) } }))
+        .await;
+    // A paired device's sockets close the moment it is revoked, or its role or workspaces change.
+    let sessions = app.k.ext::<devices::Sessions>();
+    let session = match (&device, &sessions) {
+        (Some(d), Some(s)) => Some(s.open(d)),
+        _ => None,
+    };
+    let revoked = session.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
+    // From that moment nothing more goes out but the goodbye: no news, no answer still under way.
+    let cut = revoked.clone();
+    let mut writer = tokio::spawn(async move {
+        loop {
+            let v = tokio::select! {
+                biased;
+                _ = cut.cancelled() => break,
+                v = rx.recv() => match v { Some(v) => v, None => return },
+            };
+            if cut.is_cancelled() {
+                break;
+            }
+            if sink.send(Message::Text(v.to_string().into())).await.is_err() {
+                return;
+            }
+        }
+        let e = Error::new(Code::AuthRequired, "This device was disconnected by the owner.");
+        let _ = sink.send(Message::Text(json!({ "error": e }).to_string().into())).await;
+        let _ = sink.close().await;
+    });
+    let mut feed: Option<tokio::task::JoinHandle<()>> = None;
+    let calls: Arc<std::sync::Mutex<std::collections::HashMap<u64, tokio::task::AbortHandle>>> =
+        Arc::default();
+    loop {
+        let msg = tokio::select! {
+            m = stream.next() => m,
+            _ = revoked.cancelled() => {
+                // The feed and every call still under way stop first; the writer says goodbye.
+                if let Some(f) = feed.take() {
+                    f.abort();
+                }
+                for (_, h) in calls.lock().unwrap_or_else(|p| p.into_inner()).drain() {
+                    h.abort();
+                }
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), &mut writer).await;
+                if let (Some(d), Some(s), Some((id, _))) = (&device, &sessions, &session) {
+                    s.close(d, *id);
+                }
+                return;
+            }
+        };
+        let Some(Ok(msg)) = msg else { break };
+        let Message::Text(text) = msg else { continue };
+        match serde_json::from_str::<Incoming>(&text) {
+            Ok(Incoming::Call { id, op, input, workspace }) => {
+                let ctx = app.k.ctx(actor.clone(), workspace.as_deref()).with_paired(device.is_some());
+                let (tx, done) = (tx.clone(), calls.clone());
+                let task = tokio::spawn(async move {
+                    let reply = match ctx.call(&op, input).await {
+                        Ok(v) => json!({ "id": id, "ok": v }),
+                        Err(e) => json!({ "id": id, "error": public(e) }),
+                    };
+                    done.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
+                    let _ = tx.send(reply).await;
+                });
+                calls.lock().unwrap_or_else(|p| p.into_inner()).insert(id, task.abort_handle());
+            }
+            Ok(Incoming::Cancel { cancel }) => {
+                if let Some(h) = calls.lock().unwrap_or_else(|p| p.into_inner()).remove(&cancel) {
+                    h.abort();
+                }
+            }
+            Ok(Incoming::Subscribe { id, subscribe }) => {
+                if let Some(f) = feed.take() {
+                    f.abort();
+                }
+                // A still tab may send just one frame. Listen before acknowledging the
+                // subscription, even when the feed task has not started running yet.
+                let signals = app.k.signals();
+                let _ = tx.send(json!({ "id": id, "ok": true })).await;
+                feed =
+                    Some(tokio::spawn(follow(app.k.clone(), actor.clone(), subscribe, tx.clone(), signals)));
+            }
+            Ok(Incoming::Hello { .. }) => {}
+            Err(e) => {
+                let e = Error::invalid("That message is not understood.").recovery(e.to_string());
+                let _ = tx.send(json!({ "error": e })).await;
+            }
+        }
+    }
+    if let Some(f) = feed {
+        f.abort();
+    }
+    if let (Some(d), Some(s), Some((id, _))) = (&device, &sessions, &session) {
+        s.close(d, *id);
+    }
+    writer.abort();
+}
+
+/// Replay, then follow. Durable events never skip: a slow reader is caught up from the log. Someone
+/// who is not the owner hears only their workspaces' news; `*` is all that they may hear. Their
+/// workspaces are read once: changing them ends the device's sockets.
+async fn follow(
+    k: Kernel,
+    actor: Actor,
+    s: Subscribe,
+    tx: mpsc::Sender<Value>,
+    mut signals: broadcast::Receiver<Arc<chausar_kernel::Signal>>,
+) {
+    let mut events = k.db().watch();
+    let mut cursor = s.from.unwrap_or_else(|| k.db().last_seq().unwrap_or(0));
+    let all = s.channels.iter().any(|c| c == "*");
+    let theirs = match k.theirs(&actor, None) {
+        Ok(t) => t,
+        Err(e) => return tracing::warn!(error = ?e, "could not tell which workspaces a client sees"),
+    };
+    loop {
+        match k.db().events_after(cursor, 500) {
+            Ok(batch) if !batch.is_empty() => {
+                for e in batch {
+                    cursor = e.seq;
+                    let Some(e) = k.event_for(&actor, &theirs, e) else {
+                        continue;
+                    };
+                    if tx.send(json!({ "event": e })).await.is_err() {
+                        return;
+                    }
+                }
+                continue;
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = ?e, "could not read events for a client"),
+        }
+        loop {
+            tokio::select! {
+                r = events.recv() => match r {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+                r = signals.recv() => match r {
+                    Ok(sig) if (all || s.channels.contains(&sig.channel)) && k.may_hear_signal(&actor, &theirs, &sig) => {
+                        if tx.send(json!({ "signal": &*sig })).await.is_err() { return; }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                    _ => {}
+                },
+            }
+        }
+    }
+}

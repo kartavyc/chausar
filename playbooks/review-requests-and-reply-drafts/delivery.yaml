@@ -1,0 +1,249 @@
+steps:
+  - id: visits
+    title: Take the business's visit list
+    owner: owner
+    consumes: [the visit sheet as the business sent it, rv_business]
+    produces: [rv_customer.business, rv_customer.name, rv_customer.email, rv_customer.visit_on, rv_customer.visit_ref, rv_customer.agreed, rv_customer.related, rv_customer.listed_on]
+    workflow: take-visits#import
+    how: "Save the sheet as the business sent it and give its text to the intake. Columns are read by the exact headings Name, Email, Visit date, Bill or booking number, Agreed to be contacted and Staff or family. A column that is not one of those is not read and is named to you, so a column about how a customer felt is never used. A row that cannot be read is named with its row number."
+    if_fails: A row that cannot be read is listed and left out. If a heading is wrong the whole sheet is left and you ask the business to resend it with the headings.
+  - id: reviews
+    title: Take the reviews the business sends
+    owner: owner
+    consumes: [the review sheet as the business sent it, rv_business]
+    produces: [rv_review.business, rv_review.reviewer, rv_review.stars, rv_review.review_text, rv_review.reviewed_on, rv_review.review_ref]
+    workflow: take-reviews#import
+    how: "The business copies its new reviews into a sheet with the headings Reviewer, Stars, Review date, Review and Link, and sends it. Every review is taken, whatever its stars; nothing is left out for being harsh."
+    if_fails: A row that cannot be read is listed and left out, and you ask the business to resend it.
+  - id: start
+    title: Start the business
+    owner: owner
+    consumes: [rv_business, its own mailbox marked as theirs]
+    produces: [rv_business.customer, rv_business.address, rv_business.region, rv_business.gstin]
+    workflow: start-business#begin
+    checks: [ready_to_start]
+    how: Check that their own mailbox is connected and marked as theirs, that they gave their link and their approver, that their customers agreed to be contacted, and that they asked for nothing we refuse. Then start them.
+    if_fails: A business that is not ready is not started and you are told what is missing.
+  - id: ask
+    title: Ask each customer who may be asked, the same way
+    owner: owner
+    consumes: [rv_customer, rv_business]
+    produces: [rv_customer.skip_reason, rv_customer.sequence, rv_customer.sent, rv_customer.sent_on, rv_customer.sent_month, rv_customer.dropped]
+    workflow: request-run#prepare
+    checks: [customer_agreed, customer_not_related, visit_proved, visit_recent, contact_known, request_no_reward, request_neutral, request_can_stop]
+    approval: true
+    how: "Each working morning code looks at every listed visit, in order. A visit with no agreement, a staff or family member, a visit with no number or date, a visit older than your days, no email, or a person already asked or stopped is not asked and is marked with that reason. Everyone else gets the same request, from the business's own mailbox, held for your approval. Requests that left are noted the next morning."
+    if_fails: A request that fails its wording checks is not prepared and you are told. A request that cannot be prepared, such as with no mailbox of theirs, is named to you.
+  - id: draft
+    title: Draft a reply to each new review
+    owner: reply-drafter
+    consumes: [rv_review]
+    produces: [rv_review.draft, rv_review.draft_kind, rv_review.hold_reason, rv_review.told]
+    workflow: draft-replies#drafted
+    checks: [review_names_private_matter, reply_no_private_facts, reply_no_offer, reply_no_blame, reply_length]
+    approval: true
+    how: "Each working morning the drafter writes a reply for each new review, five stars or one. A review that names a health or private matter, a draft that fails a check and a draft the same as another all get the plain thanks that confirms nothing, held for the owner's own words."
+    if_fails: A review that cannot be drafted stays new and you are told.
+  - id: letter
+    title: Send the business its new drafts in one letter
+    owner: owner
+    consumes: [rv_review, rv_business]
+    produces: [rv_review.told, rv_review.told_on, rv_review.told_month]
+    workflow: send-drafts#tell
+    approval: true
+    how: One letter a day per business lists every draft not yet sent to it, each under its review, and says that nothing has been posted and that replies are public.
+    if_fails: A letter that cannot be prepared is named to you; the drafts wait and nothing is lost.
+  - id: decide
+    title: Record what the business decides about a draft
+    owner: owner
+    consumes: [the business's word that it posted a reply, wants a change or wants none]
+    produces: [rv_review.replied_on, rv_review.feedback]
+    workflow: review-decision#which
+    checks: [posted_has_day]
+    how: When the business says it posted a reply, record the day. If it wants a change, record what it wants and the review is drafted again. If it wants no reply, record that.
+    if_fails: A reply said to be posted with no day stays as it is and the business is asked for the day.
+  - id: report
+    title: Send the month's report
+    owner: owner
+    consumes: [rv_customer, rv_review, rv_business]
+    produces: [the monthly report to the business]
+    workflow: month-report#send
+    approval: true
+    how: "On the first of the month one letter per active business shows what was recorded since the last one: visits listed, requests sent, customers not asked with each reason, reviews received by stars, and where each reply stands."
+    if_fails: A business with nothing recorded gets a letter that says so.
+
+checks:
+  - id: customer_agreed
+    title: The customer agreed to be contacted after the visit
+    applies_to: rv_customer
+    kind: rule
+    rule: "fields.agreed == true"
+    severity: block
+    fail: The list does not say they agreed to be contacted, so they are not asked.
+  - id: customer_not_related
+    title: Not staff, family or a friend of staff
+    applies_to: rv_customer
+    kind: rule
+    rule: "not fields.related"
+    severity: block
+    fail: The list marks them as staff, family or a friend of staff, so they are not asked.
+  - id: visit_proved
+    title: The visit has a number and a day that has already happened
+    applies_to: rv_customer
+    kind: rule
+    rule: "not empty(fields.visit_ref) and not empty(fields.visit_on) and days_since(fields.visit_on) >= 0"
+    severity: block
+    fail: There is no bill or booking number, or no day, or the day is still to come, so nothing shows they were a customer.
+  - id: visit_recent
+    title: The visit was recent enough
+    applies_to: rv_customer
+    kind: rule
+    rule: "not empty(fields.visit_on) and days_since(fields.visit_on) <= params.ask_within_days"
+    severity: block
+    fail: The visit was longer ago than the days you set, so they are not asked.
+  - id: contact_known
+    title: There is an email to write to
+    applies_to: rv_customer
+    kind: rule
+    rule: "not empty(fields.email)"
+    severity: block
+    fail: The list gave no email address.
+  - id: ready_to_start
+    title: The business has what we need
+    applies_to: rv_business
+    kind: rule
+    rule: "not empty(fields.contact_name) and not empty(fields.review_link) and fields.customers_agreed == true and not fields.asked_for_forbidden"
+    severity: block
+    fail: Their approver, their review link or their word that customers agreed is missing, or they asked for something we refuse.
+  - id: request_no_reward
+    title: The request offers nothing for a review
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['discount', 'free ', 'gift', 'coupon', 'voucher', 'reward', 'prize', 'cashback', 'offer', 'off your next', 'in return', 'win '])"
+    severity: block
+    fail: The request offers or hints at something in return for a review.
+  - id: request_neutral
+    title: The request asks for an honest review and does not steer it
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'honest') and not any_of(lower(text), ['5 star', 'five star', '5-star', 'positive', 'glowing', 'great review', 'good review', 'if you were happy', 'if you enjoyed', 'if you are satisfied', 'highly'])"
+    severity: block
+    fail: The request does not ask for an honest review, or it leans towards a good one.
+  - id: request_can_stop
+    title: The request says how to stop and carries a link
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'stop') and contains(text, 'http')"
+    severity: block
+    fail: The request has no way to stop, or not the business's own review link.
+  - id: review_names_private_matter
+    title: The review names a health or private matter
+    applies_to: rv_review
+    kind: rule
+    rule: "any_of(lower(fields.review_text), ['root canal', 'extraction', 'braces', 'implant', 'antibiotic', 'medicine', 'medication', 'prescri', 'diagnos', 'surgery', 'infection', 'allerg', 'pregnan', 'blood', 'symptom', 'x-ray', 'therapy', 'cancer', 'diabet', 'fever', 'rash', 'swelling', 'pain', 'biopsy', 'sick', 'vomit', 'food poison', 'hospital'])"
+    severity: block
+    fail: Not now. The review names no health or private matter, so a written draft may be tried.
+  - id: reply_no_private_facts
+    title: The reply has no number, address, link or health detail
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '@', 'http', 'www.', 'root canal', 'extraction', 'braces', 'implant', 'antibiotic', 'medicine', 'medication', 'prescri', 'diagnos', 'surgery', 'infection', 'allerg', 'pregnan', 'blood', 'symptom', 'x-ray', 'therapy', 'cancer', 'diabet', 'fever', 'rash', 'swelling', 'pain', 'biopsy', 'your visit', 'your appointment', 'your treatment', 'you came'])"
+    severity: block
+    fail: The reply holds a number, an address, a health word or a line that confirms the visit.
+  - id: reply_no_offer
+    title: The reply offers nothing and promotes nothing
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['discount', 'free ', 'gift', 'coupon', 'voucher', 'offer', 'cashback', 'refund', 'compensat', 'special price', 'book now'])"
+    severity: block
+    fail: The reply makes an offer or promotes the business.
+  - id: reply_no_blame
+    title: The reply admits no fault and accuses nobody
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['our fault', 'we admit', 'we were wrong', 'we caused', 'liab', 'legal', 'lawyer', 'fake', 'liar', 'lying', 'never came', 'not a customer', 'no record'])"
+    severity: block
+    fail: The reply admits fault, uses legal words or doubts the reviewer.
+  - id: reply_length
+    title: The reply is neither too short nor too long
+    applies_to: message
+    kind: rule
+    rule: "len(text) >= 60 and len(text) <= 700"
+    severity: block
+    fail: The reply is under sixty or over seven hundred characters.
+  - id: posted_has_day
+    title: A reply said to be posted has its day
+    applies_to: rv_review
+    kind: rule
+    rule: "state != 'posted' or not empty(fields.replied_on)"
+    severity: block
+    fail: The review is marked posted but has no day.
+  - id: plain_words
+    title: The report reads plainly
+    applies_to: message
+    kind: judge
+    rubric:
+      - Every count says what it counts, and what is not counted is said.
+      - Nothing is promised about reviews or stars, and no customer is named.
+      - A reader who owns the business could say from it what was asked, what was not and why.
+    severity: warn
+    fail: The reviewer found the report unclear or too certain; change it before approving.
+
+evidence:
+  - id: requests-log
+    what: Each customer with the reason they were asked or not asked, and each request with the day it left.
+    proves: That the same request went to everyone who could be asked, and who was left out and why.
+    kind: record
+    required_for: [ask, report]
+  - id: drafts-kept
+    what: Each review with its draft, the kind of draft, the day it went to the owner and the day the owner says it was posted.
+    proves: What was drafted, what was held for the owner's own words and what the owner posted.
+    kind: record
+    required_for: [draft, decide]
+  - id: lists-kept
+    what: Each visit list as the business sent it, with the headings that were not read.
+    proves: That nothing about how a customer felt was ever used.
+    kind: record
+    required_for: [visits]
+
+exceptions:
+  - id: customer-said-stop
+    when: A customer replies that they want no more messages, or complains about being written to.
+    handled_by: owner
+    action: Code stops them for good and on every later list. You tell the business the customer asked to stop and that they must not be contacted by any other means for reviews.
+    raise_after_hours: 24
+    detect: {type: rv_customer, state: stopped}
+  - id: asks-forbidden
+    when: A business asks for a reward for reviews, only happy customers, reviews written for them, or a review pushed off.
+    handled_by: owner
+    action: Decline in writing with the refusal letter, naming what the platform's policy says. Do not negotiate and do not start the business.
+    raise_after_hours: 24
+    detect: {type: rv_business, if: "fields.asked_for_forbidden and state != 'declined'"}
+  - id: private-review
+    when: A review names a health or private matter.
+    handled_by: owner
+    action: The business gets only a plain thanks that confirms nothing. Ask the owner to write their own words, or to call the reviewer, and never to repeat the matter in public.
+    raise_after_hours: 48
+    detect: {type: rv_review, state: held}
+  - id: hostile-review
+    when: A review looks false or breaks the platform's rules.
+    handled_by: owner
+    action: Draft nothing that accuses the reviewer. Tell the business it may flag the review from its own profile, and that we cannot remove it or press the reviewer.
+  - id: sheet-has-unread-column
+    when: A visit sheet has a column that is not one of those we read.
+    handled_by: owner
+    action: Tell the business which column was left out and that no column about how a customer felt is ever used.
+  - id: draft-waiting
+    when: A draft has been with the business for a week with no word.
+    handled_by: owner
+    action: Ask once whether they posted it, want a change or want none; do not draft it again unasked.
+    raise_after_hours: 168
+    detect: {type: rv_review, state: drafted}
+
+first_delivery:
+  - Answer the install questions, including your fee and the days after a visit that a customer may still be asked; nothing is sent until you approve it.
+  - Read the first note the weekly search prepares and change it until you would sign it.
+  - "With your first business, connect its own mailbox and mark it as theirs, and read its visit sheet with the front desk, row by row, so the agreement and staff columns mean what you think."
+  - "Approve the first day's requests yourself and read one as the customer would: does it say what it is and how to stop?"
+  - Draft its first two reviews free and read them next to the business's own replies.
+  - After three months compare your minutes on drafts and requests with the assumptions in the economics and replace the estimates.

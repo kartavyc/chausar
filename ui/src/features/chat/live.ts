@@ -1,0 +1,315 @@
+/**
+ * A conversation in memory. Stored messages come from `messages.list`; what is being written right
+ * now comes from signals and is laid over them. Signals can be lost, stored messages cannot, so the
+ * overlay is only ever used for a message that is still being written.
+ */
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type DeltaSignal,
+  type EngineError,
+  type Message,
+  type Part,
+  type PartSignal,
+  type RunSignal,
+  asError,
+  useCall,
+  useCurrentServer,
+  useEvents,
+  useOp,
+  useSignal,
+  useWorkspace,
+} from "@/engine";
+
+const PAGE = 40;
+
+/**
+ * Parts newer than the stored ones, which of them each item of arriving text belongs to, and pieces
+ * that came while something before them was missing.
+ */
+type Overlay = {
+  parts: Map<number, Part>;
+  items: Map<string, number>;
+  early: DeltaSignal[];
+  version: number;
+};
+const NONE: Part[] = [];
+
+const isWriting = (p: Part | undefined): p is Extract<Part, { type: "text" | "thinking" }> =>
+  p?.type === "text" || p?.type === "thinking";
+
+export class Transcript {
+  private byId = new Map<string, Message>();
+  private live = new Map<string, Overlay>();
+  private watchers = new Set<() => void>();
+  private writers = new Map<string, Set<() => void>>();
+  private waiting = false;
+  private touched = new Set<string>();
+  private mending = new Set<string>();
+  private fetch?: (id: string) => Promise<Message>;
+  list: Message[] = [];
+  /** Everything from the first message on has been loaded. */
+  complete = false;
+
+  subscribe = (f: () => void) => {
+    this.watchers.add(f);
+    return () => void this.watchers.delete(f);
+  };
+  getList = () => this.list;
+  /** How to get one message as the engine has it now. */
+  fetchWith(f: (id: string) => Promise<Message>) {
+    this.fetch = f;
+  }
+  has = (id: string) => this.byId.has(id);
+
+  private changed() {
+    this.list = [...this.byId.values()].toSorted((a, b) => a.seq - b.seq);
+    for (const f of this.watchers) f();
+  }
+
+  /** The newest page, as the engine has it now. Newest first. */
+  newest(page: Message[], limit = PAGE) {
+    const low = page.at(-1)?.seq ?? Infinity;
+    const seen = new Set(page.map((m) => m.id));
+    const gap = this.list.length > 0 && page.length === limit && !page.some((m) => this.byId.has(m.id));
+    for (const m of this.list) {
+      // Missing from a page that covers it means deleted; a page that touches nothing we hold
+      // means we slept through more than a page, so older ones are fetched again on scrolling up.
+      if (gap || ((m.seq >= low || page.length < limit) && !seen.has(m.id))) this.byId.delete(m.id);
+    }
+    if (page.length < limit) this.complete = true;
+    else if (gap) this.complete = false;
+    this.put(page);
+  }
+  older(page: Message[], limit = PAGE) {
+    if (page.length < limit) this.complete = true;
+    this.put(page);
+  }
+  put(messages: Message[]) {
+    for (const m of messages) {
+      const old = this.byId.get(m.id);
+      if (old && old.updated_at > m.updated_at) continue;
+      this.byId.set(m.id, m);
+      if (m.state !== "writing") {
+        this.live.delete(m.id);
+        this.cache.delete(m.id);
+      } else this.catchUp(m);
+      this.touched.add(m.id);
+    }
+    this.changed();
+    this.flush();
+  }
+  remove(id: string) {
+    if (this.byId.delete(id)) this.changed();
+  }
+
+  // --- what is being written ---
+
+  private overlay(id: string): Overlay {
+    let o = this.live.get(id);
+    if (!o) this.live.set(id, (o = { parts: new Map(), items: new Map(), early: [], version: 0 }));
+    o.version++;
+    return o;
+  }
+  /** More text for a part that was announced before it. */
+  delta(d: DeltaSignal) {
+    const o = this.overlay(d.message_id);
+    if (!this.add(o, d)) {
+      o.early.push(d);
+      void this.mend(d.message_id);
+    }
+    this.touch(d.message_id);
+  }
+  /** False when something before it has not arrived: this screen opened in the middle, or one was lost. */
+  private add(o: Overlay, { message_id, item, at: from, text }: DeltaSignal): boolean {
+    const stored = this.byId.get(message_id)?.parts ?? [];
+    const at = (i: number) => o.parts.get(i) ?? stored[i];
+    let i = o.items.get(item);
+    if (i === undefined) {
+      // A delta names its item and not its place. The newest text nobody has claimed is its own.
+      const taken = new Set(o.items.values());
+      i = Math.max(stored.length, ...[...o.parts.keys()].map((k) => k + 1)) - 1;
+      while (i >= 0 && (taken.has(i) || !isWriting(at(i)))) i--;
+      if (i < 0) return false;
+      o.items.set(item, i);
+    }
+    const part = at(i);
+    if (!isWriting(part)) return true;
+    if (part.text.length < from) return false;
+    // The stored text may already hold this piece, or the start of it.
+    if (part.text.length < from + text.length)
+      o.parts.set(i, { ...part, text: part.text.slice(0, from) + text });
+    return true;
+  }
+  /** A newer stored copy: keep whichever text is longer, then add what was waiting for it. */
+  private catchUp(m: Message) {
+    const o = this.live.get(m.id);
+    if (!o) return;
+    for (const [i, p] of o.parts) {
+      const s = m.parts[i];
+      if (isWriting(s) && isWriting(p) && s.text.length > p.text.length) o.parts.delete(i);
+    }
+    o.early = o.early.filter((d) => !this.add(o, d));
+    o.version++;
+  }
+  /** The engine saves half-written text every second or two, so the missing words come soon. */
+  private async mend(id: string) {
+    if (!this.fetch || this.mending.has(id)) return;
+    this.mending.add(id);
+    for (let i = 0; i < 8 && this.live.get(id)?.early.length; i++) {
+      const m = await this.fetch(id).catch(() => null);
+      if (m) this.put([m]);
+      if (this.live.get(id)?.early.length) await new Promise((r) => setTimeout(r, 500));
+    }
+    this.mending.delete(id);
+  }
+  part({ message_id, index, part }: PartSignal) {
+    this.overlay(message_id).parts.set(index, part);
+    this.touch(message_id);
+  }
+  /** Many small pieces a second become one redraw a frame, and only of the message they are in. */
+  private touch(id: string) {
+    this.touched.add(id);
+    if (this.waiting) return;
+    this.waiting = true;
+    requestAnimationFrame(() => {
+      this.waiting = false;
+      this.flush();
+    });
+  }
+  private flush() {
+    const ids = [...this.touched];
+    this.touched.clear();
+    for (const id of ids) for (const f of this.writers.get(id) ?? []) f();
+  }
+  onWriting(id: string, f: () => void) {
+    const set = this.writers.get(id) ?? new Set();
+    this.writers.set(id, set.add(f));
+    return () => void set.delete(f);
+  }
+  private cache = new Map<string, { base: Message; version: number; parts: Part[] }>();
+  partsOf(id: string): Part[] {
+    const m = this.byId.get(id);
+    if (!m) return NONE;
+    const o = this.live.get(id);
+    if (!o || m.state !== "writing") return m.parts;
+    const old = this.cache.get(id);
+    if (old && old.base === m && old.version === o.version) return old.parts;
+    const parts = [...m.parts];
+    for (const [i, p] of o.parts) parts[i] = p;
+    const out = parts.filter(Boolean);
+    this.cache.set(id, { base: m, version: o.version, parts: out });
+    return out;
+  }
+}
+
+// Kept while the app is open, so going back to a conversation is instant.
+const open = new Map<string, Transcript>();
+function transcriptFor(key: string): Transcript {
+  let one = open.get(key);
+  if (!one) {
+    open.set(key, (one = new Transcript()));
+    if (open.size > 30) open.delete(open.keys().next().value ?? "");
+  }
+  return one;
+}
+
+/**
+ * Answers that were cut off and then written again in full by the same piece of work. The full one
+ * says it all, so the first try is folded away. Returns their ids.
+ */
+export function writtenAgain(messages: Message[]): Set<string> {
+  const full = new Set<string>();
+  const again = new Set<string>();
+  for (const m of messages.toReversed()) {
+    if (!m.run_id || m.sender.kind !== "agent") continue;
+    if (m.state === "complete") full.add(m.run_id);
+    else if (m.state === "failed" && full.has(m.run_id)) again.add(m.id);
+  }
+  return again;
+}
+
+export function useTranscript(conversation: string) {
+  const server = useCurrentServer();
+  const workspace = useWorkspace();
+  const call = useCall();
+  const me = useOp("people.me", {}).data;
+  const reader = me?.device_id ?? me?.role ?? "";
+  const store = transcriptFor(JSON.stringify([server.id, workspace.id, reader, conversation]));
+  const latest = useOp("messages.list", { conversation_id: conversation, limit: PAGE });
+  const messages = useSyncExternalStore(store.subscribe, store.getList);
+  const [older, setOlder] = useState<{ busy: boolean; error: EngineError | null }>({
+    busy: false,
+    error: null,
+  });
+
+  useEffect(() => {
+    store.fetchWith((id) => call("messages.get", { id }));
+  }, [call, store]);
+  useEffect(() => {
+    if (latest.data) store.newest(latest.data);
+  }, [latest.data, store]);
+  useSignal(conversation, (s) => {
+    if (s.kind === "delta") store.delta(s.data as DeltaSignal);
+    if (s.kind === "part") store.part(s.data as PartSignal);
+  });
+  // Older messages are not in the live page, so follow changes to them one by one.
+  useEvents((e) => {
+    if (e.topic !== "messages" || !e.entity_id || !store.has(e.entity_id)) return;
+    const id = e.entity_id;
+    if (latest.data?.some((m) => m.id === id)) return;
+    call("messages.get", { id }).then(
+      (m) => store.put([m]),
+      (x) => asError(x).code === "not_found" && store.remove(id),
+    );
+  });
+
+  const loadOlder = useCallback(async () => {
+    const first = store.list[0];
+    if (!first || store.complete) return;
+    setOlder({ busy: true, error: null });
+    try {
+      store.older(
+        await call("messages.list", { conversation_id: conversation, before: first.id, limit: PAGE }),
+      );
+      setOlder({ busy: false, error: null });
+    } catch (x) {
+      setOlder({ busy: false, error: asError(x) });
+    }
+  }, [call, conversation, store]);
+
+  /** Load back to a message, for search results, replies and pins. */
+  const reach = useCallback(
+    async (id: string): Promise<boolean> => {
+      for (let i = 0; i < 50 && !store.has(id) && !store.complete; i++) {
+        const first = store.list[0];
+        if (!first) break;
+        store.older(
+          await call("messages.list", { conversation_id: conversation, before: first.id, limit: 100 }),
+          100,
+        );
+      }
+      return store.has(id);
+    },
+    [call, conversation, store],
+  );
+  return { store, messages, latest, loadOlder, older, reach, reader };
+}
+
+/** The parts of one message, redrawn as they arrive. */
+export function useParts(store: Transcript, id: string): Part[] {
+  return useSyncExternalStore(
+    useCallback((f) => store.onWriting(id, f), [store, id]),
+    () => store.partsOf(id),
+  );
+}
+
+/** What the working agent is doing this moment, in a few words. */
+export function useRunStep(conversation: string): Map<string, RunSignal> {
+  const [runs, setRuns] = useState<Map<string, RunSignal>>(new Map());
+  useSignal(conversation, (s) => {
+    if (s.kind !== "run") return;
+    const r = s.data as RunSignal;
+    setRuns((m) => new Map(m).set(r.run_id, r));
+  });
+  return runs;
+}

@@ -1,0 +1,61 @@
+note: Invented shops and people. None is real.
+records:
+  - ref: glow
+    type: sm_shop
+    state: active
+    fields:
+      name: Glow Salon
+      contact_name: Meera Kulkarni
+      email: meera@glowsalon.example
+      kind_of_shop: salon
+      regulated: false
+      offer_now: "Haircut and spa, 20 percent off until 31 December"
+      can_send_pictures: true
+      page_access: true
+  - ref: leaf
+    type: sm_shop
+    state: active
+    fields:
+      name: Leaf Boutique
+      contact_name: Sunil Deshpande
+      email: sunil@leafboutique.example
+      kind_of_shop: boutique
+      regulated: false
+      offer_now: "Festive kurtas, second one at half price this week"
+      can_send_pictures: true
+      page_access: true
+  - ref: sunrise
+    type: sm_shop
+    state: found
+    fields:
+      name: Sunrise Cafe
+      contact_name: Pooja Pawar
+      email: pooja@sunrisecafe.example
+      found_at: https://sunrisecafe.example/contact
+      found_note: The newest post on its Facebook page is from September.
+      page_access: false
+      gave_password: false
+  - ref: glow-1
+    type: sm_picture
+    state: usable
+    fields: {shop: glow, name: glow-1.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: glow-2
+    type: sm_picture
+    state: usable
+    fields: {shop: glow, name: glow-2.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: glow-3
+    type: sm_picture
+    state: usable
+    fields: {shop: glow, name: glow-3.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: leaf-1
+    type: sm_picture
+    state: usable
+    fields: {shop: leaf, name: leaf-1.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: leaf-2
+    type: sm_picture
+    state: usable
+    fields: {shop: leaf, name: leaf-2.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: leaf-3
+    type: sm_picture
+    state: usable
+    fields: {shop: leaf, name: leaf-3.jpg, received_on: 2026-12-01, people_agreed: true}

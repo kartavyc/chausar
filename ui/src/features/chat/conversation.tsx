@@ -1,0 +1,387 @@
+/** One conversation: what was said, what is happening, what waits in line, and where to write. */
+import { useDraftWriter } from "./draft-writer";
+import { InitialChat } from "./initial";
+import { Activity } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDesktopDrop } from "./desktop-drop";
+import { type Conversation, type Message, useAction, useCall, useOp } from "@/engine";
+import { t, tn } from "@/i18n";
+import { Button, ErrorNote, Tip, cost, count, cx, useShortcut } from "@/kit";
+import { useAgents } from "@/features/agents/use-agents";
+import { agentName } from "@/features/agents/names";
+import { LookOnly } from "@/shell/look-only";
+import { useMay } from "@/shell/role";
+import { useAsleep } from "@/shell/asleep";
+import { ChatModel } from "./chat-model";
+import { Composer, type ComposerHandle } from "./composer";
+import { useRunStep, useTranscript } from "./live";
+import { Queue } from "./queue";
+import { MessageReader, ReadingBar, useReader } from "./reader";
+import { TranscriptView, type TranscriptHandle } from "./transcript";
+import { openPanel } from "@/shell/panel";
+import { EditRoutine } from "@/features/routines/edit";
+import { ChatHelpers } from "./helpers";
+import { WorkingLine } from "./working-line";
+import { Audience } from "./audience";
+import { SkillTarget } from "./use-here";
+import { AddQuote } from "./apps";
+
+export function ConversationView({
+  conversation: c,
+  goTo,
+  beside,
+  docked,
+}: {
+  conversation: Conversation;
+  /** A message to show, from search or a pin. */
+  goTo?: string | null;
+  /** In the side panel, where the main conversation keeps its keys. */
+  beside?: boolean;
+  docked?: boolean;
+}) {
+  const data = useTranscript(c.id);
+  const speech = useReader(c.id);
+  const { byId } = useAgents();
+  const steps = useRunStep(c.id);
+  const call = useCall();
+  const stop = useAction("runs.stop", { quiet: true });
+  const writable = useMay("messages.send");
+  const writer = useDraftWriter(c.id, writable && c.state !== "archived");
+  const writes = writer.owns;
+  const mayStop = useMay("runs.stop");
+  const asleep = useAsleep();
+  const [follow, setFollow] = useState<{ prompt: string; conversation_id: string; agent_id?: string } | null>(
+    null,
+  );
+  const pendingReply = useRef<string | null>(null);
+  const view = useRef<TranscriptHandle>(null);
+  const composer = useRef<ComposerHandle>(null);
+  const here = c.agent_ids.flatMap((id) => byId.get(id) ?? []);
+  const only = here.length === 1 ? here[0] : undefined;
+  const canStop = mayStop && c.active.length > 0;
+  const working = !asleep && c.state === "open" && c.active.some((r) => r.state === "working");
+  // A slow request only ties up the work it names. A newer reply can still be stopped.
+  const pending = stop.isPending ? stop.variables.expected_run_ids : null;
+  const stopping = pending?.length === c.active.length && c.active.every((run) => pending.includes(run.id));
+  const stopAll = () => {
+    if (canStop && !stopping)
+      stop.mutate({ conversation_id: c.id, expected_run_ids: c.active.map((run) => run.id) });
+  };
+  useShortcut("mod+.", stopAll, canStop && !beside);
+
+  const last = data.messages.length > 0;
+  useEffect(() => {
+    if (goTo && last) void view.current?.goTo(goTo);
+  }, [goTo, last]);
+  const { take } = writer;
+  useEffect(() => {
+    if (writes && pendingReply.current) composer.current?.replyTo(pendingReply.current);
+    if (writes || writer.state !== "waiting") pendingReply.current = null;
+  }, [writes, writer.state]);
+  const onReply = useCallback(
+    (m: Message) => {
+      if (writes) composer.current?.replyTo(m.id);
+      else {
+        pendingReply.current = m.id;
+        take();
+      }
+    },
+    [writes, take],
+  );
+  const drop = useDrop((files) => composer.current?.add(files));
+  useDesktopDrop(composer);
+  const recent = c.state === "open" && !asleep && !c.active.length && (
+    <RecentWork id={c.id} draft={writes ? () => composer.current?.continuation() : undefined} />
+  );
+
+  return (
+    <div ref={speech.pane} className="relative flex h-full min-h-0 flex-col" {...(writes ? drop.on : {})}>
+      {last || !data.latest.data ? (
+        <MessageReader value={speech.owned}>
+          <SkillTarget
+            value={
+              writes &&
+              c.state === "open" &&
+              !asleep &&
+              only &&
+              c.agent_ids.length === 1 &&
+              c.kind !== "group"
+                ? { agent: only, area: writer.area, focus: () => composer.current?.focus() }
+                : null
+            }
+          >
+            <AddQuote
+              value={writes && c.state !== "archived" ? (words) => composer.current?.quote(words) : null}
+            >
+              <TranscriptView
+                key={data.reader}
+                conversation={c}
+                beside={Boolean(beside)}
+                jump={Boolean(goTo)}
+                data={data}
+                onReply={onReply}
+                ref={view}
+                onFollow={
+                  c.state === "open" && writes && !asleep
+                    ? (prompt) =>
+                        setFollow({
+                          prompt,
+                          conversation_id: c.id,
+                          agent_id: c.agent_ids[0],
+                        })
+                    : undefined
+                }
+              />
+            </AddQuote>
+          </SkillTarget>
+        </MessageReader>
+      ) : (
+        <InitialChat
+          conversation={c}
+          composer={composer}
+          area={writer.area}
+          docked={docked}
+          writable={writes && !asleep}
+          beside={beside}
+        />
+      )}
+      {!beside && <ChatHelpers key={c.id} conversation={c} />}
+      <WorkingLine conversation={c} asleep={asleep} steps={steps} />
+      <div className="mx-auto w-full max-w-[47rem] px-6 pb-4 narrow:px-3 narrow:pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <ReadingBar key={speech.owned.scope} source={speech} messages={data.messages} />
+        <Queue key={c.id} chat={c} enabled={writes && !stopping && !asleep && c.state === "open"} />
+        <Standing conversation={c} />
+        {stop.error && stop.variables.conversation_id === c.id && (
+          <ErrorNote
+            error={stop.error}
+            action={
+              <Button size="sm" onClick={() => stop.reset()}>
+                {t("Dismiss")}
+              </Button>
+            }
+          />
+        )}
+        {(!writes || c.state === "archived") && (
+          <div className="@container flex min-w-0 flex-wrap items-center gap-x-1 pb-1">
+            <Audience />
+            <ChatModel conversation={c} team={here} readOnly />
+            {recent}
+          </div>
+        )}
+        {c.state !== "archived" && !writable && <LookOnly />}
+        {c.state !== "archived" && writable && !writes && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3">
+            <p role="status" className="min-w-[12rem] flex-1 text-sm text-fg2">
+              {writer.state === "unavailable"
+                ? t("Reopen the chat to edit your draft.")
+                : writer.state === "busy"
+                  ? t(
+                      "Finish the send, recording or other action in the other window first. Local attachments stay there.",
+                    )
+                  : t("Your draft is open in another window.")}
+            </p>
+            {canStop && (
+              <Button size="sm" busy={stopping} onClick={stopAll}>
+                {t("Stop")}
+              </Button>
+            )}
+            {writer.state !== "unavailable" && (
+              <Button size="sm" onClick={writer.take}>
+                {t("Continue writing here")}
+              </Button>
+            )}
+          </div>
+        )}
+        {writer.separate && writes && (
+          <p className="pb-1 text-xs text-fg2">{t("Drafts stay separate in this window.")}</p>
+        )}
+        {c.state !== "archived" && writes && (
+          <Composer
+            ref={composer}
+            draftKey={writer.area}
+            conversationId={c.id}
+            recent={recent}
+            messages={!beside && !asleep && !goTo ? data.messages : undefined}
+            conversation={c}
+            placeholder={
+              only
+                ? t("Message {name}", { name: agentName(only) })
+                : here[0]
+                  ? t("Message {name} or @mention another agent", { name: agentName(here[0]) })
+                  : t("Message everyone here")
+            }
+            team={here}
+            working={working}
+            steers={only?.steer ?? true}
+            onStop={canStop ? stopAll : undefined}
+            stopping={stopping}
+            autoFocus
+            onSend={async (d) => {
+              // For groups the engine handles @everyone, names that overlap and replies in order.
+              await call("messages.send", {
+                conversation_id: c.id,
+                ...d,
+                to: c.kind === "group" ? [] : d.to,
+              });
+              view.current?.toEnd();
+            }}
+          />
+        )}
+      </div>
+      {follow?.conversation_id === c.id && (
+        <EditRoutine
+          followUp={follow}
+          onClose={() => setFollow(null)}
+          onSaved={(id) => {
+            setFollow(null);
+            openPanel("routine", id);
+          }}
+        />
+      )}
+      {drop.over && (
+        <div className="anim-fade pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-bg/90 text-lg font-medium">
+          {t("Drop to attach")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The latest attempt can have ended without a visible reply, including at a usage limit. */
+function RecentWork({ id, draft }: { id: string; draft?: () => void }) {
+  const may = useMay("runs.list");
+  const work = useOp(
+    "runs.list",
+    { conversation_id: id, limit: 1 },
+    { enabled: may, topics: ["messages", "runs"] },
+  );
+  const inspect = useMay("runs.get");
+  const run = work.data?.[0];
+  const { byId } = useAgents();
+  if (!inspect || !run || !["stopped", "failed", "over_budget", "done"].includes(run.state)) return null;
+  const used = (run.used.input_tokens ?? 0) + (run.used.output_tokens ?? 0);
+  const label =
+    run.state === "failed"
+      ? t("Reply interrupted")
+      : run.state === "over_budget"
+        ? t("Work reached its limit")
+        : run.state === "stopped"
+          ? t("Work stopped")
+          : t("Last reply");
+  const usage = [
+    used && tn(used, "{n} token", "{n} tokens", { n: count(used) }),
+    run.used.cost_micros && cost(run.used.cost_micros),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const detail = [label, agentName(byId.get(run.agent_id)), usage].filter(Boolean).join(" · ");
+  // A finished reply only needs a receipt. Problems always keep their explanation and action.
+  if (run.state === "done") {
+    return (
+      <Tip text={detail}>
+        <Button
+          kind="ghost"
+          size="sm"
+          icon={Activity}
+          aria-label={detail}
+          className="max-w-full px-1.5! text-xs! font-normal!"
+          onClick={() => openPanel("run", run.id)}
+        >
+          <span className="hidden truncate @min-[40rem]:inline">{label}</span>
+          {!!run.used.cost_micros && <span>{cost(run.used.cost_micros)}</span>}
+        </Button>
+      </Tip>
+    );
+  }
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-2 pb-1 text-sm text-fg2">
+      <button
+        type="button"
+        className="min-w-0 truncate rounded-md py-1 text-left hover:underline"
+        onClick={() => openPanel("run", run.id)}
+      >
+        {detail}
+      </button>
+      {run.state === "stopped" && draft && (
+        <Button size="sm" onClick={draft}>
+          {t("Draft a continuation")}
+        </Button>
+      )}
+      {(run.state === "failed" || run.state === "over_budget") && (
+        <Button size="sm" onClick={() => openPanel("run", run.id)}>
+          {run.state === "over_budget" ? t("Review limits") : t("Review interrupted work")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Paused or put away: say so, and how to carry on. */
+function Standing({ conversation: c }: { conversation: Conversation }) {
+  const resume = useAction("conversations.resume");
+  const restore = useAction("conversations.restore");
+  const mayResume = useMay("conversations.resume");
+  const mayRestore = useMay("conversations.restore");
+  const queue = useOp(
+    "messages.queue",
+    { conversation_id: c.id },
+    {
+      enabled: c.state === "archived" && c.queued > 0,
+      topics: ["queued_messages", "conversations", "runs"],
+    },
+  );
+  if (c.state === "open") return null;
+  const away = c.state === "archived";
+  return (
+    <div className={cx("flex items-center gap-3 px-1 text-fg2", away ? "py-2" : "pb-2")}>
+      <p className="min-w-0 flex-1">
+        {away ? t("This conversation is archived.") : t("Paused. What you write waits in line.")}
+        {away && queue.data?.some((m) => m.state === "waiting") && (
+          <> {t("Opening it again will release queued messages.")}</>
+        )}
+      </p>
+      {(away ? mayRestore : mayResume) && (
+        <Button
+          size="sm"
+          busy={resume.isPending || restore.isPending}
+          onClick={() => (away ? restore : resume).mutate({ id: c.id })}
+        >
+          {away ? t("Open it again") : t("Resume")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function useDrop(add: (f: Iterable<File>) => void) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+  const latest = useRef(add);
+  useEffect(() => {
+    latest.current = add;
+  });
+  const on = useMemo(
+    () => ({
+      onDragEnter: (e: React.DragEvent) => {
+        if (!hasFiles(e)) return;
+        depth.current++;
+        setOver(true);
+      },
+      onDragLeave: (e: React.DragEvent) => {
+        if (!hasFiles(e)) return;
+        if (--depth.current <= 0) setOver(false);
+      },
+      onDragOver: (e: React.DragEvent) => hasFiles(e) && e.preventDefault(),
+      onDrop: (e: React.DragEvent) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        depth.current = 0;
+        setOver(false);
+        latest.current(e.dataTransfer.files);
+      },
+    }),
+    [],
+  );
+  return { over, on };
+}

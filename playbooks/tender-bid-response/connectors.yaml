@@ -1,0 +1,11 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Every note, checklist and bid pack to a client leaves from your own mailbox, after you have approved its exact words. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until it is connected nothing is sent. Nothing leaves from any other address.
+  - id: web
+    title: Public pages
+    why: Finding businesses to write to means reading their own public pages. It only reads, and only where the page's rules allow it.
+    tools: [web.fetch]
+    manual: Without it you look at the pages yourself and type what you find in.

@@ -1,0 +1,154 @@
+format: 1
+id: compliance-renewal-calendar
+version: 1.0.1
+title: Renewal and filing calendar desk
+summary: Keep a small business's licence renewals and filing dates in one register, each checked against an official page, remind the owner at 30, 14, 7 and 1 days with the document to get ready, and record the acknowledgement when it is done.
+category: administration
+tags: [compliance, renewals, filings, licences, small-business]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: calendar
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your calendar business called, as clients and accountants will see it?
+    kind: text
+    sample: Duedate Desk
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Anjali Deshpande
+    shareable: false
+  - id: city
+    question: Which city do you look for chartered accountants and company secretaries in?
+    help: The weekly search for firms who look after small businesses looks here.
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to clients and accountants?
+    help: Your own mailbox. Reminders to a client leave from it, so a client sees one sender for every date.
+    kind: connection
+    sample: con_desk
+  - id: monthly_fee
+    question: What do you charge a client each month to keep their calendar and send their reminders?
+    help: Weigh how many items a client has and how often the dates change. What a CA charges for filing is not the same service; see the sources.
+    kind: money
+    sample: "2500"
+  - id: part_months
+    question: When a client starts or leaves partway through a month, how is that month's fee charged?
+    help: "Full month: the whole monthly fee. By days: only the days they were with you."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: recheck_days
+    question: How many days may pass after an official page was read before a date is read again, and no reminder goes on it until it is?
+    help: Dates move by notification. A date read longer ago than this is shown to the client as "to be checked again" and no reminder goes out on it.
+    kind: integer
+    default: 90
+  - id: payment_terms_days
+    question: How many days do your clients have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details exactly as they should appear on the note that goes with your invoice.
+    help: Never a password or a card number.
+    kind: text
+    sample: "Duedate Desk, UPI duedate@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    sample: igst
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998599"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: research-in-public
+    title: The desk lead may read public web pages when looking for accountants
+    why: The weekly search reads firms' own public pages. It only reads; it never fills in forms, signs in, or goes near a government portal.
+    rule: allow
+    tools: [browser.read]
+    agents: [desk-lead]
+    count_per_day: 40
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [desk-lead, reply-reader]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a client
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: razorpay-calendar
+    title: Compliance calendar for startups 2026
+    publisher: Razorpay Rize
+    url: https://razorpay.com/rize/blogs/compliance-calendar-for-startups-2026/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A free aggregator calendar listing recurring dates (annual GST return, quarterly TDS, monthly provident fund and state insurance, directors' KYC). A vendor page, not a notification; every date used for a client is read again on the official page.
+  - id: taxclue-checklist
+    title: Complete compliance checklist for MSMEs in India
+    publisher: TaxClue
+    url: https://taxclue.in/blog/complete-compliance-checklist-for-msmes-in-india
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: A second aggregator list of the same kinds of dates, used to see which items a small business of a given kind usually has. Secondary, and the dates in it conflict with other lists in places.
+  - id: taxguru-roc
+    title: ROC compliance calendar
+    publisher: TaxGuru
+    url: https://taxguru.in/company-law/roc-compliance-calendar.html
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: That a company's registrar filing dates depend on its own meeting dates, so another company's calendar cannot be copied. Why each date is read for the client and not taken from a list.
+  - id: shop-licence-guide
+    title: Shop and establishment licence registration 2026
+    publisher: CleverCoins
+    url: https://clevercoins.org/shop-establishment-act-registration-2026/
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: That shop and establishment licence rules, renewal periods and penalties differ by state. A secondary page; the state's own labour department page is the source for a client.
+  - id: shop-licence-renewal
+    title: How do I renew my shop and establishment licence and how long is it valid
+    publisher: Echai Ventures
+    url: https://echai.ventures/startingup/registrations-notices/how-do-i-renew-my-shop-and-establishment-licence-and-how-long-is-it-valid
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: That some states issue a licence valid for life and others a licence to renew. Secondary; why a licence with no expiry is recorded as "no expiry, checked" and not left empty.
+  - id: expiration-failures
+    title: Real world failures from missed contract renewals
+    publisher: Expiration Reminder
+    url: https://www.expirationreminder.com/blog/real-world-failures-missed-contract-renewals
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Vendor anecdotes of losses after a missed renewal. Not audited; used only to describe the moment people buy.
+
+changes:
+  - "1.0.0: first release."

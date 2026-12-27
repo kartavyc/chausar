@@ -1,0 +1,195 @@
+{
+ "id": "record-recovery",
+ "title": "Record what came back on a finding",
+ "summary": "The seller says money came back on a finding. You record the amount, the day and the marketplace's or the bank's reference. Code refuses an amount larger than the finding and moves the finding to recovered. Nothing is recorded without a reference.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "finding_id",
+    "label": "Finding",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "amount",
+    "label": "Amount that came back, in rupees",
+    "kind": "number",
+    "required": true
+   },
+   {
+    "id": "received_on",
+    "label": "Day it came back",
+    "kind": "date",
+    "required": true
+   },
+   {
+    "id": "reference",
+    "label": "Marketplace or bank reference",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "finding",
+    "kind": "tool",
+    "title": "The finding",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.finding_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "within",
+    "kind": "condition",
+    "title": "Not more than the finding?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (trigger.amount * 100) | round | int }}",
+       "op": "lte",
+       "to": "{{ nodes.finding.output.fields.amount.minor }}"
+      },
+      {
+       "value": "{{ trigger.reference | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Record it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.finding_id }}",
+      "fields": {
+       "recovered_amount": {
+        "minor": "{{ (trigger.amount * 100) | round | int }}",
+        "currency": "INR"
+       },
+       "recovered_on": "{{ trigger.received_on }}",
+       "recovery_reference": "{{ trigger.reference }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "recover",
+    "kind": "tool",
+    "title": "Mark it recovered",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.finding_id }}",
+      "event": "recover"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "refused",
+    "kind": "human",
+    "title": "This recovery was not recorded: it needs a reference and can",
+    "config": {
+     "question": "This recovery was not recorded: it needs a reference and cannot be more than the finding, which is {{ nodes.finding.output.fields.amount.minor }} paise. Ask the seller.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not recorded",
+    "config": {},
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "finding"
+   },
+   {
+    "from": "finding",
+    "to": "within"
+   },
+   {
+    "from": "within",
+    "to": "record",
+    "port": "yes"
+   },
+   {
+    "from": "within",
+    "to": "refused",
+    "port": "no"
+   },
+   {
+    "from": "record",
+    "to": "recover"
+   },
+   {
+    "from": "recover",
+    "to": "done"
+   },
+   {
+    "from": "refused",
+    "to": "waiting"
+   }
+  ]
+ }
+}

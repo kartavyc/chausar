@@ -1,0 +1,56 @@
+# A reminder is prepared, then a notification moves the date before the owner approves it; the reminder for the old date does not go. The new date starts its own reminders, and when the item is done the next one follows the rule, not the moved date. The client, the dates and the notification are invented. The dates are counted from the day this scenario starts, which is the day after the story ends.
+id: a-date-moves
+title: A notification moves a date after its reminder is prepared, and the next date still follows the rule
+kind: normal
+fixtures: [fixtures/clients.yaml]
+steps:
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - workflow:
+      id: record-extension
+      input:
+        item_id: "$fixture:lotus-gst"
+        new_due_on: "2027-03-19"
+        notification: "Notification 07/2027, issued the week before"
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-gst"}
+      expect: {"output": {"fields": {"due_on": "2027-03-19", "extension_note": "Notification 07/2027, issued the week before"}}}
+  - approve: {expect: 2}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "rekha@lotuslane.example", "contains": "Monthly GST return"}
+      expect: {"output": {"count": 0}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "rekha@lotuslane.example", "contains": "Shop and establishment licence"}
+      expect: {"output": {"count": 1}}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$fixture:lotus-shop"
+        done_on: "2027-02-12"
+        ack_reference: "SE-2027-0900"
+      expect: {}
+  - next_day: {days: 31}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "rekha@lotuslane.example", "contains": "Monthly GST return"}
+      expect: {"output": {"count": 1}}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$fixture:lotus-gst"
+        done_on: "2027-03-05"
+        ack_reference: "ARN-0130-5521"
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}, {"field": "what", "op": "eq", "value": "Monthly GST return"}, {"field": "state", "op": "eq", "value": "draft"}], "limit": 5}
+      expect: {"output": {"total": 1, "rows": [{"fields": {"due_on": "2027-04-04", "rule_due_on": "2027-04-04"}}]}}

@@ -1,0 +1,101 @@
+[
+ {
+  "additionalPlain": "",
+  "additional": "",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Bengaluru, India",
+   "team": "Product",
+   "allLocations": [
+    "Bengaluru, India"
+   ]
+  },
+  "createdAt": "{{ms-3}}",
+  "descriptionPlain": "Orbit Labs builds planning tools for hospitals.\n- Own the product roadmap\n- 5+ years in product management",
+  "description": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>",
+  "id": "lev-000",
+  "lists": [
+   {
+    "text": "You will",
+    "content": "<li>Run discovery</li>"
+   }
+  ],
+  "text": "Product Manager 0",
+  "country": "IN",
+  "workplaceType": "hybrid",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "",
+  "descriptionBodyPlain": "",
+  "hostedUrl": "https://jobs.lever.co/orbitlabs/lev-000",
+  "applyUrl": "https://jobs.lever.co/orbitlabs/lev-000/apply"
+ },
+ {
+  "additionalPlain": "",
+  "additional": "",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Bengaluru, India",
+   "team": "Product",
+   "allLocations": [
+    "Bengaluru, India"
+   ]
+  },
+  "createdAt": "{{ms-3}}",
+  "descriptionPlain": "Orbit Labs builds planning tools for hospitals.\n- Own the product roadmap\n- 5+ years in product management",
+  "description": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>",
+  "id": "lev-001",
+  "lists": [
+   {
+    "text": "You will",
+    "content": "<li>Run discovery</li>"
+   }
+  ],
+  "text": "Product Manager 1",
+  "country": "IN",
+  "workplaceType": "hybrid",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "",
+  "descriptionBodyPlain": "",
+  "hostedUrl": "https://jobs.lever.co/orbitlabs/lev-001",
+  "applyUrl": "https://jobs.lever.co/orbitlabs/lev-001/apply",
+  "salaryRange": {
+   "min": 2500000,
+   "max": 3500000,
+   "currency": "INR",
+   "interval": "per-year-salary"
+  }
+ },
+ {
+  "additionalPlain": "",
+  "additional": "",
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Bengaluru, India",
+   "team": "Product",
+   "allLocations": [
+    "Bengaluru, India"
+   ]
+  },
+  "createdAt": "{{ms-3}}",
+  "descriptionPlain": "Orbit Labs builds planning tools for hospitals.\n- Own the product roadmap\n- 5+ years in product management",
+  "description": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>",
+  "id": "lev-002",
+  "lists": [
+   {
+    "text": "You will",
+    "content": "<li>Run discovery</li>"
+   }
+  ],
+  "text": "Product Manager 2",
+  "country": "IN",
+  "workplaceType": "hybrid",
+  "opening": "",
+  "openingPlain": "",
+  "descriptionBody": "",
+  "descriptionBodyPlain": "",
+  "hostedUrl": "https://jobs.lever.co/orbitlabs/lev-002",
+  "applyUrl": "https://jobs.lever.co/orbitlabs/lev-002/apply"
+ }
+]

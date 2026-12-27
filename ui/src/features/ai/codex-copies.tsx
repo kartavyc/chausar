@@ -1,0 +1,262 @@
+import { useEffect, useState } from "react";
+import { Check, Download, Laptop, RefreshCw, Trash2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
+
+const mb = (n: number) => (n / 1000000).toFixed(1);
+
+/** The destination is the host itself. A paired device may be an owner too. */
+export function CodexCopies({ p }: { p: Provider }) {
+  const [open, show] = useState(false);
+  const url = new URL(useCurrentServer().url);
+  const me = useOp("people.me", {}).data;
+  const here =
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && me?.role === "owner" && !me.device_id;
+  const available = useHas("providers.codex_program") && here;
+  const q = useOp("providers.codex_status", {}, { enabled: available, every: open ? 1250 : undefined });
+  const cache = useQueryClient();
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey: ["providers.codex_status"] });
+    void cache.invalidateQueries({ queryKey: ["providers.list"] });
+  };
+  const change = useAction("providers.codex_program", {
+    quiet: true,
+    onSuccess: (_, input) => {
+      refresh();
+      if (input.action === "use" || input.action === "use_system")
+        toast(t("Codex choice saved for all workspaces on this Mac."));
+    },
+  });
+  const cancel = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
+  const data = q.data;
+  // Closing the panel leaves the transfer running. Poll just its local
+  // byte count until it ends. Only a Check button ever asks GitHub.
+  const fetching = !!data?.download || (change.isPending && change.variables?.action === "download");
+  const refetch = q.refetch;
+  useEffect(() => {
+    if (!available || open || !fetching) return;
+    const id = setInterval(() => void refetch(), 1500);
+    return () => clearInterval(id);
+  }, [available, open, fetching, refetch]);
+  if (!available) return null;
+  if (!data) return q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null;
+  const current = data.copies.find((c) => c.sha256 === data.selected);
+  const latest = data.available;
+  const installed = latest && data.copies.some((c) => c.sha256 === latest.sha256);
+  const progress = data.download;
+  const busy = !!progress || change.isPending;
+  const issue = q.error ?? change.error ?? cancel.error;
+  const currentLabel = current
+    ? t("Chausar copy · {version}", { version: current.version })
+    : data.system_found
+      ? p.version && !data.revision
+        ? t("System copy · {version}", { version: p.version })
+        : t("System copy")
+      : t("No system copy found");
+  return (
+    <>
+      <Button size="sm" kind={p.state === "not_installed" ? "plain" : "ghost"} onClick={() => show(true)}>
+        {p.state === "not_installed" && !progress ? t("Get Codex") : t("Manage Codex")}
+        {progress && (
+          <span aria-hidden className="tabular-nums">
+            {Math.floor((100 * progress.received) / progress.total)}%
+          </span>
+        )}
+      </Button>
+      {open && (
+        <Dialog
+          open
+          title={t("Codex on this Mac")}
+          onOpenChange={show}
+          actions={<Button onClick={() => show(false)}>{t("Close")}</Button>}
+        >
+          <div className="flex flex-col gap-4 text-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <Laptop size={23} className="text-mute" />
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="text-xs text-mute">{t("Program for all workspaces on this Mac")}</p>
+                <p className="font-medium wrap-anywhere" role="status">
+                  {currentLabel}
+                </p>
+              </div>
+              {current && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      !data.system_found &&
+                      !(await confirm({
+                        title: t("Return to system settings?"),
+                        about: t(
+                          "No other Codex copy was found. Codex work will wait until a copy is available.",
+                        ),
+                        action: t("Use system settings"),
+                      }))
+                    )
+                      return;
+                    change.mutate({ action: "use_system", revision: data.revision });
+                  }}
+                >
+                  {data.system_found ? t("Use system copy") : t("Use system settings")}
+                </Button>
+              )}
+            </div>
+            <p className="text-fg2">
+              {t(
+                "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.",
+              )}
+            </p>
+            <div className="rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium">{t("Official release")}</span>
+                <Button
+                  size="sm"
+                  icon={RefreshCw}
+                  disabled={busy}
+                  busy={change.isPending && change.variables?.action === "check"}
+                  onClick={() => {
+                    cancel.reset();
+                    change.mutate({ action: "check" });
+                  }}
+                >
+                  {t("Check for updates")}
+                </Button>
+              </div>
+              {latest && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {latest.version} · {t("{n} MB", { n: mb(latest.bytes) })}
+                    </p>
+                    <a
+                      className="text-fg underline underline-offset-2"
+                      href={`https://github.com/openai/codex/releases/tag/rust-v${encodeURIComponent(latest.version)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t("Release notes")}
+                    </a>
+                  </div>
+                  {installed ? (
+                    <span className="text-fg2">{t("Already downloaded")}</span>
+                  ) : (
+                    !progress && (
+                      <Button
+                        kind="primary"
+                        size="sm"
+                        icon={Download}
+                        disabled={busy}
+                        onClick={() => {
+                          cancel.reset();
+                          change.mutate({
+                            action: "download",
+                            version: latest.version,
+                            sha256: latest.sha256,
+                          });
+                        }}
+                      >
+                        {t("Download {version}", { version: latest.version })}
+                      </Button>
+                    )
+                  )}
+                </div>
+              )}
+              {progress && (
+                <div className="mt-3 space-y-2">
+                  <Progress value={progress.received} of={progress.total} label={t("Downloading Codex")} />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span role="status">
+                      {progress.received === progress.total
+                        ? t("Verifying Codex…")
+                        : t("{done} of {size} MB", { done: mb(progress.received), size: mb(progress.total) })}
+                    </span>
+                    <Button
+                      size="sm"
+                      disabled={cancel.isPending}
+                      onClick={() => cancel.mutate({ action: "cancel", id: progress.id })}
+                    >
+                      {t("Cancel download")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {issue && <ErrorNote error={issue} />}
+            {current && !p.connected && (
+              <p>{t("Close this window and choose Codex from the AI list to connect your account.")}</p>
+            )}
+            {data.copies.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="font-medium">{t("Saved in Chausar")}</h3>
+                {data.copies.map((copy) => (
+                  <div key={copy.sha256} className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-medium">{copy.version}</span>
+                      <details className="text-xs text-mute">
+                        <summary className="cursor-pointer">{t("File details")}</summary>
+                        <span className="mt-1 block font-mono wrap-anywhere">SHA-256 · {copy.sha256}</span>
+                      </details>
+                    </div>
+                    {copy.sha256 === data.selected ? (
+                      <span className="inline-flex items-center gap-1 text-fg">
+                        <Check size={14} />
+                        {t("Selected")}
+                      </span>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          busy={
+                            change.isPending &&
+                            change.variables?.action === "use" &&
+                            change.variables.sha256 === copy.sha256
+                          }
+                          onClick={() =>
+                            change.mutate({ action: "use", revision: data.revision, sha256: copy.sha256 })
+                          }
+                        >
+                          {t("Use {version}", { version: copy.version })}
+                        </Button>
+                        <IconButton
+                          icon={Trash2}
+                          label={t("Remove {version}", { version: copy.version })}
+                          disabled={busy}
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: t("Remove Codex {version}?", { version: copy.version }),
+                                about: t(
+                                  "Only this downloaded copy is removed. Your chats and sign-in stay on this Mac.",
+                                ),
+                                action: t("Remove copy"),
+                                danger: true,
+                              })
+                            )
+                              change.mutate({
+                                action: "remove",
+                                revision: data.revision,
+                                sha256: copy.sha256,
+                              });
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-mute">
+              {t(
+                "New downloads stay inactive until you choose them. Switch or go back to a saved version when Codex is idle.",
+              )}
+            </p>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}

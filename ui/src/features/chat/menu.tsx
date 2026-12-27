@@ -1,0 +1,235 @@
+import {
+  Archive,
+  ArchiveRestore,
+  CalendarClock,
+  CirclePause,
+  CirclePlay,
+  Download,
+  FoldVertical,
+  FolderOpen,
+  PanelsTopLeft,
+  GitBranch,
+  MessageSquareDashed,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { asError, type Conversation, useAction, useCall } from "@/engine";
+import { t } from "@/i18n";
+import {
+  Button,
+  Dialog,
+  Field,
+  IconButton,
+  Input,
+  Menu,
+  type MenuItem,
+  confirm,
+  toast,
+  toastError,
+} from "@/kit";
+import { useWho } from "@/features/agents/use-agents";
+import { downloadChat } from "./record";
+import { openPanel } from "@/shell/panel";
+import { go } from "@/shell/router";
+import { useCan } from "@/shell/role";
+import { useAgentWindow } from "./dock-target";
+import { ResultsPicker } from "./results-picker";
+import { FollowUps } from "./follow-ups";
+
+/** Everything that can be done to a conversation. */
+export function ConversationMenu({
+  conversation: c,
+  showUsage,
+}: {
+  conversation: Conversation;
+  showUsage?: () => void;
+}) {
+  const [renaming, setRenaming] = useState(false);
+  const [resultsFor, setResultsFor] = useState<string>();
+  const [follows, setFollows] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const { actor, byId } = useWho();
+  const openAgent = useAgentWindow();
+  const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
+  const call = useCall();
+  const { id } = c;
+  const update = useAction("conversations.update");
+  const pause = useAction("conversations.pause");
+  const resume = useAction("conversations.resume");
+  const archive = useAction("conversations.archive", { onSuccess: () => toast(t("Archived")) });
+  const restore = useAction("conversations.restore");
+  const branch = useAction("conversations.branch", { onSuccess: (n) => go(`/chat/${n.id}`) });
+  const side = useAction("conversations.create", { onSuccess: (n) => openPanel("conversation", n.id) });
+  const remove = useAction("conversations.remove", { onSuccess: () => go("/chat", { replace: true }) });
+  // Only what this device may do is offered: a viewer looks, and deleting for good is the owner's.
+  const can = useCan();
+  const results = can("messages.list") && {
+    label: t("Files and results"),
+    icon: FolderOpen,
+    onSelect: () => setResultsFor(id),
+  };
+  const usage = showUsage &&
+    can("conversations.context") && {
+      label: t("Chat history and AI usage"),
+      icon: FoldVertical,
+      onSelect: showUsage,
+    };
+  const items: MenuItem[] = [
+    can("conversations.update") && { label: t("Rename"), icon: Pencil, onSelect: () => setRenaming(true) },
+    can("conversations.update") && {
+      label: c.pinned ? t("Unpin") : t("Pin"),
+      icon: c.pinned ? PinOff : Pin,
+      onSelect: () => update.mutate({ id, pinned: !c.pinned }),
+    },
+    !!openAgent &&
+      c.kind === "direct" &&
+      c.state === "open" &&
+      !!agent &&
+      !agent.hidden &&
+      agent.state === "active" && {
+        label: t("Open in agent window"),
+        icon: PanelsTopLeft,
+        onSelect: () => openAgent(agent.id, id),
+      },
+    results,
+    can("messages.list") &&
+      can("conversations.update") && {
+        label: downloading ? t("Preparing conversation") : t("Download conversation"),
+        hint: t("Messages and file names as Markdown"),
+        disabled: downloading,
+        icon: Download,
+        onSelect: () => {
+          setDownloading(true);
+          void downloadChat(c, call, actor)
+            .catch((e) => toastError(asError(e)))
+            .finally(() => setDownloading(false));
+        },
+      },
+    "separator",
+    can("routines.save") &&
+      can("routines.list") &&
+      can("routines.get") && {
+        label: t("Follow-ups in this chat"),
+        icon: CalendarClock,
+        onSelect: () => setFollows(true),
+      },
+    can("conversations.create") && {
+      label: t("Ask something on the side"),
+      icon: MessageSquareDashed,
+      onSelect: () => side.mutate({ parent_id: id, kind: "side", agent_ids: c.agent_ids }),
+    },
+    can("conversations.branch") && {
+      label: t("Continue separately from here"),
+      icon: GitBranch,
+      onSelect: () => branch.mutate({ id }),
+    },
+    usage,
+    "separator",
+    c.state === "paused"
+      ? can("conversations.resume") && {
+          label: t("Resume"),
+          icon: CirclePlay,
+          onSelect: () => resume.mutate({ id }),
+        }
+      : c.state === "open" &&
+        can("conversations.pause") && {
+          label: t("Pause"),
+          icon: CirclePause,
+          onSelect: () => pause.mutate({ id }),
+        },
+    c.state === "archived"
+      ? can("conversations.restore") && {
+          label: t("Open it again"),
+          icon: ArchiveRestore,
+          onSelect: () => restore.mutate({ id }),
+        }
+      : can("conversations.archive") && {
+          label: c.active.length ? t("Archive and stop current replies") : t("Archive"),
+          icon: Archive,
+          onSelect: () => archive.mutate({ id }),
+        },
+    can("conversations.remove") && {
+      label: t("Delete"),
+      icon: Trash2,
+      danger: true,
+      onSelect: () =>
+        void confirm({
+          title: t("Delete this conversation?"),
+          about: t("Every message in it goes for good. Files and finished work stay."),
+          action: t("Delete"),
+          danger: true,
+        }).then((yes) => yes && remove.mutate({ id })),
+    },
+  ];
+  const choices = items.filter((i) => i && i !== "separator");
+  if (!choices.length) return null;
+  // Keep both read-only views reachable at small widths, without a second
+  // menu repeating the same choices.
+  const readOnly = choices.every((choice) => choice === results || choice === usage);
+  return (
+    <>
+      {readOnly && usage && <IconButton icon={usage.icon} label={usage.label} onClick={usage.onSelect} />}
+      {(showUsage !== undefined || readOnly) && results && (
+        <IconButton
+          className={readOnly ? undefined : "narrow:hidden"}
+          icon={results.icon}
+          label={results.label}
+          onClick={results.onSelect}
+        />
+      )}
+      {resultsFor === id && can("messages.list") && (
+        <ResultsPicker key={id} chat={c} close={() => setResultsFor(undefined)} />
+      )}
+      {follows && <FollowUps c={c} close={() => setFollows(false)} />}
+      {!readOnly && (
+        <Menu
+          trigger={
+            <IconButton
+              data-conversation-menu={id}
+              icon={MoreHorizontal}
+              label={t("More for this conversation")}
+              plainTip
+            />
+          }
+          items={items}
+        />
+      )}
+      {renaming && <Rename c={c} onClose={() => setRenaming(false)} />}
+    </>
+  );
+}
+
+function Rename({ c, onClose }: { c: Conversation; onClose: () => void }) {
+  const [title, setTitle] = useState(c.title);
+  const save = useAction("conversations.update", { onSuccess: onClose });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (title.trim()) save.mutate({ id: c.id, title: title.trim() });
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("Rename conversation")}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button kind="primary" type="submit" form="rename" busy={save.isPending}>
+            {t("Save")}
+          </Button>
+        </>
+      }
+    >
+      <form id="rename" onSubmit={submit}>
+        <Field label={t("Name")} error={save.error?.message}>
+          <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}

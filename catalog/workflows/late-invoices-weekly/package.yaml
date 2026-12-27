@@ -1,0 +1,24 @@
+format: chausar.package/1
+kind: workflow
+id: late-invoices-weekly
+version: 1.0.0
+title: Late invoices, every Monday
+summary: Every Monday morning, puts a task on your board for each invoice two weeks or more late.
+description: |
+  Every Monday at 9:00 it reads who owes what and makes one task for each invoice that is 14 days
+  or more past its due date, with the customer, the amount and how late it is. It sends nothing;
+  you or an agent take the tasks from the board.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - money.receivables
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+tags: [invoices, weekly]

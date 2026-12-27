@@ -1,0 +1,168 @@
+customer:
+  who: Owners of Indian businesses with a turnover of roughly Rs 50 lakh to Rs 10 crore, whose books are kept in Tally, Zoho Books or Busy by an accountant and who see only annual statements.
+  size: One to fifty people. The owner decides; one accountant or bookkeeper keeps the books, usually part time.
+  where: India, found through the accountants and bookkeepers who keep the books, and through business groups that let a member share a method.
+  buyer: The owner pays. The accountant who keeps the books often recommends it, because the owner stops asking them for numbers by phone.
+  signals:
+    - The owner asked a bank or an investor for figures and had to wait for the accountant to produce them.
+    - The profit the accountant mentions does not match what is in the bank, and the owner cannot say why.
+    - A cash crunch, a notice or a decision to hire or buy stock came before anyone looked at the month's numbers.
+    - The books are reconciled each month, but nobody except the accountant ever reads them.
+  not_for:
+    - Businesses whose books are months behind or whose bank is not reconciled. That is bookkeeping, and this desk reports on books that already exist.
+    - Anyone who asks for audited, certified or statutory figures, tax advice, a valuation for lending or investment advice. That is for a CA firm or a licensed adviser.
+    - Anyone who asks for expenses to be shown lower, profit higher or a number left out for a bank or an investor. Turned away, in writing.
+
+problem:
+  statement: The owner pays an accountant to keep the books and gets annual statements. During the year nobody tells them the month's margin, what moved against last month, whether the bank agrees with the books or how much is owed to and by them.
+  cost: Decisions about stock, hiring, loans and prices are taken without the month's numbers. A bank balance that does not agree with the books, or a balance sitting in suspense, is found at year end.
+  alternatives:
+    - The accountant explains the numbers when asked, on a call, without a written monthly pack.
+    - A monthly report pack from a bookkeeping or virtual accountant firm; the monthly fees are in the aiaccountant-plans and registerkaro-costs sources, and they cover far more than a report.
+    - A virtual CFO, priced in the registerkaro-costs source.
+    - Reading the accounting software's own reports, which the owner has the software for and the person who knows how to read them.
+    - Nothing. Most small owners wait for the annual figures.
+  
+outcome:
+  statement: Each month the owner gets one report that shows the month's profit and loss with last month beside it, a handful of ratios, the largest expenses and what changed, cash, receivables and payables as the books hold them, how each bank ledger compares with the bank statement balance, and what could not be checked. Every figure names its row in the trial balance, the report says it is management information and unaudited, and anything that does not tie is asked about, not guessed.
+  measured_by: [months_reported, exceptions_listed, files_refused, months_waiting]
+
+offer:
+  name: Monthly management report
+  summary: Each month you send your trial balance and, if you want the bank check, the balances on your bank statements, as your software exports them. We read them in code with a layout you see once, check that your books balance, work out the profit and loss and the ratios, compare with last month and with your bank balances, and send you one report in which every figure names its row.
+  deliverables:
+    - what: Each file you send is read in code as it comes, with a layout of its columns that you are shown once with real rows. A file whose columns changed, that cannot be opened, that names another business or that we already have is not read, and you are told why; nothing from it is kept.
+      by: [layouts, intake, accept]
+    - what: Your trial balance checked in code. It must balance, and for every ledger the opening balance plus debits less credits must equal the closing balance. Every ledger is placed on one line of the profit and loss or the balance sheet by the group it sits in, once.
+      by: [check]
+    - what: The month's profit and loss worked out from those lines with last month beside it, gross and net margin, the largest expenses, the ledgers that moved most, and cash, receivables and payables as the books hold them.
+      by: [check, report]
+    - what: Each bank ledger compared with the balance on your bank statement, a ledger that closed last month at a different figure than it opened this month, a balance sitting in suspense and a cash ledger below nothing, each asked about with its row, never explained by a guess.
+      by: [check, report]
+    - what: One report a month, labelled management information and unaudited, and a request for any file still missing, so a month is never reported when a file is not in.
+      by: [report, chase]
+  includes:
+    - what: A monthly invoice from us, listing the months whose report we sent.
+      by: [monthly]
+  excludes:
+    - Keeping books, correcting entries, bank reconciliation or any entry in your accounting software. Your accountant keeps the books; we report on what they keep.
+    - Audit, certification, attestation, tax filing, tax advice, valuation for lending and investment advice. The report is management information, unaudited.
+    - Logging in to your accounting software or your bank. You export the files.
+    - Budgets, last year's comparison, a balance sheet or cash flow statement, receivables and payables by invoice and age, stock valuation and GST or TDS dues. Only the month's profit and loss, ratios, comparison with last month and the bank check are in this version.
+    - Changing, leaving out or presenting any figure differently for a bank, an investor or anyone. Turned away in writing.
+  cycle: Monthly, after the month's trial balance is exported, with a daily check for files that have not arrived.
+  pilot: The first month is reported free on a past month the client chooses, so they see the report on their own books before they pay.
+
+pricing:
+  model: A monthly fee per client.
+  components:
+    - id: retainer
+      label: Monthly management report
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed once a month, after it ends, for each client who had the desk during it; a client who joins or leaves mid-month is charged the way you chose at install.
+  guidance:
+    - Bookkeeping firms and virtual accountants charge a monthly fee for far wider work, shown in the aiaccountant-plans and registerkaro-costs sources. This desk does one narrow report; price it by how long a client's month takes you to read, not by comparison alone.
+    - Charge every month, including months where nothing needs asking. A month that agrees is what the owner is paying to know.
+    - Never promise a result from the report. It shows what the books say; the owner and their accountant decide what to do.
+
+economics:
+  assumptions:
+    - id: reports_per_month
+      label: Reports prepared for one client in a month
+      value: 1
+      unit: reports
+      source: estimate
+      note: One a month by design.
+    - id: owner_minutes
+      label: Owner minutes per client per month on layouts, refused files, items and the report
+      value: 90
+      unit: minutes
+      source: estimate
+      note: Time the first three months with a stopwatch; a client whose export keeps its columns needs far less after the first month.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 500
+      unit: rupees per hour
+      source: estimate
+      note: Your own figure, what an hour of your time would fetch in other paid work.
+    - id: compute_cost
+      label: Messaging and model cost per client per month
+      value: 100
+      unit: rupees
+      source: estimate
+      note: Models here only read replies and name columns; compare this with the provider's usage page after the first month.
+    - id: bookkeeping_plan
+      label: The entry plan of an outsourced bookkeeping firm
+      value: 9999
+      unit: rupees
+      source: aiaccountant-plans
+      note: For comparison only; the service is much wider.
+    - id: virtual_accountant
+      label: What a virtual accountant is put at a month
+      value: 15000
+      unit: rupees
+      source: registerkaro-costs
+      note: For comparison only; the service is much wider.
+  formulas:
+    - id: revenue_per_client
+      label: Revenue per client per month
+      expr: params.monthly_fee * a.reports_per_month
+      unit: rupees
+    - id: cost_per_client
+      label: Cost per client per month
+      expr: a.compute_cost + a.owner_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_client
+      label: Margin per client per month
+      expr: f.revenue_per_client - f.cost_per_client
+      unit: rupees
+    - id: share_of_bookkeeping
+      label: What the client pays as a share of an entry bookkeeping plan
+      expr: round(f.revenue_per_client * 100 / a.bookkeeping_plan, 1)
+      unit: percent
+    - id: share_of_virtual
+      label: What the client pays as a share of a virtual accountant's monthly fee
+      expr: round(f.revenue_per_client * 100 / a.virtual_accountant, 1)
+      unit: percent
+  sensitivity:
+    - Owner minutes per client decide how many clients one person can run. A client whose export changes its columns every month, or whose books keep stopping the work, costs far more than the fee covers.
+    - A client whose books are behind sends files that stop at the first check; their months cost time and yield no report until the accountant catches up.
+    - A client who sends the trial balance late each month costs you chasing time that the fee does not cover.
+
+check_before_relying:
+  - "The columns of a real trial balance export. This playbook reads a flat file with one row for each ledger and its group written on the row, with opening debit and credit, debits and credits of the month and closing debit and credit in separate columns. Tally's own trial balance prints groups with their ledgers beneath, and a software may print one closing column with Dr or Cr after each amount; neither could be opened here, so neither is read. Test the first client's real export before promising a date, and ask the client for a flat export with these columns."
+  - "The names of the groups. The desk knows the standard group names of Tally as the author recalls them (for example Sales Accounts, Purchase Accounts, Direct Expenses, Indirect Expenses, Sundry Debtors, Bank Accounts); they were not checked against Tally's documentation. A group it does not know stops the month and names it, and the owner adds a group line for the client. Zoho Books and Busy name their groups differently."
+  - "Whether the way ledgers are placed is the client's way. The profit and loss lines come from the groups, not from what each ledger really is; a ledger kept in the wrong group gives a wrong line. Stock is shown as booked: a client who does not post a closing stock entry has a gross profit that counts every purchase as cost, and the report says so."
+  - "That the file is for the month it is said to be. Nothing in a trial balance says its period reliably. The desk compares the opening balances with last month's closing balances once it has reported a month, and asks about any that differ; for a client's first month nothing can be compared."
+  - "Which closing balance sign a software prints for a bank overdraft or a credit balance in a cash ledger. The report shows the balances as the ledgers hold them and asks about a cash ledger below nothing; it does not decide what is right."
+  - "Anything that reads as the law or professional practice: the line between management information and what only a CA firm may certify (taken from the research note, not from a statute), and the confidentiality a client's financial data needs. Neither is stated to clients beyond \"management information, unaudited\"."
+  - "How many ledgers a month can have. One run reads at most 1,500 ledgers, and last month's comparison is read up to the same limit."
+  - "Pictures, scans and PDFs of statements are not read, and the bank check compares only the closing balance the client types or exports for each bank ledger."
+
+limits:
+  - id: management-information
+    kind: professional
+    rule: Audit, certification, attestation, tax filing, tax advice, valuation for lending and investment advice belong to CA firms and licensed advisers. The desk reports what the books say and says the report is management information and unaudited.
+    handling: Every report states it in its first lines. A message that advises on tax or promises a result fails its check and is not prepared, and so does one that does not say it is unaudited.
+    sources: [treelife-mis, patron-monthly-fee]
+    enforced_by: [no_tax_advice, unaudited_shown]
+  - id: no-changed-figures
+    kind: ethics
+    rule: No figure in a report is changed, left out or shown differently to look better for a bank, an investor or anyone, and no ledger is moved to another line to change a margin.
+    handling: A prospect who asks is turned away in code at qualification. A client who asks later is declined in writing by the owner, and every report still shows what the books say.
+    sources: [treelife-mis]
+    enforced_by: [profit_adds_up, all_placed, tb_balances]
+  - id: books-that-do-not-tie
+    kind: professional
+    rule: A trial balance that does not balance, or whose rows do not agree, is never turned into a report.
+    handling: The month stops with the reason and the owner decides with the client; nothing is prepared.
+    sources: [patron-monthly-fee]
+    enforced_by: [tb_balances, rows_agree]
+  - id: client-data
+    kind: privacy
+    rule: A client's financial files are confidential. They are read in your workspace, shown only to you, and mentioned only in that client's own messages.
+    handling: A report names only its own client's business, and a refused file is kept as a note of the reason without its rows.
+    sources: [treelife-mis]
+    enforced_by: [exception_traceable]

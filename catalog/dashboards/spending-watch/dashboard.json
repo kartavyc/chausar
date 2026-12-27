@@ -1,0 +1,89 @@
+{
+ "title": "Spending watch",
+ "pages": [
+  {
+   "title": "Spending",
+   "widgets": [
+    {
+     "kind": "bar",
+     "title": "Spent by month",
+     "query": {
+      "type": "expense",
+      "group_by": [
+       {
+        "field": "spent_on",
+        "bucket": "month"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "spent"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "pie",
+     "title": "By category",
+     "query": {
+      "type": "expense",
+      "group_by": [
+       {
+        "field": "category"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "spent"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "bar",
+     "title": "Paid most",
+     "query": {
+      "type": "expense",
+      "group_by": [
+       {
+        "field": "vendor"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "spent"
+       }
+      ],
+      "sort": [
+       {
+        "field": "spent",
+        "dir": "desc"
+       }
+      ],
+      "limit": 10
+     }
+    },
+    {
+     "kind": "table",
+     "title": "Latest",
+     "query": {
+      "type": "expense",
+      "sort": [
+       {
+        "field": "spent_on",
+        "dir": "desc"
+       }
+      ],
+      "limit": 15
+     }
+    }
+   ]
+  }
+ ]
+}

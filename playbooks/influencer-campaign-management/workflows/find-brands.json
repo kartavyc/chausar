@@ -1,0 +1,281 @@
+{
+ "id": "find-brands",
+ "title": "Find brands to write to",
+ "summary": "Each week the brand scout looks for small brands in your city on their own public websites and records the new ones. Code drops any brand already on file, and prepares one personal note to each new brand. Every note waits in outreach for you to approve its exact words. Nothing reads Instagram or any other social platform.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Brands already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_brand",
+      "where": [],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "search",
+    "kind": "agent",
+    "title": "Search public websites",
+    "config": {
+     "agent_id": "brand-liaison",
+     "prompt": "Find up to five small brands in {{ settings.params.city }} that sell something creators could show: a food or drink brand, a beauty or fashion label, a home or lifestyle shop, a cafe or a local service. Use only each brand's own website. Record each new one as a Brand with objects.create: the business name, the person named on the page if any, the email address the brand publishes for enquiries, the city, the page you read, the category and, in a few plain words the brand would recognise, how we found it. Skip brands already on file, and skip any business in health, supplements, finance, alcohol or tobacco. Use an address only if the page itself shows it for enquiries; do not construct one from a name, and do not open Instagram or any other social platform at all. Answer with how many brands you recorded.",
+     "context": {
+      "brands_we_already_have": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Brands recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Brands not yet written to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_brand",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each new brand",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Others with this address",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_brand",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "unique",
+    "kind": "condition",
+    "title": "Only this record has the address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.same.output.rows | length) == 1 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the first note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "brand-intro"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_brand",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "sales",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Mark the brand written to",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Already on file: never written to twice",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Notes waiting for your approval",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "search"
+   },
+   {
+    "from": "search",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "same",
+    "to": "unique"
+   },
+   {
+    "from": "unique",
+    "to": "note",
+    "port": "yes"
+   },
+   {
+    "from": "unique",
+    "to": "drop",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "prepare"
+   },
+   {
+    "from": "prepare",
+    "to": "written"
+   }
+  ]
+ }
+}

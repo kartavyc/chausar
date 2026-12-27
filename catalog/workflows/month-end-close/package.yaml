@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: workflow
+id: month-end-close
+version: 1.0.0
+title: Month-end close
+summary: On the first of each month, puts the month-end bookkeeping steps on your board.
+description: |
+  On the first day of every month at 9:00 it puts three tasks on your board: match the bank lines,
+  record last month's expenses, and chase what is late. The bookkeeper agent can take them.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+  - records: expense
+tags: [bookkeeping, monthly]

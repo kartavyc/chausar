@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d0e">
+<title>Connect to Chausar</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<style>
+  * {box-sizing:border-box}
+  body {margin:0; font:16px/1.5 system-ui,sans-serif; background:#0b0d0e; color:#f4efe6}
+  main {max-width:448px; margin:0 auto; padding:40px 20px; overflow-wrap:anywhere}
+  img {width:56px; height:56px; border-radius:12px}
+  h1 {font-size:26px; margin-bottom:0}
+  h2 {font-size:18px}
+  small,p {color:#bdc8c4}
+  input,button,a {font:inherit; padding:12px; width:100%; border-radius:10px; margin-top:12px}
+  input {font:22px ui-monospace,monospace; text-transform:uppercase; letter-spacing:3px; border:1px solid #52625e; background:#1f2124;color:inherit}
+  button {background:#56e0aa; color:#0b0d0e; font-weight:600; border:0; cursor:pointer}
+  button:disabled {opacity:.6}
+  a {display:block; text-align:center; color:inherit}
+  ul {list-style:none; padding:0; border:1px solid #37433e; border-radius:10px}
+  li {padding:12px}
+  li+li {border-top:1px solid #37433e}
+  #msg {color:#ffb4a6}
+</style>
+</head>
+<body>
+<main>
+  <img src="/icons/icon.svg" alt="">
+  <h1>Connect this device</h1>
+  <small id="host"></small>
+  <form id="f">
+    <p>Enter the one-time code from the person who invited you. Check the address above before continuing.</p>
+    <input id="code" autocomplete="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" aria-label="Code" required>
+    <button id="review">Review invitation</button>
+  </form>
+  <section id="details" hidden>
+    <h2 id="recipient"></h2>
+    <p id="role"></p>
+    <ul id="spaces"></ul>
+    <p>The server owner can see work in all these spaces, including personal chats.</p>
+    <small id="expiry"></small>
+    <button id="join">Join server</button>
+  </section>
+  <p id="msg" role="alert"></p>
+  <a href="/" id="leave">Cancel</a>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let pendingLink=false;
+$("host").textContent=location.origin;
+let code="",revision="",busy=false,expiry;
+function clear(){
+  clearTimeout(expiry);
+  code=revision=$("code").value="";
+  $("details").hidden=true;
+  $("spaces").replaceChildren();
+  $("recipient").textContent="";
+}
+function available(){
+  try{
+    const known=JSON.parse(localStorage.getItem("chausar.servers")||"{}").servers||[];
+    if(!localStorage.getItem("chausar.token")&&!known.some(s=>s.id===location.host)){
+      localStorage.setItem("chausar.storage-test","1");
+      localStorage.removeItem("chausar.storage-test");
+      return true;
+    }
+    $("msg").textContent="This browser already has a login here. Open the invitation in a separate browser profile or sign out first.";
+  }catch{
+    $("msg").textContent="Allow site storage in this browser before joining.";
+  }
+  clear();
+  $("f").hidden=true;
+  $("leave").textContent="Return to Chausar";
+  return false;
+}
+async function request(join){
+  if(!available())return;
+  if(!join){
+    code=$("code").value.trim();
+    $("code").value="";
+    if(!/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(code))throw Error("Enter the eight characters in the code.");
+  }
+  const reply=await fetch(join?"/api/pair":"/api/pair/preview",{
+    method:"POST",redirect:"error",cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(12000),
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(join?{code,revision,name:"Web browser",platform:"web"}:{code})
+  });
+  if(reply.status===429)throw Error("Too many attempts. Wait a minute before trying again.");
+  if(!reply.ok)throw Error("This invitation has changed, expired or already been used. Ask for a new one.");
+  const {ok}=await reply.json();
+  if(!ok||!available()||(!join&&pendingLink))return;
+  if(join){
+    if(!ok.token || !ok.device_id) throw Error("Could not confirm the connection.");
+    localStorage.setItem("chausar.token",ok.token);
+    localStorage.setItem("chausar.device",ok.device_id);
+    clear();
+    location.replace("/");
+    return;
+  }
+  revision=ok.revision;
+  $("recipient").textContent=ok.name||"Your access";
+  $("role").textContent={
+    viewer:"Viewer · You can read work.",
+    member:"Member · You can chat and work with others.",
+    owner:"Owner · You will have full administrative access."
+  }[ok.role];
+  for(const name of ok.every?["All current and future workspaces"]:ok.rooms.map(r=>r.name)){
+    const li=document.createElement("li");
+    li.textContent=name;
+    $("spaces").append(li);
+  }
+  $("expiry").textContent="One use · Expires "+new Date(ok.expires_at).toLocaleString();
+  $("f").hidden=true;
+  $("details").hidden=false;
+  $("join").focus();
+  expiry=setTimeout(()=>{
+    if(busy)return;
+    clear();$("f").hidden=false;
+    $("msg").textContent="This invitation has expired. Ask for a new one.";
+  },Math.max(0,ok.expires_at-Date.now()));
+}
+async function submit(join){
+  if(busy||join&&!revision)return;
+  busy=$("review").disabled=$("join").disabled=true;
+  $("msg").textContent=join?"Joining…":"Checking invitation…";
+  try{
+    if(join&&navigator.locks)await navigator.locks.request("chausar.join",()=>request(true));
+    else await request(join);
+    if($("msg").textContent.endsWith("…"))$("msg").textContent="";
+  }catch(error){
+    clear();$("f").hidden=false;
+    $("msg").textContent=error instanceof TypeError||error.name==="TimeoutError"
+      ?"Could not confirm the connection. Check the address and ask the owner to check this device before retrying."
+      :error.message;
+  }finally{
+    busy=$("review").disabled=$("join").disabled=false;
+    if(pendingLink){
+      pendingLink=false;
+      useTicket();
+    }
+  }
+}
+$("f").onsubmit=e=>{e.preventDefault();submit(false)};
+$("join").onclick=()=>submit(true);
+addEventListener("pagehide",clear);
+addEventListener("pageshow",e=>{if(e.persisted)$("f").hidden=!available()});
+let ticket;
+function useTicket(){
+  clear();
+  $("msg").textContent="";
+  if(!isSecureContext){
+    $("f").hidden=true;
+    $("msg").textContent="Use the secure HTTPS invitation from the owner.";
+  }else if(available()){
+    $("f").hidden=false;
+    if(ticket){
+      $("code").value=ticket;
+      submit(false);
+    }
+  }
+  ticket=null;
+}
+function readLink(){
+  ticket=new URLSearchParams(location.hash.slice(1)).get("code");
+  if(location.hash || location.search)history.replaceState(null,"","/pair");
+  if(busy)pendingLink=true;
+  else useTicket();
+}
+// A second ticket opened in the same tab can be a fragment-only navigation.
+addEventListener("hashchange",readLink);
+readLink();
+</script>
+</body>
+</html>

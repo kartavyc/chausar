@@ -1,0 +1,419 @@
+import { useEffect, useState } from "react";
+import type { Effect, McpAsking, McpServer, McpTool } from "@/contracts";
+import { useAction, useHas, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
+import {
+  Button,
+  confirm,
+  Empty,
+  ErrorNote,
+  Field,
+  Input,
+  List,
+  Load,
+  Row,
+  Section,
+  Select,
+  StateLabel,
+  Status,
+  Switch,
+} from "@/kit";
+import type { PanelProps } from "@/shell/feature";
+import { closePanel, Panel } from "@/shell/panel";
+import { useOwner } from "@/shell/role";
+import { Note } from "./belongs";
+import { serverState, serverWords } from "./servers";
+import { effectWords } from "./words";
+import { ToolAccess } from "./access";
+import { ServerAccounts, tokenAccount } from "./server-accounts";
+import { ServerLibrary, Output } from "./resources";
+
+const kinds: Effect[] = ["read", "fetch", "write", "act", "delete", "send", "publish", "spend", "admin"];
+const label = (effect: Effect) =>
+  effect === "fetch" ? t("Gets information from another service") : effectWords(effect);
+
+/** One tool server: whether it is on, signed in, and what each of its tools may do. */
+export default function ServerPanel({ id }: PanelProps) {
+  const [serverId, intent] = id.split(":");
+  const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  return (
+    <Panel title={t("Tool server")}>
+      <Load query={list}>
+        {(v) => {
+          const s = v.find((x) => x.id === serverId);
+          return s ? (
+            <Detail
+              key={JSON.stringify([s.id, s.enabled, s.signed_in])}
+              s={s}
+              addAccount={intent === "account"}
+              servers={v}
+              refresh={() => list.refetch()}
+            />
+          ) : (
+            <p>{t("This tool server no longer exists.")}</p>
+          );
+        }}
+      </Load>
+    </Panel>
+  );
+}
+
+function Detail({
+  s,
+  addAccount,
+  servers,
+  refresh,
+}: {
+  s: McpServer;
+  addAccount: boolean;
+  servers: McpServer[];
+  refresh: () => Promise<unknown>;
+}) {
+  const owner = useOwner() === true;
+  const mayAnswer = useHas("mcp.hand_over");
+  const hasOutput = useHas("mcp.output");
+  const http = s.transport.kind === "http";
+  const browser = http && !tokenAccount(s);
+  const needsLogin = s.account_of && browser && !s.signed_in;
+  const [registering, setRegistering] = useState(false);
+  const [signin, setSignin] = useState<URL | "expired" | "invalid" | null>(null);
+  const waiting = signin instanceof URL && !s.signed_in;
+  const test = useAction("mcp.test", { quiet: true, onSuccess: refresh });
+  const handover = useAction("mcp.hand_over", { quiet: true, onSuccess: refresh });
+  const sw = useAction("mcp.set_enabled");
+  const out = useAction("mcp.sign_out");
+  const remove = useAction("mcp.remove", { onSuccess: closePanel });
+  const signIn = useAction("mcp.sign_in", { quiet: true });
+  const beginSignIn = () => {
+    setSignin(null);
+    // A response arriving after the panel closes must not open a browser.
+    signIn.mutate(
+      { id: s.id },
+      {
+        onSuccess: (r) => {
+          const raw = (r as { open_url?: unknown } | null)?.open_url;
+          let url: URL;
+          try {
+            url = new URL(typeof raw === "string" ? raw : "");
+          } catch {
+            setSignin("invalid");
+            return;
+          }
+          if (
+            url.username ||
+            url.password ||
+            (url.protocol !== "https:" &&
+              !(url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))
+          ) {
+            setSignin("invalid");
+            return;
+          }
+          setSignin(url);
+          window.open(url.href, "_blank", "noopener,noreferrer");
+        },
+      },
+    );
+  };
+  // The sign-in finishes in the browser; this page only asks again until it has.
+  useOp("mcp.list", {}, { topics: ["mcp_servers"], every: waiting ? 3000 : undefined });
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setSignin("expired"), 600_000);
+    return () => clearTimeout(timer);
+  }, [waiting, signin]);
+  const needsApp = signIn.error?.get("need") === "client_registration";
+  const pending =
+    sw.isPending ||
+    handover.isPending ||
+    test.isPending ||
+    remove.isPending ||
+    signIn.isPending ||
+    out.isPending;
+  const available = s.enabled && !s.asking && !pending;
+  const answer = async (asking: McpAsking, give: boolean) => {
+    if (
+      !give &&
+      !(await confirm({
+        title: t("Clear saved access for this server?"),
+        about: t("This removes its saved keys and sign-in. Enter them again if you need them later."),
+        action: t("Clear saved access"),
+        danger: true,
+      }))
+    )
+      return;
+    test.reset();
+    handover.mutate({ id: s.id, seen: asking.seen, give }, { onError: refresh });
+  };
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <p className="text-read font-medium">{s.title}</p>
+        <p className="mt-1 break-all text-fg2">
+          {s.transport.kind === "http"
+            ? s.transport.url
+            : [s.transport.command, ...(s.transport.args ?? [])].join(" ")}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {s.asking && s.enabled ? (
+            <Status tone="needs">{t("Needs you")}</Status>
+          ) : (
+            <StateLabel state={serverState(s)} words={serverWords} />
+          )}
+          {s.signed_in && <Status tone="done">{t("Signed in")}</Status>}
+        </div>
+        {s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
+          <p className="mt-2 wrap-anywhere text-fail">{said(s.last_error.split("\n")[0] ?? "")}</p>
+        )}
+        {test.error && !s.asking && <ErrorNote error={test.error} className="mt-2 wrap-anywhere" />}
+      </div>
+      {s.asking && (
+        <div className="space-y-2 rounded-md border border-line p-3 wrap-anywhere">
+          <p className="font-medium">{said(s.asking.sentence)}</p>
+          {s.asking.unpinned && <Note tone="needs">{said(s.asking.unpinned)}</Note>}
+          {owner && mayAnswer ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={pending}
+                busy={handover.isPending && handover.variables?.give}
+                onClick={() => void answer(s.asking!, true)}
+              >
+                {t("Allow saved access")}
+              </Button>
+              <Button
+                size="sm"
+                disabled={pending}
+                busy={handover.isPending && !handover.variables?.give}
+                kind="danger"
+                onClick={() => void answer(s.asking!, false)}
+              >
+                {t("Clear saved access")}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-fg2">{t("Only the owner can decide where saved keys go.")}</p>
+          )}
+          {handover.error && <ErrorNote error={handover.error} />}
+        </div>
+      )}
+      {owner && (
+        <div className="flex flex-col gap-4">
+          <Switch
+            checked={s.enabled}
+            disabled={pending}
+            onChange={(enabled) => sw.mutate({ id: s.id, enabled })}
+            label={t("On")}
+            hint={t("When it is off, nothing starts it and agents do not see its tools.")}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              size="sm"
+              disabled={!available || waiting || !!needsLogin}
+              busy={test.isPending}
+              onClick={() => test.mutate({ id: s.id }, { onError: refresh })}
+            >
+              {t("Check")}
+            </Button>
+            {browser && !s.signed_in && (
+              <Button
+                size="sm"
+                kind="primary"
+                busy={signIn.isPending}
+                disabled={!available}
+                onClick={beginSignIn}
+              >
+                {waiting ? t("Restart sign-in") : t("Sign in")}
+              </Button>
+            )}
+            {browser && s.signed_in && (
+              <Button
+                size="sm"
+                disabled={pending}
+                busy={out.isPending}
+                onClick={() => out.mutate({ id: s.id })}
+              >
+                {t("Sign out")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              busy={remove.isPending}
+              disabled={pending}
+              onClick={async () => {
+                const yes = await confirm({
+                  title: t("Remove {name}?", { name: s.title }),
+                  about: t("Agents lose its tools. You can add it again later."),
+                  action: t("Remove"),
+                  danger: true,
+                });
+                if (yes) remove.mutate({ id: s.id });
+              }}
+            >
+              {t("Remove")}
+            </Button>
+          </div>
+          {waiting && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Status tone="working">{t("Waiting for sign-in")}</Status>
+              <Button
+                size="sm"
+                disabled={!available}
+                onClick={() => window.open(signin.href, "_blank", "noopener,noreferrer")}
+              >
+                {t("Open sign-in")}
+              </Button>
+            </div>
+          )}
+          {signin === "invalid" && (
+            <Note tone="trouble">{t("The server did not return a usable sign-in link.")}</Note>
+          )}
+          {signin === "expired" && (
+            <Note tone="trouble">{t("The sign-in link expired. Sign in again.")}</Note>
+          )}
+          {signIn.error && !needsApp && <Note tone="trouble">{said(signIn.error.message)}</Note>}
+        </div>
+      )}
+      {browser && owner && s.enabled && !s.asking && !waiting && (needsApp || registering) && (
+        <Registered
+          s={s}
+          intro={needsApp}
+          onDone={() => {
+            signIn.reset();
+            setRegistering(false);
+          }}
+        />
+      )}
+      {browser && owner && s.enabled && !s.asking && !waiting && !needsApp && !registering && (
+        <div>
+          <Button size="sm" kind="ghost" disabled={pending} onClick={() => setRegistering(true)}>
+            {t("Use an app I registered")}
+          </Button>
+        </div>
+      )}
+      {http && (
+        <ServerAccounts
+          initial={addAccount}
+          s={s}
+          servers={servers}
+          refresh={refresh}
+          disabled={pending || waiting || !!s.asking}
+        />
+      )}
+      {!needsLogin && s.enabled && !s.asking && s.state === "ready" && !waiting && !pending && (
+        <ServerLibrary id={s.id} />
+      )}
+      <Section title={t("Its tools")}>
+        {needsLogin ? (
+          <p className="text-fg2">{t("Sign in to see this account’s tools.")}</p>
+        ) : s.tools.length === 0 ? (
+          <Empty title={t("No tools yet")}>
+            {s.state === "ready"
+              ? t("No tools available for agents. Check the server to refresh its list.")
+              : s.enabled && !s.asking && t("Check the server to see what it offers.")}
+          </Empty>
+        ) : (
+          <List>
+            {s.tools.map((x) => (
+              <Tool key={x.tool} s={s} x={x} owner={owner} disabled={!available || waiting || !!needsLogin} />
+            ))}
+          </List>
+        )}
+      </Section>
+      {owner && hasOutput && !http && available && (
+        <Output id={s.id} failure={s.state === "failed" ? s.last_error : null} />
+      )}
+    </div>
+  );
+}
+
+function Tool({ s, x, owner, disabled }: { s: McpServer; x: McpTool; owner: boolean; disabled: boolean }) {
+  const set = useAction("mcp.classify");
+  return (
+    <Row
+      title={x.name}
+      stack
+      sub={
+        <>
+          {x.description}
+          {owner && !disabled && (
+            <span className="block">
+              <ToolAccess key={x.access_id ?? x.tool} server={s} tool={x} />
+            </span>
+          )}
+          {(!owner || !x.classified) && (
+            <span className="block">
+              {x.classified ? label(x.effect) : t("Counts as sending until you choose.")}
+            </span>
+          )}
+        </>
+      }
+      meta={
+        owner ? (
+          <Select
+            label={t("What {name} may do", { name: x.name })}
+            value={x.classified ? x.effect : null}
+            placeholder={t("Choose")}
+            disabled={disabled || set.isPending}
+            options={kinds.map((k) => ({ value: k, label: label(k) }))}
+            onChange={(effect) => set.mutate({ id: s.id, tool: x.name, effect })}
+          />
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** An app the owner registered with the server by hand, when it will not let Chausar do so. */
+function Registered({ s, intro, onDone }: { s: McpServer; intro: boolean; onDone: () => void }) {
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState("");
+  const save = useAction("mcp.client_set", {
+    onSuccess: () => {
+      setSecret("");
+      setClientId("");
+      onDone();
+    },
+  });
+  return (
+    <Section title={t("An app registered by hand")}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate({ id: s.id, client_id: clientId.trim(), client_secret: secret || null });
+        }}
+      >
+        <p className="text-fg2">
+          {intro
+            ? t(
+                "This server does not let Chausar sign up by itself. Register an app with it and paste its id here.",
+              )
+            : t("Use this only when the server does not let Chausar sign up by itself.")}{" "}
+          {s.own_client && t("An app is in use now. Leave the id empty to go back to signing up by itself.")}
+        </p>
+        <Field label={t("App id")}>
+          <Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
+        </Field>
+        <Field label={t("App secret")} optional hint={t("Kept in the vault and never shown again.")}>
+          <Input
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            autoComplete="off"
+          />
+        </Field>
+        <div>
+          <Button
+            kind="primary"
+            type="submit"
+            busy={save.isPending}
+            disabled={!clientId.trim() && !s.own_client}
+          >
+            {t("Save")}
+          </Button>
+        </div>
+      </form>
+    </Section>
+  );
+}

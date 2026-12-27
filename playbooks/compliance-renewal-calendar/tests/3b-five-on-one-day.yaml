@@ -1,0 +1,40 @@
+# Five reminders are prepared for one client on the same day and approved. The desk writes to one person once a day and a yes holds for three days after a message's turn, so the first three leave on three days and the yes for the other two runs out. Those two wait for a new yes at the next daily run, and each of the five reaches the client once. The client and the dates are invented.
+id: five-on-one-day
+title: Five dates fall on one day, and the desk can write to one person only once a day
+kind: normal
+fixtures: [fixtures/five-on-one-day.yaml]
+steps:
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 5}
+  - next_day: {days: 4}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 2}
+  - next_day: {days: 4}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "pramod@kothrudiron.example", "contains": "Boiler certificate"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "pramod@kothrudiron.example", "contains": "Factory licence"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "pramod@kothrudiron.example", "contains": "Water permit"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "pramod@kothrudiron.example", "contains": "Trade licence"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "pramod@kothrudiron.example", "contains": "Pollution consent"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: objects.move
+      input: {"id": "$fixture:ironworks", "event": "end"}
+      expect: {}

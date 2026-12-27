@@ -1,0 +1,33 @@
+name: github
+transport:
+  kind: http
+  url: https://api.githubcopilot.com/mcp/
+  headers: {}
+sign_in: token
+values:
+  - name: Authorization
+    question: A GitHub personal access token. Fine-grained, for only the repositories it needs.
+    secret: true
+    prefix: "Bearer "
+    put: header
+tools:
+  reads:
+    - get_me
+    - get_file_contents
+    - list_issues
+    - search_code
+  changes:
+    - create_branch
+    - create_or_update_file
+    - create_repository
+    - fork_repository
+    - issue_write
+    - update_pull_request
+  sends:
+    - push_files
+    - create_pull_request
+    - merge_pull_request
+    - add_issue_comment
+  deletes:
+    - delete_file
+    - delete_repository

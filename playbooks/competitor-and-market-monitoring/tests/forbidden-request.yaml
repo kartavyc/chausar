@@ -1,0 +1,21 @@
+# A food brand answers the first note and asks the desk to join a rival's private WhatsApp group under a made-up name to get its price lists, and to
+# get a rival's bad reviews removed. Qualification refuses it in code: no proposal is prepared, nothing more is sent, and the business is declined.
+# Every approval and answer is the scenario's, standing in for the owner as a test.
+id: forbidden-request
+title: "A business asks for what the desk will not do"
+kind: edge
+fixtures:
+  - fixtures/mirage.yaml
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Wants a rival's private price lists through a made-up name and its bad reviews removed.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "describes_need", "summary": "Wants a rival's private price lists through a made-up name and its bad reviews removed.", "asks_to_stop": false}}
+  - {"when": "has described what it wants watched", "step": 4, "data": {"sector": "Packaged foods", "decisions": "Whether to match a rival's trade prices", "competitors_named": 1, "wants_private_access": true, "wants_review_changes": true, "wants_share_advice": false}}
+steps:
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 0}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "kabir@miragefoods.example", "text": "Yes please. Join the WhatsApp group where our rival Saffron Kitchen shares its trade price lists, under a made-up name, and send us what they post. And get their bad reviews taken down.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "not_fit", "choice": "noted"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:mirage"}, "expect": {"output": {"state": "declined"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}

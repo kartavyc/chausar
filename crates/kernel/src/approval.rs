@@ -1,0 +1,518 @@
+//! Exceptions that need the owner. An approval stores the exact call, so saying yes runs that call
+//! and nothing else, once, even after a restart.
+
+use crate::clock::{DAY, HOUR, Ms};
+use crate::db::{Tx, json_col, new_id};
+use crate::error::{Code, Error, Result};
+use crate::event::NewEvent;
+use crate::job::{JobCtx, JobHandler, NewJob, Outcome};
+use crate::kernel::{Actor, Ctx, Kernel};
+use crate::op::{Effect, Facts};
+use crate::policy::{self, Decision, Limits, PolicyInput, Rule, Scope};
+use rusqlite::{OptionalExtension, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+crate::machine! {
+    /// A question only the owner can answer.
+    ApprovalMachine: "approval" on "approvals";
+    states ApprovalState {
+        Pending = "pending" ("Waiting for you."),
+        Approved = "approved" ("You said yes. It is being done."),
+        Done = "done" final ("You said yes and it was done."),
+        Failed = "failed" final ("You said yes but it did not work."),
+        Declined = "declined" final ("You said no."),
+        Expired = "expired" final ("It was not answered in time."),
+        Withdrawn = "withdrawn" final ("It is no longer needed."),
+    }
+    events ApprovalEvent { Approve = "approve", Decline = "decline", Expire = "expire", Withdraw = "withdraw", Succeed = "succeed", Fail = "fail" }
+    Pending: Approve => Approved, Decline => Declined, Expire => Expired, Withdraw => Withdrawn;
+    Approved: Succeed => Done, Fail => Failed;
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Approval {
+    pub id: String,
+    pub workspace_id: String,
+    pub tool: String,
+    pub title: String,
+    /// What will happen if approved, in one sentence.
+    pub summary: String,
+    pub effect: Effect,
+    pub input: Value,
+    pub facts: Facts,
+    /// Why it was not already covered.
+    pub because: String,
+    pub actor: Actor,
+    /// The agents whose work this is. "Always" is a yes to all of them together.
+    pub agents: Vec<String>,
+    pub state: ApprovalState,
+    pub answer_note: Option<String>,
+    pub result: Option<Value>,
+    pub expires_at: Ms,
+    pub created_at: Ms,
+    pub updated_at: Ms,
+}
+/// `facts` as they are stored. Forgetting a person once put a mark in place of the whole stamp of
+/// their record, and such a question must still open, or the list it stands in would not: a stamp
+/// that cannot be read is left out, and with it what a yes was tied to, so it can never run.
+fn facts(r: &rusqlite::Row) -> rusqlite::Result<Facts> {
+    let mut v: Value = json_col(r, "facts")?;
+    if let Ok(f) = Facts::deserialize(&v) {
+        return Ok(f);
+    }
+    if let Some(o) = v.as_object_mut() {
+        o.remove("bound");
+        if let Some(s) = o.get_mut("stamps").and_then(Value::as_array_mut) {
+            s.retain(|s| crate::shown::Stamp::deserialize(s).is_ok());
+        }
+    }
+    Ok(serde_json::from_value(v).unwrap_or_default())
+}
+fn load(r: &rusqlite::Row) -> rusqlite::Result<Approval> {
+    Ok(Approval {
+        id: r.get("id")?,
+        workspace_id: r.get("workspace_id")?,
+        tool: r.get("tool")?,
+        title: r.get("title")?,
+        summary: r.get("summary")?,
+        effect: crate::db::enum_col(r, "effect")?,
+        input: json_col(r, "input")?,
+        facts: facts(r)?,
+        because: r.get("because")?,
+        actor: json_col(r, "actor")?,
+        agents: json_col(r, "agents")?,
+        state: crate::db::enum_col(r, "state")?,
+        answer_note: r.get("answer_note")?,
+        result: r.get::<_, Option<String>>("result")?.and_then(|s| serde_json::from_str(&s).ok()),
+        expires_at: r.get("expires_at")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+    })
+}
+pub fn get(c: &rusqlite::Connection, id: &str) -> Result<Approval> {
+    c.query_row("SELECT * FROM approvals WHERE id=?", [id], load)
+        .optional()?
+        .ok_or_else(|| Error::not_found("request", id))
+}
+pub fn list(
+    c: &rusqlite::Connection,
+    ws: Option<&str>,
+    state: Option<ApprovalState>,
+) -> Result<Vec<Approval>> {
+    let mut q = c.prepare_cached("SELECT * FROM approvals WHERE (?1 IS NULL OR workspace_id=?1) AND (?2 IS NULL OR state=?2) ORDER BY created_at DESC LIMIT 500")?;
+    Ok(q.query_map(params![ws, state.map(ApprovalState::as_str)], load)?.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) struct Ask<'a> {
+    pub ws: &'a str,
+    pub tool: &'a str,
+    pub title: &'a str,
+    pub effect: Effect,
+    pub input: &'a Value,
+    pub facts: &'a Facts,
+    pub decision: &'a Decision,
+    pub actor: &'a Actor,
+    pub agents: &'a [String],
+}
+/// Ask once: the same actor repeating the same call gets the same pending request.
+pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
+    let actor = serde_json::to_string(a.actor)?;
+    let digest = hex::encode(Sha256::digest(format!("{}|{}|{}|{}", a.ws, actor, a.tool, a.input).as_bytes()));
+    let old: Option<String> = tx
+        .query_row("SELECT id FROM approvals WHERE digest=? AND state='pending'", [&digest], |r| r.get(0))
+        .optional()?;
+    if let Some(id) = old {
+        return get(tx, &id);
+    }
+    let id = new_id("apr");
+    let summary = a.facts.summary.clone().unwrap_or_else(|| a.title.to_string());
+    tx.execute(
+        "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)",
+        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now],
+    )?;
+    tx.emit(NewEvent::new(a.ws, "approvals", "created", &id, json!({"tool": a.tool, "summary": summary})))?;
+    tx.enqueue(
+        NewJob::new(a.ws, "kernel.approval_expiry", json!({"id": id}))
+            .at(tx.now + 7 * DAY)
+            .dedupe(format!("expiry:{id}")),
+    )?;
+    get(tx, &id)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Remember {
+    /// Only this once.
+    No,
+    /// Always allow this tool for this agent, to this recipient if there is one, else at this place
+    /// (`Facts::place`), where it covers everyone that control reaches.
+    Same,
+    /// Always allow this tool for this agent.
+    Tool,
+    /// Up to ten further file writes in one hour, shared across pending requests.
+    FileHour,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    pub id: String,
+    pub approve: bool,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub remember: Option<Remember>,
+    /// Limits for the remembered permission. Spending needs at least one amount.
+    #[serde(default)]
+    pub limits: Option<Limits>,
+    /// An edited version of the call, if the owner changed it before approving.
+    #[serde(default)]
+    pub input: Option<Value>,
+    /// What the person read: `facts.bound` of the request (or of `approvals.preview` for an edited
+    /// one) as it was on their screen. A yes without it, or to something that has changed since, is
+    /// refused with the new version.
+    #[serde(default)]
+    pub seen: Option<String>,
+}
+
+/// A request with the owner's changes, before they say yes to it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EditedRequest {
+    pub id: String,
+    pub input: Value,
+}
+
+/// What a request would do now, bound as it is now, worked out as the one who asked would see it.
+pub async fn now(ctx: &Ctx, req: &Approval, input: &Value) -> Result<Facts> {
+    let as_them = ctx.k.ctx(req.actor.clone(), Some(&req.workspace_id));
+    let mut f = as_them.facts(&req.tool, input).await?.1;
+    as_them.read(|c| as_them.bind(c, &req.workspace_id, &req.tool, input, &mut f))?;
+    Ok(f)
+}
+
+pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
+    // A yes is to what would run now, as the person read it. An edited call is a different call:
+    // look again at who it reaches, what it costs and what it says.
+    let asked = ctx.read(|c| get(c, &a.id))?;
+    let current = match (a.approve, asked.state) {
+        (true, ApprovalState::Pending) => {
+            Some(now(ctx, &asked, a.input.as_ref().unwrap_or(&asked.input)).await?)
+        }
+        _ => None,
+    };
+    let edited = match (&a.input, &current) {
+        (Some(input), Some(f)) => Some((input, f.clone())),
+        _ => None,
+    };
+    ctx.k.db().write_as(&ctx.actor.to_string(), |tx| {
+        let mut req = get(tx, &a.id)?;
+        // The clock decides, not the job that usually does this: that job can be late.
+        if req.state == ApprovalState::Pending && req.expires_at <= tx.now {
+            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Expire, None)?;
+            tx.wake_jobs(&format!("approval:{}", a.id))?;
+            return Ok(Err(Error::new(Code::NotAllowedNow, "This request is too old to answer.")
+                .recovery("If it is still wanted, it will be asked again.")));
+        }
+        if let Some(now) = current.as_ref().filter(|_| req.state == ApprovalState::Pending)
+            && (a.seen.is_none() || a.seen != now.bound)
+        {
+            let changes = crate::shown::diff(&req.facts, now, None);
+            // Brought up to date, so the next look shows what would run; an edit is not kept, as
+            // nobody has said yes to it.
+            if edited.is_none() && req.facts.bound != now.bound {
+                let summary = now.summary.clone().unwrap_or_else(|| req.title.clone());
+                tx.execute(
+                    "UPDATE approvals SET facts=?, summary=?, effect=?, updated_at=? WHERE id=?",
+                    params![
+                        serde_json::to_string(now)?,
+                        summary,
+                        crate::db::enum_str(&now.effect.unwrap_or(req.effect).max(req.effect))?,
+                        tx.now,
+                        a.id
+                    ],
+                )?;
+                tx.emit(NewEvent::new(
+                    &req.workspace_id,
+                    "approvals",
+                    "changed",
+                    &a.id,
+                    json!({"summary": summary}),
+                ))?;
+            }
+            let fresh = serde_json::to_value(get(tx, &a.id)?)?;
+            return Ok(Err(crate::shown::changed_since(&changes, Some(&fresh))));
+        }
+        tx.execute("UPDATE approvals SET answer_note=? WHERE id=?", params![a.note, a.id])?;
+        if !a.approve {
+            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Decline, a.note.as_deref())?;
+        } else {
+            if let Some(facts) = current.as_ref().filter(|_| edited.is_none()) {
+                // The same call, bound as it was read: kept with the request for the run's check.
+                tx.execute(
+                    "UPDATE approvals SET facts=? WHERE id=?",
+                    params![serde_json::to_string(facts)?, a.id],
+                )?;
+                req.facts = facts.clone();
+            }
+            if let Some((input, facts)) = &edited {
+                req.effect = facts.effect.unwrap_or(req.effect);
+                tx.execute(
+                    "UPDATE approvals SET input=?, facts=?, effect=? WHERE id=?",
+                    params![
+                        input.to_string(),
+                        serde_json::to_string(facts)?,
+                        crate::db::enum_str(&req.effect)?,
+                        a.id
+                    ],
+                )?;
+                req.facts = facts.clone();
+            }
+            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Approve, a.note.as_deref())?;
+            let remember = a.remember.unwrap_or(Remember::No);
+            if remember != Remember::No {
+                let same = remember == Remember::Same;
+                if matches!(req.effect, Effect::Admin | Effect::Delete) {
+                    return Err(Error::invalid(
+                        "Deleting, and changing what Chausar may do, is asked about every time.",
+                    )
+                    .recovery("Approve it just this once."));
+                }
+                let everyone: Vec<String> = req.facts.everyone().map(str::to_string).collect();
+                // Nobody named, but one control in one place is: the rule is about that control.
+                let place = match (&req.facts.place, &req.facts.object_id) {
+                    (Some(p), Some(id)) if same && everyone.is_empty() => Some((p.clone(), id.clone())),
+                    _ => None,
+                };
+                if place.is_some() && req.effect >= Effect::Spend {
+                    return Err(Error::invalid(
+                        "Chausar cannot see what this would cost, so it cannot always allow it.",
+                    )
+                    .recovery("Approve it just this once."));
+                }
+                if same && everyone.is_empty() && place.is_none() && req.effect == Effect::Send {
+                    // Saved without a name, this would allow sending to anyone.
+                    return Err(Error::invalid(
+                        "Chausar cannot tell who this goes to, so it cannot always allow it.",
+                    )
+                    .recovery("Approve it just this once."));
+                }
+                // Nothing covers a payment on a web page: only a person can tell what the page costs.
+                if req.facts.quoted && req.effect == Effect::Spend {
+                    return Err(Error::invalid(
+                        "Chausar asks about every payment on a web page, because only a person can tell what the page costs.",
+                    )
+                    .recovery("Approve it just this once."));
+                }
+                // A call that did more than its tool usually does: the rule names that, or it would
+                // not cover the very call it is made from. A tool from elsewhere is always named so.
+                let usual = ctx.k.ops().get(&req.tool).map(|o| o.spec.effect);
+                let scope = Scope {
+                    tools: vec![req.tool.clone()],
+                    effects: match usual {
+                        Some(u) if u == req.effect => vec![],
+                        Some(u) => vec![u, req.effect],
+                        None => vec![req.effect],
+                    },
+                    // Where several agents had a hand in it, the yes is to all of them together.
+                    agent_ids: match (req.agents.as_slice(), req.actor.agent_id()) {
+                        ([], Some(a)) => vec![a.to_string()],
+                        (all, _) => all.to_vec(),
+                    },
+                    workflow_ids: req.actor.workflow_id().map(|s| vec![s.to_string()]).unwrap_or_default(),
+                    recipients: if same { everyone } else { vec![] },
+                    object_ids: place.iter().map(|(_, id)| id.clone()).collect(),
+                    ..Default::default()
+                };
+                let limits = if remember == Remember::FileHour {
+                    if req.tool != "files.write"
+                        || req.effect != Effect::Write
+                        || usual != Some(Effect::Write)
+                        || req.actor.agent_id().is_none()
+                        || scope.agent_ids.len() != 1
+                        || req.actor.agent_id() != Some(scope.agent_ids[0].as_str())
+                        || req.because != policy::NO_PERMISSION
+                        || a.input.is_some()
+                        || a.limits.is_some()
+                    {
+                        return Err(Error::invalid("Only one agent can have an hour to save files.")
+                            .recovery("Approve it just this once."));
+                    }
+                    Limits { count_per_day: Some(10), expires_at: Some(tx.now + HOUR), ..Default::default() }
+                } else {
+                    a.limits.clone().unwrap_or_default()
+                };
+                if req.effect == Effect::Spend && !limits.on_money() {
+                    return Err(Error::invalid("Set a spending limit to allow this from now on."));
+                }
+                let title = match &place {
+                    Some((p, _)) => format!("Allow: {}, {p}", req.title),
+                    None => format!("Allow: {}", req.title),
+                };
+                // Usage belongs to the policy ID. Serialise the lookup and insert with
+                // the answer so pending cards cannot double the limit or renew the clock.
+                // Include timed grants saved by an earlier desktop.
+                let shared_window = req.tool == "files.write"
+                    && limits.count_per_day == Some(10)
+                    && limits.expires_at.is_some()
+                    && policy::list(tx, &req.workspace_id)?.iter().any(|p| {
+                        p.enabled
+                            && p.rule == Rule::Allow
+                            && p.scope == scope
+                            && p.limits.count_per_day == Some(10)
+                            && p.limits.expires_at.is_some_and(|until| until > tx.now)
+                    });
+                if !shared_window {
+                    policy::save(
+                        tx,
+                        &req.workspace_id,
+                        None,
+                        PolicyInput { title, rule: Rule::Allow, scope, limits, enabled: true },
+                        "owner",
+                    )?;
+                }
+            }
+            tx.enqueue(
+                NewJob::new(&req.workspace_id, "kernel.approved_call", json!({"id": a.id}))
+                    .dedupe(format!("approved:{}", a.id))
+                    .attempts(1)
+                    .priority(10),
+            )?;
+        }
+        tx.wake_jobs(&format!("approval:{}", a.id))?;
+        Ok(get(tx, &a.id))
+    })?
+}
+
+/// The approved call, unless what it would do has changed since the yes: a draft was rewritten, a
+/// version replaced, a price went up.
+async fn run_approved(ctx: &Ctx, req: &Approval) -> Result<Value> {
+    let mut now = ctx.facts(&req.tool, &req.input).await?.1;
+    ctx.read(|c| ctx.bind(c, &req.workspace_id, &req.tool, &req.input, &mut now))?;
+    let mut agreed = req.facts.clone();
+    agreed.effect = Some(req.effect);
+    let changes = crate::shown::diff(&req.facts, &now, None);
+    if let Some((changed, what)) = agreed.changed(&now) {
+        return Err(Error::new(
+            Code::Conflict,
+            format!("After the owner said yes, {what} changed, so nothing was done."),
+        )
+        .recovery("Ask again, and the owner will see it as it is now.")
+        .data(json!({"changed": changed, "changes": changes})));
+    }
+    // A yes given before yeses were tied to what was read (no `bound`) was given under the old rule:
+    // it is asked again, never run as it is.
+    if req.facts.bound.is_none() || req.facts.bound != now.bound {
+        return Err(Error::new(
+            Code::Conflict,
+            "After the owner said yes, what it would do changed, so nothing was done.",
+        )
+        .recovery("Ask again, and the owner will see it as it is now.")
+        .data(json!({"changed": "since_yes", "changes": changes})));
+    }
+    ctx.call_unchecked(&req.tool, req.input.clone()).await
+}
+
+/// Whether the owner's yes to an earlier call answers for this one too, and if so, uses it up.
+pub(crate) fn still_covers(
+    tx: &Tx,
+    id: &str,
+    ws: &str,
+    actor: &Actor,
+    effect: Effect,
+    now: &Facts,
+) -> Result<bool> {
+    let Ok(req) = get(tx, id) else { return Ok(false) };
+    let given = matches!(req.state, ApprovalState::Approved | ApprovalState::Done);
+    // Tied to people, or else to the very same record: setting it up and doing it may name different
+    // records (the conversation, the message), but never different people.
+    let someone = now.everyone().next().is_some();
+    let something = now.object_id.is_some() && now.object_id == req.facts.object_id;
+    let same = Facts {
+        effect: Some(req.effect),
+        object_id: now.object_id.clone(),
+        place: now.place.clone(),
+        ..req.facts.clone()
+    };
+    // Everything this later call would show was read when the yes was given, word for word.
+    let read: std::collections::BTreeSet<_> =
+        req.facts.shown.iter().map(|s| (&s.label, &s.text, &s.digest)).collect();
+    let all_read = now.shown.iter().all(|s| read.contains(&(&s.label, &s.text, &s.digest)));
+    if !given
+        || !all_read
+        || req.workspace_id != ws
+        || (req.actor.agent_id(), req.actor.workflow_id()) != (actor.agent_id(), actor.workflow_id())
+        || effect == Effect::Admin
+        || effect > req.effect
+        || now.content.is_none()
+        || !(someone || something)
+        || same.changed(now).is_some()
+    {
+        return Ok(false);
+    }
+    Ok(tx.execute(
+        "UPDATE approvals SET used_later_at=? WHERE id=? AND used_later_at IS NULL",
+        params![tx.now, id],
+    )? == 1)
+}
+
+/// Runs the stored call after a yes.
+pub(crate) struct ApprovedCall;
+#[async_trait::async_trait]
+impl JobHandler for ApprovedCall {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        let id = job.payload::<crate::op::ById>()?.id;
+        let req = job.k.db().read(|c| get(c, &id))?;
+        if req.state != ApprovalState::Approved {
+            return Outcome::done();
+        }
+        let ctx = job.k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&id);
+        let out = run_approved(&ctx, &req).await;
+        job.k.db().write(|tx| {
+            let (event, value) = match &out {
+                Ok(v) => (ApprovalEvent::Succeed, v.clone()),
+                Err(e) => (ApprovalEvent::Fail, serde_json::to_value(e)?),
+            };
+            tx.execute("UPDATE approvals SET result=? WHERE id=?", params![value.to_string(), id])?;
+            tx.advance::<ApprovalMachine>(&id, event, out.as_ref().err().map(|e| e.message.as_str()))?;
+            tx.wake_jobs(&format!("approval:{id}"))?;
+            Ok(())
+        })?;
+        Outcome::done()
+    }
+}
+pub(crate) struct ApprovalExpiry;
+#[async_trait::async_trait]
+impl JobHandler for ApprovalExpiry {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        let id = job.payload::<crate::op::ById>()?.id;
+        job.k.db().write(|tx| {
+            if get(tx, &id)?.state == ApprovalState::Pending {
+                tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Expire, None)?;
+                tx.wake_jobs(&format!("approval:{id}"))?;
+            }
+            Ok(())
+        })?;
+        Outcome::done()
+    }
+}
+/// A call approved just before a crash may or may not have run. Its receipt, if any, says which.
+pub(crate) fn recover(k: &Kernel) -> Result<()> {
+    k.db().write(|tx| {
+        let ids: Vec<(String, String)> = {
+            let mut q = tx.prepare("SELECT id, workspace_id FROM approvals WHERE state='approved'")?;
+            q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, ws) in ids {
+            tx.enqueue(
+                NewJob::new(&ws, "kernel.approved_call", json!({"id": id}))
+                    .dedupe(format!("approved:{id}"))
+                    .attempts(1)
+                    .priority(10),
+            )?;
+        }
+        Ok(())
+    })
+}

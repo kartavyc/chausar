@@ -1,0 +1,18 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: bid
+    title: Bid pack invoice
+    every: once
+    for: {type: tb_bid, bill_to: customer, if: "state == 'handed_over' or state == 'submitted'"}
+    components: [bid_fee]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. One invoice for each bid pack, made after the pack has been handed over.
+late:
+  - A polite note a week after the due date, written by you from your own mailbox.
+  - A pack already handed over is never taken back for a late payment; talk to the client first.
+disputes: A client who questions the invoice writes to you. The invoice names the bid and the pack, and the handover letter lists what the pack held, so what was done can be checked. A credit note corrects an amount that was wrong.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

@@ -1,0 +1,234 @@
+types:
+  - name: mm_firm
+    title: Accountant or bookkeeper
+    plural: Accountants and bookkeepers
+    icon: users
+    description: "A CA firm or bookkeeper that keeps books for small businesses, found by the weekly search and written to once, who may introduce clients."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: name, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page the firm is listed on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the firm would recognise, such as their own website."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: "Our one note to this firm is prepared or sent; no second note follows."}
+        - {name: talking, explain: They answered.}
+        - {name: referring, explain: They have introduced a client., final: true}
+        - {name: declined, explain: "They said no, asked us not to write, or were already on file.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: answered, to: talking, by: [system]}
+        - {from: talking, event: introduced, to: referring, by: [system]}
+        - {from: written, event: decline, to: declined, by: [owner, system]}
+        - {from: talking, event: decline, to: declined, by: [owner, system]}
+
+  - name: mm_client
+    title: Client
+    plural: Clients
+    icon: store
+    description: "A business whose monthly report the desk prepares, from the first introduction to the end of the engagement."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Who gets the report, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - name: source
+        title: How they came to us
+        kind: select
+        options: [accountant, asked_us, own_network]
+      - {name: referred_by, title: Introduced by, kind: relation, to: mm_firm}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Asked when they start."}
+      - {name: books_name, title: The name their books carry, kind: text, help: "As printed at the top of their trial balance. A trial balance that names another business is refused."}
+      - {name: software, title: Where they keep their books, kind: text}
+      - {name: keeper, title: Who keeps their books, kind: text}
+      - {name: books_kept, title: Books are kept up to date to each month end, kind: boolean}
+      - {name: sends_monthly, title: Can send a trial balance each month, kind: boolean}
+      - {name: reconciled, title: Last month was reconciled with the bank, kind: boolean}
+      - {name: wants_figures_changed, title: Asked for a figure to be changed or left out, kind: boolean, help: "Set when they ask for expenses to be shown lower, profit higher, a number left out or any figure shown differently, for a bank, an investor or anyone."}
+      - {name: sends_bank, title: Sends bank balances each month, kind: boolean}
+      - {name: first_month, title: First month to report, kind: text, help: "Written 2026-11."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices to this client are made out to.}
+    states:
+      states:
+        - {name: prospect, explain: "We have written once and wait for their answer."}
+        - {name: qualified, explain: Their situation fits; a proposal is waiting for the owner.}
+        - {name: proposed, explain: The proposal went out and we wait for a yes or no.}
+        - {name: onboarding, explain: "They agreed; collecting their answers and first files."}
+        - {name: active, explain: Their months are being worked out and reported.}
+        - {name: declined, explain: "Not a fit for the desk, or they said no; nothing further is sent.", final: true}
+        - {name: ended, explain: "The engagement has finished; their files and reports stay with you.", final: true}
+      transitions:
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_figures_changed and fields.books_kept", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [owner, system]}
+        - {from: qualified, event: propose, to: proposed, by: [owner, system]}
+        - {from: qualified, event: decline, to: declined, by: [owner, system]}
+        - {from: proposed, event: accept, to: onboarding, by: [owner, system]}
+        - {from: proposed, event: decline, to: declined, by: [owner, system]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.first_month) and not empty(fields.address)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner, system]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: mm_month
+    title: Month reported
+    plural: Months reported
+    icon: calendar
+    description: "One client's month, from the files expected to the report sent. Its figures are written by the work in code and nowhere else."
+    title_field: label
+    fields:
+      - {name: label, title: Name, kind: text, required: true, help: "The client and the month, such as Joshi Auto Components 2026-11."}
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: month, title: Month, kind: text, required: true, help: "Written 2026-11."}
+      - {name: due_on, title: Files due on, kind: date, required: true}
+      - {name: has_tb, title: Trial balance accepted, kind: boolean}
+      - {name: has_bank, title: Bank balances accepted, kind: boolean}
+      - {name: needs_bank, title: The client sends bank balances, kind: boolean}
+      - {name: tb_names_client, title: The trial balance names the client's business, kind: boolean}
+      - {name: tb_import, title: Trial balance file read in, kind: text}
+      - {name: bank_import, title: Bank balances file read in, kind: text}
+      - {name: tb_file, title: Name of the trial balance file, kind: text}
+      - {name: bank_file, title: Name of the bank balances file, kind: text}
+      - {name: last_chased_on, title: Last asked for missing files, kind: date}
+      - {name: checked_on, title: Worked out on, kind: date}
+      - {name: reported_on, title: Report prepared on, kind: date}
+      - {name: stuck_reason, title: Why it waits for the owner, kind: long_text}
+      - {name: ledgers_count, title: Ledgers in the trial balance, kind: integer}
+      - {name: placed_count, title: Ledgers placed on a line of the report, kind: integer}
+      - {name: bank_ledgers_count, title: Bank ledgers, kind: integer}
+      - {name: rows_off_count, title: "Ledgers whose opening, debits, credits and closing do not agree", kind: integer}
+      - {name: tb_opening_dr, title: Opening debits, kind: money}
+      - {name: tb_opening_cr, title: Opening credits, kind: money}
+      - {name: tb_debits, title: Debits of the month, kind: money}
+      - {name: tb_credits, title: Credits of the month, kind: money}
+      - {name: tb_closing_dr, title: Closing debits, kind: money}
+      - {name: tb_closing_cr, title: Closing credits, kind: money}
+      - {name: sales, title: Sales and direct income, kind: money}
+      - {name: purchases, title: Purchases, kind: money}
+      - {name: direct_expenses, title: Direct expenses, kind: money}
+      - {name: stock_change, title: Movement of the stock ledgers, kind: money}
+      - {name: cost_of_sales, title: Cost of sales, kind: money}
+      - {name: gross_profit, title: Gross profit, kind: money}
+      - {name: other_income, title: Other income, kind: money}
+      - {name: operating_expenses, title: Indirect expenses, kind: money}
+      - {name: net_profit, title: Net profit, kind: money}
+      - {name: cash_bank, title: Cash and bank at the month end, kind: money}
+      - {name: receivables, title: Owed by customers, kind: money}
+      - {name: payables, title: Owed to suppliers, kind: money}
+      - {name: gross_margin_bp, title: Gross margin in hundredths of a percent, kind: integer}
+      - {name: net_margin_bp, title: Net margin in hundredths of a percent, kind: integer}
+      - {name: bank_diff_total, title: Bank differences, kind: money}
+      - {name: bank_diff_count, title: Bank ledgers that differ, kind: integer}
+      - {name: exceptions_count, title: Items to ask the client about, kind: integer}
+    states:
+      states:
+        - {name: waiting, explain: Some of the month's files have not been accepted.}
+        - {name: ready, explain: Every file the month needs is accepted.}
+        - {name: needs_owner, explain: "The work stopped for a reason the owner must look at; the reason is on the month."}
+        - {name: checked, explain: "Worked out in code; the report is being prepared."}
+        - {name: reported, explain: The report is with the client., final: true}
+        - {name: held, explain: "The owner holds the month, for example because a file cannot be had.", final: true}
+      transitions:
+        - {from: waiting, event: files_in, to: ready, guard: "fields.has_tb and (fields.has_bank or not fields.needs_bank)", by: [system]}
+        - {from: ready, event: stop, to: needs_owner, by: [system]}
+        - {from: needs_owner, event: retry, to: ready, by: [owner]}
+        - {from: ready, event: check, to: checked, by: [system]}
+        - {from: checked, event: stop, to: needs_owner, by: [system]}
+        - {from: checked, event: report, to: reported, by: [system]}
+        - {from: waiting, event: hold, to: held, by: [owner]}
+        - {from: needs_owner, event: hold, to: held, by: [owner]}
+
+  - name: mm_ledger
+    title: Ledger line
+    plural: Ledger lines
+    icon: list
+    description: "One row of the client's trial balance as their software exported it: one ledger, its group and its balances."
+    title_field: ledger
+    fields:
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: month, title: Month, kind: relation, to: mm_month, required: true}
+      - {name: ledger, title: Ledger, kind: text, required: true}
+      - {name: ledger_group, title: Group, kind: text, required: true}
+      - {name: opening_dr, title: "Opening, debit", kind: money}
+      - {name: opening_cr, title: "Opening, credit", kind: money}
+      - {name: debit, title: Debits of the month, kind: money}
+      - {name: credit, title: Credits of the month, kind: money}
+      - {name: closing_dr, title: "Closing, debit", kind: money}
+      - {name: closing_cr, title: "Closing, credit", kind: money}
+
+  - name: mm_bank
+    title: Bank balance
+    plural: Bank balances
+    icon: landmark
+    description: "One line of the bank balances a client sent: a bank ledger as the books call it and the balance the bank statement shows on the last day of the month."
+    title_field: bank_ledger
+    fields:
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: month, title: Month, kind: relation, to: mm_month, required: true}
+      - {name: bank_ledger, title: Bank ledger, kind: text, required: true}
+      - {name: statement_balance, title: Balance on the bank statement, kind: money, required: true}
+
+  - name: mm_group
+    title: Group of the books
+    plural: Groups of the books
+    icon: tag
+    description: "Which line of the report a group of a client's books belongs to, for a group the desk does not know. Added by the owner after asking the client."
+    title_field: group_name
+    fields:
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: group_name, title: Group as the books write it, kind: text, required: true}
+      - name: section
+        title: Line of the report
+        kind: select
+        options: [sales, purchases, direct_exp, stock, other_income, opex, bank, cash, receivables, payables, suspense, other_bs]
+        required: true
+
+  - name: mm_exception
+    title: Item to ask about
+    plural: Items to ask about
+    icon: alert
+    description: "One thing the work found in a month's files, with the rows it comes from and the amount involved, for the client to answer."
+    title_field: headline
+    fields:
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: month, title: Month, kind: relation, to: mm_month, required: true}
+      - {name: headline, title: Title, kind: text, required: true}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [bank_differs, bank_missing, bank_unknown, suspense_balance, cash_negative, stock_not_moved, opening_differs, big_change, ledger_missing]
+        required: true
+      - {name: ledger, title: Ledger, kind: text}
+      - {name: amount, title: Amount involved, kind: money}
+      - {name: detail, title: What the files show, kind: long_text, required: true}
+      - {name: rows, title: Rows it comes from, kind: long_text, required: true}
+      - {name: found_on, title: Found on, kind: date}
+    states:
+      states:
+        - {name: open, explain: Asked of the client.}
+        - {name: cleared, explain: "The client explained or corrected it.", final: true}
+        - {name: dropped, explain: "The client chose not to act on it.", final: true}
+      transitions:
+        - {from: open, event: clear, to: cleared, by: [owner]}
+        - {from: open, event: drop, to: dropped, by: [owner]}
+
+  - name: mm_refused
+    title: Refused file
+    plural: Refused files
+    icon: file
+    description: "A file a client sent that was not read, with the reason; nothing from it was kept."
+    title_field: filename
+    fields:
+      - {name: client, title: Client, kind: relation, to: mm_client, required: true}
+      - {name: month, title: Month, kind: relation, to: mm_month}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [tb, bank]
+        required: true
+      - {name: filename, title: File name, kind: text, required: true}
+      - {name: reasons, title: Why it was not read, kind: long_text, required: true}
+      - {name: refused_on, title: Refused on, kind: date}

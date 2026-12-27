@@ -1,0 +1,299 @@
+{
+ "id": "post-day",
+ "title": "List what to post today",
+ "summary": "Each morning code lists the posts the shop said yes to that are due. The list is built after the morning's check, so it never holds a post whose yes was taken back. You post each one, put the address where it is live on the post, and answer; code then marks it posted.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "said",
+    "kind": "tool",
+    "title": "Posts the shop said yes to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "sm_post",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "shop_said_yes"
+       }
+      ],
+      "sort": [
+       {
+        "field": "publish_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.said.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "Check: by_hand_due",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "by_hand_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_due",
+    "kind": "condition",
+    "title": "Due now?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "shop",
+    "kind": "tool",
+    "title": "The shop",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.shop }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "post_q",
+    "kind": "human",
+    "title": "Post this for {{ nodes.shop.output.title }} on {{ item.field",
+    "config": {
+     "question": "Post this for {{ nodes.shop.output.title }} on {{ item.fields.channel }}, planned for {{ item.fields.publish_on | date('%A %-d %B at %H:%M', workspace.timezone) }}. Picture: {{ item.fields.picture_name }}. When it is live, put the address on the post's record and answer Posted.",
+     "choices": [
+      {
+       "id": "posted",
+       "label": "Posted"
+      },
+      {
+       "id": "later",
+       "label": "Not yet"
+      }
+     ],
+     "details": "{{ item.fields.text }}"
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "address",
+    "kind": "tool",
+    "title": "Check: has_address",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "has_address",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "has_it",
+    "kind": "condition",
+    "title": "Is the address on the post?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.address.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "deliver",
+    "kind": "tool",
+    "title": "Mark it posted",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "deliver"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "need_url",
+    "kind": "human",
+    "title": "{{ item.title }} was answered as posted, but no address is o",
+    "config": {
+     "question": "{{ item.title }} was answered as posted, but no address is on the post, so it is not marked. Put the address where it is live on the post and run the list again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_due",
+    "kind": "end",
+    "title": "Not due",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Still to post",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "said"
+   },
+   {
+    "from": "said",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "due",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "due",
+    "to": "is_due"
+   },
+   {
+    "from": "is_due",
+    "to": "shop",
+    "port": "yes"
+   },
+   {
+    "from": "is_due",
+    "to": "not_due",
+    "port": "no"
+   },
+   {
+    "from": "shop",
+    "to": "post_q"
+   },
+   {
+    "from": "post_q",
+    "to": "address",
+    "port": "posted"
+   },
+   {
+    "from": "post_q",
+    "to": "waiting",
+    "port": "later"
+   },
+   {
+    "from": "address",
+    "to": "has_it"
+   },
+   {
+    "from": "has_it",
+    "to": "deliver",
+    "port": "yes"
+   },
+   {
+    "from": "has_it",
+    "to": "need_url",
+    "port": "no"
+   },
+   {
+    "from": "need_url",
+    "to": "waiting"
+   }
+  ]
+ }
+}

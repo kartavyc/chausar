@@ -1,0 +1,12 @@
+name: fetch
+transport:
+  kind: stdio
+  command: uvx
+  args:
+    - mcp-server-fetch@2026.12.11
+  env: {}
+sign_in: none
+tools:
+  sends:
+    - fetch
+fetches: PyPI mcp-server-fetch 2026.12.11

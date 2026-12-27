@@ -1,0 +1,309 @@
+{
+ "id": "record-done",
+ "title": "Record an acknowledgement",
+ "summary": "When the client says an item is done, record the day and the acknowledgement or licence number as they gave it. An item with no number is not closed. A repeating item gets its next date, worked out from the date by the rule, and starts not yet checked.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "item_id",
+    "label": "Item",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "done_on",
+    "label": "Day it was done",
+    "kind": "date"
+   },
+   {
+    "id": "ack_reference",
+    "label": "Acknowledgement or licence number as the client gave it",
+    "kind": "text"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "item",
+    "kind": "tool",
+    "title": "The item",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.item_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "given",
+    "kind": "condition",
+    "title": "Day and number given?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ trigger.done_on }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ trigger.ack_reference }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_number",
+    "kind": "human",
+    "title": "{{ nodes.item.output.title }} was not closed: it needs the d",
+    "config": {
+     "question": "{{ nodes.item.output.title }} was not closed: it needs the day it was done and the acknowledgement or licence number as the client gave it. Ask the client once; the item stays open.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "set",
+    "kind": "tool",
+    "title": "Record the day and the number",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.item_id }}",
+      "fields": {
+       "done_on": "{{ trigger.done_on }}",
+       "done_month": "{{ trigger.done_on[:7] }}",
+       "ack_reference": "{{ trigger.ack_reference }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "close",
+    "kind": "tool",
+    "title": "Close it",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.item_id }}",
+      "event": "done"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "next",
+    "kind": "code",
+    "title": "Work out the next date",
+    "config": {
+     "code": "\n// The next date of a repeating item, from the date by the rule, not from a date a notification moved.\nconst f = input;\nconst step = {monthly: 1, quarterly: 3, 'half yearly': 6, yearly: 12}[f.repeat];\nif (!step || !f.rule_due_on) return {next: '', more: {}, any: 0};\nconst [y, m, d] = String(f.rule_due_on).slice(0, 10).split('-').map(Number);\nconst t = (m - 1) + step;\nconst ny = y + Math.floor(t / 12), nm = t % 12;\nconst last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();\nconst day = Math.min(d, last);\nconst next = ny + '-' + String(nm + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');\nconst out = {};\nfor (const k of ['reference', 'documents_needed', 'source_url']) if (f[k] !== undefined && f[k] !== null && f[k] !== '') out[k] = f[k];\nreturn {next, more: out, any: Object.keys(out).length};\n",
+     "input": {
+      "authority": "{{ nodes.item.output.fields.authority | default('') }}",
+      "repeat": "{{ nodes.item.output.fields.repeat | default('') }}",
+      "reference": "{{ nodes.item.output.fields.reference | default('') }}",
+      "documents_needed": "{{ nodes.item.output.fields.documents_needed | default('') }}",
+      "source_url": "{{ nodes.item.output.fields.source_url | default('') }}",
+      "rule_due_on": "{{ nodes.item.output.fields.rule_due_on | default('') }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeats",
+    "kind": "condition",
+    "title": "Does it come round again?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.next.output.result.next }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "again",
+    "kind": "tool",
+    "title": "Add the next one, not yet checked",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "rc_item",
+      "fields": {
+       "client": "{{ nodes.item.output.fields.client }}",
+       "what": "{{ nodes.item.output.fields.what }}",
+       "authority": "{{ nodes.item.output.fields.authority }}",
+       "kind": "{{ nodes.item.output.fields.kind }}",
+       "repeat": "{{ nodes.item.output.fields.repeat }}",
+       "due_on": "{{ nodes.next.output.result.next }}",
+       "rule_due_on": "{{ nodes.next.output.result.next }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "has_more",
+    "kind": "condition",
+    "title": "Anything more to carry over?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.next.output.result.any }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "more",
+    "kind": "tool",
+    "title": "Carry over what the old one said",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.again.output.id }}",
+      "fields": "{{ nodes.next.output.result.more }}"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Closed",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "end",
+    "title": "Left open",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "item"
+   },
+   {
+    "from": "item",
+    "to": "given"
+   },
+   {
+    "from": "given",
+    "to": "set",
+    "port": "yes"
+   },
+   {
+    "from": "given",
+    "to": "no_number",
+    "port": "no"
+   },
+   {
+    "from": "no_number",
+    "to": "open"
+   },
+   {
+    "from": "set",
+    "to": "close"
+   },
+   {
+    "from": "close",
+    "to": "next"
+   },
+   {
+    "from": "next",
+    "to": "repeats"
+   },
+   {
+    "from": "repeats",
+    "to": "again",
+    "port": "yes"
+   },
+   {
+    "from": "repeats",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "again",
+    "to": "has_more"
+   },
+   {
+    "from": "has_more",
+    "to": "more",
+    "port": "yes"
+   },
+   {
+    "from": "has_more",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "more",
+    "to": "done"
+   }
+  ]
+ }
+}

@@ -1,0 +1,68 @@
+{
+ "title": "Where leads come from",
+ "pages": [
+  {
+   "title": "Leads",
+   "widgets": [
+    {
+     "kind": "bar",
+     "title": "By source",
+     "query": {
+      "type": "lead",
+      "group_by": [
+       {
+        "field": "source"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "count",
+        "as": "leads"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "line",
+     "title": "New by week",
+     "query": {
+      "type": "lead",
+      "group_by": [
+       {
+        "field": "created_at",
+        "bucket": "week"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "count",
+        "as": "leads"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "list",
+     "title": "Still new",
+     "query": {
+      "type": "lead",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "new"
+       }
+      ],
+      "sort": [
+       {
+        "field": "created_at",
+        "dir": "desc"
+       }
+      ],
+      "limit": 10
+     }
+    }
+   ]
+  }
+ ]
+}

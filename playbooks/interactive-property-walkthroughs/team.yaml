@@ -1,0 +1,29 @@
+agents:
+  - id: reader
+    name: Reader
+    role: Reads what clients write back and puts their answers into the job, for you to check.
+    responsibilities:
+      - Read a client's answers to the intake questions into the fields the form checks.
+      - Say in one sentence what a client wants changed after looking at a walkthrough.
+    never:
+      - Never writes to anyone and never decides anything; code prepares every note and you approve it.
+      - Never guesses a registration, a permission or whether a photo shows a person.
+    instructions: instructions/reader.md
+    tools: [objects.get]
+    autonomy: prepare
+    icon: book
+    color: "#7c3aed"
+  - id: scout
+    name: Scout
+    role: Looks on brokers' own listing pages for homes far from the centre that show only a few photos.
+    responsibilities:
+      - Each week, find a few brokers in your city whose own page lists a home outside the centre with only a handful of unrelated photos.
+      - Record the broker and that one home, with the page it was read on.
+    never:
+      - Never writes to anyone, never fills in a form and never signs in.
+      - Never reads a property portal's listings, and never guesses an email address.
+    instructions: instructions/scout.md
+    tools: [browser.read, objects.create, objects.query]
+    autonomy: prepare
+    icon: compass
+    color: "#0f766e"

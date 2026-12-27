@@ -1,0 +1,857 @@
+//! The file store: real folders on disk, a row per file, and every version's bytes kept once by
+//! content hash under `<home>/blobs`.
+//!
+//! The disk is the truth for what a file holds now. Anything that changed it behind our back (an
+//! editor, a sync client, a script) is noticed by `sync` and recorded as a version `by: "outside"`.
+//! Every method here is blocking; operations call them through `blocking`.
+
+use crate::mime;
+use crate::model::{
+    Entry, EntryKind, File, FileEvent, FileMachine, FileState, LinkedFolder, Usage, Version, load_file,
+};
+use crate::paths::{LINKED, Located, RelPath, Roots, TEMP_PREFIX, key_of};
+use chausar_kernel::{Code, Error, Kernel, Ms, NewEvent, Result, Tx, new_id};
+use rusqlite::{OptionalExtension, params};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+/// Default space for one workspace's files and their history.
+pub const DEFAULT_QUOTA: u64 = 20 * 1024 * 1024 * 1024;
+/// Text up to this size is indexed for search directly.
+const INDEX_TEXT_MAX: u64 = 2 * 1024 * 1024;
+/// Names never listed or versioned.
+pub fn ignored(name: &str) -> bool {
+    name.starts_with(TEMP_PREFIX) || matches!(name, ".DS_Store" | ".git" | "Thumbs.db" | "desktop.ini")
+}
+
+#[derive(Clone)]
+pub struct Store {
+    pub(crate) k: Kernel,
+}
+
+/// How a write should treat what is already there.
+#[derive(Debug, Clone, Default)]
+pub struct WriteOpts {
+    /// Refuse unless the current version is this one (`0` means the file must not exist yet).
+    pub expect_version: Option<u32>,
+    pub note: Option<String>,
+}
+
+impl Store {
+    pub fn new(k: Kernel) -> Self {
+        Store { k }
+    }
+
+    // ---- places -------------------------------------------------------------------------
+
+    pub fn ws_dir(&self, ws: &str) -> Result<PathBuf> {
+        if ws.is_empty() || !ws.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(Error::invalid("That workspace id is not valid."));
+        }
+        let p = self.k.home().dir("files")?.join(ws);
+        if !p.exists() {
+            // Only a workspace that exists gets a folder: a mistyped id must not make one.
+            self.k.db().read(|c| chausar_kernel::base::workspace(c, ws).map(|_| ()))?;
+            std::fs::create_dir_all(&p)?;
+        }
+        Ok(p)
+    }
+    pub fn links(&self, ws: &str) -> Result<Vec<LinkedFolder>> {
+        self.k.db().read(|c| {
+            let mut q = c.prepare_cached(
+                "SELECT name, disk_path, created_at FROM file_links WHERE workspace_id=? ORDER BY name",
+            )?;
+            let rows = q.query_map([ws], |r| {
+                let name: String = r.get(0)?;
+                Ok(LinkedFolder {
+                    path: format!("{LINKED}/{name}"),
+                    name,
+                    disk_path: r.get(1)?,
+                    created_at: r.get(2)?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+    pub fn roots(&self, ws: &str) -> Result<Roots> {
+        Ok(Roots {
+            files: self.ws_dir(ws)?,
+            linked: self.links(ws)?.into_iter().map(|l| (l.name, PathBuf::from(l.disk_path))).collect(),
+        })
+    }
+    pub fn locate(&self, ws: &str, path: &str) -> Result<Located> {
+        self.roots(ws)?.resolve(&RelPath::parse(path)?)
+    }
+    fn blob_dir(&self) -> Result<PathBuf> {
+        self.k.home().dir("blobs")
+    }
+    pub fn blob_path(&self, sha: &str) -> Result<PathBuf> {
+        if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::internal(format!("bad content hash {sha}")));
+        }
+        Ok(self.blob_dir()?.join(&sha[..2]).join(sha))
+    }
+
+    /// Copy `src` into the blob store unless identical content is already there.
+    fn keep_blob(&self, src: &Path) -> Result<(String, u64)> {
+        let (sha, size) = hash_file(src)?;
+        self.with_blob(src, &sha, |commit| commit())?;
+        Ok((sha, size))
+    }
+    /// Copy outside the write lock, then let the caller check access before putting the bytes
+    /// into history. A denied upload leaves no unreferenced copy behind.
+    fn with_blob(
+        &self,
+        src: &Path,
+        sha: &str,
+        place: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<()>,
+    ) -> Result<()> {
+        let dst = self.blob_path(sha)?;
+        if dst.exists() {
+            return place(&|| Ok(()));
+        }
+        let dir = dst.parent().ok_or_else(|| Error::internal("blob without folder"))?;
+        std::fs::create_dir_all(dir)?;
+        let tmp = dir.join(format!("{TEMP_PREFIX}{}", uuid::Uuid::new_v4().simple()));
+        let result = std::fs::copy(src, &tmp)
+            .map_err(Error::from)
+            .and_then(|_| place(&|| Ok(std::fs::rename(&tmp, &dst)?)));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
+    }
+
+    // ---- reading rows -------------------------------------------------------------------
+
+    pub fn get(&self, ws: &str, id: &str) -> Result<File> {
+        self.k.db().read(|c| get_row(c, ws, id))
+    }
+    pub fn by_path(&self, ws: &str, rel: &RelPath) -> Result<Option<File>> {
+        self.k.db().read(|c| {
+            Ok(c.query_row(
+                "SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'",
+                params![ws, rel.key()],
+                load_file,
+            )
+            .optional()?)
+        })
+    }
+    /// A live file by id or path, brought up to date with the disk.
+    /// Say that a file is a draft (and what it lacks) or withheld; with none of the three, clear it.
+    pub fn mark(
+        &self,
+        ws: &str,
+        id: &str,
+        draft: bool,
+        missing: &[String],
+        withheld: Option<&str>,
+    ) -> Result<File> {
+        let missing = if missing.is_empty() { None } else { Some(serde_json::to_string(missing)?) };
+        self.k.db().write(|tx| {
+            let n = tx.execute(
+                "UPDATE files SET draft=?, missing=?, withheld=? WHERE id=? AND workspace_id=?",
+                params![draft, missing, withheld, id, ws],
+            )?;
+            if n == 0 {
+                return Err(Error::not_found("file", id));
+            }
+            get_row(tx, ws, id)
+        })
+    }
+    pub fn find(&self, ws: &str, id: Option<&str>, path: Option<&str>) -> Result<File> {
+        let f = match (id, path) {
+            (Some(id), _) => self.get(ws, id)?,
+            (None, Some(p)) => {
+                let loc = self.locate(ws, p)?;
+                return self.sync(ws, &loc, "outside")?.ok_or_else(|| {
+                    Error::new(Code::NotFound, format!("There is no file at {}.", loc.rel))
+                        .recovery("Check the path with files.list.")
+                });
+            }
+            (None, None) => return Err(Error::invalid("Say which file: give its id or path.")),
+        };
+        if f.state != FileState::Live {
+            return Ok(f);
+        }
+        let loc = self.locate(ws, &f.path)?;
+        Ok(self.sync(ws, &loc, "outside")?.unwrap_or(f))
+    }
+    pub fn versions(&self, ws: &str, id: &str) -> Result<Vec<Version>> {
+        self.k.db().read(|c| {
+            get_row(c, ws, id)?;
+            let mut q =
+                c.prepare_cached("SELECT * FROM file_versions WHERE file_id=? ORDER BY version DESC")?;
+            let rows = q.query_map([id], |r| {
+                Ok(Version {
+                    version: r.get("version")?,
+                    sha256: r.get("sha256")?,
+                    size: r.get::<_, i64>("size")? as u64,
+                    path: r.get("path")?,
+                    by: r.get("by")?,
+                    note: r.get("note")?,
+                    at: r.get("at")?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+    /// A model may open a file long after we hand it a path. A live path can be
+    /// overwritten in that gap. Use only the immutable copy of a still-available file.
+    pub(crate) fn attachment_path(&self, ws: &str, f: &File) -> Result<PathBuf> {
+        let changed = || Error::conflict("An attachment changed. Check the file and attach it again.");
+        if f.workspace_id != ws || f.state != FileState::Live || f.draft || f.withheld.is_some() {
+            return Err(changed());
+        }
+        let blob = self.content_path(ws, f, Some(f.version))?;
+        if hash_file(&blob)? != (f.sha256.clone(), f.size) {
+            return Err(changed());
+        }
+        // Reading a missing live path can have just moved its old row to the trash.
+        let current = self.get(ws, &f.id)?;
+        if current.state != FileState::Live
+            || current.draft
+            || current.withheld.is_some()
+            || current.version != f.version
+            || current.sha256 != f.sha256
+        {
+            return Err(changed());
+        }
+        Ok(blob)
+    }
+    /// Where the bytes of `version` (or the current one) are, for reading or streaming.
+    pub fn content_path(&self, ws: &str, f: &File, version: Option<u32>) -> Result<PathBuf> {
+        if ws != f.workspace_id {
+            return Err(Error::not_found("file", &f.id));
+        }
+        let want = version.unwrap_or(f.version);
+        // Even the current version may have changed by the time a reader opens
+        // this path. An explicit revision must never resolve to the live file.
+        if version.is_none() && f.state == FileState::Live {
+            let loc = self.locate(ws, &f.path)?;
+            if loc.disk.is_file() {
+                return Ok(loc.disk);
+            }
+        }
+        let (sha, size): (String, u64) = self
+            .k
+            .db()
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id
+                     WHERE v.file_id=? AND v.version=? AND f.workspace_id=?",
+                    params![f.id, want, ws],
+                    |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)),
+                )
+                .optional()?)
+            })?
+            .ok_or_else(|| Error::new(Code::NotFound, format!("{} has no version {want}.", f.name)))?;
+        let path = self.blob_path(&sha)?;
+        let bucket = path.parent().ok_or_else(|| Error::internal("blob without folder"))?;
+        let meta = std::fs::symlink_metadata(&path)?;
+        if !meta.is_file()
+            || meta.len() != size
+            || !std::fs::symlink_metadata(bucket)?.is_dir()
+            || !std::fs::symlink_metadata(self.blob_dir()?)?.is_dir()
+        {
+            return Err(Error::not_found("file", &f.id));
+        }
+        Ok(path)
+    }
+    pub fn read_bytes(&self, ws: &str, f: &File, version: Option<u32>, max: u64) -> Result<Vec<u8>> {
+        let p = self.content_path(ws, f, version)?;
+        let len = std::fs::metadata(&p)?.len();
+        if len > max {
+            return Err(Error::invalid(format!(
+                "{} is {} and too large to read in one go.",
+                f.name,
+                human(len)
+            ))
+            .recovery("Download it, or ask for a preview or its text instead."));
+        }
+        Ok(std::fs::read(p)?)
+    }
+
+    // ---- writing ------------------------------------------------------------------------
+
+    /// Write `bytes` at `path`, creating folders, keeping the old version.
+    pub fn write(&self, actor: &str, ws: &str, path: &str, bytes: &[u8], o: WriteOpts) -> Result<File> {
+        let loc = self.locate(ws, path)?;
+        let tmp = self.temp_beside(&loc)?;
+        let r = (|| {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()?;
+            self.place(actor, ws, &loc, &tmp, o, None)
+        })();
+        let _ = std::fs::remove_file(&tmp);
+        r
+    }
+    /// Move a finished temporary file (an upload, a download, a render) into place at `path`.
+    pub fn adopt(&self, actor: &str, ws: &str, path: &str, src: &Path, o: WriteOpts) -> Result<File> {
+        self.adopt_checked(actor, ws, path, src, o, None)
+    }
+    pub(crate) fn adopt_checked(
+        &self,
+        actor: &str,
+        ws: &str,
+        path: &str,
+        src: &Path,
+        o: WriteOpts,
+        access: Option<crate::http::UploadAccess>,
+    ) -> Result<File> {
+        let loc = self.locate(ws, path)?;
+        let tmp = self.temp_beside(&loc)?;
+        if std::fs::rename(src, &tmp).is_err() {
+            std::fs::copy(src, &tmp)?;
+        }
+        let r = self.place(actor, ws, &loc, &tmp, o, access);
+        let _ = std::fs::remove_file(&tmp);
+        r
+    }
+    fn temp_beside(&self, loc: &Located) -> Result<PathBuf> {
+        if loc.rel.is_root() || loc.rel.components().count() < 2 && key_of(loc.rel.as_str()) == key_of(LINKED)
+        {
+            return Err(Error::invalid("Give the file a name inside a folder."));
+        }
+        let dir = loc.disk.parent().ok_or_else(|| Error::invalid("Give the file a name."))?;
+        make_dirs(&loc.base, dir)?;
+        if loc.disk.is_dir() {
+            return Err(Error::conflict(format!("{} is a folder.", loc.rel)));
+        }
+        Ok(dir.join(format!("{TEMP_PREFIX}{}", uuid::Uuid::new_v4().simple())))
+    }
+    /// Keep `tmp`'s bytes, check quota and versions, then rename it over `loc` and record it.
+    fn place(
+        &self,
+        actor: &str,
+        ws: &str,
+        loc: &Located,
+        tmp: &Path,
+        o: WriteOpts,
+        access: Option<crate::http::UploadAccess>,
+    ) -> Result<File> {
+        // A write that says which version it expects checks, renames and records as one step: two of them
+        // at the same moment for one new name cannot both find it free.
+        static EXPECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one_at_a_time = o.expect_version.map(|_| EXPECTING.lock().unwrap_or_else(|e| e.into_inner()));
+        self.k.db().read(|c| crate::kept::refuse_key(c, ws, &loc.rel.key(), loc.rel.as_str()))?;
+        let (sha, size) = hash_file(tmp)?;
+        self.check_quota(ws, &sha, size)?;
+        if let Some(want) = o.expect_version {
+            let now = self.sync(ws, loc, "outside")?.map_or(0, |f| f.version);
+            if now != want {
+                return Err(Error::conflict(format!(
+                    "{} changed since you read it (now version {now}).",
+                    loc.rel
+                ))
+                .recovery("Read it again, merge your change, and write with the new version.")
+                .data(json!({"version": now})));
+            }
+        }
+        // A new reader can arrive or the uploader may lose write access while we receive
+        // the bytes. Recheck in the same write transaction that makes the file visible.
+        self.with_blob(tmp, &sha, |commit| {
+            let publish = || {
+                commit()?;
+                Ok(std::fs::rename(tmp, &loc.disk)?)
+            };
+            match access {
+                Some(access) => self.k.db().write_as(actor, |tx| {
+                    chausar_server::devices::check_upload(tx, &access.admitted, ws, access.owner_draft)?;
+                    publish()
+                }),
+                None => publish(),
+            }
+        })?;
+        let mtime = mtime_of(&loc.disk);
+        let head = head_of(&loc.disk)?;
+        let mime = mime::sniff(loc.rel.name(), &head);
+        self.record(actor, ws, &loc.rel, &sha, size, &mime, mtime, o.note.as_deref())
+    }
+
+    /// Make the row for `rel` say it holds `sha`, adding a version if that is new.
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        actor: &str,
+        ws: &str,
+        rel: &RelPath,
+        sha: &str,
+        size: u64,
+        mime: &str,
+        mtime: Ms,
+        note: Option<&str>,
+    ) -> Result<File> {
+        let index_now = mime::is_text(mime) && size <= INDEX_TEXT_MAX;
+        let f = self.k.db().write_as(actor, |tx| {
+            let old = tx
+                .query_row("SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'", params![ws, rel.key()], load_file)
+                .optional()?;
+            let (id, version, kind) = match old {
+                Some(o) if o.sha256 == sha => {
+                    tx.execute("UPDATE files SET mtime=?, path=?, name=? WHERE id=?", params![mtime, rel.as_str(), rel.name(), o.id])?;
+                    return get_row(tx, ws, &o.id);
+                }
+                Some(o) => (o.id, o.version + 1, "updated"),
+                None => (new_id("file"), 1, "created"),
+            };
+            if version == 1 {
+                tx.execute(
+                    "INSERT INTO files(id,workspace_id,path,key,name,mime,size,sha256,version,state,by,mtime,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,'live',?,?,?,?)",
+                    params![id, ws, rel.as_str(), rel.key(), rel.name(), mime, size as i64, sha, actor, mtime, tx.now, tx.now],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE files SET path=?, name=?, mime=?, size=?, sha256=?, version=?, by=?, mtime=?, updated_at=? WHERE id=?",
+                    params![rel.as_str(), rel.name(), mime, size as i64, sha, version, actor, mtime, tx.now, id],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO file_versions(file_id,version,sha256,size,path,by,note,at) VALUES(?,?,?,?,?,?,?,?)",
+                params![id, version, sha, size as i64, rel.as_str(), actor, note, tx.now],
+            )?;
+            tx.emit(NewEvent::new(ws, "files", kind, &id, json!({"path": rel.as_str(), "version": version, "by": actor})))?;
+            if !index_now && crate::documents::text::extractable(mime) {
+                tx.enqueue(
+                    chausar_kernel::NewJob::new(ws, crate::index::JOB, json!({"file_id": id, "version": version}))
+                        .dedupe(format!("files.index:{id}:{version}")),
+                )?;
+            }
+            get_row(tx, ws, &id)
+        })?;
+        if index_now {
+            let body = std::fs::read(self.blob_path(sha)?)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default();
+            self.k.db().write(|tx| crate::index::put(tx, &f, &body))?;
+        } else {
+            self.k.db().write(|tx| crate::index::put(tx, &f, ""))?;
+        }
+        Ok(f)
+    }
+
+    /// Bring the row for one location in line with the disk. Returns the live file, if any.
+    pub fn sync(&self, ws: &str, loc: &Located, actor: &str) -> Result<Option<File>> {
+        let row = self.by_path(ws, &loc.rel)?;
+        let meta = match std::fs::symlink_metadata(&loc.disk) {
+            Ok(m) if m.is_file() => m,
+            Ok(_) => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Some(f) = row {
+                    // Removed outside Chausar: the last version is safe in the store, so it goes to the trash.
+                    self.k.db().write_as(actor, |tx| trash_row(tx, ws, &f.id, "removed outside Chausar"))?;
+                }
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if ignored(loc.rel.name()) {
+            return Ok(None);
+        }
+        let mtime = mtime_of(&loc.disk);
+        if let Some(f) = &row
+            && f.size == meta.len()
+            && self.row_mtime(&f.id)? == mtime
+        {
+            return Ok(row);
+        }
+        let (sha, size) = self.keep_blob(&loc.disk)?;
+        if row.as_ref().is_some_and(|f| f.sha256 == sha) {
+            return Ok(Some(self.record(
+                actor,
+                ws,
+                &loc.rel,
+                &sha,
+                size,
+                &row.as_ref().map(|f| f.mime.clone()).unwrap_or_default(),
+                mtime,
+                None,
+            )?));
+        }
+        let mime = mime::sniff(loc.rel.name(), &head_of(&loc.disk)?);
+        Ok(Some(self.record(
+            actor,
+            ws,
+            &loc.rel,
+            &sha,
+            size,
+            &mime,
+            mtime,
+            Some("changed outside Chausar"),
+        )?))
+    }
+    fn row_mtime(&self, id: &str) -> Result<Ms> {
+        self.k.db().read(|c| Ok(c.query_row("SELECT mtime FROM files WHERE id=?", [id], |r| r.get(0))?))
+    }
+
+    /// Walk a folder and record every outside change under it. Returns how many files it saw.
+    pub fn reconcile(&self, ws: &str, rel: &RelPath) -> Result<u32> {
+        let roots = self.roots(ws)?;
+        let top = roots.resolve(rel)?;
+        let mut seen = 0;
+        let mut stack = vec![(top.rel.clone(), top.disk.clone())];
+        while let Some((r, d)) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let Ok(ft) = e.file_type() else { continue };
+                if ignored(&name)
+                    || ft.is_symlink()
+                    || (r.is_root() && top.rel.is_root() && key_of(&name) == key_of(LINKED))
+                {
+                    continue;
+                }
+                let Ok(child) = r.join(&name) else { continue };
+                if ft.is_dir() {
+                    stack.push((child, e.path()));
+                } else if ft.is_file() {
+                    let loc = Located { rel: child, disk: e.path(), base: top.base.clone() };
+                    if let Err(err) = self.sync(ws, &loc, "outside") {
+                        tracing::warn!(path = %loc.rel, error = ?err, "could not record a file");
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        // Rows whose files disappeared while we were not looking.
+        let gone: Vec<File> = self.k.db().read(|c| {
+            let mut q = c.prepare_cached("SELECT * FROM files WHERE workspace_id=? AND state='live'")?;
+            let rows = q.query_map([ws], load_file)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows.into_iter().filter(|f| RelPath::parse(&f.path).is_ok_and(|p| p.within(rel))).collect())
+        })?;
+        for f in gone {
+            if let Ok(loc) = roots.resolve(&RelPath::parse(&f.path)?)
+                && !loc.disk.exists()
+            {
+                self.sync(ws, &loc, "outside")?;
+            }
+        }
+        Ok(seen)
+    }
+
+    /// One folder's contents, folders first.
+    pub fn list(&self, ws: &str, rel: &RelPath) -> Result<Vec<Entry>> {
+        let roots = self.roots(ws)?;
+        let mut out = Vec::new();
+        if key_of(rel.as_str()) == key_of(LINKED) {
+            for (name, disk) in &roots.linked {
+                out.push(Entry {
+                    kind: EntryKind::Folder,
+                    path: format!("{LINKED}/{name}"),
+                    name: name.clone(),
+                    size: 0,
+                    modified: mtime_of(disk),
+                    file: None,
+                    linked: true,
+                    repository: disk.join(".git").exists(),
+                });
+            }
+            return Ok(out);
+        }
+        let loc = roots.resolve(rel)?;
+        if !loc.disk.is_dir() {
+            if loc.disk.exists() {
+                return Err(Error::invalid(format!("{} is a file, not a folder.", loc.rel)));
+            }
+            if rel.is_root() {
+                return Ok(out);
+            }
+            return Err(Error::new(Code::NotFound, format!("There is no folder at {}.", rel)));
+        }
+        for e in std::fs::read_dir(&loc.disk)?.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Ok(ft) = e.file_type() else { continue };
+            if ignored(&name) || ft.is_symlink() || (rel.is_root() && key_of(&name) == key_of(LINKED)) {
+                continue;
+            }
+            let Ok(child) = loc.rel.join(&name) else { continue };
+            if ft.is_dir() {
+                out.push(Entry {
+                    kind: EntryKind::Folder,
+                    modified: mtime_of(&e.path()),
+                    repository: e.path().join(".git").exists(),
+                    path: child.to_string(),
+                    name,
+                    size: 0,
+                    file: None,
+                    linked: false,
+                });
+            } else if ft.is_file() {
+                let l = Located { rel: child.clone(), disk: e.path(), base: loc.base.clone() };
+                let f = self.sync(ws, &l, "outside")?;
+                out.push(Entry {
+                    kind: EntryKind::File,
+                    size: f.as_ref().map_or(0, |f| f.size),
+                    modified: mtime_of(&e.path()),
+                    path: child.to_string(),
+                    name,
+                    file: f,
+                    linked: false,
+                    repository: false,
+                });
+            }
+        }
+        if rel.is_root() && !roots.linked.is_empty() {
+            out.push(Entry {
+                kind: EntryKind::Folder,
+                path: LINKED.into(),
+                name: LINKED.into(),
+                size: 0,
+                modified: 0,
+                file: None,
+                linked: true,
+                repository: false,
+            });
+        }
+        out.sort_by(|a, b| {
+            (a.kind == EntryKind::File)
+                .cmp(&(b.kind == EntryKind::File))
+                .then_with(|| key_of(&a.name).cmp(&key_of(&b.name)))
+        });
+        Ok(out)
+    }
+
+    pub fn mkdir(&self, ws: &str, path: &str) -> Result<Entry> {
+        let loc = self.locate(ws, path)?;
+        if loc.rel.is_root() {
+            return Err(Error::invalid("Name the new folder."));
+        }
+        if loc.disk.is_file() {
+            return Err(Error::conflict(format!("A file called {} is already there.", loc.rel)));
+        }
+        make_dirs(&loc.base, &loc.disk)?;
+        Ok(Entry {
+            kind: EntryKind::Folder,
+            name: loc.rel.name().into(),
+            path: loc.rel.to_string(),
+            size: 0,
+            modified: mtime_of(&loc.disk),
+            file: None,
+            linked: false,
+            repository: false,
+        })
+    }
+
+    // ---- space --------------------------------------------------------------------------
+
+    pub fn quota(&self, ws: &str) -> Result<u64> {
+        self.k.db().read(|c| {
+            Ok(c.query_row("SELECT bytes FROM file_quotas WHERE workspace_id=?", [ws], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+            .map_or(DEFAULT_QUOTA, |b| b as u64))
+        })
+    }
+    pub fn usage(&self, ws: &str) -> Result<Usage> {
+        let quota_bytes = self.quota(ws)?;
+        self.k.db().read(|c| {
+            let (files, live): (i64, i64) = c.query_row(
+                "SELECT count(*), coalesce(sum(size),0) FROM files WHERE workspace_id=? AND state='live'",
+                [ws],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let trashed: i64 = c.query_row("SELECT count(*) FROM files WHERE workspace_id=? AND state='trashed'", [ws], |r| r.get(0))?;
+            let stored: i64 = c.query_row(
+                "SELECT coalesce(sum(size),0) FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?)",
+                [ws],
+                |r| r.get(0),
+            )?;
+            Ok(Usage { live_bytes: live as u64, stored_bytes: stored as u64, quota_bytes, files: files as u64, trashed: trashed as u64 })
+        })
+    }
+    fn check_quota(&self, ws: &str, sha: &str, size: u64) -> Result<()> {
+        let known: bool = self.k.db().read(|c| {
+            Ok(c.query_row(
+                "SELECT 1 FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=? AND v.sha256=? LIMIT 1",
+                params![ws, sha],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+        })?;
+        if known {
+            return Ok(());
+        }
+        let u = self.usage(ws)?;
+        if u.stored_bytes + size > u.quota_bytes {
+            return Err(Error::new(
+                Code::BudgetExceeded,
+                format!(
+                    "This workspace's file space is full ({} of {}).",
+                    human(u.stored_bytes),
+                    human(u.quota_bytes)
+                ),
+            )
+            .recovery("Empty the trash, remove old files, or raise the limit in Settings."));
+        }
+        Ok(())
+    }
+}
+
+/// Check an exact revision and its current restrictions under the caller's
+/// write lock, e.g. immediately before admitting a copy to the media library.
+/// Return its original workspace-relative name, never a path on the host.
+pub fn copyable_revision(
+    c: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    version: u32,
+    sha256: &str,
+) -> Result<Option<String>> {
+    let f = get_row(c, ws, id)?;
+    if f.state != FileState::Live || f.draft || !f.missing.is_empty() || f.withheld.is_some() {
+        return Ok(None);
+    }
+    Ok(c.query_row(
+        "SELECT path FROM file_versions WHERE file_id=? AND version=? AND sha256=?",
+        params![id, version, sha256],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+/// Last check under the dispatcher's write lock. This never reads file
+/// contents or grants access. The sender must already have read the exact
+/// bytes under the acting user's permissions.
+pub fn sendable_revision(
+    c: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+    version: u32,
+    sha256: &str,
+    path: &str,
+    name: &str,
+) -> Result<bool> {
+    let f = get_row(c, ws, id)?;
+    Ok(f.state == FileState::Live
+        && !f.draft
+        && f.missing.is_empty()
+        && f.withheld.is_none()
+        && f.version == version
+        && f.sha256 == sha256
+        && f.path == path
+        && f.name == name)
+}
+
+pub(crate) fn get_row(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<File> {
+    c.query_row("SELECT * FROM files WHERE id=? AND workspace_id=?", params![id, ws], load_file)
+        .optional()?
+        .ok_or_else(|| Error::not_found("file", id))
+}
+
+/// Move a row to the trash. Its bytes stay in the blob store.
+pub(crate) fn trash_row(tx: &Tx, ws: &str, id: &str, why: &str) -> Result<()> {
+    tx.advance::<FileMachine>(id, FileEvent::Trash, Some(why))?;
+    tx.execute("UPDATE files SET trashed_at=? WHERE id=?", params![tx.now, id])?;
+    tx.execute("DELETE FROM files_fts WHERE file_id=?", [id])?;
+    tx.emit(NewEvent::new(ws, "files", "trashed", id, json!({"why": why})))?;
+    Ok(())
+}
+
+/// Create `dir` and its parents, refusing to leave `base` or pass through links.
+pub(crate) fn make_dirs(base: &Path, dir: &Path) -> Result<()> {
+    let rest = dir.strip_prefix(base).map_err(|_| Error::internal("folder outside its base"))?;
+    let mut cur = base.to_path_buf();
+    std::fs::create_dir_all(&cur)?;
+    for c in rest.components() {
+        cur.push(c);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(Error::new(
+                    Code::Denied,
+                    "That path goes through a shortcut (symbolic link), which Chausar does not follow.",
+                ));
+            }
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                return Err(Error::conflict(format!(
+                    "A file is in the way of the folder {}.",
+                    cur.display()
+                )));
+            }
+            Err(_) => match std::fs::create_dir(&cur) {
+                Ok(()) => {}
+                // Two files at once into a new folder: the other one made it. A shortcut is still
+                // not a folder here.
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AlreadyExists
+                        && std::fs::symlink_metadata(&cur).is_ok_and(|m| m.is_dir()) => {}
+                Err(e) => return Err(e.into()),
+            },
+        }
+    }
+    Ok(())
+}
+
+pub fn hash_file(p: &Path) -> Result<(String, u64)> {
+    let mut f = std::fs::File::open(p)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut n = 0u64;
+    loop {
+        let k = f.read(&mut buf)?;
+        if k == 0 {
+            break;
+        }
+        h.update(&buf[..k]);
+        n += k as u64;
+    }
+    Ok((hex::encode(h.finalize()), n))
+}
+pub(crate) fn head_of(p: &Path) -> Result<Vec<u8>> {
+    let mut f = std::fs::File::open(p)?;
+    let mut buf = vec![0u8; 4096];
+    let n = f.read(&mut buf)?;
+    buf.truncate(n);
+    Ok(buf)
+}
+pub(crate) fn mtime_of(p: &Path) -> Ms {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as Ms)
+}
+pub fn human(n: u64) -> String {
+    const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    let mut v = n as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 { format!("{n} bytes") } else { format!("{v:.1} {}", UNITS[i]) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::make_dirs;
+
+    /// Two files sent at once into a folder that is not there yet: both find it made.
+    #[test]
+    fn a_new_folder_made_by_two_at_once_is_there_for_both() {
+        let home = tempfile::tempdir().unwrap();
+        for round in 0..200 {
+            let dir = home.path().join(format!("r{round}/Attachments/new"));
+            let start = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                let all: Vec<_> = (0..8)
+                    .map(|_| {
+                        s.spawn(|| {
+                            start.wait();
+                            make_dirs(home.path(), &dir).map_err(|e| e.message)
+                        })
+                    })
+                    .collect();
+                for t in all {
+                    assert_eq!(t.join().unwrap(), Ok(()));
+                }
+            });
+            assert!(dir.is_dir());
+        }
+    }
+}

@@ -1,0 +1,151 @@
+# A month is due and no file of it has been accepted yet. Files that do not fit are refused whole and the seller is told which row and column; the month is chased for exactly what is missing and is never reported with a file absent. A fee card with a percentage that cannot be read with certainty is never accepted.
+id: files-missing-or-wrong
+title: A month with files missing, and files that do not fit
+kind: missing_information
+fixtures: [fixtures/sellers.yaml]
+steps:
+  - check: {id: files_complete, record: lotus-oct, expect: fail}
+  - check: {id: chase_due, record: lotus-oct, expect: pass}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-wrong-columns.csv", "text": "Date,Paid,Reference\n05/11/2026,1250.00,UTRM201\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-wrong-columns.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-wrong-columns.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-bad-row.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n05/11/2026,AMZN PAYOUT,UTRM201,\"1,250.00 CR\",\"11,250.00\"\n19/11/2026,AMZN PAYOUT,UTRM202,three thousand,\"14,250.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-bad-row.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.query
+      input: {"type": "ss_bank", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": []}}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 3}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 0}
+  - sent: {expect: 3}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-oct"}
+      expect: {"output": {"state": "waiting"}}
+  - next_day: {days: 8}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 4}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-october.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n05/11/2026,AMZN PAYOUT,UTRM201,\"1,250.00 CR\",\"11,250.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - workflow:
+      id: close-month
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-oct"}
+      expect: {"output": {"state": "waiting", "fields": {"has_bank": true, "has_settlement": false}}}
+  - call:
+      op: files.write
+      input: {"path": "lotus/fee-card-fifteen.csv", "text": "SKU,Commission %,Fixed fee,Shipping fee,Reverse shipping fee,GST on fees %\nLOT-A,fifteen,10,40,55,18\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "rates"
+        path: "lotus/fee-card-fifteen.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "rates"
+        path: "lotus/fee-card-fifteen.csv"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: files.write
+      input: {"path": "lotus/fee-card-point-fifteen.csv", "text": "SKU,Commission %,Fixed fee,Shipping fee,Reverse shipping fee,GST on fees %\nLOT-A,0.15,10,40,55,18\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "rates"
+        path: "lotus/fee-card-point-fifteen.csv"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.query
+      input: {"type": "ss_rate", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": []}}
+  - call:
+      op: files.write
+      input: {"path": "lotus/fee-card.csv", "text": "SKU,Commission %,Fixed fee,Shipping fee,Reverse shipping fee,GST on fees %\nLOT-A,15.5%,10,40,55,18\nLOT-B,15,10,40,55,12.5%\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "rates"
+        path: "lotus/fee-card.csv"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_rate", "where": [{"field": "sku", "op": "eq", "value": "LOT-A"}], "limit": 1}
+      expect: {"output": {"rows": [{"fields": {"commission_pct": "15.5%", "fee_tax_pct": "18"}}]}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_rate", "where": [{"field": "sku", "op": "eq", "value": "LOT-B"}], "limit": 1}
+      expect: {"output": {"rows": [{"fields": {"commission_pct": "15", "fee_tax_pct": "12.5%"}}]}}

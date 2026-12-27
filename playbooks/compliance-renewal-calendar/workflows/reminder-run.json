@@ -1,0 +1,1001 @@
+{
+ "id": "reminder-run",
+ "title": "Remind clients of dates coming up",
+ "summary": "Each working day, in code: a checked item whose date has passed becomes overdue and the client is told once, and the accountant too if the client allowed it. A checked item whose date is thirty, fourteen, seven or one day away, and whose page was read recently enough, gets one reminder naming the item and what to get ready. Each reminder waits for your approval and is taken back if the item is closed or its date moves before it leaves.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "pending",
+    "kind": "tool",
+    "title": "Reminders prepared and not yet confirmed as sent",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_reminder",
+      "where": [
+       {
+        "field": "sent",
+        "op": "eq",
+        "value": false
+       },
+       {
+        "field": "dropped",
+        "op": "eq",
+        "value": false
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_p",
+    "kind": "each",
+    "title": "For each reminder not yet confirmed",
+    "config": {
+     "items": "{{ nodes.pending.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "seq",
+    "kind": "tool",
+    "title": "Did it leave?",
+    "config": {
+     "tool": "outreach.get",
+     "input": {
+      "id": "{{ item.fields.sequence }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "switch",
+    "title": "Did it leave?",
+    "config": {
+     "value": "{{ nodes.seq.output.steps.0.state }}",
+     "cases": [
+      {
+       "id": "sent",
+       "label": "Sent",
+       "op": "eq",
+       "to": "sent"
+      },
+      {
+       "id": "uncertain",
+       "label": "May have gone",
+       "op": "eq",
+       "to": "uncertain"
+      },
+      {
+       "id": "draft",
+       "label": "Waiting for approval",
+       "op": "eq",
+       "to": "draft"
+      },
+      {
+       "id": "approved",
+       "label": "Approved, waiting its turn",
+       "op": "eq",
+       "to": "approved"
+      },
+      {
+       "id": "sending",
+       "label": "Going now",
+       "op": "eq",
+       "to": "sending"
+      },
+      {
+       "id": "bounced",
+       "label": "Bounced",
+       "op": "eq",
+       "to": "bounced"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "about",
+    "kind": "tool",
+    "title": "The day it left",
+    "config": {
+     "tool": "outreach.about",
+     "input": {
+      "type": "rc_item",
+      "id": "{{ item.fields.item }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm",
+    "kind": "tool",
+    "title": "Record that it left",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "sent": true,
+       "sent_on": "{{ nodes.about.output.last_sent_on }}",
+       "month": "{{ nodes.about.output.last_sent_on[:7] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop_only",
+    "kind": "tool",
+    "title": "It did not go; the item changed",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "dropped": true
+      }
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop_bounced",
+    "kind": "tool",
+    "title": "It bounced; do not count it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "dropped": true
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "p_wait",
+    "kind": "end",
+    "title": "Still waiting for approval",
+    "config": {},
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "live",
+    "kind": "tool",
+    "title": "Checked items",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_item",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_read",
+    "kind": "condition",
+    "title": "Fewer than a thousand?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.live.output.total }}",
+       "op": "lte",
+       "to": 1000
+      }
+     ]
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "too_many",
+    "kind": "human",
+    "title": "There are {{ nodes.live.output.total }} checked items, more ",
+    "config": {
+     "question": "There are {{ nodes.live.output.total }} checked items, more than one run reads. Nothing was reminded today. Tell the engineer; no reminder should be missed for want of room.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_item",
+    "kind": "each",
+    "title": "For each checked item",
+    "config": {
+     "items": "{{ nodes.live.output.rows }}"
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "active",
+    "kind": "condition",
+    "title": "Is the client still active?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.client.output.state }}",
+       "op": "eq",
+       "to": "active"
+      }
+     ]
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "tool",
+    "title": "Has the date passed?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "lapsed",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_late",
+    "kind": "condition",
+    "title": "Passed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.late.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "lapse",
+    "kind": "tool",
+    "title": "Mark it overdue",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "lapse"
+     }
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "count",
+    "kind": "tool",
+    "title": "Reminders that really went",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_reminder",
+      "where": [
+       {
+        "field": "item",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "sent",
+        "op": "eq",
+        "value": true
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone",
+    "kind": "tool",
+    "title": "Write the letter about the date that passed",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "missed-date",
+      "with": {
+       "sent_n": "{{ nodes.count.output.total }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell_client",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_item",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.gone.output.subject }}",
+        "text": "{{ nodes.gone.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rc_client",
+       "id": "{{ item.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "may_cc",
+    "kind": "condition",
+    "title": "May we write to their accountant?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.client.output.fields.ca_may_be_written }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.client.output.fields.ca_email }}",
+       "op": "ne",
+       "to": "none"
+      },
+      {
+       "value": "{{ nodes.client.output.fields.ca_email }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone_ca",
+    "kind": "tool",
+    "title": "Write the note to their accountant",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "missed-date-accountant",
+      "with": {
+       "sent_n": "{{ nodes.count.output.total }}"
+      }
+     }
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell_ca",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.ca_email }}",
+       "name": "{{ nodes.client.output.fields.ca_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_item",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.gone_ca.output.subject }}",
+        "text": "{{ nodes.gone_ca.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rc_client",
+       "id": "{{ item.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "Is a reminder due?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "reminder_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "cross",
+    "kind": "code",
+    "title": "How many of the four distances have been reached",
+    "config": {
+     "code": "\nconst d = Number(input.days);\nreturn {crossed: (d <= 30 ? 1 : 0) + (d <= 14 ? 1 : 0) + (d <= 7 ? 1 : 0) + (d <= 1 ? 1 : 0)};\n",
+     "input": {
+      "days": "{{ item.fields.days_left }}"
+     }
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft",
+    "kind": "tool",
+    "title": "Write the reminder",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "sequence": [
+       "reminder-30",
+       "reminder-14",
+       "reminder-7",
+       "reminder-1"
+      ],
+      "step": "{{ nodes.cross.output.result.crossed - 1 }}"
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "No advice or promise in it?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_advice_words",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.draft.output.subject }} {{ nodes.draft.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "named",
+    "kind": "tool",
+    "title": "Does it name the item?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "item_named",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.draft.output.subject }} {{ nodes.draft.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Both checks pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.named.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "rc_item",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.draft.output.subject }}",
+        "text": "{{ nodes.draft.output.body }}",
+        "only_while": [
+         {
+          "id": "{{ item.id }}",
+          "field": "state",
+          "is": "checked",
+          "words": "The item is still open, with no acknowledgement recorded"
+         },
+         {
+          "id": "{{ item.id }}",
+          "field": "due_on",
+          "is": "{{ item.fields.due_on }}",
+          "words": "Its date has not been moved"
+         }
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "rc_client",
+       "id": "{{ item.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   },
+   {
+    "id": "counted",
+    "kind": "tool",
+    "title": "Note how many reminders it has had",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reminders_sent": "{{ nodes.cross.output.result.crossed }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8140,
+     "y": 0
+    }
+   },
+   {
+    "id": "kept",
+    "kind": "tool",
+    "title": "Keep a record of this reminder for the invoice",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "rc_reminder",
+      "fields": {
+       "label": "{{ item.fields.what }}",
+       "client": "{{ item.fields.client }}",
+       "item": "{{ item.id }}",
+       "days_before": "{{ item.fields.days_left }}",
+       "before": "{{ item.fields.reminders_sent | default(0) }}",
+       "due_on_then": "{{ item.fields.due_on }}",
+       "sequence": "{{ nodes.prepare.output.id }}",
+       "sent": false,
+       "dropped": false
+      }
+     }
+    },
+    "position": {
+     "x": 8360,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The next reminder for {{ item.fields.what }} failed a check ",
+    "config": {
+     "question": "The next reminder for {{ item.fields.what }} failed a check on its words or on naming the item, so it was not prepared. Look at the message before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.draft.output.body }}"
+    },
+    "position": {
+     "x": 8580,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet",
+    "kind": "end",
+    "title": "Nothing to do for this item",
+    "config": {},
+    "position": {
+     "x": 8800,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done for today; reminders wait for your approval",
+    "config": {},
+    "position": {
+     "x": 9020,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "pending"
+   },
+   {
+    "from": "pending",
+    "to": "each_p"
+   },
+   {
+    "from": "each_p",
+    "to": "seq",
+    "port": "item"
+   },
+   {
+    "from": "each_p",
+    "to": "live",
+    "port": "done"
+   },
+   {
+    "from": "seq",
+    "to": "left"
+   },
+   {
+    "from": "left",
+    "to": "about",
+    "port": "sent"
+   },
+   {
+    "from": "left",
+    "to": "about",
+    "port": "uncertain"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "draft"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "approved"
+   },
+   {
+    "from": "left",
+    "to": "p_wait",
+    "port": "sending"
+   },
+   {
+    "from": "left",
+    "to": "drop_bounced",
+    "port": "bounced"
+   },
+   {
+    "from": "about",
+    "to": "confirm"
+   },
+   {
+    "from": "live",
+    "to": "all_read"
+   },
+   {
+    "from": "all_read",
+    "to": "each_item",
+    "port": "yes"
+   },
+   {
+    "from": "all_read",
+    "to": "too_many",
+    "port": "no"
+   },
+   {
+    "from": "too_many",
+    "to": "done"
+   },
+   {
+    "from": "each_item",
+    "to": "client",
+    "port": "item"
+   },
+   {
+    "from": "each_item",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "client",
+    "to": "active"
+   },
+   {
+    "from": "active",
+    "to": "late",
+    "port": "yes"
+   },
+   {
+    "from": "active",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "late",
+    "to": "is_late"
+   },
+   {
+    "from": "is_late",
+    "to": "lapse",
+    "port": "yes"
+   },
+   {
+    "from": "is_late",
+    "to": "due",
+    "port": "no"
+   },
+   {
+    "from": "lapse",
+    "to": "count"
+   },
+   {
+    "from": "count",
+    "to": "gone"
+   },
+   {
+    "from": "gone",
+    "to": "tell_client"
+   },
+   {
+    "from": "tell_client",
+    "to": "may_cc"
+   },
+   {
+    "from": "may_cc",
+    "to": "gone_ca",
+    "port": "yes"
+   },
+   {
+    "from": "may_cc",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "gone_ca",
+    "to": "tell_ca"
+   },
+   {
+    "from": "due",
+    "to": "is_due"
+   },
+   {
+    "from": "is_due",
+    "to": "cross",
+    "port": "yes"
+   },
+   {
+    "from": "is_due",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "cross",
+    "to": "draft"
+   },
+   {
+    "from": "draft",
+    "to": "words"
+   },
+   {
+    "from": "words",
+    "to": "named"
+   },
+   {
+    "from": "named",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "prepare",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "prepare",
+    "to": "counted"
+   },
+   {
+    "from": "counted",
+    "to": "kept"
+   },
+   {
+    "from": "left",
+    "to": "drop_only",
+    "port": "other"
+   }
+  ]
+ }
+}

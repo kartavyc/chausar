@@ -1,0 +1,41 @@
+export const copiesHi = {
+  "Get Codex": "Codex डाउनलोड करें",
+  "Manage Codex": "Codex सँभालें",
+  "Codex choice saved for all workspaces on this Mac.": "इस Mac के सभी वर्कस्पेस के लिए Codex का चुनाव सहेज लिया।",
+  "Chausar copy · {version}": "Chausar की प्रति · {version}",
+  "System copy · {version}": "सिस्टम की प्रति · {version}",
+  "System copy": "सिस्टम की प्रति",
+  "No system copy found": "सिस्टम पर Codex नहीं मिला",
+  "Codex on this Mac": "इस Mac पर Codex",
+  "Program for all workspaces on this Mac": "इस Mac के सभी वर्कस्पेस का प्रोग्राम",
+  "Return to system settings?": "सिस्टम की सेटिंग फिर इस्तेमाल करें?",
+  "No other Codex copy was found. Codex work will wait until a copy is available.":
+    "Codex की कोई और प्रति नहीं मिली। उपलब्ध होने तक Codex का काम रुका रहेगा।",
+  "Use system settings": "सिस्टम की सेटिंग इस्तेमाल करें",
+  "Use system copy": "सिस्टम की प्रति इस्तेमाल करें",
+  "Download a separate copy from OpenAI on GitHub. Chausar checks the files and starts the program in a temporary folder to test it. Your other apps and sign-in stay as they are.":
+    "GitHub पर OpenAI से एक अलग प्रति डाउनलोड करें। Chausar फ़ाइलों की जाँच करता है और अस्थायी फ़ोल्डर में प्रोग्राम चलाकर उसे परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
+  "Official release": "आधिकारिक संस्करण",
+  "Check for updates": "अपडेट जाँचें",
+  "{n} MB": "{n} एमबी",
+  "Release notes": "इस संस्करण की जानकारी",
+  "Already downloaded": "डाउनलोड हो चुका है",
+  "Download {version}": "{version} डाउनलोड करें",
+  "Downloading Codex": "Codex डाउनलोड हो रहा है",
+  "Verifying Codex…": "Codex की जाँच हो रही है…",
+  "{done} of {size} MB": "{size} में से {done} एमबी",
+  "Cancel download": "डाउनलोड रद्द करें",
+  "Saved in Chausar": "Chausar में सहेजे गए",
+  "File details": "फ़ाइल का विवरण",
+  Selected: "चुना गया",
+  "Use {version}": "{version} इस्तेमाल करें",
+  "Remove {version}": "{version} हटाएँ",
+  "Remove Codex {version}?": "Codex {version} हटाएँ?",
+  "Only this downloaded copy is removed. Your chats and sign-in stay on this Mac.":
+    "सिर्फ़ यह डाउनलोड की गई प्रति हटेगी। आपकी चैट और साइन इन इस Mac पर रहेंगे।",
+  "Remove copy": "प्रति हटाएँ",
+  "New downloads stay inactive until you choose them. Switch or go back to a saved version when Codex is idle.":
+    "डाउनलोड के बाद आपके चुनने पर ही नया संस्करण चलेगा। जब Codex कोई काम न कर रहा हो तब संस्करण बदलें या सहेजे गए संस्करण पर लौटें।",
+  "Close this window and choose Codex from the AI list to connect your account.":
+    "अपना खाता जोड़ने के लिए यह विंडो बंद करें और AI की सूची से Codex चुनें।",
+};

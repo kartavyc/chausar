@@ -1,0 +1,106 @@
+types:
+  - name: pw_client
+    title: Walkthrough client
+    plural: Walkthrough clients
+    icon: building
+    description: "A broker or small developer who orders walkthroughs of the homes they sell or let. One client may order many; each property is a job of its own."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm as it trades, kind: text, required: true}
+      - {name: contact_name, title: Person we deal with, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: introduced_by, title: Who introduced them, kind: text, help: "A client, a colleague or a meeting, in words the client would recognise."}
+      - {name: found_at, title: Their own page we read, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the broker would recognise, such as your own listing page."}
+
+  - name: pw_property
+    title: Walkthrough job
+    plural: Walkthrough jobs
+    icon: home
+    description: "One home to be walked through: the client's details for its page, what they told us about the photos and the people in them, its registration, the version shown and the version handed over. Billed on its own, half before and half after."
+    title_field: ref
+    fields:
+      - {name: client, title: Client, kind: relation, to: pw_client, required: true}
+      - {name: ref, title: Short name for its page, kind: text, required: true, help: "Small letters, digits and hyphens, such as tidke-2bhk. It becomes the page's address."}
+      - {name: project, title: Project or building, kind: text}
+      - name: kind
+        title: Kind of home
+        kind: select
+        options: [apartment, villa, row_house, office, shop]
+        required: true
+      - {name: configuration, title: Configuration, kind: text, help: "Such as 2 BHK, as the client writes it."}
+      - {name: locality, title: Locality, kind: text, required: true}
+      - {name: city, title: City, kind: text, required: true}
+      - name: status
+        title: Status
+        kind: select
+        options: [ready, under_construction, new_launch]
+        required: true
+      - {name: needs_rera, title: Needs a registration to be advertised, kind: boolean, help: "Yes for anything under construction or newly launched. The client's advocate decides a completed project."}
+      - {name: rera_project, title: Project's RERA registration, kind: text}
+      - {name: phone, title: Phone the page shows, kind: phone}
+      - {name: whatsapp, title: WhatsApp the page shows, kind: phone}
+      - {name: office, title: Client's office, kind: text, help: "Road and area, never a home address."}
+      - {name: agent_rera, title: Client's RERA agent registration, kind: text}
+      - {name: rera_authority, title: Authority, kind: text}
+      - {name: rera_site, title: The authority's website, kind: url}
+      - {name: rera_checked_on, title: Registrations read on the register on, kind: date}
+      - {name: state_name, title: State, kind: text}
+      - {name: lived_in, title: Someone lives in it now, kind: boolean}
+      - {name: photos_own, title: The client took the photos or holds them in writing, kind: boolean}
+      - {name: people_cleared, title: No face or name of anyone in the photos, kind: boolean, help: "Yes only when the client says no person, family photo, name plate or document can be made out."}
+      - {name: occupant_yes, title: The people living there agreed in writing, kind: boolean, help: "Needed only when someone lives in it."}
+      - {name: address, title: Address for our invoices, kind: long_text}
+      - {name: gstin, title: Client's GSTIN, kind: text}
+      - {name: site_id, title: Site in Websites, kind: text}
+      - {name: built_version, title: Last version built, kind: integer}
+      - {name: shown_version, title: Version shown for corrections, kind: integer}
+      - {name: corrections, title: Rounds of corrections asked, kind: integer}
+      - {name: handed_version, title: Version handed over, kind: integer}
+      - {name: handed_on, title: Handed over on, kind: date}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search on the broker's own page; nothing sent yet."}
+        - {name: written, explain: "Our note about this home is prepared or sent."}
+        - {name: quoted, explain: The price for this home is with the client.}
+        - {name: booked, explain: "They said yes; the first half is billed, and their answers and photos are awaited."}
+        - {name: building, explain: "Photos and rooms are in; the walkthrough is made and checked."}
+        - {name: shown, explain: "A version passed its checks and is with the client to look at; one round of corrections is included."}
+        - {name: handed, explain: "The client said it is right; the final version is theirs and the second half is billed.", final: true}
+        - {name: declined, explain: "Not now, not a fit, or held for good; nothing more is sent.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system, owner]}
+        - {from: written, event: quote, to: quoted, by: [system, owner]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: quoted, event: accept, to: booked, by: [system, owner]}
+        - {from: quoted, event: decline, to: declined, by: [system, owner]}
+        - {from: booked, event: build, to: building, guard: "fields.photos_own and fields.people_cleared and (not fields.lived_in or fields.occupant_yes)", by: [system, owner]}
+        - {from: booked, event: decline, to: declined, by: [owner]}
+        - {from: building, event: show, to: shown, by: [system]}
+        - {from: building, event: decline, to: declined, by: [owner]}
+        - {from: shown, event: settle, to: handed, by: [system, owner]}
+        - {from: shown, event: decline, to: declined, by: [owner]}
+
+  - name: pw_room
+    title: Room of a walkthrough
+    plural: Rooms of walkthroughs
+    icon: door
+    description: "One stop of a home's walk, from the client's room sheet and their photo: its place in the walk, the ways to other rooms marked on the photo and its spot on the plan. A floor plan is a row of its own."
+    title_field: room_id
+    fields:
+      - {name: listing, title: Home, kind: relation, to: pw_property, required: true}
+      - {name: broker, title: Client, kind: relation, to: pw_client, required: true}
+      - {name: room_id, title: Short name of the room, kind: text, required: true}
+      - {name: position, title: Place in the walk, kind: integer, required: true}
+      - name: room
+        title: What it shows
+        kind: select
+        options: [entrance, living_room, kitchen, bedroom, bathroom, balcony, view, exterior, amenity, plot, other, floor_plan]
+        required: true
+      - {name: name, title: The client's name for it, kind: text}
+      - {name: photo, title: Photo in the library, kind: text, required: true}
+      - {name: ways, title: Ways to other rooms, kind: text, help: "Each as room@x y in percent of the photo, separated by semicolons."}
+      - {name: on_plan, title: Spot on the floor plan, kind: text, help: "x y in percent of the plan."}

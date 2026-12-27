@@ -1,0 +1,5 @@
+note: "Invented firms and people. They stand for what the desk lead's weekly search records from public pages; no real firm is named."
+records:
+  - {"ref": "mehta", "type": "si_firm", "state": "found", "fields": {"firm": "Mehta and Associates", "name": "Kunal Mehta", "email": "kunal@mehta-associates.example", "city": "Mumbai", "found_at": "https://mehta-associates.example/gst-for-traders", "found_through": "your firm’s website, which lists GST returns and bookkeeping for hardware and building material traders"}}
+  - {"ref": "joshi", "type": "si_firm", "state": "found", "fields": {"firm": "Joshi Tax Desk", "name": "Pallavi Joshi", "email": "pallavi@joshitaxdesk.example", "city": "Mumbai", "found_at": "https://joshitaxdesk.example/", "found_through": "your listing, which says you keep books for wholesalers in Masjid Bunder"}}
+  - {"ref": "joshi-old", "type": "si_firm", "state": "written", "fields": {"firm": "Joshi Tax Desk (Masjid Bunder)", "name": "Pallavi Joshi", "email": "pallavi@joshitaxdesk.example", "city": "Mumbai"}}

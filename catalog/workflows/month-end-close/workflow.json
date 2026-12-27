@@ -1,0 +1,111 @@
+{
+ "format": "chausar.workflow",
+ "version": 1,
+ "title": "Month-end close",
+ "description": "On the first day of every month at 9:00 it puts three tasks on your board: match the bank lines, record last month's expenses, and chase what is late. The bookkeeper agent can take them.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "The first of each month",
+    "config": {
+     "on": "schedule",
+     "schedule": {
+      "cron": "0 9 1 * *"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bank",
+    "kind": "tool",
+    "title": "Match the bank",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Match last month's bank lines",
+      "brief": "Import the bank statement and match each line to an invoice, payment or expense.",
+      "outcome": "Every bank line from last month is matched or explained."
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "spend",
+    "kind": "tool",
+    "title": "Record expenses",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Record last month's expenses",
+      "brief": "Record every receipt and bill from last month, with its category.",
+      "outcome": "Every expense from last month is in Chausar."
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase",
+    "kind": "tool",
+    "title": "Chase late invoices",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Chase late invoices",
+      "brief": "Look at who owes what and remind anyone more than 14 days late.",
+      "outcome": "Every late customer has been reminded or the owner decided not to."
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "end",
+    "kind": "end",
+    "title": "Done",
+    "config": {
+     "result": "three tasks"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "bank"
+   },
+   {
+    "from": "bank",
+    "to": "spend"
+   },
+   {
+    "from": "spend",
+    "to": "chase"
+   },
+   {
+    "from": "chase",
+    "to": "end"
+   }
+  ]
+ },
+ "needs": {
+  "tools": [
+   "tasks.create"
+  ]
+ }
+}

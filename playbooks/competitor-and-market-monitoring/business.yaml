@@ -1,0 +1,147 @@
+customer:
+  who: Owners or marketing heads of businesses with about five to a hundred people that have a few named rivals, such as a direct-to-consumer brand, a restaurant group, a clinic chain, a software firm, a builder or a maker of goods.
+  size: Five to a hundred people. The owner or one marketing person reads the brief and decides what to do about it.
+  where: India, starting with people the owner already knows in one city.
+  buyer: The owner or the head of marketing. One person reads the brief and says which decisions it should help with.
+  signals:
+    - A rival has just cut a price or launched something, and the owner heard about it from a customer.
+    - A new shop or brand opens nearby, or a festival season is a few weeks away and prices are about to move.
+    - A loan, investor or partner meeting is coming and somebody will ask what the others are doing.
+  not_for:
+    - "Anyone who wants what is not public: a rival's staff, private documents, pages behind a login, a private group joined under a made-up name."
+    - Anyone who wants reviews or ratings changed, bought or removed.
+    - Briefs about listed companies meant to guide buying or selling shares; those need a licensed adviser.
+    - Anyone with no decision the brief could inform and nobody who will read it.
+
+problem:
+  statement: The owner learns what a rival changed late and by chance, from a customer or a supplier. Watching five rivals' pages, prices, hiring and news by hand takes hours that nobody has, so it is not done until something goes wrong.
+  cost: A price cut or a launch that the owner sees weeks late is a month of decisions made without it. Software that alerts on page changes exists, but it is billed in dollars, sends every small change without saying which one matters, and leaves the reading to the owner (see keeptabz, beaconmon and ripplewatch).
+  alternatives:
+    - The owner or a staff member looks at rivals' pages when they remember, which stops in a busy month.
+    - A page-watching tool sends alerts for each change (see keeptabz and beaconmon), but somebody still has to read them, say which matter and keep the evidence.
+    - A freelancer or an agency writes a one-off report; its price is not published, and it is a single report, not a monthly habit.
+
+outcome:
+  statement: Once a month the client gets a short brief that says, for each named rival, what changed since last month, what was looked at and found unchanged, and what could not be used and why. Every line has the address of the public page and the day it was read, and a saved copy is kept. Below it, at most three things the client could consider, each marked as our reading and tied to one of the lines above.
+  measured_by: [changes_found, pages_unchanged, left_out, briefs_made, active_clients]
+
+offer:
+  name: Monthly competitor brief
+  summary: You name your rivals and the decisions you face. Each month we read their public pages, keep a saved copy of what we read, and send you one short brief with every line dated and linked, and a few things to consider that are marked as our reading.
+  deliverables:
+    - what: A list of your rivals and the public pages to look at for each, agreed with you, with the decisions the brief should help with.
+      by: [add-competitors, start-client]
+    - what: A saved copy and a dated address for everything in the brief, and a line for each page that was looked at and found unchanged.
+      by: [collect-month, check-month]
+    - what: One brief a month, in a letter, with what changed grouped by kind, what was found unchanged, what was left out and why, and up to three things to consider that say they are our reading and not something seen.
+      by: [check-month, prepare-briefs]
+    - what: A monthly invoice that says what it covers.
+      by: [monthly-billing]
+  includes:
+    - what: Up to the number of rivals your plan names, each looked at once a month.
+      by: [collect-month]
+    - what: A correction to a line that turns out to be wrong, written to you.
+      by: [prepare-briefs]
+  excludes:
+    - "Anything that is not public: pages behind a login, private groups, staff, documents or numbers a rival has not published."
+    - Alerts the day a page changes. The look is once a month.
+    - A spreadsheet of every captured page. The brief lists each line; a sheet is not made.
+    - Advice about buying or selling shares of listed companies.
+    - Reviews, ratings or followers changed, bought or removed.
+  cycle: Monthly. The look is near the end of the month and the brief follows a day later.
+  pilot: One first brief for one client on its three most important rivals, to time your own minutes per rival before you fix the price.
+
+pricing:
+  model: A flat monthly fee for the brief on up to the number of rivals your plan names. A client with more rivals is quoted again.
+  components:
+    - id: retainer
+      label: Monthly brief
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every client active during it.
+  guidance:
+    - Page-watching tools publish prices in dollars (see keeptabz, beaconmon and ripplewatch). Yours writes the brief and keeps the evidence, so it sits above the software; say plainly that it is a monthly read and not a same-day alert.
+    - Time your own minutes per rival on the first client before you quote the second. The estimates here are yours to replace.
+    - Never promise that you saw every change. The brief says what was looked at and what was found.
+
+economics:
+  assumptions:
+    - id: rivals
+      label: Rivals looked at for one client
+      value: 5
+      unit: rivals
+      source: estimate
+      note: The plan covers the number you set; count what your first clients actually name.
+    - id: minutes_collect
+      label: Your minutes per rival to check what the researcher found and fix what it got wrong
+      value: 20
+      unit: minutes
+      source: estimate
+      note: Time the first client's first month, rival by rival.
+    - id: minutes_read
+      label: Your minutes per rival to read the lines and weed out weak ones before the brief goes
+      value: 15
+      unit: minutes
+      source: estimate
+      note: Time it on the first brief.
+    - id: minutes_brief
+      label: Your minutes each month for the suggestions, the letter and the invoice
+      value: 45
+      unit: minutes
+      source: estimate
+      note: Time it on the first brief.
+    - id: tool_cost
+      label: What the tools you use cost you each month for one client
+      value: 500
+      unit: rupees
+      source: estimate
+      note: Add up the subscriptions you choose and share them over your clients. The sources show what such tools charge in dollars.
+    - id: owner_hour_value
+      label: What an hour of your time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: Your own figure.
+  formulas:
+    - id: minutes_per_client
+      label: Your minutes per client each month
+      expr: a.rivals * (a.minutes_collect + a.minutes_read) + a.minutes_brief
+      unit: minutes
+    - id: cost_per_client
+      label: Your time and tools per client each month
+      expr: f.minutes_per_client / 60 * a.owner_hour_value + a.tool_cost
+      unit: rupees
+    - id: margin_per_client
+      label: Margin per client per month
+      expr: params.monthly_fee - f.cost_per_client
+      unit: rupees
+  sensitivity:
+    - The minutes per rival decide the margin. Time the first month before you quote more clients, and keep the number of rivals a plan covers fixed.
+
+limits:
+  - id: public-only
+    kind: ethics
+    rule: Only public pages are read, only where the site's own rules allow readers, and never behind a login, with a made-up identity or in a private group.
+    handling: Each capture records what the site's rules say and whether the page needed a login; a capture from a site that forbids it, or that needed a login, is left out and the brief says so. A client who asks for more than that is turned away.
+    sources: [changedetection]
+    enforced_by: [capture_allowed, capture_cited]
+  - id: business-details-only
+    kind: privacy
+    rule: A rival's staff are not profiled. Public business roles and the rival's own published notices are used; nothing about a named person's private life is recorded.
+    handling: The researcher records what the rival publishes about itself, such as a job post or a press note, never a person's details, and the brief names no individual.
+    sources: [dpdp-analysis]
+  - id: dated-and-saved
+    kind: ethics
+    rule: Nothing is called this month's unless its page was read within the number of days you set, and every line has its page address, the day it was read and a saved copy.
+    handling: A capture without an address, a date or a saved copy, or older than the days you set, is left out of the brief with the reason.
+    sources: [changedetection]
+    enforced_by: [capture_cited, capture_fresh]
+
+check_before_relying:
+  - The rule to read each site's own rules for readers, and to stay out of anything behind a login, comes from the research note, which named no source for it. The sources above do not say what any named site allows. A person must read the terms of every site the desk reads before relying on it.
+  - The rule that briefs about listed companies must not be investment advice, and the wording that keeps a brief clear of it, was written without reading SEBI's own text. A person must confirm it with a qualified adviser before the desk takes a client that is a listed company or watches one.
+  - The Digital Personal Data Protection duties were read in a secondary analysis (the dpdp-analysis source) and start on 13 May 2027. The brief names no individual, but confirm that with a lawyer before storing a person's details.
+  - Describing a rival in a brief may carry a risk of misleading or defamatory comparison if the client repeats it. The brief is for the client's own decisions, and the desk forbids accusing words in it, but no lawyer has read this wording.
+  - Prices of page-watching tools are from listing pages on 16 December 2026, in dollars, and change. Nothing is known about what Indian buyers pay for an analyst-written brief; the first clients decide that.
+  - Whether small Indian businesses want a monthly brief at all was not shown by the research note (confidence medium). The pilot is how you find out.

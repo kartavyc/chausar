@@ -1,0 +1,94 @@
+import { BaseEdge, EdgeLabelRenderer, type EdgeProps, getBezierPath } from "@xyflow/react";
+import { Plus, X } from "lucide-react";
+import { use, useState } from "react";
+import { t } from "@/i18n";
+import { cx } from "@/kit";
+import { BoardContext } from "./card";
+
+export type LineData = { went: boolean; live: boolean; waits: boolean; faint: boolean };
+
+/** A thin grey line. Green while the step it leads to is being worked on. */
+export function Line({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  selected,
+  data,
+}: EdgeProps & { data?: LineData }) {
+  const { readOnly, insert, cut } = use(BoardContext);
+  const [near, setNear] = useState(false);
+  const [path, x, y] = getBezierPath({
+    sourceX,
+    sourceY,
+    targetX,
+    targetY,
+    sourcePosition,
+    targetPosition,
+    curvature: 0.3,
+  });
+  const stroke = selected
+    ? "var(--focus)"
+    : data?.live
+      ? data.waits
+        ? "var(--wait-ring)"
+        : "var(--accent)"
+      : data?.went
+        ? "var(--field)"
+        : "var(--line-strong)";
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={path}
+        interactionWidth={0}
+        style={{ stroke, strokeWidth: data?.live || selected ? 1.75 : 1.25, opacity: data?.faint ? 0.6 : 1 }}
+      />
+      {!readOnly && (
+        <>
+          <path
+            d={path}
+            fill="none"
+            strokeWidth={22}
+            stroke="transparent"
+            onPointerEnter={() => setNear(true)}
+            onPointerLeave={() => setNear(false)}
+          />
+          <EdgeLabelRenderer>
+            <span
+              onPointerEnter={() => setNear(true)}
+              onPointerLeave={() => setNear(false)}
+              style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+              className={cx(
+                "nodrag nopan pointer-events-auto absolute flex gap-0.5 rounded-sm transition-opacity focus-within:opacity-100",
+                near || selected ? "opacity-100" : "opacity-0",
+              )}
+            >
+              <button
+                type="button"
+                aria-label={t("Add a step here")}
+                title={t("Add a step here")}
+                onClick={(e) => insert(id, e.currentTarget)}
+                className="grid size-5 place-items-center rounded-sm border border-line-strong bg-surface text-mute hover:border-accent hover:text-accent-text"
+              >
+                <Plus size={13} aria-hidden />
+              </button>
+              <button
+                type="button"
+                aria-label={t("Remove this line")}
+                title={t("Remove this line")}
+                onClick={() => cut(id)}
+                className="grid size-5 place-items-center rounded-sm border border-line-strong bg-surface text-mute hover:border-fail hover:text-fail"
+              >
+                <X size={13} aria-hidden />
+              </button>
+            </span>
+          </EdgeLabelRenderer>
+        </>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,22 @@
+format: chausar.package/1
+kind: dashboard
+id: lead-sources
+version: 1.0.0
+title: Where leads come from
+summary: New leads by source and week, and the leads still waiting for an answer.
+description: |
+  For seeing which channels bring work. New leads by where they came from and by week, and the
+  newest leads that are still new. It only reads.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - objects.query
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: lead
+tags: [sales]

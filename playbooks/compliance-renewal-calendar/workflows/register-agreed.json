@@ -1,0 +1,160 @@
+{
+ "id": "register-agreed",
+ "title": "The client agrees the register",
+ "summary": "When the client has read the register against their certificates and said it is right, record it. The calendar does not start before that.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Items still not checked",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "rc_item",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "draft"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "agree",
+    "kind": "human",
+    "title": "Has {{ nodes.client.output.title }} read the register agains",
+    "config": {
+     "question": "Has {{ nodes.client.output.title }} read the register against their certificates and said it is right? Items still not checked: {{ nodes.open.output.total }}. They are listed as not yet checked in the monthly letter until you read them.",
+     "choices": [
+      {
+       "id": "agreed",
+       "label": "Yes, they agreed it"
+      },
+      {
+       "id": "not_yet",
+       "label": "Not yet"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark",
+    "kind": "tool",
+    "title": "Record that they agreed",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "register_agreed": true
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "later",
+    "kind": "end",
+    "title": "Nothing recorded",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "open"
+   },
+   {
+    "from": "open",
+    "to": "agree"
+   },
+   {
+    "from": "agree",
+    "to": "mark",
+    "port": "agreed"
+   },
+   {
+    "from": "agree",
+    "to": "later",
+    "port": "not_yet"
+   },
+   {
+    "from": "mark",
+    "to": "done"
+   }
+  ]
+ }
+}

@@ -1,0 +1,31 @@
+agents:
+  - id: scout
+    name: Scout
+    role: Finds small firms to write to, reads what they write back, and reads the text of a bid that a client sends, saying what the bid asks for and which gaps there are against what the firm holds.
+    responsibilities:
+      - Each week, find a few firms in your city that say on their own pages that they supply government buyers, with the address each publishes for enquiries.
+      - Read what a firm writes back and give it exactly as written.
+      - Read the text of a bid and list what it asks for, from the text only, and say which of those the firm has not got.
+    never:
+      - Never signs in to a portal, a client's account or any page that needs a login, and never asks a client for a password or a certificate.
+      - Never invents a clause, a date, an amount or a document. If the bid text does not say, it says so.
+      - Never writes to anyone, and never suggests a price.
+    instructions: instructions/scout.md
+    tools: [browser.read, objects.create, objects.query, objects.get]
+    autonomy: prepare
+    icon: compass
+    color: "#0f766e"
+  - id: drafter
+    name: Drafter
+    role: Drafts the technical statements and declarations a bid asks for, using only the client's own documents, for the owner to read before they go in the pack.
+    responsibilities:
+      - Write each statement from a checked document of the client and name the document it rests on.
+      - Write a line naming the document that is missing when no checked document supports a statement.
+    never:
+      - Never states an experience, a turnover, a certificate or an authorisation that is not in a document the client sent.
+      - Never writes a price, and never promises that a bid is accepted or won.
+    instructions: instructions/drafter.md
+    tools: [objects.query, objects.get]
+    autonomy: prepare
+    icon: pen
+    color: "#d97706"

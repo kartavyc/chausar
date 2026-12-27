@@ -1,0 +1,49 @@
+[package]
+name = "chausar-connect"
+description = "Connectors and sign-in, MCP servers, inbox and channels, and calendars."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+chausar-files = { path = "../files" }
+chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
+chausar-server.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+futures.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+# Permissive licences only (checked 2026-12-16): MIT or Apache-2.0 unless noted.
+feed-rs = "3.1"
+hmac = "0.13"
+mail-builder = "2"
+mail-parser = "1"
+rand = "0.9"
+rmcp = { version = "=3.15.0", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+rustls = { version = "0.23", default-features = false }
+rustls-platform-verifier = "0.7"
+scraper = "0.29" # ISC
+tokio-rustls = { version = "0.26", default-features = false }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+url = "2"
+
+[dev-dependencies]
+chausar-business = { path = "../business" }
+tempfile.workspace = true

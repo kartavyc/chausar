@@ -1,0 +1,198 @@
+steps:
+  - id: pictures
+    title: Record the shop's own pictures
+    owner: owner
+    consumes: [the shop's pictures with a note of whom they show]
+    produces: [sm_picture.name, sm_picture.received_on, sm_picture.people_agreed, sm_picture.shop]
+    workflow: import-pictures#import
+    how: Paste the list of picture file names with whether the people shown agreed. Code records each against the shop and sets aside any without permission.
+    if_fails: A picture without permission is refused and named; ask the shop whether the people agreed, or for another picture.
+  - id: start
+    title: Check the page access and the pictures, then start the shop
+    owner: owner
+    consumes: [sm_shop.page_access, the shop's usable pictures]
+    produces: [sm_shop.state, sm_shop.customer, sm_shop.address, sm_shop.region, sm_shop.gstin]
+    workflow: start-shop#begin
+    how: Write the shop's address and state (and GSTIN, if it has one) on its record, because your invoices to it print them. Code checks that the shop gave you partner access, not a password, and that it sent as many usable pictures as you asked for, then starts it.
+    if_fails: Without access or enough pictures the start is refused and says which; a password offered is never taken.
+  - id: plan
+    title: Plan the month
+    owner: owner
+    consumes: [the agreed days, channels, topics and pictures, the shop's offer]
+    produces: [sm_post.shop, sm_post.month, sm_post.picture, sm_post.channel, sm_post.publish_on, sm_post.topic, sm_post.picture_name, sm_post.extra, sm_post.mentions_offer]
+    workflow: plan-month#import
+    how: Paste the month's calendar, one post to a line. Code makes each post, ties it to the shop and to one of that shop's own pictures by name, and warns when more posts are planned than the plan holds.
+    if_fails: A picture name that is not one of this shop's own pictures leaves the post without one, and it is never written until the shop sends it.
+  - id: write
+    title: Write each post
+    owner: post-writer
+    consumes: [sm_post.topic, sm_post.picture, sm_shop.offer_now]
+    produces: [sm_post.text, sm_post.alt_text, sm_post.offer_ref]
+    workflow: write-post#write
+    checks: [post_ready, no_claims, offer_quoted]
+    how: For each planned post with a usable picture of the shop's own, the post writer drafts words and a picture description; code checks them and moves the post to written.
+    if_fails: A post whose words claim a result, or leave out the offer it was meant to carry, is held and shown to you; nothing is changed without you.
+  - id: ask
+    title: Show the shop the whole month and ask for its yes
+    owner: owner
+    consumes: [sm_post.text, sm_post.shown_text]
+    produces: [sm_post.shown_text, sm_post.professional_ok, sm_shop.awaiting_yes]
+    workflow: ask-month#send
+    approval: true
+    how: Code records the words each post is shown with, renders every post in full into one letter and prepares it for your approval. For a clinic or a finance shop you first confirm its own licensed person read them.
+    if_fails: The letter goes only with your approval; a post whose words changed after it was shown cannot take the shop's yes.
+  - id: keep-yes
+    title: Take back a yes that no longer stands
+    owner: owner
+    consumes: [sm_post.text, sm_post.shown_text, sm_shop.offer_now]
+    produces: [sm_post.state]
+    workflow: keep-yes#holds
+    checks: [yes_still_holds]
+    approval: true
+    how: Every morning code looks at each post the shop said yes to. If its words changed since the shop saw them, or the offer it quotes is not the shop's offer any more, it goes back to written, and the shop is sent a letter that names what changed and asks for its yes again.
+    if_fails: Nothing is posted from a post that went back; the day's list never holds one.
+  - id: post-day
+    title: Hand over the day's list
+    owner: owner
+    consumes: [sm_post.state, sm_post.publish_on, sm_post.live_url]
+    produces: [sm_post.live_url, sm_post.state]
+    workflow: post-day#post_q
+    checks: [by_hand_due]
+    how: Each morning code lists the posts the shop said yes to that are due now. You post each, put the address where it is live on the post, and answer; code then marks it posted.
+    if_fails: A post you answer as posted without an address is not marked, and you are asked for the address.
+  - id: report
+    title: Close the month and report it
+    owner: owner
+    consumes: [sm_post.state, sm_post.why_not, sm_figure.reach, sm_figure.profile_visits, sm_figure.enquiries]
+    produces: [sm_post.why_not, the month's report to the shop]
+    workflow: close-month#report
+    approval: true
+    how: On the first, code gives each post whose day passed without going out its reason, counts every line of the report from the records, and renders the report. Figures somebody gave appear as given and say who gave them.
+    if_fails: You approve the report before it goes. A month with no figures says so, and no number is filled in.
+
+checks:
+  - id: post_ready
+    title: The post has a picture of the shop's own
+    applies_to: sm_post
+    kind: rule
+    rule: "not empty(fields.picture) and picture.state == 'usable' and picture.shop == fields.shop and shop.state == 'active'"
+    severity: block
+    fail: The post has no usable picture, or the picture is another shop's, or the shop is not active. It is not written.
+  - id: picture_is_theirs
+    title: The picture belongs to the same shop as the post
+    applies_to: sm_post
+    kind: rule
+    rule: "empty(fields.picture) or picture.shop == fields.shop"
+    severity: block
+    fail: The picture belongs to another shop. Nothing of one shop is ever used for another.
+  - id: no_claims
+    title: The words promise or claim nothing
+    applies_to: sm_post
+    kind: rule
+    rule: "not any_of(lower(coalesce(fields.text, '')), ['guarantee', '100%', ' cure', 'miracle', 'risk-free', 'best in'])"
+    severity: block
+    fail: The words guarantee a result or claim a cure or the best. Change them before the shop sees them.
+  - id: offer_quoted
+    title: A post meant to carry the offer quotes it exactly
+    applies_to: sm_post
+    kind: rule
+    rule: "not fields.mentions_offer or contains(lower(coalesce(fields.text, '')), lower(coalesce(shop.offer_now, '(none)')))"
+    severity: block
+    fail: The post is meant to carry the offer but does not quote it as the shop gave it.
+  - id: yes_still_holds
+    title: The shop's yes still covers what would be posted
+    applies_to: sm_post
+    kind: rule
+    rule: "state == 'shop_said_yes' and fields.text == fields.shown_text and (not fields.mentions_offer or fields.offer_ref == shop.offer_now) and shop.state == 'active'"
+    severity: block
+    fail: The words changed since the shop saw them, or the offer changed, or the shop is paused. The yes no longer applies.
+  - id: offer_current
+    title: The offer a post quotes is the shop's offer now
+    applies_to: sm_post
+    kind: rule
+    rule: "not fields.mentions_offer or fields.offer_ref == shop.offer_now"
+    severity: block
+    fail: The shop changed its offer after it said yes to this post.
+  - id: by_hand_due
+    title: This post is due on today's list
+    applies_to: sm_post
+    kind: rule
+    rule: "state == 'shop_said_yes' and shop.state == 'active' and hours_until(fields.publish_on) <= 24 and not empty(fields.picture) and picture.shop == fields.shop"
+    severity: block
+    fail: Not on the list. The shop's yes does not stand, or the day is more than a day away.
+  - id: has_address
+    title: The address where the post is live is on the post
+    applies_to: sm_post
+    kind: rule
+    rule: "not empty(fields.live_url)"
+    severity: block
+    fail: No address is on the post, so it cannot be marked as posted.
+  - id: day_passed
+    title: The post's day has passed
+    applies_to: sm_post
+    kind: rule
+    rule: "hours_until(fields.publish_on) < 0"
+    severity: block
+    fail: Its day has not passed yet.
+  - id: professional_read
+    title: A clinic or finance shop's own licensed person read the post
+    applies_to: sm_post
+    kind: rule
+    rule: "not shop.regulated or fields.professional_ok"
+    severity: block
+    fail: The shop is a clinic or a finance or legal business and its own licensed person has not read this post.
+  - id: tone_review
+    title: The words sound like the shop
+    applies_to: sm_post
+    kind: judge
+    rubric:
+      - It is short, plain and about one thing.
+      - It could not make a reader believe something the shop did not say.
+    severity: warn
+    fail: The reviewer found the words off; change them before you approve the letter.
+
+evidence:
+  - id: live-address
+    what: The address where each post is live, recorded on the post when it was posted.
+    proves: Which posts went out, and where the shop can see them.
+    kind: record
+    required_for: [post-day, report]
+  - id: shown-and-said
+    what: The words each post was shown with, the letter that carried them, and the shop's reply that said yes.
+    proves: That a post went out only with the shop's yes to exactly those words.
+    kind: receipt
+    required_for: [ask, keep-yes]
+
+exceptions:
+  - id: no-pictures
+    when: A planned post has no usable picture of the shop's own, and its day is near.
+    handled_by: owner
+    action: The shop is asked for the picture. Stock pictures are never used; if none comes, the post is not posted and the report says so.
+    raise_after_hours: 24
+    detect: {type: sm_post, state: planned, if: "empty(fields.picture) and hours_until(fields.publish_on) < 240"}
+  - id: waiting-for-yes
+    when: A post is written and its day is near, and the shop has not said yes.
+    handled_by: owner
+    action: Ask the shop again, in your own words. Do not post what it has not said yes to.
+    raise_after_hours: 24
+    detect: {type: sm_post, state: drafted, if: "hours_until(fields.publish_on) < 72"}
+  - id: password-offered
+    when: A shop offers its password.
+    handled_by: owner
+    action: Refuse it in writing and ask for partner access to the Page and the account instead. Never type a password into anything.
+    raise_after_hours: 24
+    detect: {type: sm_shop, if: "fields.gave_password"}
+  - id: account-lost
+    when: The shop's page was hacked or restricted.
+    handled_by: owner
+    action: Pause the shop so nothing is listed, tell it to contact the platform's support, and resume only when it says the account is back.
+  - id: copyright-claim
+    when: A post is reported for a picture or a sound that is not the shop's.
+    handled_by: owner
+    action: Take the post down yourself, tell the shop, and remove the picture from its list.
+
+first_delivery:
+  - Answer the install questions; nothing is sent until you approve it.
+  - With your first shop, time your minutes for each post, from the picture to the live address, before you quote the second.
+  - Read every post and every letter before you approve it for the first month.
+  - After the first month, compare the report's lines with the shop's own page, post by post, and your minutes with the economics.

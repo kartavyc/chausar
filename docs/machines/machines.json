@@ -1,0 +1,7060 @@
+[
+  {
+    "name": "agent",
+    "table": "agents",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Ready to work."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused. New work waits until you resume it."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away. Its history is kept."
+      }
+    ],
+    "events": [
+      "pause",
+      "resume",
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "active",
+        "archive",
+        "archived"
+      ],
+      [
+        "paused",
+        "resume",
+        "active"
+      ],
+      [
+        "paused",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "active"
+      ]
+    ]
+  },
+  {
+    "name": "approval",
+    "table": "approvals",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "Waiting for you."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "You said yes. It is being done."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "You said yes and it was done."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "You said yes but it did not work."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "You said no."
+      },
+      {
+        "name": "expired",
+        "terminal": true,
+        "explain": "It was not answered in time."
+      },
+      {
+        "name": "withdrawn",
+        "terminal": true,
+        "explain": "It is no longer needed."
+      }
+    ],
+    "events": [
+      "approve",
+      "decline",
+      "expire",
+      "withdraw",
+      "succeed",
+      "fail"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "approve",
+        "approved"
+      ],
+      [
+        "pending",
+        "decline",
+        "declined"
+      ],
+      [
+        "pending",
+        "expire",
+        "expired"
+      ],
+      [
+        "pending",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "approved",
+        "succeed",
+        "done"
+      ],
+      [
+        "approved",
+        "fail",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "bank_line",
+    "table": "bank_lines",
+    "states": [
+      {
+        "name": "unmatched",
+        "terminal": false,
+        "explain": "Not yet matched to anything."
+      },
+      {
+        "name": "matched",
+        "terminal": false,
+        "explain": "Recorded as a payment."
+      },
+      {
+        "name": "ignored",
+        "terminal": false,
+        "explain": "Not a customer payment."
+      }
+    ],
+    "events": [
+      "match",
+      "unmatch",
+      "ignore",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "unmatched",
+        "match",
+        "matched"
+      ],
+      [
+        "unmatched",
+        "ignore",
+        "ignored"
+      ],
+      [
+        "matched",
+        "unmatch",
+        "unmatched"
+      ],
+      [
+        "ignored",
+        "restore",
+        "unmatched"
+      ]
+    ]
+  },
+  {
+    "name": "briefing_send",
+    "table": "briefing_sends",
+    "states": [
+      {
+        "name": "due",
+        "terminal": false,
+        "explain": "Its time came; what to do with it is being decided."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Written and waiting to be shown."
+      },
+      {
+        "name": "shown",
+        "terminal": true,
+        "explain": "Shown on a screen or as a notification."
+      },
+      {
+        "name": "nothing",
+        "terminal": true,
+        "explain": "Nothing to say that day, so nothing was sent."
+      },
+      {
+        "name": "missed",
+        "terminal": true,
+        "explain": "Its time passed while Chausar was not running. It is not sent late."
+      },
+      {
+        "name": "quiet",
+        "terminal": true,
+        "explain": "Its time fell in your quiet hours until it was too late to send."
+      }
+    ],
+    "events": [
+      "write",
+      "skip",
+      "miss",
+      "hush",
+      "show"
+    ],
+    "transitions": [
+      [
+        "due",
+        "write",
+        "ready"
+      ],
+      [
+        "due",
+        "skip",
+        "nothing"
+      ],
+      [
+        "due",
+        "miss",
+        "missed"
+      ],
+      [
+        "due",
+        "hush",
+        "quiet"
+      ],
+      [
+        "ready",
+        "show",
+        "shown"
+      ]
+    ]
+  },
+  {
+    "name": "browser_download",
+    "table": "browser_downloads",
+    "states": [
+      {
+        "name": "saving",
+        "terminal": false,
+        "explain": "Downloading."
+      },
+      {
+        "name": "saved",
+        "terminal": true,
+        "explain": "Saved in your files."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "The download did not finish."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail"
+    ],
+    "transitions": [
+      [
+        "saving",
+        "finish",
+        "saved"
+      ],
+      [
+        "saving",
+        "fail",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "browser_tab",
+    "table": "browser_tabs",
+    "states": [
+      {
+        "name": "agent",
+        "terminal": false,
+        "explain": "Chausar can use this tab."
+      },
+      {
+        "name": "asked",
+        "terminal": false,
+        "explain": "Waiting for you to take over this tab."
+      },
+      {
+        "name": "person",
+        "terminal": false,
+        "explain": "You are in control. Chausar waits until you hand it back."
+      },
+      {
+        "name": "closed",
+        "terminal": true,
+        "explain": "Closed."
+      }
+    ],
+    "events": [
+      "ask",
+      "take",
+      "hand_back",
+      "close"
+    ],
+    "transitions": [
+      [
+        "agent",
+        "ask",
+        "asked"
+      ],
+      [
+        "agent",
+        "take",
+        "person"
+      ],
+      [
+        "agent",
+        "close",
+        "closed"
+      ],
+      [
+        "asked",
+        "take",
+        "person"
+      ],
+      [
+        "asked",
+        "hand_back",
+        "agent"
+      ],
+      [
+        "asked",
+        "close",
+        "closed"
+      ],
+      [
+        "person",
+        "hand_back",
+        "agent"
+      ],
+      [
+        "person",
+        "close",
+        "closed"
+      ]
+    ]
+  },
+  {
+    "name": "calendar_event",
+    "table": "cal_events",
+    "states": [
+      {
+        "name": "scheduled",
+        "terminal": false,
+        "explain": "On the calendar."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Cancelled."
+      }
+    ],
+    "events": [
+      "move",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "scheduled",
+        "move",
+        "scheduled"
+      ],
+      [
+        "scheduled",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "careers_application",
+    "table": "careers_applications",
+    "states": [
+      {
+        "name": "preparing",
+        "terminal": false,
+        "explain": "Being put together."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Waiting for the candidate to approve this exact pack."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "Approved, not sent yet."
+      },
+      {
+        "name": "handed_over",
+        "terminal": false,
+        "explain": "With the candidate, who applies on the employer's own site."
+      },
+      {
+        "name": "submitting",
+        "terminal": false,
+        "explain": "Being sent."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "We cannot tell whether it was received. It will not be sent again until that is settled."
+      },
+      {
+        "name": "submitted",
+        "terminal": false,
+        "explain": "Sent, with the employer's receipt."
+      },
+      {
+        "name": "reported",
+        "terminal": false,
+        "explain": "The candidate says they applied. Not verified."
+      },
+      {
+        "name": "withdrawn",
+        "terminal": true,
+        "explain": "Taken back."
+      },
+      {
+        "name": "closed",
+        "terminal": true,
+        "explain": "Over."
+      }
+    ],
+    "events": [
+      "ready",
+      "change",
+      "approve",
+      "hand_over",
+      "submit",
+      "confirm",
+      "lose_track",
+      "refuse",
+      "report",
+      "unreport",
+      "withdraw",
+      "close"
+    ],
+    "transitions": [
+      [
+        "preparing",
+        "ready",
+        "ready"
+      ],
+      [
+        "preparing",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "ready",
+        "change",
+        "preparing"
+      ],
+      [
+        "ready",
+        "approve",
+        "approved"
+      ],
+      [
+        "ready",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "approved",
+        "change",
+        "preparing"
+      ],
+      [
+        "approved",
+        "hand_over",
+        "handed_over"
+      ],
+      [
+        "approved",
+        "submit",
+        "submitting"
+      ],
+      [
+        "approved",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "approved",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "handed_over",
+        "change",
+        "preparing"
+      ],
+      [
+        "handed_over",
+        "report",
+        "reported"
+      ],
+      [
+        "handed_over",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "submitting",
+        "confirm",
+        "submitted"
+      ],
+      [
+        "submitting",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "submitting",
+        "refuse",
+        "approved"
+      ],
+      [
+        "uncertain",
+        "confirm",
+        "submitted"
+      ],
+      [
+        "uncertain",
+        "refuse",
+        "approved"
+      ],
+      [
+        "submitted",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "submitted",
+        "close",
+        "closed"
+      ],
+      [
+        "reported",
+        "unreport",
+        "handed_over"
+      ],
+      [
+        "reported",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "reported",
+        "close",
+        "closed"
+      ]
+    ]
+  },
+  {
+    "name": "careers_clock",
+    "table": "careers_clocks",
+    "states": [
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Working as normal."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused. Nothing is sent and no timer runs."
+      }
+    ],
+    "events": [
+      "pause",
+      "resume"
+    ],
+    "transitions": [
+      [
+        "running",
+        "pause",
+        "paused"
+      ],
+      [
+        "paused",
+        "resume",
+        "running"
+      ]
+    ]
+  },
+  {
+    "name": "careers_cutover",
+    "table": "careers_cutovers",
+    "states": [
+      {
+        "name": "planned",
+        "terminal": false,
+        "explain": "Next: stop the old system in the right order."
+      },
+      {
+        "name": "frozen",
+        "terminal": false,
+        "explain": "Old system stopped. Next: copy and fingerprint its databases."
+      },
+      {
+        "name": "backed_up",
+        "terminal": false,
+        "explain": "Copies made. Next: bring the records in."
+      },
+      {
+        "name": "imported",
+        "terminal": false,
+        "explain": "Records are in. Next: check the safety rules."
+      },
+      {
+        "name": "verified",
+        "terminal": false,
+        "explain": "Safety rules hold. Next: new keys, page links and message receivers."
+      },
+      {
+        "name": "rotated",
+        "terminal": false,
+        "explain": "Keys and links replaced. Next: check message templates."
+      },
+      {
+        "name": "templates_checked",
+        "terminal": false,
+        "explain": "Templates checked. Next: test the alert numbers."
+      },
+      {
+        "name": "alerts_tested",
+        "terminal": false,
+        "explain": "Alerts tested. Next: confirm the commercial terms."
+      },
+      {
+        "name": "terms_confirmed",
+        "terminal": false,
+        "explain": "Terms confirmed. Next: turn things on one at a time."
+      },
+      {
+        "name": "enabling",
+        "terminal": false,
+        "explain": "Turning things on one at a time. Next: finish, and keep the old system read-only."
+      },
+      {
+        "name": "live",
+        "terminal": false,
+        "explain": "Chausar runs the service. The old system is read-only."
+      },
+      {
+        "name": "rolling_back",
+        "terminal": false,
+        "explain": "Going back. Next: load the exported sends, replies and blocks into the old system."
+      },
+      {
+        "name": "rolled_back",
+        "terminal": true,
+        "explain": "Back on the old system."
+      },
+      {
+        "name": "finished",
+        "terminal": true,
+        "explain": "The 30 days are over. Going back is no longer possible."
+      }
+    ],
+    "events": [
+      "approve",
+      "roll_back",
+      "finish"
+    ],
+    "transitions": [
+      [
+        "planned",
+        "approve",
+        "frozen"
+      ],
+      [
+        "planned",
+        "roll_back",
+        "rolled_back"
+      ],
+      [
+        "frozen",
+        "approve",
+        "backed_up"
+      ],
+      [
+        "frozen",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "backed_up",
+        "approve",
+        "imported"
+      ],
+      [
+        "backed_up",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "imported",
+        "approve",
+        "verified"
+      ],
+      [
+        "imported",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "verified",
+        "approve",
+        "rotated"
+      ],
+      [
+        "verified",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "rotated",
+        "approve",
+        "templates_checked"
+      ],
+      [
+        "rotated",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "templates_checked",
+        "approve",
+        "alerts_tested"
+      ],
+      [
+        "templates_checked",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "alerts_tested",
+        "approve",
+        "terms_confirmed"
+      ],
+      [
+        "alerts_tested",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "terms_confirmed",
+        "approve",
+        "enabling"
+      ],
+      [
+        "terms_confirmed",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "enabling",
+        "approve",
+        "live"
+      ],
+      [
+        "enabling",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "live",
+        "finish",
+        "finished"
+      ],
+      [
+        "live",
+        "roll_back",
+        "rolling_back"
+      ],
+      [
+        "rolling_back",
+        "finish",
+        "rolled_back"
+      ]
+    ]
+  },
+  {
+    "name": "careers_document",
+    "table": "careers_documents",
+    "states": [
+      {
+        "name": "rejected",
+        "terminal": false,
+        "explain": "Has lines without confirmed evidence, so it cannot be used."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Every line traces to confirmed evidence. Waiting for the candidate."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "The candidate approved exactly this version."
+      },
+      {
+        "name": "replaced",
+        "terminal": true,
+        "explain": "A newer version took its place."
+      }
+    ],
+    "events": [
+      "pass",
+      "approve",
+      "doubt",
+      "replace"
+    ],
+    "transitions": [
+      [
+        "rejected",
+        "pass",
+        "ready"
+      ],
+      [
+        "rejected",
+        "replace",
+        "replaced"
+      ],
+      [
+        "ready",
+        "approve",
+        "approved"
+      ],
+      [
+        "ready",
+        "doubt",
+        "rejected"
+      ],
+      [
+        "ready",
+        "replace",
+        "replaced"
+      ],
+      [
+        "approved",
+        "doubt",
+        "rejected"
+      ],
+      [
+        "approved",
+        "replace",
+        "replaced"
+      ]
+    ]
+  },
+  {
+    "name": "careers_evidence",
+    "table": "careers_evidence",
+    "states": [
+      {
+        "name": "claimed",
+        "terminal": false,
+        "explain": "Said once. Not confirmed, so it is not used."
+      },
+      {
+        "name": "confirmed",
+        "terminal": false,
+        "explain": "The candidate confirmed it."
+      },
+      {
+        "name": "rejected",
+        "terminal": false,
+        "explain": "The candidate said this is wrong."
+      }
+    ],
+    "events": [
+      "confirm",
+      "reject",
+      "doubt"
+    ],
+    "transitions": [
+      [
+        "claimed",
+        "confirm",
+        "confirmed"
+      ],
+      [
+        "claimed",
+        "reject",
+        "rejected"
+      ],
+      [
+        "confirmed",
+        "doubt",
+        "claimed"
+      ],
+      [
+        "confirmed",
+        "reject",
+        "rejected"
+      ],
+      [
+        "rejected",
+        "confirm",
+        "confirmed"
+      ]
+    ]
+  },
+  {
+    "name": "careers_flag",
+    "table": "careers_flags",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Needs your decision."
+      },
+      {
+        "name": "decided",
+        "terminal": true,
+        "explain": "You decided."
+      },
+      {
+        "name": "cleared",
+        "terminal": true,
+        "explain": "It sorted itself out."
+      }
+    ],
+    "events": [
+      "decide",
+      "clear"
+    ],
+    "transitions": [
+      [
+        "open",
+        "decide",
+        "decided"
+      ],
+      [
+        "open",
+        "clear",
+        "cleared"
+      ]
+    ]
+  },
+  {
+    "name": "careers_import",
+    "table": "careers_imports",
+    "states": [
+      {
+        "name": "checked",
+        "terminal": false,
+        "explain": "Read and counted. Nothing was brought in."
+      },
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Bringing records in."
+      },
+      {
+        "name": "done",
+        "terminal": false,
+        "explain": "Brought in, and the counts match."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Stopped before the end. Running it again is safe."
+      }
+    ],
+    "events": [
+      "apply",
+      "finish",
+      "fail"
+    ],
+    "transitions": [
+      [
+        "checked",
+        "apply",
+        "running"
+      ],
+      [
+        "running",
+        "finish",
+        "done"
+      ],
+      [
+        "running",
+        "fail",
+        "failed"
+      ],
+      [
+        "failed",
+        "apply",
+        "running"
+      ],
+      [
+        "done",
+        "apply",
+        "running"
+      ]
+    ]
+  },
+  {
+    "name": "careers_interview",
+    "table": "careers_interviews",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "Times suggested. Nothing is booked."
+      },
+      {
+        "name": "scheduled",
+        "terminal": false,
+        "explain": "A time and a dated reference exist."
+      },
+      {
+        "name": "confirmed",
+        "terminal": false,
+        "explain": "The candidate confirmed the time."
+      },
+      {
+        "name": "attended",
+        "terminal": false,
+        "explain": "It took place."
+      },
+      {
+        "name": "finished",
+        "terminal": true,
+        "explain": "It took place and the result is known."
+      },
+      {
+        "name": "missed",
+        "terminal": true,
+        "explain": "It did not take place."
+      },
+      {
+        "name": "rescheduled",
+        "terminal": true,
+        "explain": "Replaced by a new time."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Called off."
+      }
+    ],
+    "events": [
+      "schedule",
+      "confirm",
+      "attend",
+      "conclude",
+      "miss",
+      "reschedule",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "schedule",
+        "scheduled"
+      ],
+      [
+        "proposed",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "scheduled",
+        "confirm",
+        "confirmed"
+      ],
+      [
+        "scheduled",
+        "attend",
+        "attended"
+      ],
+      [
+        "scheduled",
+        "miss",
+        "missed"
+      ],
+      [
+        "scheduled",
+        "reschedule",
+        "rescheduled"
+      ],
+      [
+        "scheduled",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "confirmed",
+        "attend",
+        "attended"
+      ],
+      [
+        "confirmed",
+        "miss",
+        "missed"
+      ],
+      [
+        "confirmed",
+        "reschedule",
+        "rescheduled"
+      ],
+      [
+        "confirmed",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "attended",
+        "conclude",
+        "finished"
+      ]
+    ]
+  },
+  {
+    "name": "careers_lead",
+    "table": "careers_leads",
+    "states": [
+      {
+        "name": "new",
+        "terminal": false,
+        "explain": "Just signed up."
+      },
+      {
+        "name": "scored",
+        "terminal": false,
+        "explain": "Scored. Waiting for you to choose."
+      },
+      {
+        "name": "flagged",
+        "terminal": false,
+        "explain": "Something in the form needs a person to look first."
+      },
+      {
+        "name": "picked",
+        "terminal": true,
+        "explain": "Taken on as a candidate."
+      },
+      {
+        "name": "declined",
+        "terminal": false,
+        "explain": "Not taken on."
+      }
+    ],
+    "events": [
+      "score",
+      "flag",
+      "clear",
+      "pick",
+      "decline",
+      "reconsider"
+    ],
+    "transitions": [
+      [
+        "new",
+        "score",
+        "scored"
+      ],
+      [
+        "new",
+        "flag",
+        "flagged"
+      ],
+      [
+        "new",
+        "decline",
+        "declined"
+      ],
+      [
+        "scored",
+        "pick",
+        "picked"
+      ],
+      [
+        "scored",
+        "flag",
+        "flagged"
+      ],
+      [
+        "scored",
+        "decline",
+        "declined"
+      ],
+      [
+        "flagged",
+        "clear",
+        "new"
+      ],
+      [
+        "flagged",
+        "decline",
+        "declined"
+      ],
+      [
+        "declined",
+        "reconsider",
+        "new"
+      ]
+    ]
+  },
+  {
+    "name": "careers_notice",
+    "table": "careers_notices",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Due. Goes out at its time, in one message with anything else that waits."
+      },
+      {
+        "name": "announced",
+        "terminal": false,
+        "explain": "A short notice with a button went out. The rest follows when they answer."
+      },
+      {
+        "name": "asked",
+        "terminal": false,
+        "explain": "You were shown the exact message. It goes out if you say yes."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "Sent."
+      },
+      {
+        "name": "held",
+        "terminal": false,
+        "explain": "It could not go out. Nothing is tried again by itself, and it goes out when they write to us."
+      },
+      {
+        "name": "dropped",
+        "terminal": true,
+        "explain": "No longer needed."
+      }
+    ],
+    "events": [
+      "announce",
+      "ask",
+      "send",
+      "hold",
+      "try_again",
+      "drop"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "announce",
+        "announced"
+      ],
+      [
+        "waiting",
+        "ask",
+        "asked"
+      ],
+      [
+        "waiting",
+        "send",
+        "sent"
+      ],
+      [
+        "waiting",
+        "hold",
+        "held"
+      ],
+      [
+        "waiting",
+        "drop",
+        "dropped"
+      ],
+      [
+        "announced",
+        "send",
+        "sent"
+      ],
+      [
+        "announced",
+        "ask",
+        "asked"
+      ],
+      [
+        "announced",
+        "hold",
+        "held"
+      ],
+      [
+        "announced",
+        "drop",
+        "dropped"
+      ],
+      [
+        "asked",
+        "send",
+        "sent"
+      ],
+      [
+        "asked",
+        "hold",
+        "held"
+      ],
+      [
+        "asked",
+        "drop",
+        "dropped"
+      ],
+      [
+        "sent",
+        "hold",
+        "held"
+      ],
+      [
+        "held",
+        "try_again",
+        "waiting"
+      ],
+      [
+        "held",
+        "send",
+        "sent"
+      ],
+      [
+        "held",
+        "ask",
+        "asked"
+      ],
+      [
+        "held",
+        "drop",
+        "dropped"
+      ]
+    ]
+  },
+  {
+    "name": "careers_opportunity",
+    "table": "careers_opportunities",
+    "states": [
+      {
+        "name": "found",
+        "terminal": false,
+        "explain": "Passes the basic checks. Not graded yet."
+      },
+      {
+        "name": "eligible",
+        "terminal": false,
+        "explain": "Graded and ready for a shortlist."
+      },
+      {
+        "name": "shown",
+        "terminal": false,
+        "explain": "On the candidate's shortlist."
+      },
+      {
+        "name": "accepted",
+        "terminal": false,
+        "explain": "The candidate wants this one."
+      },
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "An application or an email is under way."
+      },
+      {
+        "name": "replied",
+        "terminal": false,
+        "explain": "The employer replied."
+      },
+      {
+        "name": "interview",
+        "terminal": false,
+        "explain": "An interview is being arranged or has happened."
+      },
+      {
+        "name": "resting",
+        "terminal": false,
+        "explain": "No answer so far. Left alone until its rest is over."
+      },
+      {
+        "name": "declined",
+        "terminal": false,
+        "explain": "The candidate said no."
+      },
+      {
+        "name": "unsuitable",
+        "terminal": false,
+        "explain": "Conflicts with what the candidate asked for."
+      },
+      {
+        "name": "won",
+        "terminal": true,
+        "explain": "The candidate has an offer."
+      },
+      {
+        "name": "closed",
+        "terminal": false,
+        "explain": "Over."
+      }
+    ],
+    "events": [
+      "grade",
+      "drop",
+      "reconsider",
+      "show",
+      "accept",
+      "decline",
+      "undo",
+      "start",
+      "reply",
+      "interview",
+      "interview_off",
+      "rest",
+      "wake",
+      "win",
+      "close",
+      "reopen"
+    ],
+    "transitions": [
+      [
+        "found",
+        "grade",
+        "eligible"
+      ],
+      [
+        "found",
+        "accept",
+        "accepted"
+      ],
+      [
+        "found",
+        "drop",
+        "unsuitable"
+      ],
+      [
+        "found",
+        "close",
+        "closed"
+      ],
+      [
+        "unsuitable",
+        "reconsider",
+        "found"
+      ],
+      [
+        "unsuitable",
+        "close",
+        "closed"
+      ],
+      [
+        "eligible",
+        "show",
+        "shown"
+      ],
+      [
+        "eligible",
+        "accept",
+        "accepted"
+      ],
+      [
+        "eligible",
+        "drop",
+        "unsuitable"
+      ],
+      [
+        "eligible",
+        "close",
+        "closed"
+      ],
+      [
+        "shown",
+        "accept",
+        "accepted"
+      ],
+      [
+        "shown",
+        "decline",
+        "declined"
+      ],
+      [
+        "shown",
+        "drop",
+        "unsuitable"
+      ],
+      [
+        "shown",
+        "close",
+        "closed"
+      ],
+      [
+        "accepted",
+        "start",
+        "working"
+      ],
+      [
+        "accepted",
+        "undo",
+        "shown"
+      ],
+      [
+        "accepted",
+        "decline",
+        "declined"
+      ],
+      [
+        "accepted",
+        "drop",
+        "unsuitable"
+      ],
+      [
+        "accepted",
+        "reply",
+        "replied"
+      ],
+      [
+        "accepted",
+        "interview",
+        "interview"
+      ],
+      [
+        "accepted",
+        "close",
+        "closed"
+      ],
+      [
+        "declined",
+        "undo",
+        "shown"
+      ],
+      [
+        "working",
+        "reply",
+        "replied"
+      ],
+      [
+        "working",
+        "interview",
+        "interview"
+      ],
+      [
+        "working",
+        "rest",
+        "resting"
+      ],
+      [
+        "working",
+        "undo",
+        "accepted"
+      ],
+      [
+        "working",
+        "win",
+        "won"
+      ],
+      [
+        "working",
+        "close",
+        "closed"
+      ],
+      [
+        "replied",
+        "interview",
+        "interview"
+      ],
+      [
+        "replied",
+        "rest",
+        "resting"
+      ],
+      [
+        "replied",
+        "win",
+        "won"
+      ],
+      [
+        "replied",
+        "close",
+        "closed"
+      ],
+      [
+        "interview",
+        "interview_off",
+        "replied"
+      ],
+      [
+        "interview",
+        "win",
+        "won"
+      ],
+      [
+        "interview",
+        "close",
+        "closed"
+      ],
+      [
+        "resting",
+        "wake",
+        "eligible"
+      ],
+      [
+        "resting",
+        "reply",
+        "replied"
+      ],
+      [
+        "resting",
+        "interview",
+        "interview"
+      ],
+      [
+        "resting",
+        "close",
+        "closed"
+      ],
+      [
+        "closed",
+        "reopen",
+        "found"
+      ]
+    ]
+  },
+  {
+    "name": "careers_page",
+    "table": "careers_pages",
+    "states": [
+      {
+        "name": "live",
+        "terminal": false,
+        "explain": "The link works."
+      },
+      {
+        "name": "expired",
+        "terminal": true,
+        "explain": "The link ran out."
+      },
+      {
+        "name": "revoked",
+        "terminal": true,
+        "explain": "The link was turned off."
+      }
+    ],
+    "events": [
+      "expire",
+      "revoke"
+    ],
+    "transitions": [
+      [
+        "live",
+        "expire",
+        "expired"
+      ],
+      [
+        "live",
+        "revoke",
+        "revoked"
+      ]
+    ]
+  },
+  {
+    "name": "careers_question",
+    "table": "careers_questions",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Waiting for an answer."
+      },
+      {
+        "name": "answered",
+        "terminal": true,
+        "explain": "Answered."
+      },
+      {
+        "name": "withdrawn",
+        "terminal": true,
+        "explain": "No longer needed."
+      }
+    ],
+    "events": [
+      "answer",
+      "withdraw"
+    ],
+    "transitions": [
+      [
+        "open",
+        "answer",
+        "answered"
+      ],
+      [
+        "open",
+        "withdraw",
+        "withdrawn"
+      ]
+    ]
+  },
+  {
+    "name": "careers_role",
+    "table": "careers_roles",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Advertised now, with a date inside the last month."
+      },
+      {
+        "name": "stale",
+        "terminal": false,
+        "explain": "Posted more than a month ago."
+      },
+      {
+        "name": "closed",
+        "terminal": false,
+        "explain": "No longer advertised."
+      }
+    ],
+    "events": [
+      "seen_again",
+      "aged",
+      "gone"
+    ],
+    "transitions": [
+      [
+        "open",
+        "aged",
+        "stale"
+      ],
+      [
+        "open",
+        "gone",
+        "closed"
+      ],
+      [
+        "stale",
+        "seen_again",
+        "open"
+      ],
+      [
+        "stale",
+        "gone",
+        "closed"
+      ],
+      [
+        "closed",
+        "seen_again",
+        "open"
+      ]
+    ]
+  },
+  {
+    "name": "careers_shadow",
+    "table": "careers_shadows",
+    "states": [
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Comparing every day. Sending is impossible."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Finished comparing."
+      }
+    ],
+    "events": [
+      "stop"
+    ],
+    "transitions": [
+      [
+        "running",
+        "stop",
+        "stopped"
+      ]
+    ]
+  },
+  {
+    "name": "careers_source",
+    "table": "careers_sources",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Read on schedule."
+      },
+      {
+        "name": "failing",
+        "terminal": false,
+        "explain": "The last reads failed. Still trying."
+      },
+      {
+        "name": "blocked",
+        "terminal": false,
+        "explain": "The site asked for a human check, so reading stopped."
+      },
+      {
+        "name": "off",
+        "terminal": false,
+        "explain": "Turned off by you."
+      }
+    ],
+    "events": [
+      "worked",
+      "failed",
+      "human_check",
+      "turn_off",
+      "turn_on",
+      "try_again"
+    ],
+    "transitions": [
+      [
+        "active",
+        "worked",
+        "active"
+      ],
+      [
+        "active",
+        "failed",
+        "failing"
+      ],
+      [
+        "active",
+        "human_check",
+        "blocked"
+      ],
+      [
+        "active",
+        "turn_off",
+        "off"
+      ],
+      [
+        "failing",
+        "worked",
+        "active"
+      ],
+      [
+        "failing",
+        "failed",
+        "failing"
+      ],
+      [
+        "failing",
+        "human_check",
+        "blocked"
+      ],
+      [
+        "failing",
+        "turn_off",
+        "off"
+      ],
+      [
+        "blocked",
+        "try_again",
+        "active"
+      ],
+      [
+        "blocked",
+        "turn_off",
+        "off"
+      ],
+      [
+        "off",
+        "turn_on",
+        "active"
+      ]
+    ]
+  },
+  {
+    "name": "careers_stage",
+    "table": "careers_candidates",
+    "states": [
+      {
+        "name": "picked",
+        "terminal": false,
+        "explain": "Invited. Waiting for their agreement to take part."
+      },
+      {
+        "name": "opted_in",
+        "terminal": false,
+        "explain": "Agreed to take part. Building their profile."
+      },
+      {
+        "name": "onboarded",
+        "terminal": false,
+        "explain": "Profile confirmed. Finding roles."
+      },
+      {
+        "name": "targets_proposed",
+        "terminal": false,
+        "explain": "A shortlist is with the candidate."
+      },
+      {
+        "name": "targets_refine",
+        "terminal": false,
+        "explain": "The candidate wants a different shortlist."
+      },
+      {
+        "name": "targets_approved",
+        "terminal": false,
+        "explain": "Roles chosen. Preparing applications."
+      },
+      {
+        "name": "drafting",
+        "terminal": false,
+        "explain": "Applications and emails are being prepared."
+      },
+      {
+        "name": "awaiting_approval",
+        "terminal": false,
+        "explain": "Something prepared is waiting for the candidate's approval."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "Applications or emails are out."
+      },
+      {
+        "name": "replied",
+        "terminal": false,
+        "explain": "An employer replied."
+      },
+      {
+        "name": "interview",
+        "terminal": false,
+        "explain": "An interview is being arranged or has happened."
+      },
+      {
+        "name": "closed",
+        "terminal": false,
+        "explain": "The service has ended for this candidate."
+      }
+    ],
+    "events": [
+      "opt_in",
+      "confirm_profile",
+      "propose",
+      "refine",
+      "choose",
+      "draft",
+      "ready",
+      "send",
+      "reply",
+      "interview",
+      "close",
+      "reopen",
+      "restart",
+      "carry_on"
+    ],
+    "transitions": [
+      [
+        "picked",
+        "opt_in",
+        "opted_in"
+      ],
+      [
+        "picked",
+        "close",
+        "closed"
+      ],
+      [
+        "opted_in",
+        "confirm_profile",
+        "onboarded"
+      ],
+      [
+        "opted_in",
+        "close",
+        "closed"
+      ],
+      [
+        "onboarded",
+        "propose",
+        "targets_proposed"
+      ],
+      [
+        "onboarded",
+        "choose",
+        "targets_approved"
+      ],
+      [
+        "onboarded",
+        "interview",
+        "interview"
+      ],
+      [
+        "onboarded",
+        "close",
+        "closed"
+      ],
+      [
+        "targets_proposed",
+        "choose",
+        "targets_approved"
+      ],
+      [
+        "targets_proposed",
+        "refine",
+        "targets_refine"
+      ],
+      [
+        "targets_proposed",
+        "reply",
+        "replied"
+      ],
+      [
+        "targets_proposed",
+        "interview",
+        "interview"
+      ],
+      [
+        "targets_proposed",
+        "close",
+        "closed"
+      ],
+      [
+        "targets_refine",
+        "propose",
+        "targets_proposed"
+      ],
+      [
+        "targets_refine",
+        "choose",
+        "targets_approved"
+      ],
+      [
+        "targets_refine",
+        "reply",
+        "replied"
+      ],
+      [
+        "targets_refine",
+        "interview",
+        "interview"
+      ],
+      [
+        "targets_refine",
+        "close",
+        "closed"
+      ],
+      [
+        "targets_approved",
+        "draft",
+        "drafting"
+      ],
+      [
+        "targets_approved",
+        "ready",
+        "awaiting_approval"
+      ],
+      [
+        "targets_approved",
+        "refine",
+        "targets_refine"
+      ],
+      [
+        "targets_approved",
+        "reply",
+        "replied"
+      ],
+      [
+        "targets_approved",
+        "interview",
+        "interview"
+      ],
+      [
+        "targets_approved",
+        "close",
+        "closed"
+      ],
+      [
+        "drafting",
+        "ready",
+        "awaiting_approval"
+      ],
+      [
+        "drafting",
+        "reply",
+        "replied"
+      ],
+      [
+        "drafting",
+        "interview",
+        "interview"
+      ],
+      [
+        "drafting",
+        "close",
+        "closed"
+      ],
+      [
+        "awaiting_approval",
+        "send",
+        "sent"
+      ],
+      [
+        "awaiting_approval",
+        "draft",
+        "drafting"
+      ],
+      [
+        "awaiting_approval",
+        "reply",
+        "replied"
+      ],
+      [
+        "awaiting_approval",
+        "interview",
+        "interview"
+      ],
+      [
+        "awaiting_approval",
+        "close",
+        "closed"
+      ],
+      [
+        "sent",
+        "propose",
+        "targets_proposed"
+      ],
+      [
+        "sent",
+        "draft",
+        "drafting"
+      ],
+      [
+        "sent",
+        "ready",
+        "awaiting_approval"
+      ],
+      [
+        "sent",
+        "reply",
+        "replied"
+      ],
+      [
+        "sent",
+        "interview",
+        "interview"
+      ],
+      [
+        "sent",
+        "close",
+        "closed"
+      ],
+      [
+        "replied",
+        "carry_on",
+        "sent"
+      ],
+      [
+        "replied",
+        "propose",
+        "targets_proposed"
+      ],
+      [
+        "replied",
+        "draft",
+        "drafting"
+      ],
+      [
+        "replied",
+        "ready",
+        "awaiting_approval"
+      ],
+      [
+        "replied",
+        "interview",
+        "interview"
+      ],
+      [
+        "replied",
+        "close",
+        "closed"
+      ],
+      [
+        "interview",
+        "propose",
+        "targets_proposed"
+      ],
+      [
+        "interview",
+        "draft",
+        "drafting"
+      ],
+      [
+        "interview",
+        "ready",
+        "awaiting_approval"
+      ],
+      [
+        "interview",
+        "reply",
+        "replied"
+      ],
+      [
+        "interview",
+        "close",
+        "closed"
+      ],
+      [
+        "closed",
+        "reopen",
+        "onboarded"
+      ],
+      [
+        "closed",
+        "restart",
+        "picked"
+      ]
+    ]
+  },
+  {
+    "name": "careers_stranger",
+    "table": "careers_strangers",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Wrote from a number nobody here has. Waiting for you to say who it is."
+      },
+      {
+        "name": "matched",
+        "terminal": true,
+        "explain": "You said which candidate this is."
+      },
+      {
+        "name": "dismissed",
+        "terminal": false,
+        "explain": "Not one of our candidates."
+      }
+    ],
+    "events": [
+      "match",
+      "dismiss"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "match",
+        "matched"
+      ],
+      [
+        "waiting",
+        "dismiss",
+        "dismissed"
+      ],
+      [
+        "dismissed",
+        "match",
+        "matched"
+      ]
+    ]
+  },
+  {
+    "name": "careers_todo",
+    "table": "careers_todos",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Waiting to be done."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Done."
+      },
+      {
+        "name": "dropped",
+        "terminal": true,
+        "explain": "No longer needed."
+      }
+    ],
+    "events": [
+      "finish",
+      "drop"
+    ],
+    "transitions": [
+      [
+        "open",
+        "finish",
+        "done"
+      ],
+      [
+        "open",
+        "drop",
+        "dropped"
+      ]
+    ]
+  },
+  {
+    "name": "change to a plan",
+    "table": "plan_changes",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waits for your yes."
+      },
+      {
+        "name": "accepted",
+        "terminal": true,
+        "explain": "You said yes; it is in the plan."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "You said no."
+      },
+      {
+        "name": "replaced",
+        "terminal": true,
+        "explain": "A newer change took its place."
+      }
+    ],
+    "events": [
+      "accept",
+      "decline",
+      "replace"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "accept",
+        "accepted"
+      ],
+      [
+        "waiting",
+        "decline",
+        "declined"
+      ],
+      [
+        "waiting",
+        "replace",
+        "replaced"
+      ]
+    ]
+  },
+  {
+    "name": "computer_control",
+    "table": "computer_control",
+    "states": [
+      {
+        "name": "idle",
+        "terminal": false,
+        "explain": "Chausar is not using this computer."
+      },
+      {
+        "name": "agent",
+        "terminal": false,
+        "explain": "Chausar is using this computer."
+      },
+      {
+        "name": "person",
+        "terminal": false,
+        "explain": "Handed to you. Chausar waits until you hand it back."
+      },
+      {
+        "name": "stopped",
+        "terminal": false,
+        "explain": "Stopped. Chausar will not use this computer until you allow it again."
+      }
+    ],
+    "events": [
+      "start",
+      "hand_over",
+      "hand_back",
+      "release",
+      "stop",
+      "reset"
+    ],
+    "transitions": [
+      [
+        "idle",
+        "start",
+        "agent"
+      ],
+      [
+        "idle",
+        "stop",
+        "stopped"
+      ],
+      [
+        "agent",
+        "hand_over",
+        "person"
+      ],
+      [
+        "agent",
+        "release",
+        "idle"
+      ],
+      [
+        "agent",
+        "stop",
+        "stopped"
+      ],
+      [
+        "person",
+        "hand_back",
+        "agent"
+      ],
+      [
+        "person",
+        "release",
+        "idle"
+      ],
+      [
+        "person",
+        "stop",
+        "stopped"
+      ],
+      [
+        "stopped",
+        "reset",
+        "idle"
+      ]
+    ]
+  },
+  {
+    "name": "connection",
+    "table": "connections",
+    "states": [
+      {
+        "name": "new",
+        "terminal": false,
+        "explain": "Not signed in yet."
+      },
+      {
+        "name": "signing_in",
+        "terminal": false,
+        "explain": "Waiting for you to finish signing in."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Connected and working."
+      },
+      {
+        "name": "needs_attention",
+        "terminal": false,
+        "explain": "Connected, but the last check failed. Repair it or try again."
+      },
+      {
+        "name": "expired",
+        "terminal": false,
+        "explain": "The sign-in has expired. Sign in again to keep using it."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "Disconnected. Its credentials were deleted."
+      }
+    ],
+    "events": [
+      "start",
+      "finish",
+      "fail",
+      "problem",
+      "recover",
+      "expire",
+      "repair",
+      "remove"
+    ],
+    "transitions": [
+      [
+        "new",
+        "start",
+        "signing_in"
+      ],
+      [
+        "new",
+        "remove",
+        "removed"
+      ],
+      [
+        "signing_in",
+        "finish",
+        "ready"
+      ],
+      [
+        "signing_in",
+        "fail",
+        "needs_attention"
+      ],
+      [
+        "signing_in",
+        "remove",
+        "removed"
+      ],
+      [
+        "ready",
+        "problem",
+        "needs_attention"
+      ],
+      [
+        "ready",
+        "expire",
+        "expired"
+      ],
+      [
+        "ready",
+        "repair",
+        "signing_in"
+      ],
+      [
+        "ready",
+        "remove",
+        "removed"
+      ],
+      [
+        "needs_attention",
+        "recover",
+        "ready"
+      ],
+      [
+        "needs_attention",
+        "expire",
+        "expired"
+      ],
+      [
+        "needs_attention",
+        "repair",
+        "signing_in"
+      ],
+      [
+        "needs_attention",
+        "remove",
+        "removed"
+      ],
+      [
+        "expired",
+        "repair",
+        "signing_in"
+      ],
+      [
+        "expired",
+        "remove",
+        "removed"
+      ]
+    ]
+  },
+  {
+    "name": "content_asset",
+    "table": "content_assets",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "In the library."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away. Projects that use it still render."
+      }
+    ],
+    "events": [
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "active",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "active"
+      ]
+    ]
+  },
+  {
+    "name": "content_generation",
+    "table": "content_generations",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "About to be sent."
+      },
+      {
+        "name": "submitted",
+        "terminal": false,
+        "explain": "The provider is working on it."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished; results are in the library."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Did not work. Nothing more will be charged for it."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "We cannot tell whether the provider received it. It will not be sent again until you check."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "submit",
+      "finish",
+      "fail",
+      "lose_track",
+      "retry",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "submit",
+        "submitted"
+      ],
+      [
+        "queued",
+        "finish",
+        "done"
+      ],
+      [
+        "queued",
+        "fail",
+        "failed"
+      ],
+      [
+        "queued",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "queued",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "submitted",
+        "finish",
+        "done"
+      ],
+      [
+        "submitted",
+        "fail",
+        "failed"
+      ],
+      [
+        "submitted",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "uncertain",
+        "retry",
+        "queued"
+      ],
+      [
+        "uncertain",
+        "fail",
+        "failed"
+      ],
+      [
+        "failed",
+        "retry",
+        "queued"
+      ]
+    ]
+  },
+  {
+    "name": "content_project",
+    "table": "content_projects",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Being made."
+      },
+      {
+        "name": "in_review",
+        "terminal": false,
+        "explain": "Waiting for review."
+      },
+      {
+        "name": "changes_requested",
+        "terminal": false,
+        "explain": "The reviewer asked for changes."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "Approved for use. Editing it sends it back to draft."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away."
+      }
+    ],
+    "events": [
+      "submit",
+      "approve",
+      "request_changes",
+      "withdraw",
+      "reopen",
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "submit",
+        "in_review"
+      ],
+      [
+        "draft",
+        "approve",
+        "approved"
+      ],
+      [
+        "draft",
+        "archive",
+        "archived"
+      ],
+      [
+        "in_review",
+        "approve",
+        "approved"
+      ],
+      [
+        "in_review",
+        "request_changes",
+        "changes_requested"
+      ],
+      [
+        "in_review",
+        "withdraw",
+        "draft"
+      ],
+      [
+        "changes_requested",
+        "submit",
+        "in_review"
+      ],
+      [
+        "changes_requested",
+        "approve",
+        "approved"
+      ],
+      [
+        "changes_requested",
+        "archive",
+        "archived"
+      ],
+      [
+        "approved",
+        "reopen",
+        "draft"
+      ],
+      [
+        "approved",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "draft"
+      ]
+    ]
+  },
+  {
+    "name": "content_render",
+    "table": "content_renders",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting to start."
+      },
+      {
+        "name": "rendering",
+        "terminal": false,
+        "explain": "Being made."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished and saved in the library."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Could not finish. It can be tried again."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "start",
+      "finish",
+      "fail",
+      "retry",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "start",
+        "rendering"
+      ],
+      [
+        "queued",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "rendering",
+        "finish",
+        "done"
+      ],
+      [
+        "rendering",
+        "fail",
+        "failed"
+      ],
+      [
+        "rendering",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "failed",
+        "retry",
+        "queued"
+      ],
+      [
+        "failed",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "conversation",
+    "table": "conversations",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Open. New messages are answered in order."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused. Messages wait in the queue until you resume."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away. Writing in it brings it back."
+      }
+    ],
+    "events": [
+      "pause",
+      "resume",
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "open",
+        "pause",
+        "paused"
+      ],
+      [
+        "open",
+        "archive",
+        "archived"
+      ],
+      [
+        "paused",
+        "resume",
+        "open"
+      ],
+      [
+        "paused",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "open"
+      ]
+    ]
+  },
+  {
+    "name": "file",
+    "table": "files",
+    "states": [
+      {
+        "name": "live",
+        "terminal": false,
+        "explain": "In its folder."
+      },
+      {
+        "name": "trashed",
+        "terminal": false,
+        "explain": "In the trash. It can be put back."
+      },
+      {
+        "name": "purged",
+        "terminal": true,
+        "explain": "Deleted for good."
+      }
+    ],
+    "events": [
+      "trash",
+      "restore",
+      "purge"
+    ],
+    "transitions": [
+      [
+        "live",
+        "trash",
+        "trashed"
+      ],
+      [
+        "trashed",
+        "restore",
+        "live"
+      ],
+      [
+        "trashed",
+        "purge",
+        "purged"
+      ]
+    ]
+  },
+  {
+    "name": "file_import",
+    "table": "objects_imports",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "Read and waiting for a person. Nothing in it counts yet."
+      },
+      {
+        "name": "accepted",
+        "terminal": true,
+        "explain": "Accepted by a person; its records were made or updated."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "Not taken in. Nothing in it was made."
+      }
+    ],
+    "events": [
+      "accept",
+      "decline"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "accept",
+        "accepted"
+      ],
+      [
+        "proposed",
+        "decline",
+        "declined"
+      ]
+    ]
+  },
+  {
+    "name": "file_layout",
+    "table": "objects_layouts",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "Proposed, not yet confirmed by a person. Files are not read with it."
+      },
+      {
+        "name": "confirmed",
+        "terminal": false,
+        "explain": "Confirmed by a person. Files of this kind are read with it, in code."
+      },
+      {
+        "name": "retired",
+        "terminal": true,
+        "explain": "A newer version is used instead."
+      },
+      {
+        "name": "discarded",
+        "terminal": true,
+        "explain": "Never confirmed."
+      }
+    ],
+    "events": [
+      "confirm",
+      "retire",
+      "discard"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "confirm",
+        "confirmed"
+      ],
+      [
+        "proposed",
+        "discard",
+        "discarded"
+      ],
+      [
+        "confirmed",
+        "retire",
+        "retired"
+      ]
+    ]
+  },
+  {
+    "name": "inbox_follow_up",
+    "table": "inbox_followups",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Will be sent at the due time if nobody replies."
+      },
+      {
+        "name": "sent",
+        "terminal": true,
+        "explain": "Sent."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Not sent: they replied, opted out, or it was cancelled."
+      }
+    ],
+    "events": [
+      "send",
+      "stop"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "send",
+        "sent"
+      ],
+      [
+        "waiting",
+        "stop",
+        "stopped"
+      ]
+    ]
+  },
+  {
+    "name": "inbox_outbox",
+    "table": "inbox_outbox",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Written, not sent."
+      },
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Will be sent when quiet hours end."
+      },
+      {
+        "name": "sending",
+        "terminal": false,
+        "explain": "On its way."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "Accepted by the service."
+      },
+      {
+        "name": "delivered",
+        "terminal": false,
+        "explain": "Delivered to their device or mailbox."
+      },
+      {
+        "name": "read",
+        "terminal": true,
+        "explain": "They have seen it."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Not sent. It can be tried again."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "We cannot tell whether it was sent. It will not be repeated until checked."
+      },
+      {
+        "name": "discarded",
+        "terminal": true,
+        "explain": "Thrown away without sending."
+      }
+    ],
+    "events": [
+      "queue",
+      "send",
+      "accept",
+      "deliver",
+      "see",
+      "fail",
+      "lose_track",
+      "found_sent",
+      "found_not_sent",
+      "discard"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "queue",
+        "queued"
+      ],
+      [
+        "draft",
+        "send",
+        "sending"
+      ],
+      [
+        "draft",
+        "discard",
+        "discarded"
+      ],
+      [
+        "queued",
+        "send",
+        "sending"
+      ],
+      [
+        "queued",
+        "discard",
+        "discarded"
+      ],
+      [
+        "sending",
+        "accept",
+        "sent"
+      ],
+      [
+        "sending",
+        "fail",
+        "failed"
+      ],
+      [
+        "sending",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "sent",
+        "deliver",
+        "delivered"
+      ],
+      [
+        "sent",
+        "see",
+        "read"
+      ],
+      [
+        "sent",
+        "fail",
+        "failed"
+      ],
+      [
+        "delivered",
+        "see",
+        "read"
+      ],
+      [
+        "failed",
+        "send",
+        "sending"
+      ],
+      [
+        "failed",
+        "queue",
+        "queued"
+      ],
+      [
+        "failed",
+        "discard",
+        "discarded"
+      ],
+      [
+        "uncertain",
+        "found_sent",
+        "sent"
+      ],
+      [
+        "uncertain",
+        "found_not_sent",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "inbox_thread",
+    "table": "inbox_threads",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Needs a reply or a decision."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "We replied; waiting for them."
+      },
+      {
+        "name": "closed",
+        "terminal": false,
+        "explain": "Done. A new message opens it again."
+      }
+    ],
+    "events": [
+      "received",
+      "replied",
+      "close",
+      "reopen"
+    ],
+    "transitions": [
+      [
+        "open",
+        "received",
+        "open"
+      ],
+      [
+        "open",
+        "replied",
+        "waiting"
+      ],
+      [
+        "open",
+        "close",
+        "closed"
+      ],
+      [
+        "waiting",
+        "received",
+        "open"
+      ],
+      [
+        "waiting",
+        "replied",
+        "waiting"
+      ],
+      [
+        "waiting",
+        "close",
+        "closed"
+      ],
+      [
+        "closed",
+        "received",
+        "open"
+      ],
+      [
+        "closed",
+        "reopen",
+        "open"
+      ],
+      [
+        "closed",
+        "replied",
+        "waiting"
+      ]
+    ]
+  },
+  {
+    "name": "insight",
+    "table": "insights",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Waiting for you to look."
+      },
+      {
+        "name": "acting",
+        "terminal": false,
+        "explain": "The suggested step is running."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Handled."
+      },
+      {
+        "name": "dismissed",
+        "terminal": true,
+        "explain": "You said it does not matter. It will not come back unless things change."
+      },
+      {
+        "name": "stale",
+        "terminal": true,
+        "explain": "The cause went away on its own."
+      }
+    ],
+    "events": [
+      "act",
+      "succeed",
+      "fail",
+      "dismiss",
+      "resolve",
+      "clear"
+    ],
+    "transitions": [
+      [
+        "open",
+        "act",
+        "acting"
+      ],
+      [
+        "open",
+        "dismiss",
+        "dismissed"
+      ],
+      [
+        "open",
+        "resolve",
+        "done"
+      ],
+      [
+        "open",
+        "clear",
+        "stale"
+      ],
+      [
+        "acting",
+        "succeed",
+        "done"
+      ],
+      [
+        "acting",
+        "fail",
+        "open"
+      ]
+    ]
+  },
+  {
+    "name": "invoice",
+    "table": "objects",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Being prepared. Nothing is final yet."
+      },
+      {
+        "name": "issued",
+        "terminal": false,
+        "explain": "Issued with its number. Figures are locked."
+      },
+      {
+        "name": "part_paid",
+        "terminal": false,
+        "explain": "Partly paid."
+      },
+      {
+        "name": "paid",
+        "terminal": false,
+        "explain": "Nothing left to pay."
+      },
+      {
+        "name": "void",
+        "terminal": true,
+        "explain": "Cancelled. Its number stays used."
+      },
+      {
+        "name": "discarded",
+        "terminal": true,
+        "explain": "A draft that was never issued."
+      }
+    ],
+    "events": [
+      "issue",
+      "discard",
+      "settle_part",
+      "settle_full",
+      "reopen",
+      "void"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "issue",
+        "issued"
+      ],
+      [
+        "draft",
+        "discard",
+        "discarded"
+      ],
+      [
+        "issued",
+        "settle_part",
+        "part_paid"
+      ],
+      [
+        "issued",
+        "settle_full",
+        "paid"
+      ],
+      [
+        "issued",
+        "void",
+        "void"
+      ],
+      [
+        "part_paid",
+        "settle_part",
+        "part_paid"
+      ],
+      [
+        "part_paid",
+        "settle_full",
+        "paid"
+      ],
+      [
+        "part_paid",
+        "reopen",
+        "issued"
+      ],
+      [
+        "paid",
+        "settle_part",
+        "part_paid"
+      ],
+      [
+        "paid",
+        "reopen",
+        "issued"
+      ]
+    ]
+  },
+  {
+    "name": "job",
+    "table": "jobs",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting for its turn."
+      },
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Working on it."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for something before it continues."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Stopped after an error. It can be tried again."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "claim",
+      "finish",
+      "wait",
+      "wake",
+      "retry",
+      "fail",
+      "cancel",
+      "lease_expired"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "claim",
+        "running"
+      ],
+      [
+        "queued",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "running",
+        "finish",
+        "done"
+      ],
+      [
+        "running",
+        "wait",
+        "waiting"
+      ],
+      [
+        "running",
+        "retry",
+        "queued"
+      ],
+      [
+        "running",
+        "fail",
+        "failed"
+      ],
+      [
+        "running",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "running",
+        "lease_expired",
+        "queued"
+      ],
+      [
+        "waiting",
+        "wake",
+        "queued"
+      ],
+      [
+        "waiting",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "waiting",
+        "fail",
+        "failed"
+      ],
+      [
+        "failed",
+        "retry",
+        "queued"
+      ],
+      [
+        "failed",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "market_install",
+    "table": "market_installations",
+    "states": [
+      {
+        "name": "installing",
+        "terminal": false,
+        "explain": "Creating its items one by one."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Stopped part way. Resume to carry on, or remove to undo what was made."
+      },
+      {
+        "name": "installed",
+        "terminal": false,
+        "explain": "Everything that could be made is made and paused. Nothing runs until you activate it."
+      },
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Running."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Its workflows and routines are paused and its permissions are off."
+      },
+      {
+        "name": "removing",
+        "terminal": false,
+        "explain": "Taking away what it made. Record types and records are kept."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "Taken away. Record types and their records were kept."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "resume",
+      "activate",
+      "pause",
+      "remove",
+      "done"
+    ],
+    "transitions": [
+      [
+        "installing",
+        "finish",
+        "installed"
+      ],
+      [
+        "installing",
+        "fail",
+        "failed"
+      ],
+      [
+        "failed",
+        "resume",
+        "installing"
+      ],
+      [
+        "failed",
+        "remove",
+        "removing"
+      ],
+      [
+        "installed",
+        "activate",
+        "active"
+      ],
+      [
+        "installed",
+        "resume",
+        "installing"
+      ],
+      [
+        "installed",
+        "remove",
+        "removing"
+      ],
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "paused",
+        "activate",
+        "active"
+      ],
+      [
+        "paused",
+        "resume",
+        "installing"
+      ],
+      [
+        "paused",
+        "remove",
+        "removing"
+      ],
+      [
+        "removing",
+        "done",
+        "removed"
+      ],
+      [
+        "removing",
+        "fail",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "market_package",
+    "table": "market_packages",
+    "states": [
+      {
+        "name": "installing",
+        "terminal": false,
+        "explain": "Being added, one part after another."
+      },
+      {
+        "name": "installed",
+        "terminal": false,
+        "explain": "Added. Whether it works now is in its health."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "Could not be added. Everything it had made was taken away again."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "Taken away. What stays is listed with it."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "remove"
+    ],
+    "transitions": [
+      [
+        "installing",
+        "finish",
+        "installed"
+      ],
+      [
+        "installing",
+        "fail",
+        "failed"
+      ],
+      [
+        "installed",
+        "remove",
+        "removed"
+      ]
+    ]
+  },
+  {
+    "name": "market_submission",
+    "table": "market_submissions",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "Waiting for review."
+      },
+      {
+        "name": "published",
+        "terminal": false,
+        "explain": "Listed on this service."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "Changes requested."
+      },
+      {
+        "name": "superseded",
+        "terminal": true,
+        "explain": "A newer version is listed."
+      },
+      {
+        "name": "withdrawn",
+        "terminal": true,
+        "explain": "No longer offered."
+      }
+    ],
+    "events": [
+      "approve",
+      "decline",
+      "replace",
+      "withdraw"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "approve",
+        "published"
+      ],
+      [
+        "pending",
+        "decline",
+        "declined"
+      ],
+      [
+        "pending",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "published",
+        "replace",
+        "superseded"
+      ],
+      [
+        "published",
+        "withdraw",
+        "withdrawn"
+      ]
+    ]
+  },
+  {
+    "name": "mcp_server",
+    "table": "mcp_servers",
+    "states": [
+      {
+        "name": "added",
+        "terminal": false,
+        "explain": "Added. It starts the first time it is used or tested."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Running and answering."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "It did not start or stopped answering. See the last error and its output."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "Removed."
+      }
+    ],
+    "events": [
+      "connect",
+      "fail",
+      "remove"
+    ],
+    "transitions": [
+      [
+        "added",
+        "connect",
+        "ready"
+      ],
+      [
+        "added",
+        "fail",
+        "failed"
+      ],
+      [
+        "added",
+        "remove",
+        "removed"
+      ],
+      [
+        "ready",
+        "connect",
+        "ready"
+      ],
+      [
+        "ready",
+        "fail",
+        "failed"
+      ],
+      [
+        "ready",
+        "remove",
+        "removed"
+      ],
+      [
+        "failed",
+        "connect",
+        "ready"
+      ],
+      [
+        "failed",
+        "fail",
+        "failed"
+      ],
+      [
+        "failed",
+        "remove",
+        "removed"
+      ]
+    ]
+  },
+  {
+    "name": "memory",
+    "table": "memories",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Used when it fits."
+      },
+      {
+        "name": "disputed",
+        "terminal": false,
+        "explain": "It goes against something better known, so it is not used until you decide."
+      },
+      {
+        "name": "superseded",
+        "terminal": false,
+        "explain": "Replaced by something newer."
+      }
+    ],
+    "events": [
+      "dispute",
+      "supersede",
+      "confirm"
+    ],
+    "transitions": [
+      [
+        "active",
+        "dispute",
+        "disputed"
+      ],
+      [
+        "active",
+        "supersede",
+        "superseded"
+      ],
+      [
+        "disputed",
+        "confirm",
+        "active"
+      ],
+      [
+        "disputed",
+        "supersede",
+        "superseded"
+      ],
+      [
+        "superseded",
+        "confirm",
+        "active"
+      ]
+    ]
+  },
+  {
+    "name": "message",
+    "table": "messages",
+    "states": [
+      {
+        "name": "writing",
+        "terminal": false,
+        "explain": "Being written."
+      },
+      {
+        "name": "complete",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Stopped before it was finished."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "It could not be finished."
+      }
+    ],
+    "events": [
+      "finish",
+      "stop",
+      "fail"
+    ],
+    "transitions": [
+      [
+        "writing",
+        "finish",
+        "complete"
+      ],
+      [
+        "writing",
+        "stop",
+        "stopped"
+      ],
+      [
+        "writing",
+        "fail",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "move",
+    "table": "moves",
+    "states": [
+      {
+        "name": "started",
+        "terminal": false,
+        "explain": "Asked for; nothing changed yet."
+      },
+      {
+        "name": "asleep_here",
+        "terminal": false,
+        "explain": "Asleep here: nothing new starts in it."
+      },
+      {
+        "name": "drained",
+        "terminal": false,
+        "explain": "Work that was running here has ended."
+      },
+      {
+        "name": "packed",
+        "terminal": false,
+        "explain": "Its file is made, for the other engine only."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "The other engine has the whole file."
+      },
+      {
+        "name": "checked",
+        "terminal": false,
+        "explain": "Brought in there, asleep, and the same as what left."
+      },
+      {
+        "name": "waking",
+        "terminal": false,
+        "explain": "Being switched on there, as the owner chose."
+      },
+      {
+        "name": "woken",
+        "terminal": false,
+        "explain": "Awake there."
+      },
+      {
+        "name": "archived",
+        "terminal": true,
+        "explain": "Works there; the copy here is archived."
+      }
+    ],
+    "events": [
+      "sleep",
+      "drain",
+      "pack",
+      "send",
+      "check",
+      "switch_on",
+      "woke",
+      "archive",
+      "restart",
+      "repack",
+      "not_woken"
+    ],
+    "transitions": [
+      [
+        "started",
+        "sleep",
+        "asleep_here"
+      ],
+      [
+        "asleep_here",
+        "drain",
+        "drained"
+      ],
+      [
+        "asleep_here",
+        "restart",
+        "started"
+      ],
+      [
+        "drained",
+        "pack",
+        "packed"
+      ],
+      [
+        "drained",
+        "restart",
+        "started"
+      ],
+      [
+        "packed",
+        "send",
+        "sent"
+      ],
+      [
+        "packed",
+        "restart",
+        "started"
+      ],
+      [
+        "sent",
+        "check",
+        "checked"
+      ],
+      [
+        "sent",
+        "repack",
+        "drained"
+      ],
+      [
+        "sent",
+        "restart",
+        "started"
+      ],
+      [
+        "checked",
+        "switch_on",
+        "waking"
+      ],
+      [
+        "checked",
+        "restart",
+        "started"
+      ],
+      [
+        "waking",
+        "woke",
+        "woken"
+      ],
+      [
+        "waking",
+        "not_woken",
+        "checked"
+      ],
+      [
+        "waking",
+        "archive",
+        "archived"
+      ],
+      [
+        "woken",
+        "archive",
+        "archived"
+      ]
+    ]
+  },
+  {
+    "name": "offer",
+    "table": "objects",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Being written."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "With the customer."
+      },
+      {
+        "name": "accepted",
+        "terminal": true,
+        "explain": "Agreed. An order was made from it."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "The customer said no."
+      },
+      {
+        "name": "expired",
+        "terminal": true,
+        "explain": "It ran past its date."
+      },
+      {
+        "name": "withdrawn",
+        "terminal": true,
+        "explain": "You took it back."
+      }
+    ],
+    "events": [
+      "send",
+      "accept",
+      "decline",
+      "expire",
+      "revise",
+      "withdraw"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "send",
+        "sent"
+      ],
+      [
+        "draft",
+        "accept",
+        "accepted"
+      ],
+      [
+        "draft",
+        "withdraw",
+        "withdrawn"
+      ],
+      [
+        "sent",
+        "accept",
+        "accepted"
+      ],
+      [
+        "sent",
+        "decline",
+        "declined"
+      ],
+      [
+        "sent",
+        "expire",
+        "expired"
+      ],
+      [
+        "sent",
+        "revise",
+        "draft"
+      ],
+      [
+        "sent",
+        "withdraw",
+        "withdrawn"
+      ]
+    ]
+  },
+  {
+    "name": "order",
+    "table": "objects",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Agreed and being delivered."
+      },
+      {
+        "name": "delivered",
+        "terminal": false,
+        "explain": "Delivered."
+      },
+      {
+        "name": "closed",
+        "terminal": true,
+        "explain": "Delivered and settled."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Called off."
+      }
+    ],
+    "events": [
+      "deliver",
+      "close",
+      "reopen",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "open",
+        "deliver",
+        "delivered"
+      ],
+      [
+        "open",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "delivered",
+        "close",
+        "closed"
+      ],
+      [
+        "delivered",
+        "reopen",
+        "open"
+      ]
+    ]
+  },
+  {
+    "name": "outreach_breaker",
+    "table": "outreach_breakers",
+    "states": [
+      {
+        "name": "closed",
+        "terminal": false,
+        "explain": "Sending is on."
+      },
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Sending is paused until you switch it back on."
+      }
+    ],
+    "events": [
+      "trip",
+      "reset"
+    ],
+    "transitions": [
+      [
+        "closed",
+        "trip",
+        "open"
+      ],
+      [
+        "open",
+        "reset",
+        "closed"
+      ]
+    ]
+  },
+  {
+    "name": "outreach_reply",
+    "table": "outreach_replies",
+    "states": [
+      {
+        "name": "new",
+        "terminal": false,
+        "explain": "Just arrived."
+      },
+      {
+        "name": "unclear",
+        "terminal": false,
+        "explain": "It may belong to more than one sequence. Say which."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Dealt with."
+      }
+    ],
+    "events": [
+      "handle",
+      "confuse",
+      "resolve"
+    ],
+    "transitions": [
+      [
+        "new",
+        "handle",
+        "done"
+      ],
+      [
+        "new",
+        "confuse",
+        "unclear"
+      ],
+      [
+        "unclear",
+        "resolve",
+        "done"
+      ]
+    ]
+  },
+  {
+    "name": "outreach_sequence",
+    "table": "outreach_sequences",
+    "states": [
+      {
+        "name": "needs_approval",
+        "terminal": false,
+        "explain": "Waiting for you to approve the next message."
+      },
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Approved. The next message goes when it is due."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused. Nothing is sent until you resume it."
+      },
+      {
+        "name": "attention",
+        "terminal": false,
+        "explain": "Something needs your decision before it can go on."
+      },
+      {
+        "name": "finished",
+        "terminal": false,
+        "explain": "Every message has been sent. A reply will still be noticed."
+      },
+      {
+        "name": "replied",
+        "terminal": true,
+        "explain": "They answered, so nothing more is sent."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Stopped. Nothing more is sent."
+      },
+      {
+        "name": "bounced",
+        "terminal": true,
+        "explain": "The address does not work, so nothing more is sent."
+      }
+    ],
+    "events": [
+      "approve",
+      "need_approval",
+      "need_person",
+      "pause",
+      "resume",
+      "finish",
+      "reply",
+      "stop",
+      "bounce"
+    ],
+    "transitions": [
+      [
+        "needs_approval",
+        "approve",
+        "active"
+      ],
+      [
+        "needs_approval",
+        "need_person",
+        "attention"
+      ],
+      [
+        "needs_approval",
+        "pause",
+        "paused"
+      ],
+      [
+        "needs_approval",
+        "finish",
+        "finished"
+      ],
+      [
+        "needs_approval",
+        "reply",
+        "replied"
+      ],
+      [
+        "needs_approval",
+        "stop",
+        "stopped"
+      ],
+      [
+        "needs_approval",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "active",
+        "need_approval",
+        "needs_approval"
+      ],
+      [
+        "active",
+        "need_person",
+        "attention"
+      ],
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "active",
+        "finish",
+        "finished"
+      ],
+      [
+        "active",
+        "reply",
+        "replied"
+      ],
+      [
+        "active",
+        "stop",
+        "stopped"
+      ],
+      [
+        "active",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "paused",
+        "resume",
+        "active"
+      ],
+      [
+        "paused",
+        "reply",
+        "replied"
+      ],
+      [
+        "paused",
+        "stop",
+        "stopped"
+      ],
+      [
+        "paused",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "attention",
+        "approve",
+        "active"
+      ],
+      [
+        "attention",
+        "need_approval",
+        "needs_approval"
+      ],
+      [
+        "attention",
+        "pause",
+        "paused"
+      ],
+      [
+        "attention",
+        "finish",
+        "finished"
+      ],
+      [
+        "attention",
+        "reply",
+        "replied"
+      ],
+      [
+        "attention",
+        "stop",
+        "stopped"
+      ],
+      [
+        "attention",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "finished",
+        "need_person",
+        "attention"
+      ],
+      [
+        "finished",
+        "need_approval",
+        "needs_approval"
+      ],
+      [
+        "finished",
+        "reply",
+        "replied"
+      ],
+      [
+        "finished",
+        "stop",
+        "stopped"
+      ],
+      [
+        "finished",
+        "bounce",
+        "bounced"
+      ]
+    ]
+  },
+  {
+    "name": "outreach_step",
+    "table": "outreach_steps",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Not approved yet."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "Approved, waiting for its time."
+      },
+      {
+        "name": "sending",
+        "terminal": false,
+        "explain": "On its way."
+      },
+      {
+        "name": "sent",
+        "terminal": false,
+        "explain": "Sent."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "We can't tell whether it was sent. It will not be sent again until you say."
+      },
+      {
+        "name": "skipped",
+        "terminal": true,
+        "explain": "Left out."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Not sent, because the sequence ended."
+      },
+      {
+        "name": "bounced",
+        "terminal": true,
+        "explain": "It came back undelivered."
+      }
+    ],
+    "events": [
+      "approve",
+      "void",
+      "send",
+      "accept",
+      "not_sent",
+      "lose_track",
+      "found_sent",
+      "found_not_sent",
+      "skip",
+      "cancel",
+      "bounce"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "approve",
+        "approved"
+      ],
+      [
+        "draft",
+        "skip",
+        "skipped"
+      ],
+      [
+        "draft",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "approved",
+        "void",
+        "draft"
+      ],
+      [
+        "approved",
+        "send",
+        "sending"
+      ],
+      [
+        "approved",
+        "skip",
+        "skipped"
+      ],
+      [
+        "approved",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "sending",
+        "accept",
+        "sent"
+      ],
+      [
+        "sending",
+        "not_sent",
+        "approved"
+      ],
+      [
+        "sending",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "uncertain",
+        "found_sent",
+        "sent"
+      ],
+      [
+        "uncertain",
+        "found_not_sent",
+        "draft"
+      ],
+      [
+        "uncertain",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "sent",
+        "bounce",
+        "bounced"
+      ]
+    ]
+  },
+  {
+    "name": "payment",
+    "table": "objects",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "Waiting to clear."
+      },
+      {
+        "name": "cleared",
+        "terminal": false,
+        "explain": "Received."
+      },
+      {
+        "name": "bounced",
+        "terminal": true,
+        "explain": "Did not clear."
+      },
+      {
+        "name": "reversed",
+        "terminal": true,
+        "explain": "Recorded by mistake and taken back."
+      }
+    ],
+    "events": [
+      "clear",
+      "bounce",
+      "reverse"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "clear",
+        "cleared"
+      ],
+      [
+        "pending",
+        "bounce",
+        "bounced"
+      ],
+      [
+        "cleared",
+        "reverse",
+        "reversed"
+      ]
+    ]
+  },
+  {
+    "name": "plan",
+    "table": "plans",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Being written. Some parts are still empty."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Everything is there. It can be switched on."
+      },
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Switched on."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Nothing in it starts by itself until you go on."
+      },
+      {
+        "name": "ended",
+        "terminal": true,
+        "explain": "Over. What it made stays."
+      }
+    ],
+    "events": [
+      "complete",
+      "reopen",
+      "activate",
+      "pause",
+      "resume",
+      "end"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "complete",
+        "ready"
+      ],
+      [
+        "draft",
+        "end",
+        "ended"
+      ],
+      [
+        "ready",
+        "reopen",
+        "draft"
+      ],
+      [
+        "ready",
+        "activate",
+        "active"
+      ],
+      [
+        "ready",
+        "end",
+        "ended"
+      ],
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "active",
+        "end",
+        "ended"
+      ],
+      [
+        "paused",
+        "resume",
+        "active"
+      ],
+      [
+        "paused",
+        "end",
+        "ended"
+      ]
+    ]
+  },
+  {
+    "name": "provider",
+    "table": "providers",
+    "states": [
+      {
+        "name": "not_installed",
+        "terminal": false,
+        "explain": "It is not installed on this computer."
+      },
+      {
+        "name": "off",
+        "terminal": false,
+        "explain": "It is not in use."
+      },
+      {
+        "name": "needs_sign_in",
+        "terminal": false,
+        "explain": "It needs you to sign in or enter a key."
+      },
+      {
+        "name": "unhealthy",
+        "terminal": false,
+        "explain": "It is not working, or has not been shown to work yet."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "It has answered, and nothing says it stopped working."
+      }
+    ],
+    "events": [
+      "missing",
+      "rest",
+      "ask_sign_in",
+      "fail",
+      "prove"
+    ],
+    "transitions": [
+      [
+        "not_installed",
+        "rest",
+        "off"
+      ],
+      [
+        "not_installed",
+        "ask_sign_in",
+        "needs_sign_in"
+      ],
+      [
+        "not_installed",
+        "fail",
+        "unhealthy"
+      ],
+      [
+        "not_installed",
+        "prove",
+        "ready"
+      ],
+      [
+        "off",
+        "missing",
+        "not_installed"
+      ],
+      [
+        "off",
+        "ask_sign_in",
+        "needs_sign_in"
+      ],
+      [
+        "off",
+        "fail",
+        "unhealthy"
+      ],
+      [
+        "off",
+        "prove",
+        "ready"
+      ],
+      [
+        "needs_sign_in",
+        "missing",
+        "not_installed"
+      ],
+      [
+        "needs_sign_in",
+        "rest",
+        "off"
+      ],
+      [
+        "needs_sign_in",
+        "fail",
+        "unhealthy"
+      ],
+      [
+        "needs_sign_in",
+        "prove",
+        "ready"
+      ],
+      [
+        "unhealthy",
+        "missing",
+        "not_installed"
+      ],
+      [
+        "unhealthy",
+        "rest",
+        "off"
+      ],
+      [
+        "unhealthy",
+        "ask_sign_in",
+        "needs_sign_in"
+      ],
+      [
+        "unhealthy",
+        "prove",
+        "ready"
+      ],
+      [
+        "ready",
+        "missing",
+        "not_installed"
+      ],
+      [
+        "ready",
+        "rest",
+        "off"
+      ],
+      [
+        "ready",
+        "ask_sign_in",
+        "needs_sign_in"
+      ],
+      [
+        "ready",
+        "fail",
+        "unhealthy"
+      ]
+    ]
+  },
+  {
+    "name": "queued message",
+    "table": "queued_messages",
+    "states": [
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for its turn."
+      },
+      {
+        "name": "held",
+        "terminal": false,
+        "explain": "Held while you edit it."
+      },
+      {
+        "name": "after_stop",
+        "terminal": false,
+        "explain": "Waiting for you to send it again after Stop."
+      },
+      {
+        "name": "sent",
+        "terminal": true,
+        "explain": "Delivered."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Taken out of the queue."
+      }
+    ],
+    "events": [
+      "hold",
+      "release",
+      "deliver",
+      "cancel",
+      "stop",
+      "continue"
+    ],
+    "transitions": [
+      [
+        "waiting",
+        "hold",
+        "held"
+      ],
+      [
+        "waiting",
+        "deliver",
+        "sent"
+      ],
+      [
+        "waiting",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "waiting",
+        "stop",
+        "after_stop"
+      ],
+      [
+        "held",
+        "release",
+        "waiting"
+      ],
+      [
+        "held",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "held",
+        "stop",
+        "after_stop"
+      ],
+      [
+        "after_stop",
+        "continue",
+        "waiting"
+      ],
+      [
+        "after_stop",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "receipt",
+    "table": "receipts",
+    "states": [
+      {
+        "name": "sending",
+        "terminal": false,
+        "explain": "On its way."
+      },
+      {
+        "name": "confirmed",
+        "terminal": true,
+        "explain": "It happened, and we have the other side's reference."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "It did not happen."
+      },
+      {
+        "name": "uncertain",
+        "terminal": false,
+        "explain": "We cannot tell whether it happened. It will not be repeated until that is settled."
+      },
+      {
+        "name": "not_done",
+        "terminal": false,
+        "explain": "Checked: it did not happen."
+      }
+    ],
+    "events": [
+      "confirm",
+      "fail",
+      "lose_track",
+      "found_done",
+      "found_not_done",
+      "try_again"
+    ],
+    "transitions": [
+      [
+        "sending",
+        "confirm",
+        "confirmed"
+      ],
+      [
+        "sending",
+        "fail",
+        "failed"
+      ],
+      [
+        "sending",
+        "lose_track",
+        "uncertain"
+      ],
+      [
+        "uncertain",
+        "found_done",
+        "confirmed"
+      ],
+      [
+        "uncertain",
+        "found_not_done",
+        "not_done"
+      ],
+      [
+        "failed",
+        "try_again",
+        "sending"
+      ],
+      [
+        "not_done",
+        "try_again",
+        "sending"
+      ]
+    ]
+  },
+  {
+    "name": "recurring_plan",
+    "table": "objects",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Raising invoices on schedule."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Not raising invoices for now."
+      },
+      {
+        "name": "ended",
+        "terminal": true,
+        "explain": "Finished."
+      }
+    ],
+    "events": [
+      "pause",
+      "resume",
+      "end"
+    ],
+    "transitions": [
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "active",
+        "end",
+        "ended"
+      ],
+      [
+        "paused",
+        "resume",
+        "active"
+      ],
+      [
+        "paused",
+        "end",
+        "ended"
+      ]
+    ]
+  },
+  {
+    "name": "routine",
+    "table": "routines",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "On. It runs at its next time."
+      },
+      {
+        "name": "failing",
+        "terminal": false,
+        "explain": "The last time did not work. It tries less often until it does."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused."
+      },
+      {
+        "name": "finished",
+        "terminal": false,
+        "explain": "Its time has passed. Give it a new one to use it again."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "Removed. Its history is kept."
+      }
+    ],
+    "events": [
+      "trouble",
+      "recover",
+      "pause",
+      "resume",
+      "finish",
+      "remove"
+    ],
+    "transitions": [
+      [
+        "active",
+        "trouble",
+        "failing"
+      ],
+      [
+        "active",
+        "pause",
+        "paused"
+      ],
+      [
+        "active",
+        "finish",
+        "finished"
+      ],
+      [
+        "active",
+        "remove",
+        "removed"
+      ],
+      [
+        "failing",
+        "recover",
+        "active"
+      ],
+      [
+        "failing",
+        "pause",
+        "paused"
+      ],
+      [
+        "failing",
+        "finish",
+        "finished"
+      ],
+      [
+        "failing",
+        "remove",
+        "removed"
+      ],
+      [
+        "paused",
+        "resume",
+        "active"
+      ],
+      [
+        "paused",
+        "remove",
+        "removed"
+      ],
+      [
+        "finished",
+        "resume",
+        "active"
+      ],
+      [
+        "finished",
+        "remove",
+        "removed"
+      ]
+    ]
+  },
+  {
+    "name": "run",
+    "table": "runs",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting for its turn."
+      },
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "Working on it."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for an answer, a sign-in, a teammate or a time. It continues by itself."
+      },
+      {
+        "name": "checking",
+        "terminal": false,
+        "explain": "Checking the result against what was asked."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "blocked",
+        "terminal": false,
+        "explain": "It could not get further by itself. It says what is missing."
+      },
+      {
+        "name": "over_budget",
+        "terminal": false,
+        "explain": "Stopped at the limit you set. Give it more to continue."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Stopped by an error. It can be tried again."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "start",
+      "wait",
+      "resume",
+      "check",
+      "send_back",
+      "finish",
+      "block",
+      "exhaust",
+      "fail",
+      "retry",
+      "stop"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "start",
+        "working"
+      ],
+      [
+        "queued",
+        "fail",
+        "failed"
+      ],
+      [
+        "queued",
+        "stop",
+        "stopped"
+      ],
+      [
+        "working",
+        "wait",
+        "waiting"
+      ],
+      [
+        "working",
+        "check",
+        "checking"
+      ],
+      [
+        "working",
+        "finish",
+        "done"
+      ],
+      [
+        "working",
+        "block",
+        "blocked"
+      ],
+      [
+        "working",
+        "exhaust",
+        "over_budget"
+      ],
+      [
+        "working",
+        "fail",
+        "failed"
+      ],
+      [
+        "working",
+        "stop",
+        "stopped"
+      ],
+      [
+        "waiting",
+        "resume",
+        "working"
+      ],
+      [
+        "waiting",
+        "fail",
+        "failed"
+      ],
+      [
+        "waiting",
+        "stop",
+        "stopped"
+      ],
+      [
+        "checking",
+        "send_back",
+        "working"
+      ],
+      [
+        "checking",
+        "finish",
+        "done"
+      ],
+      [
+        "checking",
+        "block",
+        "blocked"
+      ],
+      [
+        "checking",
+        "exhaust",
+        "over_budget"
+      ],
+      [
+        "checking",
+        "fail",
+        "failed"
+      ],
+      [
+        "checking",
+        "stop",
+        "stopped"
+      ],
+      [
+        "blocked",
+        "resume",
+        "working"
+      ],
+      [
+        "blocked",
+        "stop",
+        "stopped"
+      ],
+      [
+        "over_budget",
+        "retry",
+        "queued"
+      ],
+      [
+        "over_budget",
+        "stop",
+        "stopped"
+      ],
+      [
+        "failed",
+        "retry",
+        "queued"
+      ],
+      [
+        "failed",
+        "stop",
+        "stopped"
+      ]
+    ]
+  },
+  {
+    "name": "server",
+    "table": "servers",
+    "states": [
+      {
+        "name": "answering",
+        "terminal": false,
+        "explain": "It answers, with the same version as this computer."
+      },
+      {
+        "name": "not_answering",
+        "terminal": false,
+        "explain": "Nothing answered the last time it was asked."
+      },
+      {
+        "name": "other_version",
+        "terminal": false,
+        "explain": "It answers, with another version than this computer."
+      },
+      {
+        "name": "refused",
+        "terminal": false,
+        "explain": "It answers, and no longer accepts this computer."
+      }
+    ],
+    "events": [
+      "answered",
+      "no_answer",
+      "version_differs",
+      "refuses"
+    ],
+    "transitions": [
+      [
+        "answering",
+        "no_answer",
+        "not_answering"
+      ],
+      [
+        "answering",
+        "version_differs",
+        "other_version"
+      ],
+      [
+        "answering",
+        "refuses",
+        "refused"
+      ],
+      [
+        "not_answering",
+        "answered",
+        "answering"
+      ],
+      [
+        "not_answering",
+        "version_differs",
+        "other_version"
+      ],
+      [
+        "not_answering",
+        "refuses",
+        "refused"
+      ],
+      [
+        "other_version",
+        "answered",
+        "answering"
+      ],
+      [
+        "other_version",
+        "no_answer",
+        "not_answering"
+      ],
+      [
+        "other_version",
+        "refuses",
+        "refused"
+      ],
+      [
+        "refused",
+        "answered",
+        "answering"
+      ],
+      [
+        "refused",
+        "no_answer",
+        "not_answering"
+      ],
+      [
+        "refused",
+        "version_differs",
+        "other_version"
+      ]
+    ]
+  },
+  {
+    "name": "site",
+    "table": "sites",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Being made: the newest version has not passed the checks."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "The newest version passed the checks and can be handed over."
+      },
+      {
+        "name": "delivered",
+        "terminal": false,
+        "explain": "The newest version was handed over to the client."
+      },
+      {
+        "name": "archived",
+        "terminal": true,
+        "explain": "Put away; nothing is built or received for it."
+      }
+    ],
+    "events": [
+      "pass",
+      "change",
+      "hand_over",
+      "archive"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "pass",
+        "ready"
+      ],
+      [
+        "draft",
+        "archive",
+        "archived"
+      ],
+      [
+        "ready",
+        "change",
+        "draft"
+      ],
+      [
+        "ready",
+        "hand_over",
+        "delivered"
+      ],
+      [
+        "ready",
+        "archive",
+        "archived"
+      ],
+      [
+        "delivered",
+        "change",
+        "draft"
+      ],
+      [
+        "delivered",
+        "archive",
+        "archived"
+      ]
+    ]
+  },
+  {
+    "name": "site text",
+    "table": "sites_texts",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "Waiting for a person to read and approve it."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "A person approved it; builds use it."
+      },
+      {
+        "name": "rejected",
+        "terminal": false,
+        "explain": "A person turned it down; builds leave it out."
+      }
+    ],
+    "events": [
+      "approve",
+      "reject",
+      "revise"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "approve",
+        "approved"
+      ],
+      [
+        "proposed",
+        "reject",
+        "rejected"
+      ],
+      [
+        "approved",
+        "revise",
+        "proposed"
+      ],
+      [
+        "rejected",
+        "revise",
+        "proposed"
+      ]
+    ]
+  },
+  {
+    "name": "skill",
+    "table": "skills",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Waiting for you to accept it."
+      },
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "Agents can use it."
+      },
+      {
+        "name": "off",
+        "terminal": false,
+        "explain": "Put aside."
+      }
+    ],
+    "events": [
+      "accept",
+      "turn_off",
+      "turn_on"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "accept",
+        "active"
+      ],
+      [
+        "draft",
+        "turn_off",
+        "off"
+      ],
+      [
+        "active",
+        "turn_off",
+        "off"
+      ],
+      [
+        "off",
+        "turn_on",
+        "active"
+      ],
+      [
+        "off",
+        "accept",
+        "active"
+      ]
+    ]
+  },
+  {
+    "name": "skill version",
+    "table": "skill_versions",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "Waiting for you."
+      },
+      {
+        "name": "current",
+        "terminal": false,
+        "explain": "In use."
+      },
+      {
+        "name": "previous",
+        "terminal": false,
+        "explain": "Used before."
+      },
+      {
+        "name": "rejected",
+        "terminal": false,
+        "explain": "Turned down."
+      }
+    ],
+    "events": [
+      "accept",
+      "reject",
+      "retire",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "accept",
+        "current"
+      ],
+      [
+        "proposed",
+        "reject",
+        "rejected"
+      ],
+      [
+        "current",
+        "retire",
+        "previous"
+      ],
+      [
+        "previous",
+        "restore",
+        "current"
+      ],
+      [
+        "rejected",
+        "restore",
+        "current"
+      ]
+    ]
+  },
+  {
+    "name": "social_post",
+    "table": "social_posts",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Written. Nobody has said yes to it yet."
+      },
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Said yes to. It goes at its time."
+      },
+      {
+        "name": "needs_yes",
+        "terminal": false,
+        "explain": "Something changed after the yes. It waits for a new yes."
+      },
+      {
+        "name": "sending",
+        "terminal": false,
+        "explain": "On its way."
+      },
+      {
+        "name": "posted",
+        "terminal": true,
+        "explain": "It is up."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "It was not posted. Nothing is up."
+      },
+      {
+        "name": "unknown",
+        "terminal": false,
+        "explain": "We cannot tell whether it is up. It is not posted again by itself."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "A person posted it by hand."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "It will not be posted."
+      }
+    ],
+    "events": [
+      "approve",
+      "void",
+      "edit",
+      "send",
+      "accept",
+      "refuse",
+      "lose_track",
+      "found",
+      "not_there",
+      "mark",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "approve",
+        "ready"
+      ],
+      [
+        "draft",
+        "edit",
+        "draft"
+      ],
+      [
+        "draft",
+        "mark",
+        "done"
+      ],
+      [
+        "draft",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "ready",
+        "void",
+        "needs_yes"
+      ],
+      [
+        "ready",
+        "send",
+        "sending"
+      ],
+      [
+        "ready",
+        "refuse",
+        "failed"
+      ],
+      [
+        "ready",
+        "mark",
+        "done"
+      ],
+      [
+        "ready",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "needs_yes",
+        "approve",
+        "ready"
+      ],
+      [
+        "needs_yes",
+        "edit",
+        "needs_yes"
+      ],
+      [
+        "needs_yes",
+        "mark",
+        "done"
+      ],
+      [
+        "needs_yes",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "sending",
+        "accept",
+        "posted"
+      ],
+      [
+        "sending",
+        "refuse",
+        "failed"
+      ],
+      [
+        "sending",
+        "lose_track",
+        "unknown"
+      ],
+      [
+        "failed",
+        "edit",
+        "draft"
+      ],
+      [
+        "failed",
+        "approve",
+        "ready"
+      ],
+      [
+        "failed",
+        "mark",
+        "done"
+      ],
+      [
+        "failed",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "unknown",
+        "found",
+        "posted"
+      ],
+      [
+        "unknown",
+        "not_there",
+        "needs_yes"
+      ],
+      [
+        "unknown",
+        "mark",
+        "done"
+      ]
+    ]
+  },
+  {
+    "name": "switching on",
+    "table": "plan_activations",
+    "states": [
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "Being made."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Everything is there."
+      },
+      {
+        "name": "undoing",
+        "terminal": false,
+        "explain": "Something could not be made; the rest is being taken back."
+      },
+      {
+        "name": "undone",
+        "terminal": true,
+        "explain": "Taken back. The plan is as it was."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "clear"
+    ],
+    "transitions": [
+      [
+        "working",
+        "finish",
+        "done"
+      ],
+      [
+        "working",
+        "fail",
+        "undoing"
+      ],
+      [
+        "undoing",
+        "clear",
+        "undone"
+      ]
+    ]
+  },
+  {
+    "name": "task",
+    "table": "tasks",
+    "states": [
+      {
+        "name": "todo",
+        "terminal": false,
+        "explain": "Ready to start."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for other tasks to finish."
+      },
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "Someone is on it."
+      },
+      {
+        "name": "stuck",
+        "terminal": false,
+        "explain": "It needs you."
+      },
+      {
+        "name": "done",
+        "terminal": false,
+        "explain": "Finished."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "It did not work out."
+      },
+      {
+        "name": "cancelled",
+        "terminal": false,
+        "explain": "Not needed any more."
+      }
+    ],
+    "events": [
+      "hold",
+      "release",
+      "start",
+      "stick",
+      "finish",
+      "fail",
+      "cancel",
+      "reopen"
+    ],
+    "transitions": [
+      [
+        "todo",
+        "hold",
+        "waiting"
+      ],
+      [
+        "todo",
+        "start",
+        "working"
+      ],
+      [
+        "todo",
+        "finish",
+        "done"
+      ],
+      [
+        "todo",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "waiting",
+        "release",
+        "todo"
+      ],
+      [
+        "waiting",
+        "stick",
+        "stuck"
+      ],
+      [
+        "waiting",
+        "finish",
+        "done"
+      ],
+      [
+        "waiting",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "working",
+        "release",
+        "todo"
+      ],
+      [
+        "working",
+        "stick",
+        "stuck"
+      ],
+      [
+        "working",
+        "finish",
+        "done"
+      ],
+      [
+        "working",
+        "fail",
+        "failed"
+      ],
+      [
+        "working",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "stuck",
+        "start",
+        "working"
+      ],
+      [
+        "stuck",
+        "release",
+        "todo"
+      ],
+      [
+        "stuck",
+        "finish",
+        "done"
+      ],
+      [
+        "stuck",
+        "fail",
+        "failed"
+      ],
+      [
+        "stuck",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "done",
+        "reopen",
+        "todo"
+      ],
+      [
+        "failed",
+        "reopen",
+        "todo"
+      ],
+      [
+        "failed",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "cancelled",
+        "reopen",
+        "todo"
+      ]
+    ]
+  },
+  {
+    "name": "terminal",
+    "table": "terminals",
+    "states": [
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Running."
+      },
+      {
+        "name": "exited",
+        "terminal": true,
+        "explain": "Finished by itself."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "Stopped on request."
+      },
+      {
+        "name": "lost",
+        "terminal": true,
+        "explain": "Chausar restarted while it was running, so it was ended."
+      }
+    ],
+    "events": [
+      "exit",
+      "stop",
+      "lose"
+    ],
+    "transitions": [
+      [
+        "running",
+        "exit",
+        "exited"
+      ],
+      [
+        "running",
+        "stop",
+        "stopped"
+      ],
+      [
+        "running",
+        "lose",
+        "lost"
+      ]
+    ]
+  },
+  {
+    "name": "tool call",
+    "table": "run_calls",
+    "states": [
+      {
+        "name": "started",
+        "terminal": false,
+        "explain": "Running."
+      },
+      {
+        "name": "asked",
+        "terminal": false,
+        "explain": "Waiting for the owner's answer."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "It did not work, or was refused."
+      },
+      {
+        "name": "lost",
+        "terminal": true,
+        "explain": "Chausar stopped while it ran, so nobody saw how it ended."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "ask",
+      "lose"
+    ],
+    "transitions": [
+      [
+        "started",
+        "finish",
+        "done"
+      ],
+      [
+        "started",
+        "fail",
+        "failed"
+      ],
+      [
+        "started",
+        "ask",
+        "asked"
+      ],
+      [
+        "started",
+        "lose",
+        "lost"
+      ],
+      [
+        "asked",
+        "finish",
+        "done"
+      ],
+      [
+        "asked",
+        "fail",
+        "failed"
+      ]
+    ]
+  },
+  {
+    "name": "wait",
+    "table": "run_waits",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Still waiting."
+      },
+      {
+        "name": "met",
+        "terminal": true,
+        "explain": "It happened."
+      },
+      {
+        "name": "dropped",
+        "terminal": true,
+        "explain": "No longer needed."
+      }
+    ],
+    "events": [
+      "meet",
+      "drop"
+    ],
+    "transitions": [
+      [
+        "open",
+        "meet",
+        "met"
+      ],
+      [
+        "open",
+        "drop",
+        "dropped"
+      ]
+    ]
+  },
+  {
+    "name": "watch",
+    "table": "watches",
+    "states": [
+      {
+        "name": "watching",
+        "terminal": false,
+        "explain": "Looked at once a day."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Not looked at until you turn it back on."
+      },
+      {
+        "name": "removed",
+        "terminal": true,
+        "explain": "No longer watched."
+      }
+    ],
+    "events": [
+      "pause",
+      "resume",
+      "remove"
+    ],
+    "transitions": [
+      [
+        "watching",
+        "pause",
+        "paused"
+      ],
+      [
+        "watching",
+        "remove",
+        "removed"
+      ],
+      [
+        "paused",
+        "resume",
+        "watching"
+      ],
+      [
+        "paused",
+        "remove",
+        "removed"
+      ]
+    ]
+  },
+  {
+    "name": "way to earn",
+    "table": "plan_options",
+    "states": [
+      {
+        "name": "proposed",
+        "terminal": false,
+        "explain": "A way to earn, to look at together."
+      },
+      {
+        "name": "challenged",
+        "terminal": false,
+        "explain": "You doubt something about it."
+      },
+      {
+        "name": "revised",
+        "terminal": false,
+        "explain": "Changed after what you said."
+      },
+      {
+        "name": "chosen",
+        "terminal": false,
+        "explain": "You chose this one."
+      },
+      {
+        "name": "put_aside",
+        "terminal": false,
+        "explain": "Not for now."
+      }
+    ],
+    "events": [
+      "challenge",
+      "revise",
+      "choose",
+      "put_aside",
+      "reconsider"
+    ],
+    "transitions": [
+      [
+        "proposed",
+        "challenge",
+        "challenged"
+      ],
+      [
+        "proposed",
+        "revise",
+        "revised"
+      ],
+      [
+        "proposed",
+        "choose",
+        "chosen"
+      ],
+      [
+        "proposed",
+        "put_aside",
+        "put_aside"
+      ],
+      [
+        "challenged",
+        "challenge",
+        "challenged"
+      ],
+      [
+        "challenged",
+        "revise",
+        "revised"
+      ],
+      [
+        "challenged",
+        "choose",
+        "chosen"
+      ],
+      [
+        "challenged",
+        "put_aside",
+        "put_aside"
+      ],
+      [
+        "revised",
+        "challenge",
+        "challenged"
+      ],
+      [
+        "revised",
+        "revise",
+        "revised"
+      ],
+      [
+        "revised",
+        "choose",
+        "chosen"
+      ],
+      [
+        "revised",
+        "put_aside",
+        "put_aside"
+      ],
+      [
+        "chosen",
+        "challenge",
+        "challenged"
+      ],
+      [
+        "chosen",
+        "revise",
+        "revised"
+      ],
+      [
+        "chosen",
+        "put_aside",
+        "put_aside"
+      ],
+      [
+        "chosen",
+        "reconsider",
+        "proposed"
+      ],
+      [
+        "put_aside",
+        "reconsider",
+        "proposed"
+      ],
+      [
+        "put_aside",
+        "choose",
+        "chosen"
+      ]
+    ]
+  },
+  {
+    "name": "worker",
+    "table": "workers",
+    "states": [
+      {
+        "name": "giving",
+        "terminal": false,
+        "explain": "Moving to the other engine."
+      },
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "Its agents and workflows work there, also while this computer is off."
+      },
+      {
+        "name": "releasing",
+        "terminal": false,
+        "explain": "Being taken back: asleep there and packed."
+      },
+      {
+        "name": "fetching",
+        "terminal": false,
+        "explain": "Its file is coming here."
+      },
+      {
+        "name": "checked",
+        "terminal": false,
+        "explain": "Here, asleep, and the same as what left there."
+      },
+      {
+        "name": "waking_here",
+        "terminal": false,
+        "explain": "Being switched on here, as the owner chose."
+      },
+      {
+        "name": "back",
+        "terminal": true,
+        "explain": "Works here again; the copy there is archived."
+      },
+      {
+        "name": "not_given",
+        "terminal": true,
+        "explain": "It could not be moved, and works here as before."
+      }
+    ],
+    "events": [
+      "gave",
+      "failed",
+      "take_back",
+      "packed",
+      "fetched",
+      "switch_on",
+      "woke",
+      "stayed",
+      "not_woken"
+    ],
+    "transitions": [
+      [
+        "giving",
+        "gave",
+        "working"
+      ],
+      [
+        "giving",
+        "failed",
+        "not_given"
+      ],
+      [
+        "working",
+        "take_back",
+        "releasing"
+      ],
+      [
+        "releasing",
+        "packed",
+        "fetching"
+      ],
+      [
+        "releasing",
+        "stayed",
+        "working"
+      ],
+      [
+        "fetching",
+        "fetched",
+        "checked"
+      ],
+      [
+        "fetching",
+        "stayed",
+        "working"
+      ],
+      [
+        "checked",
+        "switch_on",
+        "waking_here"
+      ],
+      [
+        "checked",
+        "stayed",
+        "working"
+      ],
+      [
+        "waking_here",
+        "woke",
+        "back"
+      ],
+      [
+        "waking_here",
+        "not_woken",
+        "checked"
+      ]
+    ]
+  },
+  {
+    "name": "workflow",
+    "table": "workflows",
+    "states": [
+      {
+        "name": "draft",
+        "terminal": false,
+        "explain": "Not live yet. You can test it."
+      },
+      {
+        "name": "live",
+        "terminal": false,
+        "explain": "Live. It runs when its trigger fires."
+      },
+      {
+        "name": "paused",
+        "terminal": false,
+        "explain": "Paused. Nothing starts it until you turn it back on."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away. Its history is kept."
+      }
+    ],
+    "events": [
+      "publish",
+      "pause",
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "draft",
+        "publish",
+        "live"
+      ],
+      [
+        "draft",
+        "archive",
+        "archived"
+      ],
+      [
+        "live",
+        "publish",
+        "live"
+      ],
+      [
+        "live",
+        "pause",
+        "paused"
+      ],
+      [
+        "live",
+        "archive",
+        "archived"
+      ],
+      [
+        "paused",
+        "publish",
+        "live"
+      ],
+      [
+        "paused",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "paused"
+      ]
+    ]
+  },
+  {
+    "name": "workflow draft",
+    "table": "workflow_drafts",
+    "states": [
+      {
+        "name": "writing",
+        "terminal": false,
+        "explain": "Being written."
+      },
+      {
+        "name": "ready",
+        "terminal": true,
+        "explain": "Written. Look at it before you keep it."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "It could not be written."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "writing",
+        "finish",
+        "ready"
+      ],
+      [
+        "writing",
+        "fail",
+        "failed"
+      ],
+      [
+        "writing",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "workflow run",
+    "table": "workflow_runs",
+    "states": [
+      {
+        "name": "queued",
+        "terminal": false,
+        "explain": "Waiting for an earlier run to finish."
+      },
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Working on it."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting for a time, a person, an app or an event. It continues by itself."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "Stopped at a step that did not work. It can continue from there."
+      },
+      {
+        "name": "cancelled",
+        "terminal": true,
+        "explain": "Stopped on request."
+      }
+    ],
+    "events": [
+      "start",
+      "rest",
+      "resume",
+      "finish",
+      "fail",
+      "retry",
+      "cancel"
+    ],
+    "transitions": [
+      [
+        "queued",
+        "start",
+        "running"
+      ],
+      [
+        "queued",
+        "fail",
+        "failed"
+      ],
+      [
+        "queued",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "running",
+        "rest",
+        "waiting"
+      ],
+      [
+        "running",
+        "finish",
+        "done"
+      ],
+      [
+        "running",
+        "fail",
+        "failed"
+      ],
+      [
+        "running",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "waiting",
+        "resume",
+        "running"
+      ],
+      [
+        "waiting",
+        "finish",
+        "done"
+      ],
+      [
+        "waiting",
+        "fail",
+        "failed"
+      ],
+      [
+        "waiting",
+        "cancel",
+        "cancelled"
+      ],
+      [
+        "failed",
+        "retry",
+        "running"
+      ],
+      [
+        "failed",
+        "cancel",
+        "cancelled"
+      ]
+    ]
+  },
+  {
+    "name": "workflow step",
+    "table": "workflow_steps",
+    "states": [
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "Next in line."
+      },
+      {
+        "name": "running",
+        "terminal": false,
+        "explain": "Working on it."
+      },
+      {
+        "name": "waiting",
+        "terminal": false,
+        "explain": "Waiting before it continues."
+      },
+      {
+        "name": "done",
+        "terminal": true,
+        "explain": "Finished."
+      },
+      {
+        "name": "skipped",
+        "terminal": true,
+        "explain": "Not needed this time."
+      },
+      {
+        "name": "failed",
+        "terminal": false,
+        "explain": "It did not work."
+      },
+      {
+        "name": "stopped",
+        "terminal": false,
+        "explain": "Put on hold because the run stopped."
+      }
+    ],
+    "events": [
+      "start",
+      "wait",
+      "wake",
+      "finish",
+      "skip",
+      "fail",
+      "stop",
+      "retry"
+    ],
+    "transitions": [
+      [
+        "ready",
+        "start",
+        "running"
+      ],
+      [
+        "ready",
+        "wait",
+        "waiting"
+      ],
+      [
+        "ready",
+        "finish",
+        "done"
+      ],
+      [
+        "ready",
+        "skip",
+        "skipped"
+      ],
+      [
+        "ready",
+        "fail",
+        "failed"
+      ],
+      [
+        "ready",
+        "stop",
+        "stopped"
+      ],
+      [
+        "running",
+        "wait",
+        "waiting"
+      ],
+      [
+        "running",
+        "finish",
+        "done"
+      ],
+      [
+        "running",
+        "skip",
+        "skipped"
+      ],
+      [
+        "running",
+        "fail",
+        "failed"
+      ],
+      [
+        "running",
+        "stop",
+        "stopped"
+      ],
+      [
+        "waiting",
+        "wake",
+        "ready"
+      ],
+      [
+        "waiting",
+        "finish",
+        "done"
+      ],
+      [
+        "waiting",
+        "skip",
+        "skipped"
+      ],
+      [
+        "waiting",
+        "fail",
+        "failed"
+      ],
+      [
+        "waiting",
+        "stop",
+        "stopped"
+      ],
+      [
+        "failed",
+        "retry",
+        "ready"
+      ],
+      [
+        "stopped",
+        "retry",
+        "ready"
+      ]
+    ]
+  },
+  {
+    "name": "workspace",
+    "table": "workspaces",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "In use."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "Put away. Nothing runs here until you bring it back."
+      }
+    ],
+    "events": [
+      "archive",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "active",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
+        "restore",
+        "active"
+      ]
+    ]
+  }
+]

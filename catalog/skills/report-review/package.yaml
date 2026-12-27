@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: report-review
+version: 1.0.0
+title: Report review
+summary: Checks a report’s conclusions against its tables, dates and source definitions.
+category: data
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [data]

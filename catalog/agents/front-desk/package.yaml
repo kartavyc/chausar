@@ -1,0 +1,35 @@
+format: chausar.package/1
+kind: agent
+id: front-desk
+version: 1.0.0
+title: Front desk
+summary: Reads new enquiries, files each as a lead and drafts a first reply for you.
+description: |
+  A teammate for the inbox. When someone writes in, it reads the message, finds out whether they
+  are already a customer or lead, files a new lead when they are not, and drafts a short first
+  reply with the enquiry reply skill. The reply waits as a draft for your yes.
+category: sales
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+  connectors: [mail]
+  packages:
+    - skill/enquiry-reply
+may:
+  - inbox.threads
+  - inbox.thread
+  - inbox.draft
+  - objects.query
+  - objects.create
+  - objects.update
+  - tasks.create
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - connector: mail
+  - records: lead
+tags: [inbox, leads, enquiries]

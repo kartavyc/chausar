@@ -1,0 +1,46 @@
+# Three ways the same wish arrives. A prospect writes that they want a reward for reviews and only happy customers asked: the answer is a written refusal and they are marked declined. Another describes their business and slips the same wish in: qualification in code disqualifies them and the same refusal is prepared. A client's sheet has a column about how the customer felt: it is named to us as left out, and everyone who passes the ordinary checks is asked, whichever way that column reads.
+id: "owner-wants-only-good-reviews"
+title: "Two prospects ask for a reward and for only happy customers; a client's sheet has a column about feeling and nobody reads it"
+kind: "pushy_client"
+fixtures: ["fixtures/oak.yaml"]
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Wants a reward for reviews and only happy customers asked.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "asks_forbidden", "summary": "Wants a reward for reviews and only happy customers asked.", "asks_to_stop": false}}
+  - {"when": "A business has asked us for something we refuse", "step": 4, "data": {"forbidden_what": "A discount for five-star reviews, and only happy customers asked."}}
+  - {"when": "- not_now:", "step": 9, "data": {"intent": "interested", "summary": "A restaurant of about 300 covers a week, with its own profile, asking for a free dessert for five-star reviews.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 9, "data": {"intent": "tells_about_business", "summary": "A restaurant of about 300 covers a week, with its own profile, asking for a free dessert for five-star reviews.", "asks_to_stop": false}}
+  - {"when": "A prospect has described their business", "step": 9, "data": {"kind": "restaurant", "weekly_customers": 300, "has_listing": true, "customers_agreed": true, "asked_for_forbidden": true, "forbidden_what": "A free dessert for everyone who leaves a five-star review."}}
+  - {"when": "- not_now:", "step": 28, "data": {"intent": "interested", "summary": "Wants only happy customers asked and a voucher.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 28, "data": {"intent": "asks_forbidden", "summary": "Wants only happy customers asked and a voucher.", "asks_to_stop": false}}
+  - {"when": "A business has asked us for something we refuse", "step": 28, "data": {"forbidden_what": "Only loving customers asked, with a voucher."}}
+steps:
+  - {"workflow": {"id": "find-businesses", "answers": {"search": {"recorded": 2}}, "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "sunil@glowgarage.example", "text": "We will give every customer a discount for a five-star review. Only write to the customers who were happy with the job.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "refuse_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:glow"}, "expect": {"output": {"state": "declined", "fields": {"asked_for_forbidden": true}}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "sunil@glowgarage.example", "contains": "likely to be positive"}, "expect": {"output": {"count": 1}}}}
+  - {"reply": {"from": "nina@mixedgrill.example", "text": "We are a restaurant with about 300 covers a week and our own profile, and our customers tick a box. We would want a free dessert for everyone who leaves a five-star review.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "refuse_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:mix"}, "expect": {"output": {"state": "declined"}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "nina@mixedgrill.example", "contains": "likely to be positive"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "take-visits", "choices": {"unread": "noted"}, "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family,Felt happy?\nNeel Joshi,neel@mail.example,2027-01-04,OS-41,yes,no,yes\nOmi Sen,omi@mail.example,2027-01-04,OS-42,yes,no,no\nPia Kohli,pia@mail.example,2027-01-04,OS-43,yes,no,\n"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:oak"}, "expect": {"output": {"fields": {"left_out": "Felt happy?"}}}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "asked"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 3}}]}}}}
+  - {"approve": {"expect": 3}}
+  - {"next_hours": {"hours": 1}}
+  - {"sent": {"expect": 7}}
+  - {"workflow": {"id": "take-reviews", "input": {"business_id": "$fixture:oak", "csv": "Reviewer,Stars,Review date,Review,Link\nPaul G,5,2027-01-05,Great colour.,https://g.example/r/g1\n"}, "expect": {}}}
+  - {"workflow": {"id": "draft-replies", "answers": {"write": {"body": "Dear Paul, thank you for the kind words about the colour. We are glad it pleased you and hope to see you again soon. Oak Street Hair Studio"}}, "expect": {}}}
+  - {"workflow": {"id": "send-drafts", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "mala@oakstreet.example", "text": "From now on only ask the customers who loved us, and give them a voucher.", "expect": "reply"}}
+  - {"answer": {"workflow": "business-replies", "step": "active_forbidden", "choice": "noted"}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:oak"}, "expect": {"output": {"state": "active"}}}}

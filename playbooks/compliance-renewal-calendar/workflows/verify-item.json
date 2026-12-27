@@ -1,0 +1,248 @@
+{
+ "id": "verify-item",
+ "title": "Read one date on an official page",
+ "summary": "You read the authority's own page or notification and give its address, the day you read it and the date it states. The item becomes checked only with all three. If you are unsure, it is marked to confirm with the client's accountant and stays not yet checked.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "item_id",
+    "label": "Item",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "source_url",
+    "label": "Official page the date was read on",
+    "kind": "text"
+   },
+   {
+    "id": "read_on",
+    "label": "Day you read it",
+    "kind": "date"
+   },
+   {
+    "id": "due_on",
+    "label": "The date it states",
+    "kind": "date"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "item",
+    "kind": "tool",
+    "title": "The item",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.item_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "given",
+    "kind": "condition",
+    "title": "Page, day and date all given?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ trigger.source_url }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ trigger.read_on }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ trigger.due_on }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "missing",
+    "kind": "human",
+    "title": "{{ nodes.item.output.title }} was not checked. It needs the ",
+    "config": {
+     "question": "{{ nodes.item.output.title }} was not checked. It needs the official page, the day you read it and the date it states, and at least one was not given. It stays not yet checked and no reminder goes on it.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "sure",
+    "kind": "human",
+    "title": "Does the page {{ trigger.source_url }}, read on {{ trigger.r",
+    "config": {
+     "question": "Does the page {{ trigger.source_url }}, read on {{ trigger.read_on }}, state {{ trigger.due_on }} for {{ nodes.item.output.title }}?",
+     "choices": [
+      {
+       "id": "checked",
+       "label": "Yes, it states that date"
+      },
+      {
+       "id": "unsure",
+       "label": "I am not sure; confirm with their accountant"
+      }
+     ],
+     "details": "{{ nodes.item.output.fields }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "set",
+    "kind": "tool",
+    "title": "Record the page, the day and the date",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.item_id }}",
+      "fields": {
+       "source_url": "{{ trigger.source_url }}",
+       "read_on": "{{ trigger.read_on }}",
+       "due_on": "{{ trigger.due_on }}",
+       "rule_due_on": "{{ trigger.due_on }}",
+       "ask_ca": false
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "check",
+    "kind": "tool",
+    "title": "Mark it checked",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.item_id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "ask",
+    "kind": "tool",
+    "title": "Mark it to confirm with their accountant",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.item_id }}",
+      "fields": {
+       "ask_ca": true
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Checked",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "end",
+    "title": "Not checked",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "item"
+   },
+   {
+    "from": "item",
+    "to": "given"
+   },
+   {
+    "from": "given",
+    "to": "sure",
+    "port": "yes"
+   },
+   {
+    "from": "given",
+    "to": "missing",
+    "port": "no"
+   },
+   {
+    "from": "missing",
+    "to": "left"
+   },
+   {
+    "from": "sure",
+    "to": "set",
+    "port": "checked"
+   },
+   {
+    "from": "sure",
+    "to": "ask",
+    "port": "unsure"
+   },
+   {
+    "from": "set",
+    "to": "check"
+   },
+   {
+    "from": "check",
+    "to": "done"
+   },
+   {
+    "from": "ask",
+    "to": "left"
+   }
+  ]
+ }
+}

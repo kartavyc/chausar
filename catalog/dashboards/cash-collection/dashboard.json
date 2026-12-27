@@ -1,0 +1,82 @@
+{
+ "title": "Cash collection",
+ "pages": [
+  {
+   "title": "Collection",
+   "widgets": [
+    {
+     "kind": "stat",
+     "title": "Still owed",
+     "query": {
+      "type": "invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "issued",
+         "part_paid"
+        ]
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "balance",
+        "as": "owed"
+       }
+      ],
+      "group_by": []
+     }
+    },
+    {
+     "kind": "line",
+     "title": "Received by week",
+     "query": {
+      "type": "payment",
+      "group_by": [
+       {
+        "field": "received_on",
+        "bucket": "week"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "received"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "pie",
+     "title": "How customers paid",
+     "query": {
+      "type": "payment",
+      "group_by": [
+       {
+        "field": "method"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "received"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "table",
+     "title": "Late, oldest first",
+     "query": {
+      "op": "money.receivables",
+      "input": {}
+     }
+    }
+   ]
+  }
+ ]
+}

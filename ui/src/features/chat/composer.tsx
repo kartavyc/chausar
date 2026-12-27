@@ -1,0 +1,623 @@
+/** Where the person writes. Used in every conversation and on Home. */
+import { focusList } from "./shortcuts";
+import { ArrowUp, AtSign, Paperclip, Square as StopIcon, X } from "lucide-react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Agent,
+  type StoredFile,
+  type SendMode,
+  type Message,
+  asError,
+  useOp,
+  useWorkspace,
+} from "@/engine";
+import { t } from "@/i18n";
+import { usePeople } from "@/features/agents/use-agents";
+import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toastError, useStore } from "@/kit";
+import { useNarrow } from "@/shell/layout";
+import { useSuggest } from "./suggest";
+import { textOf } from "./parts";
+import { VoiceButtons, VoiceLine, useVoice } from "./talk";
+import { NextQuestion } from "./next-question";
+import { VoiceMode } from "./voice-mode";
+import { MeetingButton } from "./meetings";
+import { useMay, useOwner } from "@/shell/role";
+import type { Choice, Conversation, MessageSend } from "@/contracts";
+import { Audience } from "./audience";
+import { ChatModel } from "./chat-model";
+import { AskScreen } from "./ask-screen";
+import { ChatConnections } from "./connect";
+import { useStartChat } from "./send";
+
+import { AttachmentTray, useAttachments } from "./attachments";
+import { draftStore, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
+import { DraftTools } from "./draft-tools";
+import { ChatComputer } from "@/features/computer/chat";
+import { BrowserBeside } from "@/features/browser/beside";
+import { WorkspaceContext } from "./workspace-context";
+export { useDraftText, useSetDraft } from "./drafts";
+export type Draft = {
+  text: string;
+  files: string[];
+  expect_files?: MessageSend["expect_files"];
+  skills?: string[];
+  expect_skills?: string[];
+  requested_tool?: MessageSend["requested_tool"];
+  mode?: SendMode;
+  to: string[];
+  reply_to?: string;
+  choice?: Choice;
+};
+export type ComposerHandle = {
+  continuation: () => void;
+  quote: (words: string) => void;
+  replyTo: (id: string) => void;
+  focus: () => void;
+  add: (files: Iterable<File>) => void;
+  drop: (path: string) => void;
+  /** Open the file chooser. */
+  pick: () => void;
+  /** Attach a file already in the workspace's files. */
+  attach: (file: StoredFile) => void;
+};
+
+export function Composer({
+  draftKey: areaKey,
+  placeholder,
+  team,
+  working,
+  steers = true,
+  onSend,
+  onStop,
+  stopping,
+  recent,
+  under,
+  autoFocus,
+  conversationId,
+  messages,
+  conversation,
+  recipients,
+  ref,
+}: {
+  draftKey: string;
+  /** Set in a conversation: there one can talk it through, with answers read aloud. */
+  conversationId?: string;
+  messages?: Message[];
+  conversation?: Conversation;
+  recipients?: Agent[];
+  placeholder: string;
+  /** Who can be mentioned. */
+  team: Agent[];
+  /** A turn is running and may accept new words. */
+  working?: boolean;
+  /** The agent takes new words into the work in progress when nothing else is chosen. */
+  steers?: boolean;
+  /** Resolves once the engine has it. If it fails the words stay. */
+  onSend: (d: Draft) => Promise<unknown>;
+  onStop?: () => void;
+  stopping?: boolean;
+  /** Latest receipt, or what to do after an interruption. */
+  recent?: ReactNode;
+  /** Quiet controls under the text: the model, how full the context is. */
+  under?: ReactNode;
+  autoFocus?: boolean;
+  ref?: Ref<ComposerHandle>;
+}) {
+  const draftKey = useDraftKey(areaKey);
+  // A shortcut opens its own question. Never merge it with an existing draft,
+  // or copy the question to shared storage before the owner decides to send.
+  const [scratch] = useState(() =>
+    areaKey === "new" && window.__CHAUSAR_SCREEN__ ? draftStore(null) : null,
+  );
+  const draftSource = scratch ?? draftStore(draftKey);
+  const { text, choice, replyTo } = useStore(draftSource);
+  const workspace = useWorkspace();
+  const mayRead = useMay("messages.get");
+  const replying = replyTo !== undefined;
+  const original = useOp(
+    "messages.get",
+    { id: replyTo ?? "" },
+    {
+      enabled: !!replyTo && !!conversationId && mayRead,
+      topics: ["messages"],
+    },
+  );
+  const reply =
+    mayRead &&
+    !original.error &&
+    original.data &&
+    original.data.id === replyTo &&
+    original.data.workspace_id === workspace.id &&
+    original.data.conversation_id === conversationId
+      ? original.data
+      : undefined;
+  const clearReply = () => draftSource.set((d) => ({ ...d, replyTo: undefined }));
+  const tray = useAttachments(draftSource, draftKey, !!scratch);
+  const { files, add, attach, attachments, ready, uploading, failed, hasLocal, clearReady } = tray;
+  const owner = useOwner();
+  const setText = (value: string) => draftSource.set((d) => ({ ...d, text: value }));
+  const [sending, setSending] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const aside = useStartChat(conversationId);
+  const mayBranch = useMay("conversations.branch");
+  const side = Boolean(conversationId && /^\/btw(?:\s|$)/i.test(text.trimStart()));
+  const replyBlocked = replying && (!reply || side);
+  const startingSide = useRef(false);
+  const [chosen, setMode] = useState<"steer" | "queue">();
+  const mode = chosen ?? (steers ? "steer" : "queue");
+  const area = useRef<HTMLTextAreaElement>(null);
+  const pick = useRef<HTMLInputElement>(null);
+  const narrow = useNarrow() && window.__CHAUSAR__?.platform !== "desktop";
+  // Chat can arrive after the header. Preserve any focus the person has
+  // already moved, including a keyboard shortcut, menu or search field.
+  const focusOnMount = useRef({
+    requested: Boolean(autoFocus && !narrow),
+    sideOf: conversation?.kind === "side" ? conversation.parent_id : null,
+  });
+  useLayoutEffect(() => {
+    const request = focusOnMount.current;
+    if (!request.requested) return;
+    request.requested = false;
+    // Selecting "Ask something on the side" restores focus to its own
+    // menu button before the side chat loads. Only that launcher may
+    // pass focus along. Leave other buttons and any active input alone.
+    const here = document.activeElement;
+    if (
+      here === document.body ||
+      (request.sideOf && here?.getAttribute("data-conversation-menu") === request.sideOf)
+    )
+      area.current?.focus({ preventScroll: true });
+  }, []);
+  // On a phone Enter is a new line, whatever the setting: there is a button to send.
+  const enterSends = useStore(prefs, (p) => p.enterSends) && !narrow;
+  const voice = useVoice({
+    draftKey,
+    add: (said) => {
+      const now = draftSource.get().text ?? "";
+      setText(now + (now && !/\s$/.test(now) ? " " : "") + said);
+      area.current?.focus();
+    },
+  });
+  // Keep a selected skill attached to one reviewed agent. An @mention must
+  // never silently add another recipient to a skill request.
+  const targets =
+    conversation && conversation.kind !== "group" && conversation.agent_ids.length === 1
+      ? team
+      : areaKey === "home"
+        ? team.filter((a) => a.lead)
+        : (areaKey === "new" || areaKey.startsWith("dock-")) && !scratch
+          ? recipients
+          : undefined;
+  const target = targets?.length === 1 ? targets[0] : undefined;
+  const quote = (words: string) => {
+    draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
+    requestAnimationFrame(() => area.current?.focus());
+  };
+  const suggest = useSuggest(
+    text,
+    setText,
+    area,
+    team,
+    Boolean(conversationId && mayBranch),
+    draftSource,
+    target,
+    side || sending || team.some((a) => a.id !== target?.id && mentions(text, a.name)),
+    {
+      attach,
+      quote,
+      disabled: side || sending || !!voice.mode,
+      direct: !conversation || conversation.kind === "direct",
+    },
+  );
+
+  useImperativeHandle(ref, () => ({
+    continuation: () => {
+      const words = t(
+        "Continue from where you stopped. Check what was already done and avoid repeating any actions.",
+      );
+      const current = draftSource.get().text;
+      if (!current.endsWith(words)) setText([current, words].filter(Boolean).join("\n\n"));
+      area.current?.focus();
+    },
+    quote,
+    replyTo: (id) => {
+      draftSource.set((d) => ({ ...d, replyTo: id }));
+      area.current?.focus();
+    },
+    focus: () => area.current?.focus(),
+    add,
+    drop: tray.drop,
+    pick: () => pick.current?.click(),
+    attach,
+  }));
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 260)}px`;
+  }, [text]);
+
+  function attachSelection(image: File, question: string) {
+    add([image], true);
+    if (question) setText([draftSource.get().text, question].filter(Boolean).join("\n\n"));
+    area.current?.focus();
+  }
+  const { mine } = usePeople();
+  const otherRequest = conversation?.active.some(
+    (r) => r.state === "working" && r.requested_by && !mine(r.requested_by),
+  );
+  const canSteer = working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
+  const save =
+    !scratch &&
+    !uploading &&
+    !sending &&
+    !hasLocal &&
+    (replying || text.trim() || files.length || suggest.tool || suggest.pin)
+      ? () => {
+          park(draftSource);
+          area.current?.focus();
+        }
+      : undefined;
+  const empty = !text.trim() && !ready.length;
+  const send = async (other = false, computer?: { scope: string; id: string }) => {
+    if (
+      replyBlocked ||
+      draftSource.get().replyTo !== replyTo ||
+      empty ||
+      suggest.blocked ||
+      failed ||
+      uploading ||
+      sending ||
+      startingSide.current
+    )
+      return;
+    const now = other ? (mode === "steer" ? "queue" : "steer") : mode;
+    const to = team.filter((a) => mentions(text, a.name)).map((a) => a.id);
+    if (side) {
+      if (!mayBranch) return;
+      startingSide.current = true;
+      setSending(true);
+      const question = text.trim().slice(4).trim();
+      try {
+        await aside({ text: question, ...(question ? await attachments() : { files: [] }), to });
+        // Never clear a newer draft, the original reply target, or a file added meanwhile.
+        if (draftSource.get().text === text) setText("");
+        if (question) clearReady();
+      } catch (e) {
+        toastError(asError(e));
+      } finally {
+        startingSide.current = false;
+        setSending(false);
+      }
+      return;
+    }
+    setSending(true);
+    const outgoing = park(draftSource, true);
+    try {
+      await onSend({
+        text: computer ? text.trim() + "\n\n" + computer.scope : text.trim(),
+        ...(computer ? { files: [] } : await attachments()),
+        mode: otherRequest ? "queue" : canSteer ? now : undefined,
+        ...(computer
+          ? { to: [computer.id] }
+          : suggest.pin
+            ? { to: [suggest.pin.agent], skills: [suggest.pin.id], expect_skills: [suggest.pin.revision] }
+            : suggest.tool
+              ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
+              : { to }),
+        reply_to: replyTo,
+        ...(!conversationId && owner && choice ? { choice } : {}),
+      });
+      removeSaved(draftSource, outgoing);
+    } catch (e) {
+      const next = draftSource.get();
+      if (asError(e).code !== "uncertain") {
+        if (next.replyTo === undefined && !next.text && !next.skill && !next.tool && !next.files.length)
+          restore(draftSource, outgoing);
+        else
+          draftSource.set((d) => ({
+            ...d,
+            saved: d.saved.map((entry) => (entry.id === outgoing ? { ...entry, uncertain: false } : entry)),
+          }));
+      } else if (scratch) restore(draftSource, outgoing);
+      toastError(asError(e));
+    } finally {
+      setSending(false);
+      area.current?.focus();
+    }
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (suggest.onKeyDown(e)) return;
+    const held = e.metaKey || e.ctrlKey;
+    if (e.key.toLowerCase() === "s" && held && !e.shiftKey && !e.altKey && save) {
+      e.preventDefault();
+      save();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && (enterSends || held)) {
+      e.preventDefault();
+      void send(enterSends && held);
+    } else if (e.key === "Escape" && replying) {
+      e.stopPropagation();
+      clearReply();
+    } else if (
+      e.key === "Escape" &&
+      !e.defaultPrevented &&
+      area.current?.closest("[data-chat-main]") &&
+      focusList()
+    ) {
+      e.preventDefault();
+    }
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    if (!e.clipboardData.files.length) return;
+    e.preventDefault();
+    add(e.clipboardData.files);
+  };
+
+  return (
+    <div data-screen-composer="" className="relative">
+      {suggest.dialog}
+      {suggest.list}
+      <div
+        className={conversation ? "@container flex min-w-0 flex-wrap items-center gap-x-1 pb-1" : "contents"}
+      >
+        {conversation && <Audience />}
+        <ChatModel
+          key={"model" + draftKey}
+          conversation={conversation}
+          team={conversationId ? team : (recipients ?? team.filter((a) => a.lead))}
+          choice={choice}
+          disabled={sending || !!voice.mode}
+          onChoose={(v) => draftSource.set((d) => ({ ...d, choice: v }))}
+        />
+        {recent}
+        {messages &&
+          conversation &&
+          owner &&
+          !text &&
+          !files.length &&
+          !sending &&
+          !working &&
+          !talking &&
+          !replying &&
+          !voice.mode &&
+          voice.stage === "off" && (
+            <NextQuestion
+              chat={conversation}
+              messages={messages}
+              identity={draftKey}
+              input={area}
+              source={draftSource}
+            />
+          )}
+      </div>
+      <div className="rounded-xl border border-field/60 bg-surface shadow-[0_3px_14px_var(--line-soft)] transition-colors focus-within:border-accent-strong hover:border-field focus-within:hover:border-accent-strong">
+        {suggest.chip}
+        {suggest.toolChip}
+        {suggest.unfinished}
+        {replying && (
+          <p className="flex items-center gap-2 border-b border-line py-1 pl-3.5 pr-1 text-sm text-fg2">
+            <span className="min-w-0 flex-1 truncate">
+              {reply ? (
+                <>
+                  <span className="text-mute">{t("Replying to")}</span> {textOf(reply.parts) || t("Message")}
+                </>
+              ) : original.isFetching ? (
+                t("Checking the original message")
+              ) : (
+                <span role="alert">
+                  {t("Original message unavailable. Remove the reply or choose another message.")}
+                </span>
+              )}
+            </span>
+            <IconButton size="sm" icon={X} label={t("Do not reply to this")} onClick={clearReply} />
+          </p>
+        )}
+        <AttachmentTray state={tray} busy={sending} />
+        <textarea
+          ref={area}
+          data-message=""
+          data-draft-busy={sending ? "" : undefined}
+          data-chat-recording={talking || voice.mode ? "" : undefined}
+          rows={1}
+          value={text}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          onChange={(e) => {
+            suggest.onSelect(e);
+            setText(e.currentTarget.value);
+          }}
+          onKeyDown={onKeyDown}
+          onSelect={suggest.onSelect}
+          onPaste={onPaste}
+          className="block w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-read outline-none"
+          {...suggest.aria}
+        />
+        <VoiceLine v={voice} />
+        {!scratch && (
+          <DraftTools
+            key={draftKey}
+            source={draftSource}
+            save={save}
+            busy={sending}
+            focus={() => area.current?.focus()}
+          />
+        )}
+        {side && replying && (
+          <p className="px-3 py-1 text-sm text-fg2">{t("Remove the reply before asking a side question.")}</p>
+        )}
+        {side && !replying && (
+          <p className="px-3 text-sm text-mute" role="status">
+            {mayBranch ? t("Ask something on the side") : t("You cannot open a side conversation here.")}
+          </p>
+        )}
+        {failed && (
+          <p role="alert" className="px-3 text-sm text-fail">
+            {t("Remove the failed attachment or add it again before sending.")}
+          </p>
+        )}
+        <div className="@container/controls flex flex-wrap items-center gap-0.5 p-1.5">
+          <input
+            ref={pick}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              add(e.target.files ?? []);
+              e.target.value = "";
+            }}
+          />
+          <Tip
+            text={
+              tray.automatic
+                ? t("Attachments are saved in workspace Files immediately.")
+                : t("Files stay here until you send or save them.")
+            }
+          >
+            <IconButton
+              icon={Paperclip}
+              label={t("Attach files")}
+              plainTip
+              onClick={() => pick.current?.click()}
+            />
+          </Tip>
+          {suggest.menu}
+          <WorkspaceContext key={"workspace" + draftKey} quote={quote} attach={attach} />
+          {owner && !scratch && (conversationId || areaKey === "new") && (
+            <>
+              <BrowserBeside key={"browser" + draftKey} chat={conversationId ?? "new"} />
+              <ChatComputer
+                key={"computer" + draftKey + ":" + target?.id}
+                draft={draftSource}
+                conversation={conversation}
+                agent={target}
+                disabled={sending || !!voice.mode || talking}
+                send={(scope, id) => send(false, { scope, id })}
+              />
+            </>
+          )}
+          <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
+          {(team.length > 1 || suggest.canChoose) && (
+            <IconButton
+              icon={AtSign}
+              label={team.length > 1 ? t("Bring someone in") : t("Choose a file or tool")}
+              onClick={() => suggest.open("@")}
+              disabled={sending}
+            />
+          )}
+          <ChatConnections text={text} />
+          <VoiceButtons v={voice} />
+          <MeetingButton
+            key={"meeting" + draftKey}
+            disabled={sending || voice.mode !== null}
+            add={(words) => {
+              setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
+              area.current?.focus();
+            }}
+          />
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
+          {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
+            <VoiceMode
+              key={"talk-" + draftKey}
+              onVisible={setTalking}
+              conversationId={conversationId}
+              choice={owner ? choice : undefined}
+              recipients={
+                recipients ??
+                (conversation
+                  ? team.filter((a) => conversation.agent_ids.includes(a.id))
+                  : team.filter((a) => a.lead))
+              }
+              source={draftSource}
+              disabled={sending || voice.mode !== null}
+            />
+          )}
+          {otherRequest && !empty && !side && (
+            <span
+              className="whitespace-nowrap px-1 text-xs text-mute"
+              title={t("After the work in progress")}
+            >
+              {t("After this")}
+            </span>
+          )}
+          {canSteer && !empty && (
+            <Menu
+              label={t("When to deliver it")}
+              items={[
+                {
+                  label: t("Into the work in progress"),
+                  hint: t("They read it now and adjust"),
+                  checked: mode === "steer",
+                  onSelect: () => setMode("steer"),
+                },
+                {
+                  label: t("After the work in progress"),
+                  hint: t("It waits in line"),
+                  checked: mode === "queue",
+                  onSelect: () => setMode("queue"),
+                },
+              ]}
+              trigger={
+                <Button kind="ghost" size="sm" className="touch:h-10">
+                  {mode === "steer" ? t("Now") : t("After this")}
+                </Button>
+              }
+            />
+          )}
+          {onStop && (
+            <IconButton
+              icon={StopIcon}
+              label={t("Stop")}
+              shortcut="mod+."
+              kind="plain"
+              onClick={onStop}
+              aria-busy={stopping || undefined}
+              disabled={stopping}
+            />
+          )}
+          {(!onStop || !empty) && (
+            <button
+              type="button"
+              aria-label={t("Send")}
+              aria-disabled={
+                empty ||
+                replyBlocked ||
+                suggest.blocked ||
+                failed ||
+                uploading ||
+                sending ||
+                (side && !mayBranch) ||
+                undefined
+              }
+              onClick={() => void send()}
+              className="ml-auto grid size-8 shrink-0 place-items-center rounded-md bg-accent text-accent-ink transition-colors hover:bg-accent-strong aria-disabled:bg-press aria-disabled:text-mute touch:size-10"
+            >
+              {sending ? <Spinner /> : <ArrowUp size={18} aria-hidden />}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const mentions = (text: string, name: string) =>
+  new RegExp(`(^|\\s)@${escape(name)}(?![\\w])`, "i").test(text);
+
+export const SendHint = () => (
+  <span className="text-xs text-mute">
+    <Keys combo="enter" /> {t("sends")}
+  </span>
+);

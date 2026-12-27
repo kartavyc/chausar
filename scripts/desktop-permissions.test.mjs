@@ -1,0 +1,179 @@
+// Release checks. Adding or removing a native command, permission or origin
+// needs a matching review here before any platform builds its installers.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+
+const root = new URL("../apps/desktop/src-tauri/", import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), "utf8");
+const config = JSON.parse(read("tauri.conf.json"));
+const shell = read("src/lib.rs");
+
+test("only the app windows can subscribe, unsubscribe and read notification permission", () => {
+  const files = readdirSync(new URL("capabilities/", root));
+  assert.deepEqual(files, ["default.json"]);
+  const { identifier, windows, permissions, description, $schema, ...extra } = JSON.parse(
+    read("capabilities/default.json"),
+  );
+  assert.equal(identifier, "default");
+  assert.deepEqual(windows.sort(), ["compact", "main", "main-*"]);
+  // The notification plugin reads permission on startup. Native Rust code
+  // handles delivery, dialogs, shortcut setup, opening links and updating.
+  assert.deepEqual(permissions.sort(), [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "notification:allow-is-permission-granted",
+  ]);
+  assert.deepEqual(extra, {});
+  assert.equal(config.app.withGlobalTauri, true);
+  assert.deepEqual(config.app.windows, []);
+  assert.deepEqual(config.plugins["deep-link"].desktop.schemes, ["chausar"]);
+});
+
+test("each bundled native command remains registered behind the same guard", () => {
+  const commands = [
+    "activity_strip",
+    "agent_dock",
+    "browser_picture",
+    "desktop_menu",
+    "desktop_update",
+    "device_palettes",
+    "engine",
+    "enter_connection_key",
+    "keep_awake",
+    "notice_preferences",
+    "screen_shortcut",
+    "select_screen",
+    "show_palettes",
+    "take_chat_drop",
+    "take_notice",
+    "take_screen_selection",
+  ];
+  const registration = /\.invoke_handler\(permissions::trusted\(tauri::generate_handler!\[([^\]]+)\]\)\)/;
+  const entries = registration.exec(shell)?.[1];
+  assert.ok(entries, "Install the local-page check before dispatching application commands");
+  assert.deepEqual(
+    entries
+      .split(",")
+      .map((s) => s.trim().split("::").at(-1))
+      .filter(Boolean)
+      .sort(),
+    commands,
+  );
+  assert.equal(shell.match(/\.invoke_handler\(/g)?.length, 1);
+  assert.match(shell, /\.on_permission_request\(permissions::microphone_only\)/);
+  assert.match(shell, /\.on_new_window\([\s\S]*?NewWindowResponse::Deny/);
+  assert.equal(shell.match(/permissions::local_script\(/g)?.length, 2);
+});
+
+test("bundled pages receive the connection on each platform, servers and frames never do", () => {
+  const guard = read("src/local.js");
+  const check = (href, windows, frame = false) => {
+    const window = {};
+    window.top = frame ? {} : window;
+    runInNewContext(
+      "(function(){" + guard + "inChausar(" + windows + ",function(){window.ready = true;});})();",
+      {
+        window,
+        URL,
+        location: { href },
+      },
+    );
+    return Boolean(window.ready);
+  };
+  for (const [url, windows] of [
+    ["tauri://localhost/chat/new", false],
+    ["http://tauri.localhost/index.html?compact=1", true],
+    ["https://tauri.localhost/settings/devices", true],
+  ]) {
+    assert.ok(check(url, windows));
+    assert.ok(!check(url, !windows));
+    assert.ok(!check(url, windows, true));
+  }
+  for (const url of [
+    "https://team.example.test/",
+    "http://127.0.0.1:1234",
+    "about:blank",
+    "tauri://preview",
+  ]) {
+    assert.ok(!check(url, true) && !check(url, false));
+  }
+});
+
+test("the packaged UI loads only app code while retaining local and paired engine connections", () => {
+  const { csp, ...other } = config.app.security;
+  assert.deepEqual(other, {});
+  assert.deepEqual(
+    csp.split(/;\s*/).sort(),
+    [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "media-src 'self' blob:",
+      "frame-src blob:",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "frame-ancestors 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+      "connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:* https: wss:",
+    ].sort(),
+  );
+  assert.deepEqual(config.build, { frontendDist: "../frontend" });
+});
+
+test("the hardened Mac build has only the audio entitlement and explains voice use", () => {
+  assert.equal(config.bundle.macOS.hardenedRuntime, true);
+  assert.equal(config.bundle.macOS.entitlements, "./Entitlements.plist");
+  const plist = read("Entitlements.plist");
+  assert.match(
+    plist,
+    /<dict>\s*<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>\s*<\/dict>/,
+  );
+  assert.match(
+    read("Info.plist"),
+    /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]*voice[^<]*server/,
+  );
+});
+
+test("the Mac menu preserves native editing and keeps the inspector out of releases", () => {
+  const menu = read("src/app_menu.rs");
+  for (const action of ["undo", "redo", "copy", "cut", "paste", "select_all", "close_window", "fullscreen"])
+    assert.ok(menu.includes(`Native::${action}(app, None)`), action);
+  assert.match(menu, /"mac-quit" => quit\(app\)/);
+  assert.match(menu, /Some\("Cmd\+Q"\)/);
+  assert.doesNotMatch(menu, /Native::quit\(|Cmd\+\./);
+  assert.match(menu, /#\[cfg\(debug_assertions\)\]\s+"mac-inspector" =>/);
+  assert.match(menu, /#\[cfg\(debug_assertions\)\]\s+&item\("mac-inspector"/);
+  assert.doesNotMatch(read("Cargo.toml"), /"devtools"/);
+  assert.match(menu, /emit_to\(current\.label\(\), "app-menu", id\)/);
+  assert.match(menu, /permissions::local\(v\.label\(\), &url\)/);
+});
+
+test("the optional Mac activity strip stays native, aggregate and outside the capture picker", () => {
+  const panel = read("src/activity/panel.rs");
+  const controls = read("src/activity/mac.rs");
+  assert.match(panel, /Style::NonactivatingPanel/);
+  assert.match(panel, /setCanBecomeVisibleWithoutLogin\(false\)/);
+  assert.match(panel, /setSharingType\(NSWindowSharingType::None\)/);
+  assert.match(panel, /NSWorkspaceScreensDidSleepNotification/);
+  assert.match(panel, /NSWorkspaceSessionDidResignActiveNotification/);
+  assert.match(read("src/screen.rs"), /without_strip\(app,\s*pick_area\)/);
+  assert.doesNotMatch(panel + controls, /Webview|\.call(_in)?\(|token|microphone|\.eval\(/);
+});
+
+test("the floating browser picture has no webview, persistence, credentials or tab controls", () => {
+  const panel = read("src/picture/mac.rs");
+  assert.doesNotMatch(panel, /WebviewWindowBuilder|\.call(_in)?\(|token|\.eval\(|std::fs|setFrameAutosave/);
+  assert.match(panel, /setRestorable\(false\)/);
+  assert.match(panel, /setSharingType\(NSWindowSharingType::None\)/);
+  assert.match(panel, /setAllowsCutCopyPaste\(false\)/);
+  assert.match(panel, /NSWorkspaceScreensDidSleepNotification/);
+  assert.match(panel, /NSWorkspaceSessionDidResignActiveNotification/);
+  assert.match(panel, /emit_to\(\s*&p\.lease\.source,/);
+  assert.match(read("src/activity/mac.rs"), /crate::picture::mac::end\(\);/);
+});

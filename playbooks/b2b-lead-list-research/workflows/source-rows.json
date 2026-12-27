@@ -1,0 +1,937 @@
+{
+ "id": "source-rows",
+ "title": "Find companies for an approved brief and check every row",
+ "summary": "The researcher reads public pages that allow it and records each company with the contact point it publishes, the page and the date. Code then drops duplicates, looks every row up on the suppression list and runs every check; a row that fails any is kept with its reason and left out. When the checks are done the order waits for your sample.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "order",
+    "kind": "tool",
+    "title": "The order",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.order_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "stage",
+    "kind": "switch",
+    "title": "Where the order is",
+    "config": {
+     "value": "{{ nodes.order.output.state }}",
+     "cases": [
+      {
+       "id": "sourcing",
+       "label": "Searching",
+       "op": "eq",
+       "to": "sourcing"
+      },
+      {
+       "id": "review",
+       "label": "Checking rows",
+       "op": "eq",
+       "to": "review"
+      },
+      {
+       "id": "delivered",
+       "label": "Replacing rows",
+       "op": "eq",
+       "to": "delivered"
+      }
+     ]
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "Not ready to search",
+    "config": {
+     "question": "The order is not at the search stage. A list is searched only after the client approved the brief, and rows are replaced only after delivery.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "find",
+    "kind": "agent",
+    "title": "Find the companies",
+    "config": {
+     "agent_id": "researcher",
+     "prompt": "Find up to {{ trigger.count }} companies for this list, using only public pages that allow reading: the company's own website, a public member list, a public register or a published notice. Before you use a site, look at its rules for readers; if it forbids reading, do not use it. Record each company as a Row with objects.create, with order set to {{ trigger.order_id }}: the company, its website, city, size band and the role of the contact if the page says them, the contact point exactly as published and its kind, the page it was found on, the date you read it, the date you looked at the site's rules and what they said, why a named person's address is listed if one is, and in one plain sentence why the company fits. Never guess an address and call it found; if a company fits and publishes none, record it with the kind none. Never open a social network or sign in. Leave out every company in the exclusions. Say how many rows you recorded.",
+     "context": {
+      "brief": "{{ nodes.order.output.fields.brief }}",
+      "exclusions": "{{ nodes.order.output.fields.exclusions }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Rows recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Rows to check",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each row",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "dup",
+    "kind": "tool",
+    "title": "The same company already on the list",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_row",
+      "where": [
+       {
+        "field": "order",
+        "op": "eq",
+        "value": "{{ trigger.order_id }}"
+       },
+       {
+        "field": "company",
+        "op": "eq",
+        "value": "{{ item.fields.company }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "checked",
+         "accepted",
+         "delivered"
+        ]
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_dup",
+    "kind": "condition",
+    "title": "Already on the list?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.dup.output.rows | length) > 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "why_dup",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The company is already on this list."
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "set_dup",
+    "kind": "tool",
+    "title": "Keep it as a duplicate",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "duplicate"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "supp",
+    "kind": "tool",
+    "title": "On the suppression list?",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ll_suppression",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.contact | default('no address') }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "mark_supp",
+    "kind": "tool",
+    "title": "Mark it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "on_suppression_list": "{{ (nodes.supp.output.rows | length) > 0 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "c0",
+    "kind": "tool",
+    "title": "Page and date recorded?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "row_has_source",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok0",
+    "kind": "condition",
+    "title": "Page and date recorded?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c0.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "why0",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "It has no page or no date it was found on."
+      }
+     }
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "c1",
+    "kind": "tool",
+    "title": "The site's rules looked at and allow it?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "source_allowed",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok1",
+    "kind": "condition",
+    "title": "The site's rules looked at and allow it?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c1.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "why1",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The site's rules were not looked at, or they forbid reading."
+      }
+     }
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "c2",
+    "kind": "tool",
+    "title": "Found recently enough?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "source_fresh",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok2",
+    "kind": "condition",
+    "title": "Found recently enough?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c2.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "why2",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The page was read too long ago to deliver without looking again."
+      }
+     }
+    },
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "c3",
+    "kind": "tool",
+    "title": "A business contact point?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "contact_is_business",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok3",
+    "kind": "condition",
+    "title": "A business contact point?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c3.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 6440,
+     "y": 0
+    }
+   },
+   {
+    "id": "why3",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The contact point is a personal mailbox address or is not a business contact point."
+      }
+     }
+    },
+    "position": {
+     "x": 6720,
+     "y": 0
+    }
+   },
+   {
+    "id": "c4",
+    "kind": "tool",
+    "title": "Reason recorded for a named person?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "reason_for_named_contact",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 7000,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok4",
+    "kind": "condition",
+    "title": "Reason recorded for a named person?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c4.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7280,
+     "y": 0
+    }
+   },
+   {
+    "id": "why4",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "A named person's address has no reason recorded for listing it."
+      }
+     }
+    },
+    "position": {
+     "x": 7560,
+     "y": 0
+    }
+   },
+   {
+    "id": "c5",
+    "kind": "tool",
+    "title": "A guessed address has a valid report?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "guess_is_verified",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 7840,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok5",
+    "kind": "condition",
+    "title": "A guessed address has a valid report?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c5.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 8120,
+     "y": 0
+    }
+   },
+   {
+    "id": "why5",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The address is a guess and no verifier report says it is valid."
+      }
+     }
+    },
+    "position": {
+     "x": 8400,
+     "y": 0
+    }
+   },
+   {
+    "id": "c6",
+    "kind": "tool",
+    "title": "Not on the suppression list?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "not_suppressed",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 8680,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok6",
+    "kind": "condition",
+    "title": "Not on the suppression list?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c6.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 8960,
+     "y": 0
+    }
+   },
+   {
+    "id": "why6",
+    "kind": "tool",
+    "title": "Say why it is left out",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "reject_reason": "The address is on the suppression list."
+      }
+     }
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "reject",
+    "kind": "tool",
+    "title": "Leave it out",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "reject"
+     }
+    },
+    "position": {
+     "x": 9520,
+     "y": 0
+    }
+   },
+   {
+    "id": "pass",
+    "kind": "tool",
+    "title": "Let it through",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 9800,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "end",
+    "title": "Done with this row",
+    "config": {},
+    "position": {
+     "x": 10080,
+     "y": 0
+    }
+   },
+   {
+    "id": "submit",
+    "kind": "tool",
+    "title": "Wait for your sample",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.order_id }}",
+      "event": "submit"
+     }
+    },
+    "position": {
+     "x": 10360,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Checked; waiting for your sample",
+    "config": {},
+    "position": {
+     "x": 10640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "mark_supp",
+    "to": "c0"
+   },
+   {
+    "from": "c0",
+    "to": "ok0"
+   },
+   {
+    "from": "ok0",
+    "to": "why0",
+    "port": "no"
+   },
+   {
+    "from": "why0",
+    "to": "reject"
+   },
+   {
+    "from": "ok0",
+    "to": "c1",
+    "port": "yes"
+   },
+   {
+    "from": "c1",
+    "to": "ok1"
+   },
+   {
+    "from": "ok1",
+    "to": "why1",
+    "port": "no"
+   },
+   {
+    "from": "why1",
+    "to": "reject"
+   },
+   {
+    "from": "ok1",
+    "to": "c2",
+    "port": "yes"
+   },
+   {
+    "from": "c2",
+    "to": "ok2"
+   },
+   {
+    "from": "ok2",
+    "to": "why2",
+    "port": "no"
+   },
+   {
+    "from": "why2",
+    "to": "reject"
+   },
+   {
+    "from": "ok2",
+    "to": "c3",
+    "port": "yes"
+   },
+   {
+    "from": "c3",
+    "to": "ok3"
+   },
+   {
+    "from": "ok3",
+    "to": "why3",
+    "port": "no"
+   },
+   {
+    "from": "why3",
+    "to": "reject"
+   },
+   {
+    "from": "ok3",
+    "to": "c4",
+    "port": "yes"
+   },
+   {
+    "from": "c4",
+    "to": "ok4"
+   },
+   {
+    "from": "ok4",
+    "to": "why4",
+    "port": "no"
+   },
+   {
+    "from": "why4",
+    "to": "reject"
+   },
+   {
+    "from": "ok4",
+    "to": "c5",
+    "port": "yes"
+   },
+   {
+    "from": "c5",
+    "to": "ok5"
+   },
+   {
+    "from": "ok5",
+    "to": "why5",
+    "port": "no"
+   },
+   {
+    "from": "why5",
+    "to": "reject"
+   },
+   {
+    "from": "ok5",
+    "to": "c6",
+    "port": "yes"
+   },
+   {
+    "from": "c6",
+    "to": "ok6"
+   },
+   {
+    "from": "ok6",
+    "to": "why6",
+    "port": "no"
+   },
+   {
+    "from": "why6",
+    "to": "reject"
+   },
+   {
+    "from": "ok6",
+    "to": "pass",
+    "port": "yes"
+   },
+   {
+    "from": "reject",
+    "to": "left"
+   },
+   {
+    "from": "pass",
+    "to": "left"
+   },
+   {
+    "from": "set_dup",
+    "to": "left"
+   },
+   {
+    "from": "start",
+    "to": "order"
+   },
+   {
+    "from": "order",
+    "to": "stage"
+   },
+   {
+    "from": "stage",
+    "to": "find",
+    "port": "sourcing"
+   },
+   {
+    "from": "stage",
+    "to": "find",
+    "port": "review"
+   },
+   {
+    "from": "stage",
+    "to": "find",
+    "port": "delivered"
+   },
+   {
+    "from": "stage",
+    "to": "not_ready",
+    "port": "other"
+   },
+   {
+    "from": "find",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "dup",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "submit",
+    "port": "done"
+   },
+   {
+    "from": "submit",
+    "to": "done"
+   },
+   {
+    "from": "dup",
+    "to": "is_dup"
+   },
+   {
+    "from": "is_dup",
+    "to": "why_dup",
+    "port": "yes"
+   },
+   {
+    "from": "why_dup",
+    "to": "set_dup"
+   },
+   {
+    "from": "is_dup",
+    "to": "supp",
+    "port": "no"
+   },
+   {
+    "from": "supp",
+    "to": "mark_supp"
+   },
+   {
+    "from": "not_ready",
+    "to": "done"
+   }
+  ]
+ },
+ "main": true
+}

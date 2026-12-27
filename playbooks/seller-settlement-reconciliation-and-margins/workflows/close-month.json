@@ -1,0 +1,1955 @@
+{
+ "id": "close-month",
+ "title": "Close the months whose files are in",
+ "summary": "Each working day, in code: a month whose four files are in moves on; a month still waiting is asked for exactly the files it lacks, once a week; and a month with every file is worked out. Every order is matched to its settlement rows, payout and bank credit, findings and product margins are written with the rows behind them, and the month's report waits in outreach for your approval. A month already reported is never worked out or sent again.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "tool",
+    "title": "Months waiting for files",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "waiting"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_w",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.waiting.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_set",
+    "kind": "tool",
+    "title": "Settlement lines accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_line",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_tot",
+    "kind": "tool",
+    "title": "Settlement totals accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_payout",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_ord",
+    "kind": "tool",
+    "title": "Orders accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_order",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_ret",
+    "kind": "tool",
+    "title": "Returns accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_return",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_bank",
+    "kind": "tool",
+    "title": "Bank lines accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_bank",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "n_ads",
+    "kind": "tool",
+    "title": "Ad spend accepted",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_ads",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "tally",
+    "kind": "code",
+    "title": "Which files have been accepted",
+    "config": {
+     "code": "return {has_settlement: input.s > 0 && input.t > 0, has_orders: input.o > 0, has_returns: input.r > 0, has_bank: input.b > 0, has_ads: input.a > 0};",
+     "input": {
+      "s": "{{ nodes.n_set.output.total }}",
+      "t": "{{ nodes.n_tot.output.total }}",
+      "o": "{{ nodes.n_ord.output.total }}",
+      "r": "{{ nodes.n_ret.output.total }}",
+      "b": "{{ nodes.n_bank.output.total }}",
+      "a": "{{ nodes.n_ads.output.total }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "flags",
+    "kind": "tool",
+    "title": "Note which files are in",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "has_settlement": "{{ nodes.tally.output.result.has_settlement }}",
+       "has_orders": "{{ nodes.tally.output.result.has_orders }}",
+       "has_returns": "{{ nodes.tally.output.result.has_returns }}",
+       "has_bank": "{{ nodes.tally.output.result.has_bank }}",
+       "has_ads": "{{ nodes.tally.output.result.has_ads }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "files",
+    "kind": "tool",
+    "title": "All files in?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "files_complete",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "in",
+    "kind": "condition",
+    "title": "Complete?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.files.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Ready to work out",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "files_in"
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "tool",
+    "title": "Should we ask for the rest?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "chase_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "condition",
+    "title": "Ask now?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.late.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "seller_w",
+    "kind": "tool",
+    "title": "The seller",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_note",
+    "kind": "tool",
+    "title": "Write the request for the missing files",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "files-needed"
+     }
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.seller_w.output.fields.email }}",
+       "name": "{{ nodes.seller_w.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ss_month",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.chase_note.output.subject }}",
+        "text": "{{ nodes.chase_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ss_month",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "chased",
+    "kind": "tool",
+    "title": "Note when we asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "last_chased_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet",
+    "kind": "end",
+    "title": "Nothing to ask today",
+    "config": {},
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready_q",
+    "kind": "tool",
+    "title": "Months with every file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "ready"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_r",
+    "kind": "each",
+    "title": "For each month to work out",
+    "config": {
+     "items": "{{ nodes.ready_q.output.rows }}"
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "seller",
+    "kind": "tool",
+    "title": "The seller",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "orders_0",
+    "kind": "tool",
+    "title": "The month's orders (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_order",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "orders_1",
+    "kind": "tool",
+    "title": "The month's orders (page 2)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_order",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 1000
+     }
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "orders_2",
+    "kind": "tool",
+    "title": "The month's orders (page 3)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_order",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 2000
+     }
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "orders_3",
+    "kind": "tool",
+    "title": "The month's orders (page 4)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_order",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 3000
+     }
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "lines_0",
+    "kind": "tool",
+    "title": "The month's settlement lines (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_line",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "lines_1",
+    "kind": "tool",
+    "title": "The month's settlement lines (page 2)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_line",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 1000
+     }
+    },
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "lines_2",
+    "kind": "tool",
+    "title": "The month's settlement lines (page 3)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_line",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 2000
+     }
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "lines_3",
+    "kind": "tool",
+    "title": "The month's settlement lines (page 4)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_line",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 3000
+     }
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "payouts_0",
+    "kind": "tool",
+    "title": "The settlement totals (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_payout",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "returns_0",
+    "kind": "tool",
+    "title": "The month's returns (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_return",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "bank_0",
+    "kind": "tool",
+    "title": "The bank lines (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_bank",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "ads_0",
+    "kind": "tool",
+    "title": "The ad spend (page 1)",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_ads",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 1000,
+      "offset": 0
+     }
+    },
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "rates",
+    "kind": "tool",
+    "title": "The fee card",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_rate",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.fields.client }}"
+       },
+       {
+        "field": "marketplace",
+        "op": "eq",
+        "value": "{{ item.fields.marketplace }}"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   },
+   {
+    "id": "costs",
+    "kind": "tool",
+    "title": "The product costs",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_cost",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.fields.client }}"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 8140,
+     "y": 0
+    }
+   },
+   {
+    "id": "calc",
+    "kind": "code",
+    "title": "Match and work out the month",
+    "config": {
+     "code": "\n// A table is read in pages of a thousand. More than the pages hold stops the work here; it never works out a month from the first rows only.\nconst cat = (k, n) => { let out = []; for (let i = 0; i < n; i++) out = out.concat(input[k + '_' + i] || []); return out; };\nif (input.orders_total > 4000 || input.lines_total > 4000 || input.returns_total > 1000 || input.bank_total > 1000 || input.ads_total > 1000) throw new Error('This month has more rows than one run reads (4000 orders, 4000 settlement lines, 1000 returns, bank lines or ad lines). Nothing was worked out.');\ninput.orders = cat('orders', 4); input.lines = cat('lines', 4); input.payouts = cat('payouts', 1); input.returns = cat('returns', 1); input.bank = cat('bank', 1); input.ads = cat('ads', 1);\nif (input.orders.length !== input.orders_total || input.lines.length !== input.lines_total) throw new Error('The pages read do not add up to the rows there are; nothing was worked out.');\n// Works out one seller's month from rows. Integer rupee-paise only, no floats on money.\n// Input: {orders, lines, returns, bank, rates, costs, ads, params, claims_input_credit, today}\n// Every row is {id, fields}. Output: results to store, findings, margins and month totals.\nconst P = input.params || {};\nconst money = (v) => (v && typeof v === 'object' && 'minor' in v) ? Number(v.minor) : 0;\nconst asMinor = (v) => {\n  if (v && typeof v === 'object' && 'minor' in v) return Number(v.minor);\n  const s = String(v == null ? '0' : v).replace(/[^0-9.\\-]/g, '');\n  const [w, f = ''] = s.split('.');\n  return Number(w || 0) * 100 + (s.startsWith('-') ? -1 : 1) * Number((f + '00').slice(0, 2) || 0);\n};\nconst asBps = (v) => {\n  const s = String(v == null ? '0' : v).replace(/[^0-9.]/g, '');\n  const [w, f = ''] = s.split('.');\n  return Number(w || 0) * 100 + Number((f + '00').slice(0, 2));\n};\nconst tol = asMinor(P.tolerance);\nconst tcsBps = asBps(P.tcs_rate);\nconst waitDays = Number(P.unpaid_after_days || 21);\n// a * b / d rounded half away from zero, on integers\nconst mulDiv = (a, b, d) => { const n = a * b; const q = Math.abs(n) / d; const r = Math.floor(q + 0.5); return n < 0 ? -r : r; };\nconst inr = (m) => ({ minor: m, currency: 'INR' });\nconst group = (n) => { const s = String(n); if (s.length <= 3) return s; return s.slice(0, -3).replace(/\\B(?=(\\d{2})+(?!\\d))/g, ',') + ',' + s.slice(-3); };\n// Written as the report writes every amount: Indian grouping, paise only when there are some.\nconst rupees = (m) => (m < 0 ? '-' : '') + '\\u20b9' + group(Math.floor(Math.abs(m) / 100)) + (Math.abs(m) % 100 ? '.' + String(Math.abs(m) % 100).padStart(2, '0') : '');\nconst day = (s) => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };\nconst today = day(input.today);\n// A percentage as people write it: 15, 15% or 15.5. Anything else stops the work; it is never guessed.\nconst pctBps = (v, what) => {\n  const m = String(v == null ? '' : v).trim().match(/^(\\d{1,3})(?:\\.(\\d{1,2}))?\\s*(%)?$/);\n  if (!m) throw new Error(what + ' is \"' + v + '\", which cannot be read as a percentage with certainty.');\n  const bps = Number(m[1]) * 100 + Number(((m[2] || '') + '00').slice(0, 2));\n  if (bps > 10000 || (Number(m[1]) === 0 && m[2] && !m[3])) throw new Error(what + ' is \"' + v + '\", which cannot be read as a percentage with certainty.');\n  return bps;\n};\n// Settlement lines: the header line of a settlement is its announced deposit; every other line is one kind of transaction of one order.\nconst headers = input.payouts || [], detail = [];\nfor (const l of input.lines || []) {\n  const f = l.fields;\n  const k = String(f.line_kind || '').toLowerCase();\n  f.kind = k === 'order' ? 'sale' : (k === 'refund' ? 'refund' : 'adjustment');\n  f.sale_amount = inr(money(f.taxable_value) + money(f.item_tax));\n  f.net_amount = inr(money(f.sale_amount) + ['commission', 'fixed_fee', 'collection_fee', 'shipping_fee', 'reverse_shipping_fee', 'fee_tax', 'tcs', 'tds', 'adjustment'].reduce((a, x) => a + money(f[x]), 0));\n  f.line_ref = f.settlement_id + ' ' + (f.line_kind || '') + ' ' + f.order_id;\n  detail.push(l);\n}\nconst retBy = {}; for (const r of input.returns || []) retBy[r.fields.order_id] = r.fields;\n\n\nconst rateOf = {}; for (const r of input.rates || []) rateOf[r.fields.sku] = Object.assign({}, r.fields, { commission_bps: pctBps(r.fields.commission_pct, 'The commission of ' + r.fields.sku), fee_tax_bps: pctBps(r.fields.fee_tax_pct, 'The GST on fees of ' + r.fields.sku) });\nconst costOf = {}; for (const c of input.costs || []) costOf[c.fields.sku] = money(c.fields.landed_cost);\nconst nameOf = {}; for (const o of input.orders || []) if (o.fields.product_name) nameOf[o.fields.sku] = o.fields.product_name;\nconst adsOf = {}; for (const a of input.ads || []) adsOf[a.fields.sku] = (adsOf[a.fields.sku] || 0) + money(a.fields.spend);\n\nconst linesBy = {};\nfor (const l of detail) (linesBy[l.fields.order_id] = linesBy[l.fields.order_id] || []).push(l);\nfor (const k in linesBy) linesBy[k].sort((a, b) => ((a.fields.posted_on + a.fields.line_kind) < (b.fields.posted_on + b.fields.line_kind) ? -1 : 1));\nconst orderIds = new Set((input.orders || []).map((o) => o.fields.order_id));\n\nconst findings = [];\nconst add = (kind, title, order_id, amount, expected, charged, explanation, refs) =>\n  findings.push({ kind, title, order_id, amount: inr(amount), expected: inr(expected), charged: inr(charged), explanation, line_refs: refs.join(', ') });\nconst FEES = ['commission', 'fixed_fee', 'collection_fee', 'shipping_fee', 'reverse_shipping_fee'];\nconst sum = (ls, f) => ls.reduce((s, l) => s + money(l.fields[f]), 0);\nconst refsOf = (ls) => ls.map((l) => l.fields.line_ref);\n\nconst results = [];\nlet noCard = 0, uncheckedTotal = 0;\nconst cnt = { paid: 0, unpaid: 0, waiting: 0, cancelled: 0, in_transit: 0 };\nconst B = { unpaid: 0, fee: 0, tax: 0, unknown: 0 };\nconst notDue = { expected: 0, orders: [] };\nconst bySku = {};\nconst sku = (s) => (bySku[s] = bySku[s] || { sku: s, sold: 0, returned: 0, lost: 0, revenue: 0, fees: 0, feeTax: 0, orders: [], unpaid: 0, unpaidOrders: [], waiting: 0, waitingOrders: [] });\nlet settledTotal = 0, expectedTotal = 0, tcsTotal = 0, tdsTotal = 0;\nconst taxOn = (feeSum, bps) => mulDiv(feeSum, bps, 10000);\n\nfor (const o of input.orders || []) {\n  const f = o.fields, ls = linesBy[f.order_id] || [];\n  const net = sum(ls, 'net_amount');\n  const taxable = money(f.item_price), price = taxable + money(f.item_tax);\n  const st = String(f.status || '').toLowerCase(), stat = st.indexOf('cancel') === 0 ? 'cancelled' : (st === 'shipped' ? 'shipped' : 'in_transit');\n  const r = rateOf[f.sku];\n  const res = { id: o.id, settled_net: net, expected_net: 0, difference: 0, verdict: 'matched', line_refs: refsOf(ls).join(', '), line_count: ls.length };\n  settledTotal += net; tcsTotal += sum(ls, 'tcs'); tdsTotal += sum(ls, 'tds');\n  if (stat === 'cancelled' || stat === 'in_transit') {\n    cnt[stat] += 1; res.verdict = stat === 'cancelled' ? 'cancelled' : 'not_due'; results.push(res); continue;\n  }\n  const s = sku(f.sku);\n  const saleLines = ls.filter((l) => l.fields.kind === 'sale');\n  const refundLines = ls.filter((l) => l.fields.kind === 'refund');\n  const rr = retBy[f.order_id];\n  const returned = refundLines.length > 0 || !!rr;\n  // Whether the goods came back: the returns report says it, by a delivery date. Without that report nothing is said.\n  const back = !input.has_returns || !rr ? 'unknown' : (rr.delivered_back_on ? 'received' : (today - day(rr.requested_on) > waitDays ? 'not_received' : 'pending'));\n  // What the card says the sale rows of this order should come to.\n  let X = null;\n  if (r) {\n    const com = -mulDiv(taxable, Number(r.commission_bps), 10000), fixed = -money(r.fixed_fee), ship = -money(r.shipping_fee);\n    const coll = sum(saleLines, 'collection_fee');\n    const tax = taxOn(com + fixed + coll + ship, Number(r.fee_tax_bps));\n    const tcs = -mulDiv(taxable, tcsBps, 10000);\n    X = { com, fixed, ship, coll, tax, tcs, sale: price + com + fixed + coll + ship + tax + tcs + sum(saleLines, 'tds') };\n    X.exp = X.sale;\n    X.refund = null;\n    if (returned && refundLines.length) {\n      const back = -com, rev = -money(r.reverse_shipping_fee);\n      const rtax = taxOn(back + rev, Number(r.fee_tax_bps)), rtcs = mulDiv(taxable, tcsBps, 10000);\n      X.refund = { back, rev, tax: rtax, tcs: rtcs, sum: -price + back + rev + rtax + rtcs + sum(refundLines, 'tds') };\n      X.exp += X.refund.sum;\n    }\n  }\n  if (!ls.length) {\n    const age = today - day(f.order_date);\n    if (returned) { res.verdict = 'return_pending'; cnt.waiting += 1; results.push(res); continue; }\n    if (age < waitDays) {\n      res.verdict = 'not_due'; cnt.waiting += 1; s.waiting += f.qty; s.waitingOrders.push(f.order_id);\n      if (X) { notDue.expected += X.exp; res.expected_net = X.exp; }\n      notDue.orders.push(f.order_id);\n      results.push(res); continue;\n    }\n    res.verdict = 'unpaid'; cnt.unpaid += 1; s.unpaid += f.qty; s.unpaidOrders.push(f.order_id);\n    if (X) {\n      res.expected_net = X.exp; res.difference = -X.exp; expectedTotal += X.exp; B.unpaid += X.exp;\n      add('unpaid_order', 'Not paid: ' + f.order_id, f.order_id, X.exp, X.exp, 0,\n        'Ordered on ' + f.order_date + ', ' + age + ' days ago and shipped, and no settlement row names this order. By your fee card it should have paid ' + rupees(X.exp) + ': the sale, less the fees and the tax collected at source at your rate.', []);\n    }\n    results.push(res); continue;\n  }\n  // The order has settlement rows.\n  cnt.paid += 1;\n  s.revenue += sum(ls, 'taxable_value');\n  for (const k of FEES) s.fees -= sum(ls, k);\n  s.feeTax -= sum(ls, 'fee_tax');\n  s.orders.push(f.order_id);\n  if (returned) {\n    s.returned += f.qty;\n    const gone = back === 'not_received';\n    if (gone) s.lost += f.qty;\n    const kept = sum(ls, 'sale_amount');\n    if (gone && refundLines.length) {\n      const refund = -refundLines.reduce((a, l) => a + money(l.fields.sale_amount), 0);\n      if (refund > 0) add('return_not_received', 'Return not received back on ' + f.order_id, f.order_id, refund, refund, 0,\n        'The refund of ' + rupees(refund) + ' was taken from your payout, and the returns report shows no delivery of the goods back to you since the return was asked for on ' + rr.requested_on + '. This is a loss on the goods, not a fee difference, and it is not part of the difference between the two totals.', refsOf(ls));\n    }\n    res.verdict = !refundLines.length ? 'return_pending' : (kept === 0 ? 'returned_ok' : 'overpaid');\n  } else s.sold += f.qty;\n  if (!X) { res.verdict = 'no_card_line'; noCard += 1; uncheckedTotal += net; expectedTotal += net; results.push(res); continue; }\n  expectedTotal += X.exp; res.expected_net = X.exp; res.difference = net - X.exp;\n  let explained = 0;\n  // Fees above the card, on the sale row and on the refund row.\n  const first = saleLines[0], over = []; let overPre = 0;\n  const chk = (name, charged, card) => { const d = charged - card; if (d > tol) { over.push(name + ' ' + rupees(charged) + ' against ' + rupees(card)); overPre += d; } };\n  if (first) { chk('commission', -money(first.fields.commission), -X.com); chk('fixed fee', -money(first.fields.fixed_fee), -X.fixed); chk('shipping fee', -money(first.fields.shipping_fee), -X.ship); }\n  if (X.refund) {\n    const rf = refundLines[0];\n    chk('reverse shipping fee', -money(rf.fields.reverse_shipping_fee), -X.refund.rev);\n    const d = X.refund.back - money(rf.fields.commission);\n    if (d > tol) { over.push('commission given back ' + rupees(money(rf.fields.commission)) + ' against ' + rupees(X.refund.back)); overPre += d; }\n  }\n  if (over.length) {\n    const feeOver = overPre + taxOn(overPre, Number(r.fee_tax_bps));\n    add('fee_over_card', 'Fee above your fee card: ' + f.order_id, f.order_id, feeOver, X.exp, net,\n      'Charged above the fee card: ' + over.join('; ') + ', with the GST on the difference. The order settled ' + rupees(net) + ' where the card gives ' + rupees(X.exp) + '.', refsOf(ls));\n    B.fee += feeOver; explained += feeOver;\n  }\n  // Tax collected at source against the rate the seller's CA gave, over the whole order.\n  const tcsCharged = -sum(ls, 'tcs'), tcsCard = -(X.tcs + (X.refund ? X.refund.tcs : 0));\n  if (tcsCharged - tcsCard > tol) {\n    add('tcs_mismatch', 'Tax collected at source differs: ' + f.order_id, f.order_id, tcsCharged - tcsCard, tcsCard, tcsCharged,\n      'Tax collected at source is ' + rupees(tcsCharged) + ' against ' + rupees(tcsCard) + ' at the rate you gave. For your CA to look at; it is not a claim.', refsOf(ls));\n    B.tax += tcsCharged - tcsCard; explained += tcsCharged - tcsCard;\n  }\n  // Whatever the checks above do not explain.\n  const rest = -res.difference - explained;\n  if (Math.abs(rest) > tol) {\n    if (rest > 0) add('unexplained_short', 'Paid less than the card, no reason found: ' + f.order_id, f.order_id, rest, X.exp, net,\n      'The rows settled ' + rupees(net) + ' where your fee card gives ' + rupees(X.exp) + ', ' + rupees(rest) + ' less, and none of the checks names a reason. Read the rows listed.', refsOf(ls));\n    else add('paid_above_card', 'Paid more than the card: ' + f.order_id, f.order_id, -rest, X.exp, net,\n      'The rows settled ' + rupees(net) + ' where your fee card gives ' + rupees(X.exp) + ', ' + rupees(-rest) + ' more. Nothing to raise; it may be reversed later.', refsOf(ls));\n  }\n  res.verdict = res.verdict === 'return_pending' ? 'return_pending' : (res.difference < -tol ? 'underpaid' : (res.difference > tol ? 'overpaid' : (returned ? 'returned_ok' : 'matched')));\n  results.push(res);\n}\n\n// Rows that name an order the orders file does not have.\nlet unknownOrders = 0;\nfor (const id of Object.keys(linesBy)) if (!orderIds.has(id)) {\n  const ls = linesBy[id], n = sum(ls, 'net_amount');\n  unknownOrders += 1;\n  if (Math.abs(n) > tol) add('row_without_order', 'Row for an order we do not have: ' + id, id, Math.abs(n), 0, n,\n    'Settlement rows ' + refsOf(ls).join(', ') + ' name order ' + id + ', which is not in the orders file, and net ' + rupees(n) + (n < 0 ? ' taken from your payouts' : ' added to them') + '.', refsOf(ls));\n  settledTotal += n; B.unknown -= n;\n}\nconst gapTotal = expectedTotal - settledTotal;\nconst listed = B.unpaid + B.fee + B.tax + B.unknown;\nconst notExplained = gapTotal - listed;\n\n// Payouts against the rows of their settlement, and against the bank.\nconst bank = (input.bank || []).filter((b) => money(b.fields.amount) > 0).map((b) => ({ ref: b.fields.reference, date: b.fields.credit_date, amt: money(b.fields.amount), used: false }));\nlet payoutsTotal = 0, bankMatched = 0;\nconst bySettlement = {};\nfor (const l of detail) bySettlement[l.fields.settlement_id] = (bySettlement[l.fields.settlement_id] || 0) + money(l.fields.net_amount);\nfor (const p of headers) {\n  const f = { settlement_id: p.fields.settlement_id, payout_date: p.fields.deposit_on, amount: p.fields.amount }, amt = money(f.amount);\n  payoutsTotal += amt;\n  const rows = bySettlement[f.settlement_id];\n  if (rows !== undefined && rows - amt > tol) add('closing_gap', 'Payout short: ' + f.settlement_id, '', rows - amt, rows, amt,\n    'The rows of settlement ' + f.settlement_id + ' add to ' + rupees(rows) + ' but the payout announced is ' + rupees(amt) + '.', []);\n  let b = bank.find((x) => !x.used && x.amt === amt && day(x.date) >= day(f.payout_date) - 1 && day(x.date) <= day(f.payout_date) + 10);\n  if (b) { b.used = true; bankMatched += b.amt; if (amt - b.amt > tol) add('payout_not_in_bank', 'Bank credit lower than payout: ' + f.settlement_id, '', amt - b.amt, amt, b.amt,\n    'Payout ' + f.settlement_id + ' announced ' + rupees(amt) + ' for deposit on ' + f.payout_date + ', and the bank shows ' + rupees(b.amt) + '.', []); }\n  else add('payout_not_in_bank', 'Payout not in the bank: ' + f.settlement_id, '', amt, amt, 0,\n    'Payout ' + f.settlement_id + ' of ' + rupees(amt) + ' for deposit on ' + f.payout_date + ' has no bank credit of that amount within ten days of that date.', []);\n}\nconst bankTotal = bank.reduce((a, b) => a + b.amt, 0);\nconst unexplainedCredits = bank.filter((b) => !b.used).reduce((a, b) => a + b.amt, 0);\n\n// Margin of each product. A unit counts against its cost only when its sale was settled (or came back lost).\nconst margins = Object.keys(bySku).sort().map((k) => {\n  const s = bySku[k];\n  const fees = s.fees + (input.claims_input_credit ? 0 : s.feeTax);\n  const ads = adsOf[k] || 0;\n  const contribution = s.revenue - fees - ads;\n  const known = costOf[k] !== undefined;\n  const cost = known ? costOf[k] * (s.sold + s.lost) : 0;\n  const margin = known ? contribution - cost : 0;\n  return { sku: k, product_name: nameOf[k] || '', units_sold: s.sold, units_returned: s.returned, units_lost: s.lost, units_unpaid: s.unpaid, units_waiting: s.waiting,\n    revenue: inr(s.revenue), fees: inr(fees), ads: inr(ads),\n    contribution: inr(contribution), product_cost: inr(cost), margin: inr(margin), cost_missing: !known,\n    margin_bps: known && s.revenue > 0 ? mulDiv(margin, 10000, s.revenue) : 0, order_ids: s.orders.slice().sort().join(', '),\n    unpaid_orders: s.unpaidOrders.slice().sort().join(', '), waiting_orders: s.waitingOrders.slice().sort().join(', ') };\n});\n\nconst CLAIM = ['unpaid_order', 'fee_over_card', 'return_not_received', 'closing_gap', 'payout_not_in_bank', 'row_without_order', 'unexplained_short'];\nconst claimable = findings.filter((x) => CLAIM.indexOf(x.kind) >= 0).reduce((a, x) => a + x.amount.minor, 0);\nreturn {\n  results, findings, margins,\n  month: { orders_count: (input.orders || []).length, orders_paid: cnt.paid, orders_unpaid: cnt.unpaid, orders_waiting: cnt.waiting, orders_cancelled: cnt.cancelled, orders_in_transit: cnt.in_transit,\n    settled_total: inr(settledTotal), expected_total: inr(expectedTotal), payouts_total: inr(payoutsTotal),\n    bank_total: inr(bankTotal), closing_gap: inr(payoutsTotal - bankMatched), bank_unexplained: inr(unexplainedCredits), claimable_total: inr(claimable),\n    findings_count: findings.length, orders_without_card: noCard, unchecked_total: inr(uncheckedTotal), unmatched_lines: unknownOrders,\n    not_due_expected: inr(notDue.expected),\n    bridge_unpaid: inr(B.unpaid), bridge_fee: inr(B.fee), bridge_tax: inr(B.tax), bridge_unknown: inr(B.unknown), bridge_not_explained: inr(notExplained) },\n  totals: { tcs: inr(-tcsTotal), tds: inr(-tdsTotal) },\n};\n",
+     "input": {
+      "orders_total": "{{ nodes.orders_0.output.total }}",
+      "lines_total": "{{ nodes.lines_0.output.total }}",
+      "returns_total": "{{ nodes.returns_0.output.total }}",
+      "bank_total": "{{ nodes.bank_0.output.total }}",
+      "ads_total": "{{ nodes.ads_0.output.total }}",
+      "has_returns": "{{ item.fields.has_returns | default(false) }}",
+      "orders_0": "{{ nodes.orders_0.output.rows }}",
+      "lines_0": "{{ nodes.lines_0.output.rows }}",
+      "orders_1": "{{ nodes.orders_1.output.rows }}",
+      "lines_1": "{{ nodes.lines_1.output.rows }}",
+      "orders_2": "{{ nodes.orders_2.output.rows }}",
+      "lines_2": "{{ nodes.lines_2.output.rows }}",
+      "orders_3": "{{ nodes.orders_3.output.rows }}",
+      "lines_3": "{{ nodes.lines_3.output.rows }}",
+      "payouts_0": "{{ nodes.payouts_0.output.rows }}",
+      "returns_0": "{{ nodes.returns_0.output.rows }}",
+      "bank_0": "{{ nodes.bank_0.output.rows }}",
+      "ads_0": "{{ nodes.ads_0.output.rows }}",
+      "rates": "{{ nodes.rates.output.rows }}",
+      "costs": "{{ nodes.costs.output.rows }}",
+      "claims_input_credit": "{{ nodes.seller.output.fields.claims_input_credit }}",
+      "today": "{{ now[:10] }}",
+      "params": {
+       "tolerance": "{{ settings.params.tolerance }}",
+       "tcs_rate": "{{ settings.params.tcs_rate }}",
+       "unpaid_after_days": "{{ settings.params.unpaid_after_days }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8360,
+     "y": 0
+    }
+   },
+   {
+    "id": "month",
+    "kind": "tool",
+    "title": "This month",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 8580,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_o",
+    "kind": "each",
+    "title": "For each order",
+    "config": {
+     "items": "{{ nodes.calc.output.result.results }}"
+    },
+    "position": {
+     "x": 8800,
+     "y": 0
+    }
+   },
+   {
+    "id": "upd_o",
+    "kind": "tool",
+    "title": "Write the order's result",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "settled_net": {
+        "minor": "{{ item.settled_net | int }}",
+        "currency": "INR"
+       },
+       "expected_net": {
+        "minor": "{{ item.expected_net | int }}",
+        "currency": "INR"
+       },
+       "difference": {
+        "minor": "{{ item.difference | int }}",
+        "currency": "INR"
+       },
+       "verdict": "{{ item.verdict }}",
+       "line_refs": "{{ item.line_refs }}"
+      }
+     }
+    },
+    "position": {
+     "x": 9020,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_m",
+    "kind": "each",
+    "title": "For each product",
+    "config": {
+     "items": "{{ nodes.calc.output.result.margins }}"
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "margins_create",
+    "kind": "tool",
+    "title": "Write the product's margin",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ss_margin",
+      "fields": {
+       "client": "{{ nodes.month.output.fields.client }}",
+       "month": "{{ nodes.month.output.id }}",
+       "sku": "{{ item.sku }}",
+       "product_name": "{{ item.product_name }}",
+       "units_sold": "{{ item.units_sold }}",
+       "units_returned": "{{ item.units_returned }}",
+       "units_lost": "{{ item.units_lost }}",
+       "revenue": "{{ item.revenue }}",
+       "fees": "{{ item.fees }}",
+       "ads": "{{ item.ads }}",
+       "contribution": "{{ item.contribution }}",
+       "product_cost": "{{ item.product_cost }}",
+       "margin": "{{ item.margin }}",
+       "margin_bps": "{{ item.margin_bps }}",
+       "cost_missing": "{{ item.cost_missing }}",
+       "order_ids": "{{ item.order_ids }}",
+       "units_unpaid": "{{ item.units_unpaid }}",
+       "units_waiting": "{{ item.units_waiting }}",
+       "unpaid_orders": "{{ item.unpaid_orders }}",
+       "waiting_orders": "{{ item.waiting_orders }}"
+      }
+     }
+    },
+    "position": {
+     "x": 9460,
+     "y": 0
+    }
+   },
+   {
+    "id": "margin_sum",
+    "kind": "tool",
+    "title": "Does it add up",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "margin_adds_up",
+      "record": "{{ nodes.margins_create.output.id }}"
+     }
+    },
+    "position": {
+     "x": 9680,
+     "y": 0
+    }
+   },
+   {
+    "id": "margin_ok",
+    "kind": "condition",
+    "title": "Adds up?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.margin_sum.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 9900,
+     "y": 0
+    }
+   },
+   {
+    "id": "margin_bad",
+    "kind": "human",
+    "title": "The margin of {{ item.sku }} does not add up from its parts,",
+    "config": {
+     "question": "The margin of {{ item.sku }} does not add up from its parts, so the report is not prepared until you look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 10120,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_f",
+    "kind": "each",
+    "title": "For each finding",
+    "config": {
+     "items": "{{ nodes.calc.output.result.findings }}"
+    },
+    "position": {
+     "x": 10340,
+     "y": 0
+    }
+   },
+   {
+    "id": "finding_create",
+    "kind": "tool",
+    "title": "Write the finding",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ss_finding",
+      "fields": {
+       "client": "{{ nodes.month.output.fields.client }}",
+       "month": "{{ nodes.month.output.id }}",
+       "headline": "{{ item.title }}",
+       "kind": "{{ item.kind }}",
+       "order_id": "{{ item.order_id }}",
+       "amount": "{{ item.amount }}",
+       "expected": "{{ item.expected }}",
+       "charged": "{{ item.charged }}",
+       "explanation": "{{ item.explanation }}",
+       "line_refs": "{{ item.line_refs }}",
+       "found_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 10560,
+     "y": 0
+    }
+   },
+   {
+    "id": "month_figures",
+    "kind": "tool",
+    "title": "Write the month's figures",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "orders_count": "{{ nodes.calc.output.result.month.orders_count }}",
+       "settled_total": "{{ nodes.calc.output.result.month.settled_total }}",
+       "expected_total": "{{ nodes.calc.output.result.month.expected_total }}",
+       "payouts_total": "{{ nodes.calc.output.result.month.payouts_total }}",
+       "bank_total": "{{ nodes.calc.output.result.month.bank_total }}",
+       "closing_gap": "{{ nodes.calc.output.result.month.closing_gap }}",
+       "bank_unexplained": "{{ nodes.calc.output.result.month.bank_unexplained }}",
+       "claimable_total": "{{ nodes.calc.output.result.month.claimable_total }}",
+       "findings_count": "{{ nodes.calc.output.result.month.findings_count }}",
+       "unmatched_lines": "{{ nodes.calc.output.result.month.unmatched_lines }}",
+       "orders_without_card": "{{ nodes.calc.output.result.month.orders_without_card }}",
+       "orders_paid": "{{ nodes.calc.output.result.month.orders_paid }}",
+       "orders_unpaid": "{{ nodes.calc.output.result.month.orders_unpaid }}",
+       "orders_waiting": "{{ nodes.calc.output.result.month.orders_waiting }}",
+       "orders_cancelled": "{{ nodes.calc.output.result.month.orders_cancelled }}",
+       "orders_in_transit": "{{ nodes.calc.output.result.month.orders_in_transit }}",
+       "unchecked_total": "{{ nodes.calc.output.result.month.unchecked_total }}",
+       "not_due_expected": "{{ nodes.calc.output.result.month.not_due_expected }}",
+       "bridge_unpaid": "{{ nodes.calc.output.result.month.bridge_unpaid }}",
+       "bridge_fee": "{{ nodes.calc.output.result.month.bridge_fee }}",
+       "bridge_tax": "{{ nodes.calc.output.result.month.bridge_tax }}",
+       "bridge_unknown": "{{ nodes.calc.output.result.month.bridge_unknown }}",
+       "bridge_not_explained": "{{ nodes.calc.output.result.month.bridge_not_explained }}"
+      }
+     }
+    },
+    "position": {
+     "x": 10780,
+     "y": 0
+    }
+   },
+   {
+    "id": "bridge",
+    "kind": "tool",
+    "title": "Do the two totals lead to each other",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "bridge_adds_up",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 11000,
+     "y": 0
+    }
+   },
+   {
+    "id": "bridge_ok",
+    "kind": "condition",
+    "title": "Do they?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.bridge.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 11220,
+     "y": 0
+    }
+   },
+   {
+    "id": "bridge_bad",
+    "kind": "human",
+    "title": "The figures of {{ nodes.month.output.title }} do not lead fr",
+    "config": {
+     "question": "The figures of {{ nodes.month.output.title }} do not lead from what should have been paid to what was paid, so no report is prepared. Look at the month's findings.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 11440,
+     "y": 0
+    }
+   },
+   {
+    "id": "reconciled",
+    "kind": "tool",
+    "title": "Worked out",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "reconcile"
+     }
+    },
+    "position": {
+     "x": 11660,
+     "y": 0
+    }
+   },
+   {
+    "id": "claims",
+    "kind": "tool",
+    "title": "Findings that make up the difference",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "in",
+        "value": [
+         "unpaid_order",
+         "fee_over_card",
+         "row_without_order",
+         "unexplained_short",
+         "paid_above_card"
+        ]
+       }
+      ],
+      "sort": [
+       {
+        "field": "amount",
+        "dir": "desc"
+       }
+      ],
+      "limit": 40
+     }
+    },
+    "position": {
+     "x": 11880,
+     "y": 0
+    }
+   },
+   {
+    "id": "other",
+    "kind": "tool",
+    "title": "Findings outside that difference",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "in",
+        "value": [
+         "return_not_received",
+         "closing_gap",
+         "payout_not_in_bank"
+        ]
+       }
+      ],
+      "sort": [
+       {
+        "field": "amount",
+        "dir": "desc"
+       }
+      ],
+      "limit": 40
+     }
+    },
+    "position": {
+     "x": 12100,
+     "y": 0
+    }
+   },
+   {
+    "id": "tax",
+    "kind": "tool",
+    "title": "Tax collected at source differences",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "tcs_mismatch"
+       }
+      ],
+      "limit": 40
+     }
+    },
+    "position": {
+     "x": 12320,
+     "y": 0
+    }
+   },
+   {
+    "id": "claims_all",
+    "kind": "tool",
+    "title": "All findings that make up the difference",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "in",
+        "value": [
+         "unpaid_order",
+         "fee_over_card",
+         "row_without_order",
+         "unexplained_short",
+         "paid_above_card"
+        ]
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "total"
+       },
+       {
+        "fn": "count",
+        "as": "n"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 12540,
+     "y": 0
+    }
+   },
+   {
+    "id": "other_all",
+    "kind": "tool",
+    "title": "All findings outside that difference",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "in",
+        "value": [
+         "return_not_received",
+         "closing_gap",
+         "payout_not_in_bank"
+        ]
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "total"
+       },
+       {
+        "fn": "count",
+        "as": "n"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 12760,
+     "y": 0
+    }
+   },
+   {
+    "id": "tax_all",
+    "kind": "tool",
+    "title": "All tax collected at source differences",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_finding",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "tcs_mismatch"
+       }
+      ],
+      "measures": [
+       {
+        "fn": "sum",
+        "field": "amount",
+        "as": "total"
+       },
+       {
+        "fn": "count",
+        "as": "n"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 12980,
+     "y": 0
+    }
+   },
+   {
+    "id": "more",
+    "kind": "code",
+    "title": "Count what the lists leave out",
+    "config": {
+     "code": "\n// A list in the report is cut at forty items, largest first. What is cut is counted and added up here, so the report says how much the shown items leave out.\nconst part = (rows, all) => {\n  const g = (all && all[0]) || {}, n = Number(g.count || 0);\n  const sum = ((g.measures && g.measures.total) || []).reduce((a, m) => a + Number(m.minor || 0), 0);\n  const shown = (rows || []).reduce((a, r) => a + Number((r.fields.amount || {}).minor || 0), 0);\n  return {count: Math.max(0, n - (rows || []).length), amount: (sum - shown) / 100};\n};\nconst c = part(input.claims, input.claims_all), o = part(input.other, input.other_all), t = part(input.tax, input.tax_all);\nreturn {claims_count: c.count, claims_amount: c.amount, other_count: o.count, other_amount: o.amount, tax_count: t.count, tax_amount: t.amount};\n",
+     "input": {
+      "claims": "{{ nodes.claims.output.rows }}",
+      "claims_all": "{{ nodes.claims_all.output.groups }}",
+      "other": "{{ nodes.other.output.rows }}",
+      "other_all": "{{ nodes.other_all.output.groups }}",
+      "tax": "{{ nodes.tax.output.rows }}",
+      "tax_all": "{{ nodes.tax_all.output.groups }}"
+     }
+    },
+    "position": {
+     "x": 13200,
+     "y": 0
+    }
+   },
+   {
+    "id": "margin_rows",
+    "kind": "tool",
+    "title": "The products",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_margin",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       }
+      ],
+      "sort": [
+       {
+        "field": "sku",
+        "dir": "asc"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 13420,
+     "y": 0
+    }
+   },
+   {
+    "id": "costed_rows",
+    "kind": "tool",
+    "title": "The products with a cost",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ss_margin",
+      "where": [
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.month.output.id }}"
+       },
+       {
+        "field": "cost_missing",
+        "op": "eq",
+        "value": false
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 13640,
+     "y": 0
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "Write the report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "message": "month-report",
+      "with": {
+       "findings": "{{ nodes.claims.output.rows }}",
+       "tax_findings": "{{ nodes.tax.output.rows }}",
+       "other_findings": "{{ nodes.other.output.rows }}",
+       "margins": "{{ nodes.margin_rows.output.rows }}",
+       "costed": "{{ nodes.costed_rows.output.rows }}",
+       "totals": "{{ nodes.calc.output.result.totals }}",
+       "more": "{{ nodes.more.output.result }}"
+      }
+     }
+    },
+    "position": {
+     "x": 13860,
+     "y": 0
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "No tax advice in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_tax_advice",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 14080,
+     "y": 0
+    }
+   },
+   {
+    "id": "shown",
+    "kind": "tool",
+    "title": "The two totals are bridged in the text",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "bridge_shown",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 14300,
+     "y": 0
+    }
+   },
+   {
+    "id": "words_ok",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.shown.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 14520,
+     "y": 0
+    }
+   },
+   {
+    "id": "words_bad",
+    "kind": "human",
+    "title": "The report for {{ nodes.month.output.title }} failed its wor",
+    "config": {
+     "question": "The report for {{ nodes.month.output.title }} failed its words check, so it was not prepared. Look at the message before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.report.output.body }}"
+    },
+    "position": {
+     "x": 14740,
+     "y": 0
+    }
+   },
+   {
+    "id": "report_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.seller.output.fields.email }}",
+       "name": "{{ nodes.seller.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ss_month",
+       "id": "{{ nodes.month.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ss_month",
+       "id": "{{ nodes.month.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 14960,
+     "y": 0
+    }
+   },
+   {
+    "id": "reported",
+    "kind": "tool",
+    "title": "Reported",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "report"
+     }
+    },
+    "position": {
+     "x": 15180,
+     "y": 0
+    }
+   },
+   {
+    "id": "stamped",
+    "kind": "tool",
+    "title": "Note the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "reported_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 15400,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Today's messages wait for your approval",
+    "config": {},
+    "position": {
+     "x": 15620,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "waiting"
+   },
+   {
+    "from": "waiting",
+    "to": "each_w"
+   },
+   {
+    "from": "each_w",
+    "to": "n_set",
+    "port": "item"
+   },
+   {
+    "from": "n_set",
+    "to": "n_tot"
+   },
+   {
+    "from": "n_tot",
+    "to": "n_ord"
+   },
+   {
+    "from": "n_ord",
+    "to": "n_ret"
+   },
+   {
+    "from": "n_ret",
+    "to": "n_bank"
+   },
+   {
+    "from": "n_bank",
+    "to": "n_ads"
+   },
+   {
+    "from": "n_ads",
+    "to": "tally"
+   },
+   {
+    "from": "tally",
+    "to": "flags"
+   },
+   {
+    "from": "flags",
+    "to": "files"
+   },
+   {
+    "from": "each_w",
+    "to": "ready_q",
+    "port": "done"
+   },
+   {
+    "from": "files",
+    "to": "in"
+   },
+   {
+    "from": "in",
+    "to": "ready",
+    "port": "yes"
+   },
+   {
+    "from": "in",
+    "to": "late",
+    "port": "no"
+   },
+   {
+    "from": "late",
+    "to": "due"
+   },
+   {
+    "from": "due",
+    "to": "seller_w",
+    "port": "yes"
+   },
+   {
+    "from": "due",
+    "to": "quiet",
+    "port": "no"
+   },
+   {
+    "from": "seller_w",
+    "to": "chase_note"
+   },
+   {
+    "from": "chase_note",
+    "to": "chase_send"
+   },
+   {
+    "from": "chase_send",
+    "to": "chased"
+   },
+   {
+    "from": "ready_q",
+    "to": "each_r"
+   },
+   {
+    "from": "each_r",
+    "to": "seller",
+    "port": "item"
+   },
+   {
+    "from": "each_r",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "seller",
+    "to": "month"
+   },
+   {
+    "from": "month",
+    "to": "orders_0"
+   },
+   {
+    "from": "orders_0",
+    "to": "orders_1"
+   },
+   {
+    "from": "orders_1",
+    "to": "orders_2"
+   },
+   {
+    "from": "orders_2",
+    "to": "orders_3"
+   },
+   {
+    "from": "orders_3",
+    "to": "lines_0"
+   },
+   {
+    "from": "lines_0",
+    "to": "lines_1"
+   },
+   {
+    "from": "lines_1",
+    "to": "lines_2"
+   },
+   {
+    "from": "lines_2",
+    "to": "lines_3"
+   },
+   {
+    "from": "lines_3",
+    "to": "payouts_0"
+   },
+   {
+    "from": "payouts_0",
+    "to": "returns_0"
+   },
+   {
+    "from": "returns_0",
+    "to": "bank_0"
+   },
+   {
+    "from": "bank_0",
+    "to": "ads_0"
+   },
+   {
+    "from": "ads_0",
+    "to": "rates"
+   },
+   {
+    "from": "rates",
+    "to": "costs"
+   },
+   {
+    "from": "costs",
+    "to": "calc"
+   },
+   {
+    "from": "calc",
+    "to": "each_o"
+   },
+   {
+    "from": "each_o",
+    "to": "upd_o",
+    "port": "item"
+   },
+   {
+    "from": "each_o",
+    "to": "each_m",
+    "port": "done"
+   },
+   {
+    "from": "each_m",
+    "to": "margins_create",
+    "port": "item"
+   },
+   {
+    "from": "each_m",
+    "to": "each_f",
+    "port": "done"
+   },
+   {
+    "from": "margins_create",
+    "to": "margin_sum"
+   },
+   {
+    "from": "margin_sum",
+    "to": "margin_ok"
+   },
+   {
+    "from": "margin_ok",
+    "to": "margin_bad",
+    "port": "no"
+   },
+   {
+    "from": "each_f",
+    "to": "finding_create",
+    "port": "item"
+   },
+   {
+    "from": "each_f",
+    "to": "month_figures",
+    "port": "done"
+   },
+   {
+    "from": "month_figures",
+    "to": "bridge"
+   },
+   {
+    "from": "bridge",
+    "to": "bridge_ok"
+   },
+   {
+    "from": "bridge_ok",
+    "to": "reconciled",
+    "port": "yes"
+   },
+   {
+    "from": "bridge_ok",
+    "to": "bridge_bad",
+    "port": "no"
+   },
+   {
+    "from": "reconciled",
+    "to": "claims"
+   },
+   {
+    "from": "claims",
+    "to": "other"
+   },
+   {
+    "from": "other",
+    "to": "tax"
+   },
+   {
+    "from": "tax",
+    "to": "claims_all"
+   },
+   {
+    "from": "claims_all",
+    "to": "other_all"
+   },
+   {
+    "from": "other_all",
+    "to": "tax_all"
+   },
+   {
+    "from": "tax_all",
+    "to": "more"
+   },
+   {
+    "from": "more",
+    "to": "margin_rows"
+   },
+   {
+    "from": "margin_rows",
+    "to": "costed_rows"
+   },
+   {
+    "from": "costed_rows",
+    "to": "report"
+   },
+   {
+    "from": "report",
+    "to": "words"
+   },
+   {
+    "from": "words",
+    "to": "shown"
+   },
+   {
+    "from": "shown",
+    "to": "words_ok"
+   },
+   {
+    "from": "words_ok",
+    "to": "report_send",
+    "port": "yes"
+   },
+   {
+    "from": "words_ok",
+    "to": "words_bad",
+    "port": "no"
+   },
+   {
+    "from": "report_send",
+    "to": "reported"
+   },
+   {
+    "from": "reported",
+    "to": "stamped"
+   }
+  ]
+ }
+}

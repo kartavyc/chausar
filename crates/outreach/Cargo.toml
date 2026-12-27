@@ -1,0 +1,36 @@
+[package]
+name = "chausar-outreach"
+description = "Whether a person may be contacted, and multi-step outreach that stops when it should: consent ledger, do-not-contact list, message checks, sequences, limits and replies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+chausar-connect = { path = "../connect" }
+chausar-kernel.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+hex.workspace = true
+regex = "1"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1"
+url = "2"
+
+[dev-dependencies]
+axum.workspace = true
+chausar-agents = { path = "../agents" }
+chausar-business = { path = "../business" }
+chausar-files = { path = "../files" }
+chausar-providers.workspace = true
+chausar-workflows = { path = "../workflows" }
+proptest.workspace = true
+tokio.workspace = true

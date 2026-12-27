@@ -1,0 +1,5 @@
+note: "An invented business in its second month with the desk: November is waiting for its files, and December is open behind it."
+records:
+  - {"ref": "c0", "type": "mm_client", "state": "active", "fields": {"business_name": "Itkar Tools", "contact_name": "Prasad Itkar", "email": "prasad@itkartools.example", "source": "accountant", "software": "Tally", "keeper": "Kulkarni and Co", "books_kept": true, "sends_monthly": true, "reconciled": true, "wants_figures_changed": false, "sends_bank": false, "first_month": "2026-11", "address": "Plot 12, Bhosari MIDC, Pune 411026"}}
+  - {"ref": "m0", "type": "mm_month", "state": "waiting", "fields": {"label": "Itkar Tools 2026-11", "client": "c0", "month": "2026-11", "due_on": "2027-12-31", "needs_bank": false}}
+  - {"ref": "m1", "type": "mm_month", "state": "waiting", "fields": {"label": "Itkar Tools 2026-12", "client": "c0", "month": "2026-12", "due_on": "2027-12-31", "needs_bank": false}}

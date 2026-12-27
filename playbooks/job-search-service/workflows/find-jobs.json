@@ -1,0 +1,241 @@
+{
+ "id": "find-jobs",
+ "title": "Look for jobs",
+ "summary": "Each working day the scout looks on employers' own pages for jobs that fit what active candidates asked for, without being told who they are. Then code matches every open job with every active candidate, grades what is left, and makes a new list for anybody who has answered the last one.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "active",
+    "kind": "tool",
+    "title": "Active candidates",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "any",
+    "kind": "condition",
+    "title": "Is there anybody to look for?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.active.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "nobody",
+    "kind": "end",
+    "title": "Nobody is active, so nothing is looked for",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "have",
+    "kind": "tool",
+    "title": "Jobs already recorded",
+    "config": {
+     "tool": "careers.roles",
+     "input": {}
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "look",
+    "kind": "agent",
+    "title": "Read employers' pages",
+    "config": {
+     "agent_id": "scout",
+     "prompt": "Look for open jobs that fit what people are looking for, on the employers' own careers pages. Record each new one with careers.role_add: the employer, its web address, the title, the city, whether it can be done from home, the page, the day it was posted as a date, and the text of the advertisement as it stands there. Leave out a job whose page gives no date, and what is already recorded. What people look for and what is recorded is in the context. Answer with how many you recorded.",
+     "context": {
+      "looked_for": "{% for r in nodes.active.output.rows %}{{ r.fields.target_roles }}, in {{ r.fields.cities }}; {% endfor %}",
+      "already_recorded": "{% for r in nodes.have.output %}{{ r.title }} at {{ r.company }}; {% endfor %}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "How many were recorded",
+       "kind": "integer",
+       "required": true
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each active candidate",
+    "config": {
+     "items": "{{ nodes.active.output.rows }}"
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "match",
+    "kind": "tool",
+    "title": "Match and grade",
+    "config": {
+     "tool": "careers.match",
+     "input": {
+      "candidate_id": "{{ item.fields.candidate }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "list",
+    "kind": "tool",
+    "title": "Make a new list, unless one is open",
+    "config": {
+     "tool": "careers.shortlist_build",
+     "input": {
+      "candidate_id": "{{ item.fields.candidate }}",
+      "count": "{{ settings.params.list_size }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "listed",
+    "kind": "end",
+    "title": "A list is ready for a letter",
+    "config": {},
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   },
+   {
+    "id": "later",
+    "kind": "end",
+    "title": "No new list for them today",
+    "config": {},
+    "position": {
+     "x": 480,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Every candidate was looked at",
+    "config": {},
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "active"
+   },
+   {
+    "from": "active",
+    "to": "any"
+   },
+   {
+    "from": "any",
+    "to": "have",
+    "port": "yes"
+   },
+   {
+    "from": "have",
+    "to": "look"
+   },
+   {
+    "from": "look",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "match",
+    "port": "item"
+   },
+   {
+    "from": "match",
+    "to": "list"
+   },
+   {
+    "from": "list",
+    "to": "listed"
+   },
+   {
+    "from": "any",
+    "to": "nobody",
+    "port": "no"
+   },
+   {
+    "from": "match",
+    "to": "later",
+    "port": "error"
+   },
+   {
+    "from": "list",
+    "to": "later",
+    "port": "error"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   }
+  ]
+ }
+}

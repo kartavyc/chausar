@@ -1,0 +1,79 @@
+metrics:
+  - id: bids_handed_over
+    title: Bids handed over
+    definition: "For one client: bids whose pack was handed over, whether or not the client has yet sent the portal's acknowledgement."
+    query: {type: tb_bid, where: [{field: state, op: in, value: [handed_over, submitted]}], measures: [{fn: count, as: count}]}
+    per: client
+    unit: count
+    good: up
+  - id: bids_submitted
+    title: Bids with an acknowledgement
+    definition: "For one client: bids for which the client sent the portal's acknowledgement."
+    query: {type: tb_bid, where: [{field: state, op: eq, value: submitted}], measures: [{fn: count, as: count}]}
+    per: client
+    unit: count
+    good: up
+  - id: bids_turned_down
+    title: Bids turned down
+    definition: "For one client: bids the desk did not take, because too little time was left, a gap could not be met or you said no."
+    query: {type: tb_bid, where: [{field: state, op: eq, value: turned_down}], measures: [{fn: count, as: count}]}
+    per: client
+    unit: count
+    good: down
+  - id: bids_lapsed
+    title: Bids that passed their closing day
+    definition: "For one client: bids with no submission by the closing day."
+    query: {type: tb_bid, where: [{field: state, op: eq, value: lapsed}], measures: [{fn: count, as: count}]}
+    per: client
+    unit: count
+    good: down
+  - id: documents_rejected
+    title: Documents sent back
+    definition: "For one client: documents that failed a check and were sent back with a reason."
+    query: {type: tb_document, where: [{field: state, op: eq, value: rejected}], measures: [{fn: count, as: count}]}
+    per: client
+    unit: count
+    good: down
+  - id: documents_waiting
+    title: Documents waiting for the check
+    definition: Documents received and not yet checked.
+    query: {type: tb_document, where: [{field: state, op: eq, value: received}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: packs_made
+    title: Packs prepared
+    definition: Every pack for which a covering letter was prepared.
+    query: {type: tb_pack, measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: active_clients
+    title: Active clients
+    definition: "Clients for whom bids can be opened."
+    query: {type: tb_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Bid desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: clients, kind: stat, title: Active clients, metric: active_clients, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: waiting, kind: stat, title: Documents waiting for the check, metric: documents_waiting, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: packs, kind: stat, title: Packs prepared, metric: packs_made, layout: {x: 8, y: 0, w: 4, h: 2}}
+improvement:
+  - id: bid-review
+    cadence: monthly
+    reads: [bids_handed_over, bids_submitted, documents_rejected, bids_turned_down]
+    question: For each client, how many bids were handed over, how many came back with an acknowledgement, which documents failed most often and why?
+    who: owner
+    may_change:
+      - The wording of the checklist letter and the order in which documents are asked for.
+  - id: economics-check
+    cadence: quarterly
+    reads: [bids_handed_over, active_clients]
+    question: Do your own hours per bid match the assumptions behind your fee?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured figures.

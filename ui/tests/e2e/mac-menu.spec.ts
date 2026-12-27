@@ -1,0 +1,131 @@
+import type { Page } from "@playwright/test";
+import type { Pairing } from "../../src/contracts";
+import { expect, test } from "./fixtures";
+
+// Synthetic native bridge. No native app or update service is used.
+async function shell(page: Page, enabled = true) {
+  await page.addInitScript((enabled) => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    const callbacks = new Set<(e: { payload: unknown }) => void>();
+    Object.assign(window, {
+      __TAURI__: {
+        webview: { getCurrentWebview: () => ({ label: "main-27" }) },
+        event: {
+          listen: async (
+            name: string,
+            callback: (e: { payload: unknown }) => void,
+            target?: { target: string },
+          ) => {
+            if (name !== "app-menu" || target?.target !== "main-27") return () => {};
+            callbacks.add(callback);
+            return () => callbacks.delete(callback);
+          },
+        },
+        core: {
+          invoke: async (name: string, args: { available?: Record<string, boolean>; action?: string }) => {
+            if (name === "desktop_menu") {
+              sessionStorage.setItem("menu-availability", JSON.stringify(args.available));
+              return;
+            }
+            if (name !== "desktop_update") throw Error("unsupported");
+            if (args.action !== "status")
+              sessionStorage.setItem("checks", (sessionStorage.getItem("checks") ?? "") + "|" + args.action);
+            return {
+              current: "1.0.0",
+              enabled,
+              available: args.action === "check" ? "1.2.3" : null,
+              prepared: null,
+              restart_later: false,
+            };
+          },
+        },
+      },
+    });
+    window.addEventListener("test-menu", (event) => {
+      callbacks.forEach((fn) => fn({ payload: (event as CustomEvent).detail }));
+    });
+  }, enabled);
+}
+
+const click = (page: Page, detail: string) =>
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent("test-menu", { detail })), detail);
+const state = (page: Page) =>
+  page.evaluate(() => JSON.parse(sessionStorage.getItem("menu-availability") ?? "{}"));
+const checks = (page: Page) => page.evaluate(() => sessionStorage.getItem("checks"));
+
+test("the Mac menu follows this window, keeps personal keys, and checks only on a direct request", async ({
+  page,
+  app,
+}) => {
+  await shell(page);
+  await app.open(page, "/", await app.workspace("Private account"));
+  await expect
+    .poll(() => state(page))
+    .toMatchObject({
+      desk: true,
+      new_chat: true,
+      back: false,
+      forward: false,
+      larger: true,
+      smaller: true,
+      reset: true,
+    });
+  await click(page, "mac-chat");
+  await expect(page).toHaveURL(/\/chat\/new$/);
+  const message = page.locator("textarea[data-message]").first();
+  await message.fill("A private draft");
+  await click(page, "mac-settings");
+  await expect(page).toHaveURL(/\/settings$/);
+  await click(page, "mac-back");
+  await expect(message).toHaveValue("A private draft");
+  await expect.poll(() => state(page)).toMatchObject({ forward: true });
+  await click(page, "mac-forward");
+  await expect(page).toHaveURL(/\/settings$/);
+  await click(page, "mac-keys");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await click(page, "mac-updates");
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("link", { name: "Shortcuts", exact: true }).click();
+  const change = page.getByRole("button", { name: "Change the shortcut for Settings", exact: true });
+  await change.click();
+  await expect.poll(() => state(page)).toMatchObject({ larger: false, smaller: false, reset: false });
+  await change.press("Meta+-");
+  await expect.poll(() => state(page)).toMatchObject({ larger: true, smaller: false, reset: true });
+  await click(page, "mac-home");
+  await expect(page).toHaveURL(app.url + "/");
+  await page.keyboard.press("Meta+-");
+  await expect(page).toHaveURL(/\/settings$/);
+  expect(await checks(page)).toBeNull();
+  await click(page, "mac-updates");
+  await expect(page.getByText("Version 1.2.3 is available.")).toBeInViewport();
+  const updates = page.getByRole("group", { name: "App updates" });
+  await expect(updates).toBeFocused();
+  await click(page, "mac-updates");
+  await expect(updates).toBeFocused();
+  expect(await checks(page)).toEqual("|check");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Check for updates" })).toBeVisible();
+  expect(await checks(page)).toEqual("|check");
+});
+
+test("a view-only login cannot create chats and a manual release never checks", async ({ app, page }) => {
+  const ws = await app.workspace("View only");
+  const { code } = (await app.call("devices.pair_start", { role: "viewer", workspaces: [ws] })) as Pairing;
+  const paired = await fetch(app.url + "/api/pair", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, name: "Test viewer" }),
+  });
+  const { ok } = (await paired.json()) as { ok: { token: string } };
+  await shell(page, false);
+  await page.goto(app.url + "/#token=" + ok.token);
+  await expect.poll(() => state(page)).toMatchObject({ desk: true, new_chat: false });
+  await click(page, "mac-chat");
+  await click(page, "https://other.example/");
+  await expect(page).toHaveURL(app.url + "/");
+  await click(page, "mac-updates");
+  await expect(page.getByText("This build uses manual updates.")).toBeInViewport();
+  expect(await checks(page)).toBeNull();
+});

@@ -1,0 +1,281 @@
+{
+ "id": "find-brokers",
+ "title": "Find brokers to write to",
+ "summary": "Each week the desk lead looks for brokers and small developers in your city on their own pages and on the state RERA authority's public register of agents, and records the new ones. Code drops a firm whose address is already on file under another record and prepares one note to each new firm. Each note waits in outreach for you to approve its exact words.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Brokers already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_broker",
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "search",
+    "kind": "agent",
+    "title": "Find up to five brokers or small developers in {{ ",
+    "config": {
+     "agent_id": "desk-lead",
+     "prompt": "Find up to five brokers or small developers in {{ settings.params.city }} whose own website or listing on the state RERA authority's public register of agents shows the firm, a person, an email address the firm publishes for enquiries and the city. Record each new one as a Broker with objects.create: the firm, the person, the email, the city, the page you read, their present website if they have one, and in a few words the firm would recognise, how we found it. Leave out any firm already on file. Never guess an email address. Answer with how many you recorded.",
+     "context": {
+      "brokers_we_already_have": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Brokers recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "Brokers found, not yet written to",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_broker",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each new broker",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Same address on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_broker",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ item.fields.email }}"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "unique",
+    "kind": "condition",
+    "title": "Only one broker with this address?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the first note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "broker-intro"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_broker",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "sales",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Note it was written",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Drop the repeat",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done; the notes wait for your approval",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "search"
+   },
+   {
+    "from": "search",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "same",
+    "to": "unique"
+   },
+   {
+    "from": "unique",
+    "to": "note",
+    "port": "yes"
+   },
+   {
+    "from": "unique",
+    "to": "drop",
+    "port": "no"
+   },
+   {
+    "from": "note",
+    "to": "prepare"
+   },
+   {
+    "from": "prepare",
+    "to": "written"
+   }
+  ]
+ }
+}

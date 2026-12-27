@@ -1,0 +1,252 @@
+{
+ "id": "start-client",
+ "title": "Start a client",
+ "summary": "You connect the client's mailbox with them and, in Connections, mark it as theirs. Then code checks that a mailbox of theirs is there to send from, records the organisation your invoices go to, and starts the client. Reminders for their invoices can leave only from that mailbox, chosen in code, never yours and never another client's. Without one, the start is refused and says what to do.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "mailbox",
+    "kind": "tool",
+    "title": "Is their own mailbox connected?",
+    "config": {
+     "tool": "outreach.preflight",
+     "input": {
+      "channel": "email",
+      "to": "{{ nodes.client.output.fields.email }}",
+      "text": "A check that this client's own mailbox can send.",
+      "purpose": "service",
+      "about": {
+       "type": "od_client",
+       "id": "{{ trigger.client_id }}"
+      },
+      "from": {
+       "whose": {
+        "type": "od_client",
+        "id": "{{ trigger.client_id }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "theirs",
+    "kind": "condition",
+    "title": "A mailbox of theirs?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.mailbox.output.blocks | selectattr('code', 'eq', 'sender_client') | list | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "connect",
+    "kind": "human",
+    "title": "Connect their mailbox first",
+    "config": {
+     "question": "{{ nodes.client.output.title }} has no mailbox of its own connected yet, so it was not started. Connect their mailbox with them in Connections, mark it as belonging to {{ nodes.client.output.title }}, then start them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will connect it"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Start them",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "event": "start"
+     }
+    },
+    "on_error": "branch",
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "Not ready to start",
+    "config": {
+     "question": "{{ nodes.client.output.title }} was not started: before reminders can go, we need their invoice list, who at their customers we may write to, the tone and whose name signs the reminders. Their onboarding answers are missing some of these; ask them for what is missing, then start them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "org",
+    "kind": "tool",
+    "title": "Record who your invoices go to",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "organisation",
+      "fields": {
+       "name": "{{ nodes.client.output.fields.business_name }}",
+       "address": "{{ nodes.client.output.fields.address | default('') }}",
+       "region": "{{ nodes.client.output.fields.region | default('') }}",
+       "tax_id": "{{ nodes.client.output.fields.gstin | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "details",
+    "kind": "tool",
+    "title": "Bill them as that organisation",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "customer": "{{ nodes.org.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not started",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Started",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "mailbox"
+   },
+   {
+    "from": "mailbox",
+    "to": "theirs"
+   },
+   {
+    "from": "theirs",
+    "port": "yes",
+    "to": "begin"
+   },
+   {
+    "from": "theirs",
+    "port": "no",
+    "to": "connect"
+   },
+   {
+    "from": "connect",
+    "to": "waiting"
+   },
+   {
+    "from": "begin",
+    "to": "org"
+   },
+   {
+    "from": "begin",
+    "port": "error",
+    "to": "not_ready"
+   },
+   {
+    "from": "not_ready",
+    "to": "waiting"
+   },
+   {
+    "from": "org",
+    "to": "details"
+   },
+   {
+    "from": "details",
+    "to": "done"
+   }
+  ]
+ }
+}

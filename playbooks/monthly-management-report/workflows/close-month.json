@@ -1,0 +1,1401 @@
+{
+ "id": "close-month",
+ "title": "Work out the months whose files are in, and ask for the ones that are not",
+ "summary": "Each working day code moves a month on once its trial balance (and bank balances, when the client sends them) is accepted, and asks a client for exactly the missing files once the days you set have passed, then once a week. A month whose files are in is worked out in code: the trial balance is checked to balance and to agree row by row, every ledger is placed on one line of the profit and loss or the balance sheet, the month is compared with the month before, and bank ledgers are compared with the balances the client sent. A month that does not add up, or whose report fails its words check, comes to you and nothing is prepared. The report names the row of every figure and waits for your approval.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Start",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "tool",
+    "title": "Months waiting for files",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "mm_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "waiting"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_w",
+    "kind": "each",
+    "title": "Each waiting month",
+    "config": {
+     "items": "{{ nodes.waiting.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "files",
+    "kind": "tool",
+    "title": "Every file in",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "files_complete",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "in",
+    "kind": "condition",
+    "title": "All in",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.files.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Files in",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "files_in"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "tool",
+    "title": "Time to ask",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "chase_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "condition",
+    "title": "Ask now",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.late.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "client_w",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_note",
+    "kind": "tool",
+    "title": "Ask for what is missing",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "files-needed"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client_w.output.fields.email }}",
+       "name": "{{ nodes.client_w.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "mm_month",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.chase_note.output.subject }}",
+        "text": "{{ nodes.chase_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "mm_month",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "chase_waits",
+    "kind": "human",
+    "title": "An earlier request waits",
+    "config": {
+     "question": "Asking {{ nodes.client_w.output.title }} again for the files of {{ item.fields.month }} was not prepared: {{ nodes.chase_send.output.error.message }} Approve or decline the request that waits; the next run asks again if files are still missing.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "chased",
+    "kind": "tool",
+    "title": "Note the day we asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "last_chased_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 140
+    }
+   },
+   {
+    "id": "ready_q",
+    "kind": "tool",
+    "title": "Months whose files are in",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "mm_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "ready"
+       }
+      ],
+      "limit": 20
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 140
+    }
+   },
+   {
+    "id": "each_r",
+    "kind": "each",
+    "title": "Each month to work out",
+    "config": {
+     "items": "{{ nodes.ready_q.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 140
+    }
+   },
+   {
+    "id": "month",
+    "kind": "tool",
+    "title": "The month",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 140
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 140
+    }
+   },
+   {
+    "id": "tb_0",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.tb_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "tb_1",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.tb_import }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "tb_2",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.tb_import }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "bank_0",
+    "kind": "tool",
+    "title": "Lines of the bank balances",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.bank_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "pm",
+    "kind": "code",
+    "title": "The month before",
+    "config": {
+     "code": "// The month before the one being worked out.\nlet y = Number(String(input.month).slice(0, 4)), m = Number(String(input.month).slice(5, 7)) - 1;\nif (m === 0) { m = 12; y -= 1; }\nreturn { month: y + '-' + String(m).padStart(2, '0') };",
+     "input": {
+      "month": "{{ nodes.month.output.fields.month }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 140
+    }
+   },
+   {
+    "id": "prevq",
+    "kind": "tool",
+    "title": "Last month, if the desk reported it",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "mm_month",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ nodes.month.output.fields.client }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.pm.output.result.month }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "reported"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 140
+    }
+   },
+   {
+    "id": "prev_0",
+    "kind": "tool",
+    "title": "Lines of last month",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.prevq.output.rows.0.fields.tb_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "prev_1",
+    "kind": "tool",
+    "title": "Lines of last month",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.prevq.output.rows.0.fields.tb_import }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 280
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "prev_2",
+    "kind": "tool",
+    "title": "Lines of last month",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.prevq.output.rows.0.fields.tb_import }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 280
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "groups",
+    "kind": "tool",
+    "title": "The client's own groups",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "mm_group",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ nodes.month.output.fields.client }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 280
+    }
+   },
+   {
+    "id": "calc",
+    "kind": "code",
+    "title": "Work out the month in code",
+    "config": {
+     "code": "// Works out one client's month from the lines of their trial balance. Whole paise only; no floats on money.\n// Every ledger keeps the row of the file it came from, and every figure and item names rows.\nconst PAGE = 500, PAGES = 3;\nconst cat = (k) => { let out = []; for (let i = 0; i < PAGES; i++) out = out.concat(input[k + '_' + i] || []); return out; };\nif (Number(input.tb_total) > PAGE * PAGES) throw new Error('One run reads at most ' + PAGE * PAGES + ' ledgers of a trial balance, and this one has ' + input.tb_total + '. Nothing was worked out; ask the client for a trial balance of fewer ledgers.');\nconst tbLines = cat('tb');\nif (tbLines.length !== Number(input.tb_total)) throw new Error('The pages read do not add up to the ledgers the file has; nothing was worked out.');\nconst bankLines = input.has_bank ? (input.bank_0 || []) : [];\nif (input.has_bank && bankLines.length !== Number(input.bank_total)) throw new Error('The bank balances read do not add up to the rows the file has; nothing was worked out.');\nconst P = input.params || {};\nconst asMinor = (v) => {\n  if (v && typeof v === 'object' && 'minor' in v) return Number(v.minor);\n  const s = String(v == null ? '0' : v).replace(/[^0-9.\\-]/g, '');\n  const neg = s.startsWith('-');\n  const [w, f = ''] = s.replace('-', '').split('.');\n  const x = Number(w || 0) * 100 + Number((f + '00').slice(0, 2) || 0);\n  return neg ? -x : x;\n};\nconst tol = asMinor(P.bank_tolerance), floor = asMinor(P.change_floor), pct = Number(P.change_percent);\nif (!(pct > 0)) throw new Error('The percentage that makes a ledger worth asking about is not set; nothing was worked out.');\nconst mm = (v) => (v && typeof v === 'object' && 'minor' in v) ? Number(v.minor) : 0;\nconst txt = (v) => (v == null ? '' : String(v)).trim();\nconst group3 = (n) => { const s = String(n); if (s.length <= 3) return s; return s.slice(0, -3).replace(/\\B(?=(\\d{2})+(?!\\d))/g, ',') + ',' + s.slice(-3); };\nconst rupees = (x) => (x < 0 ? '-' : '') + '₹' + group3(Math.floor(Math.abs(x) / 100)) + (Math.abs(x) % 100 ? '.' + String(Math.abs(x) % 100).padStart(2, '0') : '');\nconst signed = (x) => (x > 0 ? '+' : x < 0 ? '-' : '') + rupees(Math.abs(x));\nconst MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];\nconst monthWords = (p) => MONTHS[Number(String(p).slice(5, 7)) - 1] + ' ' + String(p).slice(0, 4);\nconst month = String(input.month);\nconst prevMonthOf = (p) => { let y = Number(p.slice(0, 4)), m = Number(p.slice(5, 7)) - 1; if (m === 0) { m = 12; y -= 1; } return y + '-' + String(m).padStart(2, '0'); };\nconst rowList = (rows) => { const r = rows.slice().sort((a, b) => a - b); return (r.length === 1 ? 'row ' : 'rows ') + r.join(', '); };\nconst mulDiv = (a, b, d) => { const n = a * b; const q = Math.abs(n) / d; const r = Math.floor(q + 0.5); return n < 0 ? -r : r; };\n// A share as basis points (two decimals of a percent), written to one decimal.\nconst bp = (a, b) => mulDiv(a, 10000, b);\nconst tenths = (basis) => { const t = mulDiv(basis, 1, 10); const a = Math.abs(t); return (t < 0 ? '-' : '') + Math.floor(a / 10) + '.' + (a % 10) + '%'; };\nconst norm = (s) => txt(s).toLowerCase().replace(/[^a-z0-9]/g, '');\n\n// Where each group of the books goes. The names are those Tally gives its standard groups; a client's own\n// groups come from the group lines the owner added for them, and a group in neither list stops the month.\nconst BUILT = {\n  salesaccounts: 'sales', directincomes: 'sales', purchaseaccounts: 'purchases', directexpenses: 'direct_exp', stockinhand: 'stock',\n  indirectincomes: 'other_income', indirectexpenses: 'opex', bankaccounts: 'bank', cashinhand: 'cash', sundrydebtors: 'receivables',\n  sundrycreditors: 'payables', suspenseac: 'suspense', capitalaccount: 'other_bs', reservessurplus: 'other_bs', loansliability: 'other_bs',\n  securedloans: 'other_bs', unsecuredloans: 'other_bs', bankodac: 'other_bs', currentassets: 'other_bs', currentliabilities: 'other_bs',\n  dutiestaxes: 'other_bs', provisions: 'other_bs', fixedassets: 'other_bs', investments: 'other_bs', loansadvancesasset: 'other_bs',\n  depositsasset: 'other_bs', miscexpensesasset: 'other_bs', branchdivisions: 'other_bs',\n};\nconst own = {};\nfor (const g of input.groups || []) { const f = g.fields || {}; if (norm(f.group_name) && f.section) own[norm(f.group_name)] = f.section; }\nconst sectionOf = (g) => own[norm(g)] || BUILT[norm(g)] || '';\nconst PL = ['sales', 'purchases', 'direct_exp', 'other_income', 'opex'];\nconst INCOME = ['sales', 'other_income'];\nconst line = (l) => {\n  const f = l.fields || {};\n  const x = { rows: (l.rows || []).map(Number), name: txt(f.ledger), group: txt(f.ledger_group), od: mm(f.opening_dr), oc: mm(f.opening_cr), dr: mm(f.debit), cr: mm(f.credit), cd: mm(f.closing_dr), cc: mm(f.closing_cr) };\n  x.section = sectionOf(x.group); x.key = norm(x.name);\n  x.open = x.od - x.oc; x.mv = x.dr - x.cr; x.close = x.cd - x.cc;\n  x.amount = INCOME.includes(x.section) ? x.cr - x.dr : x.dr - x.cr; // a profit and loss ledger in its own direction\n  return x;\n};\nconst tb = tbLines.map(line);\nif (!tb.length) throw new Error('The trial balance has no ledgers; nothing was worked out.');\n\n// Stops: a trial balance that cannot be trusted is never worked into a report.\nconst unmapped = [...new Set(tb.filter((x) => !x.section).map((x) => x.group || '(no group)'))];\nif (unmapped.length) throw new Error('These groups of the trial balance are not placed on any line of the report: ' + unmapped.join(', ') + '. Ask the client which line each belongs to and add it as a group line on the client; then move the month back to ready.');\nconst seen = new Map(); const dup = [];\nfor (const x of tb) { if (seen.has(x.key)) dup.push(seen.get(x.key).concat(x.rows)); else seen.set(x.key, x.rows); }\nif (dup.length) throw new Error('A ledger appears more than once in the trial balance (' + dup.slice(0, 5).map((r) => rowList(r)).join('; ') + '), so it would be counted twice. Nothing was worked out.');\nconst sum = (arr, f) => arr.reduce((a, x) => a + f(x), 0);\nconst opening_dr = sum(tb, (x) => x.od), opening_cr = sum(tb, (x) => x.oc), tb_debits = sum(tb, (x) => x.dr), tb_credits = sum(tb, (x) => x.cr), closing_dr = sum(tb, (x) => x.cd), closing_cr = sum(tb, (x) => x.cc);\nconst off = tb.filter((x) => x.open + x.mv !== x.close);\nif (off.length) throw new Error('For ' + off.length + ' ledgers the opening balance, plus debits, less credits, is not the closing balance: ' + off.slice(0, 5).map((x) => x.name + ' (' + rowList(x.rows) + ')').join('; ') + (off.length > 5 ? ' and more' : '') + '. Nothing was worked out.');\nif (opening_dr !== opening_cr || tb_debits !== tb_credits || closing_dr !== closing_cr)\n  throw new Error('The trial balance does not balance: opening debits ' + rupees(opening_dr) + ' against credits ' + rupees(opening_cr) + ', debits of the month ' + rupees(tb_debits) + ' against credits ' + rupees(tb_credits) + ', closing debits ' + rupees(closing_dr) + ' against credits ' + rupees(closing_cr) + '. Nothing was worked out.');\n\nconst by = (s) => tb.filter((x) => x.section === s);\nconst total = (s) => sum(by(s), (x) => x.amount);\nconst sales = total('sales'), purchases = total('purchases'), direct = total('direct_exp'), other = total('other_income'), opex = total('opex');\nconst cost = purchases + direct, gross = sales - cost, net = gross + other - opex;\nconst stockChange = sum(by('stock'), (x) => x.mv);\nconst cashBank = sum(by('bank'), (x) => x.close) + sum(by('cash'), (x) => x.close);\nconst receivables = sum(by('receivables'), (x) => x.close), payables = -sum(by('payables'), (x) => x.close);\n\n// The month before, from the desk's own report of it.\nconst pm = input.prev && Object.keys(input.prev).length ? input.prev : null; // its fields\nconst prevLines = pm ? (function () { let o = []; for (let i = 0; i < PAGES; i++) o = o.concat(input['prev_' + i] || []); return o; })().map(line) : [];\nconst prevOk = !!pm && prevLines.length > 0 && prevLines.length === Number(input.prev_total);\nconst pmoney = (k) => (pm ? mm(pm[k]) : 0);\nconst prevByKey = new Map(prevLines.map((x) => [x.key, x]));\n\nconst exceptions = [];\nconst r = { ask: [], pl: [], detail: [], kpi: [], top: [], changed: [], tie: [], bank: [], unchecked: [] };\nconst add = (kind, x, amount, headline, detail, rows) => { exceptions.push({ kind, ledger: x ? x.name : '', amount, headline, detail, rows }); r.ask.push(headline + ': ' + detail + ' ' + rows + '.'); };\nconst trow = (x) => 'Trial balance ' + rowList(x.rows);\n\n// Items to ask the client about.\nfor (const x of by('suspense')) if (x.close !== 0) add('suspense_balance', x, Math.abs(x.close), 'A balance sits in suspense: ' + x.name, 'the ledger \"' + x.name + '\" holds ' + rupees(Math.abs(x.close)) + (x.close > 0 ? ' as a debit' : ' as a credit') + ' at the month end, which means entries were booked without being placed.', trow(x));\nfor (const x of by('cash')) if (x.close < 0) add('cash_negative', x, Math.abs(x.close), 'Cash below nothing: ' + x.name, 'the cash ledger \"' + x.name + '\" shows ' + rupees(Math.abs(x.close)) + ' as a credit balance at the month end, which cash cannot be.', trow(x));\nif (by('stock').length && stockChange === 0 && purchases > 0) add('stock_not_moved', by('stock')[0], 0, 'Stock was not updated', 'the stock ledger did not move this month while ' + rupees(purchases) + ' of purchases were booked, so the gross profit counts every purchase as cost with no stock adjustment.', trow(by('stock')[0]));\nlet bankDiffTotal = 0, bankDiffCount = 0;\nif (input.has_bank) {\n  const stm = bankLines.map((l) => { const f = l.fields || {}; return { rows: (l.rows || []).map(Number), name: txt(f.bank_ledger), key: norm(f.bank_ledger), bal: mm(f.statement_balance) }; });\n  const used = new Set();\n  for (const x of by('bank')) {\n    const s = stm.find((y) => y.key === x.key);\n    if (!s) { add('bank_missing', x, Math.abs(x.close), 'No bank balance sent for ' + x.name, 'the books show ' + rupees(x.close) + ' in \"' + x.name + '\" and the bank balances you sent do not include it, so it was not compared.', trow(x)); r.bank.push(x.name + ': books ' + rupees(x.close) + ', no statement balance sent.'); continue; }\n    used.add(s.key);\n    const d = x.close - s.bal;\n    r.bank.push(x.name + ': books ' + rupees(x.close) + ', bank statement ' + rupees(s.bal) + ', difference ' + rupees(d) + '.');\n    if (Math.abs(d) > tol) { bankDiffTotal += Math.abs(d); bankDiffCount++; add('bank_differs', x, Math.abs(d), 'Bank does not agree with the books: ' + x.name, 'the books show ' + rupees(x.close) + ', the bank statement balance you sent is ' + rupees(s.bal) + ', a difference of ' + rupees(Math.abs(d)) + ' which is more than the ' + rupees(tol) + ' allowed.', trow(x) + '; bank balances ' + rowList(s.rows)); }\n  }\n  for (const s of stm) if (!used.has(s.key)) add('bank_unknown', null, Math.abs(s.bal), 'A bank balance matches no ledger: ' + s.name, 'you sent ' + rupees(s.bal) + ' for \"' + s.name + '\", and the trial balance has no bank ledger of that name.', 'Bank balances ' + rowList(s.rows));\n}\nif (prevOk) {\n  const april = month.slice(5, 7) === '04';\n  for (const x of tb) {\n    const p = prevByKey.get(x.key);\n    if (!p) continue;\n    if ((!april || !PL.includes(x.section)) && x.open !== p.close) add('opening_differs', x, Math.abs(x.open - p.close), 'Opening balance changed: ' + x.name, 'this month opens at ' + rupees(x.open) + ' but last month closed at ' + rupees(p.close) + ', so entries of an earlier month were changed, or this file is for another period.', trow(x) + '; ' + monthWords(prevMonthOf(month)) + ' ' + rowList(p.rows));\n    if (PL.includes(x.section)) {\n      const ch = x.amount - p.amount;\n      if (Math.abs(ch) >= floor && (p.amount === 0 || Math.abs(ch) * 100 >= pct * Math.abs(p.amount))) add('big_change', x, Math.abs(ch), 'Large change: ' + x.name, 'it was ' + rupees(p.amount) + ' last month and is ' + rupees(x.amount) + ' this month, a change of ' + signed(ch) + '. We have not assumed a reason.', trow(x) + '; ' + monthWords(prevMonthOf(month)) + ' ' + rowList(p.rows));\n    }\n  }\n  const now = new Set(tb.map((x) => x.key));\n  for (const p of prevLines) if (!now.has(p.key) && p.close !== 0) add('ledger_missing', p, Math.abs(p.close), 'A ledger left out: ' + p.name, 'it closed last month at ' + rupees(p.close) + ' and is not in this trial balance.', monthWords(prevMonthOf(month)) + ' trial balance ' + rowList(p.rows));\n}\n\n// The report's text.\nconst sec = [['sales', 'Sales and direct income'], ['purchases', 'Purchases'], ['direct_exp', 'Direct expenses'], ['other_income', 'Other income'], ['opex', 'Indirect expenses']];\nconst cmp = (label, now, before) => label + ': ' + rupees(now) + (prevOk ? ' this month, ' + rupees(before) + ' last month, a change of ' + signed(now - before) : '');\nconst pSales = pmoney('sales'), pCost = pmoney('cost_of_sales'), pGross = pmoney('gross_profit'), pOther = pmoney('other_income'), pOpex = pmoney('operating_expenses'), pNet = pmoney('net_profit');\nr.pl.push(cmp('Sales and direct income', sales, pSales), cmp('Cost of sales (purchases and direct expenses)', cost, pCost), cmp('Gross profit', gross, pGross), cmp('Other income', other, pOther), cmp('Indirect expenses', opex, pOpex), cmp('Net profit for the month', net, pNet));\nfor (const [s, label] of sec) for (const x of by(s)) r.detail.push(label + ', ' + x.name + ': ' + rupees(x.amount) + ' (' + trow(x) + ')');\nr.kpi.push(sales > 0 ? 'Gross margin: ' + tenths(bp(gross, sales)) + ' of sales (gross profit ' + rupees(gross) + ' on sales of ' + rupees(sales) + ').' : 'Gross margin: not shown, because sales for the month are ' + rupees(sales) + '.');\nr.kpi.push(sales > 0 ? 'Net margin: ' + tenths(bp(net, sales)) + ' of sales (net profit ' + rupees(net) + ').' : 'Net margin: not shown, because sales for the month are ' + rupees(sales) + '.');\nr.kpi.push(sales > 0 ? 'Indirect expenses: ' + tenths(bp(opex, sales)) + ' of sales (' + rupees(opex) + ').' : 'Indirect expenses as a share of sales: not shown, because sales are ' + rupees(sales) + '.');\nr.kpi.push('Cash and bank at the month end, as the books show it: ' + rupees(cashBank) + '.');\nr.kpi.push('Owed to you by customers, as the ledgers show it (not aged): ' + rupees(receivables) + '.');\nr.kpi.push('Owed by you to suppliers, as the ledgers show it (not aged): ' + rupees(payables) + '.');\nconst exp = [...by('direct_exp'), ...by('opex')].filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount || a.rows[0] - b.rows[0]);\nconst expTotal = sum(exp, (x) => x.amount);\nfor (const x of exp.slice(0, 5)) r.top.push(x.name + ': ' + rupees(x.amount) + ', ' + tenths(bp(x.amount, expTotal)) + ' of these expenses (' + trow(x) + ').');\nif (prevOk) {\n  const moves = tb.filter((x) => PL.includes(x.section) && prevByKey.has(x.key)).map((x) => ({ x, ch: x.amount - prevByKey.get(x.key).amount })).filter((m) => m.ch !== 0);\n  const up = moves.filter((m) => m.ch > 0).sort((a, b) => b.ch - a.ch || a.x.rows[0] - b.x.rows[0]).slice(0, 3), dn = moves.filter((m) => m.ch < 0).sort((a, b) => a.ch - b.ch || a.x.rows[0] - b.x.rows[0]).slice(0, 3);\n  for (const m of up.concat(dn)) r.changed.push(m.x.name + ': ' + signed(m.ch) + ' (' + rupees(prevByKey.get(m.x.key).amount) + ' last month, ' + rupees(m.x.amount) + ' this month; ' + trow(m.x) + ').');\n}\nr.tie.push('The trial balance balances: debits of the month ' + rupees(tb_debits) + ' and credits ' + rupees(tb_credits) + '; opening ' + rupees(opening_dr) + ' on both sides; closing ' + rupees(closing_dr) + ' on both sides.');\nr.tie.push('Every one of its ' + tb.length + ' ledgers is on one line of this report, once, and for each ledger the opening balance plus debits less credits is its closing balance.');\nr.tie.push('Net profit ' + rupees(net) + ' is sales ' + rupees(sales) + ' less cost of sales ' + rupees(cost) + ', plus other income ' + rupees(other) + ', less indirect expenses ' + rupees(opex) + '.');\nif (prevOk) r.tie.push('Every ledger that is in both months opens this month where it closed last month, except those listed above as an opening balance changed.');\nr.unchecked.push(prevOk ? 'Last month is compared ledger by ledger from the trial balance you sent then.' : 'There is no earlier month on this desk, so nothing is compared with last month.');\nif (!input.has_bank) r.unchecked.push('You did not send bank balances, so the bank ledgers are not compared with your bank statements.');\nr.unchecked.push('Money owed to you and by you is shown as the ledgers hold it. It is not listed by invoice or by age.');\nr.unchecked.push('Stock is shown as booked. Nothing here counts or values stock.');\nr.unchecked.push('Budgets, last year and the GST and TDS dues are not part of this report.');\nr.unchecked.push(input.names_client ? 'The trial balance names your business, so it is yours.' : 'The trial balance does not name a business, so we could not check that it is yours.');\nr.unchecked.push('Each ledger is placed on a line by the group it sits in. If a group is placed wrongly in your books, the line is wrong.');\n\nconst month_f = {\n  ledgers_count: tb.length, placed_count: tb.filter((x) => x.section).length, bank_ledgers_count: by('bank').length, rows_off_count: off.length,\n  tb_opening_dr: opening_dr, tb_opening_cr: opening_cr, tb_debits, tb_credits, tb_closing_dr: closing_dr, tb_closing_cr: closing_cr,\n  sales, purchases, direct_expenses: direct, stock_change: stockChange, cost_of_sales: cost, gross_profit: gross, other_income: other, operating_expenses: opex, net_profit: net,\n  cash_bank: cashBank, receivables, payables, gross_margin_bp: sales > 0 ? bp(gross, sales) : 0, net_margin_bp: sales > 0 ? bp(net, sales) : 0,\n  bank_diff_total: bankDiffTotal, bank_diff_count: bankDiffCount, exceptions_count: exceptions.length,\n};\nconst money = ['tb_opening_dr', 'tb_opening_cr', 'tb_debits', 'tb_credits', 'tb_closing_dr', 'tb_closing_cr', 'sales', 'purchases', 'direct_expenses', 'stock_change', 'cost_of_sales', 'gross_profit', 'other_income', 'operating_expenses', 'net_profit', 'cash_bank', 'receivables', 'payables', 'bank_diff_total'];\nfor (const k of money) month_f[k] = { minor: month_f[k], currency: 'INR' };\nfor (const e of exceptions) e.amount = { minor: e.amount, currency: 'INR' };\nr.head_ask = exceptions.length === 1 ? 'One thing needs an answer from you.' : exceptions.length + ' things need an answer from you.';\nr.prev_words = prevOk ? monthWords(prevMonthOf(month)) : '';\nr.has_prev = prevOk;\nreturn { month: month_f, exceptions, r };",
+     "input": {
+      "month": "{{ nodes.month.output.fields.month }}",
+      "has_bank": "{{ nodes.month.output.fields.has_bank | default(false) }}",
+      "names_client": "{{ nodes.month.output.fields.tb_names_client | default(false) }}",
+      "tb_total": "{{ nodes.tb_0.output.total | default(-1) }}",
+      "bank_total": "{{ nodes.bank_0.output.total | default(-1) }}",
+      "bank_0": "{{ nodes.bank_0.output.lines | default([]) }}",
+      "groups": "{{ nodes.groups.output.rows }}",
+      "prev": "{{ nodes.prevq.output.rows.0.fields | default({}) }}",
+      "prev_total": "{{ nodes.prev_0.output.total | default(-1) }}",
+      "params": {
+       "bank_tolerance": "{{ settings.params.bank_tolerance }}",
+       "change_percent": "{{ settings.params.change_percent }}",
+       "change_floor": "{{ settings.params.change_floor }}"
+      },
+      "tb_0": "{{ nodes.tb_0.output.lines | default([]) }}",
+      "tb_1": "{{ nodes.tb_1.output.lines | default([]) }}",
+      "tb_2": "{{ nodes.tb_2.output.lines | default([]) }}",
+      "prev_0": "{{ nodes.prev_0.output.lines | default([]) }}",
+      "prev_1": "{{ nodes.prev_1.output.lines | default([]) }}",
+      "prev_2": "{{ nodes.prev_2.output.lines | default([]) }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 280
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "stuck_c",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "{{ nodes.calc.output.error.message }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 280
+    }
+   },
+   {
+    "id": "stop_c",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 280
+    }
+   },
+   {
+    "id": "calc_bad",
+    "kind": "human",
+    "title": "The month stopped",
+    "config": {
+     "question": "{{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} was not worked out: {{ nodes.calc.output.error.message }} Nothing was prepared. When it is put right, move the month back to ready.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 280
+    }
+   },
+   {
+    "id": "checking",
+    "kind": "tool",
+    "title": "Worked out",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 280
+    }
+   },
+   {
+    "id": "figs",
+    "kind": "tool",
+    "title": "Store the figures",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "ledgers_count": "{{ nodes.calc.output.result.month.ledgers_count }}",
+       "placed_count": "{{ nodes.calc.output.result.month.placed_count }}",
+       "bank_ledgers_count": "{{ nodes.calc.output.result.month.bank_ledgers_count }}",
+       "rows_off_count": "{{ nodes.calc.output.result.month.rows_off_count }}",
+       "tb_opening_dr": "{{ nodes.calc.output.result.month.tb_opening_dr }}",
+       "tb_opening_cr": "{{ nodes.calc.output.result.month.tb_opening_cr }}",
+       "tb_debits": "{{ nodes.calc.output.result.month.tb_debits }}",
+       "tb_credits": "{{ nodes.calc.output.result.month.tb_credits }}",
+       "tb_closing_dr": "{{ nodes.calc.output.result.month.tb_closing_dr }}",
+       "tb_closing_cr": "{{ nodes.calc.output.result.month.tb_closing_cr }}",
+       "sales": "{{ nodes.calc.output.result.month.sales }}",
+       "purchases": "{{ nodes.calc.output.result.month.purchases }}",
+       "direct_expenses": "{{ nodes.calc.output.result.month.direct_expenses }}",
+       "stock_change": "{{ nodes.calc.output.result.month.stock_change }}",
+       "cost_of_sales": "{{ nodes.calc.output.result.month.cost_of_sales }}",
+       "gross_profit": "{{ nodes.calc.output.result.month.gross_profit }}",
+       "other_income": "{{ nodes.calc.output.result.month.other_income }}",
+       "operating_expenses": "{{ nodes.calc.output.result.month.operating_expenses }}",
+       "net_profit": "{{ nodes.calc.output.result.month.net_profit }}",
+       "cash_bank": "{{ nodes.calc.output.result.month.cash_bank }}",
+       "receivables": "{{ nodes.calc.output.result.month.receivables }}",
+       "payables": "{{ nodes.calc.output.result.month.payables }}",
+       "gross_margin_bp": "{{ nodes.calc.output.result.month.gross_margin_bp }}",
+       "net_margin_bp": "{{ nodes.calc.output.result.month.net_margin_bp }}",
+       "bank_diff_total": "{{ nodes.calc.output.result.month.bank_diff_total }}",
+       "bank_diff_count": "{{ nodes.calc.output.result.month.bank_diff_count }}",
+       "exceptions_count": "{{ nodes.calc.output.result.month.exceptions_count }}",
+       "checked_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 280
+    }
+   },
+   {
+    "id": "bal",
+    "kind": "tool",
+    "title": "The trial balance balances",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "tb_balances",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 280
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "tool",
+    "title": "Every row agrees",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "rows_agree",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 280
+    }
+   },
+   {
+    "id": "placed",
+    "kind": "tool",
+    "title": "Every ledger placed once",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "all_placed",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 420
+    }
+   },
+   {
+    "id": "adds",
+    "kind": "tool",
+    "title": "The profit adds up",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "profit_adds_up",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 420
+    }
+   },
+   {
+    "id": "tie_ok",
+    "kind": "condition",
+    "title": "All four hold",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.bal.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.rows.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.placed.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.adds.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 420
+    }
+   },
+   {
+    "id": "stuck_g",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "The figures stored for the month do not tie to its trial balance, so no report was prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 420
+    }
+   },
+   {
+    "id": "stop_g",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 420
+    }
+   },
+   {
+    "id": "gap_bad",
+    "kind": "human",
+    "title": "The month does not tie",
+    "config": {
+     "question": "The figures of {{ nodes.month.output.fields.month }} for {{ nodes.client.output.title }} do not tie to its trial balance, so no report was prepared. Look at the figures on the month.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 420
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "The report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "message": "month-report",
+      "with": {
+       "r": "{{ nodes.calc.output.result.r }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 420
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "No tax advice",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_tax_advice",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 420
+    }
+   },
+   {
+    "id": "shown",
+    "kind": "tool",
+    "title": "Says it is unaudited",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "unaudited_shown",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 420
+    }
+   },
+   {
+    "id": "words_ok",
+    "kind": "condition",
+    "title": "Both hold",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.shown.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 420
+    }
+   },
+   {
+    "id": "stuck_w",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "The report failed its words check, so it was not prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 420
+    }
+   },
+   {
+    "id": "stop_w",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 420
+    }
+   },
+   {
+    "id": "words_bad",
+    "kind": "human",
+    "title": "The report failed its words check",
+    "config": {
+     "question": "The report for {{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} failed its words check, so it was not prepared. Look at the message before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.report.output.body }}"
+    },
+    "position": {
+     "x": 0,
+     "y": 560
+    }
+   },
+   {
+    "id": "each_x",
+    "kind": "each",
+    "title": "Each item found",
+    "config": {
+     "items": "{{ nodes.calc.output.result.exceptions }}"
+    },
+    "position": {
+     "x": 220,
+     "y": 560
+    }
+   },
+   {
+    "id": "x_create",
+    "kind": "tool",
+    "title": "Record the item",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "mm_exception",
+      "fields": {
+       "client": "{{ nodes.client.output.id }}",
+       "month": "{{ nodes.month.output.id }}",
+       "headline": "{{ item.headline }}",
+       "kind": "{{ item.kind }}",
+       "ledger": "{{ item.ledger }}",
+       "amount": "{{ item.amount }}",
+       "detail": "{{ item.detail }}",
+       "rows": "{{ item.rows }}",
+       "found_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 560
+    }
+   },
+   {
+    "id": "report_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "mm_month",
+       "id": "{{ nodes.month.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "mm_month",
+       "id": "{{ nodes.month.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 560
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "clash",
+    "kind": "condition",
+    "title": "Another message about the month waits",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.report_send.output.existing }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 560
+    }
+   },
+   {
+    "id": "stuck_s",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "An earlier message about this month, such as a request for files, still waits for your approval, so the report was not prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 560
+    }
+   },
+   {
+    "id": "stop_s",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 560
+    }
+   },
+   {
+    "id": "clash_note",
+    "kind": "human",
+    "title": "An earlier message waits",
+    "config": {
+     "question": "An earlier message about {{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} still waits for your approval, so the report was not prepared. Approve or decline that message, then move the month back to ready.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 560
+    }
+   },
+   {
+    "id": "reported",
+    "kind": "tool",
+    "title": "Reported",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "report"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 560
+    }
+   },
+   {
+    "id": "stamped",
+    "kind": "tool",
+    "title": "Note the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "reported_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 560
+    }
+   },
+   {
+    "id": "not_yet",
+    "kind": "end",
+    "title": "Not late yet",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 560
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 560
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "waiting"
+   },
+   {
+    "from": "waiting",
+    "to": "each_w"
+   },
+   {
+    "from": "each_w",
+    "to": "files",
+    "port": "item"
+   },
+   {
+    "from": "each_w",
+    "to": "ready_q",
+    "port": "done"
+   },
+   {
+    "from": "files",
+    "to": "in"
+   },
+   {
+    "from": "in",
+    "to": "ready",
+    "port": "yes"
+   },
+   {
+    "from": "in",
+    "to": "late",
+    "port": "no"
+   },
+   {
+    "from": "late",
+    "to": "due"
+   },
+   {
+    "from": "due",
+    "to": "not_yet",
+    "port": "no"
+   },
+   {
+    "from": "due",
+    "to": "client_w",
+    "port": "yes"
+   },
+   {
+    "from": "client_w",
+    "to": "chase_note"
+   },
+   {
+    "from": "chase_note",
+    "to": "chase_send"
+   },
+   {
+    "from": "chase_send",
+    "to": "chased"
+   },
+   {
+    "from": "chase_send",
+    "to": "chase_waits",
+    "port": "error"
+   },
+   {
+    "from": "ready_q",
+    "to": "each_r"
+   },
+   {
+    "from": "each_r",
+    "to": "month",
+    "port": "item"
+   },
+   {
+    "from": "each_r",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "month",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "tb_0"
+   },
+   {
+    "from": "tb_0",
+    "to": "tb_1"
+   },
+   {
+    "from": "tb_1",
+    "to": "tb_2"
+   },
+   {
+    "from": "tb_2",
+    "to": "bank_0"
+   },
+   {
+    "from": "bank_0",
+    "to": "pm"
+   },
+   {
+    "from": "pm",
+    "to": "prevq"
+   },
+   {
+    "from": "prevq",
+    "to": "prev_0"
+   },
+   {
+    "from": "prev_0",
+    "to": "prev_1"
+   },
+   {
+    "from": "prev_1",
+    "to": "prev_2"
+   },
+   {
+    "from": "prev_2",
+    "to": "groups"
+   },
+   {
+    "from": "groups",
+    "to": "calc"
+   },
+   {
+    "from": "calc",
+    "to": "stuck_c",
+    "port": "error"
+   },
+   {
+    "from": "stuck_c",
+    "to": "stop_c"
+   },
+   {
+    "from": "stop_c",
+    "to": "calc_bad"
+   },
+   {
+    "from": "calc",
+    "to": "checking"
+   },
+   {
+    "from": "checking",
+    "to": "figs"
+   },
+   {
+    "from": "figs",
+    "to": "bal"
+   },
+   {
+    "from": "bal",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "placed"
+   },
+   {
+    "from": "placed",
+    "to": "adds"
+   },
+   {
+    "from": "adds",
+    "to": "tie_ok"
+   },
+   {
+    "from": "tie_ok",
+    "to": "report",
+    "port": "yes"
+   },
+   {
+    "from": "tie_ok",
+    "to": "stuck_g",
+    "port": "no"
+   },
+   {
+    "from": "stuck_g",
+    "to": "stop_g"
+   },
+   {
+    "from": "stop_g",
+    "to": "gap_bad"
+   },
+   {
+    "from": "report",
+    "to": "words"
+   },
+   {
+    "from": "words",
+    "to": "shown"
+   },
+   {
+    "from": "shown",
+    "to": "words_ok"
+   },
+   {
+    "from": "words_ok",
+    "to": "report_send",
+    "port": "yes"
+   },
+   {
+    "from": "words_ok",
+    "to": "stuck_w",
+    "port": "no"
+   },
+   {
+    "from": "stuck_w",
+    "to": "stop_w"
+   },
+   {
+    "from": "stop_w",
+    "to": "words_bad"
+   },
+   {
+    "from": "report_send",
+    "to": "clash"
+   },
+   {
+    "from": "report_send",
+    "to": "stuck_s",
+    "port": "error"
+   },
+   {
+    "from": "clash",
+    "to": "stuck_s",
+    "port": "yes"
+   },
+   {
+    "from": "stuck_s",
+    "to": "stop_s"
+   },
+   {
+    "from": "stop_s",
+    "to": "clash_note"
+   },
+   {
+    "from": "clash",
+    "to": "each_x",
+    "port": "no"
+   },
+   {
+    "from": "each_x",
+    "to": "x_create",
+    "port": "item"
+   },
+   {
+    "from": "each_x",
+    "to": "reported",
+    "port": "done"
+   },
+   {
+    "from": "reported",
+    "to": "stamped"
+   }
+  ]
+ }
+}

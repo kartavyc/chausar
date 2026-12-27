@@ -1,0 +1,367 @@
+{
+ "id": "end-engagement",
+ "title": "End an engagement",
+ "summary": "When a client leaves, every invoice still open is withdrawn, which stops its reminders. With your yes, the contact names and email addresses on every invoice are erased for good, history included, outreach removes who its reminders went to, their texts and the replies, and our inbox's copy of those conversations goes too. You are asked to disconnect the client's mailbox. The client then gets a letter, for your approval, saying what those steps answered they removed and kept, why and for how long.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Invoices still open",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "open",
+         "reminding",
+         "promised",
+         "disputed",
+         "decision",
+         "escalated"
+        ]
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_open",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.open.output.rows }}"
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "withdraw",
+    "kind": "tool",
+    "title": "Withdraw it",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "withdraw"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "all",
+    "kind": "tool",
+    "title": "All their invoices",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "erase",
+    "kind": "tool",
+    "title": "Erase the contacts on their invoices for good",
+    "config": {
+     "tool": "objects.erase_fields",
+     "input": {
+      "ids": "{{ nodes.all.output.rows | map(attribute='id') | list }}",
+      "fields": [
+       "debtor_contact",
+       "debtor_email"
+      ]
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "erase_client",
+    "kind": "tool",
+    "title": "Erase who we were allowed to write to",
+    "config": {
+     "tool": "objects.erase_fields",
+     "input": {
+      "ids": [
+       "{{ trigger.client_id }}"
+      ],
+      "fields": [
+       "contacts_allowed"
+      ]
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "forget_out",
+    "kind": "tool",
+    "title": "Remove what outreach holds about their invoices",
+    "config": {
+     "tool": "outreach.forget_about",
+     "input": {
+      "about": "{{ nodes.all.output.rows }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "forget_inbox",
+    "kind": "tool",
+    "title": "Remove those conversations from our inbox",
+    "config": {
+     "tool": "inbox.forget_threads",
+     "input": {
+      "ids": "{{ nodes.forget_out.output.threads }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "end",
+    "kind": "tool",
+    "title": "End the engagement",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "event": "end"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "disconnect",
+    "kind": "human",
+    "title": "Disconnect their mailbox",
+    "config": {
+     "question": "Disconnect {{ nodes.client.output.title }}'s mailbox in Connections. Only you can, and until you do it stays on your list of things to do.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "Done, or I will now"
+      }
+     ],
+     "details": "The closing letter says whether it is disconnected when the letter is written, and tells the client how to withdraw our access at their side."
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the closing note",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "message": "engagement-ended",
+      "with": {
+       "erased": "{{ nodes.erase.output }}",
+       "forgot": "{{ nodes.forget_out.output }}",
+       "inbox": "{{ nodes.forget_inbox.output }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "od_client",
+       "id": "{{ trigger.client_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_client",
+       "id": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Ended",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "open"
+   },
+   {
+    "from": "open",
+    "to": "each_open"
+   },
+   {
+    "from": "each_open",
+    "port": "item",
+    "to": "withdraw"
+   },
+   {
+    "from": "each_open",
+    "port": "done",
+    "to": "all"
+   },
+   {
+    "from": "all",
+    "to": "erase"
+   },
+   {
+    "from": "erase",
+    "to": "erase_client"
+   },
+   {
+    "from": "erase_client",
+    "to": "forget_out"
+   },
+   {
+    "from": "forget_out",
+    "to": "forget_inbox"
+   },
+   {
+    "from": "forget_inbox",
+    "to": "end"
+   },
+   {
+    "from": "end",
+    "to": "disconnect"
+   },
+   {
+    "from": "disconnect",
+    "port": "done",
+    "to": "note"
+   },
+   {
+    "from": "note",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   }
+  ]
+ }
+}

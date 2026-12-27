@@ -1,0 +1,191 @@
+{
+ "id": "forget",
+ "title": "Erase people who have left",
+ "summary": "For everybody whose last letter has left, everything the desk holds about them is erased: their profile, answers, papers, jobs, interviews and the letters between you. Chausar asks for your yes for each person before it does, because it cannot be undone. An issued invoice is kept, as the last letter said. A fee that was agreed and not billed yet cannot be billed afterwards.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "leaving",
+    "kind": "tool",
+    "title": "Who is leaving",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "leaving"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each of them",
+    "config": {
+     "items": "{{ nodes.leaving.output.rows }}"
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "told",
+    "kind": "tool",
+    "title": "Has the last letter left?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "was_told",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_told",
+    "kind": "condition",
+    "title": "Were they told?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.told.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_yet",
+    "kind": "end",
+    "title": "The last letter still waits, so nothing is erased yet",
+    "config": {},
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "erase",
+    "kind": "tool",
+    "title": "Erase them everywhere",
+    "config": {
+     "tool": "careers.candidate_erase",
+     "input": {
+      "id": "{{ item.fields.candidate }}",
+      "why": "They left and were told what is erased."
+     }
+    },
+    "on_error": "branch",
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "kept",
+    "kind": "end",
+    "title": "Not erased. They are asked about again the next time",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone",
+    "kind": "end",
+    "title": "Erased",
+    "config": {},
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Nobody else is leaving",
+    "config": {},
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "leaving"
+   },
+   {
+    "from": "leaving",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "told",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "told",
+    "to": "is_told"
+   },
+   {
+    "from": "is_told",
+    "to": "erase",
+    "port": "yes"
+   },
+   {
+    "from": "is_told",
+    "to": "not_yet",
+    "port": "no"
+   },
+   {
+    "from": "erase",
+    "to": "gone"
+   },
+   {
+    "from": "erase",
+    "to": "kept",
+    "port": "error"
+   }
+  ],
+  "inputs": []
+ }
+}

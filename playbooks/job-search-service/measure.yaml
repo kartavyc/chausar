@@ -1,0 +1,75 @@
+metrics:
+  - id: active_candidates
+    title: Active candidates
+    definition: People whose profile is confirmed and for whom jobs are being looked for.
+    query: {type: js_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: waiting_list
+    title: On the waiting list
+    definition: People who signed up and whom you have not chosen yet.
+    query: {type: js_client, where: [{field: state, op: eq, value: enquired}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: waiting_for_them
+    title: Waiting for a candidate's answer
+    definition: People we asked something who have not answered yet. Each of them holds up their own search.
+    query: {type: js_client, where: [{field: state, op: in, value: [invited, joining, active]}, {field: asked, op: in, value: [agreement, answers, profile, choice, papers, email, time, interview, fee]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: emails_agreed
+    title: Emails to employers the candidate agreed to
+    definition: Emails whose exact words the candidate said yes to. Those that were answered are counted too.
+    query: {type: js_email, where: [{field: state, op: in, value: [agreed, answered]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: emails_answered
+    title: Emails an employer answered
+    definition: Any answer counts, also a no. An automatic answer does not.
+    query: {type: js_email, where: [{field: state, op: eq, value: answered}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: fees_agreed
+    title: People who agreed to the fee
+    definition: Files with the day the person agreed to your price in writing.
+    query: {type: js_client, where: [{field: fee_agreed_on, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: places_written
+    title: Communities written to
+    definition: Alumni groups, communities and placement cells that had our one note.
+    query: {type: js_place, where: [{field: state, op: in, value: [written, sharing]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Job search desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: active, kind: stat, title: Active candidates, metric: active_candidates, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: list, kind: stat, title: On the waiting list, metric: waiting_list, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: answers, kind: stat, title: Waiting for an answer, metric: waiting_for_them, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - id: open
+            kind: queue
+            title: Whom we asked what
+            query: {type: js_client, where: [{field: state, op: in, value: [invited, joining, active]}, {field: asked, op: ne, value: nothing}], sort: [{field: asked_on, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: monthly-letters
+    cadence: monthly
+    reads: [waiting_for_them, emails_agreed, emails_answered]
+    question: At which question do people stop answering, and which emails to employers got an answer?
+    who: owner
+    may_change:
+      - New wording for a letter, which you approve before it replaces the old one.
+      - The length of a list and the days before a new question, through your answers.
+  - id: quarterly-hours
+    cadence: quarterly
+    reads: [active_candidates, fees_agreed]
+    question: How many hours did a person really take, and does the price you decided still cover them?
+    who: owner
+    may_change:
+      - Replace the estimated hours and weeks in the economics with what you measured.
+      - The price, only by you, under Job search, Terms.

@@ -1,0 +1,14 @@
+# A line copied from a rival's page uses a word that accuses somebody of something. The brief that would carry it is not prepared, the owner is told,
+# and nothing is sent. The client is ended at the end so later runs do not meet it. Every approval and choice is the scenario's, standing in for the owner as a test.
+id: accusing-words
+title: "A brief that would accuse a rival is held back"
+kind: edge
+fixtures:
+  - fixtures/loom-brief.yaml
+model: []
+steps:
+  - {"workflow": {"id": "prepare-briefs", "choices": {"fix": "seen"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}
+  - {"call": {"op": "objects.query", "input": {"type": "cm_brief", "where": [{"field": "client", "op": "eq", "value": "$fixture:hemp"}], "limit": 200}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:hemp", "event": "end"}, "expect": {}}}

@@ -1,0 +1,429 @@
+/** The dialog for a provider that needs something from the person: a key, a sign-in, or an install. */
+import { useMutation } from "@tanstack/react-query";
+import { type FormEvent, useRef, useEffect, useEffectEvent, useState } from "react";
+import {
+  asError,
+  type EngineError,
+  type Output,
+  type Provider,
+  useAction,
+  useCurrentServer,
+  useOp,
+} from "@/engine";
+import type { SignIn } from "@/contracts";
+import { t } from "@/i18n";
+import { Button, Code, CopyButton, Dialog, ErrorNote, Field, Input, Select, Spinner, confirm } from "@/kit";
+import { isModelServer } from "./local-models";
+import { ManualModel, useAccountSetup } from "./accounts";
+import { useAsk, useAsking } from "./ask";
+import { type Next, nextFor } from "./next";
+import { said as engine } from "@/i18n/said";
+import { said } from "./said";
+
+type Props = {
+  p: Provider;
+  step: Next;
+  /** It was chosen and asked, however that went. */
+  onSettled: (p: Provider) => void;
+  /** It is there now and can be chosen. */
+  onFound: (p: Provider) => void;
+  /** The person did what a command said: connect it, which asks first where that is needed. */
+  onConnect: () => void;
+  onClose: () => void;
+};
+
+export function ConnectDialog({ p: given, step, onSettled, onFound, onConnect, onClose }: Props) {
+  // The provider may finish elsewhere, in a browser or a terminal. The engine says when it has.
+  const live = useOp("providers.list", {}).data?.find((x) => x.id === given.id);
+  const p = live ?? given;
+  const done = useEffectEvent(() => onFound(p));
+  const there = (x: Provider) => !asksFor(nextFor(x));
+  // Against how it was when this opened: what the row hands down changes in the same moment as `live`.
+  const [before] = useState(() => there(given));
+  const ready = step !== "key" && there(p) && !before;
+  useEffect(() => {
+    if (ready) done();
+  }, [ready]);
+  if (step === "key") return <KeyDialog p={p} onSettled={onSettled} onClose={onClose} />;
+  if (step === "sign_in")
+    return <SignInDialog p={p} onFound={onFound} onConnect={onConnect} onClose={onClose} />;
+  if (step === "model") return <ModelDialog p={p} onSettled={onSettled} onClose={onClose} />;
+  if (step === "hosts") return <HostsDialog p={p} onSettled={onSettled} onClose={onClose} />;
+  return <SetUpDialog p={p} onFound={onFound} onClose={onClose} />;
+}
+/** Steps the person takes in a dialog here. */
+export const asksFor = (n: Next | null): n is Next =>
+  n === "key" || n === "sign_in" || n === "set_up" || n === "model" || n === "hosts";
+
+/**
+ * What connecting does outside Chausar, and what Chausar cannot control about it, read before
+ * anything of it is started. True only when the person agreed.
+ */
+export const agreeTo = (name: string, what: string, note?: string | null) =>
+  confirm({
+    title: t("Before you connect {name}", { name }),
+    about: (
+      <>
+        <span className="block">{said(name, what)}</span>
+        {note && <span className="mt-3 block">{said(name, note)}</span>}
+      </>
+    ),
+    action: t("Agree and connect"),
+  });
+
+type Part = Omit<Props, "step" | "onSettled" | "onConnect">;
+
+/** Only a web address is ever offered as a link, whatever the engine sends. */
+const web = (url: string | null | undefined) => (url && /^https?:\/\//.test(url) ? url : undefined);
+const Out = ({ to, children, main }: { to: string; children: string; main?: boolean }) => (
+  <Button asChild kind={main ? "primary" : "plain"} className="self-start">
+    <a href={to} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  </Button>
+);
+
+export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
+  const field = useRef<HTMLInputElement>(null);
+  const [entered, setEntered] = useState(false);
+  const [error, failed] = useState<EngineError>();
+  const [pending, sending] = useState(false);
+  const clear = () => {
+    if (field.current) field.current.value = "";
+    setEntered(false);
+  };
+  const setup = useAccountSetup();
+  const [model, setModel] = useState(p.manual_model ?? "");
+  const [address, setAddress] = useState(p.base_url ?? "");
+  const talk = useAsk();
+  const asking = useAsking()[p.id];
+  const page = web(p.key_page);
+  const own = p.kind === "local";
+  const server = setup && own && p.custom;
+  const moved = own && address.trim() !== (p.base_url ?? "");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const key = field.current?.value.trim();
+    if (pending || (!own && !key)) return;
+    // Never leave the key in query history or the field after submitting.
+    clear();
+    sending(true);
+    failed(undefined);
+    try {
+      onSettled(
+        await talk.connect({
+          id: p.id,
+          key: key || undefined,
+          base_url: moved ? address.trim() : undefined,
+          manual_model:
+            server && (moved || model.trim() !== (p.manual_model ?? "")) ? model.trim() : undefined,
+        }),
+      );
+    } catch (e) {
+      failed(asError(e));
+    } finally {
+      sending(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("Connect {name}", { name: p.name })}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button
+            kind="primary"
+            type="submit"
+            form="key"
+            busy={pending}
+            why={!own && !entered && t("Paste the key first")}
+          >
+            {isModelServer(p)
+              ? t("Connect and list models")
+              : asking
+                ? t("Asking it one short question")
+                : t("Connect")}
+          </Button>
+        </>
+      }
+    >
+      <form id="key" onSubmit={submit} className="flex flex-col gap-4">
+        <Field
+          label={t("Key")}
+          optional={own}
+          error={error && `${engine(error.message)} ${engine(error.recovery ?? "")}`}
+          hint={t("Kept encrypted where Chausar runs, and never shown again.")}
+        >
+          <Input
+            type="password"
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            ref={field}
+            disabled={pending}
+            onChange={(e) => setEntered(!!e.target.value.trim())}
+          />
+        </Field>
+        {own && (
+          <Field label={t("Address")} optional>
+            <Input
+              value={address}
+              placeholder="http://127.0.0.1:11434/v1"
+              spellCheck={false}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                clear();
+              }}
+            />
+          </Field>
+        )}
+        {server && <ManualModel value={model} onChange={setModel} />}
+        {p.custom && p.works_here != null && (
+          <p className="text-sm text-mute">
+            {t(
+              "Changing the key or address limits this connection to this workspace again. One short test may cost money.",
+            )}
+          </p>
+        )}
+        {page && (
+          <a href={page} target="_blank" rel="noreferrer" className="self-start underline underline-offset-3">
+            {t("Get a key from {name}", { name: p.name })}
+          </a>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
+/** Its own choice of model is not there for this account, so another one is asked and then kept. */
+function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
+  const [model, setModel] = useState<string>();
+  const talk = useAsk();
+  const choose = useAction("providers.set_default");
+  const ask = useMutation<Output<"providers.test">, EngineError, string>({
+    mutationFn: (m) => talk.ask(p.id, m),
+    onSuccess: (r, m) => {
+      if (!r.ok) return;
+      // Where it is the usual AI, the model that replied becomes the usual model with it.
+      if (p.default) choose.mutate({ id: p.id, model: m });
+      onSettled(r.provider);
+    },
+  });
+  const wrong = ask.error?.message ?? (ask.data?.ok === false && ask.data.message);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("Choose a model")}
+      about={p.reason && said(p.name, p.reason)}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button
+            kind="primary"
+            busy={ask.isPending}
+            why={!model && t("Choose a model first")}
+            onClick={() => model && ask.mutate(model)}
+          >
+            {ask.isPending ? t("Asking it one short question") : t("Use it")}
+          </Button>
+        </>
+      }
+    >
+      <Field label={t("Model")} error={wrong || undefined}>
+        <Select
+          value={model}
+          onChange={setModel}
+          options={p.models.map((m) => ({ value: m.id, label: m.name || m.id }))}
+        />
+      </Field>
+    </Dialog>
+  );
+}
+
+function SignInDialog({ p, onFound, onConnect, onClose }: Part & { onConnect: () => void }) {
+  const server = useCurrentServer();
+  // In a browser elsewhere, a page that returns to the engine's own computer would go nowhere.
+  const here = /^(localhost|127\.|\[::1\])/.test(new URL(server.url).host);
+  const start = useAction("providers.sign_in", { quiet: true });
+  const cancel = useAction("providers.sign_in_cancel");
+  const check = useAction("providers.detect", {
+    onSuccess: (list) => {
+      const now = list.find((x) => x.id === p.id);
+      if (now) onFound(now);
+    },
+  });
+  const begin = () => start.mutate({ id: p.id, way: here ? "browser" : "code" });
+  const onOpen = useEffectEvent(begin);
+  useEffect(() => onOpen(), []);
+  const step = start.data;
+  const waits = step?.step === "open_url" || step?.step === "code";
+  const close = () => {
+    if (waits) cancel.mutate({ id: p.id });
+    onClose();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && close()}
+      title={t("Sign in to {name}", { name: p.name })}
+      about={t("You sign in with its maker. Chausar never sees your password.")}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          {step?.step === "command" ? (
+            // The command signed it in somewhere Chausar has to take over, which connecting does.
+            <Button kind="primary" onClick={onConnect}>
+              {t("Connect")}
+            </Button>
+          ) : (
+            // Always there once it has begun: nobody should be held here by news that does not come.
+            step && (
+              <Button kind="primary" busy={check.isPending} onClick={() => check.mutate({ id: p.id })}>
+                {t("I have signed in")}
+              </Button>
+            )
+          )}
+        </>
+      }
+    >
+      {start.error ? (
+        <ErrorNote error={start.error} onRetry={begin} />
+      ) : step ? (
+        <Step step={step} name={p.name} />
+      ) : (
+        <Spinner label={t("Opening sign-in")} />
+      )}
+      {waits && (
+        <p className="mt-5 flex items-center gap-2 text-fg2" role="status">
+          <Spinner /> {t("Waiting for you to finish there")}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+function Step({ step, name }: { step: SignIn; name: string }) {
+  if (step.step === "done") return <p>{t("You are signed in already.")}</p>;
+  if (step.step === "command")
+    return (
+      <div className="flex flex-col gap-2">
+        <p>{step.note ? said(name, step.note) : t("Run this in a terminal and follow it.")}</p>
+        <Code value={step.command} className="[&_pre]:break-all [&_pre]:whitespace-pre-wrap" />
+      </div>
+    );
+  const url = web(step.url);
+  return (
+    <div className="flex flex-col gap-3">
+      {step.step === "code" && (
+        <div>
+          <p className="text-fg2">{t("Type this code on the page")}</p>
+          <p className="mt-1 flex items-center gap-2 font-mono text-xl tracking-widest">
+            {step.code}
+            <CopyButton text={step.code} label={t("Copy the code")} />
+          </p>
+        </div>
+      )}
+      {url && (
+        <Out to={url} main>
+          {t("Open the sign-in page")}
+        </Out>
+      )}
+    </div>
+  );
+}
+
+/** A shut-in program asked for addresses it may not reach. Allowed only if they are its maker's. */
+function HostsDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
+  const talk = useAsk();
+  const asked = p.fix?.hosts ?? [];
+  const allow = useMutation<Provider, EngineError>({
+    // The list replaces the one before, so the addresses allowed earlier go with it.
+    mutationFn: () => talk.allow({ id: p.id, hosts: [...new Set([...(p.hosts ?? []), ...asked])] }),
+    onSuccess: onSettled,
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t("Let {name} reach more addresses", { name: p.name })}
+      about={t(
+        "{name} tried to reach these and Chausar stopped it. Allow them only if they belong to {name}.",
+        {
+          name: p.name,
+        },
+      )}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button
+            kind="primary"
+            busy={allow.isPending}
+            why={!asked.length && t("Nothing to allow")}
+            onClick={() => allow.mutate()}
+          >
+            {allow.isPending ? t("Asking it one short question") : t("Allow and test")}
+          </Button>
+        </>
+      }
+    >
+      <ul className="flex flex-col gap-1 font-mono text-sm break-all" aria-label={t("Addresses")}>
+        {asked.map((h) => (
+          <li key={h}>{h}</li>
+        ))}
+      </ul>
+      {allow.error && <ErrorNote error={allow.error} />}
+    </Dialog>
+  );
+}
+
+/** Something to do on the computer itself: install it, start it, or download a model. */
+function SetUpDialog({ p, onFound, onClose }: Part) {
+  const [still, setStill] = useState(false);
+  const check = useAction("providers.detect", {
+    onSuccess: (list) => {
+      const now = list.find((x) => x.id === p.id);
+      if (!now) return;
+      if (now.state === p.state && now.fix?.kind === p.fix?.kind) setStill(true);
+      else onFound(now);
+    },
+  });
+  const page = web(p.fix?.url);
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={p.fix?.label ?? p.name}
+      about={p.reason && said(p.name, p.reason)}
+      width="sm"
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Close")}</Button>
+          <Button kind="primary" busy={check.isPending} onClick={() => check.mutate({ id: p.id })}>
+            {t("Check again")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {p.fix?.command && (
+          <>
+            <p>{t("Run this in a terminal on the computer where Chausar runs.")}</p>
+            <Code value={p.fix.command} className="[&_pre]:break-all [&_pre]:whitespace-pre-wrap" />
+          </>
+        )}
+        {page && <Out to={page}>{t("Open its instructions")}</Out>}
+        {still && !check.isPending && (
+          <p role="status" className="text-fg2">
+            {t("Not there yet. Finish the step above, then check again.")}
+          </p>
+        )}
+      </div>
+    </Dialog>
+  );
+}

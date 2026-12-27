@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: scope-change
+version: 1.0.0
+title: Scope change review
+summary: Compares a new request with the agreed scope and drafts options for time, cost and trade-offs.
+category: delivery
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [delivery]

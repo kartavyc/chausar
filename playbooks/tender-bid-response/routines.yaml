@@ -1,0 +1,16 @@
+routines:
+  - id: find-clients
+    title: Find businesses to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-clients}
+    why: A small weekly batch lets you read every note and change it until you would sign it.
+  - id: remind-deadlines
+    title: Remind clients of closing days
+    schedule: {working_days: true, at: "09:00"}
+    do: {workflow: remind-deadlines}
+    why: A bid missed by a day is a bid lost, so each client is reminded twice, once early and once late.
+  - id: bid-billing
+    title: Bill finished bid packs
+    schedule: {monthly: 1, at: "09:30"}
+    do: {workflow: bid-billing}
+    why: On the first of the month, for the packs handed over and not yet billed.

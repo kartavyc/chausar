@@ -1,0 +1,84 @@
+# Desktop and mobile apps
+
+## Desktop (Tauri 2, `apps/desktop`)
+
+`scripts/desktop.sh` (or `just desktop`) builds the release engine, copies it in as the `chausar`
+sidecar, builds and copies `ui/dist`, and bundles
+`dist/desktop/Chausar.app` and the `.dmg`, ad-hoc signed. `the optional local Chausar.command launcher`
+opens the app (and builds it the first time).
+
+What the shell does:
+
+- Attaches to the engine already running for the home, or starts one detached. If it dies the
+  supervisor starts it again within about 3 s; if its version differs from the bundled one it is
+  replaced. A damaged database brings up a choice: the latest backup, empty data, or later.
+- Hands the UI its address and owner token through an initialisation script that runs only on the
+  app's own origin, never in a URL or on disk.
+- Closing the window hides it; work carries on. Quit asks whether to keep work running or stop it.
+- Menu bar: the two-tile logo, still when idle, the second tile stepping (at most twice a second,
+  not at all with reduced motion) when work runs, and a small dot when something needs you. The
+  menu shows what is running, opens windows, the compact always-on-top window
+  (Cmd+Shift+Space), and Start at login.
+- Notifications for new approvals open that approval; the dock badge counts only what needs you.
+- `chausar://open/<path>` and `chausar://pair?code=...` deep links; dropped files reach the UI as
+  a `files-dropped` event.
+- Window size and place are remembered; any number of windows.
+
+Testing a build without touching your own data: `CHAUSAR_HOME=$(mktemp -d)
+CHAUSAR_ADDR=127.0.0.1:48860 CHAUSAR_KEY=file dist/desktop/Chausar.app/Contents/MacOS/chausar-desktop`.
+
+### Desktop updates
+
+Settings → This device → App updates shows the installed version. A local build has no
+update address or release key and needs manual replacement. In a release build the first
+network request happens when you choose **Check for updates**. Save work in every window
+before **Install and restart**. A second check must find the same version and signature.
+Tauri verifies the downloaded package and its signed version before installation. A failed
+check, a changed release or a failed installation requires another explicit check.
+
+#### Before publishing a release
+
+1. Bump the version in `apps/desktop/src-tauri/tauri.conf.json`. A GitHub tag must match it
+   exactly, including the leading `v` on the tag. Use `UPDATER=1` for signed builds. The
+   release workflow sets this automatically. Local builds leave it unset.
+2. Configure repository variables and secrets below. Never commit signing credentials.
+   The public key must be the Tauri public key for the password-protected release key pair.
+   Keep it stable across releases so installed copies can verify the next package.
+
+| Required for | Configuration |
+|---|---|
+| Updates | Set repository variables `CHAUSAR_UPDATE_URL` (public HTTPS address of the static feed, without query parameters) and `CHAUSAR_UPDATE_PUBLIC_KEY`. Set secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. |
+| macOS | Set secrets `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` (Developer ID Application), `APPLE_ID`, `APPLE_PASSWORD` (app-specific) and `APPLE_TEAM_ID`. |
+| Windows | Provide a Windows runner with an installed Authenticode certificate. Set variables `WINDOWS_SIGNING_RUNNER` (runner label), `WINDOWS_CERTIFICATE_THUMBPRINT` and `WINDOWS_TIMESTAMP_URL` (HTTPS). A stock runner lacks the certificate. |
+
+3. Run `node --test scripts/desktop-updates.test.mjs` to exercise the release checks locally
+   with synthetic metadata. The workflow packages artifacts for review. It checks the
+   presence, freshness, signing key identifier and version metadata of signature files
+   before upload. These checks do not verify the package bytes.
+4. The workflow does not host the feed or publish updates. Test installation in an isolated
+   copy of the previous signed version first. Publish immutable packages to HTTPS and then
+   publish Tauri's static feed containing `version` and `platforms`. For every supported
+   platform, architecture and installer type, include its HTTPS `url` and the full contents
+   of its corresponding `.sig` as `signature`. Verify **Check for updates** and restart on
+   each supported platform before making the feed available to users.
+
+Until the app is signed with a Developer ID, the engine key goes in the macOS keychain through
+`/usr/bin/security` so unsigned rebuilds do not prompt each time (`docs/operations.md`).
+
+Linux (`deb`, `rpm`, `AppImage`) and Windows (`nsis`, `msi`) bundles are configured and built by
+the release workflow; they were not built on this Mac.
+
+## Phone
+
+The engine serves a web app: manifest, icons, a service worker that keeps the shell and the last
+read data for offline viewing, and `/pair` for pairing with the phone's camera (scan the QR from
+`devices.pair_start`). Web push needs the engine reached over HTTPS (see `deploy/README.md`); the
+service worker handles push and notification clicks, but subscribing and sending are not built
+yet, because sending goes through the browser vendor's push service and nothing may leave this
+machine while building.
+
+Tauri mobile is not scaffolded: `tauri ios init` needs full Xcode (only the Command Line Tools are
+installed here) and an Apple Developer team for signing; `tauri android init` needs the Android
+SDK and NDK, which are not installed. With those in place, `npx tauri ios init` and
+`npx tauri android init` in `apps/desktop` are the next step; the shell's code already marks the
+desktop-only plugins with `cfg(desktop)`.

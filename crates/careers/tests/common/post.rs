@@ -1,0 +1,224 @@
+//! An inbox as the real outreach module sees it: it asks `outreach.preflight` before anything goes,
+//! keeps a receipt for each send, and can lose track. Nothing leaves the process.
+
+use chausar_kernel::testkit;
+use chausar_kernel::{
+    Actor, Code, Ctx, Dispatch, Effect, Error, Kernel, Module, NewEvent, Op, Result, Setup,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Debug)]
+pub struct Letter {
+    pub id: String,
+    pub key: String,
+    pub thread: String,
+    pub out: bool,
+    pub to: String,
+    pub from: String,
+    pub text: String,
+    pub state: String,
+    pub receipt: Option<String>,
+    pub at: i64,
+}
+#[derive(Default)]
+pub struct Room {
+    /// What really left, in order.
+    pub left: Vec<Letter>,
+    pub all: Vec<Letter>,
+    /// It leaves, and the answer never arrives.
+    pub loses: bool,
+    /// Why preflight held something back.
+    pub held: Vec<Value>,
+}
+#[derive(Clone, Default)]
+pub struct Post(pub Arc<Mutex<Room>>);
+
+#[derive(Deserialize, JsonSchema)]
+struct Any(Value);
+#[derive(Serialize, JsonSchema)]
+struct Out(Value);
+
+impl Post {
+    pub fn left(&self, to: &str) -> Vec<Letter> {
+        self.0.lock().unwrap().left.iter().filter(|l| l.to == to).cloned().collect()
+    }
+    pub fn loses(&self, yes: bool) {
+        self.0.lock().unwrap().loses = yes;
+    }
+    fn set(&self, id: &str, state: &str, receipt: Option<String>) {
+        if let Some(l) = self.0.lock().unwrap().all.iter_mut().find(|l| l.id == id) {
+            l.state = state.into();
+            l.receipt = receipt.or(l.receipt.take());
+        }
+    }
+    async fn send(&self, c: Ctx, i: Value) -> Result<Value> {
+        let s = |k: &str| i[k].as_str().unwrap_or_default().to_string();
+        let l = {
+            let mut r = self.0.lock().unwrap();
+            match r.all.iter().find(|l| l.key == s("key")).cloned() {
+                Some(l) if l.state == "sent" => return Ok(said(&l)),
+                Some(l) if l.state == "uncertain" => {
+                    return Err(Error::new(Code::Uncertain, "We cannot tell.")
+                        .data(json!({"message_id": l.id, "receipt_id": l.receipt})));
+                }
+                Some(l) => l,
+                None => {
+                    let n = r.all.len();
+                    let to = match i["thread_id"].as_str() {
+                        Some(t) => r
+                            .all
+                            .iter()
+                            .find(|l| l.thread == t && l.out)
+                            .map(|l| l.to.clone())
+                            .unwrap_or_default(),
+                        None => s("to"),
+                    };
+                    let l = Letter {
+                        id: format!("msg_{n}"),
+                        key: s("key"),
+                        thread: i["thread_id"].as_str().map_or_else(|| format!("thr_{n}"), Into::into),
+                        out: true,
+                        to,
+                        from: i["from"]["connection_id"].as_str().unwrap_or("first").into(),
+                        text: s("text"),
+                        state: "draft".into(),
+                        receipt: None,
+                        at: c.k.now(),
+                    };
+                    r.all.push(l.clone());
+                    l
+                }
+            }
+        };
+        let channel = if l.to.contains('@') { "gmail" } else { "whatsapp" };
+        let v = c
+            .k
+            .ctx(Actor::system("inbox"), Some(c.workspace()?))
+            .call("outreach.preflight", json!({"channel": channel, "to": l.to, "text": l.text, "subject": i["subject"], "reply_to_thread": l.thread, "purpose": i["purpose"], "about": i["about"], "from": i["from"]}))
+            .await?;
+        if v["ok"] != true {
+            self.0.lock().unwrap().held.push(v["blocks"].clone());
+            return Err(Error::new(
+                Code::Denied,
+                v["blocks"][0]["message"].as_str().unwrap_or("Not sent.").to_string(),
+            )
+            .data(json!({"blocks": v["blocks"]})));
+        }
+        let (me, id, loses) = (self.clone(), l.id.clone(), self.0.lock().unwrap().loses);
+        let r = c
+            .external("stub.send", &format!("inbox:{}", l.id), "Send a message", json!({}), || async move {
+                let mut r = me.0.lock().unwrap();
+                let gone = r.all.iter().find(|l| l.id == id).cloned().expect("letter");
+                r.left.push(gone);
+                if loses {
+                    Dispatch::Unknown("The line dropped.".into())
+                } else {
+                    Dispatch::Confirmed(json!({"id": format!("ext_{id}")}))
+                }
+            })
+            .await;
+        match r {
+            Ok(r) => {
+                self.set(&l.id, "sent", Some(r.id.clone()));
+                Ok(said(&Letter { state: "sent".into(), receipt: Some(r.id), ..l }))
+            }
+            Err(e) => {
+                let receipt = e.data.as_ref().and_then(|d| d["receipt_id"].as_str()).map(str::to_string);
+                self.set(
+                    &l.id,
+                    if e.code == Code::Uncertain { "uncertain" } else { "failed" },
+                    receipt.clone(),
+                );
+                Err(e.data(json!({"message_id": l.id, "receipt_id": receipt})))
+            }
+        }
+    }
+    /// Someone writes back.
+    pub fn receive(&self, k: &Kernel, from: &str, thread: Option<&str>, text: &str, auto: bool) {
+        self.receive_about(k, from, thread, None, text, auto);
+    }
+    pub fn receive_about(
+        &self,
+        k: &Kernel,
+        from: &str,
+        thread: Option<&str>,
+        subject: Option<&str>,
+        text: &str,
+        auto: bool,
+    ) {
+        let (id, thread) = {
+            let mut r = self.0.lock().unwrap();
+            let n = r.all.len();
+            let thread = thread.map_or_else(|| format!("thr_{n}"), str::to_string);
+            r.all.push(Letter {
+                id: format!("msg_{n}"),
+                key: String::new(),
+                thread: thread.clone(),
+                out: false,
+                to: String::new(),
+                from: from.into(),
+                text: text.into(),
+                state: String::new(),
+                receipt: None,
+                at: k.now(),
+            });
+            (format!("msg_{n}"), thread)
+        };
+        let data = json!({
+            "message_id": id, "thread_id": thread, "channel": if from.contains('@') { "gmail" } else { "whatsapp" }, "from": from, "subject": subject,
+            "external_id": format!("ext_{id}"), "rfc_message_id": null, "in_reply_to": null, "references": null, "auto_submitted": auto.then_some("auto-replied"), "precedence": null, "x_autoreply": null,
+            "delivery_failure": false, "group": false, "opted_out": false, "untrusted": true, "preview": text
+        });
+        let ws = testkit::first_workspace(k);
+        k.db().write(|tx| tx.emit(NewEvent::new(&ws, "inbox", "received", &thread, data))).unwrap();
+    }
+    fn thread(&self, id: &str) -> Value {
+        let r = self.0.lock().unwrap();
+        let all: Vec<&Letter> = r.all.iter().filter(|l| l.thread == id).collect();
+        let people: Vec<Value> = all
+            .iter()
+            .filter(|l| !l.out)
+            .map(|l| json!({"id": format!("idn_{}", l.from), "channel": "gmail", "address": l.from}))
+            .collect();
+        let messages: Vec<Value> = all
+            .iter()
+            .map(|l| json!({"id": l.id, "external_id": format!("ext_{}", l.id), "thread_id": id, "direction": if l.out { "out" } else { "in" }, "identity_id": format!("idn_{}", l.from), "text": l.text, "subject": null, "received_at": l.at, "sent_at": l.at, "meta": {}}))
+            .collect();
+        json!({"thread": {"id": id, "external_thread": format!("out_{id}")}, "person": {"identities": people}, "messages": messages})
+    }
+}
+fn said(l: &Letter) -> Value {
+    json!({"state": l.state, "message": {"id": l.id, "thread_id": l.thread, "external_id": format!("ext_{}", l.id), "receipt_id": l.receipt, "meta": {}}})
+}
+impl Module for Post {
+    fn name(&self) -> &'static str {
+        "post"
+    }
+    fn register(&self, s: &mut Setup) {
+        let p = self.clone();
+        s.ops.add(Op::new(Effect::Send, "inbox.send", "Send a message"), move |c: Ctx, i: Any| {
+            let p = p.clone();
+            async move { p.send(c, i.0).await.map(Out) }
+        });
+        let p = self.clone();
+        s.ops.add(Op::read("inbox.thread", "Open a conversation"), move |_: Ctx, i: Any| {
+            let p = p.clone();
+            async move { Ok(Out(p.thread(i.0["id"].as_str().unwrap_or_default()))) }
+        });
+        let p = self.clone();
+        s.ops.add(Op::write("inbox.discard", "Throw away a draft"), move |_: Ctx, i: Any| {
+            let p = p.clone();
+            async move {
+                p.set(i.0["id"].as_str().unwrap_or_default(), "discarded", None);
+                Ok(chausar_kernel::DONE)
+            }
+        });
+        s.ops.add(Op::read("connections.list", "List connected accounts"), |_: Ctx, _: Any| async {
+            let con = |id: &str, kind: &str, at: &str| json!({"id": id, "connector": kind, "label": at, "state": "ready", "account": {"id": id, "name": at, "email": at}});
+            Ok(Out(json!([con("con_one", "gmail", "one@mail.example"), con("con_two", "gmail", "two@mail.example"), con("con_wa", "whatsapp", "+442079460000")])))
+        });
+    }
+}

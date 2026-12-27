@@ -1,0 +1,35 @@
+export const resourcesHi = {
+  "The server took too long to reply. Try again.": "सर्वर ने जवाब देने में बहुत देर की। फिर कोशिश करें।",
+  "Server output may include private information.": "सर्वर के संदेशों में निजी जानकारी हो सकती है।",
+  "Hide server output": "सर्वर के संदेश छिपाएँ",
+  "Show server output": "सर्वर के संदेश दिखाएँ",
+  "No recent output.": "हाल का कोई संदेश नहीं है।",
+  "Server library": "सर्वर लाइब्रेरी",
+  "Preview text from this server. Chausar does not run it or share it with agents.":
+    "इस सर्वर का टेक्स्ट देखें। चौसर इसे न चलाता है और न ही एजेंटों के साथ साझा करता है।",
+  Resources: "संसाधन",
+  Prompts: "प्रॉम्प्ट",
+  "This server lists no resources.": "इस सर्वर पर कोई संसाधन नहीं दिखा।",
+  "This server lists no prompts.": "इस सर्वर पर कोई प्रॉम्प्ट नहीं दिखा।",
+  "Search this list": "इस सूची में खोजें",
+  "Nothing matches your search.": "आपकी खोज से कुछ नहीं मिला।",
+  "Preview sends these answers to this server. Leave out passwords and keys.":
+    "झलक देखने के लिए ये जवाब इसी सर्वर को भेजे जाएँगे। पासवर्ड और कुंजियाँ न डालें।",
+  "Preview prompt": "प्रॉम्प्ट की झलक देखें",
+  "This server sent a reply Chausar cannot read.": "सर्वर के इस जवाब को चौसर नहीं पढ़ पाया।",
+  "Text preview": "टेक्स्ट की झलक",
+  "This response is empty.": "जवाब खाली है।",
+  "Only text can be previewed here.": "यहाँ सिर्फ़ टेक्स्ट देख सकते हैं।",
+  "Gets information from another service": "दूसरी सेवा से जानकारी लेता है",
+  "Clear saved access for this server?": "इस सर्वर के लिए सहेजी गई पहुँच हटाएँ?",
+  "This removes its saved keys and sign-in. Enter them again if you need them later.":
+    "इसकी सहेजी गई कुंजियाँ और साइन इन हट जाएँगे। बाद में ज़रूरत हो तो इन्हें फिर दर्ज करें।",
+  "Clear saved access": "सहेजी गई पहुँच हटाएँ",
+  "Allow saved access": "सहेजी गई पहुँच की अनुमति दें",
+  "Only the owner can decide where saved keys go.": "सिर्फ़ मालिक तय कर सकते हैं कि सहेजी गई कुंजियाँ कहाँ भेजी जाएँ।",
+  "Restart sign-in": "साइन इन फिर शुरू करें",
+  "The server did not return a usable sign-in link.": "सर्वर से साइन इन का सही लिंक नहीं मिला।",
+  "The sign-in link expired. Sign in again.": "साइन इन लिंक की अवधि खत्म हो गई। फिर से साइन इन करें।",
+  "No tools available for agents. Check the server to refresh its list.":
+    "एजेंटों के लिए कोई टूल उपलब्ध नहीं है। सूची ताज़ा करने के लिए सर्वर जाँचें।",
+};

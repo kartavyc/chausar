@@ -1,0 +1,50 @@
+[package]
+name = "chausar-files"
+description = "Workspace files on disk: versions, trash, snapshots, search, previews, transfers, terminals, background processes and documents."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+calamine = "0.40"
+chausar-kernel.workspace = true
+chausar-confine = { path = "../confine" }
+chausar-server.workspace = true
+chrono.workspace = true
+flate2 = "1"
+futures.workspace = true
+hex.workspace = true
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
+pdf-extract = "0.12"
+portable-pty = "0.9"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+quick-xml = "0.42"
+rusqlite.workspace = true
+rust_xlsxwriter = "0.106"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+unicode-normalization = "0.1"
+tower = { version = "0.5", features = ["util"] }
+tower-http.workspace = true
+multer = "3"
+mime_type = { package = "mime", version = "0.3" }
+uuid.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+proptest.workspace = true
+reqwest.workspace = true
+tempfile.workspace = true
+axum.workspace = true

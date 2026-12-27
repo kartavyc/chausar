@@ -1,0 +1,25 @@
+name: stripe
+transport:
+  kind: http
+  url: https://mcp.stripe.com
+  headers: {}
+sign_in: token
+values:
+  - name: Authorization
+    question: A Stripe restricted key, with only the rights it needs.
+    secret: true
+    prefix: "Bearer "
+    put: header
+tools:
+  reads:
+    - stripe_api_search
+    - stripe_api_details
+    - stripe_api_read
+    - get_stripe_account_info
+    - get_balance_summary
+  changes:
+    - stripe_api_write
+  spends:
+    - send_money
+    - transfer_money
+    - convert_currency

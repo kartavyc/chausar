@@ -1,0 +1,209 @@
+{
+ "id": "find-clients",
+ "title": "Find businesses to write to",
+ "summary": "Each week the researcher looks for businesses in your city on their own public pages and records the new ones. Each new business gets one personal note, which waits in outreach for you to approve.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "known",
+    "kind": "tool",
+    "title": "Businesses already on file",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_client",
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "search",
+    "kind": "agent",
+    "title": "Look for businesses",
+    "config": {
+     "agent_id": "researcher",
+     "prompt": "Find up to five businesses in {{ settings.params.city }} that have a few rivals they could name, such as a brand, a restaurant group, a clinic chain, a software firm, a builder or a maker of goods, and whose own public page shows an email address for enquiries. Record each new one as a Client with objects.create: its business name, the person its page names, the published email, the page you read, and in found_through the words the business would recognise, such as the contact page of its website. Leave out any already on file. Never guess an email address and never open a social network. Answer with how many you recorded.",
+     "context": {
+      "already_on_file": "{{ nodes.known.output.rows | map(attribute='title') | join(', ') }}"
+     },
+     "answer": [
+      {
+       "id": "recorded",
+       "label": "Businesses recorded",
+       "kind": "integer"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "tool",
+    "title": "New businesses",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "found"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.found.output.rows }}"
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Write the letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "first-note"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare the note",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "cm_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "outreach",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "written",
+    "kind": "tool",
+    "title": "Move: write",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "write"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "known"
+   },
+   {
+    "from": "known",
+    "to": "search"
+   },
+   {
+    "from": "search",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "note",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "note",
+    "to": "prepare"
+   },
+   {
+    "from": "prepare",
+    "to": "written"
+   }
+  ]
+ }
+}

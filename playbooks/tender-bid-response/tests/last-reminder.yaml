@@ -1,0 +1,17 @@
+# A bid still being worked on closes tomorrow and has had no reminder. The last reminder goes once; running again sends nothing. Every approval is the scenario's, standing in for the owner as a test.
+id: last-reminder
+title: "A bid one day from closing gets the last reminder once"
+kind: edge
+fixtures:
+  - fixtures/hardware.yaml
+model: []
+steps:
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:hard-bid"}, "expect": {"output": {"state": "working", "fields": {"reminded": "last"}}}}}
+  # Run again at once.
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:hard-bid", "event": "lapse"}, "expect": {}}}

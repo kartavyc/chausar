@@ -1,0 +1,24 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: first-half
+    title: Walkthrough, first half
+    every: once
+    for: {type: pw_property, bill_to: customer, if: "in(state, ['booked', 'building', 'shown', 'handed'])"}
+    components: [first_half]
+    message: walk-invoice
+  - id: second-half
+    title: Walkthrough, second half
+    every: once
+    for: {type: pw_property, bill_to: customer, if: "state == 'handed'"}
+    components: [second_half]
+    message: walk-invoice
+terms: Due within the number of days you set from the invoice date. Each home is billed in two halves, the first after the client's yes and the second after they say the walkthrough is right. Both are drafted on the first of the following month and issued only by you.
+late:
+  - One polite note a week after the due date, written by you.
+  - A walkthrough already handed over stays the client's. A new home waits until the last one is paid.
+disputes: A client who questions an invoice writes to you. Each version shown and handed over is kept with its date and what changed, so the work can be checked against the invoice. A credit note corrects a mistake.
+tax: GST as you chose when installing; your accountant decides for each client's state.

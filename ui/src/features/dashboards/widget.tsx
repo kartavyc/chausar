@@ -1,0 +1,373 @@
+import { ModifyRecords } from "./add-records";
+import { LiveTable } from "./records";
+import { ListTree, MoreHorizontal } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { Dashboard, Receivables, Widget as W } from "@/contracts";
+import { useOp } from "@/engine";
+import { t } from "@/i18n";
+import {
+  Chart,
+  IconButton,
+  List,
+  Markdown,
+  Menu,
+  Row,
+  Sheet,
+  StateLabel,
+  Table,
+  Time,
+  Waiting,
+  confirm,
+  count,
+  money,
+} from "@/kit";
+import { canOpen, openPanel } from "@/shell/panel";
+import { WORDS as PEOPLE } from "../customers/words";
+import { useCustomers } from "../money/parts";
+import { WORDS as MONEY } from "../money/words";
+import { useAction } from "@/engine";
+import { useMay } from "@/shell/role";
+import { isPin, PinnedData } from "./pinned";
+import { Watch } from "./alerts";
+import { EditWidget, withWidget } from "./edit-widget";
+import { GoalLine } from "./goal";
+import { Comments } from "./notes";
+import { type Shaped, drill, shape } from "./shape";
+
+const WORDS = { ...MONEY, ...PEOPLE };
+
+const opOf = (q: unknown) =>
+  q && typeof q === "object" && "op" in q && typeof q.op === "string" ? q.op : undefined;
+
+/** One widget in its place on the grid. On a phone they stack in order. */
+export function Widget({
+  w,
+  d,
+  data,
+  loading,
+  presenting = false,
+}: {
+  w: W;
+  d: Dashboard;
+  data: unknown;
+  loading: boolean;
+  presenting?: boolean;
+}) {
+  const l = w.layout ?? { x: 0, y: 0, w: 6, h: 3 };
+  const s = useMemo(() => shape(w.kind, data, w.options, opOf(w.query)), [w, data]);
+  const [open, setOpen] = useState(false);
+  const [doing, setDoing] = useState<"edit" | "watch" | "talk" | null>(null);
+  const height = Math.max(120, l.h * 96 - 100);
+  return (
+    <section
+      aria-label={t(w.title)}
+      className="flex min-w-0 flex-col rounded-lg border border-line bg-surface p-4 narrow:[grid-column:auto]! narrow:[grid-row:auto]!"
+      style={{ gridColumn: `${l.x + 1} / span ${l.w}`, gridRow: `${l.y + 1} / span ${l.h}` }}
+    >
+      <header className="mb-2 flex min-h-7 items-center gap-2">
+        <h2 className="min-w-0 flex-1 truncate font-medium">{t(w.title)}</h2>
+        {!presenting && !isPin(w) && s.as === "chart" && (
+          <IconButton
+            icon={ListTree}
+            size="sm"
+            label={t("See the numbers and records")}
+            onClick={() => setOpen(true)}
+          />
+        )}
+        {!presenting && <Options d={d} w={w} act={setDoing} />}
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {data === undefined && loading ? (
+          <Waiting rows={2} />
+        ) : w.kind === "records" ? (
+          <LiveTable w={w} data={data} presenting={presenting} />
+        ) : isPin(w) ? (
+          <PinnedData w={w} data={data} presenting={presenting} />
+        ) : (
+          <Body s={s} height={height} title={t(w.title)} presenting={presenting} />
+        )}
+      </div>
+      {doing === "edit" &&
+        (w.kind === "records" ? (
+          <ModifyRecords d={d} w={w} close={() => setDoing(null)} />
+        ) : (
+          <EditWidget d={d} w={w} close={() => setDoing(null)} />
+        ))}
+      {doing === "watch" && <Watch d={d} w={w} data={data} close={() => setDoing(null)} />}
+      {doing === "talk" && <Comments d={d} widget={w.id} close={() => setDoing(null)} />}
+      {s.as === "chart" && (
+        <Drill open={open} onOpenChange={setOpen} title={t(w.title)} s={s} query={w.query} />
+      )}
+    </section>
+  );
+}
+
+/** What can be done to one widget. */
+function Options({ d, w, act }: { d: Dashboard; w: W; act: (a: "edit" | "watch" | "talk") => void }) {
+  const save = useAction("dashboards.save");
+  const may = useMay("dashboards.save");
+  const watch = useMay("dashboards.alert_save");
+  const canQuery = useMay("objects.query");
+  const canRead = useMay("objects.type_get");
+  const comment = useMay("dashboards.comment");
+  if (!may && !watch && !comment) return null;
+  return (
+    <Menu
+      label={t("About {widget}", { widget: t(w.title) })}
+      trigger={
+        <IconButton icon={MoreHorizontal} size="sm" label={t("About {widget}", { widget: t(w.title) })} />
+      }
+      items={[
+        may &&
+          (w.kind !== "records" || (canQuery && canRead)) && {
+            label: w.kind === "records" ? t("Edit live table") : t("Change it"),
+            onSelect: () => act("edit"),
+          },
+        watch &&
+          w.kind !== "records" &&
+          !isPin(w) && {
+            label: t("Watch this number"),
+            disabled: w.kind === "text",
+            onSelect: () => act("watch"),
+          },
+        { label: t("Comments"), onSelect: () => act("talk") },
+        "separator",
+        may && {
+          label: t("Take it off this dashboard"),
+          onSelect: async () => {
+            if (
+              await confirm({
+                title: t("Take {widget} off?", { widget: t(w.title) }),
+                about: t("It can be brought back from an earlier version."),
+                action: t("Take it off"),
+              })
+            )
+              save.mutate({
+                id: d.id,
+                title: d.title,
+                version: d.version,
+                note: t("Took off {widget}", { widget: w.title }),
+                pages: withWidget(d, w.id ?? "", null),
+              });
+          },
+        },
+      ]}
+    />
+  );
+}
+
+function Body({
+  s,
+  height,
+  title,
+  presenting,
+}: {
+  s: Shaped;
+  height: number;
+  title: string;
+  presenting: boolean;
+}) {
+  switch (s.as) {
+    case "stat":
+      return (
+        <p className="nums text-3xl font-semibold">
+          {s.value}
+          {s.sub && <span className="ml-2 text-sm font-normal text-mute">{s.sub}</span>}
+        </p>
+      );
+    case "values":
+      return (
+        <div className="space-y-2">
+          {s.mixed && (
+            <p className="text-sm text-fg2">
+              {t("No single scale fits these values. Each amount keeps its own unit.")}
+            </p>
+          )}
+          <dl className="divide-y divide-line">
+            {s.rows.map((row, i) => (
+              <div className="flex flex-wrap justify-between gap-x-3 py-2" key={i}>
+                <dt className="text-fg2 wrap-anywhere">{row.label}</dt>
+                <dd className="nums font-medium">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {s.of && (
+            <p className="text-xs text-mute">
+              {t("{shown} of {n} groups shown", { shown: count(s.shown), n: count(s.of) })}
+            </p>
+          )}
+        </div>
+      );
+    case "chart": {
+      const m = s.currency;
+      const chart = s.series.every((x) => x.values.every((n) => n === 0 || n === null)) ? (
+        <p>{t("All recorded values are zero.")}</p>
+      ) : (
+        <Chart
+          kind={s.kind}
+          label={title}
+          labels={s.labels}
+          series={s.series}
+          height={height}
+          format={m ? (n) => money({ minor: n, currency: m }) : undefined}
+          tick={m ? (n) => money({ minor: n, currency: m }, { compact: true }) : undefined}
+        />
+      );
+      return s.of ? (
+        <>
+          {chart}
+          <p className="mt-1 text-xs text-mute">
+            {t("{shown} of {n} groups shown", { shown: count(s.labels.length), n: count(s.of) })}
+          </p>
+        </>
+      ) : (
+        chart
+      );
+    }
+    case "rows":
+      return s.rows.length ? (
+        <List>
+          {s.rows.map((r) => (
+            <Row
+              key={r.id}
+              title={r.title}
+              meta={
+                <>
+                  {r.state && <StateLabel state={r.state} words={WORDS} />}
+                  <Time at={r.updated_at} />
+                </>
+              }
+              onOpen={!presenting && canOpen(r.type) ? () => openPanel(r.type, r.id) : undefined}
+            />
+          ))}
+        </List>
+      ) : (
+        <p className="text-sm text-mute">{t("Nothing here yet")}</p>
+      );
+    case "goal":
+      return <GoalLine g={s.goal} />;
+    case "owed":
+      return <Owed title={title} owed={s.owed} presenting={presenting} />;
+    case "insights":
+      return s.list.length ? (
+        <List>
+          {s.list.map((i) => (
+            <Row key={i.id} title={i.title} sub={i.body} meta={<StateLabel state={i.state} />} />
+          ))}
+        </List>
+      ) : (
+        <p className="text-sm text-mute">{t("Nothing needs attention")}</p>
+      );
+    case "text":
+      return presenting ? <p className="whitespace-pre-wrap">{s.text}</p> : <Markdown text={s.text} />;
+    case "note":
+      return <p className="text-sm text-mute">{s.text}</p>;
+  }
+}
+
+/** The numbers behind a chart as a table, and the records behind any one of them. */
+function Drill({
+  open,
+  onOpenChange,
+  title,
+  s,
+  query,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  title: string;
+  s: Extract<Shaped, { as: "chart" }>;
+  query: unknown;
+}) {
+  const [at, setAt] = useState<number | null>(null);
+  const q = at === null || !s.keys[at] ? null : drill(query, s.keys[at]);
+  const fmt = (n: number) => (s.currency ? money({ minor: n, currency: s.currency }) : count(n));
+  return (
+    <Sheet open={open} onOpenChange={(o) => (onOpenChange(o), o || setAt(null))} title={title}>
+      <header className="flex h-12 shrink-0 items-center border-b border-line px-5">
+        <h2 className="truncate font-semibold">{at === null ? title : s.labels[at]}</h2>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+        {at === null ? (
+          <List>
+            {s.labels.map((l, i) => (
+              <Row
+                key={`${l}${i}`}
+                title={l}
+                meta={
+                  <span className="nums">
+                    {s.series
+                      .map((x) => (x.values[i] == null ? t("No recorded value") : fmt(x.values[i])))
+                      .join(" · ")}
+                  </span>
+                }
+                onOpen={drill(query, s.keys[i] ?? {}) ? () => setAt(i) : undefined}
+              />
+            ))}
+          </List>
+        ) : (
+          q && <Records query={q} back={() => setAt(null)} />
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function Records({ query, back }: { query: Record<string, unknown>; back: () => void }) {
+  const rows = useOp("objects.query", query as never);
+  return (
+    <>
+      <button type="button" className="mb-2 text-sm text-link" onClick={back}>
+        {t("Back to all")}
+      </button>
+      {rows.data ? (
+        <List>
+          {(rows.data.rows ?? []).map((r) => (
+            <Row
+              key={r.id}
+              title={r.title}
+              meta={r.state && <StateLabel state={r.state} words={WORDS} />}
+              onOpen={canOpen(r.type) ? () => openPanel(r.type, r.id) : undefined}
+            />
+          ))}
+        </List>
+      ) : (
+        <Waiting rows={3} />
+      )}
+    </>
+  );
+}
+
+/** Open invoices, with who is to pay each. */
+function Owed({ title, owed, presenting }: { title: string; owed: Receivables; presenting: boolean }) {
+  const { byId } = useCustomers();
+  return owed.invoices.length ? (
+    <Table
+      label={title}
+      rows={owed.invoices}
+      id={(r) => r.invoice}
+      className="max-h-full"
+      onOpen={presenting ? undefined : (r) => openPanel("invoice", r.invoice)}
+      columns={[
+        { id: "n", title: t("Invoice"), cell: (r) => r.number ?? t("Draft") },
+        { id: "who", title: t("Customer"), cell: (r) => byId.get(r.customer ?? "") ?? "–" },
+        {
+          id: "late",
+          title: t("Late"),
+          align: "right",
+          cell: (r) => (r.days_late > 0 ? t("{n} days", { n: r.days_late }) : t("Not yet due")),
+          sort: (r) => r.days_late,
+        },
+        {
+          id: "owed",
+          title: t("Owed"),
+          align: "right",
+          cell: (r) => money({ minor: r.minor, currency: r.currency }),
+          sort: (r) => r.minor,
+        },
+      ]}
+    />
+  ) : (
+    <p className="text-sm text-mute">{t("Nobody owes you anything")}</p>
+  );
+}

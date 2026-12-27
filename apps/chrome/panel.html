@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chausar</title>
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong><i></i>Chausar</strong
+      ><button id="leave" hidden data-t="leave"></button>
+    </header>
+    <p id="notice" role="alert" hidden></p>
+    <form id="join" hidden>
+      <h1 data-t="connect"></h1>
+      <p data-t="instructions"></p>
+      <label
+        ><span data-t="code"></span
+        ><input
+          id="code"
+          type="password"
+          maxlength="32"
+          autocomplete="off"
+          required
+      /></label>
+      <details>
+        <summary data-t="advanced"></summary>
+        <label
+          ><span data-t="port"></span
+          ><input
+            id="port"
+            type="number"
+            min="1"
+            max="65535"
+            value="4680"
+            required
+        /></label>
+      </details>
+      <button class="primary" data-t="connect"></button>
+      <small data-t="privacy"></small>
+    </form>
+    <main hidden>
+      <div id="who">
+        <b id="workspace"></b><small data-t="audience"></small>
+      </div>
+      <div class="row">
+        <select id="chats" data-label="chat"></select>
+        <button type="button" id="refresh" data-t="refresh"></button>
+      </div>
+      <label class="row"
+        ><span data-t="agent"></span
+        ><select id="agents"></select
+      ></label>
+      <section id="history" role="log" aria-live="polite"></section>
+      <form id="compose">
+        <section id="clip" hidden>
+          <div class="row">
+            <b id="source"></b
+            ><button type="button" id="remove" data-t="remove"></button>
+          </div>
+          <textarea
+            id="excerpt"
+            rows="5"
+            maxlength="12000"
+            data-label="clip"
+          ></textarea>
+          <small id="limit" data-t="limit"></small>
+        </section>
+        <button type="button" id="attach" data-t="attach"></button>
+        <textarea
+          id="question"
+          rows="3"
+          required
+          maxlength="16000"
+          data-label="ask"
+        ></textarea>
+        <div class="row">
+          <small id="progress" role="status"></small
+          ><button id="send" class="primary" data-t="send"></button>
+        </div>
+      </form>
+    </main>
+  </body>
+</html>

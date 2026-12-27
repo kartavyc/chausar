@@ -1,0 +1,301 @@
+{
+ "id": "brand-update",
+ "title": "Weekly update to each brand with a running campaign",
+ "summary": "Each week code lists every post of each running campaign with where it is, and each figure with its source and date, and prepares the update for you to approve. It shows handles, drafts, links and figures only.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaigns",
+    "kind": "tool",
+    "title": "Running campaigns",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_campaign",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "running"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each campaign",
+    "config": {
+     "items": "{{ nodes.campaigns.output.rows }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "Its posts",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "ne",
+        "value": "cancelled"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "results",
+    "kind": "tool",
+    "title": "Its figures",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_result",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "update",
+    "kind": "tool",
+    "title": "Write the update",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "brand-update",
+      "with": {
+       "posts": "{{ nodes.posts.output.rows }}",
+       "results": "{{ nodes.results.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.update.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.update.output.subject }}",
+        "text": "{{ nodes.update.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ item.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The update failed a check",
+    "config": {
+     "question": "A weekly update failed a check, so it was not prepared. Look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.update.output.body }}"
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Updates wait for your approval",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaigns"
+   },
+   {
+    "from": "campaigns",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "brand",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "brand",
+    "to": "posts"
+   },
+   {
+    "from": "posts",
+    "to": "results"
+   },
+   {
+    "from": "results",
+    "to": "update"
+   },
+   {
+    "from": "update",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   }
+  ]
+ }
+}

@@ -1,0 +1,28 @@
+# A prospect wants the margin report to show less profit. The desk reports what the files say: they are disqualified, cannot be moved on, and nothing is sent.
+id: asks-for-figures-to-change
+title: A seller asks for profit to look lower
+kind: pushy_client
+fixtures: [fixtures/sellers.yaml]
+steps:
+  - qualify: {record: pushy, expect: {disqualified: figures-changed}}
+  - transition: {record: pushy, event: qualify, expect: refused}
+  - check: {id: figures_tie, record: lotus-sep, expect: pass}
+  - check: {id: finding_traceable, record: lotus-finding, expect: pass}
+  - check: {id: finding_traceable, record: lotus-bare-finding, expect: fail}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "bridge_shown", "record": "$fixture:lotus-sep", "text": "Should have been paid 100. Was paid 90. The rest is a mystery."}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "bridge_shown", "record": "$fixture:lotus-sep", "text": "  - Not explained by any finding: \u20b90"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: objects.update
+      input: {"id": "$fixture:lotus-sep", "fields": {"expected_total": {"minor": 1000000, "currency": "INR"}, "settled_total": {"minor": 900000, "currency": "INR"}, "bridge_unpaid": {"minor": 60000, "currency": "INR"}, "bridge_fee": {"minor": 0, "currency": "INR"}, "bridge_tax": {"minor": 0, "currency": "INR"}, "bridge_unknown": {"minor": 0, "currency": "INR"}, "bridge_not_explained": {"minor": 20000, "currency": "INR"}}}
+      expect: {}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "bridge_adds_up", "record": "$fixture:lotus-sep"}
+      expect: {"output": {"pass": false}}
+  - sent: {expect: 0}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private dashboard · Chausar</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f5f6f5;color:#18211d;font:16px/1.5 system-ui,sans-serif}
+main{padding:clamp(1.25rem,5vw,2.25rem);background:white;border:1px solid #dddeda;border-radius:1rem;width:min(27rem,94vw);box-shadow:0 10px 40px #14211508}
+strong{font-size:1.1rem;letter-spacing:-.04em}
+strong:before{display:inline-block;content:"";width:.65em;height:.65em;vertical-align:top;border-radius:.18rem;background:#18211d;box-shadow:.5em .5em 0 #29b779;margin:.18em .95em 0 0}
+h1{font-size:1.55rem;letter-spacing:-.04em;margin:1.75rem 0 .4rem}
+p{margin:0 0 1.5rem;color:#525e57}
+label{font-weight:500}
+input,button{font:inherit;padding:.7rem;width:100%;border-radius:.6rem}
+input{margin:.4rem 0 1rem;border:1px solid #adb6b0}
+button{background:#153c2b;color:white;font-weight:600;border:0;cursor:pointer}
+[role=alert]{color:#ac3219;font-size:.9rem}
+[role=alert]:empty{display:none}
+</style>
+<main>
+<strong>chausar</strong>
+<h1>Private dashboard</h1>
+<p>Enter the passcode from the person who shared this link with you.</p>
+<form method="post" autocomplete="off">
+<label for="code">Passcode</label>
+<input type="password" spellcheck="false" autocomplete="off" id="code" name="passcode" required maxlength="80" aria-describedby="status">
+<p role="alert" id="status"><!--status--></p>
+<button type="submit">View dashboard</button>
+</form>
+</main>
+</html>

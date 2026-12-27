@@ -1,0 +1,427 @@
+import { Layers3, Plus } from "lucide-react";
+import { useState } from "react";
+import type { MarketDecision, MarketEdition, MarketSubmission } from "@/contracts";
+import { useAction, useOp, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorNote,
+  Field,
+  Input,
+  Load,
+  Section,
+  Select,
+  Status,
+  Textarea,
+  Time,
+  confirm,
+} from "@/kit";
+import { useCan, useOwner } from "@/shell/role";
+import { Rows } from "./rows";
+import { useOwnItems } from "./sources";
+import { kindName } from "./words";
+
+const topics = ["market", "playbooks", "agents", "skills", "workflows", "dashboards"];
+const reasons = ["privacy", "permissions", "rights", "instructions"] as const;
+function reason(code: MarketDecision) {
+  return {
+    privacy: t("Remove private information"),
+    permissions: t("Reduce permissions"),
+    rights: t("Confirm publishing rights"),
+    instructions: t("Clarify the instructions"),
+    approve: t("Approve and share"),
+  }[code];
+}
+function audience() {
+  return t(
+    "Everyone on this Chausar service can read and install approved versions. Installed copies stay after withdrawal.",
+  );
+}
+
+export function Sharing() {
+  const can = useCan();
+  const owner = useOwner();
+  const ws = useWorkspace().id;
+  const catalog = useOp("market.search", {}, { topics });
+  return (
+    <>
+      <div className="mb-6 flex items-start gap-3 rounded-xl bg-wash p-4">
+        <Layers3 size={20} aria-hidden className="mt-0.5 shrink-0 text-fg2" />
+        <div>
+          <h2 className="font-semibold">{t("Across workspaces")}</h2>
+          <p className="mt-1 max-w-prose text-sm text-fg2">{audience()}</p>
+        </div>
+      </div>
+      {owner && can("market.submissions") && <Submissions key={ws} />}
+      <Load query={catalog}>
+        {(data) => {
+          const items = data.items.filter((x) => x.source.kind === "shared");
+          return items.length ? (
+            <Rows title={t("Available here")} items={items} />
+          ) : (
+            <p className="border-t border-line py-4 text-sm text-mute">
+              {t("No shared versions are available yet.")}
+            </p>
+          );
+        }}
+      </Load>
+    </>
+  );
+}
+
+function Submissions() {
+  const own = useOp("market.submissions", {}, { topics: ["market"] });
+  const can = useCan();
+  const [adding, setAdding] = useState(false);
+  const [review, setReview] = useState<MarketSubmission>();
+  const withdraw = useAction("market.withdraw", { onSuccess: () => void own.refetch() });
+  return (
+    <Section
+      title={t("From this workspace")}
+      aside={
+        can("market.submit") && (
+          <Button icon={Plus} kind="primary" onClick={() => setAdding(true)}>
+            {t("New submission")}
+          </Button>
+        )
+      }
+    >
+      <Load query={own} rows={1}>
+        {(data) => {
+          const row = (x: MarketSubmission) => {
+            const pending = x.state === "pending";
+            const published = x.state === "published";
+            const active = pending || published;
+            const label = {
+              pending: t("Waiting for review"),
+              published: t("Published"),
+              declined: t("Changes requested"),
+              withdrawn: t("Withdrawn"),
+              superseded: t("Replaced"),
+            }[x.state];
+            return (
+              <article key={x.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3">
+                <div className="min-w-44 flex-1 wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong>{x.title}</strong>
+                    <span className="nums text-sm text-fg2">{x.version}</span>
+                    <Status tone={pending || x.state === "declined" ? "needs" : published ? "done" : "quiet"}>
+                      {label}
+                    </Status>
+                  </div>
+                  <p className="my-1 text-sm text-fg2">{x.changes}</p>
+                  <p className="text-xs text-mute">
+                    {kindName(x.kind)} · <Time at={x.updated_at} />
+                  </p>
+                  {x.state === "declined" && x.decision && (
+                    <p className="mt-1 text-sm text-fg2">
+                      {reason(x.decision)}. {t("Edit the original, then submit it again.")}
+                    </p>
+                  )}
+                  {pending && !data.can_review && (
+                    <p className="mt-1 text-sm text-fg2">
+                      {t("The administrator reviews this on the computer running Chausar.")}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {active && can("market.withdraw") && (
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      busy={withdraw.isPending && withdraw.variables?.id === x.id}
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: t("Withdraw {title} {version}?", { title: x.title, version: x.version }),
+                            about: published
+                              ? t("No new installs. Existing copies will keep working.")
+                              : t("This cancels the review."),
+                            action: t("Withdraw"),
+                          })
+                        )
+                          withdraw.mutate({ id: x.id, fingerprint: x.fingerprint });
+                      }}
+                    >
+                      {t("Withdraw")}
+                    </Button>
+                  )}
+                  {pending && data.can_review && can("market.review") && (
+                    <Button size="sm" onClick={() => setReview(x)}>
+                      {t("Review version")}
+                    </Button>
+                  )}
+                </div>
+              </article>
+            );
+          };
+          // Newest first. Keep a published edition visible while its replacement is under review.
+          const current: MarketSubmission[] = [];
+          const history: MarketSubmission[] = [];
+          const seen = new Set<string>();
+          for (const item of data.items) {
+            if (
+              item.state === "published" ||
+              item.state === "pending" ||
+              (item.state === "declined" && !seen.has(item.source))
+            )
+              current.push(item);
+            else history.push(item);
+            seen.add(item.source);
+          }
+          return (
+            <>
+              {!current.length && (
+                <p className="mb-3 max-w-prose text-sm text-fg2">
+                  {t(
+                    "Choose a skill, agent, workflow, dashboard or installed playbook. Check the files before requesting review.",
+                  )}
+                </p>
+              )}
+              {current.map(row)}
+              {!!history.length && (
+                <details className="my-2">
+                  <summary className="cursor-pointer text-sm text-fg2">
+                    {t("Previous versions")} ({history.length})
+                  </summary>
+                  {history.map(row)}
+                </details>
+              )}
+            </>
+          );
+        }}
+      </Load>
+      {adding && (
+        <SubmissionDialog
+          close={() => {
+            setAdding(false);
+            void own.refetch();
+          }}
+        />
+      )}
+      {review && (
+        <ReviewDialog
+          submission={review}
+          close={() => {
+            setReview(undefined);
+            void own.refetch();
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+const kinds = ["skill", "agent", "workflow", "dashboard", "playbook"] as const;
+type Kind = (typeof kinds)[number];
+function SubmissionDialog({ close }: { close: () => void }) {
+  const [kind, setKind] = useState<Kind>("skill");
+  const [item, setItem] = useState<string | null>(null);
+  const [version, setVersion] = useState("1.0.0");
+  const [changes, setChanges] = useState("");
+  const { choices, query } = useOwnItems(kind);
+  const preview = useAction("market.share_preview");
+  const submit = useAction("market.submit", {
+    onSuccess: close,
+  });
+  const pending = preview.isPending || submit.isPending;
+  const valid = item && choices.some((c) => c.value === item) && changes.trim() && version.trim();
+  return (
+    <Dialog
+      open
+      width="lg"
+      onOpenChange={(o) => !o && !pending && close()}
+      title={preview.data ? t("Check what will be shared") : t("New submission")}
+      actions={
+        preview.data ? (
+          <>
+            <Button disabled={pending} onClick={() => preview.reset()}>
+              {t("Back")}
+            </Button>
+            <Button
+              kind="primary"
+              busy={pending}
+              onClick={() =>
+                preview.data &&
+                preview.variables &&
+                submit.mutate({ draft: preview.variables, fingerprint: preview.data.fingerprint })
+              }
+            >
+              {t("Submit for review")}
+            </Button>
+          </>
+        ) : (
+          <Button
+            kind="primary"
+            busy={pending}
+            disabled={!valid}
+            onClick={() =>
+              item && preview.mutate({ kind, item, version: version.trim(), changes: changes.trim() })
+            }
+          >
+            {t("Preview files")}
+          </Button>
+        )
+      }
+    >
+      {preview.data ? (
+        <Files edition={preview.data} />
+      ) : (
+        <fieldset className="grid gap-4" disabled={pending}>
+          <p className="text-sm text-fg2">
+            {t("An administrator on this service reviews each version before sharing it.")}
+          </p>
+          <Field label={t("Kind")}>
+            <Select<Kind>
+              value={kind}
+              disabled={pending}
+              onChange={(v) => {
+                setKind(v);
+                setItem(null);
+              }}
+              options={kinds.map((k) => ({ value: k, label: kindName(k) }))}
+            />
+          </Field>
+          {query.error ? (
+            <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+          ) : (
+            <Field
+              label={t("Which")}
+              hint={
+                !query.isPending && !choices.length ? t("There are none of this kind here yet.") : undefined
+              }
+            >
+              <Select<string>
+                value={item}
+                disabled={!choices.length || pending}
+                onChange={setItem}
+                options={choices}
+              />
+            </Field>
+          )}
+          <Field label={t("Version")} hint={t("For an update, increase the number, for example to 1.0.1.")}>
+            <Input maxLength={32} value={version} onChange={(e) => setVersion(e.target.value)} />
+          </Field>
+          <Field
+            label={t("Release notes")}
+            hint={t("Describe the use or changes. These notes will be public here.")}
+          >
+            <Textarea maxLength={280} rows={3} value={changes} onChange={(e) => setChanges(e.target.value)} />
+          </Field>
+        </fieldset>
+      )}
+    </Dialog>
+  );
+}
+
+function Files({ edition }: { edition: MarketEdition }) {
+  const files = Object.entries(edition.files);
+  const [selected, select] = useState(files[0]?.[0]);
+  return (
+    <div className="space-y-3">
+      <div className="wrap-anywhere">
+        <h3 className="font-semibold">
+          {edition.title} · {edition.version}
+        </h3>
+        <p className="text-sm text-fg2">{edition.changes}</p>
+      </div>
+      {!!edition.powers.length && (
+        <div>
+          <h4 className="text-sm font-medium">{t("Permissions")}</h4>
+          <ul className="list-inside list-disc text-sm text-fg2">
+            {edition.powers.map((p) => (
+              <li key={p.effect}>
+                {said(p.words)} {p.caution && said(p.caution)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Field label={t("Files ({count})", { count: files.length })}>
+        <Select<string>
+          value={selected}
+          onChange={select}
+          options={files.map(([name]) => ({ value: name, label: name }))}
+        />
+      </Field>
+      <pre
+        tabIndex={0}
+        className="max-h-64 overflow-auto rounded-lg bg-wash p-3 text-xs wrap-anywhere whitespace-pre-wrap"
+      >
+        {selected && edition.files[selected]}
+      </pre>
+      <p className="text-sm text-fg2">{audience()}</p>
+    </div>
+  );
+}
+
+function ReviewDialog({ submission, close }: { submission: MarketSubmission; close: () => void }) {
+  const revision = { id: submission.id, fingerprint: submission.fingerprint };
+  const files = useOp("market.review_files", revision, { topics: ["market"] });
+  const [code, setCode] = useState<MarketDecision | null>(null);
+  const [checked, check] = useState(false);
+  const decide = useAction("market.review", {
+    onSuccess: close,
+  });
+  return (
+    <Dialog
+      open
+      width="lg"
+      onOpenChange={(o) => !o && !decide.isPending && close()}
+      title={t("Review version")}
+      actions={
+        files.data &&
+        !files.error && (
+          <Button
+            kind="primary"
+            busy={decide.isPending}
+            disabled={!code || (code === "approve" && !checked)}
+            onClick={() => code && decide.mutate({ revision, decision: code })}
+          >
+            {code === "approve"
+              ? t("Approve and share")
+              : code
+                ? t("Request changes")
+                : t("Confirm decision")}
+          </Button>
+        )
+      }
+    >
+      <Load query={files}>
+        {(data) => (
+          <>
+            <Files edition={data} />
+            <div className="mt-4 grid gap-3 border-t border-line pt-4">
+              <Field label={t("Decision")}>
+                <Select<MarketDecision>
+                  value={code}
+                  onChange={(v) => {
+                    setCode(v);
+                    check(false);
+                  }}
+                  options={[
+                    { value: "approve", label: t("Approve and share") },
+                    ...reasons.map((value) => ({
+                      value,
+                      label: t("Request changes · {reason}", { reason: reason(value) }),
+                    })),
+                  ]}
+                />
+              </Field>
+              {code === "approve" && (
+                <Checkbox
+                  checked={checked}
+                  onChange={check}
+                  label={t("I checked the files, permissions and rights to share this version.")}
+                />
+              )}
+            </div>
+          </>
+        )}
+      </Load>
+    </Dialog>
+  );
+}

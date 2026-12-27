@@ -1,0 +1,11 @@
+connectors:
+  - id: whatsapp
+    title: Each practice's WhatsApp Business number
+    why: Reminders leave from the practice's own number, so clients recognise it and answer it.
+    tools: []
+    manual: Until a practice's number is connected and marked as theirs, no reminder is sent for that practice.
+  - id: mail
+    title: Your own mailbox
+    why: Notes, proposals, reports and invoices to practices leave from your mailbox.
+    tools: []
+    manual: Without it nothing is sent to practices.

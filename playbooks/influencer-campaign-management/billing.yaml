@@ -1,0 +1,19 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: bill
+    title: Campaign invoice
+    every: once
+    for: {type: ic_campaign, bill_to: customer, if: "state == 'reporting'"}
+    components: [campaign_fee, per_creator]
+    quantity: creators_completed
+    message: brand-invoice-note
+terms: Due within the number of days you set, from the date of the invoice. The invoice is for the desk's fee only; creator fees are separate and are paid from the brand's advance as the final report and statement show.
+late:
+  - A polite note a week after the due date, written by you from your own mailbox.
+  - Creator payments are never held back for a brand's late payment of the desk's invoice.
+disputes: A brand that questions the count of creators writes to you. Each creator is counted only when every post in their agreement was checked live, and the final report lists every post, so the count can be checked line by line. A credit note corrects a count that was wrong.
+tax: GST is added as you chose when installing. Whether the creator fees passed through are part of what is taxed is a question for your accountant and is listed under what to check before relying on this.

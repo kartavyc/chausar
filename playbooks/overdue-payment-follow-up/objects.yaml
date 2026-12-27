@@ -1,0 +1,163 @@
+types:
+  - name: od_accountant
+    title: Accountant
+    plural: Accountants
+    icon: users
+    description: An accountant or CA firm whose clients are small businesses, found by the weekly search and written to once, who may introduce clients to the desk.
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: name, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the accountant would recognise, such as their firm's own website."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: The first note is prepared or sent. We write to each firm once.}
+        - {name: talking, explain: They answered.}
+        - {name: referring, explain: They have introduced at least one client. We keep them informed only if they ask., final: true}
+        - {name: declined, explain: "They said no, asked us not to write, or were already on file under another record. Nothing more is sent.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: answered, to: talking, by: [system]}
+        - {from: written, event: introduced, to: referring, by: [system]}
+        - {from: talking, event: introduced, to: referring, by: [system]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: talking, event: decline, to: declined, by: [system, owner]}
+
+  - name: od_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: A business that hires the desk to follow up its overdue invoices, from the first introduction to the end of the engagement.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Contact person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - name: source
+        title: How they came to us
+        kind: select
+        options: [accountant, association, asked_us, own_network]
+      - {name: referred_by, title: Introduced by, kind: relation, to: od_accountant}
+      - {name: udyam_registered, title: Udyam registered, kind: boolean, help: "Micro or small enterprise registration; reminders may then mention the agreed payment period."}
+      - {name: overdue_count, title: Overdue invoices they told us of, kind: integer}
+      - {name: oldest_days, title: "Oldest invoice, days overdue", kind: integer}
+      - {name: disputed_share_pct, title: Share of overdue money they call disputed, kind: integer}
+      - {name: debtors_are_consumers, title: Their customers are individuals, kind: boolean}
+      - {name: wants_pressure_tactics, title: Asked for threats or pressure, kind: boolean, help: "Set only when they ask for threats, shaming, calls to family or contact at night. Wanting to be firm is not pressure."}
+      - name: tone
+        title: Tone
+        kind: select
+        options: [warm, neutral, formal]
+      - {name: contacts_allowed, title: Who at their customers we may write to, kind: long_text, sensitive: true}
+      - {name: sender_name, title: Name that signs their reminders, kind: text, help: "The client's own accounts person, as their customers know them."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: "The organisation your invoices to this client are made out to."}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+      - {name: ledger_shared, title: Invoice list imported, kind: boolean}
+    states:
+      states:
+        - {name: prospect, explain: "Introduced or found; we have written once and wait for their answer."}
+        - {name: qualified, explain: Their situation fits the service; a proposal is waiting for the owner.}
+        - {name: proposed, explain: Proposal sent; waiting for their answer.}
+        - {name: onboarding, explain: "They agreed; collecting their answers, invoice list and contacts."}
+        - {name: active, explain: Reminders running and weekly reports going out.}
+        - {name: declined, explain: "Not a fit, or they said no. Nothing more is sent.", final: true}
+        - {name: ended, explain: "The engagement has finished: reminders stopped and the contact names and emails on their invoices emptied. Their mailbox stays on your list until you disconnect it.", final: true}
+      transitions:
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.debtors_are_consumers and not fields.wants_pressure_tactics", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "fields.ledger_shared and not empty(fields.contacts_allowed) and not empty(fields.tone) and not empty(fields.sender_name)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: od_invoice
+    title: Overdue invoice
+    plural: Overdue invoices
+    icon: receipt
+    description: One invoice a client issued to a business customer that is past due, imported from the client's own list, with its reminders, replies and payments.
+    title_field: number
+    fields:
+      - {name: client, title: Client, kind: relation, to: od_client}
+      - {name: number, title: Invoice number, kind: text, required: true}
+      - {name: debtor_name, title: Customer, kind: text, required: true}
+      - {name: debtor_contact, title: Contact at the customer, kind: text, sensitive: true}
+      - {name: debtor_email, title: Contact email, kind: email, sensitive: true}
+      - {name: debtor_is_business, title: Customer is a business, kind: boolean}
+      - {name: contact_confirmed, title: Client confirmed this contact, kind: boolean, help: Set only when the client has said this person may be written to about this invoice.}
+      - {name: issued_on, title: Issued on, kind: date}
+      - {name: due_on, title: Due on, kind: date, required: true}
+      - {name: amount, title: Amount, kind: money, required: true}
+      - {name: paid_before, title: Paid before the list reached us, kind: money, help: "From the client's own list. Never counted as paid after a reminder."}
+      - name: paid_total
+        title: Payments recorded
+        kind: money
+        rollup: {from: od_payment, via: invoice, fn: sum, field: amount}
+      - {name: outstanding, title: Outstanding, kind: computed, expr: "fields.amount - coalesce(fields.paid_before, 0) - coalesce(fields.paid_total, 0)"}
+      - {name: days_overdue, title: Days overdue, kind: computed, expr: "days_since(fields.due_on)"}
+      - {name: po_reference, title: Purchase order or contract, kind: text}
+      - {name: delivery_proof, title: Delivery or completion proof on file, kind: boolean}
+      - {name: duplicate_of, title: Same invoice as, kind: text, help: Set by the import when this number was already on file for the client. A duplicate is never reminded.}
+      - {name: ladder_step, title: Reminders in the ladder so far, kind: integer}
+      - {name: promise_date, title: Promised payment date, kind: date}
+      - {name: dispute_note, title: What the customer disputes, kind: long_text}
+      - {name: said_paid_reference, title: Reference the customer gave for a payment not yet found, kind: text}
+      - {name: thank_part_payment, title: A part payment is waiting to be acknowledged, kind: boolean}
+    states:
+      states:
+        - {name: open, explain: "Imported, but no reminder has started: the contact is not confirmed or has no email, proof is missing, or the customer is an individual."}
+        - {name: reminding, explain: Reminders are running.}
+        - {name: promised, explain: "The customer gave a date to pay; reminders wait until the day after it."}
+        - {name: disputed, explain: "The customer disputes it; reminders are held until the client decides."}
+        - {name: decision, explain: "All reminders are used up; the owner and client decide what happens next."}
+        - {name: escalated, explain: "The client is taking it further with their adviser; the escalation summary has gone to them."}
+        - {name: paid, explain: Recorded payments cover it., final: true}
+        - {name: written_off, explain: The client decided not to pursue it., final: true}
+        - {name: withdrawn, explain: The engagement ended before it was paid; nothing more is sent., final: true}
+        - {name: duplicate, explain: "The same invoice number came twice in the client's list; only the first is followed up.", final: true}
+      transitions:
+        - {from: open, event: set_aside, to: duplicate, guard: "not empty(fields.duplicate_of)", by: [system]}
+        - {from: open, event: start_reminders, to: reminding, guard: "fields.debtor_is_business and fields.delivery_proof and fields.contact_confirmed and not empty(fields.debtor_email) and empty(fields.duplicate_of)", by: [system]}
+        - {from: open, event: pay, to: paid, guard: "fields.outstanding <= 0", by: [system, owner]}
+        - {from: reminding, event: promise, to: promised, guard: "not empty(fields.promise_date)", by: [system]}
+        - {from: reminding, event: dispute, to: disputed, by: [system, owner]}
+        - {from: reminding, event: pay, to: paid, guard: "fields.outstanding <= 0", by: [system, owner]}
+        - {from: reminding, event: used_up, to: decision, guard: "coalesce(fields.ladder_step, 0) >= params.max_reminders", by: [system]}
+        - {from: promised, event: promise_missed, to: reminding, guard: "days_since(fields.promise_date) >= 1", by: [system]}
+        - {from: promised, event: dispute, to: disputed, by: [system, owner]}
+        - {from: promised, event: pay, to: paid, guard: "fields.outstanding <= 0", by: [system, owner]}
+        - {from: disputed, event: resolve, to: reminding, by: [owner]}
+        - {from: disputed, event: write_off, to: written_off, by: [owner]}
+        - {from: decision, event: escalate, to: escalated, by: [owner]}
+        - {from: decision, event: write_off, to: written_off, by: [owner]}
+        - {from: decision, event: pay, to: paid, guard: "fields.outstanding <= 0", by: [system, owner]}
+        - {from: escalated, event: pay, to: paid, guard: "fields.outstanding <= 0", by: [system, owner]}
+        - {from: escalated, event: write_off, to: written_off, by: [owner]}
+        - {from: open, event: withdraw, to: withdrawn, by: [system]}
+        - {from: reminding, event: withdraw, to: withdrawn, by: [system]}
+        - {from: promised, event: withdraw, to: withdrawn, by: [system]}
+        - {from: disputed, event: withdraw, to: withdrawn, by: [system]}
+        - {from: decision, event: withdraw, to: withdrawn, by: [system]}
+        - {from: escalated, event: withdraw, to: withdrawn, by: [system]}
+
+  - name: od_payment
+    title: Payment
+    plural: Payments
+    icon: banknote
+    description: Money a client's customer paid on one invoice, as it appears on the client's bank statement, with its bank reference.
+    title_field: reference
+    fields:
+      - {name: invoice, title: Invoice, kind: relation, to: od_invoice, required: true}
+      - {name: client, title: Client, kind: relation, to: od_client, required: true}
+      - {name: amount, title: Amount, kind: money, required: true}
+      - {name: received_on, title: Received on, kind: date, required: true}
+      - {name: reference, title: Bank reference (UTR), kind: text, required_unless_owner: true, help: "Only the owner may leave it empty, on their own word."}

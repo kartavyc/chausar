@@ -1,0 +1,308 @@
+{
+ "id": "start-client",
+ "title": "Start a client",
+ "summary": "Code checks that someone receives the report and that the first month to report on has ended, then starts the client, records the organisation your invoices go to and opens their first month. A client that is missing something is not started and you are told what.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Start",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.client_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "ok",
+    "kind": "code",
+    "title": "Their first month",
+    "config": {
+     "code": "// Whether a new client can start: the first month is a month that has ended.\nconst month = String(input.first_month || '').trim();\nconst now = String(input.now).slice(0, 7);\nconst monthOk = /^\\d{4}-(0[1-9]|1[0-2])$/.test(month) && month < now;\nconst d = new Date(Date.parse(String(input.now).slice(0, 10) + 'T00:00:00Z') + 7 * 86400000).toISOString().slice(0, 10);\nreturn { ok: monthOk, why: monthOk ? '' : 'The first month \"' + month + '\" is not a month that has ended, written like 2026-11.', month, due_on: d };",
+     "input": {
+      "first_month": "{{ nodes.client.output.fields.first_month }}",
+      "now": "{{ now }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready_q",
+    "kind": "condition",
+    "title": "Ready to start",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.ok.output.result.ok }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.client.output.fields.contact_name }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ nodes.client.output.fields.address }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ nodes.client.output.state }}",
+       "op": "eq",
+       "to": "onboarding"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "Not started",
+    "config": {
+     "question": "{{ nodes.client.output.title }} was not started. {{ nodes.ok.output.result.why }} They need to be onboarding, with someone named to receive the report and an address for our invoices. Ask them, store the answer, then start them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Start them",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.client_id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "org",
+    "kind": "tool",
+    "title": "The organisation invoices go to",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "organisation",
+      "fields": {
+       "name": "{{ nodes.client.output.fields.business_name | default(\"\") }}",
+       "address": "{{ nodes.client.output.fields.address | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "details",
+    "kind": "tool",
+    "title": "Billed as",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.client_id }}",
+      "fields": {
+       "customer": "{{ nodes.org.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "tool",
+    "title": "Is the month open",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "mm_month",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.ok.output.result.month }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "Not open yet",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.exists.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Open the first month",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "mm_month",
+      "fields": {
+       "label": "{{ nodes.client.output.fields.business_name | default() }} {{ nodes.ok.output.result.month }}",
+       "client": "{{ trigger.client_id }}",
+       "month": "{{ nodes.ok.output.result.month }}",
+       "due_on": "{{ nodes.ok.output.result.due_on }}",
+       "needs_bank": "{{ nodes.client.output.fields.sends_bank | default(false) }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Waits for the answers",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 0,
+     "y": 140
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "ok"
+   },
+   {
+    "from": "ok",
+    "to": "ready_q"
+   },
+   {
+    "from": "ready_q",
+    "to": "begin",
+    "port": "yes"
+   },
+   {
+    "from": "ready_q",
+    "to": "not_ready",
+    "port": "no"
+   },
+   {
+    "from": "not_ready",
+    "to": "waiting"
+   },
+   {
+    "from": "begin",
+    "to": "org"
+   },
+   {
+    "from": "org",
+    "to": "details"
+   },
+   {
+    "from": "details",
+    "to": "exists"
+   },
+   {
+    "from": "exists",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "open",
+    "port": "yes"
+   },
+   {
+    "from": "new",
+    "to": "done",
+    "port": "no"
+   },
+   {
+    "from": "open",
+    "to": "done"
+   }
+  ]
+ }
+}

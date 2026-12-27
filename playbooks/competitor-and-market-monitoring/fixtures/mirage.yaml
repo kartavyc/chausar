@@ -1,0 +1,6 @@
+note: Invented business and person. None is real.
+records:
+  - ref: mirage
+    type: cm_client
+    state: found
+    fields: {"business_name": "Mirage Foods", "contact_name": "Kabir Sethi", "email": "kabir@miragefoods.example", "city": "Pune", "found_at": "https://miragefoods.example/contact", "found_through": "the contact page of its website", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false}

@@ -1,0 +1,212 @@
+{
+ "id": "new-sign-up",
+ "title": "Open a file for a new sign-up",
+ "summary": "When somebody sends the sign-up form, code opens one candidate file for them, however often they send it, and works out from their answers whether they fit. Nobody is written to: you choose people from the waiting list yourself.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Somebody signed up",
+    "config": {
+     "on": "event",
+     "topic": "careers_leads",
+     "event": "created"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "score",
+    "kind": "tool",
+    "title": "Score the new sign-ups in code",
+    "config": {
+     "tool": "careers.lead_score",
+     "input": {}
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "leads",
+    "kind": "tool",
+    "title": "The waiting list",
+    "config": {
+     "tool": "careers.leads",
+     "input": {}
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each person on it",
+    "config": {
+     "items": "{{ nodes.leads.output | selectattr('state', 'in', ['new', 'scored']) | list }}"
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Files with this reference",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "ref",
+        "op": "eq",
+        "value": "{{ item.ref }}"
+       }
+      ],
+      "limit": 2
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "No file yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Open the file",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "js_client",
+      "fields": {
+       "name": "{{ item.name }}",
+       "email": "{{ item.form.email | default('') }}",
+       "phone": "{{ item.phone }}",
+       "ref": "{{ item.ref }}",
+       "city": "{{ item.form.city | default('') }}",
+       "is_adult": true,
+       "years": "{{ item.form.years | default(0) }}",
+       "works_as": "{{ item.form.current_role | default('') }}",
+       "works_at": "{{ item.form.current_company | default('') }}",
+       "wants": "{{ item.form.target_field | default('') }}",
+       "why": "{{ item.form.why | default('') }}",
+       "asked": "nothing"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "fit",
+    "kind": "tool",
+    "title": "Work out the fit in code",
+    "config": {
+     "tool": "playbooks.qualify",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.open.output.id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "old",
+    "kind": "end",
+    "title": "They have a file already",
+    "config": {},
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "On your waiting list",
+    "config": {},
+    "position": {
+     "x": 240,
+     "y": 160
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "score"
+   },
+   {
+    "from": "score",
+    "to": "leads"
+   },
+   {
+    "from": "leads",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "same",
+    "port": "item"
+   },
+   {
+    "from": "same",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "open",
+    "port": "yes"
+   },
+   {
+    "from": "open",
+    "to": "fit"
+   },
+   {
+    "from": "new",
+    "to": "old",
+    "port": "no"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   }
+  ],
+  "settings": {
+   "max_running": 1
+  }
+ }
+}

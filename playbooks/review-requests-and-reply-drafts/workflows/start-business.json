@@ -1,0 +1,294 @@
+{
+ "id": "start-business",
+ "title": "Start a business",
+ "summary": "Code checks that the business's own mailbox is connected and that what the service needs is in, then starts the business and records the organisation your invoices go to.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "business_id",
+    "label": "Business",
+    "kind": "text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "business",
+    "kind": "tool",
+    "title": "The business",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.business_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "mailbox",
+    "kind": "tool",
+    "title": "Is their own mailbox connected?",
+    "config": {
+     "tool": "outreach.preflight",
+     "input": {
+      "channel": "email",
+      "to": "mailbox.check@example.com",
+      "text": "A check that this business's own mailbox can send.",
+      "purpose": "service",
+      "about": {
+       "type": "rv_business",
+       "id": "{{ trigger.business_id }}"
+      },
+      "from": {
+       "whose": {
+        "type": "rv_business",
+        "id": "{{ trigger.business_id }}"
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "theirs",
+    "kind": "condition",
+    "title": "A mailbox of theirs?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.mailbox.output.blocks | selectattr('code', 'eq', 'sender_client') | list | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "connect",
+    "kind": "human",
+    "title": "{{ nodes",
+    "config": {
+     "question": "{{ nodes.business.output.title }} has no mailbox of its own connected, so it was not started. Connect it in Connections, mark it as theirs, then start them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will connect it"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Everything in?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "ready_to_start",
+      "record": "{{ trigger.business_id }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_ready",
+    "kind": "condition",
+    "title": "Ready?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.ready.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "human",
+    "title": "{{ nodes",
+    "config": {
+     "question": "{{ nodes.business.output.title }} was not started: they need an approver, their review link, their word that customers agreed to be contacted, and to have asked for nothing we refuse. Check the answers are stored, then start them again.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will ask them"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Start them",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.business_id }}",
+      "event": "start"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "org",
+    "kind": "tool",
+    "title": "Record who we bill",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "organisation",
+      "fields": {
+       "name": "{{ nodes.business.output.fields.name }}",
+       "region": "{{ nodes.business.output.fields.region | default('') }}",
+       "tax_id": "{{ nodes.business.output.fields.gstin | default('') }}",
+       "address": "{{ nodes.business.output.fields.address | default('') }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "bill_as",
+    "kind": "tool",
+    "title": "Tie it to the business",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.business_id }}",
+      "fields": {
+       "customer": "{{ nodes.org.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Not started",
+    "config": {},
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Started",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "business"
+   },
+   {
+    "from": "business",
+    "to": "mailbox"
+   },
+   {
+    "from": "mailbox",
+    "to": "theirs"
+   },
+   {
+    "from": "theirs",
+    "to": "ready",
+    "port": "yes"
+   },
+   {
+    "from": "theirs",
+    "to": "connect",
+    "port": "no"
+   },
+   {
+    "from": "connect",
+    "to": "waiting"
+   },
+   {
+    "from": "ready",
+    "to": "is_ready"
+   },
+   {
+    "from": "is_ready",
+    "to": "begin",
+    "port": "yes"
+   },
+   {
+    "from": "is_ready",
+    "to": "not_ready",
+    "port": "no"
+   },
+   {
+    "from": "not_ready",
+    "to": "waiting"
+   },
+   {
+    "from": "begin",
+    "to": "org"
+   },
+   {
+    "from": "org",
+    "to": "bill_as"
+   },
+   {
+    "from": "bill_as",
+    "to": "done"
+   }
+  ]
+ }
+}

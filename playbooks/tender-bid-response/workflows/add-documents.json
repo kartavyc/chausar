@@ -1,0 +1,255 @@
+{
+ "id": "add-documents",
+ "title": "Write the checklist of documents",
+ "summary": "You paste the documents the bid asks for, one to a line, with their kind. Code makes a record of each, ties it to the bid and the client and sets aside a line already on the bid's list.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "bid",
+    "kind": "tool",
+    "title": "The bid",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.bid_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Make a record of each line",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "tb_document",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Document": "label",
+       "Kind": "kind"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the bid and the client",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "bid": "{{ trigger.bid_id }}",
+       "client": "{{ nodes.bid.output.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "me",
+    "kind": "tool",
+    "title": "This document",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Documents with this name",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "tb_document",
+      "where": [
+       {
+        "field": "bid",
+        "op": "eq",
+        "value": "{{ trigger.bid_id }}"
+       },
+       {
+        "field": "label",
+        "op": "eq",
+        "value": "{{ nodes.me.output.fields.label }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "asked",
+         "received",
+         "checked",
+         "rejected"
+        ]
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "twice",
+    "kind": "condition",
+    "title": "Already there?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "gt",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "set_aside",
+    "kind": "tool",
+    "title": "Set it aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "set_aside"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "kept",
+    "kind": "end",
+    "title": "Kept",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "bid"
+   },
+   {
+    "from": "bid",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "tie",
+    "port": "item"
+   },
+   {
+    "from": "rows",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "tie",
+    "to": "me"
+   },
+   {
+    "from": "me",
+    "to": "same"
+   },
+   {
+    "from": "same",
+    "to": "twice"
+   },
+   {
+    "from": "twice",
+    "to": "set_aside",
+    "port": "yes"
+   },
+   {
+    "from": "twice",
+    "to": "kept",
+    "port": "no"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "bid_id",
+    "label": "Bid",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The documents, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ]
+ }
+}

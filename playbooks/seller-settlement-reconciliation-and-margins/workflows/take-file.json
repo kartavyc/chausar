@@ -1,0 +1,1547 @@
+{
+ "id": "take-file",
+ "title": "Read a file a seller sent",
+ "summary": "The file the seller sent is saved in the files folder and named here with its kind. Code finds how that kind of file is read for this seller. A reading nobody has confirmed yet is only proposed and waits for the owner. A file that does not fit is refused whole and the seller is told which row and column. A file that fits is shown to the owner and takes effect only when the owner accepts it on the Client files screen.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "seller_id",
+    "label": "Seller",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "kind",
+    "label": "Kind of file (settlement, settlement_totals, orders, returns, bank, rates, costs or ads)",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "path",
+    "label": "Where the file is saved in the files folder",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "month_id",
+    "label": "The month (not for the fee card or the costs)",
+    "kind": "text"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "seller",
+    "kind": "tool",
+    "title": "The seller",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.seller_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "plan",
+    "kind": "code",
+    "title": "How this kind of file is read",
+    "config": {
+     "code": "const LAYOUTS = {\"settlement\": {\"name\": \"Amazon settlement report (flat file V2)\", \"scope\": [\"client\", \"month\"]}, \"settlement_totals\": {\"name\": \"Amazon settlement report (flat file V2): the totals of each settlement\", \"scope\": [\"client\", \"month\"]}, \"orders\": {\"name\": \"Amazon orders report (all orders by order date)\", \"scope\": [\"client\", \"month\"]}, \"returns\": {\"name\": \"Amazon returns report (by return date)\", \"scope\": [\"client\", \"month\"]}, \"bank\": {\"name\": \"Bank statement\", \"scope\": [\"client\", \"month\"]}, \"rates\": {\"name\": \"Fee card\", \"scope\": [\"client\", \"marketplace\"]}, \"costs\": {\"name\": \"Product costs\", \"scope\": [\"client\"]}, \"ads\": {\"name\": \"Ad spend\", \"scope\": [\"client\", \"month\"]}};\n\nconst L = LAYOUTS[String(input.kind || '').trim()];\nif (!L) return {ok: false, name: '', set: {}, why: 'The kind \"' + input.kind + '\" is not one of settlement, settlement_totals, orders, returns, bank, costs, rates or ads.'};\nconst set = {client: input.seller};\nif (L.scope.indexOf('month') >= 0) set.month = input.month;\nif (L.scope.indexOf('marketplace') >= 0) set.marketplace = input.marketplace;\nreturn {ok: true, name: L.name, set: set, why: ''};\n",
+     "input": {
+      "kind": "{{ trigger.kind }}",
+      "seller": "{{ trigger.seller_id }}",
+      "month": "{{ trigger.month_id }}",
+      "marketplace": "{{ nodes.seller.output.fields.main_marketplace }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "known_kind",
+    "kind": "condition",
+    "title": "A kind we read?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.plan.output.result.ok }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "unknown_kind",
+    "kind": "human",
+    "title": "{{ nodes.plan.output.result.why }} Nothing was read.",
+    "config": {
+     "question": "{{ nodes.plan.output.result.why }} Nothing was read.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "file",
+    "kind": "tool",
+    "title": "The saved file",
+    "config": {
+     "tool": "files.get",
+     "input": {
+      "path": "{{ trigger.path }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "have",
+    "kind": "tool",
+    "title": "How this seller's files of the kind are read",
+    "config": {
+     "tool": "objects.layouts",
+     "input": {
+      "name": "{{ nodes.plan.output.result.name }}",
+      "client": "{{ trigger.seller_id }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "condition",
+    "title": "Has a reading been proposed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "by_kind",
+    "kind": "switch",
+    "title": "Which kind of file",
+    "config": {
+     "value": "{{ trigger.kind }}",
+     "cases": [
+      {
+       "id": "settlement",
+       "label": "settlement",
+       "op": "eq",
+       "to": "settlement"
+      },
+      {
+       "id": "settlement_totals",
+       "label": "settlement_totals",
+       "op": "eq",
+       "to": "settlement_totals"
+      },
+      {
+       "id": "orders",
+       "label": "orders",
+       "op": "eq",
+       "to": "orders"
+      },
+      {
+       "id": "returns",
+       "label": "returns",
+       "op": "eq",
+       "to": "returns"
+      },
+      {
+       "id": "bank",
+       "label": "bank",
+       "op": "eq",
+       "to": "bank"
+      },
+      {
+       "id": "rates",
+       "label": "rates",
+       "op": "eq",
+       "to": "rates"
+      },
+      {
+       "id": "costs",
+       "label": "costs",
+       "op": "eq",
+       "to": "costs"
+      },
+      {
+       "id": "ads",
+       "label": "ads",
+       "op": "eq",
+       "to": "ads"
+      }
+     ]
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_settlement",
+    "kind": "tool",
+    "title": "Propose how settlement files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Amazon settlement report (flat file V2)",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_line",
+       "columns": [
+        {
+         "name": "settlement-id",
+         "field": "settlement_id"
+        },
+        {
+         "name": "settlement-start-date"
+        },
+        {
+         "name": "settlement-end-date"
+        },
+        {
+         "name": "deposit-date"
+        },
+        {
+         "name": "total-amount"
+        },
+        {
+         "name": "currency"
+        },
+        {
+         "name": "transaction-type",
+         "field": "line_kind"
+        },
+        {
+         "name": "order-id",
+         "field": "order_id"
+        },
+        {
+         "name": "merchant-order-id"
+        },
+        {
+         "name": "adjustment-id"
+        },
+        {
+         "name": "shipment-id"
+        },
+        {
+         "name": "marketplace-name"
+        },
+        {
+         "name": "amount-type"
+        },
+        {
+         "name": "amount-description"
+        },
+        {
+         "name": "amount"
+        },
+        {
+         "name": "fulfillment-id"
+        },
+        {
+         "name": "posted-date",
+         "field": "posted_on"
+        },
+        {
+         "name": "posted-date-time"
+        },
+        {
+         "name": "order-item-code"
+        },
+        {
+         "name": "merchant-order-item-id"
+        },
+        {
+         "name": "merchant-adjustment-item-id"
+        },
+        {
+         "name": "sku",
+         "field": "sku"
+        },
+        {
+         "name": "quantity-purchased",
+         "field": "qty"
+        },
+        {
+         "name": "promotion-id"
+        }
+       ],
+       "dates": "ymd",
+       "leave_out": [
+        {
+         "column": "amount",
+         "when": "empty"
+        }
+       ],
+       "key": [
+        "settlement_id",
+        "order_id",
+        "line_kind",
+        "sku"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client",
+       "long": {
+        "name_columns": [
+         "amount-type",
+         "amount-description"
+        ],
+        "value_column": "amount",
+        "fields": {
+         "ItemPrice / Principal": "taxable_value",
+         "ItemPrice / Tax": "item_tax",
+         "ItemFees / Commission": "commission",
+         "ItemFees / Fixed closing fee": "fixed_fee",
+         "ItemFees / Collection fee": "collection_fee",
+         "ItemFees / Shipping fee": "shipping_fee",
+         "ItemFees / Reverse shipping fee": "reverse_shipping_fee",
+         "ItemFees / IGST on fees": "fee_tax",
+         "Taxes / TCS-IGST": "tcs",
+         "Taxes / TDS": "tds",
+         "Other / Adjustment": "adjustment"
+        }
+       }
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_settlement_totals",
+    "kind": "tool",
+    "title": "Propose how settlement_totals files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Amazon settlement report (flat file V2): the totals of each settlement",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_payout",
+       "columns": [
+        {
+         "name": "settlement-id",
+         "field": "settlement_id"
+        },
+        {
+         "name": "settlement-start-date"
+        },
+        {
+         "name": "settlement-end-date"
+        },
+        {
+         "name": "deposit-date",
+         "field": "deposit_on"
+        },
+        {
+         "name": "total-amount",
+         "field": "amount"
+        },
+        {
+         "name": "currency"
+        },
+        {
+         "name": "transaction-type"
+        },
+        {
+         "name": "order-id"
+        },
+        {
+         "name": "merchant-order-id"
+        },
+        {
+         "name": "adjustment-id"
+        },
+        {
+         "name": "shipment-id"
+        },
+        {
+         "name": "marketplace-name"
+        },
+        {
+         "name": "amount-type"
+        },
+        {
+         "name": "amount-description"
+        },
+        {
+         "name": "amount"
+        },
+        {
+         "name": "fulfillment-id"
+        },
+        {
+         "name": "posted-date"
+        },
+        {
+         "name": "posted-date-time"
+        },
+        {
+         "name": "order-item-code"
+        },
+        {
+         "name": "merchant-order-item-id"
+        },
+        {
+         "name": "merchant-adjustment-item-id"
+        },
+        {
+         "name": "sku"
+        },
+        {
+         "name": "quantity-purchased"
+        },
+        {
+         "name": "promotion-id"
+        }
+       ],
+       "dates": "ymd",
+       "leave_out": [
+        {
+         "column": "settlement-start-date",
+         "when": "empty"
+        }
+       ],
+       "key": [
+        "settlement_id"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_orders",
+    "kind": "tool",
+    "title": "Propose how orders files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Amazon orders report (all orders by order date)",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_order",
+       "columns": [
+        {
+         "name": "amazon-order-id",
+         "field": "order_id"
+        },
+        {
+         "name": "merchant-order-id"
+        },
+        {
+         "name": "purchase-date",
+         "field": "order_date"
+        },
+        {
+         "name": "last-updated-date"
+        },
+        {
+         "name": "order-status",
+         "field": "status"
+        },
+        {
+         "name": "order-item-id"
+        },
+        {
+         "name": "fulfillment-channel"
+        },
+        {
+         "name": "sales-channel"
+        },
+        {
+         "name": "order-channel"
+        },
+        {
+         "name": "ship-service-level"
+        },
+        {
+         "name": "product-name",
+         "field": "product_name"
+        },
+        {
+         "name": "sku",
+         "field": "sku"
+        },
+        {
+         "name": "asin"
+        },
+        {
+         "name": "item-status"
+        },
+        {
+         "name": "quantity",
+         "field": "qty"
+        },
+        {
+         "name": "currency"
+        },
+        {
+         "name": "item-price",
+         "field": "item_price"
+        },
+        {
+         "name": "item-tax",
+         "field": "item_tax"
+        },
+        {
+         "name": "shipping-price"
+        },
+        {
+         "name": "shipping-tax"
+        },
+        {
+         "name": "gift-wrap-price"
+        },
+        {
+         "name": "gift-wrap-tax"
+        },
+        {
+         "name": "item-promotion-discount"
+        },
+        {
+         "name": "ship-promotion-discount"
+        },
+        {
+         "name": "ship-city"
+        },
+        {
+         "name": "ship-state"
+        },
+        {
+         "name": "ship-postal-code"
+        },
+        {
+         "name": "ship-country"
+        },
+        {
+         "name": "promotion-ids"
+        },
+        {
+         "name": "is-business-order"
+        },
+        {
+         "name": "purchase-order-number"
+        },
+        {
+         "name": "price-designation"
+        }
+       ],
+       "dates": "ymd",
+       "key": [
+        "order_id",
+        "sku"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_returns",
+    "kind": "tool",
+    "title": "Propose how returns files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Amazon returns report (by return date)",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_return",
+       "columns": [
+        {
+         "name": "Order ID",
+         "field": "order_id"
+        },
+        {
+         "name": "Order date"
+        },
+        {
+         "name": "Return request date",
+         "field": "requested_on"
+        },
+        {
+         "name": "Return request status",
+         "field": "return_status"
+        },
+        {
+         "name": "Amazon RMA ID"
+        },
+        {
+         "name": "Merchant RMA ID"
+        },
+        {
+         "name": "Label type"
+        },
+        {
+         "name": "Label cost"
+        },
+        {
+         "name": "Currency code"
+        },
+        {
+         "name": "Return carrier"
+        },
+        {
+         "name": "Tracking ID"
+        },
+        {
+         "name": "Label to be paid by"
+        },
+        {
+         "name": "A-to-Z Claim"
+        },
+        {
+         "name": "Is prime"
+        },
+        {
+         "name": "ASIN"
+        },
+        {
+         "name": "Merchant SKU",
+         "field": "sku"
+        },
+        {
+         "name": "Item Name"
+        },
+        {
+         "name": "Return quantity",
+         "field": "qty"
+        },
+        {
+         "name": "Return Reason"
+        },
+        {
+         "name": "In policy"
+        },
+        {
+         "name": "Return type"
+        },
+        {
+         "name": "Resolution"
+        },
+        {
+         "name": "Invoice number"
+        },
+        {
+         "name": "Return delivery date",
+         "field": "delivered_back_on"
+        },
+        {
+         "name": "Order Amount"
+        },
+        {
+         "name": "Order quantity"
+        },
+        {
+         "name": "SafeT Action reason"
+        },
+        {
+         "name": "SafeT claim id"
+        },
+        {
+         "name": "SafeT claim state"
+        },
+        {
+         "name": "SafeT claim creation time"
+        },
+        {
+         "name": "SafeT claim reimbursement amount"
+        },
+        {
+         "name": "Refunded Amount",
+         "field": "refunded"
+        },
+        {
+         "name": "Order Item ID"
+        }
+       ],
+       "dates": "ymd",
+       "key": [
+        "order_id",
+        "sku"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_bank",
+    "kind": "tool",
+    "title": "Propose how bank files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Bank statement",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_bank",
+       "columns": [
+        {
+         "name": "Txn Date",
+         "field": "credit_date"
+        },
+        {
+         "name": "Narration",
+         "field": "narration"
+        },
+        {
+         "name": "Ref No",
+         "field": "reference"
+        },
+        {
+         "name": "Dr/Cr Amount",
+         "field": "amount"
+        },
+        {
+         "name": "Balance"
+        }
+       ],
+       "dates": "dmy",
+       "amounts": "dr_out",
+       "on_existing": "skip",
+       "leave_out": [
+        {
+         "column": "Dr/Cr Amount",
+         "when": "empty"
+        }
+       ],
+       "key": [
+        "credit_date",
+        "narration",
+        "reference"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_rates",
+    "kind": "tool",
+    "title": "Propose how rates files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Fee card",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_rate",
+       "columns": [
+        {
+         "name": "SKU",
+         "field": "sku"
+        },
+        {
+         "name": "Commission %",
+         "field": "commission_pct"
+        },
+        {
+         "name": "Fixed fee",
+         "field": "fixed_fee"
+        },
+        {
+         "name": "Shipping fee",
+         "field": "shipping_fee"
+        },
+        {
+         "name": "Reverse shipping fee",
+         "field": "reverse_shipping_fee"
+        },
+        {
+         "name": "GST on fees %",
+         "field": "fee_tax_pct"
+        }
+       ],
+       "key": [
+        "sku"
+       ],
+       "on_existing": "update",
+       "set": [
+        "client",
+        "marketplace"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_costs",
+    "kind": "tool",
+    "title": "Propose how costs files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Product costs",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_cost",
+       "columns": [
+        {
+         "name": "SKU",
+         "field": "sku"
+        },
+        {
+         "name": "Landed cost per unit",
+         "field": "landed_cost"
+        }
+       ],
+       "key": [
+        "sku"
+       ],
+       "on_existing": "update",
+       "set": [
+        "client"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "propose_ads",
+    "kind": "tool",
+    "title": "Propose how ads files are read",
+    "config": {
+     "tool": "objects.layout_propose",
+     "input": {
+      "name": "Ad spend",
+      "client": "{{ trigger.seller_id }}",
+      "layout": {
+       "type": "ss_ads",
+       "columns": [
+        {
+         "name": "SKU",
+         "field": "sku"
+        },
+        {
+         "name": "Ad spend",
+         "field": "spend"
+        }
+       ],
+       "key": [
+        "sku"
+       ],
+       "set": [
+        "client",
+        "month"
+       ],
+       "client_field": "client"
+      }
+     }
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirmed",
+    "kind": "condition",
+    "title": "Confirmed by the owner?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.have.output.layouts.0.state }}",
+       "op": "eq",
+       "to": "confirmed"
+      }
+     ]
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm_layout",
+    "kind": "human",
+    "title": "How {{ nodes.seller.output.title }}'s {{ trigger.kind }} fil",
+    "config": {
+     "question": "How {{ nodes.seller.output.title }}'s {{ trigger.kind }} files are read has not been confirmed. Open Client files, read the columns against a few rows of {{ trigger.path }} and confirm it, then run this again. Nothing was read from the file.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will confirm it"
+      }
+     ]
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "tool",
+    "title": "Read the file",
+    "config": {
+     "tool": "objects.import_file",
+     "input": {
+      "layout": "{{ nodes.plan.output.result.name }}",
+      "source": {
+       "file_id": "{{ nodes.file.output.id }}"
+      },
+      "set": "{{ nodes.plan.output.result.set }}"
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "outcome",
+    "kind": "switch",
+    "title": "What came of it",
+    "config": {
+     "value": "{{ nodes.read.output.state }}",
+     "cases": [
+      {
+       "id": "proposed",
+       "label": "Waits for the owner",
+       "op": "eq",
+       "to": "proposed"
+      },
+      {
+       "id": "waiting",
+       "label": "Waits for the owner",
+       "op": "eq",
+       "to": "waiting"
+      },
+      {
+       "id": "repeat",
+       "label": "Already taken in",
+       "op": "eq",
+       "to": "repeat"
+      },
+      {
+       "id": "refused",
+       "label": "Does not fit",
+       "op": "eq",
+       "to": "refused"
+      }
+     ]
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_rates",
+    "kind": "condition",
+    "title": "The fee card?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ trigger.kind }}",
+       "op": "eq",
+       "to": "rates"
+      }
+     ]
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "rate_lines",
+    "kind": "tool",
+    "title": "The fee card lines read",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.read.output.import.id }}",
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "rate_check",
+    "kind": "code",
+    "title": "Is every percentage clear?",
+    "config": {
+     "code": "\n// A percentage as people write it: 15, 15% or 15.5. A figure under 1 needs its % sign. Anything else is asked about, never guessed.\nconst out = [];\nfor (const l of input.lines || []) {\n  const f = l.fields || {};\n  for (const [col, v] of [['Commission %', f.commission_pct], ['GST on fees %', f.fee_tax_pct]]) {\n    const m = String(v == null ? '' : v).trim().match(/^(\\d{1,3})(?:\\.(\\d{1,2}))?\\s*(%)?$/);\n    const bps = m ? Number(m[1]) * 100 + Number(((m[2] || '') + '00').slice(0, 2)) : null;\n    if (bps === null || bps > 10000 || (m && Number(m[1]) === 0 && m[2] && !m[3])) out.push('\"' + col + '\" for ' + (f.sku || 'a product') + ' is \"' + v + '\", which we cannot read as a percentage with certainty. Write it as 15, 15% or 15.5, and a figure under 1 with its % sign.');\n  }\n}\nreturn {reasons: out};\n",
+     "input": {
+      "lines": "{{ nodes.rate_lines.output.lines }}"
+     }
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "rates_clear",
+    "kind": "condition",
+    "title": "Every percentage clear?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.rate_check.output.result.reasons | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "to_accept",
+    "kind": "human",
+    "title": "{{ trigger.path }} fits. It would add {{ nodes.read.output.c",
+    "config": {
+     "question": "{{ trigger.path }} fits. It would add {{ nodes.read.output.creates }} and change {{ nodes.read.output.updates }} records of {{ nodes.seller.output.title }}. Open Client files, look at the rows and accept them; until you do nothing from this file is used.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "decline_rates",
+    "kind": "human",
+    "title": "{{ trigger.path }} has percentages we cannot read with certa",
+    "config": {
+     "question": "{{ trigger.path }} has percentages we cannot read with certainty. Do not accept it on Client files; decline it. The seller is told which.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will decline it"
+      }
+     ]
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "odd",
+    "kind": "human",
+    "title": "Reading {{ trigger.path }} gave an answer this work does not",
+    "config": {
+     "question": "Reading {{ trigger.path }} gave an answer this work does not know ({{ nodes.read.output.state }}). Nothing from it is used; look at Client files.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "why",
+    "kind": "code",
+    "title": "Say which rows do not fit",
+    "config": {
+     "code": "\nconst p = input.problems || [];\nconst out = p.slice(0, 15).map((x) => { const m = String(x.message || '').replace(/^Row \\d+(, column [^:]*)?: /, ''); return x.row ? (x.column ? 'Row ' + x.row + ', column \"' + x.column + '\": ' : 'Row ' + x.row + ': ') + m : m; });\nif (p.length > 15) out.push('and ' + (p.length - 15) + ' more problems.');\nif (!p.length) out.push('The file could not be read.');\nreturn {reasons: out};\n",
+     "input": {
+      "problems": "{{ nodes.read.output.problems }}"
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "render_a",
+    "kind": "tool",
+    "title": "Write the note to the seller",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.seller_id }}",
+      "message": "file-refused",
+      "with": {
+       "filename": "{{ nodes.file.output.name }}",
+       "kind": "{{ trigger.kind }}",
+       "reasons": "{{ nodes.why.output.result.reasons }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "send_a",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.seller.output.fields.email }}",
+       "name": "{{ nodes.seller.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ss_seller",
+       "id": "{{ trigger.seller_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.render_a.output.subject }}",
+        "text": "{{ nodes.render_a.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ss_seller",
+       "id": "{{ trigger.seller_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "render_b",
+    "kind": "tool",
+    "title": "Write the note to the seller",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.seller_id }}",
+      "message": "file-refused",
+      "with": {
+       "filename": "{{ nodes.file.output.name }}",
+       "kind": "{{ trigger.kind }}",
+       "reasons": "{{ nodes.rate_check.output.result.reasons }}"
+      }
+     }
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "send_b",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.seller.output.fields.email }}",
+       "name": "{{ nodes.seller.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ss_seller",
+       "id": "{{ trigger.seller_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.render_b.output.subject }}",
+        "text": "{{ nodes.render_b.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ss_seller",
+       "id": "{{ trigger.seller_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "end",
+    "title": "Read; waits for the owner to accept",
+    "config": {},
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeat_end",
+    "kind": "end",
+    "title": "This file was taken in before; nothing changed",
+    "config": {},
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Refused; the seller is told why",
+    "config": {},
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_read",
+    "kind": "end",
+    "title": "Nothing was read",
+    "config": {},
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "by_kind",
+    "to": "propose_settlement",
+    "port": "settlement"
+   },
+   {
+    "from": "propose_settlement",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_settlement_totals",
+    "port": "settlement_totals"
+   },
+   {
+    "from": "propose_settlement_totals",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_orders",
+    "port": "orders"
+   },
+   {
+    "from": "propose_orders",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_returns",
+    "port": "returns"
+   },
+   {
+    "from": "propose_returns",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_bank",
+    "port": "bank"
+   },
+   {
+    "from": "propose_bank",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_rates",
+    "port": "rates"
+   },
+   {
+    "from": "propose_rates",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_costs",
+    "port": "costs"
+   },
+   {
+    "from": "propose_costs",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "propose_ads",
+    "port": "ads"
+   },
+   {
+    "from": "propose_ads",
+    "to": "confirm_layout"
+   },
+   {
+    "from": "by_kind",
+    "to": "unknown_kind",
+    "port": "other"
+   },
+   {
+    "from": "odd",
+    "to": "not_read"
+   },
+   {
+    "from": "start",
+    "to": "seller"
+   },
+   {
+    "from": "seller",
+    "to": "plan"
+   },
+   {
+    "from": "plan",
+    "to": "known_kind"
+   },
+   {
+    "from": "known_kind",
+    "to": "file",
+    "port": "yes"
+   },
+   {
+    "from": "known_kind",
+    "to": "unknown_kind",
+    "port": "no"
+   },
+   {
+    "from": "unknown_kind",
+    "to": "not_read"
+   },
+   {
+    "from": "file",
+    "to": "have"
+   },
+   {
+    "from": "have",
+    "to": "exists"
+   },
+   {
+    "from": "exists",
+    "to": "confirmed",
+    "port": "yes"
+   },
+   {
+    "from": "exists",
+    "to": "by_kind",
+    "port": "no"
+   },
+   {
+    "from": "confirmed",
+    "to": "read",
+    "port": "yes"
+   },
+   {
+    "from": "confirmed",
+    "to": "confirm_layout",
+    "port": "no"
+   },
+   {
+    "from": "confirm_layout",
+    "to": "not_read"
+   },
+   {
+    "from": "read",
+    "to": "outcome"
+   },
+   {
+    "from": "outcome",
+    "to": "is_rates",
+    "port": "proposed"
+   },
+   {
+    "from": "outcome",
+    "to": "to_accept",
+    "port": "waiting"
+   },
+   {
+    "from": "outcome",
+    "to": "repeat_end",
+    "port": "repeat"
+   },
+   {
+    "from": "outcome",
+    "to": "why",
+    "port": "refused"
+   },
+   {
+    "from": "outcome",
+    "to": "odd",
+    "port": "other"
+   },
+   {
+    "from": "is_rates",
+    "to": "rate_lines",
+    "port": "yes"
+   },
+   {
+    "from": "is_rates",
+    "to": "to_accept",
+    "port": "no"
+   },
+   {
+    "from": "rate_lines",
+    "to": "rate_check"
+   },
+   {
+    "from": "rate_check",
+    "to": "rates_clear"
+   },
+   {
+    "from": "rates_clear",
+    "to": "to_accept",
+    "port": "yes"
+   },
+   {
+    "from": "rates_clear",
+    "to": "decline_rates",
+    "port": "no"
+   },
+   {
+    "from": "decline_rates",
+    "to": "render_b"
+   },
+   {
+    "from": "render_b",
+    "to": "send_b"
+   },
+   {
+    "from": "send_b",
+    "to": "stopped"
+   },
+   {
+    "from": "to_accept",
+    "to": "waiting"
+   },
+   {
+    "from": "why",
+    "to": "render_a"
+   },
+   {
+    "from": "render_a",
+    "to": "send_a"
+   },
+   {
+    "from": "send_a",
+    "to": "stopped"
+   }
+  ]
+ }
+}

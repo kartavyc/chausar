@@ -1,0 +1,350 @@
+import { Menu as MenuIcon } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  EngineProvider,
+  WorkspaceProvider,
+  setActionErrorHandler,
+  useChosenWorkspace,
+  useOp,
+  useOperations,
+  useStatus,
+} from "@/engine";
+import { type Server, currentServer, openServer, servers, windowComputer } from "@/engine/servers";
+import { t } from "@/i18n";
+import { Logo } from "@/kit/logo";
+import { Button } from "@/kit/button";
+import { cx } from "@/kit/cx";
+import { Attempt, ConnectionHelp, Offline } from "./connection";
+import { stepRow, useShortcut } from "@/kit/keys";
+import { ConfirmHost, Sheet, TipProvider } from "@/kit/overlay";
+import { prefs } from "@/kit/prefs";
+import { Resizer } from "@/kit/split";
+import { Empty, ErrorNote, Waiting } from "@/kit/states";
+import { Dot, Spinner } from "@/kit/status";
+import { useStore } from "@/kit/store";
+
+import { ToastHost, toastError } from "@/kit/toast";
+import { useEngine } from "@/engine";
+import { type Area, useAreas } from "./areas";
+import { Asleep } from "./asleep";
+import { CommandKey, useCommands } from "./commands";
+import { placeIn } from "./desktop";
+import { useDesktopMenu } from "./desktop-menu";
+import { DeviceSignOut } from "./sign-out";
+import { ConnectScreen } from "./connect";
+import { Stranger } from "./stranger";
+import { features, screenFor } from "./features";
+import { KeysDialog } from "./keys-dialog";
+import { ui, useNarrow } from "./layout";
+import { Guard, PanelSlot, openPanel } from "./panel";
+import { Link, go, usePlace } from "./router";
+import { SearchDialog } from "./search";
+import { ActivitySwitcher } from "./activity-switcher";
+import { NavContent, Sidebar } from "./sidebar";
+
+setActionErrorHandler((e) => {
+  const approval = e.get("approval_id");
+  toastError(
+    e,
+    approval ? { label: t("Open"), run: () => openPanel("approval", String(approval)) } : undefined,
+  );
+});
+
+export function App() {
+  const saved = useStore(servers);
+  useStore(windowComputer);
+  // Words are read outside React, so a new language redraws everything.
+  const language = useStore(prefs, (p) => p.language);
+  const server = currentServer(saved);
+  return (
+    <TipProvider key={language}>
+      {server ? (
+        <EngineProvider key={`${server.id}:${server.token}`} server={server}>
+          <Gate server={server} />
+        </EngineProvider>
+      ) : (
+        <ConnectScreen />
+      )}
+      <ToastHost />
+      <ConfirmHost />
+      <Stranger />
+    </TipProvider>
+  );
+}
+
+/** Connected, known to the engine, and with a workspace open. */
+function Gate({ server }: { server: Server }) {
+  const status = useStatus();
+  const workspaces = useOp("workspaces.list", {});
+  const operations = useOperations();
+  const [chosen] = useChosenWorkspace();
+  if (status.state === "denied") return <ConnectScreen denied={{ ...server, message: status.message }} />;
+  const active = workspaces.data?.filter((w) => w.state === "active");
+  const workspace = active?.find((w) => w.id === chosen) ?? active?.[0];
+  if (workspace)
+    return (
+      <WorkspaceProvider workspace={workspace}>
+        <Shell key={workspace.id} />
+      </WorkspaceProvider>
+    );
+  if (status.state === "online" && active?.length === 0 && !workspaces.error)
+    return (
+      <main className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 px-6 text-center">
+        <Logo size={36} />
+        <h1 className="font-medium">{t("No workspaces available")}</h1>
+        <p className="text-fg2">
+          {t("Ask the owner to share a workspace with this device, then try again.")}
+        </p>
+        <Button busy={workspaces.isFetching} onClick={() => void workspaces.refetch()}>
+          {t("Try now")}
+        </Button>
+        <DeviceSignOut />
+        <ReturnHome server={server} />
+      </main>
+    );
+  const error = workspaces.error ?? operations.error;
+  return <Opening server={server} error={error} />;
+}
+
+/** A failed or empty remote login must never strand the desktop on that server. */
+function ReturnHome({ server }: { server: Server }) {
+  const home = window.__CHAUSAR__?.url;
+  if (!home || home === server.url) return null;
+  return (
+    <Button
+      className="mt-4"
+      onClick={() => {
+        go("/", { replace: true });
+        openServer(new URL(home).host);
+      }}
+    >
+      {t("Return to this computer")}
+    </Button>
+  );
+}
+
+function Opening({ server, error }: { server: Server; error: Error | null }) {
+  const status = useStatus();
+  const engine = useEngine();
+  const trouble = status.state === "connecting" && (status.attempt > 1 || !navigator.onLine);
+  return (
+    <main
+      className="mx-auto flex h-full max-w-sm flex-col items-center justify-center px-6 text-center"
+      aria-live="polite"
+    >
+      <Logo size={36} className="mb-5" />
+      {error ? (
+        <ErrorNote
+          error={{
+            message: error.message,
+            recovery: t("Try again. If it keeps happening, restart Chausar."),
+          }}
+          onRetry={() => location.reload()}
+        />
+      ) : trouble ? (
+        <>
+          <p className="font-medium">{t("{name} is not answering", { name: server.name })}</p>
+          <div className="my-2 max-w-sm">
+            <ConnectionHelp />
+          </div>
+          <Attempt status={status} />
+          <Button className="mt-4" onClick={engine.retryNow}>
+            {t("Try now")}
+          </Button>
+        </>
+      ) : (
+        <p className="flex items-center gap-2 text-fg2" style={{ animation: "fade-in 160ms 300ms both" }}>
+          <Spinner /> {t("Opening")}
+        </p>
+      )}
+      <ReturnHome server={server} />
+    </main>
+  );
+}
+
+const AgentDock = lazy(() => import("@/features/chat/dock"));
+const never = () => false;
+/** The first start has the window to itself. Everything else comes after it. */
+function Shell() {
+  const first = features.find((f) => f.first)?.first;
+  const useNeeded = first?.useNeeded ?? never;
+  const needed = useNeeded();
+  const { query } = usePlace();
+  // Nothing for a moment is calmer than the app flashing past before the first start.
+  if (needed === undefined) return null;
+  if (needed && first) return <first.Screen />;
+  if (query.get("compact") === "1")
+    return (
+      <Suspense fallback={<Waiting rows={3} />}>
+        <AgentDock />
+      </Suspense>
+    );
+  return <Desk />;
+}
+
+function Desk() {
+  const narrow = useNarrow();
+  const { sidebar, sidebarWidth } = useStore(prefs);
+  const navOpen = useStore(ui, (v) => v.nav);
+  const commands = useCommands();
+  useDesktopMenu(commands);
+  const areas = useAreas();
+  useShortcut("j", () => stepRow(1));
+  useShortcut("k", () => stepRow(-1));
+  const { path } = usePlace();
+  useEffect(() => ui.set((v) => ({ ...v, nav: false })), [path]);
+  return (
+    <>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-surface focus:p-2"
+      >
+        {t("Skip to content")}
+      </a>
+      <div className="flex h-dvh min-h-0 narrow:flex-col">
+        {!narrow && (
+          <>
+            <Sidebar rail={sidebar === "rail"} width={sidebarWidth} />
+            {sidebar === "rail" ? (
+              <div className="w-px shrink-0 bg-line" />
+            ) : (
+              <Resizer
+                side="left"
+                label={t("Sidebar width")}
+                value={sidebarWidth}
+                min={184}
+                max={340}
+                initial={224}
+                onChange={(w) => prefs.set((p) => ({ ...p, sidebarWidth: w }))}
+              />
+            )}
+          </>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Offline />
+          <Asleep />
+          <div className="flex min-h-0 flex-1">
+            <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+              <Screen path={path} />
+            </main>
+            <PanelSlot />
+          </div>
+        </div>
+        {narrow && <BottomBar />}
+      </div>
+      {narrow && (
+        <Sheet
+          side="left"
+          open={navOpen}
+          onOpenChange={(nav) => ui.set((v) => ({ ...v, nav }))}
+          title={t("Main")}
+          className="w-72! bg-inner!"
+        >
+          <NavContent />
+        </Sheet>
+      )}
+      <ActivitySwitcher />
+      <SearchDialog />
+      <KeysDialog />
+      {commands.map((c) => (
+        <CommandKey key={c.id} command={c} />
+      ))}
+      {areas.map((a) => a.Always && <a.Always key={a.id} />)}
+    </>
+  );
+}
+
+function Screen({ path }: { path: string }) {
+  const found = screenFor(path);
+  const { data: ops } = useOperations();
+  const status = useStatus();
+  const { query } = usePlace();
+  const [seen, setSeen] = useState({ path, query });
+  if (status.state === "online" && (seen.path !== path || seen.query !== query)) setSeen({ path, query });
+  // A failed dynamic import is remembered for the rest of this visit. Defer a new
+  // screen until its code and data are available again, leaving a way back.
+  if (status.state === "connecting" && path !== seen.path) {
+    const last = placeIn(seen.path + (seen.query.size ? "?" + seen.query.toString() : ""));
+    return (
+      <Empty
+        className="pt-[20vh]"
+        title={t("This page will open when Chausar reconnects")}
+        action={
+          last ? (
+            <Button onClick={() => go(last, { replace: true })}>{t("Return to the open page")}</Button>
+          ) : undefined
+        }
+      />
+    );
+  }
+  if (!found)
+    return (
+      <Empty
+        className="pt-[20vh]"
+        title={t("There is nothing at this address")}
+        action={<Button onClick={() => go("/")}>{t("Go to Home")}</Button>}
+      />
+    );
+  const missing = ops && found.feature.needs.filter((n) => !ops.has(n));
+  if (missing?.length)
+    return (
+      <Empty
+        className="pt-[20vh]"
+        title={t("{area} is not in this version of Chausar", { area: t(found.feature.title) })}
+        action={<Button onClick={() => go("/")}>{t("Go to Home")}</Button>}
+      >
+        {t("Update the Chausar you are connected to, then open this again.")}
+      </Empty>
+    );
+  return (
+    <Guard key={found.pattern}>
+      <Suspense fallback={<Waiting className="mx-auto max-w-[47rem] px-6 pt-16" />}>
+        <found.Screen params={found.params} />
+      </Suspense>
+    </Guard>
+  );
+}
+
+const none = () => 0;
+function BottomBar() {
+  const areas = useAreas().filter((a) => a.group === "top");
+  const { path } = usePlace();
+  // Writing needs the whole screen on a phone.
+  if (/^\/chat\/.+/.test(path)) return null;
+  return (
+    <nav aria-label={t("Main")} className="pad-safe-bottom flex shrink-0 border-t border-line bg-inner">
+      {areas.slice(0, 4).map((a) => (
+        <BottomItem key={a.id} area={a} />
+      ))}
+      <button
+        type="button"
+        className={bottomLook(false)}
+        onClick={() => ui.set((v) => ({ ...v, nav: true }))}
+      >
+        <MenuIcon size={20} strokeWidth={1.75} aria-hidden />
+        {t("More")}
+      </button>
+    </nav>
+  );
+}
+const bottomLook = (on: boolean) =>
+  cx(
+    "relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs",
+    on ? "font-medium text-fg" : "text-fg2",
+  );
+function BottomItem({ area }: { area: Area }) {
+  const useBadge = area.useBadge ?? none;
+  const n = useBadge();
+  return (
+    <Link to={area.path} aria-current={area.active ? "page" : undefined} className={bottomLook(area.active)}>
+      <area.icon size={20} strokeWidth={area.active ? 2 : 1.75} aria-hidden />
+      {t(area.title)}
+      {n > 0 && (
+        <>
+          <Dot className="absolute left-1/2 top-2 ml-2.5" />
+          <span className="sr-only">{t("{n} need you", { n })}</span>
+        </>
+      )}
+    </Link>
+  );
+}

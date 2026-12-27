@@ -1,0 +1,325 @@
+{
+ "id": "customer-replies",
+ "title": "A customer answered a request",
+ "summary": "Reads a customer's answer by its kind. A stop, or a complaint about being written to, ends all messages to that person for good; anything else goes to you and changes nothing about who is asked.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "A customer answered a request",
+    "config": {
+     "on": "event",
+     "topic": "outreach",
+     "event": "heard",
+     "where": [
+      {
+       "field": "about.type",
+       "op": "eq",
+       "value": "rv_customer"
+      }
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "classify",
+    "kind": "tool",
+    "title": "What came back",
+    "config": {
+     "tool": "outreach.classify_reply",
+     "input": {
+      "message_id": "{{ trigger.data.message_id }}",
+      "intents": [
+       {
+        "id": "complains",
+        "means": "They complain about the visit, the staff, the request or being written to"
+       },
+       {
+        "id": "says_thanks",
+        "means": "They say thank you, or that they will write or have written a review"
+       },
+       {
+        "id": "asks_question",
+        "means": "They ask us a question"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "cust",
+    "kind": "tool",
+    "title": "The customer",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.data.about.id }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "kind",
+    "kind": "switch",
+    "title": "Kind of message",
+    "config": {
+     "value": "{{ nodes.classify.output.kind }}",
+     "cases": [
+      {
+       "id": "reply",
+       "label": "A real reply",
+       "op": "eq",
+       "to": "reply"
+      },
+      {
+       "id": "stop",
+       "label": "Asked us to stop",
+       "op": "eq",
+       "to": "stop"
+      },
+      {
+       "id": "complaint",
+       "label": "A complaint",
+       "op": "eq",
+       "to": "complaint"
+      },
+      {
+       "id": "auto",
+       "label": "An automatic reply",
+       "op": "eq",
+       "to": "auto"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "intent",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.classify.output.intent }}",
+     "cases": [
+      {
+       "id": "complains",
+       "label": "A complaint",
+       "op": "eq",
+       "to": "complains"
+      },
+      {
+       "id": "says_thanks",
+       "label": "Thanks",
+       "op": "eq",
+       "to": "says_thanks"
+      },
+      {
+       "id": "asks_question",
+       "label": "A question",
+       "op": "eq",
+       "to": "asks_question"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "flag",
+    "kind": "tool",
+    "title": "Never write to them again",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.data.about.id }}",
+      "fields": {
+       "dropped": true
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "stop",
+    "kind": "tool",
+    "title": "Mark them stopped",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell",
+    "kind": "human",
+    "title": "{{ nodes",
+    "config": {
+     "question": "{{ nodes.cust.output.title }} asked us to stop. They are never written to again, on this list or any later one. Tell the business, so that nobody asks them for a review in any other way either.",
+     "choices": [
+      {
+       "id": "told",
+       "label": "Told"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "human",
+    "title": "{{ nodes",
+    "config": {
+     "question": "{{ nodes.cust.output.title }} complained in reply to the request. Pass it to the business owner privately, in the customer's own words. It changes nothing about whom we ask.",
+     "choices": [
+      {
+       "id": "passed",
+       "label": "Passed on"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "owner",
+    "kind": "human",
+    "title": "{{ nodes",
+    "config": {
+     "question": "{{ nodes.cust.output.title }} wrote something we could not place. Read it and answer them yourself.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "I have answered"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "classify"
+   },
+   {
+    "from": "classify",
+    "to": "cust"
+   },
+   {
+    "from": "cust",
+    "to": "kind"
+   },
+   {
+    "from": "kind",
+    "to": "intent",
+    "port": "reply"
+   },
+   {
+    "from": "kind",
+    "to": "flag",
+    "port": "stop"
+   },
+   {
+    "from": "kind",
+    "to": "flag",
+    "port": "complaint"
+   },
+   {
+    "from": "kind",
+    "to": "done",
+    "port": "auto"
+   },
+   {
+    "from": "kind",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "intent",
+    "to": "private",
+    "port": "complains"
+   },
+   {
+    "from": "intent",
+    "to": "done",
+    "port": "says_thanks"
+   },
+   {
+    "from": "intent",
+    "to": "owner",
+    "port": "asks_question"
+   },
+   {
+    "from": "intent",
+    "to": "owner",
+    "port": "other"
+   },
+   {
+    "from": "flag",
+    "to": "stop"
+   },
+   {
+    "from": "stop",
+    "to": "tell"
+   },
+   {
+    "from": "tell",
+    "to": "done"
+   },
+   {
+    "from": "private",
+    "to": "done"
+   },
+   {
+    "from": "owner",
+    "to": "done"
+   }
+  ]
+ }
+}

@@ -1,0 +1,169 @@
+customer:
+  who: Owners of small businesses in India, a shop, clinic, restaurant, workshop or service firm of three to fifty people, who rely on an accountant for filing but have nobody who watches the dates of licences and renewals.
+  size: Three to fifty people. The owner or one accounts person keeps the certificates in a folder or on a phone.
+  where: India, found through the chartered accountants and company secretaries who look after them and through traders' groups that allow a reply with a method.
+  buyer: The owner decides. The accountant often recommends it so that dates stop reaching them as emergencies.
+  signals:
+    - A notice or penalty arrived for a filing that nobody was watching.
+    - A shop, food or trade licence was found expired during an inspection.
+    - A bank, a landlord or a tender asked for valid registrations and some were not.
+    - The person who knew all the dates left, or the accountant changed.
+  not_for:
+    - Owners who want us to sign in to a portal and file, or who send a login. We keep dates and remind; we never hold a password or file.
+    - Owners who want tax or legal advice, a penalty waiver or a view on whether something applies to them. That is for their accountant or lawyer.
+    - Businesses in a regulated sector beyond basic registers, such as finance, pharmacy or aviation, whose dates depend on a licence conditions we cannot read.
+
+problem:
+  statement: "The dates of a small business sit in many places: tax, provident fund, state insurance, company filings, state labour rules and local licences. Lists on the web repeat each other and disagree, and a date copied from another business's calendar can be wrong for this one."
+  cost: A missed date costs a penalty, and a lapsed licence can stop a business trading on the day an inspector calls. The owner learns of it from the notice, not before.
+  alternatives:
+    - A calendar in the owner's phone, set once by someone who then leaves, and dates copied from web lists that do not agree.
+    - The accountant, who files what they are asked to file and does not watch licences.
+    - Compliance software and subscription calendars, whose prices are not published; they need set-up and a person who reads their output.
+    - Nothing. Most small owners learn a date has passed from the notice.
+
+outcome:
+  statement: A register of every registration, licence and filing the client holds, each with its authority, its date read on an official page and the day it was read, reminders as it comes within thirty, fourteen, seven and one day, with the document to get ready, the acknowledgement kept when it is done, and a letter each month that shows the next ninety days and says what has not been checked.
+  measured_by: [reminders_sent, items_closed, items_unchecked, items_passed]
+
+offer:
+  name: Renewal and filing calendar
+  summary: You send the list of what you hold. We read each date on the official page, build your register, remind you as each date comes near with what to get ready, keep the acknowledgement when it is done, and show your next ninety days every month.
+  deliverables:
+    - what: A register built from your own list of registrations, licences and filings. A line whose date has not been read on an official page is shown as not yet checked and is never reminded as a fact.
+      by: [register, verify]
+    - what: A reminder for every checked date as it comes within thirty, fourteen, seven and one day (one message a day to a client at most, so some come a day or two later), naming the item, the authority, the date and the documents to get ready, each approved by us word for word before it goes.
+      by: [remind]
+    - what: A letter when a date has passed with no acknowledgement on file, to you and, if you allow it, to your accountant.
+      by: [remind]
+    - what: The acknowledgement you send us kept against the item, and the next date of a repeating item added when one is closed.
+      by: [close]
+    - what: A letter on the first of each month with everything in the register, the next ninety days first, what has passed, and what is still not checked.
+      by: [view]
+  includes:
+    - what: A monthly invoice from us, listing the reminders sent and the items closed in the month it covers.
+      by: [monthly]
+  excludes:
+    - Filing a return, signing in to a portal, holding a password or keeping a login.
+    - Tax, company-law or labour-law advice, and any view on whether an item applies to you or what a penalty would be. Those are for your accountant or lawyer.
+    - A promise that a date will be met or a penalty avoided. We remind; you and your accountant act.
+  cycle: Reminders each working day for dates that have reached their day; a letter on the first of each month; the dates read again when the page was read longer ago than the days you set.
+  pilot: The first register is built free from your list, so you can read it against your certificates before you pay.
+
+pricing:
+  model: A monthly fee for each client, for the service of keeping the register and sending the reminders.
+  components:
+    - id: retainer
+      label: Monthly calendar service
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every client who was active during it; a month they start or leave partway through is charged as the owner chose.
+  guidance:
+    - A chartered accountant who files for a small business charges for the filing, which is not this service; set the fee for watching dates and sending reminders, not by comparison with filing fees.
+    - Charge for the work every month, because the months in which nothing came due are the months in which the register is kept right.
+    - Weigh how many items a client has and how often their dates change; a client in two states costs more reading than one in a single state.
+    - Never price by penalties avoided; nothing here can promise that.
+
+economics:
+  assumptions:
+    - id: items_per_client
+      label: Items in a small business's register
+      value: 25
+      unit: items
+      source: estimate
+      note: The research note says fifteen to forty; replace with the real count from the first three clients.
+    - id: minutes_to_read
+      label: Owner minutes to read one date on an official page and record it
+      value: 10
+      unit: minutes
+      source: estimate
+      note: Not measured. Time the first register with a stopwatch.
+    - id: refresh_share
+      label: Share of items whose date is read again each quarter
+      value: 30
+      unit: percent
+      source: estimate
+      note: Dates that repeat on a fixed day need no new reading unless a notification moves them; measure after two quarters.
+    - id: reminder_minutes
+      label: Owner minutes to read and approve one reminder
+      value: 1
+      unit: minutes
+      source: estimate
+      note: A reminder is two or three lines; replace when you have approved fifty.
+    - id: reminders_per_client
+      label: Reminders approved per client per month
+      value: 12
+      unit: reminders
+      source: estimate
+      note: Four reminders for each date that comes due; a client with three dates in the month has twelve.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn doing other paid work.
+    - id: compute_cost
+      label: Messaging and model cost per client per month
+      value: 150
+      unit: rupees
+      source: estimate
+      note: Models only read replies; check the provider's usage report after the first month.
+  formulas:
+    - id: setup_minutes
+      label: Owner minutes to build one client's first register
+      expr: a.items_per_client * a.minutes_to_read
+      unit: minutes
+    - id: monthly_minutes
+      label: Owner minutes per client per month once running
+      expr: a.reminders_per_client * a.reminder_minutes + a.items_per_client * a.minutes_to_read * a.refresh_share / 100 / 3
+      unit: minutes
+    - id: monthly_cost
+      label: Cost per client per month
+      expr: a.compute_cost + f.monthly_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: monthly_margin
+      label: Margin per client per month
+      expr: params.monthly_fee - f.monthly_cost
+      unit: rupees
+  sensitivity:
+    - The minutes to read a date decide how many clients one person can run; time the first registers.
+    - A client whose list is full of unreadable lines costs more setup than a month's fee; the first register shows who that is.
+    - The fee is for keeping dates right, so it must stand without any promise about penalties.
+
+limits:
+  - id: not-advice
+    kind: professional
+    rule: Filing, advice on tax, company or labour law, and signing returns belong to a chartered accountant, company secretary or lawyer. The desk gives dates and checklists with their sources and never an opinion on liability or on whether something applies.
+    handling: Every reminder names the item, the authority and the date as read on an official page and says to ask the client's accountant when the item is marked for that. Words that advise or promise are refused by a check before a reminder is prepared.
+    sources: [razorpay-calendar, taxguru-roc]
+    enforced_by: [no_advice_words]
+  - id: no-credentials
+    kind: platform
+    rule: The desk never holds a portal password, never signs in to a government portal for a client and never files.
+    handling: Dates are read by the owner on official pages, and a client who sends a login or asks us to file is declined at the first reply and again in any later one.
+    sources: [razorpay-calendar]
+    enforced_by: [no_advice_words]
+  - id: dates-differ
+    kind: tax
+    rule: Dates in lists on the web conflict with each other and depend on the business, its state and its own meeting dates. No date is taken from a list.
+    handling: A line from the client's own list starts as not yet checked. It is reminded only after its date is read on an official page, with the page and the day it was read kept on the item, and it is read again when that day is longer ago than the days the owner set.
+    sources: [taxguru-roc, taxclue-checklist, shop-licence-guide, shop-licence-renewal]
+    enforced_by: [item_checked, read_recently]
+  - id: one-a-day
+    kind: platform
+    rule: The desk writes to one person once a day, and a yes you gave to a message runs out three days after its turn; the message then waits for your yes again and is not sent without it.
+    handling: When several of a client's dates call for a reminder on the same day, the reminders leave on following days, and one whose yes ran out comes back to you for approval. Each date still gets its reminder, but later than its mark when many dates fall together. A reminder you leave out is not written again. The monthly letter lists every date regardless.
+    sources: [expiration-failures]
+  - id: personal-data
+    kind: privacy
+    rule: A register holds registration numbers, and a client's accountant's email. The desk does not need passwords, bank details or staff names.
+    handling: Only the fields the register names are stored. A reminder goes to the person the client named and nowhere else; the accountant is written to only when the client allowed it.
+    sources: [razorpay-calendar]
+
+check_before_relying:
+  - "Every due date in this playbook's tests is invented for the story; the sources named on its items are invented addresses ending in .example. In use, each date is read by the owner on the official page of the authority and the page and day are kept on the item. Lists on the web, including the two the research read, disagree in places."
+  - Whether a shop and establishment licence has an end date at all. Some states issue one valid for life and others one to renew. The register records an item with no end date as repeating none and checked, with the official page that says so, never as empty.
+  - "Dates moved by notification. When a notification moves a date, the owner records the new date with the notification's number on the item; the next date of a repeating item is still worked out from the date by the rule, not the moved one."
+  - The law as it stands for each item. The Income-tax Act, 2025 replaced the 1961 Act from April 2026 and section numbers in older lists no longer apply; reminders therefore name the form or the licence and never a section.
+  - "How a very large register runs. A test register of 120 items is read and written to the client in full; a register ten times that has not been run, and nothing here shows only the first items of a table."

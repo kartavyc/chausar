@@ -1,0 +1,282 @@
+/** Give the installed agent a job, or try an installed skill with someone who may already use it.
+ * Neither an example nor an install ever sends a message or switches on a routine. */
+import { CalendarClock, MessageSquarePlus } from "lucide-react";
+import { useState } from "react";
+import type { Agent, RoutineRow, Skill } from "@/contracts";
+import { EngineError, useCall, useOp, useWorkspace } from "@/engine";
+import { agentName } from "@/features/agents/names";
+import { hasSkill } from "@/features/agents/skill-access";
+import { Face, useAgents } from "@/features/agents/use-agents";
+import { works } from "@/features/ai/ask";
+import { Composer } from "@/features/chat/composer";
+import { draftStore, useDraftKey, useHasDraft } from "@/features/chat/drafts";
+import { useStartChat } from "@/features/chat/send";
+import { EditRoutine } from "@/features/routines/edit";
+import { TOPICS, states, whenOf } from "@/features/routines/words";
+import { t } from "@/i18n";
+import { Button, Dialog, ErrorNote, Field, Select, StateLabel, Waiting } from "@/kit";
+import { useAsleep } from "@/shell/asleep";
+import { openPanel } from "@/shell/panel";
+import { useCan, useOwner } from "@/shell/role";
+import { go } from "@/shell/router";
+import { prompt } from "./examples";
+import type { Detail, Installed } from "./words";
+
+type Props = { d: Detail; x: Installed; leave?: () => void };
+function target(x: Installed) {
+  const made = x.items.filter((item) => item.kind === x.kind);
+  return made.length === 1 && x.health.state === "working" ? made[0]?.id : undefined;
+}
+export function Assignment(props: Props) {
+  const { d, x } = props;
+  const can = useCan();
+  const ws = useWorkspace();
+  const item = target(x);
+  if (
+    !item ||
+    x.kind !== d.kind ||
+    x.id !== d.id ||
+    (d.installed && d.installed.installation !== x.installation) ||
+    (x.kind !== "agent" && x.kind !== "skill") ||
+    !can("agents.list") ||
+    !can("agents.get") ||
+    !can("market.installation") ||
+    !can("messages.send") ||
+    !can("conversations.create") ||
+    (x.kind === "skill" && !can("skills.get"))
+  )
+    return null;
+  return <Choose {...props} item={item} key={[ws.id, x.installation, item].join("/")} />;
+}
+
+function Choose({ item, ...props }: Props & { item: string }) {
+  const { team, query } = useAgents();
+  const ws = useWorkspace();
+  const skill = props.x.kind === "skill";
+  const q = useOp("skills.get", { id: item }, { enabled: skill, topics: ["skills", "skill_versions"] });
+  const [chosen, setChosen] = useState<string>();
+  const error = query.error ?? (skill && q.error);
+  if (error) return <ErrorNote error={error} />;
+  if (!query.data || (skill && !q.data)) return <Waiting />;
+  const s = skill ? q.data : undefined;
+  const agents = team.filter(
+    (a) =>
+      a.workspace_id === ws.id &&
+      a.state === "active" &&
+      (s ? s.id === item && s.workspace_id === ws.id && hasSkill(a, s) : a.id === item),
+  );
+  const agent = chosen ? agents.find((a) => a.id === chosen) : (agents.find((a) => a.lead) ?? agents[0]);
+  return (
+    <div className="min-w-0 space-y-3 rounded-xl border border-line bg-wash p-4">
+      <h4 className="font-semibold">{s ? t("Try this skill") : t("Give this agent a task")}</h4>
+      {s && agents.length > 0 && (
+        <Field label={t("Ask an agent with access")}>
+          <Select
+            value={agent?.id ?? ""}
+            onChange={setChosen}
+            placeholder={t("Choose an agent")}
+            options={agents.map((a) => ({ value: a.id, label: agentName(a) }))}
+          />
+        </Field>
+      )}
+      {agent ? (
+        <Task key={[agent.id, props.x.version, s?.current?.id].join("/")} {...props} a={agent} skill={s} />
+      ) : (
+        <p className="text-sm text-fg2">
+          {s && !agents.length
+            ? t("No active agent has access. Review access in View skill.")
+            : t("This agent is no longer available.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function repeats(r: RoutineRow, a: Agent) {
+  return (
+    r.workspace_id === a.workspace_id &&
+    "prompt" in r.do &&
+    !r.do.conversation_id &&
+    r.state !== "finished" &&
+    r.state !== "removed" &&
+    !r.schedule.at &&
+    (r.do.agent_id ? r.do.agent_id === a.id : a.lead)
+  );
+}
+function changed() {
+  return new EngineError({
+    code: "conflict",
+    message: t("The installation or agent changed. Reopen the package to review it."),
+  });
+}
+
+function Task({ d, x, leave, a, skill }: Props & { a: Agent; skill?: Skill }) {
+  const call = useCall();
+  const start = useStartChat();
+  const asleep = useAsleep();
+  const owner = useOwner();
+  const can = useCan();
+  const [mode, setMode] = useState<"chat" | "repeat">();
+  const close = () => setMode(undefined);
+  const sample = prompt(d);
+  const area = ["market", x.installation, skill?.id ?? "agent", a.id].join("/");
+  const key = useDraftKey(area);
+  const hasDraft = useHasDraft(key);
+  const schedule = !!owner && !skill && can("routines.list") && can("routines.save");
+  const q = useOp("routines.list", {}, { topics: TOPICS, enabled: schedule });
+  const existing = schedule && q.data?.filter((r) => repeats(r, a));
+  const providers = useOp("providers.list", {}, { enabled: !!owner, topics: ["providers"] });
+  const choices = useOp("providers.choices", {}, { enabled: !!owner, topics: ["providers"] });
+  const provider = a.provider_id || choices.data?.default?.provider_id;
+  const available = providers.data?.some((p) => (provider ? p.id === provider : p.default) && works(p));
+  const name = agentName(a);
+  const verify = async () => {
+    const [fresh, who, s] = await Promise.all([
+      call("market.installation", { installation: x.installation }),
+      call("agents.get", { id: a.id }),
+      skill ? call("skills.get", { id: skill.id }) : undefined,
+    ]);
+    if (
+      fresh.id !== x.id ||
+      fresh.kind !== x.kind ||
+      fresh.installation !== x.installation ||
+      fresh.version !== x.version ||
+      target(fresh) !== (skill?.id ?? a.id) ||
+      who.id !== a.id ||
+      who.workspace_id !== a.workspace_id ||
+      who.state !== "active" ||
+      who.hidden ||
+      (skill &&
+        (!s ||
+          s.id !== skill.id ||
+          s.workspace_id !== a.workspace_id ||
+          s.current?.id !== skill.current?.id ||
+          !hasSkill(who, s)))
+    )
+      throw changed();
+  };
+  const openRoutine = (id: string) => {
+    close();
+    leave?.();
+    openPanel("routine", id);
+  };
+  const ask = () => {
+    const source = draftStore(key);
+    const draft = source.get();
+    if (sample && !draft.text && !draft.files.length && !draft.saved.length && !draft.unsaved)
+      source.set((prev) => ({ ...prev, text: sample }));
+    setMode("chat");
+  };
+  const providerError = owner && (providers.error ?? choices.error);
+  return (
+    <>
+      {!skill && (
+        <div className="flex items-center gap-2 text-sm text-fg2">
+          <Face agent={a} size={22} />
+          {name}
+        </div>
+      )}
+      {sample && <p className="text-fg2">{sample}</p>}
+      {asleep ? (
+        <p className="text-sm text-mute">{t("Wake this workspace before assigning work.")}</p>
+      ) : providerError ? (
+        <ErrorNote error={providerError} />
+      ) : owner && (!providers.data || !choices.data) ? (
+        <Waiting />
+      ) : owner && !available ? (
+        <Button
+          size="sm"
+          onClick={() => {
+            leave?.();
+            go("/settings/ai");
+          }}
+        >
+          {t("Connect an AI")}
+        </Button>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button kind="primary" size="sm" icon={MessageSquarePlus} onClick={ask}>
+            {hasDraft ? t("Resume task draft") : t("Try in chat")}
+          </Button>
+          {existing && !existing.length && !q.error && (
+            <Button size="sm" icon={CalendarClock} onClick={() => setMode("repeat")}>
+              {t("Set a schedule")}
+            </Button>
+          )}
+        </div>
+      )}
+      {schedule && q.error && <ErrorNote error={q.error} onRetry={() => void q.refetch()} />}
+      {existing &&
+        existing.map((r) => (
+          <div key={r.id} className="space-y-1 border-t border-line pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StateLabel words={states} state={r.state} />
+              <span className="text-sm text-fg2">{whenOf(r)}</span>
+            </div>
+            <button
+              className="text-left font-medium text-link hover:underline [overflow-wrap:anywhere]"
+              onClick={() => openRoutine(r.id)}
+            >
+              {r.title}
+            </button>
+          </div>
+        ))}
+      {mode === "chat" && (
+        <Dialog
+          open
+          width="lg"
+          title={t("New chat with {name}", { name })}
+          about={
+            skill
+              ? t("Ask {name} to use {skill}. Edit the task before sending.", { name, skill: skill.name })
+              : t("Edit the task before sending. Your other chat drafts stay separate.")
+          }
+          onOpenChange={(o) => !o && close()}
+        >
+          <Composer
+            draftKey={area}
+            team={[a]}
+            recipients={[a]}
+            autoFocus
+            placeholder={t("What should {name} work on?", { name })}
+            onSend={async (draft) => {
+              await verify();
+              await start(
+                {
+                  ...draft,
+                  to: [a.id],
+                  skills: skill ? [skill.id] : undefined,
+                  expect_skills: skill?.current ? [skill.current.id] : undefined,
+                },
+                [a.id],
+              );
+            }}
+          />
+        </Dialog>
+      )}
+      {mode === "repeat" && schedule && (
+        <EditRoutine
+          assignment={{
+            name,
+            title: name,
+            task: { agent_id: a.id, prompt: sample ?? "" },
+            schedule: {
+              cron:
+                d.identity.kind === "built_in" && d.id === "weekly-reporter" ? "0 17 * * 5" : "0 9 * * 1-5",
+            },
+            verify: async () => {
+              await verify();
+              if ((await call("routines.list", {})).some((r) => repeats(r, a)))
+                throw new EngineError({
+                  code: "conflict",
+                  message: t("This agent already has a schedule. Close this window to review it."),
+                });
+            },
+          }}
+          onClose={close}
+          onSaved={openRoutine}
+        />
+      )}
+    </>
+  );
+}

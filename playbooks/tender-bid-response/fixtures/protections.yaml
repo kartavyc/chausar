@@ -1,0 +1,122 @@
+note: Invented businesses, bids, documents and price sheets that each protection is shown against. None is real.
+records:
+  - ref: mill
+    type: tb_client
+    state: active
+    fields: {"business_name": "Mill Textiles", "legal_name": "Mill Textiles", "contact_name": "Asha Kulkarni", "email": "mill@milltextiles.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}
+  - ref: loom
+    type: tb_client
+    state: active
+    fields: {"business_name": "Loom Linens", "legal_name": "Loom Linens", "contact_name": "Asha Kulkarni", "email": "loom@loomlinens.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}
+  - ref: bid-a
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid A", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 2, "docs_ok": 1, "price_ok": false}
+  - ref: bid-b
+    type: tb_bid
+    state: working
+    fields: {"label": "Loom bid B", "client": "loom", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 0, "docs_ok": 1, "price_ok": true}
+  - ref: bid-open
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid with an open document", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 1, "docs_ok": 2, "price_ok": true}
+  - ref: bid-nodocs
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid with no checked document", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 0, "docs_ok": 0, "price_ok": true}
+  - ref: bid-noprice
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid with no price sheet", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 0, "docs_ok": 3, "price_ok": false}
+  - ref: bid-unset
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid never checked", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: bid-promise
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid with a promise in its gaps", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none", "gaps": "We guarantee that you will win this bid."}
+  - ref: bid-near
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid near", "client": "mill", "deadline": "2027-02-11", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: bid-soon
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid soon", "client": "mill", "deadline": "2027-02-13", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: bid-soon-told
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid soon told", "client": "mill", "deadline": "2027-02-13", "validity_days": 30, "portal": "gem", "emd": "none", "reminded": "first"}
+  - ref: bid-near-told
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid near told", "client": "mill", "deadline": "2027-02-11", "validity_days": 30, "portal": "gem", "emd": "none", "reminded": "last"}
+  - ref: bid-far
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid far", "client": "mill", "deadline": "2027-03-20", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: bid-past
+    type: tb_bid
+    state: working
+    fields: {"label": "Mill bid past", "client": "mill", "deadline": "2027-02-05", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: bid-handed
+    type: tb_bid
+    state: handed_over
+    fields: {"label": "Mill bid handed", "client": "mill", "deadline": "2027-02-20", "validity_days": 30, "portal": "gem", "emd": "none"}
+  - ref: d-good
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "label": "good", "bid": "bid-a", "client": "mill"}
+  - ref: d-no-file
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "size_kb": 300, "label": "no file", "bid": "bid-a", "client": "mill"}
+  - ref: d-jpg
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "jpg", "size_kb": 300, "label": "a picture", "bid": "bid-a", "client": "mill"}
+  - ref: d-big
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 5000, "label": "too big", "bid": "bid-a", "client": "mill"}
+  - ref: d-no-size
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "label": "no size", "bid": "bid-a", "client": "mill"}
+  - ref: d-expired
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "expires_on": "2027-03-01", "label": "expires too soon", "bid": "bid-a", "client": "mill"}
+  - ref: d-expiry-ok
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "expires_on": "2027-06-01", "label": "expires later", "bid": "bid-a", "client": "mill"}
+  - ref: d-name
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textile Traders", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "label": "another name", "bid": "bid-a", "client": "mill"}
+  - ref: d-name-case
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "MILL TEXTILES", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "label": "capitals", "bid": "bid-a", "client": "mill"}
+  - ref: d-other-bid
+    type: tb_document
+    state: received
+    fields: {"kind": "udyam", "holder_name": "Mill Textiles", "file_ref": "doc.pdf", "file_type": "pdf", "size_kb": 300, "label": "on another bid", "bid": "bid-b", "client": "mill"}
+  - ref: p-good
+    type: tb_price
+    state: drafted
+    fields: {"label": "good sheet", "client": "mill", "bid": "bid-a", "lines": "A line", "lines_total": 100, "stated_total": 100, "client_decided": true}
+  - ref: p-sum
+    type: tb_price
+    state: drafted
+    fields: {"label": "lines do not add up", "client": "mill", "bid": "bid-a", "lines": "A line", "lines_total": 90, "stated_total": 100, "client_decided": true}
+  - ref: p-nototal
+    type: tb_price
+    state: drafted
+    fields: {"label": "no total", "client": "mill", "bid": "bid-a", "lines": "A line", "stated_total": 100, "client_decided": true}
+  - ref: p-undecided
+    type: tb_price
+    state: drafted
+    fields: {"label": "client did not choose", "client": "mill", "bid": "bid-a", "lines": "A line", "lines_total": 100, "stated_total": 100, "client_decided": false}

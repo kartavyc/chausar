@@ -1,0 +1,14 @@
+# The protection against reporting from nothing: the check refuses to work out a month when the lines read do not match the file, so no report goes out and no item is made. An item without its rows behind it fails its own check.
+id: lines-missing
+title: "A month marked ready whose lines cannot be read stops and comes to the owner"
+kind: missing_information
+fixtures: ["fixtures/lines-missing.yaml"]
+steps:
+  - {"check": {"id": "exception_traceable", "record": "item-ok", "expect": "pass"}}
+  - {"check": {"id": "exception_traceable", "record": "item-bad", "expect": "fail"}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:m0", "fields": {"has_register": true, "register_import": "imp_00000000000000000000000000000000", "register_file": "register-nov.csv", "has_2b": true, "b2b_import": "imp_00000000000000000000000000000001", "b2b_file": "gstr2b-nov.xlsx", "b2b_names_client": true, "has_payables": true, "payables_import": "imp_00000000000000000000000000000002", "payables_file": "bills.csv"}}, "expect": {}}}
+  - {"workflow": {"id": "close-month", "choices": {"calc_bad": "seen"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:si_month:Pragati Glass Depot 2026-11"}, "expect": {"output": {"state": "needs_owner"}}}}
+  - {"approve": {"expect": 0}}
+  - {"call": {"op": "objects.query", "input": {"type": "si_exception", "where": [{"field": "client", "op": "eq", "value": "$record:si_client:Pragati Glass Depot"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "mohan@pragatiglass.example", "contains": "checked"}, "expect": {"output": {"count": 0}}}}

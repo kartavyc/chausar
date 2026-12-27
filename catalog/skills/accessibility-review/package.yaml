@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: accessibility-review
+version: 1.0.0
+title: Accessibility review
+summary: Builds a keyboard and screen-reader test plan for a specific task.
+category: design
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [design]

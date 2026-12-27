@@ -1,0 +1,4 @@
+note: "An invented business started with the desk, with November 2026 open and nothing received yet."
+records:
+  - {"ref": "c0", "type": "mm_client", "state": "active", "fields": {"business_name": "Sathe Engineering", "contact_name": "Mukta Sathe", "email": "mukta@sathe-eng.example", "source": "accountant", "software": "Tally", "keeper": "Kulkarni and Co", "books_kept": true, "sends_monthly": true, "reconciled": true, "wants_figures_changed": false, "sends_bank": true, "first_month": "2026-11", "address": "Plot 12, Bhosari MIDC, Pune 411026"}}
+  - {"ref": "m0", "type": "mm_month", "state": "waiting", "fields": {"label": "Sathe Engineering 2026-11", "client": "c0", "month": "2026-11", "due_on": "2027-12-31", "needs_bank": true}}

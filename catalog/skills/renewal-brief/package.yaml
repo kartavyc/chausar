@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: renewal-brief
+version: 1.0.0
+title: Renewal brief
+summary: Connects proven results to a next engagement and separates proposals from recurring revenue.
+category: delivery
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [delivery]

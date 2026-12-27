@@ -1,0 +1,18 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly brief
+    every: month
+    for: {type: cm_client, bill_to: customer, if: "state == 'active'"}
+    components: [retainer]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice.
+late:
+  - A polite note a week after the due date, written by you from your own mailbox.
+  - A brief is never held back for a late payment; talk to the client first.
+disputes: A client who questions a line on the invoice writes to you. The invoice says which month it covers and the brief for that month lists every page that was looked at, so what was done can be checked. A credit note corrects an amount that was wrong.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

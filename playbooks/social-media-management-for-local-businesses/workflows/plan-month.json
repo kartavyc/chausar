@@ -1,0 +1,450 @@
+{
+ "id": "plan-month",
+ "title": "Plan a shop's month",
+ "summary": "You paste the month's calendar, one post to a line, with the day and time, where it goes, what it is about, the name of the picture, whether it is an extra post and whether it quotes the offer. Code makes each post, ties it to the shop and to one of that shop's own pictures by name, and says so when more posts are planned than the plan holds.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Read the rows in code",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "sm_post",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "When": "publish_on",
+       "Where": "channel",
+       "About": "topic",
+       "Picture": "picture_name",
+       "Extra": "extra",
+       "Offer": "mentions_offer"
+      }
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the shop and the month",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "shop": "{{ trigger.shop_id }}",
+       "month": "{{ trigger.month }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "post",
+    "kind": "tool",
+    "title": "The post",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "day",
+    "kind": "tool",
+    "title": "The day it is planned for",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "day": "{{ nodes.post.output.fields.publish_on | date('%Y-%m-%d', workspace.timezone) }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "twin",
+    "kind": "tool",
+    "title": "The same post already planned",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "sm_post",
+      "where": [
+       {
+        "field": "shop",
+        "op": "eq",
+        "value": "{{ trigger.shop_id }}"
+       },
+       {
+        "field": "publish_on",
+        "op": "eq",
+        "value": "{{ nodes.post.output.fields.publish_on }}"
+       },
+       {
+        "field": "channel",
+        "op": "eq",
+        "value": "{{ nodes.post.output.fields.channel }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "planned",
+         "drafted",
+         "shop_said_yes",
+         "delivered"
+        ]
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_twin",
+    "kind": "condition",
+    "title": "Planned before?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.twin.output.rows | length }}",
+       "op": "gt",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "drop",
+    "kind": "tool",
+    "title": "Set the copy aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "own",
+    "kind": "tool",
+    "title": "That shop's own picture of that name",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "sm_picture",
+      "where": [
+       {
+        "field": "shop",
+        "op": "eq",
+        "value": "{{ trigger.shop_id }}"
+       },
+       {
+        "field": "name",
+        "op": "eq",
+        "value": "{{ nodes.post.output.fields.picture_name | default('') }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "usable"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "found",
+    "kind": "condition",
+    "title": "Does the shop have it?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.own.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_such",
+    "kind": "human",
+    "title": "{{ nodes.post.output.title }} asks for the picture {{ nodes.",
+    "config": {
+     "question": "{{ nodes.post.output.title }} asks for the picture {{ nodes.post.output.fields.picture_name | default('') }}, which is not one of this shop's own pictures. The post stays without one and is not written until the shop sends it.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "attach",
+    "kind": "tool",
+    "title": "Attach it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "picture": "{{ nodes.own.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "all",
+    "kind": "tool",
+    "title": "The month's posts in the plan",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "sm_post",
+      "where": [
+       {
+        "field": "shop",
+        "op": "eq",
+        "value": "{{ trigger.shop_id }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ trigger.month }}"
+       },
+       {
+        "field": "extra",
+        "op": "eq",
+        "value": false
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "fits",
+    "kind": "condition",
+    "title": "Within the plan?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.all.output.rows | length) <= (settings.params.posts_in_plan | int) }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "too_many",
+    "kind": "human",
+    "title": "More posts are planned for this month than the {{ settings.p",
+    "config": {
+     "question": "More posts are planned for this month than the {{ settings.params.posts_in_plan }} the plan holds. Mark the surplus as extra posts, or take some off, before you ask the shop.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will"
+      }
+     ]
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Planned",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "tie",
+    "port": "item"
+   },
+   {
+    "from": "rows",
+    "to": "all",
+    "port": "done"
+   },
+   {
+    "from": "tie",
+    "to": "post"
+   },
+   {
+    "from": "post",
+    "to": "day"
+   },
+   {
+    "from": "day",
+    "to": "twin"
+   },
+   {
+    "from": "twin",
+    "to": "is_twin"
+   },
+   {
+    "from": "is_twin",
+    "to": "drop",
+    "port": "yes"
+   },
+   {
+    "from": "is_twin",
+    "to": "own",
+    "port": "no"
+   },
+   {
+    "from": "own",
+    "to": "found"
+   },
+   {
+    "from": "found",
+    "to": "attach",
+    "port": "yes"
+   },
+   {
+    "from": "found",
+    "to": "no_such",
+    "port": "no"
+   },
+   {
+    "from": "all",
+    "to": "fits"
+   },
+   {
+    "from": "fits",
+    "to": "done",
+    "port": "yes"
+   },
+   {
+    "from": "fits",
+    "to": "too_many",
+    "port": "no"
+   },
+   {
+    "from": "too_many",
+    "to": "done"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "shop_id",
+    "label": "Shop",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "month",
+    "label": "Month, such as 2026-12",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The calendar, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ]
+ }
+}

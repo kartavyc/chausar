@@ -1,0 +1,586 @@
+import { GmailSync } from "./gmail-sync";
+import { useEffect, useRef, useState } from "react";
+import type { ConnectorCard, Money, ConnectStep } from "@/contracts";
+import { asError, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
+import {
+  Button,
+  Dialog,
+  Facts,
+  Field,
+  Input,
+  List,
+  Load,
+  MoneyInput,
+  money,
+  Row,
+  Section,
+  StateLabel,
+  Status,
+  Time,
+} from "@/kit";
+import type { PanelProps } from "@/shell/feature";
+import { Panel, closePanel } from "@/shell/panel";
+import { available, requested } from "./required";
+import { AppMark } from "./app-mark";
+import { BrowserConnect } from "./browser-connect";
+import { forConnector, accountPages, directKeyPages } from "./browser-route";
+import { useOwner } from "@/shell/role";
+import { openPanel } from "@/shell/panel";
+import { GoogleSetup, isGoogle } from "./google-setup";
+import { Belongs } from "./belongs";
+import { SecureKey } from "./secure-key";
+import { effectWords } from "./words";
+
+/** One service: what it enables, what it costs, how to sign in, and what agents may do with it. */
+export default function ConnectorPanel({ id }: PanelProps) {
+  const ws = useWorkspace();
+  const request = id.startsWith("required/") ? requested(id.slice("required/".length)) : null;
+  const list = useOp("connectors.list", {}, { topics: ["connections"] });
+  return (
+    <Panel title={t("Connection")}>
+      <Load query={list}>
+        {(v) => {
+          const c = v.connectors.find((x) => x.id === (request?.service ?? id));
+          if (!c) return <p>{t("This connector no longer exists.")}</p>;
+          const rows = request ? available(c, request.account) : c.connections;
+          if (request?.account && !rows.length)
+            return <p>{t("This account is unavailable. Review the task before changing accounts.")}</p>;
+          return (
+            <Card
+              key={ws.id + ":" + id}
+              c={{ ...c, connections: rows }}
+              required={!!request}
+              fixed={!!request?.account}
+            />
+          );
+        }}
+      </Load>
+    </Panel>
+  );
+}
+
+function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fixed: boolean }) {
+  const [signing, setSigning] = useState<ConnectStep | "start" | null>(null);
+  const owner = useOwner();
+  const direct = useAction("connections.start");
+  const route = forConnector(c.id);
+  const page = accountPages[c.id];
+  const pending = c.connections.some((x) => x.state === "signing_in");
+  const ready = c.connections.some((x) => x.state === "ready" && x.account);
+  const keyOnly = c.sign_in.length === 1 && c.sign_in[0] === "api_key";
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <div className="flex items-center gap-3">
+          <AppMark id={c.id} />
+          <h2 className="text-xl font-semibold">{c.name}</h2>
+        </div>
+        <p className="mt-3 text-fg2">{said(c.enables)}</p>
+      </div>
+      {required && (
+        <div className="space-y-2 rounded-xl bg-wash p-3">
+          <p className="font-medium">
+            {ready
+              ? t("Direct account connected")
+              : fixed
+                ? t("Reconnect the same account to continue.")
+                : t("This task needs a direct connection.")}
+          </p>
+          {route && !ready && (
+            <p className="text-sm text-fg2">
+              {t("Signing in for chat alone won’t unlock this task. Use direct setup here.")}
+            </p>
+          )}
+          <Button size="sm" onClick={closePanel}>
+            {t("Back to task")}
+          </Button>
+        </div>
+      )}
+      {owner && route && !required && <BrowserConnect route={route} />}
+      {owner && c.id === "gmail" && !required && <GmailSync card={c} setup={() => setSigning("start")} />}
+      {owner && page && (
+        <div className="flex flex-col items-start gap-2">
+          <Button kind="primary" onClick={() => window.open(page, "_blank", "noopener,noreferrer")}>
+            {t("Open {name}", { name: c.name })}
+          </Button>
+          <p className="text-sm text-fg2">
+            {t(
+              "Create a key there, then return here to enter it. Opening the page alone won’t connect your account.",
+            )}
+          </p>
+        </div>
+      )}
+      {c.id === "mail" && !required && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => openPanel("connector", "gmail")}>{t("Gmail")}</Button>
+          <Button onClick={() => openPanel("connector", "outlook")}>{t("Outlook")}</Button>
+        </div>
+      )}
+      {c.connections.length > 0 && (
+        <Section title={route ? t("Direct accounts") : t("Accounts")}>
+          <List>
+            {c.connections.map((x) => (
+              <Account key={x.id} id={x.id} priced={c.priced} resume={setSigning} />
+            ))}
+          </List>
+        </Section>
+      )}
+      {owner &&
+        c.needs_account &&
+        !pending &&
+        !fixed &&
+        (c.id !== "gmail" || required || ready) &&
+        (!required || !ready) && (
+          <div>
+            <Button
+              kind={required ? "primary" : route ? "ghost" : "plain"}
+              onClick={() =>
+                (route && !(required && keyOnly)) || c.id === "mail"
+                  ? setSigning("start")
+                  : direct.mutate({ connector: c.id }, { onSuccess: (next) => setSigning(next) })
+              }
+              busy={direct.isPending}
+            >
+              {required
+                ? t("Set up a direct account")
+                : ready
+                  ? t("Connect another account")
+                  : route
+                    ? t("Advanced setup for direct workflows")
+                    : page
+                      ? t("Enter a key")
+                      : t("Other email provider")}
+            </Button>
+          </div>
+        )}
+      <details className="text-sm text-fg2">
+        <summary className="cursor-pointer font-medium">{t("Cost and requirements")}</summary>
+        <Facts
+          rows={[
+            [t("Cost"), said(c.cost)],
+            [t("Account"), c.needs_account ? t("Needs your account") : t("No account needed")],
+            [
+              t("Checked"),
+              c.verification === "documented"
+                ? t("Against the official documentation")
+                : c.verification === "untested"
+                  ? t("Not tried yet")
+                  : t("Not fully checked"),
+            ],
+            [t("Note"), c.verification_note],
+          ]}
+        />
+      </details>
+      <Section title={t("What agents may do with it")}>
+        {route && <p className="text-sm text-fg2">{t("These actions apply to direct accounts.")}</p>}
+        <List>
+          {c.verbs.map((v) => (
+            <Row
+              key={v.tool}
+              title={v.title}
+              sub={effectWords(v.effect)}
+              meta={<code className="text-xs text-mute">{v.tool}</code>}
+            />
+          ))}
+        </List>
+      </Section>
+      {!route && !isGoogle(c.id) && c.setup.length > 0 && (
+        <Section title={t("How to set it up")}>
+          <ol className="list-decimal space-y-2 pl-5 text-fg2">
+            {c.setup.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+        </Section>
+      )}
+      {c.scopes.length > 0 && (
+        <Section title={t("Permissions it asks for")}>
+          <Facts rows={c.scopes.map((s) => [s.scope, said(s.why)])} />
+        </Section>
+      )}
+      {signing && (
+        <SignIn c={c} initial={signing === "start" ? null : signing} onClose={() => setSigning(null)} />
+      )}
+    </div>
+  );
+}
+
+function Account({
+  id,
+  priced,
+  resume,
+}: {
+  id: string;
+  priced: boolean;
+  resume: (next: ConnectStep) => void;
+}) {
+  const conn = useOp("connections.get", { id }, { topics: ["connections"] });
+  const [setting, setSetting] = useState(false);
+  const test = useAction("connections.test");
+  const repair = useAction("connections.repair");
+  const remove = useAction("connections.remove");
+  return (
+    <>
+      <Load query={conn} rows={1}>
+        {(x) => (
+          <Row
+            title={x.account?.email ?? x.account?.handle ?? x.account?.name ?? x.label}
+            sub={
+              <>
+                {(x.problem && said(x.problem)) ||
+                  (x.last_ok_at ? (
+                    <>
+                      {t("Last worked")} <Time at={x.last_ok_at} />
+                    </>
+                  ) : null)}
+                {priced && x.state === "ready" && <Used id={id} />}
+              </>
+            }
+            meta={
+              x.state === "signing_in" ? (
+                <Status tone="needs">{t("Setup incomplete")}</Status>
+              ) : (
+                <StateLabel state={x.state} />
+              )
+            }
+          >
+            {x.state === "ready" && <Belongs x={x} />}
+            <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
+              {(x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
+                <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
+                  {t("Check")}
+                </Button>
+              )}
+              {["signing_in", "needs_attention", "expired"].includes(x.state) && (
+                <Button
+                  kind={x.state === "signing_in" ? "plain" : "primary"}
+                  size="sm"
+                  disabled={remove.isPending}
+                  busy={repair.isPending}
+                  onClick={() =>
+                    repair.mutate(
+                      { id },
+                      {
+                        onSuccess: (next) => {
+                          resume(next);
+                          if (next.step === "open_url")
+                            window.open(next.url, "_blank", "noopener,noreferrer");
+                        },
+                      },
+                    )
+                  }
+                >
+                  {x.state === "signing_in" ? t("Continue setup") : t("Sign in again")}
+                </Button>
+              )}
+              {priced && x.state === "ready" && (
+                <Button size="sm" onClick={() => setSetting(true)}>
+                  {t("Allowance")}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                disabled={repair.isPending}
+                busy={remove.isPending}
+                onClick={() => remove.mutate({ id })}
+              >
+                {x.state === "signing_in" && !x.account ? t("Cancel setup") : t("Disconnect")}
+              </Button>
+            </div>
+          </Row>
+        )}
+      </Load>
+      {setting && (
+        <Dialog open onOpenChange={(o) => !o && setSetting(false)} title={t("Monthly allowance")}>
+          <AllowanceForm id={id} onDone={() => setSetting(false)} />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** What a paid service has spent inside its allowance, shown beside the account. */
+function Used({ id }: { id: string }) {
+  const a = useOp("connections.allowance", { id }, { topics: ["policies", "policy_uses", "receipts"] });
+  if (!a.data) return null;
+  const { used, monthly } = a.data;
+  return (
+    <span className="block">
+      {used && monthly
+        ? t("{used} of {monthly} used in the last 30 days", { used: money(used), monthly: money(monthly) })
+        : t("No allowance: you are asked before each paid call")}
+    </span>
+  );
+}
+
+/** Set, change or remove how much a paid service may spend in 30 days without asking. */
+function AllowanceForm({ id, onDone }: { id: string; onDone: () => void }) {
+  const a = useOp("connections.allowance", { id }, { topics: ["policies", "policy_uses", "receipts"] });
+  const save = useAction("connections.allowance_set", { onSuccess: onDone });
+  const [amount, setAmount] = useState<Money | null>(null);
+  return (
+    <Load query={a} rows={2}>
+      {(x) => {
+        const currency = x.currency ?? x.monthly?.currency ?? "USD";
+        return (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (amount) save.mutate({ id, monthly: amount });
+            }}
+          >
+            <p className="text-fg2">
+              {t(
+                "This service charges for each call. Inside the allowance, agents use it without asking. Past it, or when a price is not known in advance, you are asked.",
+              )}
+            </p>
+            <Field label={t("Most it may spend in any 30 days")}>
+              <MoneyInput value={amount ?? x.monthly ?? null} onChange={setAmount} currency={currency} />
+            </Field>
+            <div className="flex gap-2">
+              <Button
+                kind="primary"
+                type="submit"
+                busy={save.isPending}
+                disabled={!amount || amount.minor <= 0}
+              >
+                {t("Save")}
+              </Button>
+              {x.monthly && (
+                <Button busy={save.isPending} onClick={() => save.mutate({ id, monthly: null })}>
+                  {t("Remove allowance")}
+                </Button>
+              )}
+              <Button kind="ghost" onClick={onDone}>
+                {t("Not now")}
+              </Button>
+            </div>
+          </form>
+        );
+      }}
+    </Load>
+  );
+}
+
+/** Guided sign-in: a form, a browser sign-in, or a code, until the account is ready. */
+export function SignIn({
+  c,
+  initial,
+  onClose,
+}: {
+  c: ConnectorCard;
+  initial: ConnectStep | null;
+  onClose: () => void;
+}) {
+  const call = useCall();
+  const [shown, setStep] = useState<ConnectStep | null>(initial);
+  const [problem, setProblem] = useState("");
+  const [busy, pending] = useState(false);
+  const active = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const page = directKeyPages[c.id];
+  const google = isGoogle(c.id) && (!shown || shown.step === "form");
+  // These calls carry credentials. Never put them in a mutation cache, replay
+  // them on reconnect, or echo a provider's error response back as a toast.
+  const submit = async (run: () => Promise<ConnectStep | null>) => {
+    if (active.current) return;
+    active.current = true;
+    pending(true);
+    setProblem("");
+    try {
+      const next = await run();
+      if (!mounted.current || !next) return;
+      setStep(next);
+      if (next.step === "open_url") window.open(next.url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      if (!mounted.current) return;
+      const code = typeof e === "string" ? e : asError(e).code;
+      setProblem(
+        code === "busy"
+          ? t("End computer control or close the other key window first.")
+          : code === "changed" || code === "conflict" || code === "local"
+            ? t("The connection changed. Close this window and check the account before trying again.")
+            : code === "invalid" || code === "auth_required" || code === "invalid_input"
+              ? t("Check the sign-in details for this service and enter them again.")
+              : t("Could not confirm the sign-in. Check the account in Connections before trying again."),
+      );
+    } finally {
+      active.current = false;
+      if (mounted.current) pending(false);
+    }
+  };
+  const begin = () =>
+    void submit(() =>
+      call("connections.start", {
+        connector: c.id,
+        ...(c.id === "github" ? { method: "api_key" as const } : {}),
+      }),
+    );
+  const send = (values: Record<string, string>, reuse = false) =>
+    void submit(() =>
+      shown?.step === "form"
+        ? call("connections.finish", { connection_id: shown.connection_id, values, use_settings_key: reuse })
+        : call("connections.start", { connector: c.id, values }),
+    );
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && !active.current && onClose()}
+      title={t("Connect {name}", { name: c.name })}
+    >
+      {problem && (
+        <p role="alert" className="mb-3 text-sm text-fail">
+          {problem}
+        </p>
+      )}
+      {google && <GoogleSetup c={c} busy={busy} submit={send} />}
+      {!google && !shown && (
+        <div className="flex flex-col gap-4">
+          <p className="text-fg2">{said(c.enables)}</p>
+          <ol className="list-decimal space-y-2 pl-5 text-sm text-fg2">
+            {c.setup.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+          <Button kind="primary" busy={busy} onClick={begin}>
+            {t("Start")}
+          </Button>
+        </div>
+      )}
+      {!google && shown?.step === "form" && (
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (active.current) return;
+            const form = e.currentTarget;
+            const data = new FormData(form);
+            const values = Object.fromEntries(
+              shown.fields.map((f) => [f.name, String(data.get(f.name) ?? "")]),
+            );
+            for (const input of form.querySelectorAll<HTMLInputElement>("input[type=password]"))
+              input.value = "";
+            send(values);
+          }}
+        >
+          {page && (
+            <div className="flex flex-col items-start gap-2 rounded-lg bg-wash p-3">
+              <Button type="button" onClick={() => window.open(page, "_blank", "noopener,noreferrer")}>
+                {t("Open {name}", { name: c.name })}
+              </Button>
+              <p className="text-sm text-fg2">
+                {t(
+                  "Create a key there, then return here to enter it. Opening the page alone won’t connect your account.",
+                )}
+              </p>
+            </div>
+          )}
+          <SecureKey c={c} id={shown.connection_id} busy={busy} submit={submit} />
+          {shown.fields.map((f) => (
+            <Field key={f.name} label={f.label} hint={f.help} optional={!f.required}>
+              <Input
+                type={f.secret ? "password" : "text"}
+                autoComplete="off"
+                placeholder={f.default ?? undefined}
+                name={f.name}
+                required={f.required && !f.default}
+                disabled={busy}
+              />
+            </Field>
+          ))}
+          <Button kind="primary" type="submit" busy={busy}>
+            {t("Connect")}
+          </Button>
+          {shown.reuse && (
+            <Button
+              busy={busy}
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.form?.reset();
+                send({}, true);
+              }}
+            >
+              {t("Use the key saved in Settings")}
+            </Button>
+          )}
+        </form>
+      )}
+      {shown?.step === "open_url" && <Opened step={shown} onClose={onClose} />}
+      {shown?.step === "device" && (
+        <div className="flex flex-col gap-3">
+          <p>{t("Open this address and enter the code.")}</p>
+          <a className="text-link" href={shown.verification_uri} target="_blank" rel="noreferrer">
+            {shown.verification_uri}
+          </a>
+          <p className="nums text-2xl font-medium tracking-widest">{shown.user_code}</p>
+          <Waiting id={shown.connection_id} onDone={onClose} />
+        </div>
+      )}
+      {shown?.step === "done" && (
+        <div className="flex flex-col gap-4">
+          <StateLabel state={shown.connection.state} />
+          <p>
+            {shown.connection.problem ??
+              (shown.connection.state !== "ready"
+                ? t("Sign-in did not finish.")
+                : t("Connected as {who}.", {
+                    who:
+                      shown.connection.account?.email ??
+                      shown.connection.account?.name ??
+                      shown.connection.label,
+                  }))}
+          </p>
+          {shown.ask_allowance && shown.connection.state === "ready" ? (
+            <AllowanceForm id={shown.connection_id} onDone={onClose} />
+          ) : (
+            <Button kind="primary" onClick={onClose}>
+              {t("Done")}
+            </Button>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function Opened({
+  step,
+  onClose,
+}: {
+  onClose: () => void;
+  step: Extract<ConnectStep, { step: "open_url" }>;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p>{t("Sign in in the browser window. This page updates when you are done.")}</p>
+      <Button kind="primary" onClick={() => window.open(step.url, "_blank", "noopener")}>
+        {t("Open sign-in")}
+      </Button>
+      <Waiting id={step.connection_id} onDone={onClose} />
+    </div>
+  );
+}
+
+function Waiting({ id, onDone }: { id: string; onDone?: () => void }) {
+  const conn = useOp("connections.get", { id }, { every: 2000 });
+  const state = conn.data?.state;
+  if (state === "ready")
+    return (
+      <div className="flex items-center gap-3">
+        <Status tone="done">{t("Connected")}</Status>
+        {onDone && <Button onClick={onDone}>{t("Done")}</Button>}
+      </div>
+    );
+  if (state === "needs_attention")
+    return <Status tone="trouble">{conn.data?.problem ?? t("Sign-in did not finish.")}</Status>;
+  return <Status tone="working">{t("Waiting for sign-in")}</Status>;
+}

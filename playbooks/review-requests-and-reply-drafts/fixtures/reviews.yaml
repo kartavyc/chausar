@@ -1,0 +1,18 @@
+note: Invented reviews of an invented business.
+records:
+  - ref: rv-medical
+    type: rv_review
+    state: new
+    fields: {business: oak, reviewer: Nandini P, stars: 2, review_text: "After my root canal the pain came back and nobody called me.", reviewed_on: "2026-12-15", review_ref: "https://g.example/r/o1"}
+  - ref: rv-bare
+    type: rv_review
+    state: new
+    fields: {business: bare, reviewer: Pat Q, stars: 5, review_text: "Wonderful food.", reviewed_on: "2027-01-05", review_ref: "https://g.example/r/b9"}
+  - ref: rv-posted-no-day
+    type: rv_review
+    state: posted
+    fields: {business: oak, reviewer: Old A, stars: 4, review_text: "Fine.", review_ref: "https://g.example/r/o4"}
+  - ref: rv-posted-day
+    type: rv_review
+    state: posted
+    fields: {business: oak, reviewer: Old B, stars: 4, review_text: "Fine.", review_ref: "https://g.example/r/o5", replied_on: "2026-12-10"}

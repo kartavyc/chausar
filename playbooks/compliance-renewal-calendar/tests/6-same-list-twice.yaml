@@ -1,0 +1,79 @@
+# The same text arrives twice and is read once. A later list that overlaps the first adds only the lines that are new; a list that repeats a line inside itself is refused whole. The client and the dates are invented.
+id: same-list-twice
+title: The same list arrives twice, then a list that repeats a line, then a list that overlaps the first
+kind: duplicate
+fixtures: [fixtures/clients.yaml]
+steps:
+  - call:
+      op: files.write
+      input: {"path": "iron/list.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,yearly,12/03/2027,TL/22,renewal form\nProfessional tax return,State tax office,filing,yearly,30/04/2027,PT/07,\nWater permit,Water board,licence,yearly,01/05/2027,WP/13,\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:ironworks"
+        path: "iron/list.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:ironworks"
+        path: "iron/list.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:ironworks"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - call:
+      op: files.write
+      input: {"path": "iron/list-again.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,yearly,12/03/2027,TL/22,renewal form\nProfessional tax return,State tax office,filing,yearly,30/04/2027,PT/07,\nWater permit,Water board,licence,yearly,01/05/2027,WP/13,\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:ironworks"
+        path: "iron/list-again.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:ironworks"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - call:
+      op: files.write
+      input: {"path": "iron/list-repeats.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,yearly,12/03/2027,TL/22,renewal form\nProfessional tax return,State tax office,filing,yearly,30/04/2027,PT/07,\nWater permit,Water board,licence,yearly,01/05/2027,WP/13,\nWater permit,Water board,licence,yearly,01/05/2027,WP/13,\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:ironworks"
+        path: "iron/list-repeats.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:ironworks"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - next_day: {days: 1}
+  - call:
+      op: files.write
+      input: {"path": "iron/list-more.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,yearly,12/03/2027,TL/22,renewal form\nProfessional tax return,State tax office,filing,yearly,30/04/2027,PT/07,\nWater permit,Water board,licence,yearly,01/05/2027,WP/13,\nBoiler certificate,Boiler inspectorate,licence,yearly,20/06/2027,BC/31,inspection report\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:ironworks"
+        path: "iron/list-more.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:ironworks"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 4}}]}}
+  - sent: {expect: 1}

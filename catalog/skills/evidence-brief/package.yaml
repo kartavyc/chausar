@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: evidence-brief
+version: 1.0.0
+title: Evidence brief
+summary: Traces claims to their sources and separates verified facts from unanswered questions.
+category: research
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [research]

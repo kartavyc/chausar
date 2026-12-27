@@ -1,0 +1,19 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: monthly
+    title: Monthly supplier invoice check
+    every: month
+    for: {type: si_client, bill_to: customer, if: "state == 'active'"}
+    components: [retainer, per_invoice]
+    quantity: invoices_checked
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. Each invoice lists the months whose supplier invoices were counted.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - Reports are never held back to press for payment; the month's report is the service.
+disputes: A client who questions the number of invoices writes to you; you count them again in their register for that month, and if the count was wrong, issue a credit note.
+service_code: service_code
+reverse_charge: reverse_charge
+tax: GST is added as you chose when installing; your accountant decides the treatment for each client's state.

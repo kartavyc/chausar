@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: competitor-comparison
+version: 1.0.0
+title: Competitor comparison
+summary: Compares offers for the same buyer and shows where the evidence supports a difference.
+category: research
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [research]

@@ -1,0 +1,55 @@
+metrics:
+  - id: walks_handed_over
+    title: Walkthroughs handed over
+    definition: Homes whose final walkthrough the client has.
+    query: {type: pw_property, where: [{field: state, op: eq, value: handed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: walks_in_hand
+    title: Walkthroughs in hand
+    definition: Homes booked, being made or with the client to look at.
+    query: {type: pw_property, where: [{field: state, op: in, value: [booked, building, shown]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: corrections_asked
+    title: Rounds of corrections asked
+    definition: "For one home: how many times the client asked for changes after seeing it."
+    query: {type: pw_property, measures: [{fn: sum, field: corrections, as: total}]}
+    per: client
+    unit: count
+    good: down
+  - id: homes_waiting_registration
+    title: Homes waiting for a registration
+    definition: Booked homes that need a project registration to be advertised and have none; nothing is made for them.
+    query: {type: pw_property, where: [{field: state, op: eq, value: booked}, {field: needs_rera, op: eq, value: true}, {field: rera_project, op: empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: walks
+    title: Walkthroughs
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: handed, kind: stat, title: Handed over, metric: walks_handed_over, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: in_hand, kind: stat, title: In hand, metric: walks_in_hand, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - id: shown
+            kind: queue
+            title: With clients to look at
+            query: {type: pw_property, where: [{field: state, op: eq, value: shown}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: monthly-look
+    cadence: monthly
+    reads: [walks_handed_over, corrections_asked]
+    question: Which room sheets came back most often, and is the intake note clear enough about how to take the photos?
+    who: owner
+    may_change:
+      - The intake note's advice on photos, with your approval.
+  - id: hours-check
+    cadence: quarterly
+    reads: [walks_handed_over]
+    question: Do your measured hours per home match the estimate behind your halves?
+    who: owner
+    may_change:
+      - Replace the estimate with measured hours; prices change only with new answers.

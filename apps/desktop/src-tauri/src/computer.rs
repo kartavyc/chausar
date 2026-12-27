@@ -1,0 +1,84 @@
+//! Host safety controls stay available even while the main window shows
+//! another server. The menu has no window titles, agent text or app names.
+use super::engine::Engine;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+#[derive(Default)]
+pub struct Monitor {
+    starts: Option<u64>,
+}
+pub struct State {
+    pub busy: bool,
+    pub handover: bool,
+    pub notify: bool,
+    pub label: Option<&'static str>,
+}
+
+impl Monitor {
+    pub fn observe(&mut self, reading: Option<Value>) -> State {
+        let Some(r) = reading else {
+            return State {
+                busy: false,
+                handover: false,
+                notify: false,
+                label: Some("Computer status unavailable"),
+            };
+        };
+        let handover = r["active"].as_array().is_some_and(|a| a.iter().any(|w| w["state"] == "person"));
+        let busy = r["active"].as_array().is_some_and(|a| a.iter().any(|w| w["state"] == "agent"));
+        let count = r["starts"].as_u64().unwrap_or(0);
+        let notify = self.starts.replace(count).map_or(busy, |prev| count > prev);
+        let label = if handover {
+            Some("You have control")
+        } else if busy {
+            Some("Computer in use")
+        } else {
+            None
+        };
+        State { busy, handover, notify, label }
+    }
+}
+
+pub fn stop(app: &AppHandle) {
+    let host = app.state::<Arc<Engine>>().inner().clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let success = host.call("computer.stop_all", json!({})).is_some_and(|v| v["ok"] == true);
+        if success {
+            super::notify::deliver(
+                &app,
+                "Computer control stopped",
+                "Allow it again in Settings separately for each workspace.",
+                "/settings/computer",
+            );
+        } else {
+            app.dialog()
+                .message("Could not confirm the stop. Check Computer control in Settings on this computer.")
+                .title("Check computer control")
+                .kind(MessageDialogKind::Error)
+                .show(|_| {});
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_short_session_still_notifies_once_and_a_handover_stays_visible() {
+        let mut menu = Monitor::default();
+        let read = |n, ws| Some(json!({"active":ws,"starts":n}));
+        assert!(!menu.observe(read(7, json!([]))).notify);
+        assert!(menu.observe(read(8, json!([]))).notify);
+        assert!(!menu.observe(None).notify);
+        assert!(!menu.observe(read(8, json!([]))).notify);
+        let busy = menu.observe(read(9, json!([{"state":"agent"}])));
+        assert!(busy.notify && busy.busy);
+        let user = menu.observe(read(9, json!([{"state":"person"}])));
+        assert!(!user.notify && user.handover);
+        assert!(!menu.observe(read(0, json!([]))).notify);
+    }
+}

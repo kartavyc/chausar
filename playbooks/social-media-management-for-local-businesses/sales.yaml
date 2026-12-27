@@ -1,0 +1,133 @@
+channels:
+  - id: map-walk
+    title: Shops near you with a quiet page
+    why: A shop with good reviews on its map listing and no recent post is easy to see, and the owner can walk in with a sample.
+    steps:
+      - Each week the desk lead finds shops in your area with a published enquiry email and a page that has not posted for months, and records new ones.
+      - Each new shop gets one note, which you approve.
+    limits:
+      - One note per shop; a shop that does not answer is not written to again.
+    needs: [mail]
+    messages: [first-note]
+  - id: in-person
+    title: Walking in with two pages
+    why: Many counter-run shops answer the door and not email.
+    steps:
+      - Print the proposal's sample page and visit shops you listed from the map, in the quiet part of the afternoon.
+      - Record a shop that wants it as found, with the page you saw, and let the desk write to the email it gives you.
+    limits:
+      - Only visit during opening hours, and leave when asked.
+  - id: neighbours
+    title: Neighbours of a shop you already serve
+    why: A happy owner knows the owners next door.
+    steps:
+      - Ask each active shop at the end of a good month who else on their street should be asked.
+      - Record each as found with the name of the shop that suggested them.
+    limits:
+      - Ask once a quarter, and write to a neighbour only after the shop has told them.
+
+research:
+  - id: listings
+    step: Find shops in your area with a published enquiry email and a page that has gone quiet.
+    source: The shop's own page or a listing the shop controls.
+    fills: [sm_shop.name, sm_shop.contact_name, sm_shop.email, sm_shop.found_at, sm_shop.found_note]
+    rule: Use only what the shop publishes. Never guess an email address.
+    tools: [browser.read]
+  - id: pictures-and-page
+    step: Learn whether the shop can send its own pictures every month and whether it is a clinic, finance or legal business.
+    source: What the shop tells us in its answer.
+    fills: [sm_shop.can_send_pictures, sm_shop.regulated, sm_shop.kind_of_shop]
+    rule: Use only what the shop says; never decide for it.
+  - id: asks
+    step: Learn whether the shop wants anything we do not do.
+    source: What the shop tells us in its answer.
+    fills: [sm_shop.wants_bought_followers, sm_shop.wants_guaranteed_sales]
+    rule: Mark only what is asked outright, such as buying followers or being promised sales.
+
+qualification:
+  type: sm_shop
+  rules:
+    - {id: pictures, when: "fields.can_send_pictures", points: 3, reason: "It can send its own pictures, which is what every post is made from."}
+    - {id: plain, when: "not fields.regulated", points: 2, reason: No licensed person has to read each post.}
+    - {id: shop-kind, when: "in(fields.kind_of_shop, ['salon', 'boutique', 'cafe', 'gym', 'coaching'])", points: 1, reason: A kind of shop that posts something new every week.}
+  disqualify:
+    - {id: no-pictures, when: "not fields.can_send_pictures", reason: "It cannot send its own pictures, and stock pictures are never used."}
+    - {id: bought-followers, when: "fields.wants_bought_followers", reason: Bought followers or likes are never part of the work.}
+    - {id: sales-promise, when: "fields.wants_guaranteed_sales", reason: Nobody can promise sales from posts.}
+  tiers:
+    - {id: strong, min: 5, action: Send the proposal the same day.}
+    - {id: possible, min: 3, action: Send the proposal and say what a month of posts does and does not include.}
+
+process:
+  - id: find
+    state: sm_shop.found
+    goal: Write once to each new shop.
+    actions:
+      - The weekly search prepares the first note.
+    owner: desk-lead
+    messages: [first-note]
+    wait_days: 7
+    exit: The note is approved and sent (write).
+  - id: first-contact
+    state: sm_shop.written
+    goal: Find out whether the shop can send pictures and wants plain posts.
+    actions:
+      - Send the first note.
+      - Read their answer.
+    owner: desk-lead
+    messages: [first-note]
+    wait_days: 10
+    if_silent: decline
+    exit: They answer and fit (propose), or do not (decline).
+  - id: decision
+    state: sm_shop.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer their questions.
+    owner: owner
+    messages: [proposal]
+    wait_days: 10
+    if_silent: decline
+    exit: They agree and you start them (start), or they say no (decline).
+
+onboarding:
+  type: sm_shop
+  message: proposal
+  form:
+    - field: contact_name
+      label: Who should we send the monthly list to?
+      sample: Meera Kulkarni
+      missing: Please tell us who reads the list and says yes.
+      sensitive: true
+    - field: kind_of_shop
+      label: What kind of shop is it?
+      sample: salon
+      missing: Please say what kind of shop it is.
+    - field: offer_now
+      label: What is the one offer this month, written exactly as we may quote it?
+      sample: "Haircut and spa, 20 percent off until 31 December"
+      missing: Please give the offer, with its dates, or say there is none this month.
+    - field: page_access
+      label: Have you added us as a partner on your Facebook Page and Instagram account, without sharing a password?
+      sample: true
+      missing: Please say yes or no. We never take a password.
+  required:
+    - id: pictures
+      what: At least the number of your own pictures that you were told, with a note of which ones show people who agreed to be shown.
+      why: Every post is made from one of them, and stock pictures are never used.
+      how: Send them by WhatsApp or email in one go; we list each with whether the people in it agreed.
+      until: No post is written.
+
+retention:
+  - id: nothing-posted
+    type: sm_shop
+    when: "state == 'active' and metrics.posts_delivered == 0"
+    every: month
+    action: No post of the plan went out last month. Find out why from last month's report before you bill another month.
+
+upsell:
+  - id: extra-posts
+    type: sm_shop
+    when: "state == 'active' and metrics.posts_delivered >= params.posts_in_plan"
+    every: month
+    action: The whole plan went out. Offer extra posts for the next festival, each charged on its own line.

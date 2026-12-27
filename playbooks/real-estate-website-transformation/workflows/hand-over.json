@@ -1,0 +1,605 @@
+{
+ "id": "hand-over",
+ "title": "Hand over a broker's site",
+ "summary": "The site is built again from what is approved now and checked. Only a version with nothing that stops a handover is handed over: its files, instructions for the broker's web person, what was checked and what changed, as a folder and a zip in Files. The broker's letter carries the zip and, when their present site was measured, the old and the new side by side. Nothing is uploaded anywhere.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand with the broker",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "broker",
+    "kind": "tool",
+    "title": "The broker",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.broker_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "has_site",
+    "kind": "condition",
+    "title": "Has a site?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.broker.output.fields.site_id }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "no_site",
+    "kind": "human",
+    "title": "{{ nodes.broker.output.title }} has no site yet. R",
+    "config": {
+     "question": "{{ nodes.broker.output.title }} has no site yet. Run Make or remake a broker's site first.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "site",
+    "kind": "tool",
+    "title": "The site as it stands",
+    "config": {
+     "tool": "sites.get",
+     "input": {
+      "site_id": "{{ nodes.broker.output.fields.site_id }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "condition",
+    "title": "Handed over and nothing changed since?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.site.output.changed }}",
+       "op": "is_false"
+      },
+      {
+       "value": "{{ nodes.site.output.latest.handed_over_at }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "build",
+    "kind": "tool",
+    "title": "Build and check it",
+    "config": {
+     "tool": "sites.build",
+     "input": {
+      "site_id": "{{ nodes.broker.output.fields.site_id }}",
+      "note": "Built to hand over"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "clear",
+    "kind": "condition",
+    "title": "Nothing stops a handover?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.build.output.version.blocking }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "stops",
+    "kind": "code",
+    "title": "Say what stops it",
+    "config": {
+     "code": "\nconst f = (input.findings || []).filter((x) => x.level === 'blocking');\nreturn {lines: f.slice(0, 12).map((x) => x.problem + (x.fix ? ' ' + x.fix : ''))};\n",
+     "input": {
+      "findings": "{{ nodes.build.output.findings }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "blocked",
+    "kind": "human",
+    "title": "Version {{ nodes.build.output.version.n }} of {{ n",
+    "config": {
+     "question": "Version {{ nodes.build.output.version.n }} of {{ nodes.broker.output.title }}'s site cannot be handed over yet: {{ nodes.stops.output.result.lines | join(' ') }}",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will fix it"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "hand",
+    "kind": "tool",
+    "title": "Hand it over as a folder and a zip",
+    "config": {
+     "tool": "sites.handover",
+     "input": {
+      "site_id": "{{ nodes.broker.output.fields.site_id }}",
+      "n": "{{ nodes.build.output.version.n }}"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "zip",
+    "kind": "tool",
+    "title": "The zip in Files",
+    "config": {
+     "tool": "files.get",
+     "input": {
+      "path": "{{ nodes.hand.output.zip_path }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "facts",
+    "kind": "code",
+    "title": "What changed and what to know",
+    "config": {
+     "code": "\n// What changed and what to know, as lines for the broker's letter, from the handover's own answer.\nconst c = input.changes || {};\nlet changes = (c.lines || []).slice(0, 30);\nif (c.since === null || c.since === undefined) changes = ['This is the first version we hand over: every page is new.'];\nelse if (!changes.length) changes = ['Nothing on the pages changed since version ' + c.since + '.'];\n// Listings without photos are told once, together.\n// Whether our computer is on is the owner's to know (the Websites screen says it); the letter\n// says what it means for the broker in its own words.\nconst w = (input.warnings || []).filter((x) => !/^Enquiries arrive only while this Chausar/.test(x));\nconst nophoto = w.filter((x) => / has no photos\\.$/.test(x)).map((x) => x.replace(/ has no photos\\.$/, ''));\nconst rest = w.filter((x) => !/ has no photos\\.$/.test(x));\nif (nophoto.length) rest.push(nophoto.length === 1 ? nophoto[0] + ' has no photos yet; send us photos you own.' : nophoto.length + ' listings have no photos yet: ' + nophoto.join('; ') + '. Send us photos you own.');\nreturn {changes, warnings: rest.slice(0, 12)};\n",
+     "input": {
+      "changes": "{{ nodes.hand.output.changes }}",
+      "warnings": "{{ nodes.hand.output.warnings }}"
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Note the handover on the broker",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.broker_id }}",
+      "fields": {
+       "built_version": "{{ nodes.build.output.version.n }}",
+       "handed_version": "{{ nodes.hand.output.n }}",
+       "handed_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "stage",
+    "kind": "switch",
+    "title": "Where the broker is",
+    "config": {
+     "value": "{{ nodes.broker.output.state }}",
+     "cases": [
+      {
+       "id": "building",
+       "label": "Being built",
+       "op": "eq",
+       "to": "building"
+      },
+      {
+       "id": "live",
+       "label": "Live",
+       "op": "eq",
+       "to": "live"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "live",
+    "kind": "tool",
+    "title": "The site is live with the broker",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.broker_id }}",
+      "event": "hand_over"
+     }
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "measured",
+    "kind": "condition",
+    "title": "Their present site measured?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.broker.output.fields.old_measured }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "compare",
+    "kind": "tool",
+    "title": "The old site against the new",
+    "config": {
+     "tool": "sites.compare",
+     "input": {
+      "site_id": "{{ nodes.broker.output.fields.site_id }}",
+      "n": "{{ nodes.hand.output.n }}"
+     }
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter_c",
+    "kind": "tool",
+    "title": "Write the handover letter, with the comparison",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.broker_id }}",
+      "message": "handover",
+      "with": {
+       "version": "{{ nodes.hand.output.n }}",
+       "folder": "{{ nodes.hand.output.folder }}",
+       "zip_name": "{{ nodes.hand.output.zip_name }}",
+       "changes": "{{ nodes.facts.output.result.changes }}",
+       "warnings": "{{ nodes.facts.output.result.warnings }}",
+       "compare": "{{ nodes.compare.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "send_c",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.broker.output.fields.email }}",
+       "name": "{{ nodes.broker.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter_c.output.subject }}",
+        "text": "{{ nodes.letter_c.output.body }}",
+        "files": [
+         "{{ nodes.zip.output.id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "letter",
+    "kind": "tool",
+    "title": "Write the handover letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.broker_id }}",
+      "message": "handover",
+      "with": {
+       "version": "{{ nodes.hand.output.n }}",
+       "folder": "{{ nodes.hand.output.folder }}",
+       "zip_name": "{{ nodes.hand.output.zip_name }}",
+       "changes": "{{ nodes.facts.output.result.changes }}",
+       "warnings": "{{ nodes.facts.output.result.warnings }}",
+       "compare": []
+      }
+     }
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.broker.output.fields.email }}",
+       "name": "{{ nodes.broker.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter.output.subject }}",
+        "text": "{{ nodes.letter.output.body }}",
+        "files": [
+         "{{ nodes.zip.output.id }}"
+        ]
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "re_broker",
+       "id": "{{ trigger.broker_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Handed over; the letter waits for your approval",
+    "config": {},
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "end",
+    "title": "Not handed over",
+    "config": {},
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "unchanged",
+    "kind": "end",
+    "title": "Nothing changed since the last handover",
+    "config": {},
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "broker"
+   },
+   {
+    "from": "broker",
+    "to": "has_site"
+   },
+   {
+    "from": "has_site",
+    "to": "site",
+    "port": "yes"
+   },
+   {
+    "from": "has_site",
+    "to": "no_site",
+    "port": "no"
+   },
+   {
+    "from": "site",
+    "to": "same"
+   },
+   {
+    "from": "same",
+    "to": "unchanged",
+    "port": "yes"
+   },
+   {
+    "from": "same",
+    "to": "build",
+    "port": "no"
+   },
+   {
+    "from": "no_site",
+    "to": "stopped"
+   },
+   {
+    "from": "build",
+    "to": "clear"
+   },
+   {
+    "from": "clear",
+    "to": "hand",
+    "port": "yes"
+   },
+   {
+    "from": "clear",
+    "to": "stops",
+    "port": "no"
+   },
+   {
+    "from": "stops",
+    "to": "blocked"
+   },
+   {
+    "from": "blocked",
+    "to": "stopped"
+   },
+   {
+    "from": "hand",
+    "to": "zip"
+   },
+   {
+    "from": "zip",
+    "to": "facts"
+   },
+   {
+    "from": "facts",
+    "to": "record"
+   },
+   {
+    "from": "record",
+    "to": "stage"
+   },
+   {
+    "from": "stage",
+    "to": "live",
+    "port": "building"
+   },
+   {
+    "from": "stage",
+    "to": "measured",
+    "port": "live"
+   },
+   {
+    "from": "stage",
+    "to": "measured",
+    "port": "other"
+   },
+   {
+    "from": "live",
+    "to": "measured"
+   },
+   {
+    "from": "measured",
+    "to": "compare",
+    "port": "yes"
+   },
+   {
+    "from": "measured",
+    "to": "letter",
+    "port": "no"
+   },
+   {
+    "from": "compare",
+    "to": "letter_c"
+   },
+   {
+    "from": "letter_c",
+    "to": "send_c"
+   },
+   {
+    "from": "send_c",
+    "to": "done"
+   },
+   {
+    "from": "letter",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   }
+  ]
+ }
+}

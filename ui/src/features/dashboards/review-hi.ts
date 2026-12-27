@@ -1,0 +1,45 @@
+export const reviewHi = {
+  "Rework and save the whole dashboard": "पूरा डैशबोर्ड बदलें और सहेजें",
+  "This page is full. Choose a card to edit.": "यह पेज भर गया है। बदलाव के लिए एक कार्ड चुनें।",
+  "Suggest edits": "बदलाव सुझाएँ",
+  "Choose what to share and review each change": "चुनें क्या भेजना है और हर बदलाव जाँचें",
+  "Applied reviewed edits": "जाँचे गए बदलाव लागू किए",
+  "Suggest dashboard edits": "डैशबोर्ड के लिए बदलाव सुझाएँ",
+  "No changes suggested. Try a more specific request.": "कोई बदलाव नहीं सुझाया गया। थोड़ा और साफ़ लिखें।",
+  "The suggestions could not be checked. Your draft is still here.": "सुझाव जाँचे नहीं जा सके। आपका मसौदा यहीं है।",
+  "Review request": "अनुरोध जाँचें",
+  "Compare changes": "बदलावों की तुलना करें",
+  "Page {page} · Version {n}": "पेज {page} · संस्करण {n}",
+  "Edit request": "अनुरोध बदलें",
+  "Apply selected ({n})": "चुने हुए लागू करें ({n})",
+  "The dashboard or a selected comment changed. Copy your request and reopen the latest dashboard.":
+    "डैशबोर्ड या चुनी हुई टिप्पणी बदल गई है। अपना अनुरोध कॉपी करें और नया डैशबोर्ड फिर खोलें।",
+  "What should change?": "क्या बदलना है?",
+  "For example, make the headline clearer and suggest next steps.": "जैसे, शीर्षक को साफ़ लिखें और अगले कदम सुझाएँ।",
+  "Cards the AI may edit": "एआई किन कार्डों में बदलाव सुझा सकता है",
+  "Include text from selected notes": "चुने गए नोट का पाठ भी भेजें",
+  "With no cards selected, the AI can only suggest a new note.":
+    "कोई कार्ड न चुनने पर एआई सिर्फ़ नया नोट सुझा सकता है।",
+  "Comments to share": "भेजने के लिए टिप्पणियाँ",
+  "Write a request or select a comment to continue.": "आगे बढ़ने के लिए अनुरोध लिखें या कोई टिप्पणी चुनें।",
+  "Too much text. Choose fewer items or shorten the request.": "बहुत लंबा पाठ है। अनुरोध छोटा करें या कम चीज़ें चुनें।",
+  "Only checked changes will be saved. Check the wording and any numbers before applying.":
+    "सिर्फ़ चुने हुए बदलाव सहेजे जाएँगे। लागू करने से पहले शब्द और आँकड़े जाँच लें।",
+  "Also moves these cards to fit: {cards}": "जगह बनाने के लिए ये कार्ड भी खिसकेंगे: {cards}",
+  "This dashboard is published. Its viewers may see saved changes.":
+    "डैशबोर्ड प्रकाशित है। देखने वालों को सहेजे हुए बदलाव दिख सकते हैं।",
+  "Your lead agent gets the items below plus its profile, standing instructions and basic workspace details such as name, currency, language and time zone. This run is saved. It has no tools.":
+    "मुख्य एजेंट को नीचे चुनी गई चीज़ों के साथ अपनी प्रोफ़ाइल, स्थायी निर्देश और कार्यस्थान का नाम, मुद्रा, भाषा और समय क्षेत्र मिलता है। यह काम सहेजा जाता है। कोई टूल उपलब्ध नहीं है।",
+  "Record rows and filters are excluded. Remove any private details in the text before sending. Your usual AI charges may apply.":
+    "रिकॉर्ड की पंक्तियाँ और फ़िल्टर शामिल नहीं हैं। भेजने से पहले निजी जानकारी हटा लें। सामान्य एआई शुल्क लग सकते हैं।",
+  "Exact request and selected data": "पूरा अनुरोध और चुनी हुई जानकारी",
+  "Width in columns": "चौड़ाई (कॉलम)",
+  "Height in rows": "ऊँचाई (पंक्तियाँ)",
+  "Chart type": "चार्ट का प्रकार",
+  "Add a note": "नोट जोड़ें",
+  Current: "मौजूदा",
+  Suggested: "सुझाव",
+  "Card {n}": "कार्ड {n}",
+  "Ask AI": "एआई से पूछें",
+  "Next steps": "अगले कदम",
+};

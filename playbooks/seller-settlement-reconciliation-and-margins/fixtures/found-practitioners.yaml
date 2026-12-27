@@ -1,0 +1,31 @@
+note: Invented firms and people. They stand for what the desk lead's weekly search records from public pages; no real firm is named.
+records:
+  - ref: bhide
+    type: ss_practitioner
+    state: found
+    fields:
+      firm: Bhide and Jain Tax Consultants
+      name: Mandar Bhide
+      email: mandar@bhidejain-tax.example
+      city: Pune
+      found_at: https://bhidejain-tax.example/gst-for-sellers
+      found_through: your firm's website, which lists GST returns for online sellers on Amazon and Flipkart
+  - ref: gokhale
+    type: ss_practitioner
+    state: found
+    fields:
+      firm: Gokhale Accounting Services
+      name: Shruti Gokhale
+      email: shruti@gokhale-accounts.example
+      city: Pune
+      found_at: https://gokhale-accounts.example/
+      found_through: your firm's website, which says you keep books for e-commerce sellers in Wakad
+  - ref: gokhale-old
+    type: ss_practitioner
+    state: written
+    fields:
+      firm: Gokhale Accounting Services (Wakad office)
+      name: Shruti Gokhale
+      email: shruti@gokhale-accounts.example
+      city: Pune
+      found_through: a listing of accountants in Wakad

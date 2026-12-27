@@ -1,0 +1,233 @@
+import type { Words } from "../../said-match";
+
+/** What the browser crate says to the owner, in Hindi. */
+export const hi: Words = {
+  "Read article text": "लेख पढ़ें",
+  "The page is changing or unavailable.": "पेज बदल रहा है या उपलब्ध नहीं है।",
+  "Wait for the page to finish loading and try again.": "पेज पूरा खुलने दें और फिर से कोशिश करें।",
+  "This recording changed. Review the steps again.": "यह रिकॉर्डिंग बदल गई है। कदम फिर से जाँचें।",
+  "There are no recorded steps to repeat.": "दोहराने के लिए कोई कदम दर्ज नहीं है।",
+  "This recording contains an unsupported action.": "इस रिकॉर्डिंग में ऐसा काम है जिसे अभी दोहराया नहीं जा सकता।",
+  "This recording contains text that a workflow could run as an instruction. Teach the steps in your own words instead.":
+    "इस रिकॉर्डिंग के कुछ शब्द वर्कफ़्लो में निर्देश बन सकते हैं। ये कदम अपने शब्दों में सिखाएँ।",
+  "View a private browser approval picture": "ब्राउज़र में मंज़ूरी के लिए निजी तस्वीर देखें",
+  "Check the proxy connection, then reopen the page. Chausar will not switch to a direct connection.":
+    "प्रॉक्सी कनेक्शन जाँचें और पेज दोबारा खोलें। Chausar सीधे कनेक्शन पर नहीं जाएगा।",
+  "Create a browser profile on a company network": "कंपनी के नेटवर्क पर ब्राउज़र प्रोफ़ाइल बनाएँ",
+  "Enter one HTTPS proxy address without a login, path or extra settings.":
+    "एक HTTPS प्रॉक्सी पता डालें जिसमें लॉगिन, पाथ या अतिरिक्त सेटिंग्स न हों।",
+  "Set up a company network on the computer hosting Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है उस पर कंपनी का नेटवर्क सेट करें।",
+  "This browser profile could not reach its company network.": "यह ब्राउज़र प्रोफ़ाइल कंपनी के नेटवर्क से नहीं जुड़ सकी।",
+  "Use the address your network administrator gave you. A local proxy on this computer can also use HTTP.":
+    "नेटवर्क प्रशासक से मिला पता इस्तेमाल करें। इस कंप्यूटर की स्थानीय प्रॉक्सी HTTP भी इस्तेमाल कर सकती है।",
+
+  "Download the Chrome side panel": "Chrome का साइड पैनल डाउनलोड करें",
+  "Ask the owner to take over": "मालिक से कहें कि इसे खुद संभालें",
+  "Browser downloads": "ब्राउज़र के डाउनलोड",
+  "Browser profiles": "ब्राउज़र प्रोफ़ाइल",
+  "Browser status": "ब्राउज़र की स्थिति",
+  "Browser tabs": "ब्राउज़र के टैब",
+  "Carry on with something else; you will be told when the tab is handed back.":
+    "किसी और काम में लगे रहें; टैब वापस सौंपे जाने पर आपको बता दिया जाएगा।",
+  "Change a browser profile": "ब्राउज़र प्रोफ़ाइल बदलें",
+  "Chausar could not connect to its browser.": "Chausar अपने ब्राउज़र से जुड़ नहीं सका।",
+  "Chausar needs Google Chrome or Chromium on this computer to browse.":
+    "ब्राउज़ करने के लिए इस कंप्यूटर पर Chausar को Google Chrome या Chromium चाहिए।",
+  "Chausar's browser opens web addresses only.": "Chausar का ब्राउज़र सिर्फ़ वेब पते खोलता है।",
+  "Chrome could not be started.": "Chrome शुरू नहीं हो सका।",
+  "Chrome keeps these inside its profiles, where Chausar cannot safely change them. Pages about them may be among them.":
+    "Chrome इन्हें अपनी प्रोफ़ाइल के अंदर रखता है, जहाँ Chausar इन्हें सुरक्षित रूप से नहीं बदल सकता। इनके बारे में पेज भी इनमें हो सकते हैं।",
+  "Close a tab": "टैब बंद करें",
+  "Could not choose that: {why}.": "उसे चुना नहीं जा सका: {why}।",
+  "Give an address to open.": "खोलने के लिए कोई पता दें।",
+  "Give the profile a name.": "प्रोफ़ाइल को नाम दें।",
+  "Go to an address": "किसी पते पर जाएँ",
+  "Hand a tab back": "टैब वापस सौंपें",
+  "Install Google Chrome, then try again. Chausar uses its own profile, never yours.":
+    "Google Chrome इंस्टॉल करें, फिर कोशिश करें। Chausar अपनी प्रोफ़ाइल इस्तेमाल करता है, आपकी कभी नहीं।",
+  "It is in your files and may show them. Chausar does not change your files; delete it in Files if you want it gone.":
+    "यह आपकी फ़ाइलों में है और उन्हें दिखा सकता है। Chausar आपकी फ़ाइलें नहीं बदलता; इसे हटाना हो तो फ़ाइलें में हटाएँ।",
+  "It may be showing a dialog or still loading. Take a snapshot to see.":
+    "हो सकता है यह कोई डायलॉग दिखा रहा हो या अब भी लोड हो रहा हो। देखने के लिए स्नैपशॉट लें।",
+  "Make a browser profile": "ब्राउज़र प्रोफ़ाइल बनाएँ",
+  "Mark something on the page": "पेज पर कुछ चिह्नित करें",
+  "Notes on a tab": "टैब पर नोट",
+  "One browser tab": "एक ब्राउज़र टैब",
+  "Only http and https addresses can be opened.": "सिर्फ़ http और https पते खोले जा सकते हैं।",
+  "Open a web page": "वेब पेज खोलें",
+  "Open the page again.": "पेज को फिर खोलें।",
+  "Pages visited": "देखे गए पेज",
+  "Picture of the page": "पेज की तस्वीर",
+  "Press Take over, then use the page.": '"खुद संभालें" दबाएँ, फिर पेज इस्तेमाल करें।',
+  "Print a page to PDF": "पेज को PDF में छापें",
+  "Read the page's text": "पेज का पाठ पढ़ें",
+  "Repeat a tab's steps": "टैब के कदम दोहराएँ",
+  "Say which element, with a ref from the snapshot.": "बताएँ कि कौन सा तत्व, स्नैपशॉट के ref से।",
+  "See the page": "पेज देखें",
+  "Set a site's permission": "किसी साइट की अनुमति तय करें",
+  "Steps taken in a tab": "टैब में उठाए गए कदम",
+  "Stop the browser": "ब्राउज़र रोकें",
+  "Take a new snapshot and pick a visible element.": "नया स्नैपशॉट लें और कोई दिखता हुआ तत्व चुनें।",
+  "Take a new snapshot and try again.": "नया स्नैपशॉट लें और फिर कोशिश करें।",
+  "Take a new snapshot and use a ref from it. Refs change when the page changes.":
+    "नया स्नैपशॉट लें और उसका ref इस्तेमाल करें। पेज बदलने पर ref बदल जाते हैं।",
+  "Take a new snapshot.": "नया स्नैपशॉट लें।",
+  "Take a snapshot to see the options.": "विकल्प देखने के लिए स्नैपशॉट लें।",
+  "Take a snapshot to see what is there.": "वहाँ क्या है, यह देखने के लिए स्नैपशॉट लें।",
+  "Take a snapshot to see what it shows.": "यह क्या दिखा रहा है, यह देखने के लिए स्नैपशॉट लें।",
+  "Take over a tab": "टैब खुद संभालें",
+  "Take over the tab first.": "पहले टैब खुद संभालें।",
+  "That browser profile no longer exists.": "वह ब्राउज़र प्रोफ़ाइल अब नहीं है।",
+  "That element cannot be pressed: it is hidden or has no size.":
+    "उस तत्व को दबाया नहीं जा सकता: वह छिपा है या उसका कोई आकार नहीं है।",
+  "That element cannot take typing.": "उस तत्व में टाइप नहीं किया जा सकता।",
+  "That element does not take files.": "वह तत्व फ़ाइलें नहीं लेता।",
+  "That element is no longer on the page.": "वह तत्व अब पेज पर नहीं है।",
+  "Something else lies over that element, so the press would reach that instead. Nothing was pressed.":
+    "उस तत्व के ऊपर कुछ और है, इसलिए दबाने पर वही दबता। कुछ भी नहीं दबाया गया।",
+  "Take a new snapshot, deal with what lies over it first, such as a notice or a bar, and try again.":
+    "नया स्नैपशॉट लें, पहले ऊपर की चीज़ हटाएँ, जैसे कोई सूचना या पट्टी, और फिर कोशिश करें।",
+  "That element is not visible.": "वह तत्व दिख नहीं रहा।",
+  "That profile id is not valid.": "वह प्रोफ़ाइल आईडी सही नहीं है।",
+  "That tab is closed.": "वह टैब बंद है।",
+  "That tab no longer exists.": "वह टैब अब नहीं है।",
+  "The browser has closed.": "ब्राउज़र बंद हो चुका है।",
+  "The browser is not running.": "ब्राउज़र चल नहीं रहा।",
+  "The browser refused: {e}": "ब्राउज़र ने मना किया: {e}",
+  "The download was cancelled.": "डाउनलोड रद्द कर दिया गया।",
+  "The owner has this tab now. Wait until they hand it back.":
+    "यह टैब अब मालिक के पास है। उनके वापस सौंपने तक इंतज़ार करें।",
+  "The page could not be opened: {e}": "पेज खोला नहीं जा सका: {e}",
+  "The page did not answer in time.": "पेज ने समय पर जवाब नहीं दिया।",
+  "The page did not get there in time.": "पेज समय पर वहाँ नहीं पहुँचा।",
+  "The page has changed since this was asked for.": "यह माँगे जाने के बाद पेज बदल गया है।",
+  "The page is not showing a dialog.": "पेज कोई डायलॉग नहीं दिखा रहा।",
+  'The page is showing a {kind} dialog: "{value}"': 'पेज {kind} डायलॉग दिखा रहा है: "{value}"',
+  "The setting is granted, denied or prompt.": "सेटिंग granted, denied या prompt होती है।",
+  "The tab could not be opened.": "टैब खोला नहीं जा सका।",
+  "The tab could not be restored.": "टैब वापस लाया नहीं जा सका।",
+  "The tab has been handed to the owner. Wait for them to hand it back, then take a new snapshot.":
+    "टैब मालिक को सौंप दिया गया है। उनके वापस सौंपने का इंतज़ार करें, फिर नया स्नैपशॉट लें।",
+  "There is no element {r} on the page now.": "अब पेज पर कोई तत्व {r} नहीं है।",
+  "There is no page that way.": "उस तरफ़ कोई पेज नहीं है।",
+  'There is no {role} called "{name}" on the page.': 'पेज पर "{name}" नाम का कोई {role} नहीं है।',
+  "This field takes a password, card number or code. Only the owner types those.":
+    "इस फ़ील्ड में पासवर्ड, कार्ड नंबर या कोड लिखा जाता है। इन्हें सिर्फ़ मालिक लिखते हैं।",
+  "This is a check that a person is using the page. Only the owner may answer it.":
+    "यह जाँच है कि पेज कोई इंसान इस्तेमाल कर रहा है। इसका जवाब सिर्फ़ मालिक दे सकते हैं।",
+  "Turn a tab's steps into a workflow": "टैब के कदमों को वर्कफ़्लो में बदलें",
+  'Unknown input kind "{other}".': 'इनपुट का प्रकार "{other}" अनजाना है।',
+  'Unknown modifier key "{other}".': 'मॉडिफ़ायर कुंजी "{other}" अनजानी है।',
+  "Use a tab directly": "टैब सीधे इस्तेमाल करें",
+  "Use names like Enter, Tab, Escape, ArrowDown, or a single character.":
+    "Enter, Tab, Escape, ArrowDown जैसे नाम इस्तेमाल करें, या एक अक्षर।",
+  "Wait for the page": "पेज का इंतज़ार करें",
+  "Select a browser tab": "ब्राउज़र का टैब चुनें",
+  "Watch a tab live": "टैब को सीधे देखें",
+  "attaching a file": "फ़ाइल जोड़ना",
+  "browser screenshot": "ब्राउज़र का स्क्रीनशॉट",
+  browsing: "ब्राउज़ करना",
+  "closing a message": "संदेश बंद करना",
+  "downloaded in the browser": "ब्राउज़र में डाउनलोड हुआ",
+  "it could not be checked": "इसे जाँचा नहीं जा सका",
+  "leaving the page": "पेज छोड़ना",
+  "pressing a key": "कुंजी दबाना",
+  "scrolling or typing a space": "स्क्रॉल करना या स्पेस टाइप करना",
+  'Unknown key "{key}".': 'कुंजी "{key}" अनजानी है।',
+  "Only Chausar's own document maker prints a PDF this way.":
+    "इस तरह PDF सिर्फ़ Chausar का अपना दस्तावेज़ बनाने वाला छापता है।",
+  "Ask the owner to let you use it, or use the shared browser.":
+    "मालिक से इसे इस्तेमाल करने की अनुमति माँगें, या साझा ब्राउज़र इस्तेमाल करें।",
+  "Choose which agents may use a browser profile": "चुनें कि कौन से एजेंट ब्राउज़र प्रोफ़ाइल इस्तेमाल कर सकते हैं",
+  "Forget a browser profile and its sign-ins": "ब्राउज़र प्रोफ़ाइल और उसके साइन-इन भुला दें",
+  "Forget browser profile {v} and everything it is signed in to":
+    "ब्राउज़र प्रोफ़ाइल {v} और उसके सारे साइन-इन भुला दें",
+  "Let {v} agents use a browser profile and its sign-ins":
+    "{v} एजेंटों को ब्राउज़र प्रोफ़ाइल और उसके साइन-इन इस्तेमाल करने दें",
+  "Only a profile you made can be limited to chosen agents. The shared one is open to all, and each agent's own is its alone.":
+    "सिर्फ़ आपकी बनाई प्रोफ़ाइल को चुने एजेंटों तक सीमित किया जा सकता है। साझा वाली सबके लिए खुली है और हर एजेंट की अपनी सिर्फ़ उसकी।",
+  "Recordings of what was done in the browser": "ब्राउज़र में जो किया गया उसकी रिकॉर्डिंग",
+  "Remove a recording": "रिकॉर्डिंग हटाएँ",
+  "Remove the recording of tab {v}": "टैब {v} की रिकॉर्डिंग हटाएँ",
+  "That list of agents is not valid.": "एजेंटों की वह सूची सही नहीं है।",
+  "That recording no longer exists.": "वह रिकॉर्डिंग अब नहीं है।",
+  "You are not allowed to use that browser profile.": "आपको उस ब्राउज़र प्रोफ़ाइल को इस्तेमाल करने की अनुमति नहीं है।",
+  "Form fields": "फ़ॉर्म के खाने",
+  "No recipient could be read from this page.": "इस पेज से किसी पाने वाले का नाम पढ़ा नहीं जा सका।",
+  "No text could be read from this page.": "इस पेज से कोई लिखावट पढ़ी नहीं जा सकी।",
+  "No text could be read.": "कोई लिखावट पढ़ी नहीं जा सकी।",
+  "None.": "कुछ नहीं।",
+  Page: "पेज",
+  "Page text": "पेज की लिखावट",
+  "Take a new snapshot, and ask again for what the page says now.":
+    "नया स्नैपशॉट लें, और पेज अब जो कहता है उसके लिए फिर से पूछें।",
+  Text: "लिखावट",
+  "Text you cannot see": "वह लिखावट जो आपको दिखती नहीं",
+  "The page changed after it was read: {d}. Nothing was pressed.":
+    "पढ़े जाने के बाद पेज बदल गया: {d}। कुछ दबाया नहीं गया।",
+  "The page could not be looked at, so what it says is not known. It is not known what this will do.":
+    "पेज देखा नहीं जा सका, इसलिए पता नहीं कि वह क्या कहता है। यह नहीं पता कि इससे क्या होगा।",
+  "The page could not be read, so nothing was pressed.": "पेज पढ़ा नहीं जा सका, इसलिए कुछ दबाया नहीं गया।",
+  "The page holds text that cannot be seen. It is not counted as what the page says: {hidden}":
+    "पेज में ऐसी लिखावट है जो दिखती नहीं। उसे पेज की बात नहीं गिना गया: {hidden}",
+  To: "किसको",
+  Where: "कहाँ",
+  "{verb} on {site}: press {control}. Read from {value}, as the page shows it now.":
+    "{site} पर {verb}: {control} दबाएँ। {value} से पढ़ा गया, जैसा पेज अभी दिखाता है।",
+  "No line with a number or a word about money could be read.":
+    "पैसे या किसी संख्या वाली कोई पंक्ति पढ़ी नहीं जा सकी।",
+  "The page says": "पेज में लिखा है",
+  "What could not be read": "जो पढ़ा नहीं जा सका",
+  "Reload the page, take a new snapshot, and ask again with the new ref.":
+    "पेज को फिर से लोड करें, नया स्नैपशॉट लें और नए रेफ़ के साथ दोबारा पूछें।",
+  "The page already tried this once and was held back, so doing it again here would do nothing.":
+    "पेज यह एक बार कर चुका है और उसे रोक दिया गया था, इसलिए इसे यहाँ दोबारा करने से कुछ नहीं होगा।",
+  "Carry on with something else until they are done.": "उनका काम पूरा होने तक किसी और काम में लगे रहें।",
+  "Going on here may place an order.": "यहाँ आगे बढ़ने से ऑर्डर हो सकता है।",
+  "Here this is asked about as paying, each time.": "यहाँ इसे भुगतान मानकर हर बार पूछा जाता है।",
+  "Opening this address may place an order, so it is not opened without the owner.":
+    "यह पता खोलने से ऑर्डर हो सकता है, इसलिए इसे मालिक के बिना नहीं खोला जाता।",
+  "Say what a site is for": "बताएँ कि साइट किस काम के लिए है",
+  "The owner is using this site in another tab.": "मालिक इस साइट को दूसरे टैब में इस्तेमाल कर रहे हैं।",
+  "The page is about an order or a payment.": "यह पेज किसी ऑर्डर या भुगतान के बारे में है।",
+  "The site gets the file as soon as it is chosen.": "फ़ाइल चुनते ही साइट को मिल जाती है।",
+  "This may be a code or a PIN. Only the owner types those.": "यह कोड या PIN हो सकता है। वह केवल मालिक भरता है।",
+  "What sites are for": "साइटें किस काम के लिए हैं",
+  "Chausar cannot tell what this button does.": "Chausar नहीं बता सकता कि यह बटन क्या करता है।",
+  "This site keeps a line open, so Chausar cannot hold back what this would send.":
+    "यह साइट एक सीधा कनेक्शन खुला रखती है, इसलिए इससे जो भेजा जाएगा उसे Chausar रोक नहीं सकता।",
+  "Chrome did not answer.": "Chrome ने जवाब नहीं दिया।",
+  "Chrome started but did not answer.": "Chrome शुरू हुआ, पर उसने जवाब नहीं दिया।",
+  "Try again.": "फिर से कोशिश करें।",
+  Afterwards: "उसके बाद",
+  "Also deleted": "यह भी मिटेगा",
+  "Everything these sites keep is deleted: {sites}": "ये साइटें जो कुछ रखती हैं, सब मिट जाएगा: {sites}",
+  "Make a browser profile empty again": "ब्राउज़र प्रोफ़ाइल को फिर से खाली करें",
+  "No site keeps anything in it.": "इसमें कोई साइट कुछ नहीं रखती।",
+  "Nobody is signed in to anything in it, and agents may send there without asking about paying, until you click or type in it again.":
+    "इसमें कोई किसी चीज़ में साइन इन नहीं रहता, और जब तक आप इसमें फिर से क्लिक या टाइप नहीं करते, एजेंट भुगतान के बारे में पूछे बिना वहाँ भेज सकते हैं।",
+  "Saved pages, storage and cache: {mb} MB": "सहेजे गए पेज, स्टोरेज और कैश: {mb} MB",
+  "Saved pages, storage, cache and what sites run in the background: {mb} MB":
+    "सहेजे गए पेज, स्टोरेज, कैश और साइटें पीछे जो चलाती हैं: {mb} MB",
+  "Sign-ins": "साइन-इन",
+  Tabs: "टैब",
+  "What a browser profile keeps": "ब्राउज़र प्रोफ़ाइल क्या रखती है",
+  "What it keeps could not be read: {message}": "यह क्या रखती है, पढ़ा नहीं जा सका: {message}",
+  "{tabs} open tabs are closed": "{tabs} खुले टैब बंद हो जाएँगे",
+  "What the browser held back": "ब्राउज़र ने क्या रोक रखा है",
+  "Let a held request go, or drop it": "रोका गया अनुरोध जाने दें, या छोड़ दें",
+  "Before the press": "दबाने से पहले",
+  "Anything done on {site} in this browser before the press, in any tab and by anybody, takes your yes back.":
+    "दबाने से पहले इस ब्राउज़र में {site} पर किसी भी टैब में, किसी के भी द्वारा कुछ भी किया गया, तो आपकी हाँ वापस हो जाती है।",
+  "The agent says": "एजेंट कहता है",
+  "Keep holding a request": "अनुरोध को रोके रखें",
+  "Let a held request go, once": "रोका गया अनुरोध एक बार जाने दें",
+  "That held request no longer exists.": "वह रोका गया अनुरोध अब मौजूद नहीं है।",
+  "The page asks": "पेज पूछता है",
+  "The page no longer asks what you read, so nothing was answered.":
+    "पेज अब वह नहीं पूछता जो आपने पढ़ा था, इसलिए कोई जवाब नहीं दिया गया।",
+  'the page asks "{value}" before it sends': 'भेजने से पहले पेज पूछता है "{value}"',
+  "What an agent changed on a page": "एक एजेंट ने पेज पर क्या बदला",
+  "Say what an agent changed on a page is right": "कहें कि एजेंट ने पेज पर जो बदला वह सही है",
+};

@@ -1,0 +1,16 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Every note to a brand and every message to a creator leaves from your own mailbox, after you have approved its exact words. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until it is connected nothing is sent. Nothing leaves from any other address.
+  - id: web
+    title: Brands' own public websites
+    why: The weekly search reads a brand's own site for what it sells and the address it publishes for enquiries. It only reads.
+    tools: [web.fetch]
+    manual: Without it you add brands to the list yourself and the first note is prepared as before.
+  - id: sheets
+    title: A spreadsheet for creator lists
+    why: A long list of creators is easiest to keep in a sheet with the handle, the published address, followers, average likes and comments, where each figure came from and its date. You export it as a CSV and import it.
+    tools: []
+    manual: Type the same columns into a CSV and import it.

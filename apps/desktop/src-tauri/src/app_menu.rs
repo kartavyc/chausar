@@ -1,0 +1,360 @@
+//! The Mac application menu belongs to the focused window. A webview can
+//! report availability, never supply a command, destination, label or key.
+#[derive(serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub struct Available {
+    desk: bool,
+    new_chat: bool,
+    back: bool,
+    forward: bool,
+    larger: bool,
+    smaller: bool,
+    reset: bool,
+    hindi: bool,
+}
+
+#[tauri::command]
+pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Result<(), &'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        if window.label() == "compact" || !window.is_focused().unwrap_or(false) {
+            return Err("local");
+        }
+        if available.desk {
+            crate::activity::mac::language(window.app_handle(), available.hindi);
+        }
+        window.state::<mac::Items>().set(available);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, available);
+        Err("unsupported")
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub mod mac {
+    use super::Available;
+    use crate::{computer, new_window, permissions, quit, screen_key, show_main, updates};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU8, AtomicU16, Ordering};
+    use std::{fs, io};
+    use tauri::menu::{
+        AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem as Native, Submenu,
+        WINDOW_SUBMENU_ID,
+    };
+    use tauri::webview::PageLoadEvent;
+    use tauri::{AppHandle, Emitter, Manager, WebviewUrl, Wry};
+
+    const SIZES: [u16; 9] = [80, 90, 100, 110, 120, 130, 140, 150, 175];
+
+    fn step(current: u16, command: &str) -> Option<u16> {
+        let index = SIZES.iter().position(|n| *n == current)?;
+        match command {
+            "mac-larger" => SIZES.get(index + 1).copied(),
+            "mac-smaller" => SIZES.get(index.checked_sub(1)?).copied(),
+            "mac-reset" => Some(100),
+            _ => None,
+        }
+    }
+
+    fn read(dir: &Path) -> u16 {
+        fs::read_to_string(dir.join("zoom-v1"))
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .filter(|n| SIZES.contains(n))
+            .unwrap_or(100)
+    }
+    fn save(dir: &Path, zoom: u16) -> io::Result<()> {
+        fs::create_dir_all(dir)?;
+        let temp = dir.join("zoom-v1.new");
+        fs::write(&temp, zoom.to_string())?;
+        fs::rename(temp, dir.join("zoom-v1"))
+    }
+
+    type Item = MenuItem<Wry>;
+    pub(super) struct Items {
+        dir: Option<PathBuf>,
+        zoom: AtomicU16,
+        view: Submenu<Wry>,
+        keys_active: AtomicU8,
+        size: Item,
+        larger: Item,
+        smaller: Item,
+        reset: Item,
+        new_chat: Item,
+        back: Item,
+        forward: Item,
+        home: Item,
+        settings: Item,
+        updates: Item,
+        keys: Item,
+        check: bool,
+    }
+
+    impl Items {
+        fn reflect(&self, zoom: u16) {
+            let _ = self.size.set_text(format!("{zoom}%"));
+            let _ = self.larger.set_enabled(step(zoom, "mac-larger").is_some());
+            let _ = self.smaller.set_enabled(step(zoom, "mac-smaller").is_some());
+            let _ = self.reset.set_enabled(zoom != 100);
+        }
+
+        pub(super) fn set(&self, a: Available) {
+            // Navigation shortcuts stay with the app's own configurable commands.
+            // Yield each native zoom key to an existing personal binding.
+            let mut active = self.keys_active.load(Ordering::Relaxed);
+            for (index, item, use_key, key) in [
+                (1, &self.larger, a.larger, "Cmd+="),
+                (2, &self.smaller, a.smaller, "Cmd+-"),
+                (3, &self.reset, a.reset, "Cmd+0"),
+            ] {
+                let mask = 1 << index;
+                if use_key != (active & mask != 0) && item.set_accelerator(use_key.then_some(key)).is_ok() {
+                    // On macOS muda 0.22 stores None for a future item, but leaves
+                    // the current NSMenuItem's key in place. Reinsert just that row.
+                    if !use_key && self.view.remove(item).is_ok() {
+                        let _ = self.view.insert(item, index);
+                    }
+                    active ^= mask;
+                }
+            }
+            self.keys_active.store(active, Ordering::Relaxed);
+            let (updates, hi) = if self.check {
+                ("Check for updates…", "अपडेट जाँचें…")
+            } else {
+                ("App updates…", "ऐप अपडेट…")
+            };
+            for (item, enabled, en, hindi) in [
+                (&self.new_chat, a.new_chat, "New conversation", "नई बातचीत"),
+                (&self.back, a.back, "Back", "पीछे"),
+                (&self.forward, a.forward, "Forward", "आगे"),
+                (&self.home, true, "Home", "होम"),
+                (&self.settings, true, "Settings…", "सेटिंग…"),
+                (&self.updates, true, updates, hi),
+                (&self.keys, true, "Keyboard shortcuts…", "कीबोर्ड शॉर्टकट…"),
+            ] {
+                let _ = item.set_text(if a.hindi { hindi } else { en });
+                let _ = item.set_enabled(enabled && a.desk);
+            }
+            for (item, en, hi) in [
+                (&self.larger, "Zoom in", "बड़ा करें"),
+                (&self.smaller, "Zoom out", "छोटा करें"),
+                (&self.reset, "Actual size", "वास्तविक आकार"),
+            ] {
+                let _ = item.set_text(if a.hindi { hi } else { en });
+            }
+        }
+
+        fn zoom(&self, app: &AppHandle, command: &str) {
+            let Some(next) = step(self.zoom.load(Ordering::Relaxed), command) else { return };
+            self.zoom.store(next, Ordering::Relaxed);
+            self.reflect(next);
+            for view in app.webview_windows().into_values() {
+                // The compact agent dock is fixed-size, not a normal app window.
+                if view.label() != "compact"
+                    && view.url().is_ok_and(|url| permissions::local(view.label(), &url))
+                {
+                    let _ = view.set_zoom(f64::from(next) / 100.);
+                }
+            }
+            if let Some(dir) = &self.dir
+                && save(dir, next).is_err()
+            {
+                eprintln!("Chausar could not remember this zoom level.");
+            }
+        }
+    }
+
+    pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+        builder
+            .menu(build)
+            .on_menu_event(|app, event| {
+                let id = event.id().as_ref();
+                match id {
+                    "mac-quit" => quit(app),
+                    "mac-stop" => computer::stop(app),
+                    "mac-screen" => screen_key::mac::ask(app),
+                    "mac-open" => show_main(app),
+                    "mac-window" => new_window(app, WebviewUrl::default()),
+                    "mac-larger" | "mac-smaller" | "mac-reset" => app.state::<Items>().zoom(app, id),
+                    "mac-home" | "mac-chat" | "mac-back" | "mac-forward" | "mac-settings" | "mac-updates"
+                    | "mac-keys" => {
+                        if let Some(current) = focused(app) {
+                            let _ = app.emit_to(current.label(), "app-menu", id);
+                        }
+                    }
+                    #[cfg(debug_assertions)]
+                    "mac-inspector" => {
+                        if let Some(current) = focused(app) {
+                            if current.is_devtools_open() {
+                                current.close_devtools();
+                            } else {
+                                current.open_devtools();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            })
+            .on_page_load(|view, page| {
+                if page.event() == PageLoadEvent::Finished
+                    && view.label() != "compact"
+                    && permissions::local(view.label(), page.url())
+                {
+                    let zoom = view.state::<Items>().zoom.load(Ordering::Relaxed);
+                    let _ = view.set_zoom(f64::from(zoom) / 100.);
+                }
+            })
+    }
+
+    fn focused(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+        app.webview_windows().into_values().find(|v| {
+            v.label() != "compact"
+                && v.is_focused().unwrap_or(false)
+                && v.url().is_ok_and(|url| permissions::local(v.label(), &url))
+        })
+    }
+
+    fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+        let dir = app.path().app_config_dir().ok();
+        let zoom = dir.as_deref().map(read).unwrap_or(100);
+        let item = |id, label| Item::with_id(app, id, label, true, None::<&str>);
+        let sep = || Native::separator(app);
+        let items = Items {
+            dir,
+            zoom: AtomicU16::new(zoom),
+            view: Submenu::new(app, "View", true)?,
+            keys_active: AtomicU8::new(0),
+            size: item("mac-size", "")?,
+            larger: item("mac-larger", "Zoom in")?,
+            smaller: item("mac-smaller", "Zoom out")?,
+            reset: item("mac-reset", "Actual size")?,
+            new_chat: item("mac-chat", "New conversation")?,
+            home: item("mac-home", "Home")?,
+            back: item("mac-back", "Back")?,
+            forward: item("mac-forward", "Forward")?,
+            settings: item("mac-settings", "Settings…")?,
+            updates: item("mac-updates", "App updates…")?,
+            keys: item("mac-keys", "Keyboard shortcuts…")?,
+            check: updates::configured(app.config().plugins.0.get("updater")),
+        };
+        items.view.append_items(&[
+            &items.size,
+            &items.larger,
+            &items.smaller,
+            &items.reset,
+            &sep()?,
+            &item("mac-screen", "Ask about screen…")?,
+            #[cfg(debug_assertions)]
+            &item("mac-inspector", "Toggle developer tools")?,
+            &sep()?,
+            &Native::fullscreen(app, None)?,
+        ])?;
+        items.size.set_enabled(false)?;
+        items.reflect(zoom);
+        items.set(Available { larger: true, smaller: true, reset: true, ..Default::default() });
+        let about = AboutMetadata {
+            name: Some(app.package_info().name.clone()),
+            version: Some(app.package_info().version.to_string()),
+            ..Default::default()
+        };
+        let menu = Menu::with_items(
+            app,
+            &[
+                &Submenu::with_items(
+                    app,
+                    "Chausar",
+                    true,
+                    &[
+                        &Native::about(app, None, Some(about))?,
+                        &items.updates,
+                        &sep()?,
+                        &items.settings,
+                        &sep()?,
+                        &item("mac-stop", "Stop computer control in all workspaces")?,
+                        &sep()?,
+                        &Native::services(app, None)?,
+                        &sep()?,
+                        &Native::hide(app, None)?,
+                        &Native::hide_others(app, None)?,
+                        &Native::show_all(app, None)?,
+                        &sep()?,
+                        &Item::with_id(app, "mac-quit", "Quit Chausar", true, Some("Cmd+Q"))?,
+                    ],
+                )?,
+                &Submenu::with_items(
+                    app,
+                    "File",
+                    true,
+                    &[
+                        &items.new_chat,
+                        &item("mac-window", "New window")?,
+                        &sep()?,
+                        &Native::close_window(app, None)?,
+                    ],
+                )?,
+                &Submenu::with_items(
+                    app,
+                    "Edit",
+                    true,
+                    &[
+                        &Native::undo(app, None)?,
+                        &Native::redo(app, None)?,
+                        &sep()?,
+                        &Native::cut(app, None)?,
+                        &Native::copy(app, None)?,
+                        &Native::paste(app, None)?,
+                        &Native::select_all(app, None)?,
+                    ],
+                )?,
+                &items.view,
+                &Submenu::with_items(app, "Go", true, &[&items.back, &items.forward, &sep()?, &items.home])?,
+                &Submenu::with_id_and_items(
+                    app,
+                    WINDOW_SUBMENU_ID,
+                    "Window",
+                    true,
+                    &[
+                        &Native::minimize(app, None)?,
+                        &Native::maximize(app, None)?,
+                        &sep()?,
+                        &item("mac-open", "Show Chausar")?,
+                        &Native::bring_all_to_front(app, None)?,
+                    ],
+                )?,
+                &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&items.keys])?,
+            ],
+        )?;
+        app.manage(items);
+        Ok(menu)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn zoom_is_reversible_bounded_and_independent_of_workspaces() {
+            for pair in SIZES.windows(2) {
+                assert_eq!(step(pair[0], "mac-larger"), Some(pair[1]));
+                assert_eq!(step(pair[1], "mac-smaller"), Some(pair[0]));
+                assert_eq!(step(pair[0], "mac-reset"), Some(100));
+            }
+            assert_eq!(step(80, "mac-smaller"), None);
+            assert_eq!(step(175, "mac-larger"), None);
+            assert_eq!(step(100, "mac-stop"), None);
+            let dir = std::env::temp_dir().join(format!("chausar-zoom-{}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            assert_eq!(read(&dir), 100);
+            save(&dir, 130).unwrap();
+            assert_eq!(read(&dir), 130);
+            save(&dir, u16::MAX).unwrap();
+            assert_eq!(read(&dir), 100);
+            fs::remove_file(dir.join("zoom-v1")).unwrap();
+            fs::remove_dir(dir).unwrap();
+        }
+    }
+}

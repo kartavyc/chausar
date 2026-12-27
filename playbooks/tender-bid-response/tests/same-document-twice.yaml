@@ -1,0 +1,40 @@
+# The checklist is pasted twice, once with one new line. A line already on the bid's list is set aside and named, and a document is checked once.
+# Checking again, reminding again and trying to make a pack for a bid that is not ready change nothing and send nothing. Every approval and choice is the scenario's, standing in for the owner as a test.
+id: same-document-twice
+title: "The same document listed twice is kept once, and a repeat run changes nothing"
+kind: duplicate
+fixtures:
+  - fixtures/tara.yaml
+model: []
+steps:
+  - {"workflow": {"id": "add-documents", "input": {"bid_id": "$fixture:tara-bid", "csv": "Document,Kind\nUdyam certificate of Tara Tiffins,udyam\nGST certificate of Tara Tiffins,gst\n"}, "expect": {}}}
+  # Pasted again, with one new line.
+  - {"workflow": {"id": "add-documents", "input": {"bid_id": "$fixture:tara-bid", "csv": "Document,Kind\nUdyam certificate of Tara Tiffins,udyam\nGST certificate of Tara Tiffins,gst\nPAN card of Tara Tiffins,pan\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:tara-bid"}, {"field": "state", "op": "eq", "value": "asked"}], "limit": 200}, "expect": {"output": {"total": 3}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:tara-bid"}, {"field": "state", "op": "eq", "value": "set_aside"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Udyam certificate of Tara Tiffins", "fields": {"holder_name": "Tara Tiffins", "file_ref": "udyam.pdf", "file_type": "pdf", "size_kb": 200}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Udyam certificate of Tara Tiffins", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:GST certificate of Tara Tiffins", "fields": {"holder_name": "Tara Tiffins", "file_ref": "gst.pdf", "file_type": "pdf", "size_kb": 200}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:GST certificate of Tara Tiffins", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:PAN card of Tara Tiffins", "fields": {"holder_name": "Tara Tiffins", "file_ref": "pan.pdf", "file_type": "pdf", "size_kb": 100}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:PAN card of Tara Tiffins", "event": "receive"}, "expect": {}}}
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$fixture:tara-bid"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:tara-bid"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 3}}}}
+  # Run again at once.
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$fixture:tara-bid"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$fixture:tara-bid"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 3}}}}
+  - {"next_day": {"days": 1}}
+  # Run again the next day.
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$fixture:tara-bid"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:tara-bid"}, "expect": {"output": {"state": "working", "fields": {"docs_open": 0, "docs_ok": 3, "price_ok": false}}}}}
+  # There is no price sheet, so the bid is not ready and no pack is made.
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$fixture:tara-bid"}, "expect": {}}}
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$fixture:tara-bid"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_pack", "where": [{"field": "bid", "op": "eq", "value": "$fixture:tara-bid"}], "limit": 200}, "expect": {"output": {"total": 0}}}}
+  # The closing day is far off, so no reminder is due.
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}
+  # The bid is closed so no later run meets it.
+  - {"call": {"op": "objects.move", "input": {"id": "$fixture:tara-bid", "event": "lapse"}, "expect": {}}}

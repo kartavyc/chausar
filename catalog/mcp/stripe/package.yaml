@@ -1,0 +1,21 @@
+format: chausar.package/1
+kind: mcp
+id: stripe
+version: "1.0.0"
+title: Stripe
+summary: Lets agents look up payments and customers in Stripe, change records and move money.
+description: "Stripe's own hosted MCP server. It acts with the key you give it: make a restricted key with only the rights you mean it to have. It can search and read your Stripe data and balance, write to Stripe's records, and with the right key send and transfer money and convert currency. Every call that moves money waits for your yes."
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: LicenseRef-Stripe-Service
+homepage: https://docs.stripe.com/mcp
+may:
+  - mcp.stripe.*
+changes:
+  - version: "1.0.0"
+    text: First version. Checked against the maker's documentation on 16 December 2026.
+tags:
+  - mcp
+cost: Free to connect. Stripe's own fees apply to payments.

@@ -1,0 +1,11 @@
+Account statement,,,,,
+Account number,XXXX4321,,,,
+Customer,Lotus Home Linen,,,,
+,,,,,
+Txn Date,Narration,Ref No,Amount,Dr/Cr Amount,Balance
+03/11/2026,NEFT AMZN SELLER PAYOUT,UTRL201,"1,250.00","1,250.00 CR","11,250.00"
+04/11/2026,CHQ 000123 RENT,CHQ123,(500.00),500.00 DR,"10,750.00"
+05/11/2026,"POS ""CAFE"" 4411",POS77,(80.50),80.50 Dr,"10,669.50"
+19/11/2026,NEFT AMZN SELLER PAYOUT,UTRL202,980.00,980.00 Cr,"11,649.50"
+,,,,,
+Closing balance,,,,,"11,649.50"

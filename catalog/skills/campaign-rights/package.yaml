@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: campaign-rights
+version: 1.0.0
+title: Creator rights checklist
+summary: Separates delivery dates, revisions, paid reuse and exclusivity in a campaign brief.
+category: partnerships
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [partnerships]

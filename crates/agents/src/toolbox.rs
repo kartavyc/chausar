@@ -1,0 +1,524 @@
+//! The tools one turn can use. Every call is written down before it runs, so a restart knows what
+//! already happened, and every call goes through `Ctx::call` as the agent, so policy decides.
+
+use crate::agent::Agent;
+use crate::mark::untrusted;
+use crate::only::{fits, within};
+use crate::plan;
+use crate::redact;
+use crate::run::waits::{self, WaitKind};
+use crate::run::write::Writer;
+use crate::run::{self, Run, RunState};
+use crate::types::*;
+use chausar_kernel::approval;
+use chausar_kernel::base::rank_tools;
+use chausar_kernel::{Code, Ctx, Effect, Error, Result, ToolSpec, enum_str, new_id};
+use chausar_providers::runtime::{OwnAct, Permit, ToolHost};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+mod calls;
+pub use calls::{call_key, calls, lose_open, lose_turn, output, settle_asked};
+use calls::{in_words, load_call};
+
+chausar_kernel::machine! {
+    /// One tool call by an agent.
+    CallMachine: "tool call" on "run_calls";
+    states CallState {
+        Started = "started" ("Running."),
+        Asked = "asked" ("Waiting for the owner's answer."),
+        Done = "done" final ("Finished."),
+        Failed = "failed" final ("It did not work, or was refused."),
+        Lost = "lost" final ("Chausar stopped while it ran, so nobody saw how it ended."),
+    }
+    events CallEvent { Finish = "finish", Fail = "fail", Ask = "ask", Lose = "lose" }
+    Started: Finish => Done, Fail => Failed, Ask => Asked, Lose => Lost;
+    Asked: Finish => Done, Fail => Failed;
+}
+
+/// Longest result given to a model in one piece, in characters.
+const SHOWN: usize = 16_000;
+/// Most tools listed up front.
+const LISTED: usize = 48;
+/// Longest result kept, in bytes.
+const KEPT: usize = 2_000_000;
+
+/// Always offered, whatever an agent's own list says: how it plans, reports, asks and remembers.
+const CORE: &[&str] = &[
+    "runs.plan",
+    "runs.goal",
+    "runs.report",
+    "runs.wait",
+    "runs.output",
+    "view.show",
+    "messages.ask",
+    "messages.search",
+    "agents.list",
+    "agents.message",
+    "tasks.delegate",
+    "tasks.list",
+    "tasks.update",
+    "memory.save",
+    "memory.search",
+    "skills.read",
+    "skills.save",
+    "view.check",
+    "runs.get",
+    "tasks.get",
+    "tasks.create",
+    "workspaces.get",
+    "approvals.list",
+];
+/// These touch nothing but the agent's own run: its plan, its questions, what it shows. Like its
+/// answer, they need no permission at any level, so they are declared as reads. They still happen
+/// once, so a restart treats them as changes, and a reviewer may not use them.
+const OWN: &[&str] =
+    &["runs.plan", "runs.report", "runs.wait", "view.show", "messages.ask", "market.suggest"];
+/// Listed up front when the agent may use them; everything else is found with tools.search.
+const HANDY: &[&str] = &[
+    "files.list",
+    "files.read",
+    "files.write",
+    "files.search",
+    "objects.query",
+    "objects.get",
+    "objects.create",
+    "objects.update",
+];
+/// Of the core tools, those found by search instead of listed, to keep the list short.
+const QUIET: &[&str] =
+    &["view.check", "runs.get", "tasks.get", "tasks.create", "workspaces.get", "approvals.list"];
+
+/// Everything a tool gives back is marked as coming from outside, whatever it is called and whoever
+/// added it, because most records hold words from mails, pages, files and other people. Only these are
+/// not: their answers are fixed sentences in our own code, the owner agreed to every word, or the
+/// text inside is marked already. Add one only if nobody else's words can ever be in what it returns.
+const OURS: &[&str] = &[
+    "runs.plan",
+    "runs.report",
+    "runs.wait",
+    "view.show",
+    "messages.ask",
+    "agents.message",
+    // Marks the piece it returns itself.
+    "runs.output",
+    // The owner accepted this version word for word. Steps in a mark would not be followed.
+    "skills.read",
+];
+fn from_outside(tool: &str) -> bool {
+    !OURS.contains(&tool)
+}
+fn as_text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        v => serde_json::to_string_pretty(v).unwrap_or_default(),
+    }
+}
+fn cut(text: &str, from: usize, max: usize) -> (String, usize) {
+    let total = text.chars().count();
+    (text.chars().skip(from).take(max).collect(), total)
+}
+/// A result of an approved call, as the agent may read it.
+pub fn shown(tool: &str, v: &Value) -> String {
+    let (text, total) = cut(&as_text(v), 0, SHOWN);
+    let more = if total > SHOWN {
+        format!("\n[{} more characters not shown]", total - SHOWN)
+    } else {
+        String::new()
+    };
+    untrusted(tool, &(text + &more))
+}
+
+pub struct Toolbox {
+    ctx: Ctx,
+    agent: Agent,
+    run_id: String,
+    turn: u32,
+    /// The run may use only these, whatever the agent has.
+    only: Option<Vec<String>>,
+    /// A user-selected MCP tool narrows discovery, including static MCP catalog operations.
+    requested: Option<String>,
+    mcp_blocked: bool,
+    /// Only looks. Used by the reviewer, who must not change what it judges.
+    read_only: bool,
+    writer: Option<Arc<Writer>>,
+}
+enum Ready {
+    Go(String),
+    /// Finished before a restart; its saved result.
+    Known(String, Value),
+    Refused(Error),
+}
+
+impl Toolbox {
+    pub fn new(ctx: Ctx, agent: Agent, run: &Run, writer: Option<Arc<Writer>>) -> Result<Toolbox> {
+        let (run_id, only) = (run.id.clone(), run.tools.clone());
+        let mcp_blocked = ctx.read(|db| crate::queue::request::blocked(db, &run_id))?;
+        let requested = ctx.read(|db| crate::queue::request::saved(db, &run_id))?.map(|pin| pin.tool);
+        Ok(Toolbox {
+            ctx,
+            agent,
+            run_id,
+            turn: run.turn,
+            only,
+            requested,
+            mcp_blocked,
+            read_only: writer.is_none(),
+            writer,
+        })
+    }
+    fn within(&self, name: &str) -> bool {
+        if name.starts_with("mcp.")
+            && (self.mcp_blocked || self.requested.as_deref().is_some_and(|t| t != name))
+        {
+            return false;
+        }
+        // Workflows can dispatch a tool under a different identity.
+        if (self.mcp_blocked || self.requested.is_some())
+            && matches!(name, "workflows.run" | "workflows.run_retry" | "workflows.test_run")
+        {
+            return false;
+        }
+        // Work that owes the owner a plan can always show it.
+        let plan = || {
+            let only = self.only.as_ref().is_some_and(|o| !o.is_empty());
+            name == "runs.plan"
+                && only
+                && self.ctx.read(|c| plan::closed(c, &self.agent.id, &self.run_id)).unwrap_or(false)
+        };
+        within(self.only.as_deref(), name) || plan()
+    }
+    fn allowed(&self, t: &ToolSpec) -> bool {
+        if !self.within(&t.name) {
+            return false;
+        }
+        if self.read_only {
+            return t.agent && t.effect == Effect::Read && !OWN.contains(&t.name.as_str());
+        }
+        t.agent
+            && (CORE.contains(&t.name.as_str())
+                || self.agent.profile.tools.is_empty()
+                || self.agent.profile.tools.iter().any(|p| fits(p, &t.name)))
+    }
+    async fn all(&self) -> Result<Vec<ToolSpec>> {
+        let mut all = self.ctx.k.tools(&self.ctx).await?;
+        // `runs.own_tool` is asked by the run itself, never by a model.
+        all.retain(|t| {
+            self.allowed(t) && !matches!(t.name.as_str(), "tools.search" | "tools.call" | crate::permit::OP)
+        });
+        Ok(all)
+    }
+    /// Some runtimes only take letters, digits and underscores in names, or add their own prefix.
+    async fn real_name(&self, name: &str) -> Result<String> {
+        if name.starts_with("tools.") || name.starts_with("mcp.") || self.ctx.k.ops().get(name).is_some() {
+            return Ok(name.into());
+        }
+        let flat = |s: &str| s.replace(['.', '-'], "_");
+        let want = flat(name.rsplit("__").next().unwrap_or(name));
+        if want == "tools_search" || want == "tools_call" {
+            return Ok(want.replacen('_', ".", 1));
+        }
+        if want == "view" {
+            return Ok("view.show".into());
+        }
+        Ok(self
+            .all()
+            .await?
+            .into_iter()
+            .find(|t| t.name == name || flat(&t.name) == want)
+            .map_or_else(|| name.to_string(), |t| t.name))
+    }
+    fn search_spec(&self) -> Result<Vec<ToolSpec>> {
+        let mut out = vec![];
+        for n in ["tools.search", "tools.call"] {
+            out.extend(self.ctx.k.ops().get(n).map(|o| o.spec.clone()));
+        }
+        Ok(out)
+    }
+
+    /// Write the call down, or answer it from what is already known.
+    fn begin(&self, spec: &ToolSpec, effect: Effect, input: &Value) -> Result<Ready> {
+        let own = OWN.contains(&spec.name.as_str());
+        let (effect, repeats) =
+            if own { (Effect::Write, spec.name == "runs.plan") } else { (effect, spec.idempotent) };
+        let digest = hex::encode(Sha256::digest(format!("{}\n{input}", spec.name)));
+        self.ctx.write(|tx| {
+            let live: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND turn=? AND (state='checking' OR state='working' AND turn_open=1))",
+                params![self.run_id, self.turn],
+                |r| r.get(0),
+            )?;
+            if !live {
+                return Ok(Ready::Refused(Error::new(Code::Cancelled, "This work was stopped.")));
+            }
+            let old = tx
+                .query_row(
+                    "SELECT * FROM run_calls WHERE run_id=? AND digest=? AND replay=1 ORDER BY created_at DESC LIMIT 1",
+                    params![self.run_id, digest],
+                    load_call,
+                )
+                .optional()?;
+            if let Some(o) = old.filter(|_| effect > Effect::Fetch && !repeats) {
+                match o.state {
+                    // Said and done before the restart: the same answer, not the same act.
+                    CallState::Done => {
+                        tx.execute("UPDATE run_calls SET replay=0 WHERE id=?", [&o.id])?;
+                        return Ok(Ready::Known(o.id, o.output.unwrap_or(Value::Null)));
+                    }
+                    CallState::Lost if effect.leaves_chausar() => {
+                        return Ok(Ready::Refused(
+                            Error::new(
+                                Code::Uncertain,
+                                format!("\"{}\" was running when Chausar stopped, so it may already have happened.", spec.title),
+                            )
+                            .recovery("Do not do it again. Check whether it happened, or ask the owner."),
+                        ));
+                    }
+                    CallState::Lost => {
+                        tx.execute("UPDATE run_calls SET replay=0 WHERE id=?", [&o.id])?;
+                        return Ok(Ready::Refused(
+                            Error::new(
+                                Code::Uncertain,
+                                format!("\"{}\" was running when Chausar stopped. It may have finished.", spec.title),
+                            )
+                            .recovery("Look at the current state first. If it did not happen, call it again."),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            let id = new_id("call");
+            tx.execute(
+                "INSERT INTO run_calls(id,workspace_id,run_id,turn,name,title,effect,idempotent,digest,input,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'started',?11,?11)",
+                params![id, self.ctx.workspace()?, self.run_id, self.turn, spec.name, spec.title, enum_str(&effect)?, repeats, digest, redact::value(input).to_string(), tx.now],
+            )?;
+            Ok(Ready::Go(id))
+        })
+    }
+    fn finish(&self, id: &str, r: &Result<Value>) -> Result<()> {
+        self.ctx.write(|tx| {
+            let state: Option<String> =
+                tx.query_row("SELECT state FROM run_calls WHERE id=?", [id], |r| r.get(0)).optional()?;
+            if state.as_deref() != Some("started") {
+                return Ok(());
+            }
+            let (out, event) = match r {
+                Ok(v) => (v.to_string(), CallEvent::Finish),
+                Err(e) if e.code == Code::ApprovalRequired => {
+                    let a = e.data.as_ref().and_then(|d| d["approval_id"].as_str()).unwrap_or_default();
+                    tx.execute("UPDATE run_calls SET approval_id=? WHERE id=?", [a, id])?;
+                    (serde_json::to_string(e)?, CallEvent::Ask)
+                }
+                Err(e) => (serde_json::to_string(e)?, CallEvent::Fail),
+            };
+            let out = if out.len() > KEPT { json!(cut(&out, 0, KEPT / 4).0).to_string() } else { out };
+            tx.execute("UPDATE run_calls SET output=? WHERE id=?", params![out, id])?;
+            tx.advance::<CallMachine>(id, event, None)?;
+            Ok(())
+        })
+    }
+    fn show(&self, kind: CardKind, id: &str) -> Result<()> {
+        match &self.writer {
+            Some(w) => w.add(None, Part::Card { kind, id: id.into() }),
+            None => Ok(()),
+        }
+    }
+    /// What the model reads back.
+    fn say(&self, id: &str, spec: &ToolSpec, r: Result<Value>) -> Result<Value> {
+        let outside = from_outside(&spec.name);
+        match r {
+            Ok(v) => {
+                // Only the registered catalogue operation can supply a package reference.
+                // A repeated suggestion in one reply updates its existing card.
+                if spec.name == "market.suggest"
+                    && self.ctx.k.ops().get(&spec.name).is_some()
+                    && let Some(reference) = v["reference"].as_str()
+                    && let Some(writer) = &self.writer
+                {
+                    writer.add(
+                        Some(&format!("package:{reference}")),
+                        Part::Card { kind: CardKind::Package, id: reference.into() },
+                    )?;
+                }
+                let text = as_text(&v);
+                let (first, total) = cut(&text, 0, SHOWN);
+                if total > SHOWN {
+                    let body = if outside { untrusted(&spec.name, &first) } else { first };
+                    if id.is_empty() {
+                        return Ok(json!(format!("{body}\n\n[Showing {SHOWN} of {total} characters.]")));
+                    }
+                    if !self.within("runs.output") {
+                        return Ok(json!(format!(
+                            "{body}\n\n[Showing {SHOWN} of {total} characters. Ask for less at a time to see the rest.]"
+                        )));
+                    }
+                    return Ok(json!(format!(
+                        "{body}\n\n[Showing {SHOWN} of {total} characters. Read on with runs.output {{\"call_id\": \"{id}\", \"offset\": {SHOWN}}}.]"
+                    )));
+                }
+                Ok(if outside { json!(untrusted(&spec.name, &text)) } else { v })
+            }
+            Err(e) => match e.code {
+                Code::ApprovalRequired => {
+                    let a = e
+                        .data
+                        .as_ref()
+                        .and_then(|d| d["approval_id"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    let what = e.message.trim_start_matches("Waiting for the owner: ").to_string();
+                    self.ctx.write(|tx| waits::on_approval(tx, &approval::get(tx, &a)?))?;
+                    self.show(CardKind::Approval, &a)?;
+                    Ok(json!({
+                        "status": "waiting_for_owner",
+                        "approval_id": a,
+                        "request": what,
+                        "what_happens_next": "The owner has been asked. Nothing has been done yet. If they agree, Chausar does it exactly as you requested and tells you the result. Do not call it again and do not look for another way. Carry on with anything that does not depend on it, then say what you are waiting for and end your turn.",
+                    }))
+                }
+                Code::AuthRequired | Code::Missing => {
+                    let Some(c) = e.data.as_ref().and_then(|d| d["connector"].as_str()).map(str::to_string)
+                    else {
+                        return Err(e);
+                    };
+                    // Keep a request for a particular account bound to it, even if the owner has
+                    // another account on this service. Never include the address or sign-in data.
+                    let account = e.data.as_ref().and_then(|d| d["connection_id"].as_str());
+                    let target = account.map_or_else(|| c.clone(), |id| format!("{c}:{id}"));
+                    self.ctx.write(|tx| {
+                        let run = run::get(tx, &self.run_id)?;
+                        if run.state == RunState::Working {
+                            let what = format!("{c} to be connected");
+                            waits::on(
+                                tx,
+                                &run,
+                                WaitKind::Connection,
+                                &format!("connection:{target}"),
+                                &what,
+                                None,
+                            )?;
+                        }
+                        Ok(())
+                    })?;
+                    self.show(CardKind::Connection, &target)?;
+                    Ok(json!({
+                        "status": "waiting_for_connection",
+                        "connector": c,
+                        "what_happens_next": format!("{} The owner has been shown a button to connect it, and you will be told when it is ready. Carry on with anything else, then end your turn.", e.message),
+                    }))
+                }
+                // A service outside may have written why it failed. What to do next is ours.
+                _ if self.ctx.k.ops().get(&spec.name).is_none() || spec.effect == Effect::Fetch => {
+                    Err(Error { message: untrusted(&spec.name, &e.message), ..e })
+                }
+                _ => Err(e),
+            },
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolHost for Toolbox {
+    async fn tools(&self) -> Result<Vec<ToolSpec>> {
+        if self.only.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(vec![]);
+        }
+        let mut all = self.all().await?;
+        if self.only.is_some() && all.len() <= LISTED {
+            return Ok(all); // so few that there is nothing to search for
+        }
+        let named: Vec<&String> = self.agent.profile.tools.iter().filter(|p| !p.ends_with('*')).collect();
+        all.retain(|t| {
+            let n = t.name.as_str();
+            (CORE.contains(&n) && !QUIET.contains(&n))
+                || self.requested.as_deref() == Some(n)
+                || HANDY.contains(&n)
+                || named.iter().any(|p| p.as_str() == n)
+        });
+        all.sort_by_key(|t| CORE.iter().position(|c| *c == t.name).unwrap_or(usize::MAX));
+        all.truncate(LISTED);
+        let mut out = self.search_spec()?;
+        out.extend(all);
+        Ok(out)
+    }
+    async fn call(&self, name: &str, input: Value) -> Result<Value> {
+        let (mut name, mut input) = (self.real_name(name).await?, input);
+        if name == "tools.call" {
+            let inner = input["name"]
+                .as_str()
+                .ok_or_else(|| Error::invalid("Say which tool: {\"name\": ..., \"input\": {...}}."))?
+                .to_string();
+            name = self.real_name(&inner).await?;
+            input = input.get_mut("input").map(Value::take).unwrap_or(Value::Null);
+            if name.starts_with("tools.") {
+                return Err(Error::invalid("Call the tool itself, not tools.call or tools.search."));
+            }
+        }
+        // A model may know a tool from its training, or from earlier in the conversation.
+        let searches = name == "tools.search" && self.only.as_ref().is_none_or(|o| !o.is_empty());
+        if !searches && (!self.within(&name) || name == crate::permit::OP) {
+            return Err(Error::new(Code::Denied, "This piece of work may not use that tool.")
+                .recovery("Finish with what you have been given, and say what is missing."));
+        }
+        // Some models send arguments as text.
+        if let Value::String(s) = &input
+            && let Ok(v @ Value::Object(_)) = serde_json::from_str(s)
+        {
+            input = v;
+        }
+        if name == "tools.search" {
+            let limit = input["limit"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
+            let hits = rank_tools(self.all().await?, input["query"].as_str().unwrap_or_default(), limit);
+            if hits.is_empty() {
+                return Ok(json!("Nothing matches. Try other words, or do it with what you have."));
+            }
+            let known = |t: &ToolSpec| self.ctx.k.ops().get(&t.name).is_some();
+            // What a connected service says about its own tools is its word, not ours.
+            let all = hits.into_iter().map(|t| {
+                let about = if known(&t) { t.description } else { untrusted("about this tool", &t.description) };
+                json!({ "name": t.name, "description": about, "effect": t.effect, "input_schema": t.input_schema })
+            });
+            return Ok(all.collect());
+        }
+        let (spec, facts) = self.ctx.facts(&name, &input).await?;
+        if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
+            w.called(&call_key(&name, &input), what)?;
+        }
+        if !self.allowed(&spec) {
+            let why = if self.read_only {
+                "A reviewer only looks."
+            } else {
+                "The owner has not given you this tool."
+            };
+            return Err(Error::new(Code::Denied, format!("You cannot use \"{}\". {why}", spec.title))
+                .recovery("Do it another way with the tools you have, or tell the owner what you need."));
+        }
+        let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
+        if self.read_only {
+            // The reviewer's looking around is not part of the work it reviews.
+            let r = self.ctx.call(&name, input).await;
+            return self.say("", &spec, r);
+        }
+        let id = match self.begin(&spec, effect, &input)? {
+            Ready::Go(id) => id,
+            Ready::Known(id, v) => return self.say(&id, &spec, Ok(v)),
+            Ready::Refused(e) => return Err(e),
+        };
+        let r = self.ctx.call(&name, input).await;
+        self.finish(&id, &r)?;
+        self.say(&id, &spec, r)
+    }
+    async fn permit(&self, act: &OwnAct) -> Result<Permit> {
+        // A run kept to named tools, and a reviewer, use no tools of a program's own.
+        if self.read_only || self.only.is_some() {
+            return Ok(Permit::No);
+        }
+        crate::permit::ask(&self.ctx, &self.run_id, act, |id| self.show(CardKind::Approval, id)).await
+    }
+}
+
+pub(crate) fn register(s: &mut chausar_kernel::Setup) {
+    s.machine::<CallMachine>();
+}

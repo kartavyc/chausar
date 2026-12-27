@@ -1,0 +1,76 @@
+# No job fits the first person yet. That must not stop the round for the next one. Invented people;
+# every approval is the scenario's, standing in for the owner as a test.
+id: one-has-to-wait
+title: No job fits one person yet, and the next one is still written to
+kind: missing_information
+model:
+  - when: "- not_now:"
+    step: 6
+    data: {"intent": "interested", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 6
+    data: {"intent": "yes", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 8
+    data: {"intent": "interested", "summary": "She answers the five questions.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 8
+    data: {"intent": "answers", "summary": "She answers the five questions.", "asks_to_stop": false}
+  - when: "answered our five questions"
+    step: 8
+    data: {"roles": ["Accountant"], "cities": ["Kochi"], "employer": "Zenith Corp", "site": "zenith.example", "works_now": true, "done": ["I kept the accounts of a shop for 3 years"]}
+  - when: "- not_now:"
+    step: 11
+    data: {"intent": "interested", "summary": "She says the profile is right.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 11
+    data: {"intent": "yes", "summary": "She says the profile is right.", "asks_to_stop": false}
+steps:
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Meera Pillai", "phone": "+447700900126", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "meera@pillai.example", "city": "Kochi", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Accounts", "why": "I like work where the figures have to agree."}}
+      expect: {"output": {"ok": true}}
+  - workflow: {"id": "new-sign-up", "expect": {}}
+  - owner: {"op": "careers.lead_pick", "input": {"name": "Meera Pillai"}, "expect": {"output": {"name": "Meera Pillai"}}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply: {"from": "meera@pillai.example", "text": "Yes", "expect": "reply"}
+  - approve: {"expect": 1}
+  - reply:
+      from: "meera@pillai.example"
+      text: "1. Accountant.\n2. Kochi.\n3. I work at Zenith Corp now.\n4. zenith.example\n5. I kept the accounts of a shop for 3 years."
+      expect: "reply"
+  - answer: {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}
+  - approve: {"expect": 1}
+  - reply: {"from": "meera@pillai.example", "text": "Yes, that is right", "expect": "reply"}
+  # No accountant is looked for in Kochi, so there is nothing to show her. Somebody else has just been chosen.
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Danish Mirza", "phone": "+447700900127", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "danish@mirza.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
+      expect: {"output": {"ok": true}}
+  - workflow: {"id": "new-sign-up", "expect": {}}
+  - owner: {"op": "careers.lead_pick", "input": {"name": "Danish Mirza"}, "expect": {"output": {"name": "Danish Mirza"}}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - call:
+      op: "sandbox.outbox"
+      input: {"contains": "Danish"}
+      expect: {"output": {"count": 1}}
+  # Hers stays on the list: nothing was written to her about jobs that do not exist.
+  - call:
+      op: "careers.todos"
+      input: {}
+      expect: {"output": [{"kind": "shortlist"}]}
+  - sent: {"expect": 4}
+  # Her report cannot be made, because her file points at nobody on the Job search screen. The owner finds
+  # it on the list, and the round ends as it should instead of stopping there for everybody after her.
+  - call:
+      op: "objects.update"
+      input: {"id": "$record:js_client:Meera Pillai", "fields": {"candidate": "cnd_nobody"}}
+      expect: {}
+  - workflow: {"id": "weekly-report", "expect": {}}
+  - call:
+      op: "tasks.list"
+      input: {"open": true}
+      expect: {"output": [{"title": "Weekly report for Meera Pillai could not be prepared"}]}
+  - approve: {"expect": 0}

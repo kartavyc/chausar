@@ -1,0 +1,76 @@
+metrics:
+  - id: collected_after_reminders
+    title: Money paid after our first reminder
+    definition: "For one client and one period: payments their customers made, dated on or after the day our first reminder about that invoice was sent. Money paid before then, and anything already paid when the list reached us, is not counted."
+    query: {type: od_payment, measures: [{fn: sum, field: amount, as: total}]}
+    per: client
+    period: received_on
+    filter: "fields.received_on >= invoice.outreach.first_sent_on"
+    unit: INR
+    good: up
+  - id: paid_in_period
+    title: Money paid in the period
+    definition: "For one client and one period: every payment recorded, whether or not we had reminded."
+    query: {type: od_payment, measures: [{fn: sum, field: amount, as: total}]}
+    per: client
+    period: received_on
+    unit: INR
+    good: up
+  - id: payments_in_period
+    title: Payments recorded
+    definition: "For one client and one period: how many payments were recorded."
+    query: {type: od_payment, measures: [{fn: count, as: count}]}
+    per: client
+    period: received_on
+    unit: count
+    good: up
+  - id: active_clients
+    title: Active clients
+    definition: Clients whose reminders are running.
+    query: {type: od_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: open_disputes
+    title: Disputed invoices
+    definition: Invoices whose customer disputes them, waiting for the client's decision.
+    query: {type: od_invoice, where: [{field: state, op: eq, value: disputed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: accountants_written
+    title: Accountants written to
+    definition: Accountant firms that have had our first note.
+    query: {type: od_accountant, where: [{field: state, op: in, value: [written, talking, referring]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Follow-up desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: clients, kind: stat, title: Active clients, metric: active_clients, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: disputes, kind: stat, title: Disputed invoices, metric: open_disputes, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: accountants, kind: stat, title: Accountants written to, metric: accountants_written, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - id: decide
+            kind: queue
+            title: Waiting for a decision
+            query: {type: od_invoice, where: [{field: state, op: in, value: [disputed, decision]}], sort: [{field: due_on, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: monthly-review
+    cadence: monthly
+    reads: [collected_after_reminders, paid_in_period, open_disputes]
+    question: Which reminder steps get replies and payments, and which get nothing or complaints?
+    who: owner
+    may_change:
+      - New wording for a step, which you approve before it replaces the message.
+      - The gaps between steps and the number of steps, through your answers.
+  - id: economics-check
+    cadence: quarterly
+    reads: [collected_after_reminders, active_clients]
+    question: Do the measured payments and your own minutes match the assumptions behind your prices?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured figures.
+      - Prices change only when you set new answers.

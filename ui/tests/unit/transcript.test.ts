@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Message, Part } from "@/engine";
+import { Transcript, writtenAgain } from "@/features/chat/live";
+
+vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 0));
+const msg = (seq: number, parts: Part[] = [], more: Partial<Message> = {}) =>
+  ({ id: `m${seq}`, seq, parts, state: "sent", updated_at: seq, ...more }) as Message;
+
+describe("Transcript", () => {
+  it("adds arriving text to the part it belongs to", () => {
+    const t = new Transcript();
+    t.put([msg(1, [], { state: "writing" })]);
+    t.part({ message_id: "m1", index: 0, part: { type: "thinking", text: "Look" } });
+    t.delta({ message_id: "m1", item: "a", at: 4, text: " first" });
+    t.part({ message_id: "m1", index: 1, part: { type: "text", text: "He" } });
+    t.delta({ message_id: "m1", item: "b", at: 2, text: "llo" });
+    t.delta({ message_id: "m1", item: "b", at: 5, text: " there" });
+    expect(t.partsOf("m1")).toEqual([
+      { type: "thinking", text: "Look first" },
+      { type: "text", text: "Hello there" },
+    ]);
+  });
+  it("goes by the stored message once it is finished", () => {
+    const t = new Transcript();
+    t.put([msg(1, [], { state: "writing" })]);
+    t.part({ message_id: "m1", index: 0, part: { type: "text", text: "Half" } });
+    t.put([msg(1, [{ type: "text", text: "Half and the rest" }], { updated_at: 9 })]);
+    expect(t.partsOf("m1")).toEqual([{ type: "text", text: "Half and the rest" }]);
+  });
+  it("drops what was deleted and keeps what is older than the page", () => {
+    const t = new Transcript();
+    t.newest([msg(5), msg(4), msg(3)], 3);
+    t.older([msg(2), msg(1)], 3);
+    expect(t.complete).toBe(true);
+    t.newest([msg(6), msg(5), msg(3)], 3);
+    expect(t.list.map((m) => m.seq)).toEqual([1, 2, 3, 5, 6]);
+  });
+  it("starts again from the newest page after a long sleep", () => {
+    const t = new Transcript();
+    t.newest([msg(3), msg(2), msg(1)], 3);
+    t.newest([msg(30), msg(29), msg(28)], 3);
+    expect(t.list.map((m) => m.seq)).toEqual([28, 29, 30]);
+    expect(t.complete).toBe(false);
+  });
+});
+
+const half = (text: string, state = "writing") =>
+  msg(1, [{ type: "text", text }], { id: "m", state } as Partial<Message>);
+const piece = (at: number, text: string) => ({ message_id: "m", item: "a", at, text });
+const said = (t: Transcript) => t.partsOf("m").map((p) => (p.type === "text" ? p.text : ""));
+
+describe("text that is still being written", () => {
+  it("adds each piece after the one before it", () => {
+    const t = new Transcript();
+    t.put([half("Good")]);
+    t.delta(piece(4, " morning"));
+    t.delta(piece(12, ", Asha"));
+    expect(said(t)).toEqual(["Good morning, Asha"]);
+  });
+  it("does not say twice what the stored text already has", () => {
+    const t = new Transcript();
+    t.put([half("Good morning")]);
+    t.delta(piece(4, " morning, Asha"));
+    t.delta(piece(0, "Good"));
+    expect(said(t)).toEqual(["Good morning, Asha"]);
+  });
+  it("never joins words across a gap, and fills it from the stored text", async () => {
+    const t = new Transcript();
+    t.put([half("Good")]);
+    t.fetchWith(() => Promise.resolve(half("Good morning")));
+    t.delta(piece(12, ", Asha"));
+    expect(said(t)).toEqual(["Good"]);
+    await vi.waitFor(() => expect(said(t)).toEqual(["Good morning, Asha"]));
+  });
+  it("shows the finished message as it was stored", () => {
+    const t = new Transcript();
+    t.put([half("Good")]);
+    t.delta(piece(4, " mor"));
+    t.put([half("Good morning.", "done")]);
+    expect(said(t)).toEqual(["Good morning."]);
+  });
+});
+
+describe("an answer that was cut off", () => {
+  const by = (seq: number, state: string, run_id = "r1") =>
+    msg(seq, [], { state, run_id, sender: { kind: "agent", agent_id: "a" } } as Partial<Message>);
+  it("is folded once the same work has written all of it", () => {
+    expect([...writtenAgain([by(1, "failed"), by(2, "failed"), by(3, "complete")])].toSorted()).toEqual([
+      "m1",
+      "m2",
+    ]);
+  });
+  it("stays in sight while nothing better is there", () => {
+    expect(writtenAgain([by(1, "failed"), by(2, "writing")]).size).toBe(0);
+    expect(writtenAgain([by(1, "failed"), by(2, "complete", "r2")]).size).toBe(0);
+    expect(writtenAgain([by(1, "complete"), by(2, "failed")]).size).toBe(0);
+    expect(writtenAgain([by(1, "stopped"), by(2, "complete")]).size).toBe(0);
+  });
+});

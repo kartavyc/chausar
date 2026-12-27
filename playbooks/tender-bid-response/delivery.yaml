@@ -1,0 +1,233 @@
+steps:
+  - id: start
+    title: Start the client
+    owner: owner
+    consumes: [tb_client.contact_name, tb_client.legal_name, tb_client.address]
+    produces: [tb_client.state, tb_client.customer, tb_client.gstin]
+    workflow: start-client#begin
+    how: Write the client's address, state and GSTIN, if it has one, on its record, because your invoices print them. Code checks that a reader, the name on the papers and an address are on file, then starts the client.
+    if_fails: With any of the three missing the start is refused and says which.
+  - id: open-bid
+    title: Open the bid and read it
+    owner: owner
+    consumes: [the bid number, the closing day, the days it stays valid, the text of the bid as the client sent it]
+    produces: [tb_bid.label, tb_bid.client, tb_bid.customer, tb_bid.bid_ref, tb_bid.portal, tb_bid.deadline, tb_bid.validity_days, tb_bid.emd, tb_bid.gaps, tb_bid.gaps_count, tb_bid.turned_down_why]
+    workflow: open-bid#read
+    checks: [bid_time_left]
+    how: Paste the bid's number, closing day, how long it stays valid, where it is and its text. Code checks how many days are left. The scout then lists what the bid asks for and names each gap against what the firm holds. You decide go or no-go, and the client gets a checklist letter that says which documents are needed and which gaps there are.
+    if_fails: A bid with fewer days left than you set is turned down and the client is told why. A bid with a gap the firm cannot meet is for you to turn down or go on with, in writing.
+  - id: add-documents
+    title: Write the checklist of documents
+    owner: owner
+    consumes: [the documents the bid asks for]
+    produces: [tb_document.label, tb_document.client, tb_document.bid, tb_document.kind]
+    workflow: add-documents#import
+    how: Paste the documents the bid asks for, one to a line, with their kind. Code ties each to the bid and the client and sets aside a line that is already on the list for this bid.
+    if_fails: A line that repeats a document on this bid's list is set aside and named. A line with no name is refused.
+  - id: receive
+    title: Record each file the client sends
+    owner: owner
+    consumes: [the file the client sent]
+    produces: [tb_document.holder_name, tb_document.expires_on, tb_document.file_ref, tb_document.file_type, tb_document.size_kb, tb_document.state]
+    how: When the client sends a file, write on the document who it is issued to, the day it expires, the file's name, its type and its size, and mark it received.
+    if_fails: A file with its details missing is checked and sent back with the reason.
+  - id: check-bid
+    title: Check every document and the price sheet
+    owner: owner
+    consumes: [tb_document.file_ref, tb_document.file_type, tb_document.size_kb, tb_document.holder_name, tb_document.expires_on, tb_price.lines_total, tb_price.stated_total, tb_price.client_decided]
+    produces: [tb_document.state, tb_document.reject_reason, tb_price.state, tb_price.reject_reason, tb_bid.docs_open, tb_bid.docs_ok, tb_bid.price_ok, tb_bid.state]
+    workflow: check-bid#pass
+    checks: [doc_attached, doc_format, doc_current, doc_name_matches, doc_same_client, price_adds_up, price_is_clients]
+    how: Code runs each check on each document received and on the price sheet. A document that passes goes to checked; one that fails goes to rejected with the reason written on it, and the client is told. When every document is checked and the price sheet is checked, code moves the bid to ready.
+    if_fails: A bid is never moved to ready while one document is unchecked or the price sheet is unchecked. Nothing is changed by hand.
+  - id: price
+    title: Add up the client's price sheet
+    owner: owner
+    consumes: [the prices the client chose]
+    produces: [tb_price.label, tb_price.client, tb_price.bid, tb_price.lines, tb_price.lines_total, tb_price.stated_total, tb_price.client_decided]
+    how: Write the client's lines as they gave them, add them up and write the total the client says it will quote. Tick that the client chose these prices. You never suggest a price.
+    if_fails: A sheet whose lines do not add up to the total, or that the client did not choose, is rejected with the reason.
+  - id: hand-over
+    title: Make the pack and its covering letter
+    owner: owner
+    consumes: [tb_document.state, tb_price.state, tb_bid.state]
+    produces: [tb_pack.label, tb_pack.client, tb_pack.bid]
+    workflow: hand-over#send
+    checks: [no_win_promise, customer_signs]
+    approval: true
+    how: Code lists every checked document and the checked price sheet in the letter, runs the two checks on its words and asks you to confirm that every statement in a declaration is backed by a document. The letter then waits for your approval. It says that the client signs and uploads the pack itself.
+    if_fails: A letter that promises a result or does not say that the client signs and uploads is not prepared. A bid with one pack already made makes no second.
+  - id: remind
+    title: Remind the client of the closing day
+    owner: owner
+    consumes: [tb_bid.deadline, tb_bid.reminded]
+    produces: [tb_bid.reminded]
+    workflow: remind-deadlines#send_last
+    checks: [reminder_first_due, reminder_last_due]
+    approval: true
+    how: Each working day code finds the open bids whose closing day is near enough for the first or the last reminder you set, and prepares a short note for your approval. Each reminder goes once.
+    if_fails: A reminder that has gone is not sent again, and a bid that has passed its closing day gets none.
+  - id: submit
+    title: Record that the client has submitted
+    owner: owner
+    consumes: [the portal's acknowledgement the client sent]
+    produces: [tb_bid.ack_ref, tb_bid.state]
+    how: When the client sends the portal's acknowledgement, write its reference on the bid and mark it submitted. If the closing day passes with nothing, mark it lapsed and note why.
+    if_fails: A bid cannot be marked submitted without the acknowledgement written on it.
+  - id: bill
+    title: Bill finished packs
+    owner: owner
+    consumes: [tb_bid.state]
+    produces: [the invoice for the pack]
+    workflow: bid-billing#issue_q
+    approval: true
+    how: On the first of the month code drafts an invoice for each bid whose pack was handed over and not yet billed. You issue each one; the covering note is written from the issued invoice and carries its PDF.
+    if_fails: An invoice already issued is not asked about again, and one with no finished PDF is left for you to send yourself.
+
+checks:
+  - id: bid_time_left
+    title: Enough days are left before the bid closes
+    applies_to: tb_bid
+    kind: rule
+    rule: "days_until(fields.deadline) >= params.min_days_left"
+    severity: block
+    fail: The bid closes in fewer days than you set, so the desk does not take it on.
+  - id: doc_attached
+    title: A file has come with its type
+    applies_to: tb_document
+    kind: rule
+    rule: "not empty(fields.file_ref) and not empty(fields.file_type)"
+    severity: block
+    fail: No file has been recorded for this document, or its type is not known. It is asked for again.
+  - id: doc_format
+    title: The file is a PDF within the portal's size limit
+    applies_to: tb_document
+    kind: rule
+    rule: "fields.file_type == 'pdf' and coalesce(fields.size_kb, 0) > 0 and coalesce(fields.size_kb, 0) <= params.max_file_kb"
+    severity: block
+    fail: The file is not a PDF, or its size is missing or larger than the portal's limit. Send it back to be saved smaller or as a PDF.
+  - id: doc_current
+    title: The document stays valid through the bid
+    applies_to: tb_document
+    kind: rule
+    rule: "empty(fields.expires_on) or days_until(fields.expires_on) >= days_until(bid.deadline) + coalesce(bid.validity_days, 0)"
+    severity: block
+    fail: The document expires before the day the bid closes plus the days it must stay valid. Ask the client for a current one.
+  - id: doc_name_matches
+    title: The name on the document is the firm's name on its papers
+    applies_to: tb_document
+    kind: rule
+    rule: "lower(fields.holder_name) == lower(client.legal_name)"
+    severity: block
+    fail: The name on the document differs from the name on the registration papers. A bid with two names is rejected, so ask the issuer to correct it or the client to explain.
+  - id: doc_same_client
+    title: The document belongs to this bid's client
+    applies_to: tb_document
+    kind: rule
+    rule: "bid.client == fields.client"
+    severity: block
+    fail: The document is on another client's bid. It is not used.
+  - id: price_adds_up
+    title: The lines add up to the total
+    applies_to: tb_price
+    kind: rule
+    rule: "not empty(fields.lines_total) and fields.lines_total == fields.stated_total"
+    severity: block
+    fail: The lines of the price sheet do not add up to the total the client chose. Fix the sheet before it is used.
+  - id: price_is_clients
+    title: The client chose the prices
+    applies_to: tb_price
+    kind: rule
+    rule: "fields.client_decided"
+    severity: block
+    fail: The client has not said that it chose these prices. The desk never sets a price.
+  - id: reminder_first_due
+    title: The first reminder is due
+    applies_to: tb_bid
+    kind: rule
+    rule: "empty(fields.reminded) and days_until(fields.deadline) <= params.remind_first_days and days_until(fields.deadline) > params.remind_last_days"
+    severity: block
+    fail: No first reminder is due for this bid now.
+  - id: reminder_last_due
+    title: The last reminder is due
+    applies_to: tb_bid
+    kind: rule
+    rule: "fields.reminded != 'last' and days_until(fields.deadline) >= 0 and days_until(fields.deadline) <= params.remind_last_days"
+    severity: block
+    fail: No last reminder is due for this bid now.
+  - id: no_win_promise
+    title: The letter promises no result
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['guarantee', 'sure to win', 'will win', 'certain to be accepted', '100%', 'will be accepted'])"
+    severity: block
+    fail: The letter promises that the bid will be accepted or won. Take the promise out; nobody can say it.
+  - id: customer_signs
+    title: The letter says the client signs and uploads
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'you sign and upload')"
+    severity: block
+    fail: The letter does not say that the client signs and uploads the pack with its own certificate and login.
+  - id: statements_backed
+    title: Each statement in a declaration rests on a document
+    applies_to: tb_document
+    kind: judge
+    rubric:
+      - Every claim in the declaration, such as turnover, experience or an authorisation, is shown in a checked document of the client.
+      - No claim goes beyond what the document says.
+    severity: warn
+    fail: The reviewer found a statement that a document does not back; take it out or ask the client for the document.
+
+evidence:
+  - id: file-received
+    what: The file the client sent for each document, with who it is issued to, when it expires and the day it came.
+    proves: What the client actually provided, so a rejected bid can be traced to a document.
+    kind: record
+    required_for: [receive, check-bid]
+  - id: letter-and-approval
+    what: The exact words of each checklist letter, pack letter and reminder, and the owner's yes to them.
+    proves: That the client saw only what its owner approved, and which documents the pack held.
+    kind: receipt
+    required_for: [hand-over]
+
+exceptions:
+  - id: forged-request
+    when: A client asks for a certificate, an experience letter or an authorisation that does not exist, or to be named in a document it did not get.
+    handled_by: owner
+    action: Refuse in writing and say what the desk does and does not do. The client is declined and no pack is made.
+  - id: price-sharing
+    when: A client asks for a price agreed or shared with other bidders, or for the buyer's decision ahead of time.
+    handled_by: owner
+    action: Refuse. Nothing is shared and the client is declined.
+  - id: too-close
+    when: A bid closes in fewer days than you set.
+    handled_by: owner
+    action: Turn the bid down in writing and say why, and suggest the client write again for the next bid.
+  - id: name-differs
+    when: The name on a document differs from the name on the firm's papers.
+    handled_by: owner
+    action: Do not put the document in the pack. Ask the client whether the papers or the document is wrong, and wait for a corrected one.
+  - id: expired-document
+    when: A document expires before the bid closes and stays valid.
+    handled_by: owner
+    action: Ask the client for a current one, and say how long the issuer usually takes if the client knows.
+  - id: corrigendum
+    when: The buyer changes the bid after the checklist was sent.
+    handled_by: owner
+    action: Read the change, run the checklist again by hand and tell the client which documents or gaps changed.
+  - id: missed-deadline
+    when: The client has not submitted by the closing day.
+    handled_by: owner
+    action: Mark the bid lapsed with the reason, tell the client what is needed next time, and do not hold back the invoice for the pack unless you agreed that.
+  - id: portal-down
+    when: The portal fails near the closing day.
+    handled_by: owner
+    action: The client keeps the proof of the attempt and writes to the buyer; the desk cannot act on the portal.
+
+first_delivery:
+  - Answer the install questions; nothing is sent until you approve it.
+  - With the first bid, read the live bid document yourself and compare it with what the scout wrote, clause by clause, before the checklist letter goes.
+  - Time your hours on the first two bids before you fix the fee.
+  - Open each document the client sends yourself and check the name, the date and the size against the check's answer.
+  - After the bid closes, ask the client whether it was accepted and, if not, the reason the portal gave.

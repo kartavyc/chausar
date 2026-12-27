@@ -1,0 +1,359 @@
+{
+ "id": "appointment-replies",
+ "title": "Read a client's answer to a reminder",
+ "summary": "When a client answers a reminder, outreach decides in code what kind of message it is; a request to stop ends reminders for them. A confirmation is recorded; a cancellation is recorded and the practice is told the same day. Anything else comes to you.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "A client answered a reminder",
+    "config": {
+     "on": "event",
+     "topic": "outreach",
+     "event": "heard",
+     "where": [
+      {
+       "field": "about.type",
+       "op": "eq",
+       "value": "ar_appointment"
+      }
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "classify",
+    "kind": "tool",
+    "title": "What came back",
+    "config": {
+     "tool": "outreach.classify_reply",
+     "input": {
+      "message_id": "{{ trigger.data.message_id }}",
+      "intents": [
+       {
+        "id": "confirm",
+        "means": "They will come"
+       },
+       {
+        "id": "cancel",
+        "means": "They cannot come"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "appt",
+    "kind": "tool",
+    "title": "The appointment",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.data.about.id }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "practice",
+    "kind": "tool",
+    "title": "The practice",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.appt.output.fields.practice }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "kind",
+    "kind": "switch",
+    "title": "Kind of message",
+    "config": {
+     "value": "{{ nodes.classify.output.kind }}",
+     "cases": [
+      {
+       "id": "reply",
+       "label": "A real reply",
+       "op": "eq",
+       "to": "reply"
+      },
+      {
+       "id": "stop",
+       "label": "Asked us to stop",
+       "op": "eq",
+       "to": "stop"
+      },
+      {
+       "id": "auto",
+       "label": "An automatic reply",
+       "op": "eq",
+       "to": "auto"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "intent",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.classify.output.intent }}",
+     "cases": [
+      {
+       "id": "confirm",
+       "label": "Will come",
+       "op": "eq",
+       "to": "confirm"
+      },
+      {
+       "id": "cancel",
+       "label": "Cannot come",
+       "op": "eq",
+       "to": "cancel"
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "confirm",
+    "kind": "tool",
+    "title": "Record the confirmation",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "confirm"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "cancel",
+    "kind": "tool",
+    "title": "Record the cancellation",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "cancel"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell",
+    "kind": "tool",
+    "title": "Tell the practice",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.appt.output.fields.practice }}",
+      "message": "cancellation",
+      "with": {
+       "appointment": "{{ nodes.appt.output.fields }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.practice.output.fields.email }}",
+       "name": "{{ nodes.practice.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ar_practice",
+       "id": "{{ nodes.appt.output.fields.practice }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.tell.output.subject }}",
+        "text": "{{ nodes.tell.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ar_appointment",
+       "id": "{{ trigger.data.about.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "stopped",
+    "kind": "human",
+    "title": "They asked us to stop",
+    "config": {
+     "question": "{{ nodes.appt.output.title }} asked for no more reminders. Outreach will not write to them again. Tell {{ nodes.practice.output.title }}.",
+     "choices": [
+      {
+       "id": "told",
+       "label": "Told"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "owner",
+    "kind": "human",
+    "title": "You answer",
+    "config": {
+     "question": "{{ nodes.appt.output.title }} wrote something we could not place about their appointment at {{ nodes.practice.output.title }}. Read it and pass it on.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "Done"
+      }
+     ],
+     "details": "{{ nodes.classify.output }}"
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "classify"
+   },
+   {
+    "from": "classify",
+    "to": "appt"
+   },
+   {
+    "from": "appt",
+    "to": "practice"
+   },
+   {
+    "from": "practice",
+    "to": "kind"
+   },
+   {
+    "from": "kind",
+    "port": "reply",
+    "to": "intent"
+   },
+   {
+    "from": "kind",
+    "port": "stop",
+    "to": "stopped"
+   },
+   {
+    "from": "kind",
+    "port": "auto",
+    "to": "done"
+   },
+   {
+    "from": "kind",
+    "port": "other",
+    "to": "owner"
+   },
+   {
+    "from": "intent",
+    "port": "confirm",
+    "to": "confirm"
+   },
+   {
+    "from": "intent",
+    "port": "cancel",
+    "to": "cancel"
+   },
+   {
+    "from": "intent",
+    "port": "other",
+    "to": "owner"
+   },
+   {
+    "from": "confirm",
+    "to": "done"
+   },
+   {
+    "from": "cancel",
+    "to": "tell"
+   },
+   {
+    "from": "tell",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "stopped",
+    "to": "done"
+   },
+   {
+    "from": "owner",
+    "to": "done"
+   }
+  ]
+ }
+}

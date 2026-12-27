@@ -1,0 +1,306 @@
+{
+ "id": "add-creators",
+ "title": "Add creators to the list and check them",
+ "summary": "You paste the sheet of creators a person has looked at, each with the address the creator publishes, followers, average likes and comments, where each figure came from and its date. Code reads the rows, sets aside anyone already on file and lets a creator through only when the figures are recent and sourced and the other checks pass. Nothing here reads Instagram.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Read the rows in code",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "ic_creator",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Handle": "handle",
+       "Name": "name",
+       "Email": "email",
+       "Published": "email_published",
+       "FoundAt": "found_at",
+       "FoundThrough": "found_through",
+       "City": "city",
+       "Niche": "niche",
+       "Followers": "followers",
+       "Likes": "avg_likes",
+       "Comments": "avg_comments",
+       "Source": "figures_source",
+       "AsOf": "figures_as_of",
+       "SeenBy": "figures_seen_by",
+       "FakeSigns": "fake_signs"
+      }
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each imported creator",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "row",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "earlier",
+    "kind": "tool",
+    "title": "Another record with this address that is not itself a duplicate",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_creator",
+      "where": [
+       {
+        "field": "email",
+        "op": "eq",
+        "value": "{{ nodes.row.output.fields.email }}"
+       },
+       {
+        "field": "id",
+        "op": "ne",
+        "value": "{{ item }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "listed",
+         "vetted",
+         "contacted",
+         "engaged",
+         "declined",
+         "rejected"
+        ]
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "repeat",
+    "kind": "condition",
+    "title": "Already on file?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.earlier.output.rows | length) > 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "duplicate",
+    "kind": "tool",
+    "title": "Keep it as a duplicate",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "duplicate_of": "{{ nodes.earlier.output.rows.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "set_aside",
+    "kind": "tool",
+    "title": "Set it aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "set_aside"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "fresh",
+    "kind": "tool",
+    "title": "Figures recent and sourced?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "figures_fresh",
+      "record": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "fresh_ok",
+    "kind": "condition",
+    "title": "Pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.fresh.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "vet",
+    "kind": "tool",
+    "title": "Let them through",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "vet"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "left",
+    "kind": "end",
+    "title": "Stays on the list with the reason",
+    "config": {},
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Imported and checked",
+    "config": {},
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "row",
+    "port": "item"
+   },
+   {
+    "from": "rows",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "row",
+    "to": "earlier"
+   },
+   {
+    "from": "earlier",
+    "to": "repeat"
+   },
+   {
+    "from": "repeat",
+    "to": "duplicate",
+    "port": "yes"
+   },
+   {
+    "from": "repeat",
+    "to": "fresh",
+    "port": "no"
+   },
+   {
+    "from": "duplicate",
+    "to": "set_aside"
+   },
+   {
+    "from": "fresh",
+    "to": "fresh_ok"
+   },
+   {
+    "from": "fresh_ok",
+    "to": "vet",
+    "port": "yes"
+   },
+   {
+    "from": "fresh_ok",
+    "to": "left",
+    "port": "no"
+   },
+   {
+    "from": "vet",
+    "to": "left",
+    "port": "error"
+   }
+  ]
+ }
+}

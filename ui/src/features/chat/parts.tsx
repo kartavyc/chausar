@@ -1,0 +1,406 @@
+import { historyLabel } from "./history-label";
+/** One message's content, part by part. Everything unusual is a component of ours, never markup. */
+import { ArrowUpRight, File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
+import { Fragment, type FormEvent, useState } from "react";
+import {
+  type CardKind,
+  type FilePart,
+  type Part,
+  type QuestionPart,
+  asError,
+  useAction,
+  useFiles,
+} from "@/engine";
+import { t } from "@/i18n";
+import { Suggestion } from "@/features/market/suggestion";
+import { RequiredConnection, requested } from "@/features/connections/required";
+import { said } from "@/i18n/said";
+import { Button, Checkbox, ErrorNote, Input, Markdown, bytes, cx, toastError, useStore } from "@/kit";
+import { previews } from "@/kit/privacy";
+import { Picture } from "@/kit/view";
+import { ChatApp, Explore, AttachmentPreview } from "./apps";
+import { canOpen, openPanel } from "@/shell/panel";
+import { go } from "@/shell/router";
+import { ChartOrigin, VisualReply } from "./visual-reply";
+import { ApprovalById } from "@/features/approvals/by-id";
+import { Attached, drawn } from "./attached";
+import { Plan, type Step, Steps } from "./steps";
+import { ToolTable } from "./tool-table";
+import { useMay, useOwner } from "@/shell/role";
+
+type Block =
+  { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
+/** Neighbouring steps become one line, neighbouring files one row. */
+export function blocksOf(parts: Part[]): Block[] {
+  const out: Block[] = [];
+  // Repeated calls can refer to the very same pending decision. Keep its
+  // first card in this reply, never combine decisions across replies or
+  // infer a shared account from a service name alone.
+  const shown = new Set<string>();
+  // The card asks; a step that says it is waiting for the card's answer adds nothing.
+  const asks = parts.some((p) => p.type === "card" && (p.kind === "approval" || p.kind === "connection"));
+  for (const p of parts) {
+    if (
+      p.type === "card" &&
+      typeof p.id === "string" &&
+      p.id &&
+      (p.kind === "approval" || (p.kind === "connection" && requested(p.id)?.account))
+    ) {
+      const key = p.kind + ":" + p.id;
+      if (shown.has(key)) continue;
+      shown.add(key);
+    }
+    if (asks && p.type === "tool" && p.state === "waiting") continue;
+    const last = out.at(-1);
+    if (p.type === "tool" || p.type === "thinking") {
+      if (last?.kind === "steps") last.steps.push(p);
+      else out.push({ kind: "steps", steps: [p] });
+    } else if (p.type === "file") {
+      if (last?.kind === "files") last.files.push(p);
+      else out.push({ kind: "files", files: [p] });
+    } else if (p.type !== "text" || p.text.trim()) out.push({ kind: "one", part: p });
+  }
+  return out;
+}
+export const textOf = (parts: Part[]): string =>
+  parts
+    .flatMap((p) =>
+      p.type === "text"
+        ? [p.text]
+        : p.type === "imported_turn"
+          ? [historyLabel(p.source, p.speaker) + " · " + p.text]
+          : [],
+    )
+    .join("\n\n");
+
+/** Markdown as one plain line, for lists. */
+export const plain = (text: string): string =>
+  text
+    .replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/gm, "")
+    .replace(/[*_`~]+|!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
+export function Parts({
+  parts,
+  visual = false,
+  messageId,
+}: {
+  parts: Part[];
+  visual?: boolean;
+  messageId?: string;
+}) {
+  return blocksOf(parts).map((b, i) =>
+    b.kind === "steps" ? (
+      <Fragment key={i}>
+        <Steps steps={b.steps} />
+        {visual &&
+          messageId &&
+          b.steps.map(
+            (step) =>
+              step.type === "tool" &&
+              step.name.startsWith("mcp.") && <ToolTable key={step.call} step={step} />,
+          )}
+      </Fragment>
+    ) : b.kind === "files" ? (
+      <Files key={i} files={b.files} />
+    ) : b.part.type === "card" && b.part.kind === "package" ? (
+      visual && messageId && typeof b.part.id === "string" ? (
+        <Suggestion key={i} reference={b.part.id} message={messageId} />
+      ) : null
+    ) : (
+      <One
+        key={i}
+        part={b.part}
+        visual={visual}
+        source={
+          visual && messageId && (b.part.type === "view" || b.part.type === "text")
+            ? { message_id: messageId, part: parts.indexOf(b.part) }
+            : undefined
+        }
+      />
+    ),
+  );
+}
+
+function One({
+  part: p,
+  visual,
+  source,
+}: {
+  part: Part;
+  visual: boolean;
+  source?: import("../dashboards/pin").Source;
+}) {
+  switch (p.type) {
+    case "imported_turn":
+      return (
+        <blockquote className="my-1 rounded-md border-l-2 border-line-strong bg-inner px-3 py-2">
+          <p className="mb-1 text-xs font-medium text-fg2">{historyLabel(p.source, p.speaker)}</p>
+          <p dir="auto" className="text-sm whitespace-pre-wrap wrap-anywhere">
+            {p.text}
+          </p>
+        </blockquote>
+      );
+    case "web_excerpt":
+      return (
+        <blockquote
+          dir="auto"
+          className="my-2 max-h-52 overflow-auto border-l-2 border-line-strong pl-3 text-sm whitespace-pre-wrap break-words text-fg2"
+        >
+          {p.text}
+        </blockquote>
+      );
+    case "text":
+      return (
+        <ChartOrigin value={source}>
+          <Markdown
+            text={p.text}
+            preview={visual ? VisualReply : undefined}
+            className="text-read chat-prose"
+          />
+        </ChartOrigin>
+      );
+    case "plan":
+      return <Plan steps={p.steps} />;
+    case "view":
+      return <ChatApp spec={p.spec} source={source} />;
+    case "card":
+      // A card that names nothing is left out, not allowed to take the conversation down with it.
+      return typeof p.id === "string" && p.id ? <Card kind={p.kind} id={p.id} /> : null;
+    case "question":
+      return <Question part={p} />;
+    case "note":
+      return <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">{said(p.text)}</p>;
+    case "error":
+      return <Trouble error={p.error} />;
+    default:
+      return null;
+  }
+}
+
+const cardWords: Record<CardKind, string> = {
+  approval: "Request",
+  object: "Record",
+  workflow: "Workflow",
+  dashboard: "Dashboard",
+  asset: "Image or video",
+  receipt: "Receipt",
+  task: "Task",
+  connection: "Connection",
+  package: "Marketplace",
+  playbook: "Playbook",
+  agent: "Agent",
+  skill: "Skill",
+};
+function Card({ kind, id }: { kind: CardKind; id: string }) {
+  if (kind === "connection") return <RequiredConnection target={id} />;
+  if (kind === "approval")
+    return (
+      <div className="my-3">
+        <ApprovalById id={id} said />
+      </div>
+    );
+  if (drawn.includes(kind)) return <Attached kind={kind} id={id} />;
+  if (!canOpen(kind)) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => openPanel(kind, id)}
+      className="my-2 flex items-center gap-2 rounded-md border border-line-strong bg-surface px-3 py-2 font-medium hover:bg-hover"
+    >
+      {t("Open the {thing}", { thing: t(cardWords[kind]).toLowerCase() })}
+      <ArrowUpRight size={15} className="text-mute" aria-hidden />
+    </button>
+  );
+}
+
+function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }) {
+  const data = (error.data ?? {}) as { connector?: string; connection_id?: string; provider?: string };
+  return (
+    <ErrorNote
+      className="my-3"
+      error={error}
+      action={
+        typeof data.connector === "string" ? (
+          <RequiredConnection
+            target={data.connection_id ? [data.connector, data.connection_id].join(":") : data.connector}
+          />
+        ) : data.provider !== undefined || error.code === "missing" ? (
+          <Button size="sm" onClick={() => go("/settings/ai")}>
+            {t("AI settings")}
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** Something only the person knows. Choices when there are some, and always room for other words. */
+function Question({ part: q }: { part: QuestionPart }) {
+  const options = q.options ?? [];
+  const answer = useAction("messages.answer");
+  // A plan is put by the engine itself, and only the owner's yes starts the work.
+  const plan = q.id.startsWith("pln");
+  const owner = useOwner();
+  const may = useMay("messages.answer") && (!plan || owner === true);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [own, setOwn] = useState("");
+  const send = (text: string) => answer.mutate({ id: q.id, answer: text });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const all = [...picked, own.trim()].filter(Boolean);
+    if (all.length) send(all.join(", "));
+  };
+  const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
+  return (
+    <div
+      className={cx(
+        "my-3 rounded-lg border bg-surface p-4",
+        done === null && !q.gone ? "border-line-strong" : "border-line",
+      )}
+    >
+      {plan ? (
+        <>
+          <p className="font-semibold">{t("Start with this plan?")}</p>
+          <ol className="mt-1 text-fg2">
+            {q.text
+              .split("\n")
+              .slice(1)
+              .filter((l) => /^\d+\. /.test(l))
+              .map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+          </ol>
+          <p className="mt-1 text-sm text-mute">
+            {t("After your yes it may do anything it is allowed to do, not only these steps.")}
+          </p>
+        </>
+      ) : (
+        <p className="font-semibold">{q.text}</p>
+      )}
+      {done !== null ? (
+        <p className="mt-1 text-fg2">{plan ? t(done) : done}</p>
+      ) : q.gone ? (
+        // Taken back by the engine: another plan came, or none is needed. It answers no yes now.
+        <p className="mt-1 text-fg2">{said(q.gone)}</p>
+      ) : !may ? (
+        <p className="mt-1 text-sm text-mute">
+          {plan
+            ? t("Waiting for the owner's yes to this plan.")
+            : t("Waiting for an answer from someone who works here.")}
+        </p>
+      ) : (
+        <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
+          {options.length > 0 && (
+            <div className={cx("flex gap-2", q.multiple ? "flex-col" : "flex-wrap")}>
+              {options.map((o) =>
+                q.multiple ? (
+                  <Checkbox
+                    key={o}
+                    label={o}
+                    checked={picked.includes(o)}
+                    onChange={(on) => setPicked((l) => (on ? [...l, o] : l.filter((x) => x !== o)))}
+                  />
+                ) : (
+                  <Button key={o} disabled={answer.isPending} onClick={() => send(o)}>
+                    {plan ? t(o) : o}
+                  </Button>
+                ),
+              )}
+            </div>
+          )}
+          <div className="flex gap-2">
+            <Input
+              value={own}
+              onChange={(e) => setOwn(e.target.value)}
+              aria-label={t("Your answer")}
+              placeholder={
+                plan
+                  ? t("Or say what to change")
+                  : options.length
+                    ? t("Or say it your way")
+                    : t("Your answer")
+              }
+            />
+            <Button type="submit" kind="primary" busy={answer.isPending}>
+              {t("Answer")}
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function FileGlyph({ mime }: { mime: string }) {
+  const look = { size: 18, strokeWidth: 1.5, className: "shrink-0 text-mute", "aria-hidden": true } as const;
+  if (mime.startsWith("image/")) return <FileImage {...look} />;
+  if (/sheet|csv|excel/.test(mime)) return <FileSpreadsheet {...look} />;
+  if (/pdf|word|text|document/.test(mime)) return <FileText {...look} />;
+  return <FileIcon {...look} />;
+}
+function Files({ files }: { files: FilePart[] }) {
+  const pictures = useStore(previews, (p) => p.pictures);
+  const { save } = useFiles();
+  const [showing, show] = useState<FilePart | null>(null);
+  const preview = useMay("files.preview");
+  const open = (f: FilePart) =>
+    f.version != null && preview
+      ? show(f)
+      : f.version == null && canOpen("file")
+        ? openPanel("file", f.file_id)
+        : void save(f.file_id, f.name, f.version).catch((e) => toastError(asError(e)));
+  return (
+    <div className="my-2 flex flex-wrap gap-2">
+      {files.map((f) =>
+        pictures && f.mime.startsWith("image/") ? (
+          <button
+            key={f.file_id}
+            type="button"
+            aria-label={t("Open {name}", { name: f.name })}
+            onClick={() => open(f)}
+          >
+            <Picture id={f.file_id} version={f.version} alt={f.name} className="max-h-64! max-w-80!" />
+          </button>
+        ) : (
+          <div key={f.file_id} className="flex min-w-0 flex-wrap items-center gap-1">
+            <FileChip name={f.name} mime={f.mime} size={f.size} version={f.version} onOpen={() => open(f)} />
+            <Explore file={f} />
+          </div>
+        ),
+      )}
+      {showing && <AttachmentPreview file={showing} close={() => show(null)} />}
+    </div>
+  );
+}
+export function FileChip({
+  name,
+  mime,
+  size,
+  version,
+  onOpen,
+}: {
+  name: string;
+  mime: string;
+  size: number;
+  version?: number | null;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex max-w-72 items-center gap-2.5 rounded-md border border-line-strong bg-surface px-3 py-2 text-left hover:bg-hover"
+    >
+      <FileGlyph mime={mime} />
+      <span className="min-w-0">
+        <span className="block truncate font-medium">{name}</span>
+        <span className="nums block text-xs text-mute">
+          {bytes(size)}
+          {version != null && " · " + t("Version {n}", { n: version })}
+        </span>
+      </span>
+    </button>
+  );
+}

@@ -1,0 +1,67 @@
+# A broker without their own registration, a listing that needs one and has none, a listing sheet with a column missing, and a room sheet with a way to nowhere. Nothing is made or published without the number, and a sheet that does not fit is refused whole with the reason.
+id: registration-missing
+title: A broker's registration is missing, and their sheet lacks a column
+kind: missing_information
+fixtures: [fixtures/brokers.yaml]
+steps:
+  - check: {id: broker_registered, record: nikhil, expect: fail}
+  - check: {id: listing_registered, record: nikhil-launch, expect: fail}
+  - transition: {record: nikhil, event: build, expect: refused}
+  - check: {id: handed_over_checked, record: deccan, expect: fail}
+  - check: {id: enquiry_sorted, record: enq-unsorted, expect: fail}
+  - check: {id: enquiry_sorted, record: enq-sorted, expect: pass}
+  - check: {id: walkthrough_from_own_photos, record: room-ok, expect: pass}
+  - check: {id: walkthrough_from_own_photos, record: room-unplaced, expect: fail}
+  - workflow:
+      id: make-site
+      input: {broker_id: "$fixture:nikhil"}
+      choices: {"not_ready": "noted", "approve_here": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:nikhil"}
+      expect: {"output": {"state": "onboarding"}}
+  - call:
+      op: files.write
+      input: {"path": "nikhil/listings.csv", "text": "Ref,Project,Kind,Configuration,Carpet sqft,Price,Locality,City,Status,Possession,RERA,Needs RERA,Featured\ndeolali-2bhk,Deolali Meadows,apartment,2 BHK,610,4900000,Deolali Camp,Nashik,new_launch,2028-06,,yes,yes\n"}
+      expect: {}
+  - workflow:
+      id: take-listings
+      input: {broker_id: "$fixture:nikhil", path: "nikhil/listings.csv"}
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "nikhil/listings-new.csv", "text": "Ref,Project,Kind,Configuration,Carpet sqft,Price,Locality,City,Status,Possession,Featured\nnashikroad-1bhk,Station View,apartment,1 BHK,410,2900000,Nashik Road,Nashik,ready,,no\n"}
+      expect: {}
+  - workflow:
+      id: take-listings
+      input: {broker_id: "$fixture:nikhil", path: "nikhil/listings-new.csv"}
+      choices: {"to_accept": "noted", "odd": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  # A room sheet with a way to a room that is not on it, and a place off the photo: nothing is taken, and the broker is told which rows.
+  - call:
+      op: files.write
+      input: {"path": "godavari/college-walk/rooms.csv", "text": "Order,Room,Shows,Name,Photo,Ways,On plan\n1,living,living_room,,living.jpg,terrace@50 50,\n2,kitchen,kitchen,,kitchen.jpg,living@140 50,\n"}
+      expect: {}
+  - workflow:
+      id: take-walkthrough
+      input: {broker_id: "$record:re_broker:Godavari Homes", listing_id: "$record:re_listing:college-3bhk", folder: "godavari/college-walk"}
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 2}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "anil@godavarihomes.example", "contains": "leads to no other room"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: objects.query
+      input: {"type": "re_room", "where": [{"field": "listing", "op": "eq", "value": "$record:re_listing:college-3bhk"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": []}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "nikhil@nashikroadrealty.example", "contains": "RERA"}
+      expect: {"output": {"count": 1}}

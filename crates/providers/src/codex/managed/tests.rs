@@ -1,0 +1,153 @@
+//! All artifacts are generated here. No vendor command, release server or real account.
+use super::*;
+use flate2::{Compression, write::GzEncoder};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::path::Path;
+
+fn add(t: &mut tar::Builder<GzEncoder<Vec<u8>>>, path: &str, data: &str) {
+    let mut h = tar::Header::new_ustar();
+    h.set_size(data.len() as u64);
+    h.set_mode(0o755);
+    h.set_cksum();
+    t.append_data(&mut h, path, data.as_bytes()).unwrap();
+}
+
+fn bundle(version: &str, target: &str, reported: &str, extra: &str) -> (CodexRelease, Vec<u8>) {
+    let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    let manifest = json!({"layoutVersion":1,"target":target,"version":version,"variant":"codex",
+        "entrypoint":"bin/codex","execServer":"bin/codex-exec-server","pathDir":"codex-path","resourcesDir":"codex-resources"});
+    let script = r#"#!/bin/sh
+[ "$HOME" = "$CODEX_HOME" ] || exit 3
+[ -z "$OPENAI_API_KEY" ] || exit 3
+if [ "$1" = "--version" ]; then echo "codex-cli REPORT"; exit; fi
+[ "$1" = "app-server" ] || exit 4
+i=0
+while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) result='{"userAgent":"chausar/VERSION (test)"}';;
+    *'"initialized"'*) continue;;
+    *'"config/read"'*) result='{"config":{"cli_auth_credentials_store":"file"}}';;
+    *) exit 5;;
+  esac
+  i=$((i+1))
+  printf '{"id":%s,"result":%s}\n' "$i" "$result"
+done
+"#
+    .replace("VERSION", version)
+    .replace("REPORT", reported);
+    add(&mut tar, "codex-package.json", &manifest.to_string());
+    add(&mut tar, "bin/codex", &script);
+    add(&mut tar, "bin/codex-code-mode-host", "helper");
+    add(&mut tar, "codex-path/rg", "search");
+    if extra != "missing" {
+        add(&mut tar, "bin/codex-exec-server", "helper");
+    }
+    if extra == "unknown" {
+        add(&mut tar, "bin/extra", "unexpected");
+    }
+    if extra == "link" {
+        let mut h = tar::Header::new_ustar();
+        h.set_size(0);
+        h.set_mode(0o755);
+        h.set_entry_type(tar::EntryType::Symlink);
+        tar.append_link(&mut h, "bin/codex", "bin/codex-code-mode-host").unwrap();
+    }
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    (
+        CodexRelease {
+            version: version.into(),
+            bytes: bytes.len() as u64,
+            sha256: hex::encode(Sha256::digest(&bytes)),
+        },
+        bytes,
+    )
+}
+
+async fn fake(copies: &Copies, r: &CodexRelease, bytes: &[u8]) -> Result<()> {
+    let job = Progress::new(r.clone());
+    let stage = Stage(copies.root.join(&job.id));
+    fs::create_dir_all(&stage.0)?;
+    let chunks = futures::stream::iter(bytes.chunks(11).map(Ok::<_, ()>));
+    release::receive(r, &stage.0.join("download"), &job, chunks).await?;
+    assert_eq!(job.status().received, r.bytes);
+    copies.install(&mut copies.library()?, stage, r.clone(), &job.stop).await
+}
+
+#[tokio::test]
+async fn wrong_layout_platform_and_truncated_data_do_not_make_a_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let copies = Copies::new(tmp.path().join("library"));
+    for (target, extra) in
+        [("other", ""), (release::TARGET, "missing"), (release::TARGET, "unknown"), (release::TARGET, "link")]
+    {
+        let (r, bytes) = bundle("0.181.0", target, "0.181.0", extra);
+        assert!(fake(&copies, &r, &bytes).await.is_err());
+    }
+    let (r, mut bytes) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    assert!(fake(&copies, &r, &bytes[1..]).await.is_err());
+    bytes[1] ^= 1;
+    assert!(fake(&copies, &r, &bytes).await.is_err());
+    assert_eq!(fs::read_dir(&copies.root).unwrap().count(), 0);
+    assert!(copies.selected().await.unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut codex = Codex::at(None, tmp.path().join("isolated"));
+    codex.copies = Some(Copies::new(tmp.path().join("library")));
+    let m = codex.copies.as_ref().unwrap();
+    let (one, bytes) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    fake(m, &one, &bytes).await.unwrap();
+    assert!(m.selected().await.unwrap().is_none());
+    let before = m.library().unwrap().revision;
+    m.select(&codex, &before, Some(one.sha256.clone())).await.unwrap();
+    let program = m.root.join(&one.sha256).join("bin/codex");
+    assert_eq!(m.selected_version().unwrap().as_deref(), Some("0.181.0"));
+    let selected = codex.launch().await.unwrap().unwrap();
+    assert_eq!(selected.program, program);
+    assert!(selected.env.iter().any(|(name, path)| name == "CODEX_HOME" && Path::new(path) == codex.home()));
+    let (two, broken) = bundle("0.182.0", release::TARGET, "0.181.0", "");
+    assert!(fake(m, &two, &broken).await.is_err());
+    assert_eq!(m.selected().await.unwrap(), Some(program.clone()));
+    let (two, valid) = bundle("0.182.0", release::TARGET, "0.182.0", "");
+    fake(m, &two, &valid).await.unwrap();
+    let revision = m.library().unwrap().revision;
+    assert!(m.select(&codex, &before, None).await.is_err());
+    assert!(m.remove(&revision, &one.sha256).is_err());
+    let lock = codex.live.lock().await;
+    assert!(m.select(&codex, &revision, None).await.is_err());
+    drop(lock);
+    m.select(&codex, &revision, Some(two.sha256.clone())).await.unwrap();
+    assert!(m.selected().await.unwrap().unwrap().starts_with(m.root.join(&two.sha256)));
+    let restored = Copies::new(m.root.clone());
+    restored.select(&codex, &restored.library().unwrap().revision, Some(one.sha256.clone())).await.unwrap();
+    assert_eq!(restored.selected().await.unwrap(), Some(program.clone()));
+    fs::write(m.root.join(&one.sha256).join("codex-path/rg"), "changed").unwrap();
+    assert!(codex.launch().await.is_err(), "no fallback to a different program");
+    m.select(&codex, &m.library().unwrap().revision, None).await.unwrap();
+    assert!(m.selected().await.unwrap().is_none());
+    m.remove(&m.library().unwrap().revision, &one.sha256).unwrap();
+    assert!(!program.exists());
+    assert!(m.root.join(&two.sha256).exists());
+}
+
+#[test]
+fn cancellation_and_review_match_only_the_exact_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = Copies::new(tmp.path().join("library"));
+    let (r, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    *m.latest.lock().unwrap() = Some(r.clone());
+    assert_eq!(m.offer(&r.version, &r.sha256).unwrap(), r);
+    assert!(m.offer("0.182.0", &r.sha256).is_err());
+    assert!(m.offer(&r.version, "different").is_err());
+    let job = Arc::new(Progress::new(r));
+    *m.job.lock().unwrap() = Some(job.clone());
+    assert!(m.cancel("old").is_err());
+    assert!(!job.stop.is_cancelled());
+    m.cancel(&job.id).unwrap();
+    assert!(job.stop.is_cancelled());
+}

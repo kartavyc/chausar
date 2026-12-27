@@ -1,0 +1,23 @@
+# One company found twice on a list, and the search run again. The second row is set aside as a
+# duplicate and nothing is sent; running the search again, at once and on a later day, finds nothing
+# new and sends nothing.
+id: same-company-twice
+title: A company found twice, and the search run again
+kind: duplicate
+fixtures: [fixtures/running-order.yaml]
+model: []
+steps:
+  - call: {op: objects.create, input: {type: ll_row, fields: {company: Tilak Tools, order: "$fixture:nashik-order", website: "https://tilaktools.example", city: Nashik, contact_kind: role_email, contact: "hr@tilaktools.example", source_url: "https://tilaktools.example/contact", found_on: "2026-12-14", terms_checked_on: "2026-12-14", site_allows: allowed, verifier_status: unchecked}}, expect: {}}
+  - call: {op: objects.create, input: {type: ll_row, fields: {company: Tilak Tools, order: "$fixture:nashik-order", website: "https://tilaktools.example", city: Nashik, contact_kind: role_email, contact: "hr@tilaktools.example", source_url: "https://tilaktools.example/about", found_on: "2026-12-14", terms_checked_on: "2026-12-14", site_allows: allowed, verifier_status: unchecked}}, expect: {}}
+  - workflow: {id: source-rows, input: {order_id: "$fixture:nashik-order", count: 3}, answers: {find: {recorded: 2}}, expect: {}}
+  - call: {op: objects.query, input: {type: ll_row, where: [{field: company, op: eq, value: Tilak Tools}, {field: state, op: eq, value: duplicate}]}, expect: {output: {total: 1}}}
+  - call: {op: objects.query, input: {type: ll_row, where: [{field: company, op: eq, value: Tilak Tools}, {field: state, op: eq, value: checked}]}, expect: {output: {total: 1}}}
+  - call: {op: objects.get, input: {id: "$fixture:nashik-order"}, expect: {output: {state: review}}}
+  - approve: {expect: 0}
+  - workflow: {id: source-rows, input: {order_id: "$fixture:nashik-order", count: 3}, answers: {find: {recorded: 0}}, expect: {}}
+  - call: {op: objects.query, input: {type: ll_row, where: [{field: company, op: eq, value: Tilak Tools}, {field: state, op: eq, value: checked}]}, expect: {output: {total: 1}}}
+  - next_day: {days: 1}
+  - workflow: {id: source-rows, input: {order_id: "$fixture:nashik-order", count: 3}, answers: {find: {recorded: 0}}, expect: {}}
+  - call: {op: objects.query, input: {type: ll_row, where: [{field: company, op: eq, value: Tilak Tools}, {field: state, op: eq, value: duplicate}]}, expect: {output: {total: 1}}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

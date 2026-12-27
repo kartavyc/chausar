@@ -1,0 +1,31 @@
+# Chausar engine as a system service. Installed by deploy/install.sh; see deploy/README.md.
+[Unit]
+Description=Chausar engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chausar
+Group=chausar
+Environment=CHAUSAR_KEY=file
+Environment=CHAUSAR_LOG=info
+# The whole app at /, for a phone or browser paired with this server (install.sh puts it there).
+Environment=CHAUSAR_UI=/opt/chausar/ui
+ExecStart=/opt/chausar/bin/chausar --home /var/lib/chausar serve --addr 127.0.0.1:4680
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# Exit 4 means the data file is damaged: restarting will not help, a person must choose.
+RestartPreventExitStatus=3 4
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/chausar
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

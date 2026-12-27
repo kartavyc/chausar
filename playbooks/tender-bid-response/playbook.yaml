@@ -1,0 +1,155 @@
+format: 1
+id: tender-bid-response
+version: 0.1.0
+title: Tender bid pack
+summary: Prepare a small supplier's bid for a government tender, with the eligibility gaps named, every document checked, the price sheet added up and a pack handed over for the supplier to sign and upload.
+category: professional-services
+tags: [tenders, government-procurement, gem, bids, documents]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: file-check
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your bid desk called, as clients will see it?
+    kind: text
+    sample: Bidfile Support
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Nandini Kulkarni
+    shareable: false
+  - id: city
+    question: Which city do you work from and look for clients in?
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to clients?
+    help: Your own mailbox. Every message waits for your approval before it leaves.
+    kind: connection
+    sample: con_desk
+  - id: fee_per_bid
+    question: What do you charge for preparing one bid pack?
+    help: Time your own hours on the first bids before you fix it. What others charge is in the sources.
+    kind: money
+    sample: "6000"
+  - id: min_days_left
+    question: How many days must be left before a bid's closing day for you to take it on?
+    help: A bid closing sooner is turned down, so a first-time bidder is not rushed into a mistake.
+    kind: integer
+    default: 3
+  - id: max_file_kb
+    question: What is the largest file, in kilobytes, that the portal accepts for one document?
+    help: Read it in the bid's own instructions; portals differ and change it. A larger file is sent back to the client to shrink.
+    kind: integer
+    sample: "2048"
+  - id: remind_first_days
+    question: How many days before the closing day should the client get a first reminder?
+    kind: integer
+    default: 3
+  - id: remind_last_days
+    question: How many days before the closing day should the client get a last reminder?
+    kind: integer
+    default: 1
+  - id: payment_terms_days
+    question: How many days does a client have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice note.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Bidfile Support, UPI bidfile@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998399"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: read-public-bids
+    title: The scout may read public bid pages
+    why: A bid notice on a public page, or a business's own public contact page, is read only to give you what it says. It never signs in to a portal.
+    rule: allow
+    tools: [browser.read]
+    agents: [scout]
+    count_per_day: 100
+  - id: no-clicking-through
+    title: No agent ever acts on a portal
+    why: Typing, clicking or uploading on a portal would mean signing in as the client. The client signs and uploads with their own certificate; nothing here does.
+    rule: deny
+    tools: [browser.open]
+    agents: [scout, drafter]
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [scout, drafter]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a client
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: classictenders
+    title: Classic Tenders, bidding service
+    publisher: classictenders.com
+    url: https://classictenders.com/tender-bidding
+    review_by: "2027-06-30"
+    supports: A tender service lists a charge of 500 to 2,000 rupees a bid, or 5,000 to 15,000 rupees a month. Self-reported on its own page; whether GST, EMD or a signing certificate is included is not said. Read in December 2026.
+  - id: indiamart
+    title: Tender consultancy listings
+    publisher: IndiaMART
+    url: https://m.indiamart.com/impcat/tender-services.html
+    review_by: "2027-06-30"
+    supports: Sellers list monthly bid consultancy from about 3,500 to 25,000 rupees, hourly work at 500 to 1,000 rupees and a yearly digital tender service at about 10,000 rupees. Listed prices from sellers, not what buyers paid. Read in December 2026.
+  - id: freelancer-quote
+    title: A request for government tender handling
+    publisher: freelancer.in
+    url: https://www.freelancer.in/projects/documentation/government-tender-handling-for-machinery
+    review_by: "2027-06-30"
+    supports: A project post shows an owner asking for help with government tenders for machinery; one quote on the page is 15,000 rupees for end-to-end tendering and portal management in 3 days. A single quote, not a market price. Read in December 2026.
+  - id: gem-emd
+    title: GeM guide to creating an EMD
+    publisher: Government e-Marketplace
+    url: https://assets-bg.gem.gov.in/resources/pdf/emd_creation_process.pdf
+    review_by: "2027-03-31"
+    supports: The marketplace's own guide to earnest money. Whether a seller is exempt, and what proof it must upload, is decided by the bid document and the buyer. Read in December 2026; the live bid document is what counts.
+  - id: gem-webinar
+    title: GeM webinar slides on exemptions and preference
+    publisher: Government e-Marketplace
+    url: https://lms.gem.gov.in/resources/upload/webinar_archive/archived_webinar_rYph_LbZC.pdf
+    review_by: "2027-03-31"
+    supports: Older slides that describe an earnest money exemption for micro and small enterprises on upload of proof, and that traders do not qualify as manufacturers. They may be out of date; confirm in the bid document. Read in December 2026.
+
+changes:
+  - "0.1.0: written from the research note; run only against stand-in mailboxes and invented bids."

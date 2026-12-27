@@ -1,0 +1,348 @@
+//! The contract between the agent harness and whatever does the thinking.
+//!
+//! Two families implement it. *Agent runtimes* (Codex, Claude Code, ACP programs) bring their own
+//! loop and reach Chausar's tools through the MCP address in `TurnRequest`. *Model APIs* (OpenAI-
+//! compatible, Anthropic, Gemini, Ollama) are driven by `loop_runtime`, which calls `ToolHost`.
+//! The harness cannot tell them apart.
+
+use async_trait::async_trait;
+use chausar_kernel::{Result, ToolSpec};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Max,
+}
+
+/// What a provider can really do, found by asking it, never assumed from its version.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Capabilities {
+    pub tools: bool,
+    pub images: bool,
+    pub files: bool,
+    pub reasoning: bool,
+    /// Can accept more input while a turn is running.
+    pub steer: bool,
+    /// Keeps its own session that can be resumed by id.
+    pub sessions: bool,
+    /// Can summarise its own context on request.
+    pub compact: bool,
+    /// Can follow a JSON schema for the final answer.
+    pub structured: bool,
+    /// Runs shell commands and edits files by itself inside a sandbox.
+    pub executes: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LocalModel {
+    pub loaded: bool,
+    pub cloud: bool,
+    pub priced: bool,
+    /// A change detector for what was offered, independent of whether it is loaded.
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ModelInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosted: Option<LocalModel>,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub context_window: Option<u64>,
+    /// Longest answer, in tokens.
+    #[serde(default)]
+    pub max_output: Option<u64>,
+    #[serde(default)]
+    pub efforts: Vec<Effort>,
+    #[serde(default)]
+    pub is_default: bool,
+    pub capabilities: Capabilities,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Input {
+    Text { text: String },
+    Image { path: PathBuf, mime: String },
+    File { path: PathBuf, name: String, mime: String },
+}
+
+/// One earlier exchange, for runtimes without their own sessions and for switching runtimes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Past {
+    pub from_agent: bool,
+    pub text: String,
+}
+
+pub struct TurnRequest {
+    pub run_id: String,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    /// Identity, instructions, memory and workspace context, already assembled. Keep it the same
+    /// between turns of one session where you can: a runtime with sessions has to repeat the whole
+    /// text to its model whenever it changes. Put what is new this turn in `input`.
+    pub system: String,
+    pub input: Vec<Input>,
+    /// Used only when there is no usable `session`. Always pass it: a session can be gone.
+    pub history: Vec<Past>,
+    /// The runtime's own session id from an earlier `Started` or `Ended`. Opaque. If the runtime no
+    /// longer has it, a new one is started from `history`.
+    pub session: Option<String>,
+    /// Working folder the runtime may read and write.
+    pub cwd: PathBuf,
+    pub extra_dirs: Vec<PathBuf>,
+    /// Chausar's tools over MCP for agent runtimes: streamable HTTP address and bearer token.
+    pub mcp: Option<McpAddress>,
+    /// Chausar's tools in process for model APIs.
+    pub tools: Arc<dyn ToolHost>,
+    /// The final message must match this schema.
+    pub output_schema: Option<Value>,
+    pub network: bool,
+    /// Whether the runtime may use tools of its own: commands, files, the web, helpers. False: this
+    /// turn has Chausar's `tools` and nothing else, so switch your own off. Hold what cannot be
+    /// switched off read-only and say so with a `Notice`. If you can do neither, fail the turn.
+    pub own_tools: bool,
+    pub cancel: CancellationToken,
+    /// Extra input while running, if the runtime can steer. A failed send means the turn is over;
+    /// what was accepted but came too late is handed back in `Ended::leftover`.
+    pub steer: mpsc::Receiver<Vec<Input>>,
+}
+#[derive(Debug, Clone)]
+pub struct McpAddress {
+    pub url: String,
+    pub token: String,
+}
+
+/// Gives a model API the same tools an agent runtime gets over MCP, and answers when a program
+/// with tools of its own asks to use one.
+#[async_trait]
+pub trait ToolHost: Send + Sync {
+    async fn tools(&self) -> Result<Vec<ToolSpec>>;
+    async fn call(&self, name: &str, input: Value) -> Result<Value>;
+    /// Whether a program may do this one thing with its own tools. Asked while the program waits,
+    /// so it may take as long as the owner does; the runtime gives up after a while and that is a
+    /// no. Dropping the future means nobody waits any more. Not to be offered to a model.
+    async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
+        Ok(Permit::No)
+    }
+}
+
+/// What a program asks to do with its own tools, as it asked it. The program's words are a claim:
+/// what really bounds it is whether Chausar holds it (`confined`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OwnAct {
+    /// The program, by the name the owner knows it by.
+    pub program: String,
+    pub kind: OwnKind,
+    /// The command exactly as asked, or the program's own title for anything else.
+    pub what: String,
+    /// The files it names. Always inside the work folder: anything else is refused before asking.
+    pub paths: Vec<PathBuf>,
+    /// The whole request as it came, without its id and status, so a yes can be tied to it alone.
+    pub request: Value,
+    /// Whether Chausar's confinement holds the program in this run, whatever it asks.
+    pub confined: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnKind {
+    /// Changes or moves files in the work folder.
+    Change,
+    Delete,
+    Command,
+    /// Anything it does not name in a way we know.
+    Unknown,
+}
+impl OwnAct {
+    /// What it counts as. Held, a command is bounded by the confinement like Codex's. Not held, a
+    /// command can reach anything the owner can, so it is `Admin`: always asked, and no standing
+    /// permission covers it. Whatever cannot be named is the most serious it could be.
+    pub fn effect(&self) -> chausar_kernel::Effect {
+        use chausar_kernel::Effect;
+        match (self.kind, self.confined) {
+            (OwnKind::Change, _) => Effect::Write,
+            (OwnKind::Delete, _) => Effect::Delete,
+            (OwnKind::Command, true) => Effect::Act,
+            (OwnKind::Command, false) | (OwnKind::Unknown, _) => Effect::Admin,
+        }
+    }
+}
+/// The answer to an `OwnAct`. A yes is for that one request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permit {
+    Yes,
+    No,
+}
+
+/// What happens during a turn, in order. Text deltas belong to the item they name.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TurnEvent {
+    /// The session to pass next time, and the model that is really answering.
+    Started {
+        session: Option<String>,
+        model: Option<String>,
+    },
+    TextDelta {
+        item: String,
+        text: String,
+    },
+    /// A complete message. `last` marks the answer rather than commentary along the way.
+    Text {
+        item: String,
+        text: String,
+        last: bool,
+    },
+    /// The provider's own public summary of its reasoning, when it offers one. Pieces with the same
+    /// item join up, like text deltas.
+    Thinking {
+        item: String,
+        text: String,
+    },
+    ToolStarted {
+        call: String,
+        name: String,
+        title: String,
+        input: Value,
+    },
+    /// Public provider activity for the original call. Never carries a child prompt or response.
+    Helper {
+        call: String,
+        report: crate::helper::Report,
+    },
+    ToolOutput {
+        call: String,
+        text: String,
+    },
+    ToolEnded {
+        call: String,
+        ok: bool,
+        output: Value,
+    },
+    Plan {
+        steps: Vec<PlanStep>,
+    },
+    /// Files the runtime changed itself.
+    Changed {
+        paths: Vec<PathBuf>,
+    },
+    Usage(Usage),
+    /// A human has to do something before it can go on (sign in, for example).
+    Notice {
+        text: String,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PlanStep {
+    pub text: String,
+    /// `pending`, `active` or `done`.
+    pub state: String,
+}
+
+/// Running totals for the turn, not for the session.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Usage {
+    /// Everything read, including the cached part.
+    pub input_tokens: u64,
+    /// The part of `input_tokens` that came from the provider's cache.
+    pub cached_tokens: u64,
+    pub output_tokens: u64,
+    /// Tokens now in the session's context, and how many fit.
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+    /// Millionths of a US dollar, only when the provider reports or prices it.
+    pub cost_micros: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Ended {
+    pub session: Option<String>,
+    pub model: Option<String>,
+    pub text: String,
+    /// The final answer when `output_schema` was given and the answer really matches it.
+    pub data: Option<Value>,
+    pub usage: Usage,
+    /// Steering that arrived too late to be used. Start the next turn with it.
+    pub leftover: Vec<Input>,
+}
+
+/// Per-turn receipts, local to the harness. The sender appends only on successful send,
+/// under one lock. The receiver takes one ticket per batch in that same FIFO order.
+/// Neither the ticket nor any database id is put in the text or sent over the wire.
+#[derive(Default)]
+pub struct Steering {
+    confirmed: Vec<bool>,
+}
+
+impl Steering {
+    /// Reserve the next batch before any work that might fail or complete out of order.
+    pub fn received(&mut self) -> usize {
+        let position = self.confirmed.len();
+        self.confirmed.push(false);
+        position
+    }
+    pub fn confirm(&mut self, position: usize) {
+        self.confirmed[position] = true;
+    }
+    /// Unread batches and those without an acknowledgement stay pending.
+    pub fn confirmed(&self, position: usize) -> bool {
+        self.confirmed.get(position).copied().unwrap_or(false)
+    }
+}
+
+#[async_trait]
+pub trait Runtime: Send + Sync {
+    fn capabilities(&self) -> Capabilities;
+    async fn models(&self) -> Result<Vec<ModelInfo>>;
+    /// Run one turn to its end. Errors are structured: `auth_required`, `rate_limited` (with
+    /// `data.retry_at` in Unix milliseconds when the provider says), `budget_exceeded`,
+    /// `unavailable` and so on, so the harness can wait, fall back or ask. The session from
+    /// `Started` stays usable after an error.
+    async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended>;
+    /// Adapters that can identify individual steering batches fill in receipts, including
+    /// when the turn fails. Others retain the original turn and leftover contract.
+    async fn turn_tracked(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+    ) -> Result<Ended> {
+        *receipts = None;
+        self.turn(req, events).await
+    }
+    /// Ask the runtime to shrink its own session. Returns the session to continue with.
+    async fn compact(&self, session: &str) -> Result<Option<String>> {
+        Ok(Some(session.to_string()))
+    }
+    /// The conversation was deleted: remove the runtime's own copy of it too, where it keeps one.
+    /// `false` means it has one and no way to delete it.
+    async fn forget(&self, _session: &str) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+/// Close a turn's steering and collect what nobody read. After this, sending fails.
+pub fn leftover(steer: &mut mpsc::Receiver<Vec<Input>>) -> Vec<Input> {
+    steer.close();
+    let mut late = Vec::new();
+    while let Ok(more) = steer.try_recv() {
+        late.extend(more);
+    }
+    late
+}

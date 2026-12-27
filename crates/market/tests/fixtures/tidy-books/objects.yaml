@@ -1,0 +1,48 @@
+types:
+  - name: tb_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: A shop whose books are kept.
+    title_field: name
+    fields:
+      - {name: name, title: Name, kind: text, required: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: plan, title: Plan, kind: select, options: [monthly, pilot]}
+      - {name: mailbox, title: Mailbox, kind: connection}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+      - name: paid_total
+        title: Paid to them so far
+        kind: money
+        rollup: {from: tb_payment, via: client, fn: sum, field: amount}
+    states:
+      states:
+        - {name: prospect, explain: Not started.}
+        - {name: active, explain: Books being kept.}
+        - {name: ended, explain: Finished., final: true}
+      transitions:
+        - {from: prospect, event: start, to: active, by: [owner, system]}
+        - {from: prospect, event: decline, to: ended, by: [owner, system]}
+        - {from: active, event: end, to: ended, by: [owner]}
+  - name: tb_payment
+    title: Payment
+    plural: Payments
+    icon: receipt
+    description: Money a client's customer paid, recorded with its bank reference.
+    title_field: reference
+    fields:
+      - {name: client, title: Client, kind: relation, to: tb_client, required: true}
+      - {name: amount, title: Amount, kind: money, required: true}
+      - {name: received_on, title: Received on, kind: date, required: true}
+      - {name: reference, title: Bank reference, kind: text, required_unless_owner: true}
+  - name: tb_session
+    title: Work session
+    plural: Work sessions
+    icon: clock
+    description: Hours spent on a client's books.
+    title_field: note
+    fields:
+      - {name: note, title: What was done, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: tb_client, required: true}
+      - {name: hours, title: Hours, kind: number, required: true}
+      - {name: on, title: Day, kind: date, required: true}

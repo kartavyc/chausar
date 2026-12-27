@@ -1,0 +1,309 @@
+import { ProfileField } from "./profile-field";
+import { Archive, ArchiveRestore, CirclePause, CirclePlay, Copy, MoreHorizontal, Trash2 } from "lucide-react";
+import { type Agent, type AgentUpdate, useAction, useOp } from "@/engine";
+import { t } from "@/i18n";
+import {
+  Button,
+  Empty,
+  ErrorNote,
+  Facts,
+  IconButton,
+  List,
+  Load,
+  Menu,
+  Page,
+  Row,
+  Section,
+  Segmented,
+  StateLabel,
+  Switch,
+  Time,
+  Waiting,
+  confirm,
+  duration,
+  toast,
+} from "@/kit";
+import type { ScreenProps } from "@/shell/feature";
+import { go, useQueryValue } from "@/shell/router";
+import { works } from "@/features/ai/ask";
+import { ModelPick } from "@/features/ai/model-pick";
+import { useProviders } from "@/features/ai/use-providers";
+import { useOwner } from "@/shell/role";
+import { CheckIns } from "./check-ins";
+import { Details } from "./details";
+import { Knows } from "./memory";
+import { Powers } from "./powers";
+import { Face } from "./use-agents";
+import { agentName } from "./names";
+import { useCan } from "@/shell/role";
+
+type Tab = "about" | "may" | "work" | "knows" | "details";
+export default function AgentScreen({ params }: ScreenProps) {
+  const id = params.id ?? "";
+  const q = useOp("agents.get", { id }, { topics: ["runs"] });
+  const [tab, setTab] = useQueryValue("tab");
+  const now = (tab ?? "about") as Tab;
+  const up = { to: "/agents", label: t("Agents") };
+  const a = q.data;
+  if (!a)
+    return (
+      <Page title={t("Agent")} up={up}>
+        {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Waiting />}
+      </Page>
+    );
+  return (
+    <Page
+      title={agentName(a)}
+      up={up}
+      lead={<Face agent={a} size={24} />}
+      actions={
+        <>
+          {a.state !== "active" && <StateLabel state={a.state} />}
+          {a.state !== "archived" && (
+            <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
+              {t("Message")}
+            </Button>
+          )}
+          <More a={a} />
+        </>
+      }
+      tools={
+        <Segmented<Tab>
+          label={t("Show")}
+          value={now}
+          onChange={(v) => setTab(v === "about" ? null : v)}
+          options={[
+            { value: "about", label: t("About") },
+            { value: "may", label: t("What it may do") },
+            { value: "work", label: t("Work") },
+            { value: "knows", label: t("What it knows") },
+            { value: "details", label: t("Details") },
+          ]}
+        />
+      }
+    >
+      {now === "about" ? (
+        <About key={a.id} a={a} />
+      ) : now === "may" ? (
+        <Powers a={a} />
+      ) : now === "work" ? (
+        <Work a={a} />
+      ) : now === "details" ? (
+        <Details key={a.id} a={a} />
+      ) : (
+        <Knows agent={a} />
+      )}
+    </Page>
+  );
+}
+
+function More({ a }: { a: Agent }) {
+  const { id } = a;
+  const pause = useAction("agents.pause");
+  const resume = useAction("agents.resume");
+  const archive = useAction("agents.archive");
+  const restore = useAction("agents.restore");
+  const copy = useAction("agents.duplicate", { onSuccess: (n) => go(`/agents/${n.id}`) });
+  const remove = useAction("agents.remove", { onSuccess: () => go("/agents", { replace: true }) });
+  // Only what this device may do: resuming, copying and bringing back are the owner's (Admin), and
+  // so is deleting for good; a viewer only looks.
+  const can = useCan();
+  return (
+    <Menu
+      trigger={<IconButton icon={MoreHorizontal} label={t("More")} plainTip />}
+      items={[
+        a.state === "paused"
+          ? can("agents.resume") && {
+              label: t("Resume"),
+              icon: CirclePlay,
+              onSelect: () => resume.mutate({ id }),
+            }
+          : a.state === "active" &&
+            can("agents.pause") && {
+              label: t("Pause"),
+              icon: CirclePause,
+              onSelect: () => pause.mutate({ id }),
+            },
+        can("agents.duplicate") && {
+          label: t("Make a copy"),
+          icon: Copy,
+          onSelect: () => copy.mutate({ id }),
+        },
+        // The lead keeps the place running, so it can be paused and never put away.
+        !a.lead && "separator",
+        !a.lead &&
+          (a.state === "archived"
+            ? can("agents.restore") && {
+                label: t("Bring back"),
+                icon: ArchiveRestore,
+                onSelect: () => restore.mutate({ id }),
+              }
+            : can("agents.archive") && {
+                label: t("Archive"),
+                icon: Archive,
+                onSelect: () => archive.mutate({ id }),
+              }),
+        !a.lead &&
+          can("agents.remove") && {
+            label: t("Delete"),
+            icon: Trash2,
+            danger: true,
+            onSelect: () =>
+              void confirm({
+                title: t("Delete {name}?", { name: agentName(a) }),
+                about: t("Its instructions and what only it knows go for good. Finished work stays."),
+                action: t("Delete"),
+                danger: true,
+              }).then((yes) => yes && remove.mutate({ id })),
+          },
+      ]}
+    />
+  );
+}
+
+/** Changes are kept as they are made: choices at once, words when leaving the field. */
+function About({ a }: { a: Agent }) {
+  const update = useAction("agents.update");
+  // What an agent is told and may do is the owner's to change (`agents.update` counts it as Admin).
+  const owner = useOwner();
+  if (owner === false) return <AboutRead a={a} />;
+  const save = (change: AgentUpdate) =>
+    update.mutate({ id: a.id, ...change }, { onSuccess: () => toast(t("Saved")) });
+  return (
+    <div>
+      <div className="mb-10 flex flex-col gap-4">
+        {!a.lead && (
+          <div className="flex gap-3 narrow:flex-col">
+            <ProfileField a={a} field="name" className="flex-1" label={t("Name")} />
+            <ProfileField a={a} field="role" className="flex-1" label={t("Job")} />
+          </div>
+        )}
+        <ProfileField a={a} field="description" label={t("What it is for")} />
+        <ProfileField a={a} field="instructions" label={t("How it should work")} />
+      </div>
+      {owner && a.state !== "archived" && <CheckIns a={a} />}
+      <Mind a={a} onChange={save} />
+      <Section title={t("While it works")}>
+        <div className="flex flex-col gap-3 pt-1">
+          <Switch
+            label={t("Show its plan and wait for your yes before it changes anything")}
+            checked={a.plan_first ?? false}
+            onChange={(plan_first) => save({ plan_first })}
+          />
+          <Switch
+            label={t("Read new messages at once instead of after the work in progress")}
+            checked={a.steer ?? true}
+            onChange={(steer) => save({ steer })}
+          />
+          <Switch
+            label={t("Let commands it runs use the internet")}
+            checked={a.network ?? false}
+            onChange={(network) =>
+              // Reaching the internet is more than it had: say so before it is saved.
+              void (
+                network
+                  ? confirm({
+                      title: t("Let {name} do more?", { name: agentName(a) }),
+                      about: t("Commands it runs in its folder may reach the internet."),
+                      action: t("Allow it"),
+                    })
+                  : Promise.resolve(true)
+              ).then((yes) => yes && save({ network }))
+            }
+          />
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+/** The same, as text, for someone who works here but does not own it. */
+function AboutRead({ a }: { a: Agent }) {
+  const yes = (v: boolean) => (v ? t("Yes") : t("No"));
+  return (
+    <div>
+      <p className="mb-4 text-sm text-mute">{t("Only the owner can change this.")}</p>
+      <Facts
+        rows={[
+          [t("Name"), agentName(a)],
+          [t("Job"), a.role],
+          [t("What it is for"), a.description],
+          [
+            t("How it should work"),
+            a.instructions && <p className="whitespace-pre-wrap">{a.instructions}</p>,
+          ],
+          [
+            t("Show its plan and wait for the owner's yes before it changes anything"),
+            yes(a.plan_first ?? false),
+          ],
+          [t("Read new messages at once instead of after the work in progress"), yes(a.steer ?? true)],
+          [t("Let commands it runs use the internet"), yes(a.network ?? false)],
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Which AI it thinks with. Nothing to choose until one works. */
+function Mind({ a, onChange }: { a: Agent; onChange: (v: AgentUpdate) => void }) {
+  const { list } = useProviders();
+  // The one chosen earlier stays in the list when it is out of order, so the choice is not hidden.
+  const able = list.filter((p) => works(p) || (p.connected && p.id === a.provider_id));
+  const usual = list.find((p) => p.default);
+  if (!able.length) return null;
+  return (
+    <Section title={t("Which AI it uses")}>
+      <div className="pt-1">
+        <ModelPick
+          value={a}
+          list={able}
+          keepEffort
+          usual={usual ? t("The usual one, {name}", { name: usual.name }) : t("The usual one")}
+          onChange={(v) =>
+            // An empty word clears a choice. Leaving it out would keep the old one.
+            onChange({ provider_id: v.provider_id ?? "", model: v.model ?? "", effort: v.effort })
+          }
+        />
+      </div>
+    </Section>
+  );
+}
+
+function Work({ a }: { a: Agent }) {
+  const runs = useOp("runs.list", { agent_id: a.id, limit: 100 });
+  return (
+    <Load
+      query={runs}
+      empty={
+        <Empty
+          title={t("{name} has not done anything yet", { name: agentName(a) })}
+          action={
+            <Button onClick={() => go(`/chat/new?with=${a.id}`)}>{t("Give it something to do")}</Button>
+          }
+        />
+      }
+    >
+      {(list) => (
+        <List>
+          {list.map((r) => (
+            <Row
+              key={r.id}
+              title={r.title}
+              sub={r.error?.message}
+              meta={
+                <>
+                  <StateLabel state={r.state} />
+                  {r.started_at && r.ended_at && (
+                    <span className="w-16 text-right">{duration(r.ended_at - r.started_at)}</span>
+                  )}
+                  <Time at={r.ended_at ?? r.created_at} className="w-20 text-right" />
+                </>
+              }
+              to={`/chat/${r.conversation_id}`}
+            />
+          ))}
+        </List>
+      )}
+    </Load>
+  );
+}

@@ -1,0 +1,191 @@
+{
+ "id": "advance-watch",
+ "title": "Tell the owner when a brand's advance is late",
+ "summary": "Each working day code finds a campaign that is still recruiting, whose advance was asked for by a day now past and has not been recorded, and tells you. Nothing starts and nobody is paid while it is missing.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaigns",
+    "kind": "tool",
+    "title": "Campaigns whose advance was due and has not come",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_campaign",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "recruiting"
+       },
+       {
+        "field": "advance_due_by",
+        "op": "lt",
+        "value": "{{ today }}"
+       },
+       {
+        "field": "advance_chased_on",
+        "op": "empty"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each campaign",
+    "config": {
+     "items": "{{ nodes.campaigns.output.rows }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "missing",
+    "kind": "condition",
+    "title": "Still no advance?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.brand.output.fields.advance_received_on | default('') }}",
+       "op": "empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "human",
+    "title": "The advance has not arrived",
+    "config": {
+     "question": "{{ item.fields.brand_name }} was asked to pay the advance for {{ item.fields.name }} by {{ item.fields.advance_due_by }} and it has not been recorded. No creator has been told to start and none is paid. Ask the brand yourself, or tell the creators the start is moved.",
+     "choices": [
+      {
+       "id": "chased",
+       "label": "I have asked them"
+      }
+     ]
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "chased",
+    "kind": "tool",
+    "title": "Note that you asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "advance_chased_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "arrived",
+    "kind": "end",
+    "title": "The advance has arrived",
+    "config": {},
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaigns"
+   },
+   {
+    "from": "campaigns",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "brand",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "brand",
+    "to": "missing"
+   },
+   {
+    "from": "missing",
+    "to": "late",
+    "port": "yes"
+   },
+   {
+    "from": "missing",
+    "to": "arrived",
+    "port": "no"
+   },
+   {
+    "from": "late",
+    "to": "chased"
+   }
+  ]
+ }
+}

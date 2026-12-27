@@ -1,0 +1,46 @@
+# An answer that is not there is asked for by name, and nothing is guessed. Every approval is the
+# scenario's, standing in for the owner as a test.
+id: half-the-answers
+title: Somebody answers only half of the questions
+kind: missing_information
+model:
+  - when: "- not_now:"
+    step: 6
+    data: {"intent": "interested", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 6
+    data: {"intent": "yes", "summary": "She agrees.", "asks_to_stop": false}
+  - when: "- not_now:"
+    step: 8
+    data: {"intent": "interested", "summary": "She answers three of the five questions.", "asks_to_stop": false}
+  - when: "Say what they mean"
+    step: 8
+    data: {"intent": "answers", "summary": "She answers three of the five questions.", "asks_to_stop": false}
+  - when: "answered our five questions"
+    step: 8
+    data: {"roles": ["Product Manager"], "cities": ["Bengaluru"], "employer": "", "site": "", "works_now": true, "done": ["I ran the billing product for 3 years"]}
+steps:
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Asha Verma", "phone": "+447700900124", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "asha@verma.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
+      expect: {"output": {"ok": true}}
+  - workflow: {"id": "new-sign-up", "expect": {}}
+  - owner: {"op": "careers.lead_pick", "input": {"name": "Asha Verma"}, "expect": {"output": {"name": "Asha Verma"}}}
+  # The next round ties her file to the candidate and prepares the invitation.
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - reply: {"from": "asha@verma.example", "text": "Yes", "expect": "reply"}
+  - approve: {"expect": 1}
+  - reply:
+      from: "asha@verma.example"
+      text: "Product manager, in Bengaluru please. I ran the billing product for 3 years."
+      expect: "reply"
+  - approve: {"expect": 1}
+  - call:
+      op: "sandbox.outbox"
+      input: {"to": "asha@verma.example", "contains": "where you work now"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: "objects.query"
+      input: {"type": "js_client", "where": [{"field": "name", "op": "eq", "value": "Asha Verma"}, {"field": "state", "op": "eq", "value": "joining"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}

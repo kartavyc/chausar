@@ -1,0 +1,423 @@
+//! Web addresses that start workflows: `POST /hooks/{id}`.
+//!
+//! A call is checked, its keys and its run are saved in one transaction, and only then is it
+//! acknowledged. The work itself happens afterwards.
+
+use crate::def::{HookCheck, HookFilter, TriggerConfig};
+use crate::engine::store::Source;
+use crate::library;
+use crate::trigger::{self, Trigger};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use chausar_kernel::rusqlite::{Connection, params};
+use chausar_kernel::{Error, Kernel, MINUTE, Ms, Result, SECOND, Secret, Tx};
+use chrono_tz::Tz;
+use hmac::{Hmac, KeyInit, Mac};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+const MAX_BODY: usize = 1024 * 1024;
+/// A signed time may be this far from ours.
+const FRESH: Ms = 5 * MINUTE;
+const PER_MINUTE: u32 = 120;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Hook {
+    pub id: String,
+    pub workflow_id: String,
+    pub node_id: String,
+    pub title: String,
+    /// Put this after the address Chausar is reached at.
+    pub path: String,
+    pub check: HookCheck,
+    /// Off until the workflow is live.
+    pub enabled: bool,
+    pub last_at: Option<Ms>,
+}
+pub fn list(c: &Connection, ws: &str, workflow_id: Option<&str>) -> Result<Vec<Hook>> {
+    let mut out = vec![];
+    for w in library::list(c, ws, false)? {
+        if workflow_id.is_some_and(|id| id != w.id) {
+            continue;
+        }
+        for t in trigger::of_workflow(c, &w.id)? {
+            if let TriggerConfig::Webhook { check, .. } = t.config {
+                out.push(Hook {
+                    path: format!("/hooks/{}", t.id),
+                    id: t.id,
+                    workflow_id: w.id.clone(),
+                    node_id: t.node_id,
+                    title: w.title.clone(),
+                    check,
+                    enabled: t.enabled,
+                    last_at: t.last_at,
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+pub(crate) fn vault_name(id: &str) -> String {
+    format!("hook:{id}:secret")
+}
+/// The secret of a hook, made the first time someone asks for it.
+pub fn secret(k: &Kernel, tx: &Tx, id: &str) -> Result<Secret> {
+    if let Some(s) = k.vault().get_in(tx, &vault_name(id))? {
+        return Ok(s);
+    }
+    rotate(k, tx, id, None)
+}
+/// A new secret, or one the other service gave you. The old one stops working at once.
+pub fn rotate(k: &Kernel, tx: &Tx, id: &str, given: Option<&str>) -> Result<Secret> {
+    let s = match given.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) if s.len() < 16 => {
+            return Err(Error::invalid("That secret is too short.").recovery("Use at least 16 characters."));
+        }
+        Some(s) => Secret::new(s),
+        None => {
+            Secret::new(format!("whsec_{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()))
+        }
+    };
+    k.vault().put(tx, &vault_name(id), &s)?;
+    Ok(s)
+}
+
+#[derive(Debug, PartialEq)]
+enum Refusal {
+    /// No such address, or not live. The same answer for both, so addresses cannot be probed.
+    Nobody,
+    Wrong,
+    Old,
+}
+fn same(a: &[u8], b: &[u8]) -> bool {
+    // Comparing digests takes the same time wherever the two differ.
+    Sha256::digest(a) == Sha256::digest(b)
+}
+fn mac(secret: &str, parts: &[&[u8]]) -> Result<String, Refusal> {
+    let mut m = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| Refusal::Wrong)?;
+    for p in parts {
+        m.update(p);
+    }
+    Ok(hex::encode(m.finalize().into_bytes()))
+}
+/// Whether the caller knows the secret. Returns the signature, which stands for this exact call.
+fn admit(
+    check: HookCheck,
+    secret: &str,
+    h: &HeaderMap,
+    body: &[u8],
+    now: Ms,
+) -> Result<Option<String>, Refusal> {
+    let get = |n: &str| h.get(n).and_then(|v| v.to_str().ok()).map(str::trim);
+    match check {
+        HookCheck::Secret => {
+            let given = get("x-chausar-secret")
+                .or_else(|| {
+                    get("authorization")
+                        .and_then(|a| a.split_once(' '))
+                        .filter(|a| a.0.eq_ignore_ascii_case("bearer"))
+                        .map(|a| a.1.trim())
+                })
+                .ok_or(Refusal::Wrong)?;
+            same(given.as_bytes(), secret.as_bytes()).then_some(None).ok_or(Refusal::Wrong)
+        }
+        HookCheck::Signature => {
+            let line =
+                get("x-chausar-signature").or_else(|| get("stripe-signature")).ok_or(Refusal::Wrong)?;
+            let parts: Vec<(&str, &str)> = line.split(',').filter_map(|p| p.trim().split_once('=')).collect();
+            let t = parts.iter().find(|p| p.0 == "t").map(|p| p.1).ok_or(Refusal::Wrong)?;
+            let want = mac(secret, &[t.as_bytes(), b".", body])?;
+            let found = parts
+                .iter()
+                .filter(|p| p.0 == "v1")
+                .any(|p| same(p.1.to_lowercase().as_bytes(), want.as_bytes()));
+            if !found {
+                return Err(Refusal::Wrong);
+            }
+            let at = t.parse::<i64>().map_err(|_| Refusal::Wrong)?.saturating_mul(SECOND);
+            if now.abs_diff(at) > FRESH as u64 {
+                return Err(Refusal::Old);
+            }
+            Ok(Some(want))
+        }
+        HookCheck::BodySignature => {
+            let given =
+                get("x-hub-signature-256").and_then(|s| s.strip_prefix("sha256=")).ok_or(Refusal::Wrong)?;
+            let want = mac(secret, &[body])?;
+            same(given.to_lowercase().as_bytes(), want.as_bytes()).then_some(Some(want)).ok_or(Refusal::Wrong)
+        }
+    }
+}
+/// Headers a workflow may see: not the ones that prove who is calling.
+fn shown(h: &HeaderMap) -> Map<String, Value> {
+    h.iter()
+        .filter(|(n, _)| {
+            let n = n.as_str();
+            !matches!(n, "authorization" | "cookie" | "x-chausar-secret" | "proxy-authorization")
+                && !n.contains("signature")
+                && !n.contains("token")
+                && !n.contains("secret")
+                && !n.contains("api-key")
+                && !n.contains("apikey")
+                && !n.contains("cookie")
+        })
+        .filter_map(|(n, v)| Some((n.as_str().to_string(), json!(v.to_str().ok()?))))
+        .collect()
+}
+fn read_body(h: &HeaderMap, body: &[u8]) -> Value {
+    let kind = h.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_lowercase();
+    if body.is_empty() {
+        return Value::Null;
+    }
+    if kind.contains("x-www-form-urlencoded") {
+        let pairs = reqwest::Url::parse(&format!("http://form.invalid/?{}", String::from_utf8_lossy(body)));
+        return pairs.map_or(Value::Null, |u| {
+            Value::Object(u.query_pairs().map(|(k, v)| (k.into_owned(), json!(v))).collect())
+        });
+    }
+    serde_json::from_slice(body).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(body).into_owned()))
+}
+/// What the sender calls this delivery, if it says.
+fn delivery(t: &TriggerConfig, h: &HeaderMap, input: &Value) -> Option<String> {
+    if let TriggerConfig::Webhook { dedupe: Some(d), .. } = t {
+        let ctx = crate::expr::context(&json!({"trigger": input}));
+        return crate::expr::fill(d, &ctx).ok().map(|v| crate::expr::text(&v)).filter(|s| !s.is_empty());
+    }
+    let named = ["x-chausar-delivery", "webhook-id", "x-github-delivery", "idempotency-key", "x-event-id"];
+    named.iter().find_map(|n| h.get(*n)?.to_str().ok().map(str::to_string)).or_else(|| {
+        // Stripe names the event inside.
+        h.contains_key("stripe-signature").then(|| input["body"]["id"].as_str().map(str::to_string)).flatten()
+    })
+}
+
+#[derive(Clone)]
+struct Doorman {
+    k: Kernel,
+    /// Calls per hook in the current minute.
+    recent: Arc<Mutex<HashMap<String, (Ms, u32)>>>,
+}
+impl Doorman {
+    fn crowded(&self, id: &str) -> bool {
+        let minute = self.k.now() / MINUTE;
+        let mut r = self.recent.lock().unwrap_or_else(|p| p.into_inner());
+        if r.len() > 10_000 {
+            r.retain(|_, v| v.0 == minute);
+            if r.len() > 10_000 && !r.contains_key(id) {
+                return true;
+            }
+        }
+        let e = r.entry(id.into()).or_insert((minute, 0));
+        if e.0 != minute {
+            *e = (minute, 0);
+        }
+        e.1 += 1;
+        e.1 > PER_MINUTE
+    }
+}
+fn say(code: StatusCode, body: Value) -> Response {
+    (code, Json(body)).into_response()
+}
+async fn receive(
+    State(d): State<Doorman>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if d.crowded(&id) {
+        let mut r = say(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"ok": false, "error": "Too many calls. Try again in a minute."}),
+        );
+        r.headers_mut().insert("retry-after", axum::http::HeaderValue::from_static("60"));
+        return r;
+    }
+    let k = d.k.clone();
+    match tokio::task::spawn_blocking(move || accept(&k, &id, &query, &headers, &body)).await {
+        Ok(Ok(Ok(run))) => match run {
+            Delivery::Started(run) => say(StatusCode::ACCEPTED, json!({"ok": true, "run_id": run})),
+            Delivery::Duplicate => say(StatusCode::OK, json!({"ok": true, "duplicate": true})),
+            Delivery::Filtered => say(StatusCode::OK, json!({"ok": true, "filtered": true})),
+        },
+        Ok(Ok(Err(Refusal::Nobody))) => {
+            say(StatusCode::NOT_FOUND, json!({"ok": false, "error": "Nothing is listening here."}))
+        }
+        Ok(Ok(Err(Refusal::Wrong))) => say(
+            StatusCode::UNAUTHORIZED,
+            json!({"ok": false, "error": "The secret or signature is not right."}),
+        ),
+        Ok(Ok(Err(Refusal::Old))) => {
+            say(StatusCode::UNAUTHORIZED, json!({"ok": false, "error": "The signed time is too old."}))
+        }
+        other => {
+            // Not saved, so the sender must try again.
+            tracing::error!(error = ?other, "could not accept a web call");
+            say(
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"ok": false, "error": "Could not save this. Try again."}),
+            )
+        }
+    }
+}
+#[derive(Debug)]
+enum Delivery {
+    Started(String),
+    Duplicate,
+    Filtered,
+}
+type Admitted = Result<Delivery, Refusal>;
+
+pub(crate) fn valid(rules: &[HookFilter]) -> bool {
+    rules.len() <= 16
+        && rules.iter().enumerate().all(|(i, r)| {
+            !r.equals.trim().is_empty()
+                && r.equals.len() <= 512
+                && r.path.len() <= 256
+                && r.path.split('.').all(|part| {
+                    !part.is_empty()
+                        && part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                })
+                && !rules[..i].iter().any(|earlier| {
+                    let overlap = |a: &str, b: &str| {
+                        a.strip_prefix(b).is_some_and(|s| s.is_empty() || s.starts_with('.'))
+                    };
+                    overlap(&earlier.path, &r.path) || overlap(&r.path, &earlier.path)
+                })
+        })
+}
+
+pub(crate) fn matches(rules: &[HookFilter], body: &Value) -> bool {
+    valid(rules)
+        && rules.iter().all(|r| {
+            r.path.split('.').try_fold(body, |at, key| at.get(key)).and_then(Value::as_str)
+                == Some(r.equals.as_str())
+        })
+}
+fn accept(
+    k: &Kernel,
+    id: &str,
+    query: &HashMap<String, String>,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<Admitted> {
+    let found: Option<Trigger> = k.db().read(|c| trigger::get(c, id))?.filter(|t| t.enabled);
+    let Some(t) = found else { return Ok(Err(Refusal::Nobody)) };
+    let TriggerConfig::Webhook { check, ref only, .. } = t.config else { return Ok(Err(Refusal::Nobody)) };
+    let Some(secret) = k.vault().get(&vault_name(id))? else { return Ok(Err(Refusal::Nobody)) };
+    let now = k.now();
+    let signature = match admit(check, secret.expose(), headers, body, now) {
+        Ok(s) => s,
+        Err(r) => return Ok(Err(r)),
+    };
+    let tz: Tz = k
+        .db()
+        .read(|c| crate::schedule::zone(&chausar_kernel::base::workspace(c, &t.workspace_id)?.timezone))?;
+    let input = json!({
+        "body": read_body(headers, body), "headers": shown(headers), "query": query,
+        "received_at": crate::engine::data::iso(now, tz),
+    });
+    if !matches(only, &input["body"]) {
+        return Ok(Ok(Delivery::Filtered));
+    }
+    let name = delivery(&t.config, headers, &input);
+    k.db().write_as("system:workflows", |tx| {
+        // Parsing large bodies happens outside the writer. A pause, republish or key
+        // rotation while doing that must win before reserving the delivery or starting work.
+        let Some(current) = trigger::get(tx, id)?.filter(|row| row.enabled && row.config == t.config) else {
+            return Ok(Err(Refusal::Nobody));
+        };
+        let Some(active) = k.vault().get_in(tx, &vault_name(id))? else {
+            return Ok(Err(Refusal::Nobody));
+        };
+        if !same(active.expose().as_bytes(), secret.expose().as_bytes()) {
+            return Ok(Err(Refusal::Wrong));
+        }
+        if let Some(s) = &signature {
+            // The delivery name is not signed, so the signature itself also counts only once.
+            let new = tx.execute(
+                "INSERT OR IGNORE INTO workflow_fires(trigger_id,key,note,at) VALUES(?,?,'signature',?)",
+                params![t.id, format!("sig:{s}"), tx.now],
+            )?;
+            if new == 0 {
+                return Ok(Ok(Delivery::Duplicate));
+            }
+        }
+        let key = match &name {
+            Some(n) => format!("call:{}", n.chars().take(300).collect::<String>()),
+            None => format!("call:{}", chausar_kernel::new_id("in")),
+        };
+        let run = trigger::fire(tx, &current, Source::Webhook, &key, input, None, vec![])?;
+        Ok(Ok(run.map_or(Delivery::Duplicate, Delivery::Started)))
+    })
+}
+
+pub struct Hooks;
+impl chausar_server::Routes for Hooks {
+    fn routes(&self, k: &Kernel) -> axum::Router {
+        axum::Router::new()
+            .route("/hooks/{id}", post(receive))
+            .layer(DefaultBodyLimit::max(MAX_BODY))
+            .with_state(Doorman { k: k.clone(), recent: Arc::default() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const S: &str = "whsec_0123456789abcdef";
+    fn h(pairs: &[(&'static str, String)]) -> HeaderMap {
+        pairs.iter().map(|(n, v)| (axum::http::HeaderName::from_static(n), v.parse().unwrap())).collect()
+    }
+    #[test]
+    fn each_check_accepts_the_right_caller_only() {
+        let now = 1_767_587_400_000;
+        let secret = |v: &str| admit(HookCheck::Secret, S, &h(&[("authorization", v.into())]), b"x", now);
+        assert_eq!(secret(&format!("Bearer {S}")), Ok(None));
+        assert_eq!(secret("Bearer nope"), Err(Refusal::Wrong));
+        assert_eq!(admit(HookCheck::Secret, S, &h(&[]), b"x", now), Err(Refusal::Wrong));
+        let sign = |t: i64, body: &[u8]| {
+            format!("t={t},v1={}", mac(S, &[t.to_string().as_bytes(), b".", body]).unwrap())
+        };
+        let t = now / 1000;
+        let signed = |line: String, body: &[u8]| {
+            admit(HookCheck::Signature, S, &h(&[("x-chausar-signature", line)]), body, now)
+        };
+        assert!(signed(sign(t, b"hi"), b"hi").unwrap().is_some());
+        assert_eq!(signed(sign(t, b"hi"), b"ho"), Err(Refusal::Wrong));
+        assert_eq!(signed(sign(t - 600, b"hi"), b"hi"), Err(Refusal::Old));
+        let hub = format!("sha256={}", mac(S, &[b"hi"]).unwrap());
+        assert!(
+            admit(HookCheck::BodySignature, S, &h(&[("x-hub-signature-256", hub.clone())]), b"hi", now)
+                .is_ok()
+        );
+        assert_eq!(
+            admit(HookCheck::BodySignature, S, &h(&[("x-hub-signature-256", hub)]), b"ho", now),
+            Err(Refusal::Wrong)
+        );
+    }
+    #[test]
+    fn proofs_stay_out_of_the_journal() {
+        let seen = shown(&h(&[
+            ("authorization", "Bearer x".into()),
+            ("x-hub-signature-256", "s".into()),
+            ("x-gitlab-token", "t".into()),
+            ("x-github-event", "push".into()),
+        ]));
+        assert_eq!(seen.keys().collect::<Vec<_>>(), ["x-github-event"]);
+    }
+    #[test]
+    fn bodies_are_read_by_type() {
+        let form = h(&[("content-type", "application/x-www-form-urlencoded".into())]);
+        assert_eq!(read_body(&form, b"a=1&b=x%20y"), json!({"a": "1", "b": "x y"}));
+        assert_eq!(read_body(&h(&[]), b"{\"a\":1}"), json!({"a": 1}));
+        assert_eq!(read_body(&h(&[]), b"plain"), json!("plain"));
+    }
+}

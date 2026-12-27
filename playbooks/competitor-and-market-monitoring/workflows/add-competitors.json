@@ -1,0 +1,233 @@
+{
+ "id": "add-competitors",
+ "title": "Record a client's rivals",
+ "summary": "You paste the client's rivals, one to a line, with the website, the pages to look at, any firm with a similar name and whether the company's shares are traded. Code makes a record of each, ties it to the client and sets aside a rival the client already has under that name.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Make a record of each line",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "cm_competitor",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Name": "name",
+       "Website": "website",
+       "Pages": "pages",
+       "Not to confuse": "not_to_confuse",
+       "Listed": "listed_company"
+      }
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the client",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "client": "{{ trigger.client_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "me",
+    "kind": "tool",
+    "title": "This rival",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "same",
+    "kind": "tool",
+    "title": "Rivals with this name",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_competitor",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ trigger.client_id }}"
+       },
+       {
+        "field": "name",
+        "op": "eq",
+        "value": "{{ nodes.me.output.fields.name }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "watching"
+       }
+      ],
+      "limit": 5
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "twice",
+    "kind": "condition",
+    "title": "Already there?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.same.output.rows | length }}",
+       "op": "gt",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "set_aside",
+    "kind": "tool",
+    "title": "Set it aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item }}",
+      "event": "drop"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "kept",
+    "kind": "end",
+    "title": "Kept",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "to": "tie",
+    "port": "item"
+   },
+   {
+    "from": "rows",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "tie",
+    "to": "me"
+   },
+   {
+    "from": "me",
+    "to": "same"
+   },
+   {
+    "from": "same",
+    "to": "twice"
+   },
+   {
+    "from": "twice",
+    "to": "set_aside",
+    "port": "yes"
+   },
+   {
+    "from": "twice",
+    "to": "kept",
+    "port": "no"
+   }
+  ],
+  "inputs": [
+   {
+    "id": "client_id",
+    "label": "Client",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The rivals, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ]
+ }
+}

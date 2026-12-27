@@ -1,0 +1,519 @@
+//! What is known about each provider, and the one place that changes it.
+
+use super::Look;
+use super::service::AccountService;
+use super::why::{explain, needs_an_answer};
+use crate::backend::*;
+use crate::hub::Choice;
+use crate::runtime::{Capabilities, ModelInfo};
+use chausar_kernel::rusqlite::{self, OptionalExtension, params};
+use chausar_kernel::{
+    Code, Error, Migration, Ms, NewEvent, Result, Tx, enum_col, enum_str, json_col, machine,
+};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { module: "providers", version: 1, sql: include_str!("schema.sql") },
+    Migration { module: "providers", version: 2, sql: include_str!("answers.sql") },
+    Migration { module: "providers", version: 3, sql: include_str!("allowed.sql") },
+];
+
+machine! {
+    /// What the owner sees about a provider. Every state can follow every other, because programs
+    /// are installed, signed out and broken without asking us.
+    ProviderMachine: "provider" on "providers";
+    states ProviderState {
+        NotInstalled = "not_installed" ("It is not installed on this computer."),
+        Off = "off" ("It is not in use."),
+        NeedsSignIn = "needs_sign_in" ("It needs you to sign in or enter a key."),
+        Unhealthy = "unhealthy" ("It is not working, or has not been shown to work yet."),
+        Ready = "ready" ("It has answered, and nothing says it stopped working."),
+    }
+    events ProviderEvent {
+        Missing = "missing", Rest = "rest", AskSignIn = "ask_sign_in", Fail = "fail", Prove = "prove",
+    }
+    NotInstalled: Rest => Off, AskSignIn => NeedsSignIn, Fail => Unhealthy, Prove => Ready;
+    Off: Missing => NotInstalled, AskSignIn => NeedsSignIn, Fail => Unhealthy, Prove => Ready;
+    NeedsSignIn: Missing => NotInstalled, Rest => Off, Fail => Unhealthy, Prove => Ready;
+    Unhealthy: Missing => NotInstalled, Rest => Off, AskSignIn => NeedsSignIn, Prove => Ready;
+    Ready: Missing => NotInstalled, Rest => Off, AskSignIn => NeedsSignIn, Fail => Unhealthy;
+}
+impl ProviderState {
+    fn event(self) -> ProviderEvent {
+        match self {
+            ProviderState::NotInstalled => ProviderEvent::Missing,
+            ProviderState::Off => ProviderEvent::Rest,
+            ProviderState::NeedsSignIn => ProviderEvent::AskSignIn,
+            ProviderState::Unhealthy => ProviderEvent::Fail,
+            ProviderState::Ready => ProviderEvent::Prove,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    /// A program on this computer with its own sign-in, such as Codex.
+    Program,
+    /// A company's service, paid with a key.
+    Api,
+    /// Models that run on this computer or the owner's own server.
+    Local,
+}
+
+/// How to reach a provider that is not in the list, or has moved.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reach {
+    /// Explicit grants are required even for a personal workspace. Existing setups are unchanged.
+    pub scoped: bool,
+    /// A key replacement invalidates the previous runtime, even mid-turn. This is an opaque
+    /// vault slot identifier. No credential is included in provider settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<AccountService>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manual_model: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub base_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub command: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// More addresses a program may reach than those of its service.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    /// The owner added it, so the owner can remove it.
+    pub custom: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Provider {
+    /// Extra named key using that service's native protocol and locked address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<AccountService>,
+    /// Owner-entered model instead of server discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_model: Option<String>,
+    pub id: String,
+    pub name: String,
+    pub kind: ProviderKind,
+    pub state: ProviderState,
+    /// The owner said it may be used. Agents only ever use connected providers.
+    pub connected: bool,
+    /// Used when an agent has no choice of its own.
+    pub default: bool,
+    /// Added by the owner, so it can be removed.
+    pub custom: bool,
+    pub version: Option<String>,
+    /// Who is signed in. Hidden from agents.
+    pub account: Option<String>,
+    pub base_url: Option<String>,
+    pub models: Vec<ModelInfo>,
+    pub capabilities: Option<Capabilities>,
+    /// How much of the plan is used, where the provider tells.
+    pub limits: Vec<Limit>,
+    /// Why it is not ready, or what to expect, in plain words.
+    pub reason: Option<String>,
+    /// The next thing to do about it.
+    pub fix: Option<Fix>,
+    /// What Chausar cannot control about it. Show it before it is chosen.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// For one with a `note`, in a business: whether the owner lets it work there
+    /// (`providers.allow_work`). Empty where that needs no permission.
+    #[serde(default)]
+    pub works_here: Option<bool>,
+    /// What connecting it does outside Chausar. Show it, and pass `agreed` to `providers.connect` only
+    /// after the owner said yes. Empty once it is connected.
+    #[serde(default)]
+    pub before_connect: Option<String>,
+    /// Addresses the owner lets it reach besides those of its service. Only for programs.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+    /// Where the owner makes a key for it. Empty when it needs none.
+    #[serde(default)]
+    pub key_page: Option<String>,
+    /// When it was last asked how it is. Empty if never.
+    pub checked_at: Option<Ms>,
+    /// When a model last really answered with this key, address and account. Empty if never, and
+    /// then it is not ready.
+    pub answered_at: Option<Ms>,
+    #[serde(skip)]
+    pub glanced_at: Option<Ms>,
+    #[serde(skip)]
+    pub known_as: Option<String>,
+    #[serde(skip)]
+    pub disabled: bool,
+    #[serde(skip)]
+    pub spent: bool,
+    #[serde(skip)]
+    pub reach: Reach,
+}
+
+/// With a single connected provider there is nothing to choose, so it is the default.
+const COLUMNS: &str = "*, CASE WHEN EXISTS(SELECT 1 FROM provider_choices WHERE position=0)
+    THEN EXISTS(SELECT 1 FROM provider_choices c WHERE c.position=0 AND c.provider_id=providers.id)
+    ELSE connected_at IS NOT NULL AND (SELECT COUNT(*) FROM providers WHERE connected_at IS NOT NULL)=1 END AS is_default";
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
+    let reach: Reach = json_col(r, "setup")?;
+    let json = |name: &str| -> rusqlite::Result<Option<Value>> {
+        let raw: Option<String> = r.get(name)?;
+        Ok(raw.and_then(|t| serde_json::from_str(&t).ok()))
+    };
+    Ok(Provider {
+        service: reach.service,
+        manual_model: reach.manual_model.clone(),
+        id: r.get("id")?,
+        name: r.get("name")?,
+        kind: enum_col(r, "kind")?,
+        state: enum_col(r, "state")?,
+        connected: r.get::<_, Option<Ms>>("connected_at")?.is_some(),
+        default: r.get("is_default")?,
+        custom: reach.custom,
+        version: r.get("version")?,
+        account: r.get("account")?,
+        base_url: Some(reach.base_url.clone()).filter(|u| !u.is_empty()),
+        models: json_col(r, "models")?,
+        capabilities: json("capabilities")?.and_then(|v| serde_json::from_value(v).ok()),
+        limits: json_col(r, "limits")?,
+        reason: r.get("reason")?,
+        fix: json("fix")?.and_then(|v| serde_json::from_value(v).ok()),
+        note: None,
+        works_here: None,
+        before_connect: None,
+        hosts: reach.hosts.clone(),
+        key_page: None,
+        checked_at: r.get("checked_at")?,
+        glanced_at: r.get("glanced_at")?,
+        answered_at: r.get("answered_at")?,
+        known_as: r.get("known_as")?,
+        disabled: r.get("disabled")?,
+        spent: r.get("spent")?,
+        reach,
+    })
+}
+pub fn list(c: &rusqlite::Connection) -> Result<Vec<Provider>> {
+    let mut q = c.prepare_cached(&format!("SELECT {COLUMNS} FROM providers ORDER BY created_at, rowid"))?;
+    let all = q.query_map([], row)?.collect::<rusqlite::Result<_>>()?;
+    Ok(all)
+}
+pub fn get(c: &rusqlite::Connection, id: &str) -> Result<Provider> {
+    c.query_row(&format!("SELECT {COLUMNS} FROM providers WHERE id=?"), [id], row)
+        .optional()?
+        .ok_or_else(|| Error::not_found("provider", id))
+}
+
+/// Make sure a provider has a row. The name follows the program, the rest is the owner's.
+pub fn ensure(tx: &Tx, id: &str, name: &str, kind: ProviderKind, reach: &Reach) -> Result<()> {
+    tx.execute(
+        "INSERT INTO providers(id,name,kind,state,setup,created_at,updated_at) VALUES(?1,?2,?3,'not_installed',?4,?5,?5)
+         ON CONFLICT(id) DO UPDATE SET name=?2, kind=?3",
+        params![id, name, enum_str(&kind)?, serde_json::to_string(reach)?, tx.now],
+    )?;
+    Ok(())
+}
+pub fn set_reach(tx: &Tx, id: &str, reach: &Reach) -> Result<()> {
+    tx.execute("UPDATE providers SET setup=? WHERE id=?", params![serde_json::to_string(reach)?, id])?;
+    Ok(())
+}
+
+fn go(tx: &Tx, p: &Provider, to: ProviderState, reason: Option<&str>) -> Result<()> {
+    if p.state != to {
+        tx.advance::<ProviderMachine>(&p.id, to.event(), reason)?;
+    }
+    Ok(())
+}
+fn told(tx: &Tx, id: &str) -> Result<()> {
+    tx.emit(NewEvent {
+        workspace_id: None,
+        topic: "providers".into(),
+        kind: "updated".into(),
+        entity_id: id.into(),
+        data: json!({}),
+    })?;
+    Ok(())
+}
+/// Whoever waits for this provider can go on. `default` is what runs wait for when nothing was chosen.
+fn wake(tx: &Tx, p: &Provider) -> Result<()> {
+    if p.state == ProviderState::Ready && p.connected {
+        tx.wake_jobs(&format!("provider:{}", p.id))?;
+        if p.default {
+            tx.wake_jobs("provider:default")?;
+        }
+    }
+    Ok(())
+}
+
+/// Who is signed in, as a short mark. A changed plan behind the comma is still the same account.
+fn mark(account: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    account.split(", ").next().hash(&mut h);
+    format!("{:08x}", h.finish() as u32)
+}
+
+/// Take in what a check found. A check never makes anything `ready` that has not answered.
+pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
+    let before = get(tx, id)?;
+    if before.disabled {
+        return Ok(before);
+    }
+    let now_as = h.account.as_deref().map(mark);
+    let other = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
+    // Signed out, and it never says who it is: whoever signs in next may be someone else.
+    let anyone =
+        h.found == Found::NeedsSignIn && before.kind == ProviderKind::Program && before.known_as.is_none();
+    let (answered, spent) = (before.answered_at.is_some() && !other && !anyone, before.spent && !other);
+    let known_trouble = before.state == ProviderState::Unhealthy && !other && needs_an_answer(&before.fix);
+    let test = || Some(Fix::new(FixKind::Test, format!("Test {}", before.name)));
+
+    let found = |to: ProviderState| (to, h.reason.clone(), h.fix.clone());
+    let (to, reason, fix) = match h.found {
+        Found::NeedsSignIn => found(ProviderState::NeedsSignIn),
+        Found::NotInstalled => found(ProviderState::NotInstalled),
+        Found::Broken => found(ProviderState::Unhealthy),
+        // Discovery can queue behind a sign-in check. Finding an executable says nothing
+        // about the account, so keep the result and the action that lets the owner sign in.
+        Found::Unproven if how == Look::Glance && before.state == ProviderState::NeedsSignIn => {
+            (ProviderState::NeedsSignIn, before.reason.clone(), before.fix.clone())
+        }
+        Found::Proven | Found::Unproven if !before.connected && !answered => {
+            let there = format!("{} can be used once you connect it.", before.name);
+            (ProviderState::Off, h.reason.clone().or(Some(there)), None)
+        }
+        // Being signed in does not end trouble that only an answer can end.
+        Found::Proven | Found::Unproven if spent || known_trouble => {
+            (ProviderState::Unhealthy, before.reason.clone(), before.fix.clone())
+        }
+        Found::Proven if answered => (ProviderState::Ready, None, None),
+        Found::Unproven if answered => match before.state {
+            ProviderState::Unhealthy => (ProviderState::Unhealthy, before.reason.clone(), test()),
+            ProviderState::Ready => (ProviderState::Ready, before.reason.clone(), before.fix.clone()),
+            _ => (ProviderState::Ready, None, None),
+        },
+        Found::Proven => {
+            let quiet = format!("{} is set up, but no model has answered yet.", before.name);
+            (ProviderState::Unhealthy, Some(quiet), test())
+        }
+        Found::Unproven => (ProviderState::Unhealthy, h.reason.clone(), h.fix.clone().or_else(test)),
+    };
+    let gone = matches!(to, ProviderState::NotInstalled | ProviderState::NeedsSignIn);
+    let keep =
+        |new: &Option<String>, old: &Option<String>| new.clone().or_else(|| old.clone().filter(|_| !gone));
+    let models = if h.models.is_empty() && !gone { &before.models } else { &h.models };
+    let limits = if h.limits.is_empty() && h.found == Found::Unproven { &before.limits } else { &h.limits };
+    let version = h.version.clone().or(before.version.clone().filter(|_| to != ProviderState::NotInstalled));
+    tx.execute(
+        "UPDATE providers SET version=?, account=?, reason=?, fix=?, models=?, limits=?, capabilities=COALESCE(?,capabilities),
+            answered_at=CASE WHEN ? THEN answered_at END, known_as=COALESCE(?,known_as), spent=?, glanced_at=?,
+            checked_at=CASE WHEN ? THEN ? ELSE checked_at END WHERE id=?",
+        params![
+            version,
+            keep(&h.account, &before.account),
+            reason,
+            fix.map(|f| serde_json::to_string(&f)).transpose()?,
+            serde_json::to_string(models)?,
+            serde_json::to_string(limits)?,
+            h.capabilities.as_ref().map(serde_json::to_string).transpose()?,
+            answered,
+            now_as,
+            spent,
+            tx.now,
+            how == Look::Check,
+            tx.now,
+            id
+        ],
+    )?;
+    settle(tx, &before, to)
+}
+/// Move to `to`, tell the screens if anything they show changed, and wake whoever waited.
+fn settle(tx: &Tx, before: &Provider, to: ProviderState) -> Result<Provider> {
+    let reason = get(tx, &before.id)?.reason;
+    go(tx, before, to, reason.as_deref())?;
+    let after = get(tx, &before.id)?;
+    let shown = |p: &Provider| Provider {
+        checked_at: None,
+        glanced_at: None,
+        answered_at: p.answered_at.map(|_| 0),
+        ..p.clone()
+    };
+    if shown(&after) != shown(before) {
+        if after.state == before.state {
+            told(tx, &after.id)?;
+        }
+        if before.state != ProviderState::Ready || !before.connected {
+            wake(tx, &after)?;
+        }
+    }
+    Ok(after)
+}
+
+/// How a real turn went. An answer is the only thing that makes a provider `ready`.
+pub fn outcome(tx: &Tx, id: &str, error: Option<&Error>) -> Result<()> {
+    let p = match get(tx, id) {
+        Err(e) if e.code == Code::NotFound => return Ok(()), // removed while it worked
+        p => p?,
+    };
+    if p.disabled {
+        return Ok(());
+    }
+    let Some(e) = error else {
+        tx.execute(
+            "UPDATE providers SET reason=NULL, fix=NULL, spent=0, answered_at=? WHERE id=?",
+            params![tx.now, id],
+        )?;
+        settle(tx, &p, ProviderState::Ready)?;
+        return Ok(());
+    };
+    let Some(why) = explain(&p, e) else { return Ok(()) };
+    tx.execute(
+        "UPDATE providers SET reason=?, fix=?, spent=MAX(spent,?) WHERE id=?",
+        params![why.reason, serde_json::to_string(&why.fix)?, e.code == Code::BudgetExceeded, id],
+    )?;
+    settle(tx, &p, why.state)?;
+    Ok(())
+}
+/// Another key or address: nothing known about the old one counts.
+pub fn start_over(tx: &Tx, id: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE providers SET answered_at=NULL, known_as=NULL, spent=0, reason=NULL, fix=NULL WHERE id=?",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// The owner says it may be used.
+pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
+    let before = get(tx, id)?;
+    tx.execute(
+        "UPDATE providers SET connected_at=COALESCE(connected_at,?), disabled=0 WHERE id=?",
+        params![tx.now, id],
+    )?;
+    let after = get(tx, id)?;
+    if !before.connected || before.disabled {
+        told(tx, id)?;
+        wake(tx, &after)?;
+    }
+    Ok(after)
+}
+/// The owner says it may not be used any more.
+pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
+    let p = get(tx, id)?;
+    if p.reach.key_id.is_some() {
+        set_reach(tx, id, &Reach { key_id: None, ..p.reach.clone() })?;
+    }
+    tx.execute(
+        "UPDATE providers SET connected_at=NULL, answered_at=NULL, known_as=NULL, disabled=1, spent=0, account=NULL, limits='[]', fix=NULL,
+            reason='You switched it off.' WHERE id=?",
+        [id],
+    )?;
+    tx.execute("DELETE FROM provider_choices WHERE provider_id=?", [id])?;
+    tx.execute("DELETE FROM provider_allowed WHERE provider_id=?", [id])?;
+    go(tx, &p, ProviderState::Off, Some("switched off"))?;
+    told(tx, id)?;
+    // If one other is left, it is the default now.
+    for other in list(tx)?.iter().filter(|o| o.default) {
+        wake(tx, other)?;
+    }
+    get(tx, id)
+}
+
+/// Adding a named account must not unset an implicit default. Otherwise the original account's
+/// work starts waiting for the owner to choose it again when a second one connects.
+pub fn keep_default(tx: &Tx) -> Result<()> {
+    if choices(tx)?.default.is_none()
+        && let Some(p) = list(tx)?.into_iter().find(|p| p.default)
+    {
+        set_default(tx, &Choice { provider_id: Some(p.id), ..Choice::default() })?;
+    }
+    Ok(())
+}
+
+pub fn granted(c: &rusqlite::Connection, id: &str, workspace: &str) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM provider_allowed WHERE provider_id=? AND workspace_id=?)",
+        params![id, workspace],
+        |r| r.get(0),
+    )?)
+}
+
+/// The owner lets it work for a business, or no longer does.
+pub fn allow(tx: &Tx, id: &str, workspace: &str, allowed: bool) -> Result<()> {
+    let p = get(tx, id)?;
+    if allowed {
+        tx.execute(
+            "INSERT OR IGNORE INTO provider_allowed(provider_id,workspace_id,allowed_at) VALUES(?,?,?)",
+            params![id, workspace, tx.now],
+        )?;
+        wake(tx, &p)?;
+    } else {
+        tx.execute("DELETE FROM provider_allowed WHERE provider_id=? AND workspace_id=?", [id, workspace])?;
+    }
+    told(tx, id)
+}
+/// `None` where nobody has to allow it: a workspace of the owner's own.
+pub fn allowed(c: &rusqlite::Connection, id: &str, workspace: &str) -> Result<Option<bool>> {
+    let found: Option<(bool, bool)> = c
+        .query_row(
+            "SELECT kind='personal', EXISTS(SELECT 1 FROM provider_allowed WHERE provider_id=?1 AND workspace_id=w.id)
+             FROM workspaces w WHERE id=?2",
+            [id, workspace],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    // A workspace nobody knows is no reason to let it in.
+    Ok(found.map_or(Some(false), |(own, yes)| (!own).then_some(yes)))
+}
+
+/// The owner's default and what to use when it fails.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Choices {
+    pub default: Option<Choice>,
+    /// Tried in this order when the default fails. Empty means: do not switch.
+    pub fallback: Vec<Choice>,
+}
+pub fn choices(c: &rusqlite::Connection) -> Result<Choices> {
+    let mut q = c.prepare_cached(
+        "SELECT position, provider_id, model, effort FROM provider_choices ORDER BY position",
+    )?;
+    let mut out = Choices::default();
+    let rows = q.query_map([], |r| {
+        let effort: Option<String> = r.get("effort")?;
+        let choice = Choice {
+            provider_id: r.get("provider_id")?,
+            model: r.get("model")?,
+            effort: effort.and_then(|e| serde_json::from_value(e.into()).ok()),
+        };
+        Ok((r.get::<_, i64>("position")?, choice))
+    })?;
+    for r in rows {
+        let (position, choice) = r?;
+        if position == 0 { out.default = Some(choice) } else { out.fallback.push(choice) }
+    }
+    Ok(out)
+}
+fn put_choice(tx: &Tx, position: usize, c: &Choice) -> Result<()> {
+    let effort = c.effort.as_ref().map(enum_str).transpose()?;
+    tx.execute(
+        "INSERT OR REPLACE INTO provider_choices(position,provider_id,model,effort) VALUES(?,?,?,?)",
+        params![position as i64, c.provider_id, c.model, effort],
+    )?;
+    Ok(())
+}
+pub fn set_default(tx: &Tx, c: &Choice) -> Result<()> {
+    put_choice(tx, 0, c)?;
+    let id = c.provider_id.as_deref().unwrap_or_default();
+    told(tx, id)?;
+    wake(tx, &get(tx, id)?)
+}
+pub fn set_fallback(tx: &Tx, all: &[Choice]) -> Result<()> {
+    tx.execute("DELETE FROM provider_choices WHERE position>0", [])?;
+    for (i, c) in all.iter().enumerate() {
+        put_choice(tx, i + 1, c)?;
+    }
+    told(tx, "fallback")
+}

@@ -1,0 +1,122 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4001",
+   "data_compliance": [],
+   "internal_job_id": 4002,
+   "location": {
+    "name": "Bengaluru, Karnataka, India"
+   },
+   "metadata": [],
+   "id": 4001,
+   "updated_at": "{{-2}}",
+   "requisition_id": "R1",
+   "title": "Senior Product Manager",
+   "company_name": "Orbit Labs",
+   "first_published": "{{-2}}",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;Orbit Labs builds planning tools for hospitals.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Own the product roadmap&lt;/li&gt;&lt;li&gt;5+ years in product management&lt;/li&gt;&lt;/ul&gt;",
+   "departments": [],
+   "offices": [],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4002",
+   "data_compliance": [],
+   "internal_job_id": 4003,
+   "location": {
+    "name": "Remote, India"
+   },
+   "metadata": [],
+   "id": 4002,
+   "updated_at": "{{-12}}",
+   "requisition_id": "R1",
+   "title": "Product Manager",
+   "company_name": "Orbit Labs",
+   "first_published": "{{-12}}",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;Orbit Labs builds planning tools for hospitals.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Own the product roadmap&lt;/li&gt;&lt;li&gt;5+ years in product management&lt;/li&gt;&lt;/ul&gt;",
+   "departments": [],
+   "offices": [],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4003",
+   "data_compliance": [],
+   "internal_job_id": 4004,
+   "location": {
+    "name": "Mumbai, India"
+   },
+   "metadata": [],
+   "id": 4003,
+   "updated_at": "{{-5}}",
+   "requisition_id": "R1",
+   "title": "VP Product",
+   "company_name": "Orbit Labs",
+   "first_published": "{{-5}}",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;Orbit Labs builds planning tools for hospitals.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Own the product roadmap&lt;/li&gt;&lt;li&gt;5+ years in product management&lt;/li&gt;&lt;/ul&gt;",
+   "departments": [],
+   "offices": [],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4004",
+   "data_compliance": [],
+   "internal_job_id": 4005,
+   "location": {
+    "name": "Pune, India"
+   },
+   "metadata": [],
+   "id": 4004,
+   "updated_at": "{{-40}}",
+   "requisition_id": "R1",
+   "title": "Product Analyst",
+   "company_name": "Orbit Labs",
+   "first_published": "{{-40}}",
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;Orbit Labs builds planning tools for hospitals.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Own the product roadmap&lt;/li&gt;&lt;li&gt;5+ years in product management&lt;/li&gt;&lt;/ul&gt;",
+   "departments": [],
+   "offices": [],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  },
+  {
+   "absolute_url": "https://job-boards.greenhouse.io/orbitlabs/jobs/4005",
+   "data_compliance": [],
+   "internal_job_id": 4006,
+   "location": {
+    "name": "Pune, India"
+   },
+   "metadata": [],
+   "id": 4005,
+   "updated_at": null,
+   "requisition_id": "R1",
+   "title": "Growth Lead",
+   "company_name": "Orbit Labs",
+   "first_published": null,
+   "language": "en",
+   "application_deadline": null,
+   "content": "&lt;p&gt;Orbit Labs builds planning tools for hospitals.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Own the product roadmap&lt;/li&gt;&lt;li&gt;5+ years in product management&lt;/li&gt;&lt;/ul&gt;",
+   "departments": [],
+   "offices": [],
+   "ai_disclaimer": null,
+   "include_ai_disclaimer": null,
+   "ai_opt_out_request_url": null
+  }
+ ],
+ "meta": {
+  "total": 5
+ }
+}

@@ -1,0 +1,185 @@
+customer:
+  who: Indian sellers on Amazon or Flipkart, and in time Meesho and Myntra, with roughly five lakh to a few lakh rupees of monthly sales on one or two marketplaces, who see money arrive in the bank but cannot say which orders were paid, what was charged, or whether each product makes money.
+  size: One to fifteen people. The owner or one accounts person downloads reports when the CA asks, and nobody reads them row by row.
+  where: India, found through the GST practitioners who file for them and through seller communities that allow a reply with a method.
+  buyer: The owner decides. The practitioner or CA who files their returns often recommends it and wants the marketplace data in a usable form.
+  signals:
+    - Month end is near and the CA is asking for marketplace data for the return, and nobody can say whether the payouts add up.
+    - A payout was short, late or different from what the seller expected, and the seller cannot find which orders it was for.
+    - A festive sale strained cash, and the seller suspects some orders were never paid or some fees were wrong.
+    - The seller prices by feel and has never worked out the margin of each product after fees, returns and advertising.
+  not_for:
+    - Sellers who want their books kept, returns filed or tax advice. That is regulated work for a CA; this desk reconciles data and shows figures.
+    - Sellers whose marketplace sales are mixed with cash or offline sales in the same books, or who will not export their reports each month.
+    - Sellers who ask for figures to be changed so that profit looks lower or higher than the files show. The desk reports what the files say.
+
+problem:
+  statement: A seller's bank shows payouts, the marketplace shows orders, and the two are never put side by side. Orders go unpaid, fees are charged above the seller's own fee card, tax collected at source is wrong, returns are charged without the goods coming back, and the margin of each product is a guess.
+  cost: Money that was owed is never claimed, because nobody finds it inside the settlement files before the claim window closes. Prices are set on wrong margins, so best sellers can lose money and slow sellers get the shelf space.
+  alternatives:
+    - The seller or an employee compares files by hand in a spreadsheet when the CA asks, usually once a quarter, for totals only.
+    - Marketplace reconciliation software from vendors such as BUSY, Base.com and Unicommerce, whose prices are not published; it needs set-up and a person who reads its output.
+    - A virtual accountant or marketplace accounting firm; the monthly fee is in the accounting-costs source, and it covers bookkeeping, not row-by-row matching.
+    - Nothing. Most small sellers accept the payout as it comes.
+
+outcome:
+  statement: Each month the seller gets one report that ties orders to payouts to bank credits, lists every difference with the rows behind it and the amount, shows the margin of each product after fees, returns, advertising and product cost, and says plainly which months or files are still missing.
+  measured_by: [months_reported, findings_listed, recovered_in_period, orders_read]
+
+offer:
+  name: Monthly settlement reconciliation and product margins
+  summary: You export the marketplace's reports and your bank statement each month. We read them in code, match every order to its payout and bank credit, list what was underpaid or charged wrongly, and show the margin of each product, with every figure traceable to its rows.
+  deliverables:
+    - what: Each file you send is read in code, row by row. A file that does not fit is refused whole with the rows and the reason, and a file we already have is not read again.
+      by: [intake]
+    - what: Every order matched to its settlement rows, its payout and its bank credit, with the difference and a verdict for each order and a closing difference for the month.
+      by: [match]
+    - what: A list of findings, each with the order, the amount, what the files show and the rows behind it, ready for you to raise with the marketplace.
+      by: [match, report]
+    - what: The margin of each product after the marketplace's fees, returns, advertising and your product cost, with a product shown without margin where you gave us no cost.
+      by: [margin]
+    - what: One report each month, and a request for any file still missing, so a month is never reported as complete when it is not.
+      by: [report, chase]
+    - what: Recoveries recorded against the finding with the marketplace's reference, so the share of money you get back is worked out from your own records.
+      by: [outcome, monthly]
+  includes:
+    - what: A monthly invoice from us, listing each recovery the share was worked out from.
+      by: [monthly]
+  excludes:
+    - Filing GST returns, reconciling to GSTR-2B or any tax advice. We show the tax collected at source the marketplace took and the amount you expected; your CA decides what it means.
+    - Logging in to a marketplace for you, scraping its pages or raising claims on its seller portal. You export the reports and you raise the claims.
+    - Bookkeeping, cash sales, payroll or anything that is not a marketplace file.
+  cycle: Monthly, after the marketplace's settlement for the month has been paid, with a daily check for files that have not arrived.
+  pilot: The first month is done free on a past month the seller chooses, so they see what a report looks like on their own files before they pay.
+
+pricing:
+  model: A monthly fee per seller, plus an optional share of money a seller really gets back on findings we listed.
+  components:
+    - id: retainer
+      label: Monthly reconciliation and margin report
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every seller who was active during it; a month they start or leave partway through is charged as the owner chose.
+    - id: recovery
+      label: Share of money recovered on listed findings
+      kind: share
+      price: success_share
+      unit: money the seller recovered in the month on findings we listed, each with the date and the reference the seller or you recorded
+  guidance:
+    - Accountants who cover bookkeeping charge a monthly fee, shown in the accounting-costs source; this desk does one narrow job, so price it by the number of marketplaces and orders, not by comparison alone.
+    - Charge for the work every month, because the months with nothing to find are the months that show the files are clean.
+    - A share is fair only on money that came back and was recorded with a reference. Never promise an amount in advance; report the measured recovery after three months.
+    - Sellers with several marketplaces and thousands of orders cost more time than a single marketplace with a few hundred; weigh orders and unmatched rows when you set the fee.
+
+economics:
+  assumptions:
+    - id: settled_value
+      label: Money the marketplaces settle to one seller in a month
+      value: 600000
+      unit: rupees
+      source: estimate
+      note: A mid-range seller of the research note's range; replace with the real figure from the first three sellers' payouts files.
+    - id: underpaid_pct
+      label: Share of settled money listed as underpaid or wrongly charged
+      value: 1
+      unit: percent
+      source: estimate
+      note: Not measured anywhere we could read. The findings_listed metric gives the real figure after three reconciled months.
+    - id: recovery_pct
+      label: Share of listed money the seller actually gets back
+      value: 40
+      unit: percent
+      source: estimate
+      note: Unknown until sellers raise claims. The recovered_in_period metric measures it; replace after three months.
+    - id: owner_minutes
+      label: Owner minutes per seller per month on refused files, unmatched rows and the report
+      value: 90
+      unit: minutes
+      source: estimate
+      note: Time the first three months with a stopwatch; a seller whose files are clean should need far fewer.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn doing other paid work.
+    - id: compute_cost
+      label: Messaging and model cost per seller per month
+      value: 300
+      unit: rupees
+      source: estimate
+      note: Models only read replies; check the provider's usage report after the first month.
+    - id: accountant_fee
+      label: What a virtual accountant charges a small seller each month
+      value: 15000
+      unit: rupees
+      source: accounting-costs
+      note: For comparison only; the service is not the same.
+  formulas:
+    - id: found_per_seller
+      label: Money listed as underpaid or wrongly charged per seller per month
+      expr: a.settled_value * a.underpaid_pct / 100
+      unit: rupees
+    - id: recovered_per_seller
+      label: Money recovered per seller per month
+      expr: f.found_per_seller * a.recovery_pct / 100
+      unit: rupees
+    - id: revenue_per_seller
+      label: Revenue per seller per month
+      expr: params.monthly_fee + f.recovered_per_seller * params.success_share / 100
+      unit: rupees
+    - id: cost_per_seller
+      label: Cost per seller per month
+      expr: a.compute_cost + a.owner_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_seller
+      label: Margin per seller per month
+      expr: f.revenue_per_seller - f.cost_per_seller
+      unit: rupees
+    - id: accountant_gap
+      label: What the fee is as a share of a virtual accountant's fee
+      expr: round(params.monthly_fee * 100 / a.accountant_fee, 1)
+      unit: percent
+  sensitivity:
+    - Owner minutes per seller decide how many sellers one person can run. Time the first reports.
+    - The share of money found is unknown until real months are read; the fee must stand without it.
+    - A seller whose files arrive late or do not fit costs more time than the fee covers; the first month's refused files show who that is.
+
+limits:
+  - id: not-tax-advice
+    kind: professional
+    rule: Returns, tax positions and what tax collected at source means for a seller belong to the seller's CA. The desk reconciles marketplace data and shows figures; it files nothing and advises on nothing.
+    handling: Every statement about tax in a report is worded as information from the files. The expected rate is the owner's answer from the seller's CA, and any difference is shown for the CA, never as a claim.
+    sources: [cleartax-tcs, taxaj-tcs, gstr8-faq]
+    enforced_by: [no_tax_advice]
+  - id: marketplace-access
+    kind: platform
+    rule: Marketplace reports are downloaded by the seller under the marketplace's own terms. The desk never logs in to a seller account, scrapes a page or uses a seller's keys.
+    handling: The seller exports the files and sends them. If the seller later wants an API connection, that is a separate step under the marketplace's terms, with its own permission.
+    sources: [amazon-settlement-attributes, flipkart-reports-api]
+    enforced_by: [no_tax_advice]
+  - id: tax-at-source-rate
+    kind: tax
+    rule: The marketplace collects tax at source on net taxable supplies. Most guides give one percent and one gave another; the rate is therefore never fixed in this playbook.
+    handling: The owner enters the rate the seller's CA gives. A difference between the amount taken and the amount at that rate is a finding for the CA to look at, never a claim to the marketplace.
+    sources: [cleartax-tcs, taxaj-tcs, base-reconciliation]
+  - id: personal-data
+    kind: privacy
+    rule: Settlement and order files can carry buyers' names, addresses and phone numbers. The desk does not need them.
+    handling: Only the columns a layout names as fields are stored. The columns that carry a buyer's city, state or postcode are listed in the layout as known and left out, and are never stored; a file with a column the layout does not know is refused whole, so a new buyer column cannot slip in.
+    sources: [amazon-settlement-attributes]
+  - id: files-only
+    kind: ethics
+    rule: Figures come only from the files the seller sent, and a seller may not have them changed. Reports are never altered to move profit up or down.
+    handling: A seller who asks for figures to be changed is declined in code at qualification, and any later request goes to the owner, who declines it in writing.
+    sources: [unicommerce-guide]
+    enforced_by: [no_tax_advice]
+
+check_before_relying:
+  - "The column names of the downloads. The layouts read the three Amazon reports by the column names Amazon's developer documentation lists (settlement report flat file V2, all orders by order date, returns by return date). What that documentation does not list are the values inside them: the amount types and descriptions of the settlement report (the layout names Principal, Tax, Commission, Fixed closing fee, Collection fee, Shipping fee, Reverse shipping fee, IGST on fees, TCS-IGST and TDS) come from a vendor's mapping and a file with another label is refused whole until the owner adds it. Whether the orders report's item price includes tax, and what its status words are for an Indian seller, must be read off the seller's own first file. The orders report has no delivery date, so waiting time is counted from the order date. Flipkart has no layout here; its first seller's download is read once and a layout is confirmed from it. The bank statement, fee card, cost sheet and ad report are each seller's or bank's own shape: their layouts are made with the seller and confirmed, and the shapes used in the tests are invented."
+  - The rate of tax collected at source. Most guides say one percent and one said another; the owner enters the rate from the seller's CA, and nothing a seller reads quotes a statutory rate.
+  - Whether a seller can treat GST on marketplace fees as input credit. The seller states it at onboarding and the margin follows that answer; the desk does not decide it.
+  - Marketplace claim windows and what a return that did not come back entitles a seller to. They change and were not read from any official page, so reports say only that the seller may raise the finding with the marketplace, never that it will be paid or by when.
+  - Whether the income-tax deduction at source provision for marketplace operators moved to a new section from April 2026. The desk shows the amount deducted in the files and nothing about its section.
+  - "How a very large month runs. A test month of 640 orders is read, matched and reported in full by the check; a month ten times that has not been run, and nothing in the work reads only the first rows of a table, but its time has not been measured."

@@ -1,0 +1,24 @@
+format: chausar.package/1
+kind: dashboard
+id: cash-collection
+version: 1.0.0
+title: Cash collection
+summary: "How fast customers pay: money received by week and method, and the late invoices left."
+description: |
+  For chasing money in. Payments received by week and by how they were paid, what is still owed,
+  and the invoices past their due date, oldest first. It only reads.
+category: money
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+may:
+  - money.receivables
+  - objects.query
+changes:
+  - version: 1.0.0
+    text: First version.
+fits:
+  - records: invoice
+  - records: payment
+tags: [money]

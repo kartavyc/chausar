@@ -1,0 +1,4222 @@
+[
+ {
+  "id": "OB-agents-001",
+  "area": "agents",
+  "capability": "Prompt-driven agent creation",
+  "behaviour": "User asks any agent in chat (desktop or phone) to create a teammate; the agent drafts name, title, instructions, avatar and first task, and the user reviews sections before saving.",
+  "evidence": [
+   "docs/architecture/agents.md:3057",
+   "src/renderer/src/features/agents/WorkspaceAgentSetup.tsx",
+   "src/backend/agent/profile-tools.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-002",
+  "area": "agents",
+  "capability": "Agent profile editing by prompt or form",
+  "behaviour": "Name, title, instructions, avatar (generated or uploaded PNG/JPEG/WebP up to 512 KB), provider, model, reasoning, account, backup models, access and notification level can be changed by asking an agent or in the settings panel.",
+  "evidence": [
+   "docs/architecture/agents.md:3057",
+   "src/renderer/src/features/conversation/AgentSettingsPanel.tsx",
+   "src/backend/agent/profile-save.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-003",
+  "area": "agents",
+  "capability": "Per-agent instruction file",
+  "behaviour": "Standing rules live in AGENTS.md (or CLAUDE.md) at the agent workspace root, editable from the app; symlink escapes are refused and the file is written owner-only.",
+  "evidence": [
+   "docs/architecture/agents.md:3347",
+   "src/backend/agent/workspace-instructions.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-004",
+  "area": "agents",
+  "capability": "Agent avatars, exact colours and chat colours",
+  "behaviour": "Each agent has a generated avatar with hue, an optional exact hex colour and an optional chat-bubble colour; members also have chat colours that show to others on a server.",
+  "evidence": [
+   "docs/architecture/agents.md:1723",
+   "docs/architecture/agents.md:1751",
+   "src/renderer/src/avatar-canvas.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-005",
+  "area": "agents",
+  "capability": "New-agent welcome question",
+  "behaviour": "A brand-new agent starts with its own turn asking one question offering three first tasks plus free text, written in the app or profile language, and the answered card stays in the chat.",
+  "evidence": [
+   "docs/architecture/agents.md:1628",
+   "packages/contracts/src/agent-welcome.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-006",
+  "area": "agents",
+  "capability": "Duplicate agent",
+  "behaviour": "Sidebar agent menu duplicates an agent with settings, routines and skills (browser profile kept only if named, hidden flag not copied).",
+  "evidence": [
+   "src/backend/agent-store.ts:485",
+   "packages/i18n/src/messages/en/sidebar.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-007",
+  "area": "agents",
+  "capability": "Hide and restore agent",
+  "behaviour": "An agent can be hidden from the sidebar yet keeps working (routines, queue, channels, messaging, MCP send_message); hidden agents are listed under a Hidden view for restore.",
+  "evidence": [
+   "docs/architecture/agents.md:1590",
+   "apps/mobile/src/app/(app)/hidden-chats.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-008",
+  "area": "agents",
+  "capability": "Delete agent, new chat, clear history",
+  "behaviour": "Agent settings offer New chat, Compact now, Delete history and Delete agent; deletes stop the agent's work first and file removals go through a retrying deletion outbox.",
+  "evidence": [
+   "docs/architecture/servers.md:441",
+   "docs/architecture/servers.md:450",
+   "docs/architecture/servers.md:460",
+   "src/backend/agent/agent-removal.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-009",
+  "area": "agents",
+  "capability": "Three permission levels per agent",
+  "behaviour": "Workspace only, Ask first or Full access decide sandbox and approval behaviour for every provider; a first-launch consent precedes Full access and a grant change answers already-waiting approvals.",
+  "evidence": [
+   "docs/architecture/structure.md:102",
+   "src/backend/agent/approval-automation.ts",
+   "src/backend/agent/workspace-sandbox.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-010",
+  "area": "agents",
+  "capability": "Extra writable folders for Workspace-only agents",
+  "behaviour": "User adds up to 32 real-path folders an agent may write to; main refuses disk roots, home and app-data folders and an agent cannot add folders to itself.",
+  "evidence": [
+   "docs/architecture/structure.md:120",
+   "src/main/agent-folders.ts",
+   "src/renderer/src/features/conversation/agent-folders-port.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-011",
+  "area": "agents",
+  "capability": "Per-agent model, reasoning effort and backup models",
+  "behaviour": "Header picker changes model and reasoning (effective after the running turn); backup models take over on usage limits and switch back only on proof the limit lifted.",
+  "evidence": [
+   "docs/architecture/providers.md:3108",
+   "src/backend/agent/model-recovery.ts",
+   "src/backend/agent/usage-limit-gate.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-012",
+  "area": "agents",
+  "capability": "Side threads (tasks) per agent",
+  "behaviour": "An agent runs separate threads with their own provider session, queue, progress and result; tabs show in the chat header and the agent can start background threads whose results post back to the main chat.",
+  "evidence": [
+   "docs/architecture/agents.md:1829",
+   "src/backend/agent-threads/agent-thread-store.ts",
+   "src/backend/migrations/0047-agent-threads.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-013",
+  "area": "agents",
+  "capability": "Branch a chat into a new thread",
+  "behaviour": "Message menu 'Branch from here' forks the conversation from that message into a new thread.",
+  "evidence": [
+   "src/backend/migrations/0048-agent-thread-branch.ts",
+   "packages/i18n/src/messages/en/chat.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-014",
+  "area": "agents",
+  "capability": "Side question",
+  "behaviour": "A quick question can be asked beside a running turn without disturbing the main conversation; its answer shows in a side-panel pane.",
+  "evidence": [
+   "docs/architecture/servers.md:516",
+   "src/backend/agent/side-question.ts",
+   "src/renderer/src/features/conversation/ConversationSideThread.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-015",
+  "area": "agents",
+  "capability": "Subagent view",
+  "behaviour": "Subagents spawned by a provider (Claude, Pi, ACP) are listed with live progress and a detail pane.",
+  "evidence": [
+   "docs/architecture/servers.md:1386",
+   "src/backend/agent/subagent-updates.ts",
+   "src/backend/agent/acp-subagent-updates.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-016",
+  "area": "agents",
+  "capability": "Plan steps and plan approval card",
+  "behaviour": "Agents expose a plan; the chat shows 'Step N of M', and plan-mode turns end with an approval card rendering the plan as Markdown before work starts.",
+  "evidence": [
+   "docs/architecture/servers.md:1521",
+   "src/backend/agent/plan-approval.ts",
+   "src/backend/agent/plan-updates.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-017",
+  "area": "agents",
+  "capability": "Show-the-plan-before-long-tasks switch",
+  "behaviour": "Per-agent switch makes the agent post a short acknowledgement/plan before long work.",
+  "evidence": [
+   "src/backend/agent/prompts.ts",
+   "packages/i18n/src/messages/en/agentSettings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-018",
+  "area": "agents",
+  "capability": "Agent check-in on its own",
+  "behaviour": "Optional per-agent switch lets an agent periodically look at what needs the user and report, without a schedule being written.",
+  "evidence": [
+   "src/renderer/src/features/conversation/agent-check-in.ts",
+   "CHANGELOG.md:6392"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-019",
+  "area": "agents",
+  "capability": "Agent-to-agent messaging",
+  "behaviour": "Agents list teammates and message one another (replies, reactions, images, file transfers); delegated work needs an explicit reply and acknowledgements must not loop.",
+  "evidence": [
+   "docs/architecture/agents.md:2101",
+   "src/backend/agent/tool-catalog.ts",
+   "src/backend/agent/channel-agent-tools.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-020",
+  "area": "agents",
+  "capability": "Agents act within the requesting member's access",
+  "behaviour": "In multi-member servers the chain of agent-to-agent calls keeps the original member's access levels (requesterIds) so an agent cannot reach agents the member cannot.",
+  "evidence": [
+   "docs/architecture/servers.md:2528",
+   "src/backend/agent/teammate-limits.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-021",
+  "area": "agents",
+  "capability": "Agent templates and share links",
+  "behaviour": "Publish copies an agent (instructions, avatar, routines, skills, no files/memories) after a secret scan to a link-only page that others install with one click.",
+  "evidence": [
+   "docs/architecture/agents.md:3572",
+   "src/main/agent-template-service.ts",
+   "src/renderer/src/features/agent-templates"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Account service (Cloudflare Worker) hosts the template page and storage",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-022",
+  "area": "agents",
+  "capability": "Agent import from another harness",
+  "behaviour": "Server settings > Import reads a zip (manifest plus agent folders) exported by a sibling product to recreate agents locally or on a joined host.",
+  "evidence": [
+   "docs/architecture/agents.md:3407",
+   "src/main/agent-import-service.ts",
+   "src/main/hermes-import-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-023",
+  "area": "agents",
+  "capability": "Instance transfer between servers",
+  "behaviour": "Export all agents and server settings to one zip and import into another server, including joined servers for owners/admins.",
+  "evidence": [
+   "docs/architecture/agents.md:3433",
+   "docs/architecture/servers.md:793",
+   "src/main/instance-transfer-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-024",
+  "area": "agents",
+  "capability": "Agent-owned data tables",
+  "behaviour": "All agents share one SQLite file where each can create and query tables; only the creator may alter or drop, enforced by SQLite authorizer; users manage tables from agent settings and share them.",
+  "evidence": [
+   "docs/architecture/structure.md:144",
+   "src/backend/agent/data-tools.ts",
+   "src/backend/agent-data",
+   "src/renderer/src/features/conversation/SharedTablesModal.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-025",
+  "area": "agents",
+  "capability": "Per-agent usage and cost accounting",
+  "behaviour": "Tokens and estimated cost per agent and per day are stored and shown in the Usage page; workflow model steps count under a reserved row.",
+  "evidence": [
+   "src/backend/migrations/0015-agent-usage.ts",
+   "src/backend/agent/usage-pricing.ts",
+   "src/renderer/src/features/usage/AgentUsagePanel.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-agents-026",
+  "area": "agents",
+  "capability": "Agent turn limits and agent count limits",
+  "behaviour": "Server owner caps agent count and per-hour local-script runs and sets turn limits that stop runaway agents.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerAgentLimitSetting.tsx",
+   "src/renderer/src/features/servers/ServerTurnLimitsSetting.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-agents-027",
+  "area": "agents",
+  "capability": "Stop all agents",
+  "behaviour": "A fixed shortcut and menu item stop every running agent at once.",
+  "evidence": [
+   "packages/ui/src/features/settings/keyboard-shortcuts.ts:136",
+   "packages/i18n/src/messages/en/menu.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-agents-028",
+  "area": "agents",
+  "capability": "Finish check before 'done'",
+  "behaviour": "After a turn using tools the agent is checked for duplicate or incomplete answers, while the answer already shows as done.",
+  "evidence": [
+   "src/backend/agent/finish-check.ts",
+   "src/backend/agent/duplication-gate.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-001",
+  "area": "messaging",
+  "capability": "FIFO message queue with pause/cancel/crash safety",
+  "behaviour": "Messages sent while an agent is busy wait in a persisted per-agent queue shown above the composer; they survive restarts and can be cancelled or reordered.",
+  "evidence": [
+   "docs/architecture/servers.md:1551",
+   "src/backend/agent/queue-controls.ts",
+   "src/backend/agent/drain-scheduler.ts",
+   "packages/i18n/src/messages/en/queue.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-002",
+  "area": "messaging",
+  "capability": "Edit, reorder and delete queued messages",
+  "behaviour": "Each queued message can be edited (held while edited, edit ends if the agent already received it), moved up/down or deleted; another device editing blocks deletion with a warning.",
+  "evidence": [
+   "src/backend/agent/queue-controls.ts",
+   "packages/i18n/src/messages/en/queue.ts:29"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-003",
+  "area": "messaging",
+  "capability": "Steer a running turn",
+  "behaviour": "Per-queued-message Steer injects it into the current turn when the provider supports it; otherwise it falls back to queue with an explained reason (routine running, another agent's request, steer failed).",
+  "evidence": [
+   "packages/contracts/src/agent-providers.ts:519",
+   "packages/i18n/src/messages/en/queue.ts:22"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-004",
+  "area": "messaging",
+  "capability": "Steer-by-default setting",
+  "behaviour": "Server-level 'Steer agents while they work' makes new messages join current work instead of queueing for providers that report steering.",
+  "evidence": [
+   "packages/i18n/src/messages/en/settings.ts:176",
+   "src/main/busy-message-mode-preference-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-005",
+  "area": "messaging",
+  "capability": "Send now (stop and send)",
+  "behaviour": "Queued message button interrupts the running turn and sends that message immediately.",
+  "evidence": [
+   "packages/i18n/src/messages/en/queue.ts:18",
+   "src/backend/agent/queue-controls.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-006",
+  "area": "messaging",
+  "capability": "Run queued message in a new thread",
+  "behaviour": "Instead of waiting, a queued message can be promoted to a side thread running in parallel.",
+  "evidence": [
+   "packages/i18n/src/messages/en/queue.ts:25"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-007",
+  "area": "messaging",
+  "capability": "Queue hold reasons",
+  "behaviour": "Queued items show why they wait: another channel task, provider restart after running tasks end, or provider sign-in needed.",
+  "evidence": [
+   "packages/i18n/src/messages/en/queue.ts:7"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-008",
+  "area": "messaging",
+  "capability": "Composer with @mentions, skills, MCP servers and files",
+  "behaviour": "Typing @ or / inserts tokens for agents, skills (local, workspace, marketplace), MCP servers and files that render as chips and are validated on send.",
+  "evidence": [
+   "packages/i18n/src/messages/en/composer.ts:44",
+   "packages/ui/src/features/conversation"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-009",
+  "area": "messaging",
+  "capability": "Attachments with upload progress and limits",
+  "behaviour": "Files and pictures attach by paste, drop or picker with local previews, progress, retry and a max-count limit; large files stream to remote servers.",
+  "evidence": [
+   "packages/i18n/src/messages/en/composer.ts:112",
+   "src/backend/attachment-files.ts",
+   "src/main/attachment-previews.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-010",
+  "area": "messaging",
+  "capability": "Suggested next message",
+  "behaviour": "After a turn the app can suggest the next message (Tab accepts, Esc dismisses), generated cheaply in the background for Claude, Codex, Pi, ACP and API-key providers.",
+  "evidence": [
+   "docs/prompt-suggestions.md",
+   "src/backend/agent/prompt-suggestions.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-011",
+  "area": "messaging",
+  "capability": "Reply-to quoting",
+  "behaviour": "Reply to a user or agent message attaches a quote chip to the next message.",
+  "evidence": [
+   "packages/i18n/src/messages/en/composer.ts:88"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-012",
+  "area": "messaging",
+  "capability": "Message action menu",
+  "behaviour": "Hover/long-press actions: react, reply, copy, branch, mark unread, pin, use as backdrop, send to channel, read aloud, delete.",
+  "evidence": [
+   "packages/i18n/src/messages/en/chat.ts",
+   "src/backend/agent/message-deletion.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-013",
+  "area": "messaging",
+  "capability": "Reactions and agent reactions",
+  "behaviour": "Users and agents react to messages with emoji; reactions are stored per actor.",
+  "evidence": [
+   "src/backend/migrations/0012-reactions-agent-actors.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-014",
+  "area": "messaging",
+  "capability": "Pinned messages",
+  "behaviour": "Messages can be pinned in a thread and listed in a pinned view.",
+  "evidence": [
+   "src/backend/migrations/0061-pinned-thread-messages.ts",
+   "src/backend/agent/message-pins.ts",
+   "apps/mobile/src/app/(app)/pinned-messages/index.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-015",
+  "area": "messaging",
+  "capability": "Delete a chat message",
+  "behaviour": "User deletes their own messages (admins any) when not busy; deleted IDs are remembered so syncs do not resurrect them.",
+  "evidence": [
+   "docs/architecture/agents.md:2083",
+   "src/backend/migrations/0055-deleted-thread-messages.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-016",
+  "area": "messaging",
+  "capability": "Question, approval and takeover cards",
+  "behaviour": "Agents ask the user questions with options, free text and multi-select, request approvals for commands/file changes (showing target), and ask for browser takeover; all surface as chat cards, notifications and phone pushes.",
+  "evidence": [
+   "src/backend/agent/attention-registry.ts",
+   "src/renderer/src/features/conversation/ConversationQuestionPrompt.tsx",
+   "docs/architecture/servers.md:1415"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-017",
+  "area": "messaging",
+  "capability": "UI blocks and forms in replies",
+  "behaviour": "Agents render forms, option lists, API-key requests and vault-item requests as structured blocks that answer back into the turn; secrets never enter the stored block.",
+  "evidence": [
+   "docs/architecture/servers.md:1294",
+   "src/renderer/src/features/conversation/UiBlockPrompt.tsx",
+   "packages/i18n/src/messages/en/uiBlock.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-018",
+  "area": "messaging",
+  "capability": "Rich reply rendering",
+  "behaviour": "Replies render tables, code with syntax colours, math, charts, HTML pages and posters as visual cards with link previews and notification text derived from the page title.",
+  "evidence": [
+   "src/renderer/src/features/conversation/ChatVisualReply.tsx",
+   "packages/contracts/src/chat-visual.ts",
+   "packages/contracts/src/chat-chart.ts",
+   "packages/charts/src"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-019",
+  "area": "messaging",
+  "capability": "Generated images and video in chat",
+  "behaviour": "Agents generate images/video using provider tools or OpenBot credits models, with approval for paid media and a 3-day recovery copy.",
+  "evidence": [
+   "src/backend/agent/credit-media-tools.ts",
+   "src/backend/agent/image-generation.ts",
+   "docs/architecture/servers.md:1400"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenBot credits gateway or provider image tools",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-020",
+  "area": "messaging",
+  "capability": "Context meter and compaction",
+  "behaviour": "Each chat shows context use; automatic compaction runs before the window fills, can be prepared in the background (Claude, Codex, Pi, OpenCode) and compaction point is configurable.",
+  "evidence": [
+   "docs/architecture/providers.md:851",
+   "docs/architecture/providers.md:861",
+   "src/backend/agent/context-compaction.ts",
+   "src/backend/agent/background-compaction.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-021",
+  "area": "messaging",
+  "capability": "Search in chat and global search",
+  "behaviour": "Cmd/Ctrl+F searches the open chat with highlights; Cmd/Ctrl+K searches agents, channels, files, routines, pages and actions across the server.",
+  "evidence": [
+   "src/renderer/src/global-search-sources.ts",
+   "src/backend/conversation-search.ts",
+   "src/renderer/src/features/conversation/chat-search.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-messaging-022",
+  "area": "messaging",
+  "capability": "Read state and unread tracking",
+  "behaviour": "Unread markers per agent/thread with mark read/unread, unread folders on phone, and a badge count on the app icon.",
+  "evidence": [
+   "src/backend/conversation-read-store.ts",
+   "src/renderer/src/features/agents/agent-read-tracking.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-023",
+  "area": "messaging",
+  "capability": "Keep reading place per chat/thread tab",
+  "behaviour": "Switching agents or tabs restores scroll position.",
+  "evidence": [
+   "CHANGELOG.md:6444"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-024",
+  "area": "messaging",
+  "capability": "Waiting-for-replies summary",
+  "behaviour": "When an agent delegates and waits on teammates, a summary shows who is awaited; wait state is persisted.",
+  "evidence": [
+   "src/backend/migrations/0034-agent-waits.ts",
+   "src/renderer/src/awaiting-replies.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-messaging-025",
+  "area": "messaging",
+  "capability": "Provider silence and offline notices",
+  "behaviour": "Composer warns when the provider has been silent, the computer is offline, a usage limit hit (offering credits or model switch), or sign-in/update is required.",
+  "evidence": [
+   "packages/i18n/src/messages/en/composer.ts:8",
+   "src/backend/agent/provider-status.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-026",
+  "area": "messaging",
+  "capability": "Attach files to a response",
+  "behaviour": "Agents attach workspace files (including odd extensions) to replies; staged files become visible only after the conversation commit.",
+  "evidence": [
+   "src/backend/agent/attachment-gateway.ts",
+   "src/backend/mailbox-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-messaging-027",
+  "area": "messaging",
+  "capability": "Chat history import from provider",
+  "behaviour": "Existing Codex/Claude/Grok sessions import as readable history and handoff context in one-at-a-time backfills.",
+  "evidence": [
+   "docs/architecture/providers.md:385",
+   "src/backend/provider-history-import.ts",
+   "src/backend/migrations/0029-provider-history.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workspace-001",
+  "area": "workspace",
+  "capability": "Page rail navigation",
+  "behaviour": "Left rail switches among Agents, Tasks, Schedule, Workflows, Usage, Library, CRM, Email, Dashboard, Marketplace, Settings, Server settings, Credits and Pricing pages; some pages are feature-gated per server.",
+  "evidence": [
+   "src/renderer/src/features/window/window-page-context.tsx:17",
+   "src/renderer/src/WorkspaceFrame.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-002",
+  "area": "workspace",
+  "capability": "Sidebar with sections, pins and nested folders",
+  "behaviour": "Agents, channels and people appear in an ordered sidebar with up to three folder levels, drag-reorder, duplicate/rename folders, pin to top or in folder, and an Unassigned bucket.",
+  "evidence": [
+   "docs/architecture/agents.md:1779",
+   "src/renderer/src/features/sidebar/sidebar-sections.ts",
+   "src/renderer/src/features/sidebar/sidebar-pins-storage.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-003",
+  "area": "workspace",
+  "capability": "Agent context menu",
+  "behaviour": "Agent rows offer edit, duplicate, mark read/unread, mute, hide, delete, open in new window, new thread, publish, copy ID, with Pin and More submenus.",
+  "evidence": [
+   "packages/i18n/src/messages/en/sidebar.ts",
+   "CHANGELOG.md:6508"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-004",
+  "area": "workspace",
+  "capability": "Multi-server rail",
+  "behaviour": "A server rail lists this computer and joined or hosted servers. Control+Command+1 through 9 on Mac and Control+Shift+1 through 9 elsewhere switch desktop servers, each with its own agents, settings and unread state.",
+  "evidence": [
+   "src/renderer/src/features/servers/WorkspaceServerRail.tsx",
+   "packages/ui/src/features/settings/keyboard-shortcuts.ts:138"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-005",
+  "area": "workspace",
+  "capability": "Side panel with panes, tabs and split",
+  "behaviour": "Right-hand panel hosts browser pages, files, threads, terminal, settings, question and subagent panes as tabs that can be dragged, split down, moved and maximised with close-others options.",
+  "evidence": [
+   "docs/architecture/side-panel.md:3",
+   "packages/ui/src/features/conversation/SidePanel.tsx:88"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-006",
+  "area": "workspace",
+  "capability": "Open agent in its own window",
+  "behaviour": "Agent menu opens a dedicated chat window that stays in sync with the main workspace.",
+  "evidence": [
+   "src/renderer/src/features/window",
+   "packages/i18n/src/messages/en/sidebar.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-007",
+  "area": "workspace",
+  "capability": "Shared channels",
+  "behaviour": "Group chats with multiple agents and humans: purpose, picture, lead agent, member picker, archive/restore, per-channel folder and notification handling.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:355",
+   "src/backend/channel-service.ts",
+   "src/backend/migrations/0018-channels.ts",
+   "src/renderer/src/features/channels"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-008",
+  "area": "workspace",
+  "capability": "Channel routing and delegation",
+  "behaviour": "Requests route without a model when a member is mentioned, replied to or sole owner; otherwise a lead-model call picks members by area; each selected member gets its own root task and the lead visibly announces the choice.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:405",
+   "src/backend/channel-service.ts",
+   "src/backend/channel-replies.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-009",
+  "area": "workspace",
+  "capability": "Channel task ownership controls",
+  "behaviour": "A channel task has one owner with explicit delegation; Stop, Resume, Reassign, Archive and Restore controls exist and members see the work plan and results.",
+  "evidence": [
+   "src/backend/channel-store.ts",
+   "src/renderer/src/features/channels/WorkspaceChannelConversation.tsx",
+   "src/backend/channel-request-returns.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-010",
+  "area": "workspace",
+  "capability": "Channel context packet",
+  "behaviour": "Each turn gets a bounded packet (about 120k characters) combining summary, newest transcript and task state so long channels stay usable.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:788",
+   "src/backend/channel-history.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-011",
+  "area": "workspace",
+  "capability": "Channel memory and routines",
+  "behaviour": "Channels hold their own memory and scheduled routines and can be linked to messaging platforms.",
+  "evidence": [
+   "src/backend/channel-memory-store.ts",
+   "src/backend/channel-routine-store.ts",
+   "src/backend/channel-routine-scheduler.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workspace-012",
+  "area": "workspace",
+  "capability": "Direct messages between members",
+  "behaviour": "On servers with people enabled, members chat directly with presence and typing indicators.",
+  "evidence": [
+   "src/renderer/src/features/conversation/WorkspaceDirectConversation.tsx",
+   "src/renderer/src/features/team/team-typing.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workspace-013",
+  "area": "workspace",
+  "capability": "Tasks page",
+  "behaviour": "One list of all agents' side threads and tasks with status, filtering and opening in context.",
+  "evidence": [
+   "src/renderer/src/features/tasks/TasksView.tsx",
+   "src/renderer/src/features/agent-tasks"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-014",
+  "area": "workspace",
+  "capability": "CRM of leads and customers",
+  "behaviour": "Experimental owner/admin page storing customers with statuses (lead/customer/former), tags, plans, payments and sources; agents read/write it through a CRM tool.",
+  "evidence": [
+   "docs/architecture/agents.md:1516",
+   "src/backend/crm",
+   "src/backend/migrations/0063-crm.ts",
+   "src/renderer/src/features/crm/CrmPage.tsx",
+   "src/backend/agent/crm-tool.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workspace-015",
+  "area": "workspace",
+  "capability": "Server recap",
+  "behaviour": "A digest of what happened across agents on a server over a period, served to clients.",
+  "evidence": [
+   "src/backend/database/server-recap.ts",
+   "docs/architecture/servers.md:2473"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workspace-016",
+  "area": "workspace",
+  "capability": "Hosted sites (openbot.site)",
+  "behaviour": "Agents publish static sites to a per-server quota on openbot.site (with link preview tags); owners approve replace/delete and can list or remove sites.",
+  "evidence": [
+   "docs/architecture/servers.md:373",
+   "src/main/hosted-site-service.ts",
+   "apps/site-router",
+   "src/renderer/src/features/servers"
+  ],
+  "platform": "hosted",
+  "externally_dependent": true,
+  "dependency": "OpenBot account service plus R2/Cloudflare site router",
+  "priority": 2
+ },
+ {
+  "id": "OB-workspace-017",
+  "area": "workspace",
+  "capability": "Wrapped year-in-review",
+  "behaviour": "A shareable summary of usage stories and stats.",
+  "evidence": [
+   "src/renderer/src/features/wrapped",
+   "packages/i18n/src/messages/en/wrapped.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-providers-001",
+  "area": "providers",
+  "capability": "Codex App Server runtime",
+  "behaviour": "Local Codex CLI is driven through its App Server protocol with approval policy mapping, MCP tool config and ChatGPT login reuse.",
+  "evidence": [
+   "docs/architecture/providers.md:679",
+   "src/backend/app-server-client.ts",
+   "src/backend/agent/codex-mcp-config.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenAI Codex CLI and ChatGPT sign-in",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-002",
+  "area": "providers",
+  "capability": "Claude Code runtime",
+  "behaviour": "Claude Code is driven through its SDK with prompt-cache-aware instruction placement, structured output for workflow steps and CLI sign-in reuse.",
+  "evidence": [
+   "src/backend/claude-client.ts",
+   "docs/architecture/agents.md:3390"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Anthropic Claude Code CLI/SDK and Anthropic account",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-003",
+  "area": "providers",
+  "capability": "Grok CLI runtime",
+  "behaviour": "Grok CLI agent with media tools, search-progress text and XAI key/login.",
+  "evidence": [
+   "src/backend/grok-client.ts",
+   "src/backend/grok-media.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "xAI Grok CLI",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-004",
+  "area": "providers",
+  "capability": "OpenCode runtime with free models",
+  "behaviour": "OpenCode is downloaded and pinned; free models need no sign-in, Go models use a pasted key stored encrypted; compaction happens inside the OpenCode session.",
+  "evidence": [
+   "docs/architecture/providers.md:1247",
+   "src/backend/acp-flavor-opencode.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenCode CLI",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-005",
+  "area": "providers",
+  "capability": "Gemini via Antigravity CLI",
+  "behaviour": "Gemini (Google AI Pro/Ultra) runs through Google's Antigravity CLI downloaded on demand; sign-in uses a local callback so headless servers cannot sign in.",
+  "evidence": [
+   "docs/architecture/providers.md:1892",
+   "src/backend/acp-flavor-antigravity.ts",
+   "src/backend/antigravity-usage.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Google Antigravity CLI and Google plan",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-006",
+  "area": "providers",
+  "capability": "ACP-based providers: Cursor, Cline, Kimi, Devin, Copilot, Mistral Vibe",
+  "behaviour": "Each CLI is downloaded, pinned and launched in Agent Client Protocol mode with its own sign-in action, free-model rules and path override environment variable.",
+  "evidence": [
+   "docs/architecture/providers.md:2339",
+   "docs/architecture/providers.md:2451",
+   "docs/architecture/providers.md:2666",
+   "docs/architecture/providers.md:2476",
+   "docs/architecture/providers.md:2517",
+   "docs/architecture/providers.md:2556"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Each vendor's CLI and account",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-007",
+  "area": "providers",
+  "capability": "Hermes Agent runtime",
+  "behaviour": "Uses the user's own Hermes install (memories, skills, SOUL.md) over ACP; installer offered where supported; model menu lists every signed-in Hermes provider.",
+  "evidence": [
+   "docs/architecture/providers.md:2799",
+   "src/main/hermes-installer.ts",
+   "src/backend/hermes-settings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Nous Hermes Agent",
+  "priority": 3
+ },
+ {
+  "id": "OB-providers-008",
+  "area": "providers",
+  "capability": "Pi, Muse and API-key providers (Inception, DeepSeek, OpenRouter)",
+  "behaviour": "Direct-API runtimes with their own tool loop; OpenRouter has Fast/Ultrafast speed tiers and spend-limit error clarity.",
+  "evidence": [
+   "docs/architecture/providers.md:3593",
+   "docs/architecture/providers.md:3645",
+   "docs/architecture/providers.md:3658",
+   "docs/architecture/providers.md:3673",
+   "docs/architecture/providers.md:3691",
+   "docs/architecture/providers.md:3754"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Provider API keys",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-009",
+  "area": "providers",
+  "capability": "Custom OpenAI-compatible endpoints",
+  "behaviour": "User adds custom providers by URL/key with local detection of Ollama and LM Studio and per-endpoint model lists; keys are redacted in logs.",
+  "evidence": [
+   "docs/architecture/providers.md:3001",
+   "src/main/custom-provider-store.ts",
+   "src/backend/agent/custom-endpoints.ts",
+   "src/renderer/src/features/custom-providers"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-010",
+  "area": "providers",
+  "capability": "Custom ACP agents and ACP registry",
+  "behaviour": "Any ACP-speaking agent can be added by command, or installed from the public ACP registry catalog; installed agents are detected on the machine.",
+  "evidence": [
+   "docs/architecture/providers.md:3571",
+   "src/main/acp-registry-install.ts",
+   "src/backend/acp-agent-scan.ts",
+   "src/renderer/src/features/custom-agents"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-011",
+  "area": "providers",
+  "capability": "Managed provider CLI downloads and updates",
+  "behaviour": "OpenBot downloads, pins and hourly-updates provider CLIs separately from system installs, with per-row download progress and Check for updates.",
+  "evidence": [
+   "docs/architecture/providers.md:915",
+   "docs/architecture/providers.md:1143",
+   "native-runtime.lock.json",
+   "src/renderer/src/features/provider-updates"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Vendor release endpoints",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-012",
+  "area": "providers",
+  "capability": "Provider settings screen",
+  "behaviour": "Server settings > Providers shows each provider row with Connect/Download/Sign in/Disconnect, accounts, key entry, model visibility, prompt-cache toggles, context compaction size and usage.",
+  "evidence": [
+   "src/renderer/src/features/settings/ProviderSettingsSection.tsx",
+   "docs/architecture/providers.md:3571"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-providers-013",
+  "area": "providers",
+  "capability": "Multiple accounts per provider with pool selection",
+  "behaviour": "Several sign-ins of one provider can be added; the pool picks accounts by remaining limit and an agent can be pinned to one.",
+  "evidence": [
+   "docs/architecture/providers.md:3406",
+   "docs/architecture/providers.md:3448",
+   "src/backend/agent/provider-account-pool.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-014",
+  "area": "providers",
+  "capability": "Plan usage rings and limit tracking",
+  "behaviour": "Rail card shows weekly and 5-hour limit rings per provider (Codex, Claude, Cursor, Gemini...), reads usage at paced intervals and reads again before an agent returns after a limit.",
+  "evidence": [
+   "docs/architecture/providers.md:3295",
+   "src/renderer/src/features/usage/plan-limit-rows.ts",
+   "src/backend/agent/usage-read-gate.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-015",
+  "area": "providers",
+  "capability": "Fallback to OpenBot credits at usage limit",
+  "behaviour": "When a plan limit is exhausted the agent can continue on purchased credits with a banner explaining it.",
+  "evidence": [
+   "docs/architecture/providers.md:3367",
+   "packages/i18n/src/messages/en/composer.ts:34"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenBot credits service",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-016",
+  "area": "providers",
+  "capability": "Model catalog and visibility",
+  "behaviour": "Per-provider model lists with visibility switches, duplicate-name disambiguation by ID, image-input capability and encoded model IDs.",
+  "evidence": [
+   "docs/architecture/providers.md:894",
+   "src/renderer/src/features/settings/provider-model-visibility.ts",
+   "src/backend/agent/model-catalog.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-017",
+  "area": "providers",
+  "capability": "Idle provider session lifecycle",
+  "behaviour": "Idle provider sessions are closed and resumed on demand; Codex stream drops continue once.",
+  "evidence": [
+   "docs/architecture/providers.md:653",
+   "src/backend/agent/codex-idle-sessions.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-providers-018",
+  "area": "providers",
+  "capability": "API key requests from agents",
+  "behaviour": "An agent can ask the user for an API key through a secure card and receives it only as a stored per-agent key file path.",
+  "evidence": [
+   "src/backend/agent-api-keys.ts",
+   "src/backend/agent/tool-catalog.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-019",
+  "area": "providers",
+  "capability": "Provider sign-in flows incl. remote callback relay",
+  "behaviour": "Browser OAuth sign-ins complete on the user's machine or via a relay when the server is remote; code sign-in and disconnect of own sign-in are supported.",
+  "evidence": [
+   "docs/architecture/integrations.md:195",
+   "docs/architecture/providers.md:3494",
+   "src/backend/acp-sign-in.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-providers-020",
+  "area": "providers",
+  "capability": "Voice audio sent to audio-capable models",
+  "behaviour": "Voice messages are sent as audio alongside the transcript to models that can hear.",
+  "evidence": [
+   "src/renderer/src/features/settings/provider-voice-audio.ts",
+   "CHANGELOG.md:6384"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-providers-021",
+  "area": "providers",
+  "capability": "Provider terms guidance",
+  "behaviour": "A document explains which subscription sign-ins may be reused and the terms applying to them.",
+  "evidence": [
+   "docs/provider-terms.md"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-001",
+  "area": "browser",
+  "capability": "Persistent embedded browser",
+  "behaviour": "A real Chromium view is embedded per agent with tabs, address bar, history and restart-restored state kept in a versioned JSON file.",
+  "evidence": [
+   "docs/architecture/browser.md:761",
+   "src/backend/browser-state.ts",
+   "src/backend/browser-host.ts",
+   "src/renderer/src/features/browser"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-002",
+  "area": "browser",
+  "capability": "Agent browser tools",
+  "behaviour": "Agents open, inspect (accessibility-style snapshots), click, type, scroll, wait, screenshot and evaluate pages through typed tools; repeated snapshots send only diffs and malformed arguments are repaired.",
+  "evidence": [
+   "docs/architecture/browser.md:123",
+   "docs/architecture/browser.md:532",
+   "docs/architecture/browser.md:589",
+   "src/backend/browser-tools.ts",
+   "src/backend/browser-tool-actions.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-003",
+  "area": "browser",
+  "capability": "Batched browser script",
+  "behaviour": "A run_script tool executes many browser steps in one call to cut model round-trips.",
+  "evidence": [
+   "docs/architecture/browser.md:692",
+   "src/backend/browser-script.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-browser-004",
+  "area": "browser",
+  "capability": "Browser profiles",
+  "behaviour": "Each agent uses Shared, Only-this-agent or a named profile (own cookie partition), colored in the toolbar; named profiles are managed in server settings and an anonymous private tab type exists.",
+  "evidence": [
+   "docs/architecture/browser.md:761",
+   "docs/architecture/agents.md:1815",
+   "src/main/browser-profile-service.ts",
+   "src/backend/migrations/0045-browser-profiles.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-005",
+  "area": "browser",
+  "capability": "Human takeover",
+  "behaviour": "Agent requests takeover for logins, CAPTCHAs, passkeys or payments; user acts in the live view then hands back; also notifies phone.",
+  "evidence": [
+   "docs/architecture/browser.md:1008",
+   "src/renderer/src/features/conversation/ConversationBrowserTakeover.tsx",
+   "src/backend/browser-challenge.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-006",
+  "area": "browser",
+  "capability": "Secret handoff and saved logins",
+  "behaviour": "Agents list vault logins and submit secrets without seeing them; entry is protected (capture, inspection and recording blocked, values scrubbed) and can save new passwords to the Vault.",
+  "evidence": [
+   "docs/architecture/browser.md:1279",
+   "src/backend/browser-fill-fields.ts",
+   "src/backend/browser-card-fill.ts",
+   "src/renderer/src/features/conversation/browser-secret-vault.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-browser-007",
+  "area": "browser",
+  "capability": "Checkout assistance with 3-D Secure codes",
+  "behaviour": "Agent may read a payment code from an email tab and type it for an approved merchant/amount, otherwise falls back to takeover.",
+  "evidence": [
+   "docs/architecture/browser.md:1361"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-008",
+  "area": "browser",
+  "capability": "Live browser view streaming to remote clients",
+  "behaviour": "Host streams screencast frames with pacing and de-duplication to web, phone and desktop clients and accepts remote input.",
+  "evidence": [
+   "docs/architecture/browser.md:1195",
+   "src/main/browser-view-gateway.ts",
+   "src/backend/browser-screencast-pacing.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-browser-009",
+  "area": "browser",
+  "capability": "Tab ownership across chats",
+  "behaviour": "Main chat and side threads share tabs with a chat hint and 2-minute busy signal; channel and messaging threads get isolated tabs; @-tagging a tab shares it.",
+  "evidence": [
+   "docs/architecture/browser.md:133",
+   "src/backend/browser-host-tab.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-010",
+  "area": "browser",
+  "capability": "Element notes and picker",
+  "behaviour": "User picks page elements and attaches notes to the next message so the agent knows what is meant.",
+  "evidence": [
+   "docs/architecture/browser.md:1043",
+   "src/backend/browser-element-picker.ts",
+   "src/backend/browser-element-notes.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-browser-011",
+  "area": "browser",
+  "capability": "Teach a task by demonstration",
+  "behaviour": "Teach a task records the user's browser steps and sends them as a skill-style lesson.",
+  "evidence": [
+   "src/backend/browser-recorder.ts",
+   "src/renderer/src/features/conversation/browser-teach-message.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-browser-012",
+  "area": "browser",
+  "capability": "Page dialogs and downloads",
+  "behaviour": "JS dialogs, HTTP auth prompts and file chooser/upload are surfaced to the agent or user; downloads follow a policy.",
+  "evidence": [
+   "docs/architecture/browser.md:1115",
+   "src/backend/agent/browser-uploads.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-013",
+  "area": "browser",
+  "capability": "Tab sleep and idle close",
+  "behaviour": "Idle agent tabs sleep after 15 minutes (5 under memory pressure) and agent tabs unused for 1 hour close.",
+  "evidence": [
+   "docs/architecture/browser.md:886",
+   "CHANGELOG.md:6488"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-014",
+  "area": "browser",
+  "capability": "Browser stealth identity",
+  "behaviour": "Session removes app tokens from the user agent and aligns headers/language so sites treat it as a normal Chrome.",
+  "evidence": [
+   "docs/architecture/browser.md:184",
+   "src/backend/browser-identity.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-015",
+  "area": "browser",
+  "capability": "Per-agent browser proxy and egress",
+  "behaviour": "Browser traffic can be proxied per profile or routed out of a remote host's network.",
+  "evidence": [
+   "src/backend/migrations/0056-browser-proxies.ts",
+   "src/main/browser-egress-host.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-016",
+  "area": "browser",
+  "capability": "Picture-in-picture and detached browser window",
+  "behaviour": "The browser can float in a PiP window, dock overlay or separate window while the agent works.",
+  "evidence": [
+   "src/main/browser-picture-in-picture.ts",
+   "src/main/detached-browser-window.ts",
+   "src/main/browser-dock-overlay.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-017",
+  "area": "browser",
+  "capability": "Browsing memory",
+  "behaviour": "Optional server setting lets the agent remember what it browsed for later turns.",
+  "evidence": [
+   "src/main/browsing-memory-preference-store.ts",
+   "src/renderer/src/features/servers/ServerBrowsingMemorySetting.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-browser-018",
+  "area": "browser",
+  "capability": "Chrome extension side panel",
+  "behaviour": "MV3 extension chats with agents of a joined server and sends X posts to the X agent; agents can also use the member's Chrome through the extension.",
+  "evidence": [
+   "docs/architecture/integrations.md:1175",
+   "docs/architecture/integrations.md:1244",
+   "apps/browser-extension"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Chrome browser and Chrome Web Store",
+  "priority": 3
+ },
+ {
+  "id": "OB-computer_use-001",
+  "area": "computer_use",
+  "capability": "Computer Use on the user's desktop",
+  "behaviour": "A bundled cua-driver daemon gives every provider screenshot, accessibility and input tools on macOS, Windows and Linux; macOS asks for Screen Recording and Accessibility once.",
+  "evidence": [
+   "docs/architecture/computer-use.md:175",
+   "src/main/cua-driver-runtime.ts",
+   "src/main/cua-driver-effects.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Third-party MIT cua-driver binary and OS permissions",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-002",
+  "area": "computer_use",
+  "capability": "Per-agent Computer Use sessions with visible cursor",
+  "behaviour": "Each agent gets its own session with a coloured window rim, named cursor, press rings; two agents typing into one app wait for each other and windows are left where they are.",
+  "evidence": [
+   "docs/architecture/computer-use.md:583",
+   "src/main/computer-use-highlight-window.ts",
+   "src/main/cua-driver-element-cursor.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-003",
+  "area": "computer_use",
+  "capability": "Computer Use tray controls and instant stop",
+  "behaviour": "Tray lists active agents with Stop and Stop all; switching the setting off stops use at once and the display stays awake while active.",
+  "evidence": [
+   "src/main/computer-use-tray-menu.ts",
+   "src/main/computer-use-display-awake.ts",
+   "packages/i18n/src/messages/en/menu.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-004",
+  "area": "computer_use",
+  "capability": "Computer Use permission onboarding",
+  "behaviour": "Guided setup and help window walk the user through OS permissions with a permission app and a settings row showing state.",
+  "evidence": [
+   "src/main/computer-use-permission-app.ts",
+   "src/main/computer-use-permission-help-window.ts",
+   "src/renderer/src/features/computer-use"
+  ],
+  "platform": "macos",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-005",
+  "area": "computer_use",
+  "capability": "Ask about the screen",
+  "behaviour": "Global shortcut (Option+Space on Mac, Alt+Q elsewhere) lets the user click a highlight or drag a region, mark it up, dictate/type a question and send only the selection to the chosen agent with the reply in the dock or a floating chat.",
+  "evidence": [
+   "docs/architecture/computer-use.md:109",
+   "src/renderer/src/features/screen-ask/ScreenSelection.tsx",
+   "src/renderer/src/features/screen-ask/ScreenAskConversation.tsx",
+   "README.md:55"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-computer_use-006",
+  "area": "computer_use",
+  "capability": "Remote desktop to a host computer",
+  "behaviour": "Clients view and control a host's real or agent display (Moonlight-based viewer) from desktop, web or phone, with role policy and an on-host allow prompt (30 s) for each session.",
+  "evidence": [
+   "docs/architecture/computer-use.md:1171",
+   "docs/architecture/computer-use.md:1296",
+   "src/renderer/src/features/remote-desktop"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Host runtime with Moonlight/Sunshine components; Linux X11 only",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-007",
+  "area": "computer_use",
+  "capability": "Agent display on servers",
+  "behaviour": "Self-hosted servers run a virtual display with Openbox so agents can use apps without a monitor and users can watch it.",
+  "evidence": [
+   "docs/architecture/computer-use.md:1063",
+   "scripts/hosting/openbot-desktop"
+  ],
+  "platform": "hosted",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-008",
+  "area": "computer_use",
+  "capability": "Share this computer with server agents",
+  "behaviour": "Agents on a joined server can run commands, read/write files, open links and take screenshots on the member's own computer after per-action approval or granted full access, only after the member's own message.",
+  "evidence": [
+   "docs/architecture/integrations.md:1483",
+   "src/main/client-computer-use.ts",
+   "src/main/client-computer-hub.ts",
+   "CHANGELOG.md:6362"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-computer_use-009",
+  "area": "computer_use",
+  "capability": "Computer activity report",
+  "behaviour": "Server tracks which agents are using which client computers and shows activity.",
+  "evidence": [
+   "src/main/computer-activity-report.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-marketplace-001",
+  "area": "marketplace",
+  "capability": "Marketplace window",
+  "behaviour": "One window with Agents, Apps and Skills tabs, listing pages, search, install/uninstall and connect dialogs; also available in web client and on phone.",
+  "evidence": [
+   "packages/ui/src/features/marketplace",
+   "src/renderer/src/features/settings/MarketplaceModal.tsx",
+   "src/renderer/src/features/settings/marketplace-controller.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-marketplace-002",
+  "area": "marketplace",
+  "capability": "Plugin catalog of MCP apps",
+  "behaviour": "A static catalog of about 267 plugins (an MCP server shown as an app, its driving skills and listing text) served with ETag from the account service and cached in the app.",
+  "evidence": [
+   "marketplace/plugin-catalog/plugins",
+   "docs/plugin-distribution.md:40",
+   "docs/architecture/skills-and-plugins.md:375"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Account Worker serving /v1/plugins/catalog",
+  "priority": 1
+ },
+ {
+  "id": "OB-marketplace-003",
+  "area": "marketplace",
+  "capability": "Curated skills catalog and bundles",
+  "behaviour": "Production catalog ships about 40 vetted skills (reports, outreach drafts, support reply, bug triage, daily brief, competitor comparison) and bundles that install together.",
+  "evidence": [
+   "marketplace/production-catalog/catalog.json",
+   "marketplace/production-catalog/skills",
+   "marketplace/production-catalog/bundles"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-004",
+  "area": "marketplace",
+  "capability": "Install and uninstall with receipts",
+  "behaviour": "Installing writes skill folders into both provider skill directories per agent with hashes, disabled storage and download receipts; uninstall removes in order.",
+  "evidence": [
+   "docs/plugin-distribution.md:148",
+   "src/main/agent-marketplace-service.ts",
+   "src/renderer/src/features/settings/marketplace-skill-removals.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-005",
+  "area": "marketplace",
+  "capability": "Plugin deep links and public share page",
+  "behaviour": "openbot:// links and web share pages preview a plugin, agent or skill and hand off to the app to install.",
+  "evidence": [
+   "docs/plugin-distribution.md:207",
+   "src/main/deep-link-router.ts",
+   "apps/auth-api/src/routes/plugins"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-marketplace-006",
+  "area": "marketplace",
+  "capability": "Local skill library",
+  "behaviour": "Agents create and revise skills (SKILL.md folders, packs) stored as immutable revisions; a library view lets users preview, install on agents and fix issues.",
+  "evidence": [
+   "docs/architecture/skills-and-plugins.md:363",
+   "src/main/local-skill-library.ts",
+   "src/renderer/src/features/conversation/LocalSkillsLibrary.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-marketplace-007",
+  "area": "marketplace",
+  "capability": "Skill suggestions and learning",
+  "behaviour": "After work the system can propose saving a correction as a skill (card in chat) with levels Off/suggest/auto, and can fix skills while the agent works.",
+  "evidence": [
+   "docs/architecture/providers.md:544",
+   "docs/architecture/providers.md:567",
+   "src/backend/agent/skill-learning.ts",
+   "src/renderer/src/features/conversation/SkillSuggestionChatCard.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-008",
+  "area": "marketplace",
+  "capability": "Skills in prompts",
+  "behaviour": "Composer 'Use a skill' and /-picker insert skills; skill loads are tracked per agent.",
+  "evidence": [
+   "src/backend/migrations/0058-agent-skill-loads.ts",
+   "src/renderer/src/features/conversation/AgentSkillsModal.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-009",
+  "area": "marketplace",
+  "capability": "MCP server manager",
+  "behaviour": "Server settings add stdio or HTTP MCP servers with tool lists, sign-in (OAuth with remote callback relay), per-member accounts, start-failure toasts and showing server output when a stdio server stays silent.",
+  "evidence": [
+   "docs/architecture/integrations.md:16",
+   "docs/architecture/integrations.md:148",
+   "src/renderer/src/features/servers/McpServerForm.tsx",
+   "src/backend/migrations/0020-mcp-servers.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-marketplace-010",
+  "area": "marketplace",
+  "capability": "Built-in connectors",
+  "behaviour": "First-party connectors with their own sign-in: GitHub (device flow plus bot App), Google Apps (Gmail/Calendar/Drive with daily unit allowances), Bitwarden, 1Password, Proton Pass, Meta Ads, NEAR wallet, T3 Code.",
+  "evidence": [
+   "docs/architecture/integrations.md:773",
+   "src/main/github-connector-service.ts",
+   "src/main/google-token-broker.ts",
+   "src/main/onepassword-connector-service.ts",
+   "src/main/bitwarden-connector-service.ts",
+   "src/main/near-wallet-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Third-party OAuth apps owned by OpenBot",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-011",
+  "area": "marketplace",
+  "capability": "Agent catalog listings",
+  "behaviour": "Listings of ready agents (from templates) installable with preview, update when newer versions exist.",
+  "evidence": [
+   "apps/auth-api/src/server/agent-marketplace.ts",
+   "src/main/agent-marketplace-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Account service",
+  "priority": 2
+ },
+ {
+  "id": "OB-marketplace-012",
+  "area": "marketplace",
+  "capability": "Marketplace suggestions in chat",
+  "behaviour": "Agents propose an app or skill when a task needs one, shown as a card to install.",
+  "evidence": [
+   "src/renderer/src/features/conversation/MarketplaceSuggestionChatCard.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-communications-001",
+  "area": "communications",
+  "capability": "Slack integration",
+  "behaviour": "One OpenBot Slack app is installed per workspace and linked to a host; mentions and DMs go to an Orchestrator agent that asks teammates and posts the answer, with button approvals and thread context.",
+  "evidence": [
+   "docs/messaging.md:9",
+   "docs/messaging.md:40",
+   "docs/architecture/channels-and-messaging.md:1030",
+   "apps/slack-app"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Slack app + OpenBot Signal relay (hooks.openbot.run)",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-002",
+  "area": "communications",
+  "capability": "Discord integration",
+  "behaviour": "OpenBot Discord app routes guild mentions/DMs to agents with guild grants and file handling.",
+  "evidence": [
+   "docs/messaging.md:68",
+   "apps/discord-app",
+   "packages/contracts/src/discord-guild-grant.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Discord app and Signal relay",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-003",
+  "area": "communications",
+  "capability": "Telegram integration",
+  "behaviour": "One shared bot serves all users; a one-use link code binds a chat (group or DM) to a host; bot token never leaves Signal.",
+  "evidence": [
+   "docs/messaging.md:124",
+   "docs/architecture/channels-and-messaging.md:1072",
+   "src/main/telegram-files.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Telegram Bot API and Signal",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-004",
+  "area": "communications",
+  "capability": "WhatsApp as a linked device",
+  "behaviour": "Host links a phone number as a WhatsApp device using a vendored, trimmed client library; agents reply in chats and groups and send files; limited to non-group posting for some agents.",
+  "evidence": [
+   "docs/messaging.md:172",
+   "packages/whatsapp",
+   "src/backend/messaging"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "WhatsApp Web protocol",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-005",
+  "area": "communications",
+  "capability": "Messaging connection settings",
+  "behaviour": "Per-connection allowed roles/senders, group every-message mode, sender mode, pings, history and workspace memories.",
+  "evidence": [
+   "src/backend/migrations/0025-messaging.ts",
+   "src/backend/migrations/0044-messaging-allowed-roles.ts",
+   "src/backend/migrations/0051-messaging-allowed-senders.ts",
+   "src/backend/migrations/0076-messaging-group-every-message.ts",
+   "docs/messaging.md:1"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-006",
+  "area": "communications",
+  "capability": "Queue limits for messaging",
+  "behaviour": "Per agent at most 20 waiting Slack requests and 2 per person; hosted servers wake on a message and Signal buffers it up to 10 minutes.",
+  "evidence": [
+   "docs/messaging.md:412"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-communications-007",
+  "area": "communications",
+  "capability": "Agents post to platforms",
+  "behaviour": "Agents send posts and files to connected platforms through a messaging tool, also from workflow outputs.",
+  "evidence": [
+   "docs/messaging.md:355",
+   "src/backend/messaging"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-008",
+  "area": "communications",
+  "capability": "Email page (IMAP/SMTP)",
+  "behaviour": "Mailboxes sync with autoconfig, threads, folders, drafts, cc and attachments, HTML mail with inline pictures, PDF preview, signatures, templates, sender rules and sending that waits for a confirm card.",
+  "evidence": [
+   "docs/architecture/email.md:8",
+   "src/main/email",
+   "src/renderer/src/features/email/EmailPage.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "User's IMAP/SMTP provider",
+  "priority": 1
+ },
+ {
+  "id": "OB-communications-009",
+  "area": "communications",
+  "capability": "Agent email tools",
+  "behaviour": "Agents find, read, mark, organize and send mail, manage templates/signatures; sending needs a confirm card (members may press) or auto-sends after a countdown when allowed.",
+  "evidence": [
+   "docs/architecture/agents.md:1582",
+   "src/backend/agent/email-tool.ts",
+   "docs/architecture/email.md:743"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-communications-010",
+  "area": "communications",
+  "capability": "Email reply suggestions and dictation",
+  "behaviour": "Suggested replies and voice dictation inside the mail composer.",
+  "evidence": [
+   "docs/architecture/email.md:580",
+   "docs/architecture/email.md:559",
+   "src/main/email/email-suggest.ts",
+   "src/main/email/email-dictation.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-communications-011",
+  "area": "communications",
+  "capability": "Gmail send card",
+  "behaviour": "When the Google connector is used the agent's send shows a localized confirmation card.",
+  "evidence": [
+   "src/renderer/src/features/conversation/GoogleAppsStopChatCard.tsx",
+   "src/main/google-apps-allowance.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Google Workspace APIs",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-012",
+  "area": "communications",
+  "capability": "Live voice conversation",
+  "behaviour": "Hands-free voice chat with an agent using local Whisper models for recognition, TTS or hosted voices, Codex realtime and Gemini live, with talk key and pause settings.",
+  "evidence": [
+   "docs/architecture/servers.md:539",
+   "docs/architecture/servers.md:673",
+   "src/backend/agent/live-voice.ts",
+   "src/renderer/src/features/speech",
+   "src/renderer/src/features/settings/SettingsVoiceTab.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Optional hosted voice providers (ElevenLabs, Groq, Gemini)",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-013",
+  "area": "communications",
+  "capability": "Dictation and read-aloud",
+  "behaviour": "Microphone button transcribes locally (10-minute cap) and replies can be read aloud with a chosen voice and speed.",
+  "evidence": [
+   "src/renderer/src/features/speech",
+   "packages/i18n/src/messages/en/composer.ts:118"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-communications-014",
+  "area": "communications",
+  "capability": "Push and desktop notifications",
+  "behaviour": "Per-agent levels (all/mentions/nothing), rules, preview toggle, sounds and test notification; the host pushes to iOS (APNs) and Android (FCM) when turns finish, fail or need input.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:70",
+   "src/main/desktop-notifications.ts",
+   "src/renderer/src/features/settings/SettingsNotificationsTab.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "APNs, FCM through account service",
+  "priority": 1
+ },
+ {
+  "id": "OB-communications-015",
+  "area": "communications",
+  "capability": "Obsidian plugin",
+  "behaviour": "Sidebar chat in Obsidian with attach-note and attach-selection, connecting through the account and Signal relay.",
+  "evidence": [
+   "apps/obsidian-plugin",
+   "README.md:354"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-communications-016",
+  "area": "communications",
+  "capability": "Inbound webhooks",
+  "behaviour": "Signed per-routine URLs from outside services start routines with event type and filter matching; secrets shown once and can be handed to an agent as a key.",
+  "evidence": [
+   "docs/webhooks.md",
+   "docs/architecture/events.md:42",
+   "src/main/host-events-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Signal relay for public ingress",
+  "priority": 1
+ },
+ {
+  "id": "OB-remote-001",
+  "area": "remote",
+  "capability": "Team API over WebRTC",
+  "behaviour": "Clients (desktop, web, phone, extension) talk to a host through four ordered channels (RPC, events, files, desktop data) set up via Signal with ticket authentication and an encrypted socket fallback.",
+  "evidence": [
+   "docs/architecture/team-api.md:3",
+   "packages/team-client/src",
+   "remote/api/src"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Signal service plus TURN servers",
+  "priority": 1
+ },
+ {
+  "id": "OB-remote-002",
+  "area": "remote",
+  "capability": "Capability-negotiated protocol",
+  "behaviour": "Features are optional capabilities per protocol version so older clients and hosts interoperate inside a support window.",
+  "evidence": [
+   "docs/architecture/servers.md:1776",
+   "docs/architecture/integrations.md:1113",
+   "packages/contracts/src/team-protocol"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-003",
+  "area": "remote",
+  "capability": "Keyed sync engine",
+  "behaviour": "Hosts send collections and logs as diffs by version/cursor; mobile persists its cache in an encrypted store and reconnects with have/after.",
+  "evidence": [
+   "docs/architecture/sync.md:1",
+   "apps/mobile/src/features/workspace/model/workspace-cache.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-004",
+  "area": "remote",
+  "capability": "Hosted servers",
+  "behaviour": "Customers buy managed servers by plan (Starter/Standard/Pro), location, size and storage; servers sleep after 15 idle minutes and wake on use.",
+  "evidence": [
+   "docs/hosted-servers.md:58",
+   "packages/contracts/src/billing.ts:45",
+   "apps/auth-api/src/server/hosted-billing.ts"
+  ],
+  "platform": "hosted",
+  "externally_dependent": true,
+  "dependency": "Stripe, VPS vendors, Cloudflare",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-005",
+  "area": "remote",
+  "capability": "Self-hosted Linux server",
+  "behaviour": "Install script (or app-generated one-time claim) sets up a headless server under systemd; openbot login/name/commands manage it and the desktop sees it in the server list.",
+  "evidence": [
+   "docs/self-hosted-server.md:10",
+   "docs/self-hosted-server.md:25",
+   "scripts/install-server.sh"
+  ],
+  "platform": "hosted",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-remote-006",
+  "area": "remote",
+  "capability": "Docker, AWS ECS and Umbrel deployment",
+  "behaviour": "Container image with seccomp profile, Compose, ECS guide and Umbrel app for always-on servers; Nix flake for the desktop.",
+  "evidence": [
+   "docs/docker.md",
+   "docs/aws-ecs.md",
+   "docs/umbrel.md",
+   "flake.nix"
+  ],
+  "platform": "hosted",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-007",
+  "area": "remote",
+  "capability": "Join a server by invitation",
+  "behaviour": "Invite links and QR codes add a joined server; roles apply; leave server flow exists.",
+  "evidence": [
+   "packages/contracts/src/invite-links.ts",
+   "apps/auth-api/src/routes/v2/remote/invites/accept.ts",
+   "src/renderer/src/features/servers/AddServerOverlay.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-remote-008",
+  "area": "remote",
+  "capability": "Members and custom roles",
+  "behaviour": "Owner/admin/member plus custom roles with per-agent levels none/view/chat/manage; owner transfer; member updates revoke sessions.",
+  "evidence": [
+   "docs/architecture/servers.md:2528",
+   "src/renderer/src/features/servers/ServerRolesSection.tsx",
+   "src/renderer/src/features/servers/ServerOwnerTransferSection.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-remote-009",
+  "area": "remote",
+  "capability": "Server audit log",
+  "behaviour": "Owner/admin read the last 500 access changes (joins, role changes, level changes) newest first.",
+  "evidence": [
+   "docs/architecture/servers.md:2584",
+   "src/main/server-audit-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-010",
+  "area": "remote",
+  "capability": "Company sign-in with SCIM",
+  "behaviour": "Organizations connect their identity provider for sign-in and SCIM provisioning of members to servers.",
+  "evidence": [
+   "docs/architecture/servers.md:2625",
+   "apps/auth-api/src/server/company-sign-in-scim.ts",
+   "src/renderer/src/features/servers/ServerCompanySignInSection.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Customer IdP",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-011",
+  "area": "remote",
+  "capability": "Server updates and remote release checks",
+  "behaviour": "Owners update joined/hosted servers from the app, with idle-restart, auto download/install, early-access channel and managed-update policy.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerUpdatePanel.tsx",
+   "src/main/host-update-coordinator.ts",
+   "docs/architecture/servers.md:3202"
+  ],
+  "platform": "hosted",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-012",
+  "area": "remote",
+  "capability": "Multiple local servers on one computer",
+  "behaviour": "Extra isolated servers run as child processes with their own data folder; default server can be deleted and restored.",
+  "evidence": [
+   "docs/architecture/servers.md:2937",
+   "docs/architecture/servers.md:2989",
+   "src/main/local-servers"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-013",
+  "area": "remote",
+  "capability": "macOS Host Manager",
+  "behaviour": "Menu-bar companion keeps the host service running in the background with its own update path.",
+  "evidence": [
+   "docs/architecture/servers.md:3157",
+   "src/main/host-manager.ts",
+   "build/macos/host-updates"
+  ],
+  "platform": "macos",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-014",
+  "area": "remote",
+  "capability": "Private network and Signal home",
+  "behaviour": "Server may restrict WebRTC to private addresses and choose Signal home endpoint.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerSignalHomeSetting.tsx",
+   "packages/contracts/src/host-grant.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-015",
+  "area": "remote",
+  "capability": "Server safe mode and recovery",
+  "behaviour": "Host enters safe mode on corrupted data and shows repair options; database check window; 'Try again' on unsafe-data errors.",
+  "evidence": [
+   "docs/architecture/team-api.md:570",
+   "src/main/database-check-window.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-remote-016",
+  "area": "remote",
+  "capability": "Web client at /app",
+  "behaviour": "A full browser client with the same workspace components, account login, marketplace and server settings, with a phone layout and handoff to the app.",
+  "evidence": [
+   "docs/web-client.md",
+   "docs/architecture/browser.md:3",
+   "apps/web"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-017",
+  "area": "remote",
+  "capability": "Server storage and files",
+  "behaviour": "Hosted/self-hosted disk usage, per-agent files, background process list and storage tier purchase.",
+  "evidence": [
+   "docs/architecture/servers.md:3",
+   "src/renderer/src/features/files/ServerStoragePanel.tsx",
+   "src/renderer/src/features/files/server-background-processes.ts"
+  ],
+  "platform": "hosted",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-remote-018",
+  "area": "remote",
+  "capability": "Local-network discovery",
+  "behaviour": "Phone finds a desktop host on the LAN via Bonjour and per-Expo-Go names.",
+  "evidence": [
+   "apps/mobile/src/app/(app)/add-server/local.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workflows-001",
+  "area": "workflows",
+  "capability": "Visual workflow canvas",
+  "behaviour": "Graph editor with nodes and edges, port-type checks, branch-only-from-condition rules, undo, autosave 400 ms after edits with conflict resolution, versions (max 50) and restore.",
+  "evidence": [
+   "docs/architecture/agents.md:1279",
+   "src/backend/workflows",
+   "packages/ui/src/features/workflows",
+   "src/renderer/src/features/workflows/WorkflowsPage.tsx",
+   "src/backend/migrations/0046-workflows.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workflows-002",
+  "area": "workflows",
+  "capability": "Workflow step kinds",
+  "behaviour": "Agent steps (routine handoff), toolless model steps, yes/no conditions, user approvals and outputs; steps run in passes with retry using current settings and loops that end on a condition or stop.",
+  "evidence": [
+   "docs/architecture/agents.md:1321",
+   "src/backend/workflows/workflow-walk.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workflows-003",
+  "area": "workflows",
+  "capability": "Typed step answers",
+  "behaviour": "Steps declare answer fields (text, number, integer, yes/no, list, labels, optional); model and agent replies are validated, retried once with problems, and Claude gets a JSON schema.",
+  "evidence": [
+   "docs/architecture/agents.md:1379",
+   "src/backend/workflows/workflow-answers.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workflows-004",
+  "area": "workflows",
+  "capability": "Schedule triggers",
+  "behaviour": "Cron-like triggers with timezone; occurrences skipped while a run is open and missed ones collapse to one run.",
+  "evidence": [
+   "docs/architecture/agents.md:1337",
+   "src/backend/workflows/workflow-triggers.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workflows-005",
+  "area": "workflows",
+  "capability": "Webhook triggers",
+  "behaviour": "Each workflow gets signed webhook URLs; receipts stored for deduplication.",
+  "evidence": [
+   "docs/architecture/events.md:146",
+   "src/backend/migrations/0046-workflows.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Signal relay for public ingress",
+  "priority": 1
+ },
+ {
+  "id": "OB-workflows-006",
+  "area": "workflows",
+  "capability": "GitHub triggers and outputs",
+  "behaviour": "OpenBot GitHub App events start runs per issue/PR with serialisation per item; outputs comment, label, review or open issues as the bot, once-only through an action ledger; attaches Discord files via an orphan branch.",
+  "evidence": [
+   "docs/architecture/events.md:158",
+   "src/backend/workflows/github-output.ts",
+   "src/backend/migrations/0049-github-workflows.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "OpenBot GitHub App",
+  "priority": 2
+ },
+ {
+  "id": "OB-workflows-007",
+  "area": "workflows",
+  "capability": "Discord, Telegram and Slack triggers",
+  "behaviour": "Mentions or messages in connected platforms start workflow runs with files attached and replies posted back as outputs.",
+  "evidence": [
+   "docs/architecture/events.md:190",
+   "docs/architecture/events.md:209",
+   "docs/architecture/events.md:233",
+   "src/backend/migrations/0050-discord-workflows.ts",
+   "src/backend/migrations/0052-telegram-workflows.ts",
+   "src/backend/migrations/0053-slack-workflows.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Platform apps and Signal",
+  "priority": 2
+ },
+ {
+  "id": "OB-workflows-008",
+  "area": "workflows",
+  "capability": "Email triggers and outputs",
+  "behaviour": "New mail matching folder/sender/subject/has-files starts a run; output replies in-thread or sends new mail or saves a draft with {{from}}-style values; loop guards skip automatic replies.",
+  "evidence": [
+   "docs/architecture/agents.md:1355",
+   "src/backend/workflows/email-matching.ts",
+   "src/backend/migrations/0079-email-workflows.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-workflows-009",
+  "area": "workflows",
+  "capability": "Workflow templates and agent-built workflows",
+  "behaviour": "Starter templates (such as answer new email to draft) exist and an agent can build or edit a workflow on the canvas live with a morphing cursor.",
+  "evidence": [
+   "src/renderer/src/features/workflows/workflow-builder-session.ts",
+   "src/renderer/src/features/workflows/WorkflowBuilder.tsx",
+   "packages/i18n/src/messages/en/workflow.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workflows-010",
+  "area": "workflows",
+  "capability": "Workflow run history, retry and stop",
+  "behaviour": "Runs list steps with outputs and errors; users retry steps, reject approvals or stop endless loops; node paused flag stops a branch.",
+  "evidence": [
+   "src/backend/migrations/0068-workflow-paused.ts",
+   "src/backend/migrations/0066-workflow-step-settings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-workflows-011",
+  "area": "workflows",
+  "capability": "Workflow folders and sharing",
+  "behaviour": "Workflows are grouped in folders and can be exported/imported (email mailbox choice cleared on export).",
+  "evidence": [
+   "docs/architecture/servers.md:1231",
+   "packages/contracts/src/ipc-workflow-answers.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-workflows-012",
+  "area": "workflows",
+  "capability": "Workflow media credit estimates",
+  "behaviour": "Workflow steps using media models show credit cost and ask for approval.",
+  "evidence": [
+   "src/renderer/src/features/workflows/workflow-media-credits.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-dashboards-001",
+  "area": "dashboards",
+  "capability": "Dashboard of cards",
+  "behaviour": "Per-server dashboard where agents place live cards (counts, charts, notes) that refresh on a schedule and can be edited by prompt; empty state suggests examples.",
+  "evidence": [
+   "src/renderer/src/features/dashboard/DashboardPage.tsx",
+   "src/backend/dashboard-store.ts",
+   "src/backend/dashboard-refresher.ts",
+   "src/backend/agent/dashboard-tools.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-dashboards-002",
+  "area": "dashboards",
+  "capability": "Dashboard pages in HTML",
+  "behaviour": "Agents write full HTML or Markdown pages as tabs, served in a protected iframe, with failure reasons returned to the agent and unchanged HTML not reloaded.",
+  "evidence": [
+   "src/main/dashboard-pages-service.ts",
+   "src/main/dashboard-page-protection.ts",
+   "src/backend/agent/dashboard-page-tools.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-dashboards-003",
+  "area": "dashboards",
+  "capability": "Publish a dashboard page",
+  "behaviour": "A page can be published to a public openbot.site URL with link previews, subject to account and plan.",
+  "evidence": [
+   "src/main/dashboard-page-publisher.ts",
+   "src/renderer/src/features/conversation/DashboardPageChatCard.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Hosted site service",
+  "priority": 2
+ },
+ {
+  "id": "OB-dashboards-004",
+  "area": "dashboards",
+  "capability": "Charts library",
+  "behaviour": "Shared SolidJS chart components used in chat, dashboard WebView and mobile with agent-supplied specs.",
+  "evidence": [
+   "packages/charts/src",
+   "packages/contracts/src/chat-chart.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-dashboards-005",
+  "area": "dashboards",
+  "capability": "Usage page",
+  "behaviour": "Tokens, cost and activity by agent and model with date range and plan-limit rows.",
+  "evidence": [
+   "src/renderer/src/features/usage",
+   "src/backend/database/usage-report.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-dashboards-006",
+  "area": "dashboards",
+  "capability": "Dashboard on phone",
+  "behaviour": "Phone shows the server dashboard with widget sizing support.",
+  "evidence": [
+   "apps/mobile/src/features/dashboard",
+   "apps/mobile/src/app/(app)/server-dashboard.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-dashboards-007",
+  "area": "dashboards",
+  "capability": "Business-intelligence agent pattern",
+  "behaviour": "Third-party templates exist for BI, plan-my-day, meeting briefing, status updates and deep research bots that produce figures and sources.",
+  "evidence": [
+   "marketplace/production-catalog/skills/daily-brief",
+   "marketplace/production-catalog/skills/account-brief"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-files-001",
+  "area": "files",
+  "capability": "Chat files panel and previews",
+  "behaviour": "Side panel lists a chat's files with previews for images, video (speed control), PDFs, Markdown, HTML and code; opened files keep original names.",
+  "evidence": [
+   "src/renderer/src/features/files/ChatFilesPanel.tsx",
+   "src/main/file-preview.ts",
+   "src/renderer/src/features/conversation/FilePreviewPanel.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-files-002",
+  "area": "files",
+  "capability": "Library",
+  "behaviour": "A server-wide file library with folders and rows persisted per client, agent library folder tools and folder events.",
+  "evidence": [
+   "src/renderer/src/features/files/LibraryPanel.tsx",
+   "src/backend/agent/library-folder-tools.ts",
+   "docs/architecture/servers.md:1762"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-files-003",
+  "area": "files",
+  "capability": "Agent file browser",
+  "behaviour": "Agent settings list workspace files; shared folder across agents exists at ~/OpenBot/Shared.",
+  "evidence": [
+   "src/renderer/src/features/files/AgentFilesSettings.tsx",
+   "docs/architecture/servers.md:486"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-files-004",
+  "area": "files",
+  "capability": "Integrated terminal per agent",
+  "behaviour": "Side-panel terminal runs a shell in the agent workspace on desktop and servers.",
+  "evidence": [
+   "src/main/agent-terminals.ts",
+   "src/renderer/src/features/terminal/AgentTerminalPane.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-files-005",
+  "area": "files",
+  "capability": "Managed file transfers",
+  "behaviour": "Attachments are copied with hashes, size limits, manifests and path checks; failed removals retry via an outbox; large remote uploads stream.",
+  "evidence": [
+   "docs/architecture/structure.md:83",
+   "src/backend/attachment-files.ts",
+   "src/backend/mailbox-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-files-006",
+  "area": "files",
+  "capability": "Thread file change history",
+  "behaviour": "Tracks file changes per thread so the UI can show what an agent touched and approvals show the target.",
+  "evidence": [
+   "src/backend/migrations/0078-thread-file-history.ts",
+   "src/backend/agent/file-change-targets.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-files-007",
+  "area": "files",
+  "capability": "Chat export and data export",
+  "behaviour": "Account menu exports local data and privacy-safe diagnostics; directories can be zipped.",
+  "evidence": [
+   "src/main/directory-zip.ts",
+   "README.md:68"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-001",
+  "area": "automation",
+  "capability": "Agent routines (scheduled tasks)",
+  "behaviour": "Routines run a task on a schedule in the agent's chat or in a routine thread, with run history, pause, delete, run now, test run and result display.",
+  "evidence": [
+   "docs/architecture/agents.md:48",
+   "docs/architecture/agents.md:984",
+   "src/backend/agent/routine-scheduler.ts",
+   "src/backend/agent-routine-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-002",
+  "area": "automation",
+  "capability": "Quiet, silent and failure-reporting runs",
+  "behaviour": "A routine can end with no news (routine_no_update / [SILENT]) or report a failure reason; failures are recorded without marking the turn failed.",
+  "evidence": [
+   "docs/architecture/agents.md:107",
+   "docs/architecture/agents.md:296",
+   "src/backend/agent/routine-quiet-runs.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-003",
+  "area": "automation",
+  "capability": "Routine check scripts",
+  "behaviour": "A routine can start with a script file in the agent workspace that decides whether a full model turn is needed, saving cost.",
+  "evidence": [
+   "docs/architecture/agents.md:344",
+   "src/backend/agent/routine-check-script.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-004",
+  "area": "automation",
+  "capability": "Missed-run and catch-up policy",
+  "behaviour": "Routine limits policy and missed-run handling after sleep or downtime, retried start with clock-skew safety.",
+  "evidence": [
+   "src/backend/migrations/0033-routine-missed-runs.ts",
+   "src/backend/migrations/0027-routine-limit-policy.ts",
+   "src/backend/agent/routine-start-retry.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-005",
+  "area": "automation",
+  "capability": "Schedule panel",
+  "behaviour": "Week calendar of all routines and workflow schedules, loaded in one request per week, with timezone prompt and quick create.",
+  "evidence": [
+   "src/renderer/src/features/schedule/SchedulePanel.tsx",
+   "src/renderer/src/features/schedule/schedule-routine-create.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-automation-006",
+  "area": "automation",
+  "capability": "Routine calendar feed (ICS)",
+  "behaviour": "A tokenised loopback .ics feed lets calendar apps show routines.",
+  "evidence": [
+   "docs/architecture/agents.md:1201",
+   "src/main/routine-feed-server.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-007",
+  "area": "automation",
+  "capability": "Routine flows",
+  "behaviour": "Hand an agent routine's answer on to other agents (agent tool only; canvas removed from the UI).",
+  "evidence": [
+   "docs/architecture/agents.md:1218",
+   "src/backend/routine-flows"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-008",
+  "area": "automation",
+  "capability": "Local scripts API and CLI",
+  "behaviour": "Loopback bearer-token HTTP API and openbot-cli let scripts message agents, run routines, read delivery results, answer pending prompts/approvals, change settings and create agents.",
+  "evidence": [
+   "docs/automation.md:20",
+   "docs/automation.md:129",
+   "src/main/automation-server.ts",
+   "src/backend/cli.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-009",
+  "area": "automation",
+  "capability": "Webhook routine tools",
+  "behaviour": "Agents create and update webhook routines on request, tools only start from a person's message.",
+  "evidence": [
+   "docs/webhooks.md:20",
+   "src/backend/agent/webhook-routine-tool.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-010",
+  "area": "automation",
+  "capability": "Routine run source tracking",
+  "behaviour": "Runs record whether they came from schedule, test, script or webhook and where they ran.",
+  "evidence": [
+   "src/backend/migrations/0035-routine-run-source.ts",
+   "src/backend/migrations/0057-agent-routine-run-place.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-011",
+  "area": "automation",
+  "capability": "Server routine feed panel",
+  "behaviour": "Owners see all routines across agents with edit and delete in server settings.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerRoutineFeedPanel.tsx",
+   "apps/mobile/src/app/(app)/server-routines/index.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-automation-012",
+  "area": "automation",
+  "capability": "Teach a task",
+  "behaviour": "A + menu entry records a demonstration the agent turns into a repeatable task or skill.",
+  "evidence": [
+   "packages/i18n/src/messages/en/composer.ts:108"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-automation-013",
+  "area": "automation",
+  "capability": "Idle restart and keep-awake",
+  "behaviour": "Computer stays awake while agents work (optionally on battery) and the app can restart for updates when idle.",
+  "evidence": [
+   "src/main/idle-restart.ts",
+   "src/main/computer-idle.ts",
+   "src/renderer/src/features/settings/settings-tabs.ts:277"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-memory-001",
+  "area": "memory",
+  "capability": "Agent memories",
+  "behaviour": "Agents remember, search and forget facts; memories list, add and edit in agent settings with selection per agent and a per-agent memory cap.",
+  "evidence": [
+   "src/backend/agent-memory-store.ts",
+   "src/backend/agent/agent-memories.ts",
+   "src/renderer/src/features/conversation/AgentMemoriesSettings.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-memory-002",
+  "area": "memory",
+  "capability": "Background memory review",
+  "behaviour": "After 20 turns (10/20/40 configurable), 15 idle minutes, a clear or a closed thread, a toolless cheaper-model pass saves corrections as memory or skill.",
+  "evidence": [
+   "docs/architecture/providers.md:453",
+   "src/backend/agent/memory-review.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-memory-003",
+  "area": "memory",
+  "capability": "External memory sources",
+  "behaviour": "An agent can use a provider's own memory store (for example Hermes) instead of built-in.",
+  "evidence": [
+   "src/backend/agent/external-memory.ts",
+   "packages/i18n/src/messages/en/agentSettings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-memory-004",
+  "area": "memory",
+  "capability": "Server shared instructions and personality",
+  "behaviour": "Server-level instructions and personality text apply to every agent.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerSharedInstructionsSetting.tsx",
+   "src/renderer/src/features/servers/ServerPersonalitySetting.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-memory-005",
+  "area": "memory",
+  "capability": "Messaging workspace memories",
+  "behaviour": "Slack/Discord/Telegram connections keep a workspace-level memory shared across conversations there.",
+  "evidence": [
+   "docs/messaging.md:312",
+   "src/backend/migrations/0036-messaging-memory.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-memory-006",
+  "area": "memory",
+  "capability": "Chat history tools",
+  "behaviour": "Agents search their conversation history and other threads.",
+  "evidence": [
+   "src/backend/agent/history-tools.ts",
+   "src/backend/agent/conversation-reader.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-memory-007",
+  "area": "memory",
+  "capability": "Context handoff on provider change",
+  "behaviour": "Switching provider or model replays a handoff summary so work continues.",
+  "evidence": [
+   "src/backend/agent-history-transfer.ts",
+   "src/backend/agent/handoff-history.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-onboarding-001",
+  "area": "onboarding",
+  "capability": "First-run flow",
+  "behaviour": "Language step, then choice of where OpenBot runs (this computer, existing server, new server), plan connection, provider picker and consent screens.",
+  "evidence": [
+   "src/renderer/src/features/onboarding/FirstRunFlow.tsx",
+   "src/renderer/src/features/onboarding/LanguageStep.tsx",
+   "src/renderer/src/features/onboarding/FirstRunExistingServers.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-onboarding-002",
+  "area": "onboarding",
+  "capability": "Provider setup picker with free option",
+  "behaviour": "Setup lists OpenBot Free first with animated pointers, per-row download progress and extra sign-in options.",
+  "evidence": [
+   "src/renderer/src/features/onboarding/SetupProviderPicker.tsx",
+   "CHANGELOG.md:6463"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-onboarding-003",
+  "area": "onboarding",
+  "capability": "Existing-server onboarding",
+  "behaviour": "Returning users see their servers and join one; each server shows its own welcome.",
+  "evidence": [
+   "src/renderer/src/features/onboarding/FirstRunExistingServers.tsx",
+   "src/renderer/src/features/onboarding/ServerOnboarding.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-onboarding-004",
+  "area": "onboarding",
+  "capability": "Danger-full-access consent",
+  "behaviour": "A first-launch warning explains agents run with full access and no per-action prompts and requires explicit consent.",
+  "evidence": [
+   "README.md:26",
+   "packages/i18n/src/messages/en/app.ts:261"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-onboarding-005",
+  "area": "onboarding",
+  "capability": "Analytics consent",
+  "behaviour": "A consent screen offers anonymous usage analytics with a settings switch.",
+  "evidence": [
+   "src/renderer/src/features/onboarding/AnalyticsConsent.tsx",
+   "docs/architecture/analytics.md"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-onboarding-006",
+  "area": "onboarding",
+  "capability": "Mac guidance for screen access",
+  "behaviour": "App guides Screen Recording permission and shortcut conflicts and shows the Ask-screen shortcut at first use.",
+  "evidence": [
+   "CHANGELOG.md:6674"
+  ],
+  "platform": "macos",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-onboarding-007",
+  "area": "onboarding",
+  "capability": "Interactive web demo",
+  "behaviour": "Home page has a demo workspace and an interactive agent-machine illustration.",
+  "evidence": [
+   "apps/landing",
+   "README.md:16"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-onboarding-008",
+  "area": "onboarding",
+  "capability": "Commercial licence reminder",
+  "behaviour": "A one-time reminder after regular use points to commercial licence plans.",
+  "evidence": [
+   "src/renderer/src/features/settings/LicenseReminder.tsx",
+   "docs/architecture/servers.md:2819"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-settings-001",
+  "area": "settings",
+  "capability": "General settings",
+  "behaviour": "Send shortcut (Enter vs Cmd/Ctrl+Enter), chat order, show agent steps, compact message actions, external-link target and analytics switch.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:76",
+   "src/renderer/src/features/settings/settings-tabs.ts:81"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-settings-002",
+  "area": "settings",
+  "capability": "Appearance settings",
+  "behaviour": "Theme (light/dark/system plus palette files), transparent window, logo colour, chat colour, bubble style, background/backdrop, language, interface size, fonts, background blur and motion switches.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:95",
+   "README.md:131",
+   "src/renderer/src/theme-palette.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-003",
+  "area": "settings",
+  "capability": "User theme palette files",
+  "behaviour": "Drop a JSON palette in the themes folder and it appears in Appearance; changes apply live without restart.",
+  "evidence": [
+   "README.md:131",
+   "src/renderer/src/theme-palette.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-settings-004",
+  "area": "settings",
+  "capability": "Localisation",
+  "behaviour": "UI available in many languages (Arabic, German, Spanish, French, Hebrew, Italian, Japanese, Korean ...) with RTL support; catalogs lazy-loaded.",
+  "evidence": [
+   "packages/i18n/src/messages",
+   "docs/i18n.md",
+   "packages/i18n/src/languages.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-005",
+  "area": "settings",
+  "capability": "Notification settings",
+  "behaviour": "Levels, rules, desktop/phone preview, task completion sound, sound feedback and a test notification.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:167",
+   "src/renderer/src/features/settings/notification-rules-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-006",
+  "area": "settings",
+  "capability": "Voice settings",
+  "behaviour": "Speech recognition model picker (local models downloaded), reply voice, languages, pause length, talk key, read-replies-aloud, speed and live voice providers.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:181",
+   "src/renderer/src/features/settings/VoiceModelPicker.tsx",
+   "src/renderer/src/features/settings/voice-model-catalog.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-007",
+  "area": "settings",
+  "capability": "Rebindable keyboard shortcuts",
+  "behaviour": "Settings > Keyboard rebinds New thread, Previous/Next thread, New agent, Global search, Search chat, Focus composer, Back/Forward, Toggle sidebar, Show shortcuts and Ask about the screen; fixed ones are Settings, Stop all agents, Switch server, Zoom.",
+  "evidence": [
+   "packages/ui/src/features/settings/keyboard-shortcuts.ts:73",
+   "src/renderer/src/features/settings/SettingsKeyboardTab.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-settings-008",
+  "area": "settings",
+  "capability": "App behavior settings",
+  "behaviour": "Launch at login, restore workspace, keep remote sessions, quit guard, keep running in tray, menu-bar icon, keep awake (also on battery), GPU toggle on Windows.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:264"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-009",
+  "area": "settings",
+  "capability": "Updates settings",
+  "behaviour": "Idle restart, auto download, auto install, early access channel, allow remote updates and managed-update note.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:351",
+   "src/main/host-release-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-010",
+  "area": "settings",
+  "capability": "Server settings sections",
+  "behaviour": "Per-server panels: General, Providers, Personality, Agents, Memory, Vault, Browser profiles, Routines, Sites, Members, Roles, Audit, Storage, Google apps, Updates, Desktop, Import, Transfer, Experimental.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerSettingsModal.tsx:267"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-settings-011",
+  "area": "settings",
+  "capability": "Experimental flags",
+  "behaviour": "Owner switches for CRM (Email graduated to default-on in 0.89), background compaction and other features before general release.",
+  "evidence": [
+   "packages/i18n/src/messages/en/server.ts:450",
+   "src/main/crm-preference-store.ts",
+   "src/main/background-compaction-preference-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-settings-012",
+  "area": "settings",
+  "capability": "Agent defaults for all agents",
+  "behaviour": "Host-level defaults for local scripts, agent-started chats, plan card, plan start time, co-author line and steering with per-agent overrides.",
+  "evidence": [
+   "docs/architecture/servers.md:1801",
+   "src/main/agent-defaults-settings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-settings-013",
+  "area": "settings",
+  "capability": "Agent settings panel",
+  "behaviour": "Per-agent tabs for provider settings, permissions, folders, advanced (browser profile, local scripts, email send without asking, memory), voice, notification level and danger actions.",
+  "evidence": [
+   "src/renderer/src/features/conversation/AgentSettingsPanel.tsx",
+   "packages/i18n/src/messages/en/agentSettings.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-settings-014",
+  "area": "settings",
+  "capability": "Settings deep links",
+  "behaviour": "Chat cards and agents link directly to a settings row and highlight it.",
+  "evidence": [
+   "src/renderer/src/features/settings/setting-link-targets.ts",
+   "src/backend/agent/setting-links.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-settings-015",
+  "area": "settings",
+  "capability": "Context compaction sizes and prompt cache options",
+  "behaviour": "Server-level choices for when to compact and Claude/Codex prompt-cache behaviour.",
+  "evidence": [
+   "src/renderer/src/features/settings/provider-context-compaction-sizes.ts",
+   "src/renderer/src/features/settings/provider-prompt-cache.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-settings-016",
+  "area": "settings",
+  "capability": "Credit and media approval settings",
+  "behaviour": "Owners choose whether paid media generation needs approval and where credits are used.",
+  "evidence": [
+   "src/renderer/src/features/servers/ServerMediaApprovalSetting.tsx",
+   "src/renderer/src/features/servers/media-approval-credits-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-desktop_shell-001",
+  "area": "desktop_shell",
+  "capability": "Native app menu and zoom",
+  "behaviour": "Standard Mac/Windows menus with edit actions, Check for Updates, Settings, zoom, developer tools.",
+  "evidence": [
+   "packages/i18n/src/messages/en/menu.ts",
+   "src/main/index.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-002",
+  "area": "desktop_shell",
+  "capability": "Tray / menu-bar item",
+  "behaviour": "Menu-bar or tray icon opens or toggles the app, lists Computer Use sessions, offers Ask about the screen and Quit.",
+  "evidence": [
+   "src/main/background-tray.ts",
+   "src/main/computer-use-tray-menu.ts",
+   "packages/i18n/src/messages/en/menu.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-003",
+  "area": "desktop_shell",
+  "capability": "Quit guard and keep running",
+  "behaviour": "Hold or double-press Cmd+Q to quit; closing the window can keep agents and routines running in the background.",
+  "evidence": [
+   "packages/i18n/src/messages/en/menu.ts",
+   "src/main/background-processes.ts"
+  ],
+  "platform": "macos",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-004",
+  "area": "desktop_shell",
+  "capability": "Dynamic Island / notch overlay",
+  "behaviour": "Floating pill at the notch (or top of screen) shows agent activity, per-server filtering, haptics and size options.",
+  "evidence": [
+   "src/main/dynamic-island-window.ts",
+   "src/renderer/src/features/dynamic-island",
+   "src/renderer/src/features/settings/SettingsDynamicIslandTab.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-desktop_shell-005",
+  "area": "desktop_shell",
+  "capability": "Agent Dock",
+  "behaviour": "Small always-available chat dock for chosen agents with placement, display and size options; Ask-screen replies appear there.",
+  "evidence": [
+   "src/main/agent-dock-window.ts",
+   "src/renderer/src/features/agent-dock",
+   "src/renderer/src/features/settings/SettingsAgentDockTab.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-006",
+  "area": "desktop_shell",
+  "capability": "Deep links",
+  "behaviour": "openbot:// URLs open pages, invitations, plugin listings and integrations; Linux registers the scheme at start.",
+  "evidence": [
+   "src/main/deep-link-router.ts",
+   "README.md:123"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-007",
+  "area": "desktop_shell",
+  "capability": "Auto-update",
+  "behaviour": "In-app updater with download/install choices, account update island and idle restart; Nix installs updates by package manager.",
+  "evidence": [
+   "src/renderer/src/features/updates",
+   "src/main/host-update-coordinator.ts",
+   "electron-builder.yml"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "GitHub Releases / update feed",
+  "priority": 1
+ },
+ {
+  "id": "OB-desktop_shell-008",
+  "area": "desktop_shell",
+  "capability": "Cross-platform packaging",
+  "behaviour": "macOS dmg (arm64/x64, notarised), Windows signed installer, Linux AppImage (AppArmor profile, X11/Wayland notes) and Nix.",
+  "evidence": [
+   "electron-builder.yml",
+   "electron-builder.windows-signing.yml",
+   "build/linux",
+   "README.md:76"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-009",
+  "area": "desktop_shell",
+  "capability": "Window features",
+  "behaviour": "Transparent/vibrant window on macOS, reading-friendly backdrops, minimum 380 px width, multi-monitor handling and Hyprland/tiling support on Linux.",
+  "evidence": [
+   "src/main/linux-tiling-desktop.ts",
+   "src/main/linux-hyprland-overlay.ts",
+   "CHANGELOG.md:6540"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-desktop_shell-010",
+  "area": "desktop_shell",
+  "capability": "Electron security posture",
+  "behaviour": "Sandboxed renderers, context isolation, typed preload, sender-validated IPC with coverage tests, CSP, and navigation policy.",
+  "evidence": [
+   "docs/main-process-design-notes.md",
+   "src/main/content-security-policy.ts",
+   "src/main/ipc"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-desktop_shell-011",
+  "area": "desktop_shell",
+  "capability": "Diagnostics and feedback",
+  "behaviour": "Privacy-safe diagnostics export, feedback reports that agents can follow up on, support log and daily resource report.",
+  "evidence": [
+   "src/main/feedback.ts",
+   "docs/feedback.md",
+   "apps/mobile/src/app/(app)/settings/support-log.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-desktop_shell-012",
+  "area": "desktop_shell",
+  "capability": "Startup measurement and animation",
+  "behaviour": "Startup time measured without sign-in; optional startup animation; software-rendering fallback.",
+  "evidence": [
+   "src/renderer/src/software-rendering.ts",
+   "src/renderer/src/startup-animation-preference.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-001",
+  "area": "mobile",
+  "capability": "Native iOS and Android app",
+  "behaviour": "Expo React Native client connects to servers over the Team API with chat, queue, channels, workflows, dashboard, routines, voice and settings, as a thin client to a host.",
+  "evidence": [
+   "apps/mobile/src/app/(app)/_layout.tsx",
+   "apps/mobile/src/features",
+   "docs/architecture/team-api.md:3"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-mobile-002",
+  "area": "mobile",
+  "capability": "Add server by QR, link or LAN",
+  "behaviour": "Scan a QR, open an invite/link, find local servers, or buy hosted server from the phone.",
+  "evidence": [
+   "apps/mobile/src/app/(app)/add-server/scan.tsx",
+   "apps/mobile/src/app/(app)/hosted-server/index.tsx",
+   "apps/mobile/src/features/servers/screens/scan-invite-screen.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-mobile-003",
+  "area": "mobile",
+  "capability": "Push notifications with iOS Live Activity and Android Live Updates",
+  "behaviour": "Host pushes finish/error/waiting events; Live Activity or Live Update shows agent step and voice call on lock screen.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:3",
+   "docs/architecture/channels-and-messaging.md:265",
+   "apps/mobile/src/features/live-activity"
+  ],
+  "platform": "mobile",
+  "externally_dependent": true,
+  "dependency": "APNs/FCM relay in account service",
+  "priority": 1
+ },
+ {
+  "id": "OB-mobile-004",
+  "area": "mobile",
+  "capability": "Mobile chat queue and thought steps",
+  "behaviour": "Queue panel, thinking steps and tool errors, subagent detail and message actions on the phone.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:1465",
+   "apps/mobile/src/app/(app)/turn-thinking/index.tsx",
+   "apps/mobile/src/app/(app)/subagent/detail.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-mobile-005",
+  "area": "mobile",
+  "capability": "Mobile channels and threads",
+  "behaviour": "Create channels, group threads by agent with status line, pin, hide and delete chats.",
+  "evidence": [
+   "apps/mobile/src/app/(app)/add-channel/index.tsx",
+   "apps/mobile/src/features/channels"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-mobile-006",
+  "area": "mobile",
+  "capability": "Voice mode and CarPlay / Android Auto",
+  "behaviour": "Phone voice conversation with on-device models and an in-car app that starts without the phone screen.",
+  "evidence": [
+   "docs/architecture/car-play.md:1",
+   "apps/mobile/src/features/voice",
+   "apps/mobile/src/features/car-play"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-007",
+  "area": "mobile",
+  "capability": "Apple Watch and Wear OS",
+  "behaviour": "Watch apps talk to the host through a relay with widget and push updates.",
+  "evidence": [
+   "docs/architecture/watch-relay.md:19",
+   "apps/mobile/wear",
+   "apps/mobile/targets"
+  ],
+  "platform": "mobile",
+  "externally_dependent": true,
+  "dependency": "Apple Watch / Wear OS relay in Signal",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-008",
+  "area": "mobile",
+  "capability": "Widgets, Shortcuts, quick actions and share extension",
+  "behaviour": "Home-screen widgets, Siri/Shortcuts to send or call an agent, app-icon quick actions and a share sheet extension send content to an agent.",
+  "evidence": [
+   "apps/mobile/src/features/widgets",
+   "apps/mobile/src/features/shortcuts",
+   "apps/mobile/src/features/share",
+   "apps/mobile/src/features/quick-actions"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-009",
+  "area": "mobile",
+  "capability": "App lock and privacy",
+  "behaviour": "PIN or biometric lock, haptics settings and notification exceptions per agent.",
+  "evidence": [
+   "apps/mobile/src/features/app-lock",
+   "apps/mobile/src/app/(app)/settings/app-lock.tsx",
+   "apps/mobile/src/app/(app)/settings/notification-exception.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-mobile-010",
+  "area": "mobile",
+  "capability": "Remote desktop on the phone",
+  "behaviour": "Native proxy hosts the host's viewer in a WebView with touch input.",
+  "evidence": [
+   "docs/architecture/computer-use.md:1375",
+   "apps/mobile/src/features/remote-desktop"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-011",
+  "area": "mobile",
+  "capability": "Mobile credits, plans and billing",
+  "behaviour": "Buy and move credits, see activity, manage server plans and sessions from the phone.",
+  "evidence": [
+   "apps/mobile/src/app/(app)/settings/credits-buy.tsx",
+   "apps/mobile/src/app/(app)/settings/server-plans.tsx",
+   "apps/mobile/src/app/(app)/settings/billing.tsx"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-012",
+  "area": "mobile",
+  "capability": "Mobile remote-config feature flags and OTA updates",
+  "behaviour": "Account service serves mobile feature flags (for example WebView transport fallback) and over-the-air JS updates from private storage.",
+  "evidence": [
+   "apps/auth-api/src/server/mobile-features-config.ts",
+   "apps/mobile-updates"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-mobile-013",
+  "area": "mobile",
+  "capability": "Offline workspace cache",
+  "behaviour": "Encrypted cache of chats and collections shows content before first render and syncs differences.",
+  "evidence": [
+   "apps/mobile/src/features/workspace/model/workspace-cache.ts",
+   "apps/mobile/src/features/background-refresh"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-mobile-014",
+  "area": "mobile",
+  "capability": "Account usage and plan limits on phone",
+  "behaviour": "Phone shows plan-limit accounts, resets and connected account meters.",
+  "evidence": [
+   "apps/mobile/src/features/servers/screens/plan-limits-screen.tsx",
+   "CHANGELOG.md:11828"
+  ],
+  "platform": "mobile",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-account-001",
+  "area": "account",
+  "capability": "One-time email code sign-in",
+  "behaviour": "Accounts are optional and use emailed codes with new-address rate limits and a person check (Turnstile).",
+  "evidence": [
+   "apps/auth-api/src/server/auth-service.ts",
+   "apps/auth-api/src/server/email-delivery.ts",
+   "apps/auth-api/src/routes/human-check.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Cloudflare Workers/D1 and email delivery",
+  "priority": 1
+ },
+ {
+  "id": "OB-account-002",
+  "area": "account",
+  "capability": "Profile, avatar and sessions",
+  "behaviour": "Edit display name and avatar, see and revoke sessions across desktop, web, phone.",
+  "evidence": [
+   "apps/auth-api/src/server/avatar-storage.ts",
+   "apps/mobile/src/app/(app)/settings/sessions.tsx",
+   "src/renderer/src/features/settings/settings-tabs.ts:218"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-account-003",
+  "area": "account",
+  "capability": "Plans and billing",
+  "behaviour": "Per-server Stripe subscriptions, Customer Portal, keep/cancel/delete options and tax display.",
+  "evidence": [
+   "docs/architecture/servers.md:2727",
+   "apps/auth-api/src/server/billing-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Stripe",
+  "priority": 2
+ },
+ {
+  "id": "OB-account-004",
+  "area": "account",
+  "capability": "Credits",
+  "behaviour": "Buy, grant, redeem and move credits between personal and server balances; credits fund media models and usage-limit fallback with an activity log.",
+  "evidence": [
+   "apps/auth-api/src/server/credit-service.ts",
+   "src/main/credits-service.ts",
+   "src/renderer/src/features/credits/credits-context.tsx"
+  ],
+  "platform": "all",
+  "externally_dependent": true,
+  "dependency": "Stripe and credit media gateway",
+  "priority": 2
+ },
+ {
+  "id": "OB-account-005",
+  "area": "account",
+  "capability": "Referral",
+  "behaviour": "Account referral rewards tab.",
+  "evidence": [
+   "src/renderer/src/features/settings/settings-tabs.ts:237",
+   "apps/auth-api/src/server/billing-referral.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-account-006",
+  "area": "account",
+  "capability": "Commercial licence handling",
+  "behaviour": "Noncommercial licence with an in-app path to commercial plans.",
+  "evidence": [
+   "LICENSE",
+   "docs/architecture/servers.md:2819"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-account-007",
+  "area": "account",
+  "capability": "Account deletion",
+  "behaviour": "Self-service deletion removes account data across D1 databases.",
+  "evidence": [
+   "docs/architecture/account-deletion.md",
+   "apps/auth-api/src/server/account-deletion.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-account-008",
+  "area": "account",
+  "capability": "Account live connection",
+  "behaviour": "Server-pushed account events keep sessions and entitlements current.",
+  "evidence": [
+   "docs/architecture/account-live.md",
+   "src/main/account-live-connection.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-account-009",
+  "area": "account",
+  "capability": "Product analytics with consent",
+  "behaviour": "Desktop and mobile analytics with install ID, honouring a consent switch.",
+  "evidence": [
+   "docs/architecture/analytics.md",
+   "src/main/analytics.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-001",
+  "area": "developer",
+  "capability": "Plugin repository and CI validation",
+  "behaviour": "Plugins live in the repo as folders validated into a signed catalog by CI; skills have a lock file.",
+  "evidence": [
+   "docs/plugin-distribution.md:112",
+   "skills-lock.json",
+   "marketplace/plugin-catalog"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-002",
+  "area": "developer",
+  "capability": "Provider fakes and live E2E harness",
+  "behaviour": "Scripted fake agents for every provider plus live E2E and benchmark scripts keep adapters regression-tested.",
+  "evidence": [
+   "scripts/provider-fakes/agents",
+   "docs/provider-live-e2e.md",
+   "docs/provider-probes.md"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-003",
+  "area": "developer",
+  "capability": "Dev worktree profiles",
+  "behaviour": "Each git worktree gets an isolated app profile with seeded data and a bootstrap script.",
+  "evidence": [
+   "README.md:401",
+   "src/main/development-profile.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-004",
+  "area": "developer",
+  "capability": "Storybook and UI foundation checks",
+  "behaviour": "Stories for shared UI and fixtures that guard boundary rules.",
+  "evidence": [
+   "src/renderer/stories",
+   "tools/ui-foundation/fixtures",
+   "docs/ui-foundation.md"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-005",
+  "area": "developer",
+  "capability": "API reference excerpts for agents",
+  "behaviour": "Agents coding against versioned SDKs get type excerpts to avoid stale APIs.",
+  "evidence": [
+   "docs/architecture/providers.md:253",
+   "src/backend/agent/api-reference.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-006",
+  "area": "developer",
+  "capability": "Statically enforced architecture",
+  "behaviour": "Biome import restrictions, Effect services, frozen migrations with CI check and anti-slop lint rules.",
+  "evidence": [
+   "biome.json",
+   "src/backend/AGENTS.md",
+   "tools/biome/anti-slop"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-developer-007",
+  "area": "developer",
+  "capability": "Status page and webhooks",
+  "behaviour": "Public status page with check scripts and status webhooks.",
+  "evidence": [
+   "apps/status",
+   "docs/status-webhooks.md"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-security-001",
+  "area": "security",
+  "capability": "Vault",
+  "behaviour": "Server vault stores logins, cards and contact info encrypted on the host, fills browser forms by agent request, shows saved values only to authorised members, imports CSV on desktop and refuses agent access when closed.",
+  "evidence": [
+   "src/main/vault-service.ts",
+   "src/renderer/src/features/vault",
+   "packages/team-client/src/vault-csv.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-security-002",
+  "area": "security",
+  "capability": "External password managers",
+  "behaviour": "Bitwarden, 1Password and Proton Pass connectors let agents use logins from the manager through its CLI with redaction and install helpers; works on joined servers.",
+  "evidence": [
+   "docs/architecture/integrations.md:1003",
+   "docs/architecture/integrations.md:1025",
+   "src/main/password-managers",
+   "src/main/onepassword-connector-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-003",
+  "area": "security",
+  "capability": "Approval cards for commands and file changes",
+  "behaviour": "In Ask-first mode each command or file change shows an approval card with target; Codex MCP tool consent is auto-accepted once per call.",
+  "evidence": [
+   "docs/architecture/structure.md:108",
+   "src/backend/agent/attention-registry.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 1
+ },
+ {
+  "id": "OB-security-004",
+  "area": "security",
+  "capability": "Secret masking and redaction",
+  "behaviour": "Logs, errors and stored cards redact keys, tokens, URLs with hidden values and pasted secrets; template publishing stops on secrets.",
+  "evidence": [
+   "packages/logging",
+   "src/main/custom-provider-store-redaction.test.ts",
+   "src/main/agent-template-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-005",
+  "area": "security",
+  "capability": "Hosted-site approvals and ownership checks",
+  "behaviour": "Publishing, replacing or deleting sites asks for approval unless the agent has full access, with ownership checks and activity markers always applied.",
+  "evidence": [
+   "docs/architecture/structure.md:108",
+   "src/main/hosted-site-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-006",
+  "area": "security",
+  "capability": "Webhook signature and threat model",
+  "behaviour": "Webhook ingress verifies signatures with per-route secrets, receipts dedupe, secrets encrypted at rest and shown once.",
+  "evidence": [
+   "docs/architecture/events.md:339",
+   "src/main/host-events-service.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-007",
+  "area": "security",
+  "capability": "Remote-desktop and computer-share consent",
+  "behaviour": "Policy by role plus on-host Allow prompt, audit notification on first stream, tray revoke and 60 s idle expiry.",
+  "evidence": [
+   "docs/architecture/computer-use.md:1296"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-008",
+  "area": "security",
+  "capability": "Docker seccomp and AppArmor profiles",
+  "behaviour": "Container ships a seccomp profile that keeps the Electron sandbox on and Linux ships an AppArmor profile instead of --no-sandbox.",
+  "evidence": [
+   "docker",
+   "build/linux/openbot.apparmor",
+   "README.md:189"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-security-009",
+  "area": "security",
+  "capability": "Account sign-in hardening",
+  "behaviour": "Rate-limited codes, human check, signed route tickets with revocation, machine tokens and session revocation order.",
+  "evidence": [
+   "docs/architecture/channels-and-messaging.md:1047",
+   "apps/auth-api/src/server/access-tokens.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 3
+ },
+ {
+  "id": "OB-security-010",
+  "area": "security",
+  "capability": "Provider credential non-copying",
+  "behaviour": "OpenBot uses the existing CLI login and never copies provider credentials; per-session tokens are never persisted.",
+  "evidence": [
+   "README.md:346",
+   "src/backend/agent/provider-account-store.ts"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ },
+ {
+  "id": "OB-security-011",
+  "area": "security",
+  "capability": "Browser protections",
+  "behaviour": "Secret entry blocks capture and inspection, popups/redirects carrying the secret are refused, private profiles are hidden from members.",
+  "evidence": [
+   "docs/architecture/browser.md:1339"
+  ],
+  "platform": "all",
+  "externally_dependent": false,
+  "dependency": "",
+  "priority": 2
+ }
+]

@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Chausar",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "description": "Talk to Chausar beside the current tab. Choose exactly which words to share.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvN+CiyxK6SdhQjdbf5E/hcGBYzZp6kMIBzdUntFE5SfgdqO0PgsNESUEpGZtM1iT/HhMZ/zB3jC/SJ2bR+haGwuSwGDYQto2So+yrBaOBQbZtdSMEPXLls0oLNc/LjJcBIuu4+wDxC86PF77s0Zy2VcolVsSNTem7AeHMjEvDsUa5d4T/szpaxsyIfpX7F2dnjqr2a8AOXMyIuKx7oGSI5Z9qgk0+oHdaVO426HzlRfr03wz/Nq3+tbRQY8LNPtkjJ6W+QaccpS/OpAvVDEiZrpbCptVcI2GDh9BbSf+AeFwo/fJB8Ci9R1WFOgtWZDBpymO6KhwccWuN3hj543YbwIDAQAB",
+  "permissions": [
+    "activeTab",
+    "sidePanel",
+    "scripting",
+    "storage",
+    "contextMenus"
+  ],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "Ask Chausar about this tab"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "incognito": "not_allowed",
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; connect-src http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+  }
+}

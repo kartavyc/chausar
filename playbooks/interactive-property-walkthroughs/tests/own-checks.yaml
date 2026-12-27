@@ -1,0 +1,100 @@
+# Each of the desk's checks refuses what it should and lets the rest through. Nothing is sent.
+{
+ "id": "own-checks",
+ "title": "A missing registration, an unclear yes, a room without its place in the walk, a handover without a version and an oversold letter are each refused",
+ "kind": "missing_information",
+ "fixtures": [
+  "fixtures/clients.yaml",
+  "fixtures/checks.yaml"
+ ],
+ "steps": [
+  {
+   "check": {
+    "id": "registration_for_this_home",
+    "record": "wakad",
+    "expect": "fail"
+   }
+  },
+  {
+   "check": {
+    "id": "registration_for_this_home",
+    "record": "pashan",
+    "expect": "pass"
+   }
+  },
+  {
+   "check": {
+    "id": "photos_cleared",
+    "record": "kothrud",
+    "expect": "fail"
+   }
+  },
+  {
+   "check": {
+    "id": "photos_cleared",
+    "record": "pashan",
+    "expect": "pass"
+   }
+  },
+  {
+   "check": {
+    "id": "rooms_from_this_home",
+    "record": "kothrud-hall",
+    "expect": "fail"
+   }
+  },
+  {
+   "check": {
+    "id": "handed_has_version",
+    "record": "kothrud",
+    "expect": "fail"
+   }
+  },
+  {
+   "check": {
+    "id": "handed_has_version",
+    "record": "pashan",
+    "expect": "pass"
+   }
+  },
+  {
+   "check": {
+    "id": "plain_letter",
+    "record": "pashan",
+    "expect": "pass",
+    "message": "have-a-look",
+    "with": {
+     "version": 2,
+     "zip_name": "pashan-1bhk-v2.zip",
+     "changes": [
+      "This is the first version."
+     ],
+     "again": "",
+     "client": {
+      "contact_name": "Kiran Pawar"
+     }
+    }
+   }
+  },
+  {
+   "call": {
+    "op": "playbooks.run_check",
+    "input": {
+     "installation": "$installation",
+     "check": "plain_letter",
+     "text": "An immersive tour, like being there."
+    },
+    "expect": {
+     "output": {
+      "pass": false
+     }
+    }
+   }
+  },
+  {
+   "sent": {
+    "expect": 0
+   }
+  }
+ ]
+}

@@ -1,0 +1,408 @@
+{
+ "id": "weekly-report",
+ "title": "Weekly reports",
+ "summary": "On your report day code writes one page for each active candidate, from the records of the last whole week, and prepares it as a letter. It goes when you approve it. Running it twice in a week prepares nothing twice, and a report that had to wait behind another letter is put on your list.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "active",
+    "kind": "tool",
+    "title": "Active candidates",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "js_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each of them",
+    "config": {
+     "items": "{{ nodes.active.output.rows }}"
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "Their week, from the records",
+    "config": {
+     "tool": "careers.report",
+     "input": {
+      "candidate_id": "{{ item.fields.candidate }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "Not reported yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.report.output.week }}",
+       "op": "ne",
+       "to": "{{ item.fields.last_report | default('') }}"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "had_it",
+    "kind": "end",
+    "title": "They had this week's report",
+    "config": {},
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "free",
+    "kind": "tool",
+    "title": "May we write to them now?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "may_write",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "is_free",
+    "kind": "condition",
+    "title": "No other letter waiting?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.free.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "later",
+    "kind": "tool",
+    "title": "Put it on your list",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Weekly report for {{ item.title }} was not prepared",
+      "brief": "Another letter to them waits for your approval. Approve or stop that one, then run Weekly reports again.",
+      "about": {
+       "type": "js_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 160
+    }
+   },
+   {
+    "id": "letter_text",
+    "kind": "tool",
+    "title": "Write the letter: the weekly report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "weekly-report",
+      "with": {
+       "week": "{{ nodes.report.output }}"
+      }
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "letter_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "js_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.letter_text.output.subject }}",
+        "text": "{{ nodes.letter_text.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "js_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 480,
+     "y": 160
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "plain",
+    "kind": "tool",
+    "title": "No promise and no undecided term in it?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_promises",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.letter_text.output.body }}"
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 160
+    }
+   },
+   {
+    "id": "is_plain",
+    "kind": "condition",
+    "title": "Fit to go?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.plain.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 960,
+     "y": 160
+    }
+   },
+   {
+    "id": "held",
+    "kind": "tool",
+    "title": "Put it on your list",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Weekly report for {{ item.title }} says something it may not",
+      "brief": "{{ nodes.plain.output.fail | default('It holds a promise or a term you have not decided.') }}",
+      "about": {
+       "type": "js_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 160
+    }
+   },
+   {
+    "id": "mark",
+    "kind": "tool",
+    "title": "Keep which week they had",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "last_report": "{{ nodes.report.output.week }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1440,
+     "y": 160
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Reports wait for your approval",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 160
+    }
+   },
+   {
+    "id": "failed",
+    "kind": "tool",
+    "title": "Put it on your list and go on",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Weekly report for {{ item.title }} could not be prepared",
+      "brief": "Something went wrong for this person only; the others were not held up. {{ nodes.report.output.error.message | default('') }}{{ nodes.free.output.error.message | default('') }}{{ nodes.letter_text.output.error.message | default('') }}{{ nodes.letter_send.output.error.message | default('') }} Put it right, then run Weekly reports again: whoever has this week's report gets no second one.",
+      "about": {
+       "type": "js_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 720,
+     "y": 320
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "active"
+   },
+   {
+    "from": "active",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "report",
+    "port": "item"
+   },
+   {
+    "from": "report",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "free",
+    "port": "yes"
+   },
+   {
+    "from": "free",
+    "to": "is_free"
+   },
+   {
+    "from": "is_free",
+    "to": "letter_text",
+    "port": "yes"
+   },
+   {
+    "from": "letter_text",
+    "to": "plain"
+   },
+   {
+    "from": "plain",
+    "to": "is_plain"
+   },
+   {
+    "from": "is_plain",
+    "to": "letter_send",
+    "port": "yes"
+   },
+   {
+    "from": "letter_send",
+    "to": "mark"
+   },
+   {
+    "from": "new",
+    "to": "had_it",
+    "port": "no"
+   },
+   {
+    "from": "is_free",
+    "to": "later",
+    "port": "no"
+   },
+   {
+    "from": "is_plain",
+    "to": "held",
+    "port": "no"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "report",
+    "to": "failed",
+    "port": "error"
+   },
+   {
+    "from": "free",
+    "to": "failed",
+    "port": "error"
+   },
+   {
+    "from": "letter_text",
+    "to": "failed",
+    "port": "error"
+   },
+   {
+    "from": "letter_send",
+    "to": "failed",
+    "port": "error"
+   }
+  ]
+ }
+}

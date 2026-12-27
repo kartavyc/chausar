@@ -1,0 +1,156 @@
+channels:
+  - id: own-search
+    title: Brands that sell and have not tried creators
+    why: Local direct-to-consumer brands, cafes, clinics and shops often want creator posts for a launch or a festival and have nobody to find the creators and agree terms. Their own websites show what they sell and how to reach them.
+    steps:
+      - Each week the brand scout finds a few small brands in your city from their own websites and records the address each publishes for enquiries.
+      - Each brand gets one personal note, which you approve word for word. A brand is written to once, ever.
+      - When a brand describes a campaign, you read the proposal before it goes.
+    limits:
+      - One note per brand, ever. A brand that does not answer is not written to again.
+      - Only an address the brand publishes for enquiries; never a guessed one, and never one found on a social platform.
+      - Health, supplements, finance, alcohol and tobacco are left out.
+    needs: [mail, web]
+    messages: [brand-intro]
+  - id: community
+    title: Your own network and the places you already work
+    why: A brand owner you know, a founders' group or a business association is a warmer start than any search.
+    steps:
+      - Tell people what you do in your own words, in the places you already belong to.
+      - Record any brand that writes to you as a prospect with the source, and answer them yourself.
+    limits:
+      - Only through your own channels and the group's rules; never a bulk message to a list you did not collect for this.
+
+research:
+  - id: brand-pages
+    step: Find small brands in your city that sell something creators could show and are not in a restricted category.
+    source: The brand's own website.
+    fills: [ic_brand.business_name, ic_brand.email, ic_brand.city, ic_brand.found_at, ic_brand.found_through, ic_brand.category]
+    rule: Use only what the brand publishes. Never guess an address, and never read or search Instagram or any other social platform for this.
+    tools: [browser.read]
+  - id: campaign-shape
+    step: Learn what they want to promote, why, when, whether they can ship the product and whether they will pay part of the creator budget first.
+    source: What the brand tells us in its reply.
+    fills: [ic_brand.product, ic_brand.goal, ic_brand.launch_on, ic_brand.can_ship, ic_brand.pays_advance]
+    rule: Use only what they said. Leave a value empty rather than guess.
+  - id: not-allowed
+    step: Notice whether they ask for anything the desk will not do.
+    source: What the brand tells us in its reply.
+    fills: [ic_brand.wants_undisclosed, ic_brand.wants_fake_engagement, ic_brand.makes_health_claims, ic_brand.restricted_product]
+    rule: Mark one only when the brand asks for it. Wanting a strong message is not one of them.
+
+qualification:
+  type: ic_brand
+  rules:
+    - {id: can-ship, when: "fields.can_ship", points: 2, reason: Creators can only show a product they have.}
+    - {id: advance, when: "fields.pays_advance", points: 2, reason: Creators are paid from the brand's advance; without one the owner carries the float.}
+    - {id: goal-known, when: "not empty(fields.goal)", points: 1, reason: A campaign with a stated goal can be reported against it.}
+    - {id: date-known, when: "not empty(fields.launch_on)", points: 1, reason: A date lets the posts be planned back from it.}
+  disqualify:
+    - {id: undisclosed, when: "fields.wants_undisclosed", reason: "They asked for posts that hide that they are paid; the desk always carries the ad label."}
+    - {id: fake, when: "fields.wants_fake_engagement", reason: "They asked for bought followers, likes or reviews."}
+    - {id: health, when: "fields.makes_health_claims", reason: "Health, supplement and finance claims in creator posts need a specialist; the desk does not run them."}
+    - {id: restricted, when: "fields.restricted_product", reason: "Alcohol, tobacco and similar products are not allowed in creator posts."}
+  tiers:
+    - {id: strong, min: 5, action: Send the proposal the same day.}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly that the creator budget must be paid in part before posting."}
+    - {id: later, min: 0, action: Thank them and suggest they write again when they can ship product and pay an advance.}
+
+process:
+  - id: first-contact
+    state: ic_brand.prospect
+    goal: Find out whether they have a campaign in mind now.
+    actions:
+      - Send the first note.
+      - Read their answer and qualify it in code.
+    owner: brand-liaison
+    messages: [brand-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe a campaign and qualify (qualify), do not fit (decline), or do not answer in ten days (decline, and nothing more is sent).
+  - id: propose
+    state: ic_brand.qualified
+    goal: Show them what the desk would do, what each side must do and what it costs.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [brand-proposal]
+    wait_days: 2
+    exit: The proposal is sent (propose) or you decide it is not a fit (decline).
+  - id: decision
+    state: ic_brand.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about scope, who sees what and who pays the creators.
+      - Never offer a result you cannot measure, and never a discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: They agree (accept), say no (decline), or do not answer in ten days (decline).
+  - id: onboard
+    state: ic_brand.onboarding
+    goal: Have the brief, the claims, the budget and the advance.
+    actions:
+      - Send the questions and read the answers into the form.
+      - You enter the budget yourself, and record the day the advance reaches you.
+    owner: owner
+    messages: [brand-questions]
+    wait_days: 7
+    follow_up: brand-questions
+    exit: The brief details, the claims and the budget are in place (start), or the brand stops (decline).
+
+onboarding:
+  type: ic_brand
+  message: brand-questions
+  form:
+    - field: contact_name
+      label: Who approves drafts for you?
+      sample: Nisha Rao
+      missing: Please tell us who approves drafts.
+      sensitive: true
+    - field: product
+      label: What exactly are we promoting?
+      sample: The Winter Spice chai gift box
+      missing: Please tell us what the creators should show.
+    - field: claims_ok
+      label: What may creators say about it?
+      sample: Hand-blended in Jaipur. Made with whole spices. Ships in a reusable tin.
+      missing: Please tell us what creators may say.
+    - field: claims_not_ok
+      label: What must creators never say?
+      sample: Nothing about health benefits, weight loss or cures.
+      missing: Please tell us what creators must never say.
+    - field: can_ship
+      label: Can you send the product to each creator before they post?
+      sample: true
+      missing: Please tell us yes or no.
+  required:
+    - id: budget
+      what: The total budget for the campaign, creators and our fee together.
+      why: No creator is agreed once the creator fees would pass what the brand has set aside.
+      how: Tell us on a call or in a separate line. We keep it to ourselves and creators never see it.
+      until: No campaign is opened.
+    - id: advance
+      what: A part of the creator budget paid to us before creators post.
+      why: Creators are paid from it, so none waits on the brand.
+      how: Pay as we agree and tell us the date it reached us.
+      until: Creators may be agreed, but nobody posts and nothing is paid out.
+    - id: mailbox-access
+      what: Access to send from your own mailbox.
+      why: Brands and creators answer you, not an unknown sender.
+      how: You connect your mailbox in Chausar yourself; we never ask for your password.
+      until: Nothing is sent.
+
+retention:
+  - id: quiet-campaign
+    type: ic_brand
+    when: "state == 'ended'"
+    every: month
+    action: A month after a campaign closes, ask the brand how the posts did for them and whether they have another launch coming.
+
+upsell:
+  - id: next-campaign
+    type: ic_brand
+    when: "state == 'ended'"
+    every: month
+    action: Suggest the next launch or festival and offer to reuse the creators who did well and agreed to work again.

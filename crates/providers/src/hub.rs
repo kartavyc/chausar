@@ -1,0 +1,324 @@
+//! Where the agent harness gets something to think with: `k.ext::<ProviderHub>()`.
+
+use crate::backend::Backend;
+use crate::fault;
+use crate::manage::store::{self, Provider, ProviderState};
+use crate::manage::usage;
+use crate::runtime::*;
+use chausar_kernel::{Code, Error, Kernel, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::{Arc, RwLock};
+
+/// What an agent or a caller asked for. Anything left out comes from the owner's default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct Choice {
+    pub provider_id: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+}
+
+/// A provider that is ready to take a turn.
+#[derive(Clone)]
+pub struct Resolved {
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub runtime: Arc<dyn Runtime>,
+}
+
+/// One turn's cost, kept for `usage.summary`. Recording the same `run_id` and `turn` again
+/// replaces the earlier figures, so it is safe to call as totals grow.
+#[derive(Debug, Clone)]
+pub struct RunUsage {
+    pub workspace_id: String,
+    pub run_id: String,
+    pub turn: u32,
+    pub agent_id: Option<String>,
+    pub provider_id: String,
+    pub model: Option<String>,
+    pub usage: Usage,
+}
+
+#[derive(Clone)]
+pub(crate) struct Entry {
+    pub name: String,
+    pub runtime: Arc<dyn Runtime>,
+    /// Missing for runtimes added by hand, which are simply there.
+    pub backend: Option<Arc<dyn Backend>>,
+    /// One check at a time.
+    pub looking: Arc<tokio::sync::Mutex<()>>,
+    /// One test at a time.
+    pub trying: Arc<tokio::sync::Mutex<()>>,
+    /// The workspace from which the owner started to sign in, until that is finished.
+    pub signing_in: Arc<std::sync::Mutex<Option<String>>>,
+}
+pub struct ProviderHub {
+    entries: RwLock<BTreeMap<String, Entry>>,
+    /// What the owner connected decides, as kept in the database.
+    managed: bool,
+}
+
+impl ProviderHub {
+    /// A hub that looks for nothing by itself. `add` runtimes to it.
+    pub fn empty() -> Self {
+        Self { entries: RwLock::default(), managed: false }
+    }
+    pub(crate) fn managed() -> Self {
+        Self { entries: RwLock::default(), managed: true }
+    }
+    fn put(&self, id: &str, e: Entry) {
+        self.entries.write().unwrap_or_else(|p| p.into_inner()).insert(id.into(), e);
+    }
+    /// Make a runtime available under `id`.
+    pub fn add(&self, id: &str, name: &str, runtime: Arc<dyn Runtime>) {
+        self.put(
+            id,
+            Entry {
+                name: name.into(),
+                runtime,
+                backend: None,
+                looking: Arc::default(),
+                trying: Arc::default(),
+                signing_in: Arc::default(),
+            },
+        );
+    }
+    pub(crate) fn add_backend(&self, id: &str, name: &str, b: Arc<dyn Backend>) {
+        let old = self.entry(id);
+        let e = Entry {
+            name: name.into(),
+            runtime: b.clone(),
+            backend: Some(b),
+            looking: old.as_ref().map(|e| e.looking.clone()).unwrap_or_default(),
+            trying: old.as_ref().map(|e| e.trying.clone()).unwrap_or_default(),
+            signing_in: old.map(|e| e.signing_in).unwrap_or_default(),
+        };
+        self.put(id, e);
+    }
+    pub(crate) fn remove(&self, id: &str) -> Option<Entry> {
+        self.entries.write().unwrap_or_else(|p| p.into_inner()).remove(id)
+    }
+    pub(crate) fn signing_in(&self) -> bool {
+        self.entries
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .any(|e| e.signing_in.lock().unwrap_or_else(|p| p.into_inner()).is_some())
+    }
+
+    pub(crate) fn entry(&self, id: &str) -> Option<Entry> {
+        self.entries.read().unwrap_or_else(|p| p.into_inner()).get(id).cloned()
+    }
+    pub(crate) fn all(&self) -> Vec<(String, Entry)> {
+        let all = self.entries.read().unwrap_or_else(|p| p.into_inner());
+        all.iter().map(|(id, e)| (id.clone(), e.clone())).collect()
+    }
+
+    /// The runtime that does work for a workspace, or a structured error saying what the owner has to
+    /// do: `auth_required` and `missing` carry `data.provider`.
+    pub fn resolve(&self, k: &Kernel, workspace: &str, want: &Choice) -> Result<Resolved> {
+        let mut want = want.clone();
+        if self.managed {
+            let (choices, all) = k.db().read(|c| Ok((store::choices(c)?, store::list(c)?)))?;
+            let only = || {
+                all.iter()
+                    .find(|p| p.default)
+                    .map(|p| Choice { provider_id: Some(p.id.clone()), ..Choice::default() })
+            };
+            if let Some(d) = choices.default.or_else(only)
+                && (want.provider_id.is_none() || want.provider_id == d.provider_id)
+            {
+                want.provider_id = d.provider_id;
+                // A thinking level from a different model may not be supported by this one.
+                if want.model.is_none() || want.model == d.model {
+                    want.effort = want.effort.or(d.effort);
+                }
+                want.model = want.model.or(d.model);
+            }
+            let Some(id) = &want.provider_id else { return Err(nothing_chosen(&all)) };
+            let p = all.iter().find(|p| p.id == *id).ok_or_else(|| Error::not_found("provider", id))?;
+            usable(p)?;
+            if !self.may_work(k, p, workspace)? {
+                if p.reach.scoped {
+                    return Err(fault::no_access(id));
+                }
+                let name = k.db().read(|c| {
+                    let name =
+                        c.query_row("SELECT name FROM workspaces WHERE id=?", [workspace], |r| r.get(0));
+                    Ok(name.unwrap_or_else(|_| "this business".to_string()))
+                })?;
+                return Err(fault::not_for_work(id, &p.name, &name));
+            }
+        }
+        let (id, e) = match &want.provider_id {
+            Some(id) => self.entry(id).map(|e| (id.clone(), e)),
+            None => self.all().into_iter().next(),
+        }
+        .ok_or_else(|| nothing_chosen(&[]))?;
+        Ok(Resolved {
+            provider_id: id,
+            provider_name: e.name,
+            model: want.model,
+            effort: want.effort,
+            runtime: e.runtime,
+        })
+    }
+    /// One with tools Chausar cannot control works for a business only where the owner allowed it.
+    fn may_work(&self, k: &Kernel, p: &Provider, workspace: &str) -> Result<bool> {
+        let id = &p.id;
+        if p.reach.scoped {
+            return k.db().read(|c| store::granted(c, id, workspace));
+        }
+        let beyond = self.entry(id).and_then(|e| e.backend).is_some_and(|b| b.caution().is_some());
+        Ok(!beyond || k.db().read(|c| store::allowed(c, id, workspace))? != Some(false))
+    }
+    /// Validate a human's pick against this installation without starting a model or sending text.
+    /// The run still checks availability and workspace permission each time it takes a turn.
+    pub fn check_pick(
+        &self,
+        db: &chausar_kernel::rusqlite::Connection,
+        ws: &str,
+        pick: &Choice,
+    ) -> Result<()> {
+        let Some(id) = pick.provider_id.as_deref() else {
+            return Err(Error::invalid("Choose a connected AI."));
+        };
+        let entry = self.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
+        if !self.managed {
+            return Ok(());
+        }
+        let p = store::get(db, id)?;
+        usable(&p)?;
+        if p.state != ProviderState::Ready {
+            return Err(Error::invalid("Choose an AI that is ready to answer."));
+        }
+        if p.reach.scoped && !store::granted(db, id, ws)? {
+            return Err(fault::no_access(id));
+        }
+        if entry.backend.is_some_and(|b| b.caution().is_some()) && store::allowed(db, id, ws)? == Some(false)
+        {
+            return Err(fault::not_for_work(id, &p.name, ws));
+        }
+        let usual =
+            store::choices(db)?.default.filter(|d| d.provider_id == pick.provider_id).and_then(|d| d.model);
+        let model = match pick.model.as_deref().or(usual.as_deref()) {
+            Some(name) => Some(
+                p.models
+                    .iter()
+                    .find(|m| m.id == name)
+                    .ok_or_else(|| Error::invalid("This AI no longer lists that model."))?,
+            ),
+            None => p.models.iter().find(|m| m.is_default),
+        };
+        if let Some(effort) = pick.effort
+            && !model.is_some_and(|m| m.efforts.contains(&effort))
+        {
+            return Err(Error::invalid("That thinking level is not available for this model."));
+        }
+        Ok(())
+    }
+    /// A provider that can be reached, wherever it may work. Only for telling it to forget something.
+    pub fn runtime(&self, k: &Kernel, id: &str) -> Result<Arc<dyn Runtime>> {
+        if self.managed {
+            usable(&k.db().read(|c| store::get(c, id))?)?;
+        }
+        self.entry(id).map(|e| e.runtime).ok_or_else(|| Error::not_found("provider", id))
+    }
+    /// After a turn failed: the next provider from the owner's fallback list, if they made one and
+    /// the error is the kind another provider would not hit. `tried` are provider ids already used.
+    pub fn fallback(
+        &self,
+        k: &Kernel,
+        workspace: &str,
+        tried: &[String],
+        error: &Error,
+    ) -> Result<Option<Resolved>> {
+        if !self.managed || !Self::worth_falling_back(error) {
+            return Ok(None);
+        }
+        let (choices, all) = k.db().read(|c| Ok((store::choices(c)?, store::list(c)?)))?;
+        let next = choices.fallback.into_iter().find_map(|c| {
+            let id = c.provider_id.clone()?;
+            let p = all.iter().find(|p| p.id == id && p.state == ProviderState::Ready && p.connected)?;
+            let may = !tried.contains(&id)
+                && self.may_work(k, p, workspace).unwrap_or(false)
+                && k.db().read(|db| self.check_pick(db, workspace, &c)).is_ok();
+            let e = self.entry(&id).filter(|_| may)?;
+            Some(Resolved {
+                provider_id: id,
+                provider_name: e.name,
+                model: c.model,
+                effort: c.effort,
+                runtime: e.runtime,
+            })
+        });
+        Ok(next)
+    }
+    /// Tell the hub how a turn went, so its health reflects real use.
+    pub fn report(&self, k: &Kernel, provider_id: &str, error: Option<&Error>) -> Result<()> {
+        if !self.managed {
+            return Ok(());
+        }
+        k.db().write(|tx| store::outcome(tx, provider_id, error))
+    }
+    /// Has this optional model turn already incurred usage, even in another window?
+    pub fn has_usage(&self, k: &Kernel, ws: &str, run_id: &str, turn: u32) -> Result<bool> {
+        if !self.managed {
+            return Ok(false);
+        }
+        k.db().read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM usage_records WHERE workspace_id=? AND run_id=? AND turn=?)",
+                (ws, run_id, turn),
+                |r| r.get(0),
+            )?)
+        })
+    }
+    pub fn record(&self, k: &Kernel, u: RunUsage) -> Result<()> {
+        if !self.managed {
+            return Ok(());
+        }
+        k.db().write(|tx| usage::record(tx, &u))
+    }
+    /// Errors where trying someone else makes sense. A bad request or a refusal does not qualify.
+    pub fn worth_falling_back(e: &Error) -> bool {
+        matches!(
+            e.code,
+            Code::RateLimited | Code::Unavailable | Code::Timeout | Code::AuthRequired | Code::Missing
+        )
+    }
+}
+
+fn nothing_chosen(all: &[Provider]) -> Error {
+    let first = |state| all.iter().find(|p| p.state == state && !p.disabled).map(|p| &p.name);
+    let next = match (first(ProviderState::Ready), first(ProviderState::Off)) {
+        (Some(name), _) => format!("{name} is ready. Choose it in Settings, AI."),
+        (_, Some(name)) => format!("{name} is on this computer. Connect it in Settings, AI."),
+        _ => "Open Settings, AI and connect one.".into(),
+    };
+    Error::missing("provider", "Choose which AI does the work first.").recovery(next)
+}
+/// Whether it may be used, and is worth trying. One that failed lately is: the next turn tells.
+pub(crate) fn usable(p: &Provider) -> Result<()> {
+    let name = &p.name;
+    if !p.connected {
+        return Err(Error::new(Code::Missing, format!("{name} is not connected."))
+            .recovery(format!("Open Settings, AI and connect {name}, or choose another one."))
+            .data(serde_json::json!({ "provider": p.id, "need": "connection" })));
+    }
+    // Discovering models after a host/key change is not a successful test.
+    // A waiting agent must never send work to an untested replacement.
+    if matches!(p.id.as_str(), "lmstudio" | "ollama") && !p.custom && p.answered_at.is_none() {
+        return Err(Error::new(Code::Missing, "Choose an AI that is ready to answer.")
+            .data(serde_json::json!({ "provider": p.id, "need":"connection" })));
+    }
+    match p.state {
+        ProviderState::NeedsSignIn => Err(fault::auth(&p.id, name)),
+        ProviderState::NotInstalled => Err(fault::not_installed(&p.id, name)),
+        _ => Ok(()),
+    }
+}

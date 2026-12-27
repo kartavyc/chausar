@@ -1,0 +1,162 @@
+channels:
+  - id: accountants
+    title: Accountants and CA firms
+    why: Accountants see their small clients' receivables age every month and have no time to chase them. A steady follow-up makes their clients' books easier to close.
+    steps:
+      - Each week the desk lead looks for accountants in your area whose own pages show they work for small manufacturers and service firms, and records new ones.
+      - Each new firm gets one personal note, which you approve word for word. A firm is written to once, ever.
+      - When an accountant introduces a client, you decide whether to write to them; the first note to the client says who introduced them.
+    limits:
+      - One note per firm, ever. A firm that does not answer is not written to again.
+      - We neither pay nor ask for referral fees.
+      - Only addresses a firm publishes for enquiries; never a guessed address.
+    needs: [mail]
+    messages: [accountant-intro]
+  - id: associations
+    title: Industrial estate and trade associations
+    why: Associations of small manufacturers and printers hear members complain about late payment by large buyers, and many members are Udyam registered.
+    steps:
+      - Ask the association near you whether you may share a short note on polite follow-up of overdue invoices with members.
+      - Record any member who writes to you as a prospect with the association as the source, and answer them yourself.
+    limits:
+      - Only through the association's own channels and with its permission.
+
+research:
+  - id: accountant-pages
+    step: Find accountants and CA firms in your area that serve small manufacturers, printers, contractors or service firms.
+    source: The firm's own website or a professional listing the firm controls.
+    fills: [od_accountant.firm, od_accountant.name, od_accountant.email, od_accountant.city, od_accountant.found_at, od_accountant.found_through]
+    rule: Use only what the firm publishes. Never guess an email address; a firm without a published enquiry address is left out.
+    tools: [browser.read]
+  - id: receivables-shape
+    step: Learn how many invoices are overdue, how old the oldest is, and how much of it is disputed.
+    source: What the prospect tells us in their reply.
+    fills: [od_client.overdue_count, od_client.oldest_days, od_client.disputed_share_pct]
+    rule: Count only invoices to businesses. Anything the prospect calls disputed counts as disputed.
+  - id: debtor-type
+    step: Check whether their customers are businesses or individuals, and whether they want anything beyond polite reminders.
+    source: What the prospect tells us in their reply.
+    fills: [od_client.debtors_are_consumers, od_client.wants_pressure_tactics]
+    rule: Mark pressure only when they ask for threats, shaming, calls to family or contact at night; wanting to be firm is not pressure.
+
+qualification:
+  type: od_client
+  rules:
+    - {id: enough-invoices, when: "fields.overdue_count >= 5", points: 3, reason: Five or more overdue invoices make a steady follow-up worthwhile.}
+    - {id: some-invoices, when: "fields.overdue_count >= 2 and fields.overdue_count < 5", points: 1, reason: A few overdue invoices; the monthly fee may be more than it is worth to them.}
+    - {id: right-age, when: "fields.oldest_days >= 15 and fields.oldest_days <= 120", points: 2, reason: Invoices are late enough to need a reminder and young enough to be paid.}
+    - {id: few-disputes, when: "coalesce(fields.disputed_share_pct, 0) <= 20", points: 1, reason: Most of the overdue money is not disputed.}
+  disqualify:
+    - {id: consumers, when: "fields.debtors_are_consumers", reason: "Their customers are individuals; the desk follows up businesses only."}
+    - {id: pressure, when: "fields.wants_pressure_tactics", reason: "They asked for threats or pressure; the desk writes only polite, factual reminders."}
+    - {id: mostly-disputed, when: "coalesce(fields.disputed_share_pct, 0) > 50", reason: "Most of the money is disputed; that needs the owner and an adviser, not reminders."}
+    - {id: too-old, when: "coalesce(fields.oldest_days, 0) > 1000", reason: "Invoices this old may be past the limitation period; an advocate should look first."}
+  tiers:
+    - {id: strong, min: 5, action: Send the proposal the same day.}
+    - {id: possible, min: 3, action: "Send the proposal, and say plainly what the monthly fee covers for a few invoices."}
+    - {id: later, min: 0, action: Thank them and suggest they write again when more invoices are overdue.}
+
+process:
+  - id: first-contact
+    state: od_client.prospect
+    goal: Find out whether overdue invoices to businesses are a real problem for them now.
+    actions:
+      - Send the first note, saying who introduced them.
+      - Read their answer and qualify it in code.
+    owner: desk-lead
+    messages: [prospect-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They tell us about their invoices and qualify (qualify), do not fit (decline), or do not answer within ten days (decline, and nothing more is sent).
+  - id: propose
+    state: od_client.qualified
+    goal: Show them what the desk would do and what it costs.
+    actions:
+      - You read the proposal and decide whether it goes.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: The proposal is sent (propose) or you decide it is not a fit (decline).
+  - id: decision
+    state: od_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about scope, tone and who will be written to.
+      - Never offer a recovery promise or a discount you have not set.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: They agree (accept), say no (decline), or do not answer within ten days (decline).
+  - id: onboard
+    state: od_client.onboarding
+    goal: Have everything needed for the first reminders.
+    actions:
+      - Send the onboarding questions and read the answers into the form.
+      - Import the invoice list and send it back for the client to confirm who may be written to.
+      - Connect the client's mailbox and start them.
+    owner: owner
+    messages: [onboarding-questions, confirm-contacts]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The list, contacts, tone and mailbox are in place (start), or the client stops (decline).
+
+onboarding:
+  type: od_client
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should we speak to about invoices?
+      sample: Meera Joshi
+      missing: Please tell us who answers our questions about invoices.
+      sensitive: true
+    - field: udyam_registered
+      label: Is your business registered on Udyam as a micro or small enterprise?
+      sample: true
+      missing: Please tell us yes or no; it changes what reminders may mention.
+    - field: tone
+      label: How should reminders sound, warm, neutral or formal?
+      help: Warm suits long relationships, formal suits large buyers' accounts teams.
+      valid: "in(value, ['warm', 'neutral', 'formal'])"
+      sample: neutral
+      missing: Please choose warm, neutral or formal, so reminders sound like you.
+    - field: sender_name
+      label: Whose name should sign the reminders?
+      help: Usually your accounts person, as your customers know them.
+      sample: Meera Joshi, Accounts
+      missing: Please tell us whose name signs the reminders.
+    - field: contacts_allowed
+      label: Who at your customers may we write to, and who should we never contact?
+      help: For example the accounts payable address, not the purchase manager you deal with.
+      sample: Accounts payable addresses only; never the purchase managers.
+      missing: Please tell us who we may write to; until then no reminder is sent.
+      sensitive: true
+  required:
+    - id: invoice-list
+      what: The list of unpaid invoices as a spreadsheet, with number, customer, contact email, whether the customer is a business, invoice date, due date, amount, anything already paid, and whether you hold delivery proof.
+      why: Every reminder quotes the exact invoice number and what is still owed.
+      how: Export it from Tally, Zoho Books or your spreadsheet and email it to us.
+      until: No reminder is prepared.
+    - id: mailbox-access
+      what: Access to send from your own mailbox.
+      why: Your customers answer you, not an unknown sender.
+      how: You connect your mailbox in our Chausar workspace while we are on a call; we never ask for your password.
+      until: No reminder is sent. We never write to your customers from our own address instead.
+    - id: payments
+      what: Each payment from a customer you follow up, with its date and bank reference, as it reaches you.
+      why: Nobody is reminded about money already paid, and our share counts only real payments.
+      how: Forward the payment advice or tell us by email each week.
+      until: Reminders quote what our records show, and the weekly report says which payments we have not yet heard of.
+
+retention:
+  - id: quiet-month
+    type: od_client
+    when: "state == 'active' and metrics.payments_in_period == 0"
+    every: month
+    action: No payment was recorded last month. Ask the client whether payments reached them that we have not heard of, and whether new invoices have fallen due.
+
+upsell:
+  - id: new-invoices
+    type: od_client
+    when: "state == 'active' and metrics.collected_after_reminders > 0"
+    every: month
+    action: Payments came in after our reminders last month. Ask whether newer overdue invoices should be added to the follow-up.

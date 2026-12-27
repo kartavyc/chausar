@@ -1,0 +1,337 @@
+note: Invented brands, creators and addresses, for the advance and balance requests. None is real.
+records:
+  - ref: saffron-brand
+    type: ic_brand
+    state: active
+    fields:
+      business_name: Saffron Chai Co
+      contact_name: Nisha Rao
+      email: nisha@saffronchai.example
+      city: Jaipur
+      product: A tin of chai blends
+      budget: 150000
+      pays_advance: true
+      can_ship: true
+      wants_undisclosed: false
+      wants_fake_engagement: false
+      makes_health_claims: false
+      restricted_product: false
+  - ref: advance-campaign
+    type: ic_campaign
+    state: recruiting
+    fields:
+      name: Saffron spring tin
+      brand: saffron-brand
+      brand_name: Saffron Chai
+      product: A tin of chai blends
+      category: food and drink
+      brief: A short, warm reel showing the tin in a real morning.
+      claims_ok: Hand-blended in Jaipur.
+      claims_not_ok: Nothing about health benefits.
+      disclosure_label: "#ad"
+      starts_on: 2027-03-12
+      ends_on: 2027-04-10
+      rounds_included: 2
+      brief_approved_on: 2027-03-01
+  - ref: riya
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@riya.cooks"
+      name: Riya Menon
+      email: riya@riyacooks.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 20000
+      avg_likes: 800
+      avg_comments: 50
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: dev
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@dev.eats"
+      name: Dev Malhotra
+      email: dev@deveats.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 20000
+      avg_likes: 800
+      avg_comments: 50
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: riya-agreement
+    type: ic_agreement
+    state: agreed
+    fields:
+      name: "@riya.cooks for Saffron spring tin"
+      campaign: advance-campaign
+      creator: riya
+      fee: 40000
+      advance_amount: 20000
+      balance_amount: 20000
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_and_results
+      exclusivity_days: 0
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2027-03-10
+      agreed_by: Neha Kapoor
+      brand_approved: true
+  - ref: dev-agreement
+    type: ic_agreement
+    state: agreed
+    fields:
+      name: "@dev.eats for Saffron spring tin"
+      campaign: advance-campaign
+      creator: dev
+      fee: 12000
+      advance_amount: 6000
+      balance_amount: 6000
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_results_and_fee
+      exclusivity_days: 0
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2027-03-10
+      agreed_by: Neha Kapoor
+      brand_approved: true
+  - ref: riya-reel
+    type: ic_deliverable
+    state: planned
+    fields:
+      label: Riya's spring reel
+      agreement: riya-agreement
+      campaign: advance-campaign
+      creator: riya
+      draft_due_on: 2027-03-10
+      due_on: 2027-03-17
+  - ref: dev-reel
+    type: ic_deliverable
+    state: planned
+    fields:
+      label: Dev's spring reel
+      agreement: dev-agreement
+      campaign: advance-campaign
+      creator: dev
+      draft_due_on: 2027-03-12
+      due_on: 2027-03-19
+  - ref: riya-advance
+    type: ic_payment
+    state: planned
+    fields:
+      name: "riya paid before posting"
+      agreement: riya-agreement
+      kind: advance
+      amount: 20000
+  - ref: dev-advance
+    type: ic_payment
+    state: planned
+    fields:
+      name: "dev paid before posting"
+      agreement: dev-agreement
+      kind: advance
+      amount: 6000
+  - ref: rooftop-brand
+    type: ic_brand
+    state: active
+    fields:
+      business_name: Rooftop Tea House
+      contact_name: Kabir Anand
+      email: kabir@rooftoptea.example
+      city: Jaipur
+      product: A tin of chai blends
+      budget: 150000
+      pays_advance: true
+      can_ship: true
+      wants_undisclosed: false
+      wants_fake_engagement: false
+      makes_health_claims: false
+      restricted_product: false
+  - ref: balance-campaign
+    type: ic_campaign
+    state: running
+    fields:
+      name: Rooftop tasting week
+      brand: rooftop-brand
+      brand_name: Rooftop Tea
+      product: A tin of chai blends
+      category: food and drink
+      brief: A short, warm reel showing the tin in a real morning.
+      claims_ok: Hand-blended in Jaipur.
+      claims_not_ok: Nothing about health benefits.
+      disclosure_label: "#ad"
+      starts_on: 2027-03-12
+      ends_on: 2027-04-10
+      rounds_included: 2
+      brief_approved_on: 2027-03-01
+  - ref: mira
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@mira.sips"
+      name: Mira Shah
+      email: mira@mirasips.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 20000
+      avg_likes: 800
+      avg_comments: 50
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: arjun
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@arjun.brews"
+      name: Arjun Rao
+      email: arjun@arjunbrews.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 20000
+      avg_likes: 800
+      avg_comments: 50
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: mira-agreement
+    type: ic_agreement
+    state: working
+    fields:
+      name: "@mira.sips for Rooftop tasting week"
+      campaign: balance-campaign
+      creator: mira
+      fee: 30000
+      advance_amount: 15000
+      balance_amount: 15000
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_only
+      exclusivity_days: 0
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2027-03-10
+      agreed_by: Neha Kapoor
+      brand_approved: true
+  - ref: arjun-agreement
+    type: ic_agreement
+    state: working
+    fields:
+      name: "@arjun.brews for Rooftop tasting week"
+      campaign: balance-campaign
+      creator: arjun
+      fee: 18000
+      advance_amount: 9000
+      balance_amount: 9000
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_only
+      exclusivity_days: 0
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2027-03-10
+      agreed_by: Neha Kapoor
+      brand_approved: true
+  - ref: mira-reel
+    type: ic_deliverable
+    state: posted
+    fields:
+      label: Mira's tasting reel
+      agreement: mira-agreement
+      campaign: balance-campaign
+      creator: mira
+      draft_due_on: 2027-03-14
+      due_on: 2027-03-20
+  - ref: arjun-reel
+    type: ic_deliverable
+    state: posted
+    fields:
+      label: Arjun's tasting reel
+      agreement: arjun-agreement
+      campaign: balance-campaign
+      creator: arjun
+      draft_due_on: 2027-03-16
+      due_on: 2027-03-24
+  - ref: lone-brand
+    type: ic_brand
+    state: active
+    fields:
+      business_name: Lotus Sweets
+      contact_name: Anita Bose
+      email: anita@lotussweets.example
+      city: Kolkata
+      product: Boxed sweets
+      budget: 80000
+      pays_advance: true
+      can_ship: true
+      wants_undisclosed: false
+      wants_fake_engagement: false
+      makes_health_claims: false
+      restricted_product: false
+  - ref: lone-campaign
+    type: ic_campaign
+    state: recruiting
+    fields:
+      name: Lotus festival boxes
+      brand: lone-brand
+      brand_name: Lotus Sweets
+      product: Boxed sweets
+      category: food and drink
+      brief: A short reel opening a box.
+      claims_ok: Made fresh in Kolkata.
+      claims_not_ok: Nothing about health benefits.
+      disclosure_label: "#ad"
+      starts_on: 2027-03-12
+      ends_on: 2027-04-10
+      rounds_included: 2
+      brief_approved_on: 2027-03-01
+  - ref: kiran
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@kiran.bakes"
+      name: Kiran Das
+      email: kiran@kiranbakes.example
+      email_published: true
+      city: Kolkata
+      niche: food
+      followers: 15000
+      avg_likes: 600
+      avg_comments: 40
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: kiran-agreement
+    type: ic_agreement
+    state: agreed
+    fields:
+      name: "@kiran.bakes for Lotus festival boxes"
+      campaign: lone-campaign
+      creator: kiran
+      fee: 25000
+      advance_amount: 12500
+      balance_amount: 12500
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_and_results
+      exclusivity_days: 0
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2027-03-10
+      agreed_by: Neha Kapoor
+      brand_approved: true
+  - ref: kiran-reel
+    type: ic_deliverable
+    state: planned
+    fields:
+      label: Kiran's festival reel
+      agreement: kiran-agreement
+      campaign: lone-campaign
+      creator: kiran
+      draft_due_on: 2027-03-14
+      due_on: 2027-03-21

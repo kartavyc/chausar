@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Everything this desk sends goes to an accountant or a client, from your own mailbox. Gmail or Outlook work the same way.
+    tools: []
+    manual: Until your mailbox is connected nothing is sent. You can write the same notes yourself from the approved texts.

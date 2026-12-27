@@ -1,0 +1,20 @@
+note: Invented business, person and address, for the main scenario. None is real. One earlier opt-out is on the suppression list.
+records:
+  - ref: tarang
+    type: ll_client
+    state: found
+    fields:
+      business_name: Tarang Payroll Software
+      contact_name: Meera Joshi
+      email: meera@tarangpayroll.example
+      city: Pune
+      found_at: https://tarangpayroll.example/contact
+      found_through: the contact page of your website
+  - ref: joshi-optout
+    type: ll_suppression
+    state: listed
+    fields:
+      name: hr@joshimoulds.example
+      email: hr@joshimoulds.example
+      reason: Asked to be left alone by an earlier client's report
+      added_on: 2026-11-20

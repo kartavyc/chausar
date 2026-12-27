@@ -1,0 +1,157 @@
+//! Real turns against a scripted connection. Reading and saving a preference never calls the AI.
+mod common;
+use chausar_kernel::{Actor, Role};
+use chausar_providers::runtime::{Capabilities, Runtime, Usage};
+use chausar_providers::testkit::{Scripted, answer};
+use common::*;
+use serde_json::json;
+
+const SET: &str = "conversations.set_context_policy";
+const GET: &str = "conversations.context_policy";
+const SUMMARY: &str = "You keep the memory";
+
+async fn ask(d: &Desk, chat: &str, words: &str) {
+    let sent = d.say(chat, words).await;
+    d.until(&text(&sent, "run_id"), "done").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_can_change_timing_and_it_is_local_to_the_workspace() {
+    let d = Desk::new(Scripted::echo()).await;
+    let other = id(&d.ok("workspaces.create", json!({"kind":"business","name":"Second shop"})).await);
+    let change = json!({"previous":"standard","timing":"earlier"});
+    for actor in [
+        Actor::Person { device_id: "one".into(), role: Role::Member },
+        Actor::Person { device_id: "two".into(), role: Role::Viewer },
+        Actor::Agent { agent_id: "a".into(), run_id: "r".into() },
+    ] {
+        assert!(d.owner().with_actor(actor).call(SET, change.clone()).await.is_err());
+    }
+    assert_eq!(d.ok(GET, json!({})).await["percent"], 80);
+    assert_eq!(d.ok(SET, change).await["percent"], 65);
+    assert!(d.call(SET, json!({"previous":"standard","timing":"later"})).await.is_err());
+    let d = d.restart().await;
+    assert_eq!(
+        d.k.ctx(Actor::Owner, Some(&other)).call(GET, json!({})).await.expect("other")["timing"],
+        "standard"
+    );
+    assert_eq!(d.ok(GET, json!({})).await["history_tokens"], 24_000);
+    assert!(d.brain.seen().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stored_usage_is_distinct_from_the_next_automatic_threshold() {
+    let d = Desk::new(Scripted::echo()).await;
+    let chat = d.chat().await;
+    let q = json!({"id":chat});
+    assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], false);
+    d.brain.uses(Usage {
+        context_tokens: Some(65_000),
+        context_window: Some(100_000),
+        input_tokens: 499,
+        cached_tokens: 300,
+        output_tokens: 10,
+        ..Default::default()
+    });
+    ask(&d, &chat, "Hello").await;
+    let view = d.ok("conversations.context", q.clone()).await;
+    let row = &view["agents"][0];
+    assert_eq!(row["percent"], 65);
+    assert_eq!(row["input_tokens"], 499);
+    assert_eq!(row["cached_tokens"], 300);
+    assert_eq!(row["output_tokens"], 10);
+    d.ok(SET, json!({"previous":"standard","timing":"earlier"})).await;
+    assert_eq!(d.brain.compactions(), 0);
+    ask(&d, &chat, "More").await;
+    assert_eq!(d.brain.compactions(), 1);
+    d.ok(SET, json!({"previous":"earlier","timing":"later"})).await;
+    ask(&d, &chat, "More again").await;
+    assert_eq!(d.brain.compactions(), 1);
+    assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], true);
+    assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], false);
+    assert_eq!(d.ok("conversations.context", q).await["agents"][0]["compact_next"], true);
+    assert_eq!(d.brain.compactions(), 1);
+    ask(&d, &chat, "Next").await;
+    assert_eq!(d.brain.compactions(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn manual_shortening_works_without_a_persistent_session_and_keeps_an_oversized_request() {
+    let d = Desk::new(Scripted::replying(|s| {
+        vec![if s.system.contains(SUMMARY) { answer("Use a blue logo.") } else { answer("Received.") }]
+    }))
+    .await;
+    d.brain.uses(Usage::default()).can(Capabilities {
+        sessions: false,
+        compact: false,
+        ..Default::default()
+    });
+    let chat = d.chat().await;
+    let q = json!({"id":chat});
+    let first = "Use a blue logo. ".repeat(2200);
+    let last = "Keep this latest request exact. ".repeat(1400);
+    ask(&d, &chat, &first).await;
+    // A stateless provider returns no session id. The scripted adapter creates one even when disabled.
+    d.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE agent_sessions SET session=NULL WHERE conversation_id=?", [&chat])?;
+            Ok(())
+        })
+        .expect("stateless");
+    let view = d.ok("conversations.context", q.clone()).await;
+    assert_eq!(view["agents"][0]["reported"], false);
+    assert_eq!(view["agents"][0]["session"], false);
+    assert!(view["agents"][0]["percent"].is_null());
+    assert_eq!(d.ok("conversations.compact", q.clone()).await["queued"], true);
+    assert!(d.ok("conversations.context", q.clone()).await["summary"].is_null());
+    assert_eq!(d.brain.seen().len(), 1);
+    ask(&d, &chat, &last).await;
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[1].system.contains(SUMMARY));
+    assert!(seen[1].text().contains("blue logo"));
+    assert!(!seen[1].text().contains("latest request"));
+    assert!(seen[2].text().contains(last.trim()));
+    let view = d.ok("conversations.context", q).await;
+    assert_eq!(view["summary"], "Use a blue logo.");
+    assert_eq!(view["agents"][0]["compact_next"], false);
+    assert_eq!(d.said(&chat).await.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_made_while_waiting_does_not_compact_the_approval_continuation() {
+    let d = Desk::new(Scripted::new([
+        chausar_providers::testkit::call("fixture.send", json!({"to":"asha"})),
+        answer("Please review."),
+    ]))
+    .await;
+    d.brain.then([answer("Understood.")]);
+    d.brain.then([answer("Next item.")]);
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Tell Asha we are ready").await, "run_id");
+    d.until(&run, "waiting").await;
+    let a = id(&d.ok("approvals.list", json!({})).await[0]);
+    assert_eq!(d.ok("conversations.compact", json!({"id":chat})).await["queued"], true);
+    d.ok("approvals.answer",json!({"id":a,"seen":chausar_kernel::testkit::seen(&a),"approve":false,"note":"Please wait for Monday."})).await;
+    d.until(&run, "done").await;
+    assert!(d.heard().contains("Please wait for Monday."));
+    assert_eq!(d.world.sent.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(d.brain.compactions(), 0);
+    ask(&d, &chat, "What next?").await;
+    assert_eq!(d.brain.compactions(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_summary_keeps_the_working_session() {
+    let d =
+        Desk::new(Scripted::replying(|s| vec![answer(if s.system.contains(SUMMARY) { "" } else { "OK." })]))
+            .await;
+    d.brain.can(Capabilities { compact: false, ..d.brain.capabilities() });
+    let chat = d.chat().await;
+    ask(&d, &chat, &"The campaign needs an owner. ".repeat(1400)).await;
+    assert_eq!(d.ok("conversations.compact", json!({"id":chat})).await["queued"], true);
+    ask(&d, &chat, "Next item").await;
+    assert!(d.brain.seen().iter().any(|s| s.system.contains(SUMMARY)));
+    assert!(d.brain.last().expect("turn").session.is_some());
+    assert!(d.ok("conversations.context", json!({"id":chat})).await["summary"].is_null());
+}

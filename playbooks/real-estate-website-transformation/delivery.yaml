@@ -1,0 +1,192 @@
+steps:
+  - id: onboard
+    title: Collect the broker's details and read their registration
+    owner: owner
+    consumes: [the broker's onboarding answers, re_broker]
+    produces: [re_broker.phone, re_broker.whatsapp, re_broker.office, re_broker.agent_rera, re_broker.rera_authority, re_broker.domain, re_broker.address, re_broker.gstin, re_broker.state_name, re_broker.rera_site, re_broker.rera_checked_on]
+    workflow: broker-replies#store
+    checks: [broker_registered]
+    how: "The broker's answers are read from their email and checked in code; you read their RERA agent registration, and every registration on their listing sheet, on the authority's public register, and add the state, the authority's website and the day you read them on their record."
+    if_fails: An answer that is missing or unclear comes back to you to ask again. A registration you cannot find on the register is not stored, and no site is started.
+  - id: listings
+    title: Read the broker's listing sheet
+    owner: owner
+    consumes: [the broker's listing sheet as they keep it, re_broker]
+    produces: [re_listing.ref, re_listing.project, re_listing.kind, re_listing.configuration, re_listing.carpet_sqft, re_listing.price, re_listing.locality, re_listing.city, re_listing.status, re_listing.possession, re_listing.rera_project, re_listing.needs_rera, re_listing.featured, re_listing.broker]
+    workflow: take-listings#read
+    checks: [listing_registered]
+    how: "Save the sheet in Files as the broker sent it and run the intake with its place. The first sheet's reading is proposed and waits until you confirm it on Client files against real rows. A sheet that fits is accepted by you; one that does not is refused whole and the broker is told which row and column. The same sheet twice is read once."
+    if_fails: A refused sheet leaves nothing behind. If a broker's sheet keeps failing on the same column, read the header with them on a call and propose the reading again.
+  - id: make
+    title: Make the site from the records
+    owner: owner
+    consumes: [re_broker, re_listing]
+    produces: [re_broker.site_id, re_broker.built_version, re_broker.customer, a site version with its checks]
+    workflow: make-site#build
+    checks: [broker_registered]
+    how: "Code makes the site's record from the broker and the listings you accepted, in the design you chose, English and Hindi when you said so. A listing that needs a registration and has none is held back by the site itself. The copywriter's drafts are proposed, never approved, and the site is built and checked."
+    if_fails: A broker without a registration, a phone or an office is not started, and you are told exactly what is missing.
+  - id: words
+    title: The broker reads every word, and you approve them
+    owner: owner
+    consumes: [the drafts, the broker's answer]
+    produces: [approved words on the site]
+    workflow: make-site#send_words
+    checks: [no_banned_claims]
+    approval: true
+    how: "The broker gets the English words to read. When they agree, or tell you what to change, you change and approve the words on the Websites screen, the Hindi ones too. Only approved words go on a site; the checks refuse guarantees, returns, counts and RERA approved in any language."
+    if_fails: A broker who insists on words the checks refuse is declined; the site is not handed over with them.
+  - id: tour
+    title: Take a listing's walkthrough from the broker's own photos
+    owner: owner
+    consumes: [a photo of each room and the broker's room sheet, re_listing]
+    produces: [re_room.room_id, re_room.position, re_room.room, re_room.name, re_room.photo, re_room.ways, re_room.on_plan, re_room.listing, re_room.broker, a walkthrough page in each language]
+    workflow: take-walkthrough#add
+    checks: [walkthrough_from_own_photos]
+    how: "Save the broker's photos and their room sheet (order, room, what it shows, their name for it, the photo, the ways to other rooms and the place on the floor plan) in one folder in Files and run this with the broker, the listing and the folder. Code reads the sheet, takes each photo into the library as the broker's own for the web, and records the rooms; then remake the site. The walkthrough is a page beside the listing, room by room in the order given, with the listing's registration on it, working offline from the handed-over folder with the keyboard, a tap or no script at all."
+    if_fails: A sheet with a way to a room that is not there, a place off the photo or a kind of room that cannot be shown is refused whole and the broker is told which row. A staged or AI-made picture, or one not cleared for the web, stops the handover in the site's own checks.
+  - id: before
+    title: Measure their present site
+    owner: owner
+    consumes: [the saved home page of their present site]
+    produces: [re_broker.old_measured, a measurement of the old site]
+    workflow: measure-old#measure
+    how: "Save the home page of their present site with your browser, put it in Files and run this with its place. It is measured from the file, the same way each version is, and never fetched."
+    if_fails: A broker with no site of their own has nothing to measure; the handover letter then has no comparison and says nothing about one.
+  - id: hand
+    title: Check and hand over
+    owner: owner
+    consumes: [the site with approved words, the form's address]
+    produces: [re_broker.handed_version, re_broker.handed_on, a handover folder and zip, the handover letter]
+    workflow: hand-over#hand
+    checks: [handed_over_checked, plain_words]
+    approval: true
+    how: "Set where the form sends on the Websites screen first. The site is built again and only a version with nothing that stops a handover is handed over, with the zip attached to the broker's letter and, when measured, the old site and the new side by side. A later change is handed over the same way, with what changed since the last one."
+    if_fails: Anything that stops the handover is listed for you, word for word, and nothing goes to the broker.
+  - id: enquiries
+    title: Pass on each enquiry the same day
+    owner: owner
+    consumes: [an enquiry from the site's form]
+    produces: [re_enquiry.broker, re_enquiry.enquiry_id, re_enquiry.listing_ref, re_enquiry.timeline, re_enquiry.visit, re_enquiry.loan, re_enquiry.budget, re_enquiry.tier, re_enquiry.received_on, re_enquiry.test, the enquiry alert]
+    workflow: enquiry-in#send
+    checks: [enquiry_sorted]
+    approval: true
+    how: "An enquiry is sorted hot, warm or cold in code from what the visitor chose, recorded once, and the alert to the broker waits for your approval. What the visitor wrote stays in Websites, marked as outside text."
+    if_fails: An enquiry that came past the form's limits is set aside and shown to you; one that is not from a broker of this desk is left alone.
+  - id: care
+    title: Keep the site true each month
+    owner: owner
+    consumes: [the broker's changed listing sheet or words]
+    produces: [a new version and handover]
+    workflow: make-site#save_old
+    how: "When the broker sends a changed sheet, read it as before and remake the site; new words are proposed and approved, then handed over again with what changed. A sold listing comes off the sheet and so off the site."
+    if_fails: A month with no change is not handed over again; the care plan still passes on enquiries.
+
+checks:
+  - id: broker_registered
+    title: The broker's own registration is on file
+    applies_to: re_broker
+    kind: rule
+    rule: "not empty(fields.agent_rera) and not empty(fields.rera_authority) and not empty(fields.rera_site)"
+    severity: block
+    fail: The broker's RERA agent registration, the authority or its website is missing. No site is made without them.
+  - id: listing_registered
+    title: A listing that needs a registration has one
+    applies_to: re_listing
+    kind: rule
+    rule: "not fields.needs_rera or not empty(fields.rera_project)"
+    severity: block
+    fail: This listing needs a RERA registration to be advertised and none is given. The site holds it back until the broker sends the number.
+  - id: no_banned_claims
+    title: The words promise nothing and claim no approval
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['guaranteed returns', 'assured returns', 'rera approved', 'rera-approved', 'only few left', 'risk-free', 'safe investment'])"
+    severity: block
+    fail: The words promise returns, call a registration an approval or pretend to scarcity. The desk never writes those.
+  - id: walkthrough_from_own_photos
+    title: A walkthrough room has the broker's photo and its place in the walk
+    applies_to: re_room
+    kind: rule
+    rule: "not empty(fields.photo) and fields.position >= 1 and not empty(fields.room_id)"
+    severity: block
+    fail: The room has no photo from the broker, or no place in the walk. The walkthrough shows only the broker's own photos, in their order.
+  - id: enquiry_sorted
+    title: An enquiry is sorted and recorded once
+    applies_to: re_enquiry
+    kind: rule
+    rule: "in(fields.tier, ['hot', 'warm', 'cold']) and not empty(fields.enquiry_id)"
+    severity: block
+    fail: The enquiry has no tier or does not name the enquiry it came from.
+  - id: handed_over_checked
+    title: A live site has a handover on record
+    applies_to: re_broker
+    kind: rule
+    rule: "state != 'live' or (fields.handed_version > 0 and not empty(fields.handed_on))"
+    severity: block
+    fail: The broker is marked live but no handover is recorded.
+  - id: plain_words
+    title: The letter reads plainly
+    applies_to: message
+    kind: judge
+    rubric:
+      - It says what was done and what the broker or their web person does next, in words a broker would use.
+      - Nothing is promised that depends on buyers, the authority or the broker's hosting.
+      - Anything that was held back, such as a listing without its registration, is said plainly.
+    severity: warn
+    fail: The reviewer found the letter unclear or promising too much; change it before approving.
+
+evidence:
+  - id: versions-and-handovers
+    what: Each version of each site with its checks, and each handover with its date, zip and what changed, kept in Websites.
+    proves: What the broker was given, when, and that it passed the checks that day.
+    kind: record
+    required_for: [hand, care]
+  - id: approved-words
+    what: Each word on each site with who proposed it, who approved it and when.
+    proves: That only words a person approved went on a site.
+    kind: record
+    required_for: [words]
+  - id: enquiry-register
+    what: Each enquiry with its tier, the choices it rests on and whether it was passed on or set aside.
+    proves: That every enquiry reached the broker, or was shown to you with the reason it did not.
+    kind: record
+    required_for: [enquiries]
+
+exceptions:
+  - id: listing-without-registration
+    when: A listing needs a registration and the broker's sheet has none.
+    handled_by: owner
+    action: The site holds the listing back and the words letter says how many. Ask the broker for its number; never publish it without one.
+    detect: {type: re_listing, if: "fields.needs_rera and empty(fields.rera_project)"}
+  - id: banned-words
+    when: A broker asks for guaranteed returns, RERA approved, a countdown or reviews nobody gave.
+    handled_by: owner
+    action: Say no in writing, once, and why. If they insist, decline them; a site with those words is never handed over.
+    raise_after_hours: 24
+    detect: {type: re_broker, if: "fields.wants_banned_claims and state != 'declined'"}
+  - id: no-handover-in-weeks
+    when: A broker has been in building for three weeks without a handover.
+    handled_by: owner
+    action: Look at what stops the handover on the Websites screen. Usually words wait for the broker; ask them once, by phone.
+    detect: {type: re_broker, state: building, if: "empty(fields.handed_on)"}
+  - id: enquiries-unanswered
+    when: A broker says buyers complain that nobody called back.
+    handled_by: owner
+    action: Ask the broker who answers enquiries and how fast. A site whose enquiries are not answered harms the broker's name; offer to switch the form off and keep the call and WhatsApp buttons.
+  - id: form-flood
+    when: Many enquiries arrive in minutes, or enquiries are set aside.
+    handled_by: owner
+    action: Look at them on the Websites screen. Give the form a new address there if spam arrives; a new address needs a new handover.
+  - id: photos-not-owned
+    when: The broker sends photos they did not take or were not given, such as a developer's brochure pictures.
+    handled_by: owner
+    action: Leave them out. Ask for their own photos or the developer's written permission; the site works without photos.
+
+first_delivery:
+  - Answer the install questions, including your prices and whether sites get Hindi; nothing is sent until you approve it.
+  - Read the first broker notes the weekly search prepares and change them until you would sign them.
+  - With your first broker, read their RERA registration on the authority's register yourself, and confirm how their listing sheet is read against three real rows on Client files.
+  - Read every English and Hindi word of the first site aloud before you approve it, and open each page on a phone on the Websites screen.
+  - Hand the first site's zip to the broker's web person with them on a call, and send one test enquiry through the live form together.
+  - After three months, compare your hours per build and per care month with the assumptions in the economics, and replace the estimates.

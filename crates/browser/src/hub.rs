@@ -1,0 +1,1089 @@
+//! The running side: one Chrome per profile, started on first use and stopped when idle, with each
+//! tab attached as a flat protocol session. Tabs and their addresses are in the database, so a
+//! crash or restart only costs a relaunch: the next use reopens every open tab of the profile.
+
+use crate::cdp::{Cdp, CdpEvent};
+use crate::chrome::{self, Chrome, Launch};
+use crate::gate::{self, Gate};
+use crate::model::{Dialog, DownloadEvent, DownloadMachine, HandoffMachine, TabEvent, load_tab};
+use base64::Engine as _;
+use chausar_kernel::{Actor, Code, Error, Kernel, MINUTE, NewEvent, Result, new_id};
+use rusqlite::{OptionalExtension, params};
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub const VIEW_W: u32 = 1280;
+pub const VIEW_H: u32 = 800;
+/// Hosts whose frames are checks for people. Only the person answers them.
+pub const CHALLENGE_HOSTS: &[&str] =
+    &["recaptcha", "hcaptcha.com", "challenges.cloudflare.com", "arkoselabs", "funcaptcha", "captcha"];
+
+/// One element a ref points at.
+#[derive(Debug, Clone)]
+pub struct NodeRef {
+    /// Page or frame session that owns the node.
+    pub session: String,
+    pub backend: i64,
+    pub role: String,
+    pub name: String,
+}
+
+#[derive(Default)]
+pub struct Refs {
+    pub by_ref: HashMap<String, NodeRef>,
+    pub by_node: HashMap<(String, i64), String>,
+    next: u32,
+}
+impl Refs {
+    /// The same element keeps the same ref for as long as the page keeps it.
+    pub fn assign(&mut self, session: &str, backend: i64, role: &str, name: &str) -> String {
+        if let Some(r) = self.by_node.get(&(session.to_string(), backend)) {
+            if let Some(n) = self.by_ref.get_mut(r) {
+                n.role = role.into();
+                n.name = name.into();
+            }
+            return r.clone();
+        }
+        self.next += 1;
+        let r = format!("e{}", self.next);
+        self.by_node.insert((session.to_string(), backend), r.clone());
+        self.by_ref.insert(
+            r.clone(),
+            NodeRef { session: session.into(), backend, role: role.into(), name: name.into() },
+        );
+        r
+    }
+}
+
+/// A child frame in another process, attached as its own session.
+#[derive(Debug, Clone)]
+pub struct Frame {
+    pub session: String,
+    pub target: String,
+    pub url: String,
+}
+
+pub struct LiveTab {
+    pub id: String,
+    pub workspace_id: String,
+    pub profile_id: String,
+    pub target: String,
+    pub session: String,
+    pub cdp: Arc<dyn Cdp>,
+    pub refs: Mutex<Refs>,
+    pub dialog: Mutex<Option<Dialog>>,
+    pub frames: Mutex<Vec<Frame>>,
+    /// Requests under way: id and when it started.
+    pub inflight: Mutex<HashMap<String, i64>>,
+    pub last_net: AtomicI64,
+    /// How many live views are open on this tab.
+    pub watching: AtomicUsize,
+    /// Changes on any viewer or control handoff, even when the count returns to the same value.
+    pub(crate) view_generation: AtomicUsize,
+    /// The tab this one was opened from.
+    pub opener: Option<String>,
+    /// It can tell the page that opened it something.
+    pub heard: AtomicBool,
+    /// Where it is now.
+    pub url: Mutex<String>,
+    /// Its frames that run in the page's own process, by id.
+    pub inner: Mutex<HashSet<String>>,
+    /// The owner has the tab and what it sends is theirs.
+    pub person: AtomicBool,
+    /// When an agent last did something on it, by the wall clock; 0 for never.
+    pub acted: AtomicI64,
+    pub network_failed: AtomicBool,
+    /// The controls whose use by an agent was held on this page, so that a slider or a list among them
+    /// is used up already.
+    pub tried: Mutex<HashSet<i64>>,
+    /// An agent's last press here: what the page sends in the moments after it was caused by it.
+    pub pressed: Mutex<Option<crate::gate::Press>>,
+    /// What agents changed on the page shown (ticks, choices, typing, drags), for the owner to see
+    /// when they take the tab.
+    pub changes: Mutex<Vec<Change>>,
+}
+
+/// Something an agent changed on a page, as the page shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Change {
+    /// The control's label on the page.
+    pub label: String,
+    /// `ticked`, `not_ticked`, `chosen`, `typed` or `moved`.
+    pub state: String,
+    /// What it shows now, shortened; never for a password.
+    pub value: Option<String>,
+}
+impl LiveTab {
+    pub fn address(&self) -> String {
+        lock(&self.url).clone()
+    }
+    pub fn with_owner(&self) -> bool {
+        self.person.load(Ordering::SeqCst)
+    }
+    pub fn has_frame(&self, id: &str) -> bool {
+        self.target == id
+            || lock(&self.inner).contains(id)
+            || lock(&self.frames).iter().any(|f| f.target == id)
+    }
+}
+
+struct Running {
+    chrome: Chrome,
+    headless: bool,
+    /// What may leave this browser.
+    gate: Arc<Gate>,
+    /// Workers shared by pages, which belong to no tab.
+    workers: Mutex<HashSet<String>>,
+    /// The address each worker runs from, by its session.
+    from: Mutex<HashMap<String, String>>,
+    last_used: AtomicI64,
+}
+
+#[derive(Default)]
+pub struct Hub {
+    running: Mutex<HashMap<String, Arc<Running>>>,
+    tabs: Mutex<HashMap<String, Arc<LiveTab>>>,
+    launching: tokio::sync::Mutex<()>,
+    /// New IDs must be visible to the opener before Chrome finishes attaching.
+    attaching: Mutex<HashMap<String, tokio::sync::watch::Sender<()>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+// Dropping the sender wakes every waiter, even if setup failed or was cancelled.
+#[must_use]
+pub(crate) struct Attachment<'a> {
+    hub: &'a Hub,
+    id: &'a str,
+}
+
+impl Drop for Attachment<'_> {
+    fn drop(&mut self) {
+        lock(&self.hub.attaching).remove(self.id);
+    }
+}
+
+impl Hub {
+    /// Reserve a fresh ID before announcing its row, never when restoring an existing tab.
+    pub(crate) fn attaching<'a>(&'a self, id: &'a str) -> Attachment<'a> {
+        lock(&self.attaching).insert(id.to_string(), tokio::sync::watch::Sender::new(()));
+        Attachment { hub: self, id }
+    }
+
+    async fn wait_for_attachment(&self, id: &str) {
+        let pending = lock(&self.attaching).get(id).map(|sender| sender.subscribe());
+        if let Some(mut receiver) = pending {
+            let _ = receiver.changed().await;
+        }
+    }
+
+    pub fn of(k: &Kernel) -> Result<Arc<Hub>> {
+        k.ext::<Hub>().ok_or_else(|| Error::internal("browser hub not set up"))
+    }
+    pub fn is_live(&self, tab: &str) -> bool {
+        lock(&self.tabs).get(tab).is_some_and(|t| !t.cdp.closed())
+    }
+    pub fn is_running(&self, profile: &str) -> bool {
+        lock(&self.running).get(profile).is_some_and(|r| !r.chrome.cdp.closed())
+    }
+    /// Chromium may leave wheel input pending on a background tab. Only the owner's
+    /// explicit selection may change the active target, and never in a visible window.
+    /// Check launch mode on the actual process, not the setting for its next start.
+    pub(crate) async fn select_headless(&self, tab: &LiveTab) -> Result<()> {
+        let embedded = lock(&self.running)
+            .get(&tab.profile_id)
+            .is_some_and(|r| r.headless && Arc::ptr_eq(&r.chrome.cdp, &tab.cdp));
+        if embedded {
+            tab.cdp.call(Some(&tab.session), "Page.bringToFront", json!({})).await?;
+        }
+        Ok(())
+    }
+    pub fn live(&self, tab: &str) -> Option<Arc<LiveTab>> {
+        lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed()).cloned()
+    }
+
+    /// The live tab, starting its browser (and restoring its siblings) if needed.
+    pub async fn ensure(&self, k: &Kernel, tab_id: &str) -> Result<Arc<LiveTab>> {
+        self.wait_for_attachment(tab_id).await;
+        if let Some(t) = self.live(tab_id) {
+            self.touch(&t.profile_id, k);
+            return Ok(t);
+        }
+        let (profile, state): (String, String) = k
+            .db()
+            .read(|c| {
+                Ok(c.query_row("SELECT profile_id, state FROM browser_tabs WHERE id=?", [tab_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .optional()?)
+            })?
+            .ok_or_else(|| Error::not_found("tab", tab_id))?;
+        if state == "closed" {
+            return Err(Error::new(Code::NotAllowedNow, "That tab is closed.")
+                .recovery("Open the page again with browser.open."));
+        }
+        self.start_profile(k, &profile).await?;
+        self.live(tab_id).ok_or_else(|| Error::unavailable("The tab could not be restored."))
+    }
+
+    /// The tab, the tabs it was opened from and every window opened from any of them: one family.
+    pub fn family(&self, t: &LiveTab) -> Vec<String> {
+        let tabs: Vec<Arc<LiveTab>> =
+            lock(&self.tabs).values().filter(|x| x.profile_id == t.profile_id).cloned().collect();
+        let root = |id: &str| {
+            let mut at = id.to_string();
+            for _ in 0..8 {
+                match tabs.iter().find(|x| x.id == at).and_then(|x| x.opener.clone()) {
+                    Some(o) if tabs.iter().any(|x| x.id == o) => at = o,
+                    _ => break,
+                }
+            }
+            at
+        };
+        let mine = root(&t.id);
+        let mut out: Vec<String> =
+            tabs.iter().filter(|x| root(&x.id) == mine).map(|x| x.id.clone()).collect();
+        if !out.contains(&t.id) {
+            out.push(t.id.clone());
+        }
+        out
+    }
+
+    /// What may leave a profile's browser, running or not.
+    pub fn gate(&self, k: &Kernel, ws: &str, profile: &str) -> Result<Arc<Gate>> {
+        if let Some(r) = lock(&self.running).get(profile) {
+            return Ok(r.gate.clone());
+        }
+        Gate::load(k, ws, profile)
+    }
+
+    /// Whether the owner is using the same site in another tab of this browser.
+    pub fn owner_is_on(&self, t: &LiveTab, url: &str) -> bool {
+        let site = gate::base(url);
+        let tabs = lock(&self.tabs);
+        tabs.values().any(|o| {
+            o.id != t.id && o.profile_id == t.profile_id && o.with_owner() && gate::base(&o.address()) == site
+        })
+    }
+
+    fn touch(&self, profile: &str, k: &Kernel) {
+        if let Some(r) = lock(&self.running).get(profile) {
+            r.last_used.store(k.now(), Ordering::SeqCst);
+        }
+    }
+
+    /// Start a profile's browser and reopen its tabs.
+    pub async fn start_profile(&self, k: &Kernel, profile: &str) -> Result<()> {
+        let _guard = self.launching.lock().await;
+        if self.is_running(profile) {
+            return Ok(());
+        }
+        let exe = chrome::find().ok_or_else(|| {
+            Error::missing("chrome", "Chausar needs Google Chrome or Chromium on this computer to browse.")
+                .recovery("Install Google Chrome, then try again. Chausar uses its own profile, never yours.")
+        })?;
+        let (ws, headless, proxy): (String, bool, Option<String>) = k
+            .db()
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT workspace_id, headless, network_proxy FROM browser_profiles WHERE id=?",
+                    [profile],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?)
+            })?
+            .ok_or_else(|| Error::not_found("browser profile", profile))?;
+        let dir = profile_dir(k, profile)?;
+        let chrome = chrome::launch_with_network(
+            Launch { exe: &exe, profile_dir: &dir, headless, width: VIEW_W, height: VIEW_H },
+            proxy.as_deref(),
+        )
+        .await?;
+        let cdp = chrome.cdp.clone();
+        // Before anything is opened: nothing this browser sends goes unseen.
+        let gate = Gate::load(k, &ws, profile)?;
+        let asked = cdp.events();
+        gate::watch(&cdp).await?;
+        let seen = cdp.events();
+        cdp.call(None, "Target.setDiscoverTargets", json!({"discover": true})).await?;
+        let downloads = k.home().dir("browser")?.join("downloads").join(profile);
+        std::fs::create_dir_all(&downloads)?;
+        cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.to_string_lossy(), "eventsEnabled": true})).await?;
+        for (origin, perm, setting) in site_permissions(k, profile)? {
+            let _ = cdp
+                .call(
+                    None,
+                    "Browser.setPermission",
+                    json!({"permission": {"name": perm}, "setting": setting, "origin": origin}),
+                )
+                .await;
+        }
+        let blank: Vec<String> = cdp
+            .call(None, "Target.getTargets", json!({}))
+            .await?
+            .get("targetInfos")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter(|t| t["type"] == "page")
+                    .filter_map(|t| t["targetId"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let last_used = AtomicI64::new(k.now());
+        let running = Arc::new(Running {
+            chrome,
+            headless,
+            gate: gate.clone(),
+            workers: Mutex::default(),
+            from: Default::default(),
+            last_used,
+        });
+        lock(&self.running).insert(profile.to_string(), running);
+        tokio::spawn(guard(k.clone(), Hub::of(k)?, gate, cdp.clone(), asked));
+        tokio::spawn(pump(
+            k.clone(),
+            Hub::of(k)?,
+            profile.to_string(),
+            ws.clone(),
+            cdp.clone(),
+            downloads,
+            seen,
+        ));
+        let open: Vec<(String, String, Option<String>)> = k.db().read(|c| {
+            let mut q = c.prepare(
+                "SELECT id, url, opener FROM browser_tabs WHERE profile_id=? AND state!='closed' ORDER BY created_at",
+            )?;
+            Ok(q.query_map([profile], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?)
+        })?;
+        for (id, url, opener) in open {
+            if let Err(e) = self.restore(k, &ws, profile, &id, &url, opener).await {
+                tracing::warn!(tab = %id, error = ?e, "could not restore a tab");
+            }
+        }
+        for t in blank {
+            let _ = cdp.call(None, "Target.closeTarget", json!({"targetId": t})).await;
+        }
+        Ok(())
+    }
+
+    /// Create a page for tab `id` and navigate it.
+    pub async fn attach_new(
+        &self,
+        k: &Kernel,
+        ws: &str,
+        profile: &str,
+        id: &str,
+        url: &str,
+    ) -> Result<Arc<LiveTab>> {
+        self.restore(k, ws, profile, id, url, None).await
+    }
+
+    async fn restore(
+        &self,
+        k: &Kernel,
+        ws: &str,
+        profile: &str,
+        id: &str,
+        url: &str,
+        opener: Option<String>,
+    ) -> Result<Arc<LiveTab>> {
+        let cdp = lock(&self.running)
+            .get(profile)
+            .map(|r| r.chrome.cdp.clone())
+            .ok_or_else(|| Error::unavailable("The browser is not running."))?;
+        let target = cdp.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?["targetId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let t = self.attach(k, ws, profile, id, &target, opener, false, cdp).await?;
+        // Nobody knows any more who did what on it.
+        t.acted.store(1, Ordering::SeqCst);
+        if !url.is_empty() && url != "about:blank" {
+            *lock(&t.url) = url.into();
+            let reply = t.cdp.call(Some(&t.session), "Page.navigate", json!({"url": url})).await?;
+            t.network_failed
+                .store(reply["errorText"].as_str().is_some_and(crate::network::failed), Ordering::SeqCst);
+        }
+        Ok(t)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn attach(
+        &self,
+        _k: &Kernel,
+        ws: &str,
+        profile: &str,
+        id: &str,
+        target: &str,
+        opener: Option<String>,
+        heard: bool,
+        cdp: Arc<dyn Cdp>,
+    ) -> Result<Arc<LiveTab>> {
+        let session = cdp
+            .call(None, "Target.attachToTarget", json!({"targetId": target, "flatten": true}))
+            .await?["sessionId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        for (m, p) in [
+            ("Page.enable", json!({})),
+            ("Network.enable", json!({})),
+            // A page's requests are the page's, not a service worker's that any tab may use (rule 5).
+            ("Network.setBypassServiceWorker", json!({"bypass": true})),
+            ("DOM.enable", json!({})),
+            (
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": VIEW_W, "height": VIEW_H, "deviceScaleFactor": 1, "mobile": false}),
+            ),
+            (
+                "Target.setAutoAttach",
+                json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}),
+            ),
+            ("Page.setInterceptFileChooserDialog", json!({"enabled": false})),
+        ] {
+            cdp.call(Some(&session), m, p).await?;
+        }
+        let t = Arc::new(LiveTab {
+            id: id.into(),
+            workspace_id: ws.into(),
+            profile_id: profile.into(),
+            target: target.into(),
+            session,
+            cdp,
+            refs: Mutex::default(),
+            dialog: Mutex::default(),
+            frames: Mutex::default(),
+            inflight: Mutex::default(),
+            last_net: AtomicI64::new(0),
+            watching: AtomicUsize::new(0),
+            view_generation: AtomicUsize::new(0),
+            opener,
+            url: Mutex::default(),
+            inner: Mutex::default(),
+            person: AtomicBool::new(false),
+            heard: AtomicBool::new(heard),
+            acted: AtomicI64::new(0),
+            network_failed: AtomicBool::new(false),
+            tried: Mutex::default(),
+            pressed: Mutex::default(),
+            changes: Mutex::default(),
+        });
+        lock(&self.tabs).insert(id.to_string(), t.clone());
+        // The frames a window had before it was found.
+        frames_of(&t, &t.session).await;
+        Ok(t)
+    }
+
+    pub async fn close_tab(&self, id: &str) {
+        self.wait_for_attachment(id).await;
+        let t = lock(&self.tabs).remove(id);
+        if let Some(t) = t {
+            let _ = t.cdp.call(None, "Target.closeTarget", json!({"targetId": t.target})).await;
+        }
+    }
+
+    /// Close a profile's browser. Its tabs stay open in the database and come back on next use.
+    /// The hosts a running browser holds cookies for, as Chrome says; `None` when it is not running.
+    pub async fn cookie_hosts(&self, profile: &str) -> Option<Vec<String>> {
+        let r = lock(&self.running).get(profile).cloned()?;
+        let v = r.chrome.cdp.call(None, "Storage.getCookies", json!({})).await.ok()?;
+        let mut out: Vec<String> = v["cookies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["domain"].as_str().map(|d| d.trim_start_matches('.').to_string()))
+            .collect();
+        out.sort();
+        out.dedup();
+        Some(out)
+    }
+
+    pub async fn stop_profile(&self, profile: &str) {
+        let r = lock(&self.running).remove(profile);
+        lock(&self.tabs).retain(|_, t| t.profile_id != profile);
+        if let Some(r) = r {
+            let _ = r.chrome.cdp.call(None, "Browser.close", json!({})).await;
+            // Let it close its windows and save its profile before the rest is ended.
+            for _ in 0..50 {
+                if r.chrome.cdp.closed() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            }
+        }
+    }
+
+    /// Stop browsers nobody has used for `idle` milliseconds, unless a person is in one.
+    pub async fn sweep(&self, k: &Kernel, idle: i64) {
+        let now = k.now();
+        let stale: Vec<String> = lock(&self.running)
+            .iter()
+            .filter(|(_, r)| r.chrome.cdp.closed() || now - r.last_used.load(Ordering::SeqCst) > idle)
+            .map(|(p, _)| p.clone())
+            .collect();
+        for p in stale {
+            let busy = lock(&self.tabs).values().any(|t| t.profile_id == p && t.watching.load(Ordering::SeqCst) > 0)
+                || k.db().read(|c| Ok(c.query_row("SELECT count(*) FROM browser_tabs WHERE profile_id=? AND state IN ('person','asked')", [&p], |r| r.get::<_, i64>(0))?)).unwrap_or(0) > 0;
+            if !busy || !self.is_running(&p) {
+                tracing::info!(profile = %p, "stopping an idle browser");
+                self.stop_profile(&p).await;
+            }
+        }
+    }
+    pub fn running_profiles(&self) -> Vec<String> {
+        lock(&self.running).keys().cloned().collect()
+    }
+    pub async fn stop_all(&self) {
+        for p in self.running_profiles() {
+            self.stop_profile(&p).await;
+        }
+    }
+}
+
+/// Wall-clock milliseconds, for timing the page (never the kernel's test clock).
+pub fn wall() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+pub fn profile_dir(k: &Kernel, profile: &str) -> Result<PathBuf> {
+    if !profile.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(Error::invalid("That profile id is not valid."));
+    }
+    Ok(k.home().dir("browser")?.join("profiles").join(profile))
+}
+
+fn site_permissions(k: &Kernel, profile: &str) -> Result<Vec<(String, String, String)>> {
+    k.db().read(|c| {
+        let mut q =
+            c.prepare("SELECT origin, permission, setting FROM browser_site_permissions WHERE profile_id=?")?;
+        Ok(q.query_map([profile], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+fn tab_by_session(hub: &Hub, session: &str) -> Option<Arc<LiveTab>> {
+    lock(&hub.tabs).values().find(|t| t.session == session).cloned()
+}
+/// The tab a session belongs to: its page's own, or that of a frame in it.
+fn tab_of(hub: &Hub, session: &str) -> Option<Arc<LiveTab>> {
+    let of = |t: &&Arc<LiveTab>| t.session == session || lock(&t.frames).iter().any(|f| f.session == session);
+    lock(&hub.tabs).values().find(of).cloned()
+}
+fn tab_by_target(hub: &Hub, target: &str) -> Option<Arc<LiveTab>> {
+    lock(&hub.tabs).values().find(|t| t.target == target).cloned()
+}
+
+/// The frames of a page or of a frame in another process that share its process.
+async fn frames_of(t: &LiveTab, session: &str) {
+    fn walk(n: &Value, out: &mut Vec<String>) {
+        out.extend(n["frame"]["id"].as_str().map(str::to_string));
+        n["childFrames"].as_array().into_iter().flatten().for_each(|c| walk(c, out));
+    }
+    let mut ids = Vec::new();
+    if let Ok(v) = t.cdp.call(Some(session), "Page.getFrameTree", json!({})).await {
+        walk(&v["frameTree"], &mut ids);
+    }
+    lock(&t.inner).extend(ids);
+}
+
+/// Answer Chrome about every request it asks about, until it closes. On its own, so that nothing
+/// else this browser is busy with keeps a page waiting.
+async fn guard(
+    k: Kernel,
+    hub: Arc<Hub>,
+    gate: Arc<Gate>,
+    cdp: Arc<dyn Cdp>,
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    // Windows as they are opened, by target: who opened them, and whether it hears from them.
+    let mut windows: HashMap<String, (String, bool)> = HashMap::new();
+    loop {
+        let ev = match rx.recv().await {
+            Ok(e) if e.method == "Fetch.requestPaused" => e,
+            Ok(e) if e.method == "Target.targetCreated" => {
+                let i = &e.params["targetInfo"];
+                if let (Some(t), Some(by)) = (i["targetId"].as_str(), i["openerId"].as_str()) {
+                    windows.insert(t.into(), (by.into(), i["canAccessOpener"] == true));
+                }
+                continue;
+            }
+            Ok(e) if e.method == "Target.targetDestroyed" => {
+                e.params["targetId"].as_str().and_then(|t| windows.remove(t));
+                continue;
+            }
+            Ok(_) => continue,
+            Err(RecvError::Lagged(n)) => {
+                // A page may wait for an answer that never comes; nothing leaves by it.
+                tracing::warn!(missed = n, "the browser asked faster than it was answered");
+                continue;
+            }
+            Err(RecvError::Closed) => break,
+        };
+        let (k, hub, gate, cdp) = (k.clone(), hub.clone(), gate.clone(), cdp.clone());
+        let new = ev.params["frameId"].as_str().and_then(|f| windows.get(f)).cloned();
+        tokio::spawn(async move {
+            let frame = ev.params["frameId"].as_str().unwrap_or("").to_string();
+            let tabs = || -> Vec<Arc<LiveTab>> {
+                lock(&hub.tabs).values().filter(|t| t.profile_id == gate.profile).cloned().collect()
+            };
+            if gate::answered(&ev.params) {
+                let mut a = gate::coming_back(&gate, &tabs(), &ev.params);
+                // Chrome takes a policy from headers given with the whole answer, not from headers
+                // changed on the way: the page is handed over again, as it came, with one more.
+                if a.params.get("responseHeaders").is_some() {
+                    let id = json!({"requestId": ev.params["requestId"]});
+                    match cdp.call(ev.session.as_deref(), "Fetch.getResponseBody", id).await {
+                        Ok(b) => {
+                            let body = match b["base64Encoded"].as_bool() {
+                                Some(true) => b["body"].as_str().unwrap_or("").to_string(),
+                                _ => base64::engine::general_purpose::STANDARD
+                                    .encode(b["body"].as_str().unwrap_or("").as_bytes()),
+                            };
+                            a.method = "Fetch.fulfillRequest";
+                            a.params["body"] = json!(body);
+                        }
+                        // Not read: it is not let through without the policy.
+                        Err(_) => {
+                            a.method = "Fetch.failRequest";
+                            a.params = json!({"requestId": ev.params["requestId"], "errorReason": "Aborted"});
+                        }
+                    }
+                }
+                let _ = cdp.call(ev.session.as_deref(), a.method, a.params).await;
+                return;
+            }
+            if new.is_none() && (gate::matters(&ev.params, true) || ev.params["resourceType"] == "Document") {
+                // A frame or a window that was made just now is not known yet.
+                for _ in 0..40 {
+                    let worker = lock(&hub.running)
+                        .get(&gate.profile)
+                        .is_some_and(|r| lock(&r.workers).contains(&frame));
+                    if worker || tabs().iter().any(|t| t.has_frame(&frame)) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+            }
+            // Noted before the page is let load, so nothing on it runs on a site not yet known.
+            if let Err(e) = gate.passes(&k, &ev.params, &gate::chain(&tabs(), &frame, &new), &new) {
+                tracing::warn!(error = ?e, "could not note where somebody is signed in");
+            }
+            // Where it goes counts (rule 2): which sites this browser holds a cookie for, asked of
+            // Chrome when a page sends to a site of another.
+            if gate::matters(&ev.params, true)
+                && gate::elsewhere(&ev.params)
+                && let Ok(v) = cdp.call(None, "Storage.getCookies", json!({})).await
+            {
+                let sites = v["cookies"].as_array().into_iter().flatten();
+                let sites = sites.filter_map(|c| c["domain"].as_str());
+                gate.jar(
+                    sites.map(|d| gate::base(&format!("http://{}/", d.trim_start_matches('.')))).collect(),
+                );
+            }
+            let a = gate::answer(&gate, &tabs(), &ev.params, &new);
+            if let Err(e) = gate.save(&k) {
+                tracing::warn!(error = ?e, "could not write down what was held");
+            }
+            if a.owner_on.is_some()
+                && let Err(e) = gate.used_by_owner(&k)
+            {
+                tracing::warn!(error = ?e, "could not note where the owner is signed in");
+            }
+            let _ = cdp.call(ev.session.as_deref(), a.method, a.params).await;
+        });
+    }
+}
+
+/// Follow one browser's events until it closes.
+async fn pump(
+    k: Kernel,
+    hub: Arc<Hub>,
+    profile: String,
+    ws: String,
+    cdp: Arc<dyn Cdp>,
+    downloads: PathBuf,
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+) {
+    let mut pending_downloads: HashMap<String, (String, Option<String>)> = HashMap::new();
+    loop {
+        let ev: CdpEvent = match rx.recv().await {
+            Ok(e) => e,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        };
+        if let Err(e) = handle(&k, &hub, &profile, &ws, &cdp, &downloads, &mut pending_downloads, ev).await {
+            tracing::debug!(error = ?e, "browser event not handled");
+        }
+    }
+    lock(&hub.running).remove(&profile);
+    lock(&hub.tabs).retain(|_, t| t.profile_id != profile);
+    k.signal(Some(&ws), &format!("browser:{profile}"), "stopped", json!({}));
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn handle(
+    k: &Kernel,
+    hub: &Arc<Hub>,
+    profile: &str,
+    ws: &str,
+    cdp: &Arc<dyn Cdp>,
+    downloads: &std::path::Path,
+    pending: &mut HashMap<String, (String, Option<String>)>,
+    ev: CdpEvent,
+) -> Result<()> {
+    let p = &ev.params;
+    match ev.method.as_str() {
+        "Target.targetInfoChanged" => {
+            let info = &p["targetInfo"];
+            if let Some(t) = info["targetId"].as_str().and_then(|id| tab_by_target(hub, id)) {
+                let (url, title) = (info["url"].as_str().unwrap_or(""), info["title"].as_str().unwrap_or(""));
+                if !url.is_empty() {
+                    *lock(&t.url) = url.into();
+                }
+                remember(k, ws, &t.id, url, title)?;
+            }
+        }
+        "Target.targetCreated" => {
+            let info = &p["targetInfo"];
+            if matches!(info["type"].as_str(), Some("service_worker" | "shared_worker"))
+                && let (Some(id), Some(r)) = (info["targetId"].as_str(), lock(&hub.running).get(profile))
+            {
+                lock(&r.workers).insert(id.into());
+                // To hear of its web sockets.
+                let (cdp, to) = (cdp.clone(), json!({"targetId": id, "flatten": true}));
+                tokio::spawn(async move {
+                    let _ = cdp.call(None, "Target.attachToTarget", to).await;
+                });
+            }
+            let (Some(target), Some(opener)) = (info["targetId"].as_str(), info["openerId"].as_str()) else {
+                return Ok(());
+            };
+            if info["type"] != "page" || tab_by_target(hub, target).is_some() {
+                return Ok(());
+            }
+            let Some(parent) = tab_by_target(hub, opener) else { return Ok(()) };
+            // A popup or a link opened in a new tab: it becomes a tab of its own, for the same driver.
+            let id = new_id("tab");
+            let attaching = hub.attaching(&id);
+            let url = info["url"].as_str().unwrap_or("").to_string();
+            k.db().write(|tx| {
+                tx.execute(
+                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at) SELECT ?,workspace_id,profile_id,agent_id,?,'','agent',?,?,? FROM browser_tabs WHERE id=?",
+                    params![id, url, parent.id, tx.now, tx.now, parent.id],
+                )?;
+                tx.emit(NewEvent::new(ws, "browser_tabs", "created", &id, json!({"opener": parent.id, "url": url})))?;
+                Ok(())
+            })?;
+            let heard = info["canAccessOpener"] == true;
+            let t =
+                hub.attach(k, ws, profile, &id, target, Some(parent.id.clone()), heard, cdp.clone()).await?;
+            if lock(&t.url).is_empty() {
+                *lock(&t.url) = url.clone();
+            }
+            drop(attaching);
+            k.signal(Some(ws), &parent.id, "popup", json!({"tab": id, "url": url}));
+        }
+        "Target.targetDestroyed" => {
+            if let Some(t) = p["targetId"].as_str().and_then(|id| tab_by_target(hub, id)) {
+                lock(&hub.tabs).remove(&t.id);
+                k.db().write(|tx| {
+                    let state: String =
+                        tx.query_row("SELECT state FROM browser_tabs WHERE id=?", [&t.id], |r| r.get(0))?;
+                    if state != "closed" {
+                        tx.advance::<HandoffMachine>(&t.id, TabEvent::Close, Some("the page closed itself"))?;
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+        "Target.attachedToTarget" => {
+            let info = &p["targetInfo"];
+            if matches!(info["type"].as_str(), Some("worker" | "service_worker" | "shared_worker"))
+                && let Some(s) = p["sessionId"].as_str()
+            {
+                if let Some(r) = lock(&hub.running).get(profile) {
+                    lock(&r.from).insert(s.into(), info["url"].as_str().unwrap_or("").into());
+                }
+                let (cdp, s) = (cdp.clone(), s.to_string());
+                tokio::spawn(async move {
+                    let auto = json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true});
+                    let _ = cdp.call(Some(&s), "Network.enable", json!({})).await;
+                    let _ = cdp.call(Some(&s), "Target.setAutoAttach", auto).await;
+                });
+            }
+            if info["type"] == "iframe"
+                && let (Some(parent), Some(s)) =
+                    (ev.session.as_deref().and_then(|s| tab_of(hub, s)), p["sessionId"].as_str())
+            {
+                lock(&parent.frames).push(Frame {
+                    session: s.into(),
+                    target: info["targetId"].as_str().unwrap_or("").into(),
+                    url: info["url"].as_str().unwrap_or("").into(),
+                });
+                for (m, v) in [
+                    ("DOM.enable", json!({})),
+                    ("Page.enable", json!({})),
+                    ("Network.enable", json!({})),
+                    ("Network.setBypassServiceWorker", json!({"bypass": true})),
+                    // A frame in that frame, of yet another site.
+                    (
+                        "Target.setAutoAttach",
+                        json!({"autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true}),
+                    ),
+                ] {
+                    let _ = cdp.call(Some(s), m, v).await;
+                }
+                frames_of(&parent, s).await;
+            }
+        }
+        "Page.frameAttached" => {
+            if let (Some(t), Some(id)) =
+                (ev.session.as_deref().and_then(|s| tab_of(hub, s)), p["frameId"].as_str())
+            {
+                lock(&t.inner).insert(id.into());
+            }
+        }
+        "Target.detachedFromTarget" => {
+            if let Some(s) = p["sessionId"].as_str() {
+                for t in lock(&hub.tabs).values() {
+                    lock(&t.frames).retain(|f| f.session != s);
+                }
+                if let Some(r) = lock(&hub.running).get(profile) {
+                    lock(&r.from).remove(s);
+                }
+            }
+        }
+        "Page.frameNavigated" => {
+            let f = &p["frame"];
+            let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) else {
+                // A child frame session navigated: keep its address current.
+                if let Some(s) = ev.session.as_deref() {
+                    for t in lock(&hub.tabs).values() {
+                        for fr in lock(&t.frames)
+                            .iter_mut()
+                            .filter(|fr| fr.session == s && f["id"] == fr.target.as_str())
+                        {
+                            fr.url = f["url"].as_str().unwrap_or("").into();
+                        }
+                    }
+                }
+                return Ok(());
+            };
+            if f.get("parentId").is_none() {
+                lock(&t.tried).clear();
+                let url = f["url"].as_str().unwrap_or("");
+                *lock(&t.url) = url.into();
+                *lock(&t.dialog) = None;
+                *lock(&t.refs) = Refs::default();
+                if url.starts_with("http") || url.starts_with("file") {
+                    k.db().write(|tx| {
+                        tx.execute("INSERT INTO browser_history(tab_id,workspace_id,url,title,at) VALUES(?,?,?,'',?)", params![t.id, ws, url, tx.now])?;
+                        Ok(())
+                    })?;
+                }
+                k.signal(Some(ws), &t.id, "navigated", json!({"url": url}));
+            }
+        }
+        "Page.javascriptDialogOpening" => {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+                let d = Dialog {
+                    kind: p["type"].as_str().unwrap_or("alert").into(),
+                    message: p["message"].as_str().unwrap_or("").into(),
+                };
+                k.signal(Some(ws), &t.id, "dialog", json!(d));
+                *lock(&t.dialog) = Some(d);
+            }
+        }
+        "Page.javascriptDialogClosed" => {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+                *lock(&t.dialog) = None;
+            }
+        }
+        "Network.webSocketCreated" | "Network.webSocketFrameSent" | "Network.webSocketFrameReceived" => {
+            let Some(s) = ev.session.as_deref() else { return Ok(()) };
+            let Some(r) = lock(&hub.running).get(profile).cloned() else { return Ok(()) };
+            let frame = |t: &Arc<LiveTab>| {
+                let f = lock(&t.frames);
+                f.iter().find(|f| f.session == s).map(|f| f.url.clone()).unwrap_or_else(|| t.address())
+            };
+            let worker = lock(&r.from).get(s).cloned();
+            if let Some(from) = worker.or_else(|| tab_of(hub, s).as_ref().map(frame)) {
+                r.gate.line(&from, p["url"].as_str());
+            }
+        }
+        "Network.requestWillBeSent" => {
+            if let (Some(t), Some(id)) =
+                (ev.session.as_deref().and_then(|s| tab_by_session(hub, s)), p["requestId"].as_str())
+            {
+                lock(&t.inflight).insert(id.to_string(), wall());
+                t.last_net.store(wall(), Ordering::SeqCst);
+            }
+        }
+        "Network.loadingFinished" | "Network.loadingFailed" => {
+            // A frame's request can finish on the frame's own session.
+            if let Some(id) = p["requestId"].as_str() {
+                for t in lock(&hub.tabs).values() {
+                    if lock(&t.inflight).remove(id).is_some() {
+                        t.last_net.store(wall(), Ordering::SeqCst);
+                    }
+                }
+            }
+        }
+        "Page.screencastFrame" => {
+            if let Some(s) = ev.session.as_deref() {
+                let _ =
+                    cdp.call(Some(s), "Page.screencastFrameAck", json!({"sessionId": p["sessionId"]})).await;
+                if let Some(t) = tab_by_session(hub, s) {
+                    k.signal(Some(ws), &t.id, "frame", json!({"data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}));
+                }
+            }
+        }
+        "Browser.downloadWillBegin" => {
+            let guid = p["guid"].as_str().unwrap_or("").to_string();
+            let name = p["suggestedFilename"].as_str().unwrap_or("download").to_string();
+            let url = p["url"].as_str().unwrap_or("").to_string();
+            let tab = p["frameId"].as_str().and_then(|f| tab_by_target(hub, f)).map(|t| t.id.clone());
+            let id = new_id("dl");
+            k.db().write(|tx| {
+                tx.execute(
+                    "INSERT INTO browser_downloads(id,tab_id,workspace_id,url,name,state,created_at,updated_at) VALUES(?,?,?,?,?,'saving',?,?)",
+                    params![id, tab, ws, url, name, tx.now, tx.now],
+                )?;
+                Ok(())
+            })?;
+            pending.insert(guid, (id, tab));
+        }
+        "Browser.downloadProgress" => {
+            let guid = p["guid"].as_str().unwrap_or("");
+            let state = p["state"].as_str().unwrap_or("");
+            if state == "inProgress" {
+                return Ok(());
+            }
+            let Some((id, tab)) = pending.remove(guid) else { return Ok(()) };
+            let src = downloads.join(guid);
+            let name: String = k.db().read(|c| {
+                Ok(c.query_row("SELECT name FROM browser_downloads WHERE id=?", [&id], |r| r.get(0))?)
+            })?;
+            let saved = if state == "completed" {
+                let safe: String = name
+                    .chars()
+                    .map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '_' } else { c })
+                    .collect();
+                let target = format!("Downloads/{}", safe.trim_start_matches('.'));
+                k.ctx(Actor::system("browser"), Some(ws)).call("files.adopt", json!({"disk_path": src.to_string_lossy(), "path": target, "note": "downloaded in the browser"})).await
+            } else {
+                Err(Error::unavailable("The download was cancelled."))
+            };
+            k.db().write(|tx| {
+                match &saved {
+                    Ok(f) => {
+                        tx.execute(
+                            "UPDATE browser_downloads SET file_id=?, path=? WHERE id=?",
+                            params![f["id"].as_str(), f["path"].as_str(), id],
+                        )?;
+                        tx.advance::<DownloadMachine>(&id, DownloadEvent::Finish, None)?;
+                    }
+                    Err(e) => {
+                        tx.advance::<DownloadMachine>(&id, DownloadEvent::Fail, Some(&e.message))?;
+                    }
+                }
+                Ok(())
+            })?;
+            if let Some(t) = tab {
+                k.signal(
+                    Some(ws),
+                    &t,
+                    "download",
+                    json!({"id": id, "ok": saved.is_ok(), "file": saved.ok()}),
+                );
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Stop idle browsers every half minute.
+pub fn start_sweeper(k: Kernel) {
+    tokio::spawn(async move {
+        let stop = k.stopping();
+        loop {
+            tokio::select! {
+                _ = stop.cancelled() => {
+                    if let Ok(h) = Hub::of(&k) { h.stop_all().await; }
+                    return;
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+            }
+            let minutes = k
+                .db()
+                .read(|c| chausar_kernel::base::setting(c, "browser.idle_minutes"))
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_i64())
+                .unwrap_or(10);
+            if let Ok(h) = Hub::of(&k) {
+                h.sweep(&k, minutes.max(1) * MINUTE).await;
+            }
+        }
+    });
+}
+
+pub fn load(k: &Kernel, ws: &str, id: &str) -> Result<crate::model::Tab> {
+    let mut t = k
+        .db()
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT * FROM browser_tabs WHERE id=? AND workspace_id=?",
+                params![id, ws],
+                load_tab,
+            )
+            .optional()?)
+        })?
+        .ok_or_else(|| Error::not_found("tab", id))?;
+    if let Ok(h) = Hub::of(k)
+        && let Some(l) = h.live(id)
+    {
+        t.live = true;
+        t.dialog = lock(&l.dialog).clone();
+    }
+    Ok(t)
+}
+
+/// Keep the tab's address and title, and tell screens when they change.
+fn remember(k: &Kernel, ws: &str, tab: &str, url: &str, title: &str) -> Result<()> {
+    k.db().write(|tx| {
+        let n = tx.execute(
+            "UPDATE browser_tabs SET url=?1, title=?2, updated_at=?3 WHERE id=?4 AND (url!=?1 OR title!=?2)",
+            params![url, title, tx.now, tab],
+        )?;
+        if n > 0 {
+            tx.emit(NewEvent::new(ws, "browser_tabs", "updated", tab, json!({"url": url, "title": title})))?;
+        }
+        Ok(())
+    })
+}
+
+/// Read the address and title from the browser after a page settles. The change event can arrive
+/// before a new tab is known here, and then nothing else would bring the title in.
+pub async fn refresh(k: &Kernel, ws: &str, t: &LiveTab) {
+    if let Ok((url, title)) = crate::page::location(t).await {
+        let _ = remember(k, ws, &t.id, &url, &title);
+    }
+}
+
+#[cfg(test)]
+mod tests;

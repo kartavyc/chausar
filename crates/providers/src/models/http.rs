@@ -1,0 +1,281 @@
+//! Requests, server-sent events, and what each kind of failure means.
+
+use super::wire::Complaint;
+use crate::fault;
+use chausar_kernel::{Error, Ms, Result};
+use futures::StreamExt;
+use reqwest::header::HeaderMap;
+use reqwest::{Response, StatusCode};
+use serde_json::Value;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// Never follows redirects: the key belongs to one address.
+pub fn client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Chausar/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
+/// What went wrong, and whether the same request may work in a moment.
+pub struct Trouble {
+    pub error: Error,
+    pub again: Option<Duration>,
+    /// Their own words, to find out which optional field they did not like.
+    pub said: Option<String>,
+}
+impl Trouble {
+    pub fn last(error: Error) -> Self {
+        Self { error, again: None, said: None }
+    }
+    pub fn passing(error: Error) -> Self {
+        Self { error, again: Some(Duration::ZERO), said: None }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// A service on the internet.
+    Online,
+    /// A program that runs here or on the owner's network.
+    Here,
+    /// A service on the internet, but the owner gave an address near them for it.
+    Moved,
+}
+/// Who we are talking to, for errors.
+#[derive(Clone, Copy)]
+pub struct Peer<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub place: Place,
+    pub model: Option<&'a str>,
+}
+
+/// Longest wait worth sitting through inside a turn. Beyond this the harness decides.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+pub async fn check(r: Response, p: Peer<'_>, now: Ms) -> Result<Response, Trouble> {
+    let status = r.status();
+    if status.is_success() {
+        return Ok(r);
+    }
+    let wait = retry_after(r.headers(), now);
+    let body = r.text().await.unwrap_or_default();
+    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    // Google wraps errors of the streaming endpoint in a list.
+    let mut c = super::wire::complaint(v.get(0).unwrap_or(&v));
+    if c.message.is_empty() {
+        c.message = body.chars().take(300).collect();
+    }
+    Err(sort(Some(status), &c, wait, p, now))
+}
+
+/// The one place that decides what a provider's complaint means.
+pub fn sort(
+    status: Option<StatusCode>,
+    c: &Complaint,
+    wait: Option<Duration>,
+    p: Peer<'_>,
+    now: Ms,
+) -> Trouble {
+    let (code, text) = (c.code.to_lowercase(), c.message.to_lowercase());
+    let said = |words: &[&str]| words.iter().any(|w| code.contains(w) || text.contains(w));
+    let n = status.map_or(0, |s| s.as_u16());
+    let detail = format!("{n} {code}: {}", fault::scrub(&c.message));
+    let last = |e: Error| Trouble { error: e.detail(&detail), again: None, said: Some(c.message.clone()) };
+
+    if said(&[
+        "context_length",
+        "prompt is too long",
+        "maximum context",
+        "context window",
+        "context size",
+        "too many tokens",
+        "input token count",
+    ]) || n == 413
+    {
+        return last(fault::too_long(p.id));
+    }
+    let broke = [
+        "insufficient_quota",
+        "credit_balance",
+        "credit balance",
+        "spend_limit",
+        "billing_error",
+        "payment_required",
+        "usage_limit_exceeded",
+        "insufficient credits",
+        "budget",
+    ];
+    if n == 402 || said(&broke) {
+        return last(fault::spent(p.id, p.name));
+    }
+    if n == 401 || said(&["authentication", "invalid_api_key", "api key not valid", "api_key_invalid"]) {
+        return last(fault::bad_key(p.id, p.name));
+    }
+    if n == 404 && said(&["model"]) || said(&["model_not_found", "not a valid model"]) {
+        return last(fault::no_model(p.id, p.name, p.model));
+    }
+    if said(&[
+        "content_policy",
+        "content_filter",
+        "policy_violation",
+        "safety",
+        "prohibited_content",
+        "recitation",
+        "blocklist",
+        "content_blocked",
+        "spii",
+    ]) {
+        return last(fault::refused(p.id, p.name));
+    }
+    if n == 429 || said(&["rate_limit", "quota_exceeded", "too_many_requests", "slow_down"]) {
+        let daily = said(&["quota_exceeded", "per day"]);
+        let error = fault::limited(p.id, p.name, wait.map(|w| now + w.as_millis() as Ms)).detail(&detail);
+        let again = wait.or(Some(Duration::ZERO)).filter(|w| *w <= PATIENCE && !daily);
+        return Trouble { error, again, said: None };
+    }
+    if n == 403 {
+        return last(fault::bad_key(p.id, p.name));
+    }
+    let passing = matches!(n, 408 | 409 | 425) || n >= 500;
+    if passing
+        || said(&[
+            "overloaded",
+            "server_error",
+            "api_error",
+            "unavailable",
+            "timeout",
+            "deadline",
+            "server_is_overloaded",
+            "internal",
+        ])
+    {
+        let again = (n != 501).then_some(wait.unwrap_or_default()).filter(|w| *w <= PATIENCE);
+        return Trouble { error: fault::down(p.id, p.name).detail(&detail), again, said: None };
+    }
+    if status.is_none() {
+        // A complaint in the middle of a stream that we cannot place.
+        return Trouble::passing(fault::down(p.id, p.name).detail(&detail));
+    }
+    last(fault::rejected(p.id, p.name, &detail))
+}
+
+pub fn failed(e: &reqwest::Error, p: Peer<'_>) -> Trouble {
+    let detail = fault::scrub(&format!("{:?}", e.without_url_ref()));
+    if !e.is_connect() {
+        return Trouble::passing(fault::down(p.id, p.name).detail(detail));
+    }
+    match p.place {
+        Place::Here => Trouble::last(fault::not_running(p.id, p.name).detail(detail)),
+        Place::Moved => Trouble::last(fault::wrong_address(p.id, p.name).detail(detail)),
+        Place::Online => Trouble::passing(fault::unreached(p.id, p.name, no_way_out()).detail(detail)),
+    }
+}
+/// Whether this computer has no way to the internet. Asks only the computer itself: connecting a
+/// datagram socket looks up the way there and sends nothing. A network that is there but leads
+/// nowhere is not noticed.
+fn no_way_out() -> bool {
+    let way = |own: &str, there: &str| std::net::UdpSocket::bind(own).and_then(|s| s.connect(there)).is_ok();
+    !way("0.0.0.0:0", "1.1.1.1:443") && !way("[::]:0", "[2606:4700:4700::1111]:443")
+}
+trait WithoutUrl {
+    fn without_url_ref(&self) -> String;
+}
+impl WithoutUrl for reqwest::Error {
+    /// The chain of causes without the address, which can hold a key on some servers.
+    fn without_url_ref(&self) -> String {
+        let mut out = String::new();
+        let mut at: Option<&dyn std::error::Error> = std::error::Error::source(self);
+        while let Some(e) = at {
+            out += &format!("{e}; ");
+            at = e.source();
+        }
+        if out.is_empty() { "request failed".into() } else { out }
+    }
+}
+
+fn retry_after(h: &HeaderMap, now: Ms) -> Option<Duration> {
+    let text = |k: &str| h.get(k).and_then(|v| v.to_str().ok());
+    if let Some(ms) = text("retry-after-ms").and_then(|v| v.parse::<u64>().ok()) {
+        return Some(Duration::from_millis(ms));
+    }
+    if let Some(s) =
+        text("retry-after").and_then(|v| v.parse::<f64>().ok()).filter(|s| (0.0..1e7).contains(s))
+    {
+        return Some(Duration::from_secs_f64(s));
+    }
+    // OpenRouter says when the limit resets, in Unix milliseconds.
+    let at = text("x-ratelimit-reset")?.parse::<Ms>().ok().filter(|at| *at > 1_600_000_000_000)?;
+    Some(Duration::from_millis((at - now).max(0) as u64))
+}
+
+/// Server-sent events, whatever way the network cut them into pieces.
+pub struct Events {
+    body: std::pin::Pin<Box<dyn futures::Stream<Item = reqwest::Result<Vec<u8>>> + Send>>,
+    buffer: Vec<u8>,
+    data: String,
+    idle: Duration,
+    over: bool,
+}
+pub enum Gap {
+    /// The connection broke or went quiet.
+    Broken(String),
+}
+/// More than any provider sends in one event; stops a broken server from filling memory.
+const BIGGEST: usize = 32 * 1024 * 1024;
+
+impl Events {
+    pub fn new(r: Response, idle: Duration) -> Self {
+        let body = r.bytes_stream().map(|b| b.map(|b| b.to_vec()));
+        Self { body: Box::pin(body), buffer: vec![], data: String::new(), idle, over: false }
+    }
+    /// The next event's JSON, or `None` at the end.
+    pub async fn next(&mut self) -> Result<Option<Value>, Gap> {
+        loop {
+            while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = self.buffer.drain(..=end).collect();
+                let line = String::from_utf8_lossy(&line);
+                let line = line.trim_end_matches(['\n', '\r']);
+                if let Some(d) = line.strip_prefix("data:") {
+                    if !self.data.is_empty() {
+                        self.data.push('\n');
+                    }
+                    self.data += d.strip_prefix(' ').unwrap_or(d);
+                } else if line.is_empty()
+                    && let Some(v) = self.take()
+                {
+                    return Ok(Some(v));
+                }
+            }
+            if self.over {
+                // Some servers leave out the last blank line.
+                return Ok(self.take());
+            }
+            match tokio::time::timeout(self.idle, self.body.next()).await {
+                Err(_) => return Err(Gap::Broken("no data for too long".into())),
+                Ok(Some(Err(e))) => return Err(Gap::Broken(e.without_url_ref())),
+                Ok(Some(Ok(b))) => {
+                    self.buffer.extend(b);
+                    if self.buffer.len() + self.data.len() > BIGGEST {
+                        return Err(Gap::Broken("an event was too large".into()));
+                    }
+                }
+                Ok(None) => {
+                    self.over = true;
+                    self.buffer.push(b'\n');
+                }
+            }
+        }
+    }
+    fn take(&mut self) -> Option<Value> {
+        let d = std::mem::take(&mut self.data);
+        // "[DONE]" and anything else that is not JSON is not for us.
+        serde_json::from_str(&d).ok()
+    }
+}

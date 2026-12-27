@@ -1,0 +1,36 @@
+note: Invented practices and people. None is real.
+records:
+  - ref: smile
+    type: ar_practice
+    state: found
+    fields:
+      name: Smile Studio Dental
+      address: "7 Clinic Lane, Pune 411004"
+      region: Maharashtra
+      contact_name: Anita Pillai
+      email: anita@smilestudio.example
+      found_at: https://smilestudio.example/contact
+  - ref: glow
+    type: ar_practice
+    state: written
+    fields:
+      name: Glow Salon
+      address: "7 Clinic Lane, Pune 411004"
+      region: Maharashtra
+      contact_name: Rekha Nair
+      email: rekha@glowsalon.example
+  - ref: no-phone
+    type: ar_appointment
+    state: booked
+    fields: {client_name: Ravi Kumar, starts_at: "2026-12-17 09:00", agreed_to_reminders: true}
+  - ref: no-agree
+    type: ar_appointment
+    state: booked
+    fields: {client_name: Meena Das, phone: "+919800000009", starts_at: "2026-12-17 09:30", agreed_to_reminders: false}
+accounts:
+  - id: con_smile
+    channel: whatsapp
+    templates:
+      - name: appointment_reminder
+        language: en
+        text: "Hello {{1}}, this is {{2}}. A reminder of your appointment on {{3}}.\n\nReply YES to confirm, or CANCEL if you cannot come so we can offer the time to someone else. Reply STOP to receive no more reminders."

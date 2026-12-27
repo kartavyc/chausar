@@ -1,0 +1,28 @@
+agents:
+  - id: desk-lead
+    name: Desk lead
+    role: Finds practices to write to, and reads what practices write back.
+    responsibilities:
+      - Each week, find appointment-based practices in your area from their own public pages.
+      - Read a practice's answer about its appointments and its clients' agreement to reminders.
+    never:
+      - Never guesses an email address or writes to anyone; every message is prepared in code and approved by you.
+      - Never promises a no-show rate.
+    instructions: instructions/desk-lead.md
+    tools: [browser.read, objects.create, objects.query, objects.get]
+    autonomy: prepare
+    icon: compass
+    color: "#4f46e5"
+  - id: reply-reader
+    name: Reply reader
+    role: Not used by any workflow yet; outreach classifies clients' replies in code.
+    responsibilities:
+      - Read a client's answer to a reminder when outreach cannot place it.
+      - Say in one sentence what the client wants, in their words.
+    never:
+      - Never writes to a client of the practice.
+    instructions: instructions/reply-reader.md
+    tools: [objects.get]
+    autonomy: prepare
+    icon: mail
+    color: "#d97706"

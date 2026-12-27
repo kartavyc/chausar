@@ -1,0 +1,90 @@
+note: Invented sellers, people and addresses, for the shorter scenarios. None is real.
+records:
+  - ref: lotus
+    type: ss_seller
+    state: active
+    fields:
+      business_name: Lotus Lane Crafts
+      address: "22 Trade Centre Road, Pune 411005"
+      region: Maharashtra
+      contact_name: Rekha Nair
+      email: rekha@lotuslane.example
+      source: asked_us
+      monthly_orders: 420
+      downloads_reports: true
+      gst_registered: true
+      main_marketplace: amazon
+      claims_input_credit: false
+      gst_filed_by: Nair and Co
+  - ref: lotus-oct
+    type: ss_month
+    state: waiting
+    fields:
+      client: lotus
+      month: "2026-10"
+      marketplace: amazon
+      due_on: "2026-11-20"
+      has_settlement: true
+      has_orders: true
+  - ref: lotus-rate
+    type: ss_rate
+    fields:
+      client: lotus
+      marketplace: amazon
+      sku: LLC-DIYA-01
+      commission_pct: "10"
+      fixed_fee: 20
+      shipping_fee: 40
+      reverse_shipping_fee: 40
+      fee_tax_pct: "18"
+  - ref: pushy
+    type: ss_seller
+    state: prospect
+    fields:
+      business_name: Marigold Imports
+      address: "22 Trade Centre Road, Pune 411005"
+      region: Maharashtra
+      contact_name: Dev Anand Rao
+      email: dev@marigoldimports.example
+      source: practitioner
+      monthly_orders: 900
+      downloads_reports: true
+      wants_figures_changed: true
+  - ref: lotus-sep
+    type: ss_month
+    state: reported
+    fields:
+      client: lotus
+      month: "2026-09"
+      marketplace: amazon
+      due_on: "2026-10-20"
+      has_settlement: true
+      has_orders: true
+      has_bank: true
+      orders_count: 310
+      payouts_total: 182000
+      closing_gap: 1200
+      claimable_total: 3400
+      findings_count: 2
+  - ref: lotus-finding
+    type: ss_finding
+    state: open
+    fields:
+      client: lotus
+      month: lotus-sep
+      headline: "Fee above your fee card: LL-2001"
+      kind: fee_over_card
+      order_id: LL-2001
+      amount: 41.2
+      explanation: Commission charged was Rs 100.00 against Rs 59.00 on the fee card.
+      line_refs: S-4001 / LL-2001 / Order
+  - ref: lotus-bare-finding
+    type: ss_finding
+    state: open
+    fields:
+      client: lotus
+      month: lotus-sep
+      headline: Fee above your fee card
+      kind: fee_over_card
+      amount: 12
+      explanation: Looks wrong.

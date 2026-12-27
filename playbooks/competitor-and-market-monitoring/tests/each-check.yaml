@@ -1,0 +1,46 @@
+# Every check of the playbook is run on a page capture or a suggestion made to fail it in one way and, where it can, one made to pass.
+# The guards that keep a suggestion from resting on nothing are asked directly. Nothing is sent.
+id: each-check
+title: "Each check passes what it should and stops what it should"
+kind: edge
+today: "2027-01-02"
+fixtures:
+  - fixtures/protections.yaml
+model: []
+steps:
+  - {"check": {"id": "capture_cited", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "capture_cited", "record": "no-copy", "expect": "fail"}}
+  - {"check": {"id": "capture_cited", "record": "no-day", "expect": "fail"}}
+  - {"check": {"id": "capture_cited", "record": "no-address", "expect": "fail"}}
+  - {"check": {"id": "capture_allowed", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "capture_allowed", "record": "forbids", "expect": "fail"}}
+  - {"check": {"id": "capture_allowed", "record": "unchecked-rules", "expect": "fail"}}
+  - {"check": {"id": "capture_allowed", "record": "login", "expect": "fail"}}
+  - {"check": {"id": "capture_same_rival", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "capture_same_rival", "record": "similar", "expect": "fail"}}
+  - {"check": {"id": "capture_same_rival", "record": "wrong-client", "expect": "fail"}}
+  - {"check": {"id": "capture_same_rival", "record": "dropped-rival", "expect": "fail"}}
+  - {"check": {"id": "capture_fresh", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "capture_fresh", "record": "stale", "expect": "fail"}}
+  - {"check": {"id": "capture_fresh", "record": "future", "expect": "fail"}}
+  - {"check": {"id": "price_readable", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "price_readable", "record": "no-currency", "expect": "fail"}}
+  - {"check": {"id": "price_readable", "record": "zero-price", "expect": "fail"}}
+  - {"check": {"id": "price_readable", "record": "no-before", "expect": "pass"}}
+  - {"check": {"id": "change_has_before", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "change_has_before", "record": "no-before", "expect": "fail"}}
+  - {"check": {"id": "change_has_before", "record": "first-look", "expect": "pass"}}
+  - {"check": {"id": "change_has_before", "record": "unchanged", "expect": "pass"}}
+  - {"check": {"id": "capture_says_something", "record": "good", "expect": "pass"}}
+  - {"check": {"id": "capture_says_something", "record": "no-words", "expect": "fail"}}
+  - {"check": {"id": "capture_says_something", "record": "unchanged", "expect": "pass"}}
+  - {"check": {"id": "inference_labelled", "message": "first-note", "record": "mill", "expect": "fail"}}
+  - {"check": {"id": "no_accusations", "message": "first-note", "record": "mill", "expect": "pass"}}
+  - {"check": {"id": "suggestion_plain", "record": "sug-ok", "expect": "pass"}}
+  - {"check": {"id": "suggestion_plain", "record": "sug-promise", "expect": "fail"}}
+  - {"transition": {"record": "sug-none", "event": "keep", "expect": "refused"}}
+  - {"transition": {"record": "sug-unchanged", "event": "keep", "expect": "refused"}}
+  - {"transition": {"record": "sug-other", "event": "keep", "expect": "refused"}}
+  - {"transition": {"record": "sug-unchecked", "event": "keep", "expect": "refused"}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

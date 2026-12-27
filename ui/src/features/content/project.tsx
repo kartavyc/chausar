@@ -1,0 +1,255 @@
+import { Retry } from "./export-set";
+/**
+ * One piece of work: where it stands in review, what it is made of, the files made from it, and its
+ * history. Each kind brings its own editor.
+ */
+import { lazy, Suspense, useState } from "react";
+import type { ContentProject, RenderFormat } from "@/contracts";
+import { useAction, useOp } from "@/engine";
+import { t } from "@/i18n";
+import {
+  Button,
+  ErrorNote,
+  Field,
+  List,
+  Load,
+  Page,
+  Row,
+  Section,
+  Select,
+  StateLabel,
+  toast,
+  when,
+} from "@/kit";
+import type { ScreenProps } from "@/shell/feature";
+import { go } from "@/shell/router";
+import { useCan } from "@/shell/role";
+import { ReviewBar, ThumbOf, TOPICS, projectKind } from "./common";
+import { Download } from "./assets";
+import { useDraftId } from "./draft";
+import { renderWords } from "./words";
+
+const DesignBody = lazy(() => import("./design"));
+const CampaignBody = lazy(() => import("./campaign"));
+const PictureBody = lazy(() => import("./picture"));
+const VideoBody = lazy(() => import("./video"));
+const WalkthroughBody = lazy(() => import("./walkthrough"));
+
+export default function ProjectScreen({ params }: ScreenProps) {
+  const draftKey = useDraftId(params.id!);
+  const [editing, setEditing] = useState(false);
+  const q = useOp("content.project_get", { id: params.id! }, { topics: TOPICS });
+  const dirty = editing && q.data?.kind === "design";
+  return (
+    <Page
+      title={q.data?.title ?? t("Content")}
+      width="wide"
+      up={{ to: "/content?view=projects", label: t("Projects") }}
+    >
+      <Load query={q}>
+        {(p) => (
+          <>
+            <p className="mb-3 text-sm text-mute">
+              {t(projectKind[p.kind])} · {t("Version {n}", { n: p.version })}
+            </p>
+            <div className="mb-8">
+              {dirty ? (
+                <p className="text-sm text-fg2">{t("Save your changes before review or export.")}</p>
+              ) : (
+                <ProjectReview p={p} />
+              )}
+            </div>
+            <Suspense>
+              {p.kind === "design" && draftKey && (
+                <DesignBody key={draftKey + ":" + p.version} p={p} draftKey={draftKey} onDirty={setEditing} />
+              )}
+              {p.kind === "campaign" && <CampaignBody p={p} />}
+              {p.kind === "image" && <PictureBody p={p} />}
+              {p.kind === "video" && <VideoBody p={p} />}
+              {p.kind === "walkthrough" && <WalkthroughBody p={p} />}
+            </Suspense>
+            {p.kind !== "campaign" && <Files p={p} dirty={dirty} />}
+            <History p={p} dirty={dirty} />
+          </>
+        )}
+      </Load>
+    </Page>
+  );
+}
+
+function ProjectReview({ p }: { p: ContentProject }) {
+  const check = p.kind === "design" && !!p.parent_id;
+  const parent = useOp("content.project_get", { id: p.parent_id ?? "" }, { topics: TOPICS, enabled: check });
+  const carousel = (doc: ContentProject) =>
+    doc.kind === "campaign" && !!(doc.body as { carousel?: unknown })?.carousel;
+  if (check && parent.isPending) return null;
+  if (check && parent.data && carousel(parent.data)) {
+    const pieces = (parent.data.body as { pieces?: { projects?: Record<string, string> }[] }).pieces;
+    if (pieces?.some((piece) => Object.values(piece.projects ?? {}).includes(p.id))) {
+      return (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button size="sm" onClick={() => go("/content/projects/" + p.parent_id)}>
+            {t("Back to carousel")}
+          </Button>
+          <p className="text-sm text-fg2">
+            {t("Review the finished slide in the carousel after saving your edits.")}
+          </p>
+        </div>
+      );
+    }
+  }
+  return <ReviewBar p={p} collection={carousel(p)} />;
+}
+
+const FORMATS: Record<ContentProject["kind"], RenderFormat[]> = {
+  design: ["png", "jpeg", "webp", "pdf"],
+  image: ["png", "jpeg", "webp", "pdf"],
+  video: ["mp4"],
+  walkthrough: ["mp4"],
+  campaign: [],
+};
+
+/** The files made from it, and making another. */
+export function Files({ p, dirty = false }: { p: ContentProject; dirty?: boolean }) {
+  const can = useCan();
+  const renders = useOp("content.renders", { id: p.id }, { topics: TOPICS });
+  const presets = useOp("content.presets", {}, { topics: TOPICS });
+  const formats = FORMATS[p.kind];
+  const [format, setFormat] = useState<RenderFormat>(formats[0] ?? "png");
+  const [preset, setPreset] = useState("as-is");
+  const render = useAction("content.render", {
+    quiet: true,
+    onSuccess: () => toast({ title: t("Making the file"), tone: "done" }),
+  });
+  const cancel = useAction("content.render_cancel", { quiet: true });
+  const video = format === "mp4";
+  return (
+    <Section title={t("Files made from it")}>
+      {can("content.render") && formats.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-end gap-2">
+          <Field label={t("Kind of file")}>
+            <Select
+              value={format}
+              onChange={(v) => setFormat(v as RenderFormat)}
+              options={formats.map((f) => ({ value: f, label: f.toUpperCase() }))}
+            />
+          </Field>
+          <Field label={t("Size")}>
+            <Select
+              value={preset}
+              onChange={setPreset}
+              options={[
+                { value: "as-is", label: t("As it is") },
+                ...(presets.data ?? [])
+                  .filter((x) => x.media === "both" || x.media === (video ? "video" : "image"))
+                  .map((x) => ({ value: x.id, label: `${x.title} · ${x.width} × ${x.height}` })),
+              ]}
+            />
+          </Field>
+          <Button
+            why={dirty && t("Save your changes before review or export.")}
+            busy={render.isPending}
+            onClick={() =>
+              render.mutate({ project_id: p.id, format, preset: preset === "as-is" ? null : preset })
+            }
+          >
+            {t("Make a file")}
+          </Button>
+        </div>
+      )}
+      {render.error && <ErrorNote error={render.error} />}
+      <Load query={renders} empty={<p className="text-mute">{t("None yet")}</p>}>
+        {(list) => (
+          <List>
+            {list.map((r) => (
+              <Row
+                showActions
+                key={r.id}
+                stack
+                lead={
+                  r.asset_id ? (
+                    <ThumbOf id={r.asset_id} small />
+                  ) : (
+                    <div className="size-10 rounded-md bg-inner" />
+                  )
+                }
+                title={`${r.format.toUpperCase()}${r.preset ? ` · ${r.preset}` : ""}${r.variant ? ` · ${r.variant}` : ""}`}
+                sub={
+                  r.error
+                    ? r.error
+                    : `${t("Version {n}", { n: r.project_version })}${r.state === "rendering" ? ` · ${r.progress}%` : ""}`
+                }
+                meta={
+                  <>
+                    <span className="text-sm text-mute">{when(r.updated_at)}</span>
+                    <StateLabel state={r.state} words={renderWords} />
+                  </>
+                }
+                actions={
+                  r.state === "done" && r.asset_id ? (
+                    <Download id={r.asset_id} />
+                  ) : r.state === "failed" && can("content.render_retry") ? (
+                    <Retry id={r.id} />
+                  ) : (
+                    (r.state === "queued" || r.state === "rendering") &&
+                    can("content.render_cancel") && (
+                      <Button size="sm" kind="ghost" onClick={() => cancel.mutate({ id: r.id })}>
+                        {t("Stop")}
+                      </Button>
+                    )
+                  )
+                }
+              />
+            ))}
+          </List>
+        )}
+      </Load>
+    </Section>
+  );
+}
+
+function History({ p, dirty }: { p: ContentProject; dirty: boolean }) {
+  const can = useCan();
+  const q = useOp("content.project_versions", { id: p.id }, { topics: TOPICS });
+  const restore = useAction("content.project_restore", {
+    quiet: true,
+    onSuccess: () => toast({ title: t("The earlier version is back, as a new version"), tone: "done" }),
+  });
+  return (
+    <Section title={t("Versions")}>
+      <Load query={q}>
+        {(list) => (
+          <List>
+            {list
+              .toSorted((a, b) => b.version - a.version)
+              .slice(0, 12)
+              .map((v) => (
+                <Row
+                  showActions
+                  key={v.version}
+                  title={t("Version {n}", { n: v.version })}
+                  sub={[v.note, v.by].filter(Boolean).join(" · ")}
+                  meta={<span className="text-sm text-mute">{when(v.at)}</span>}
+                  actions={
+                    v.version !== p.version &&
+                    can("content.project_restore") && (
+                      <Button
+                        size="sm"
+                        kind="ghost"
+                        why={dirty && t("Save your changes before restoring a version.")}
+                        busy={restore.isPending}
+                        onClick={() => restore.mutate({ id: p.id, version: v.version })}
+                      >
+                        {t("Go back to this")}
+                      </Button>
+                    )
+                  }
+                />
+              ))}
+          </List>
+        )}
+      </Load>
+      {restore.error && <ErrorNote error={restore.error} />}
+    </Section>
+  );
+}

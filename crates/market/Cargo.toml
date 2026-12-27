@@ -1,0 +1,52 @@
+[package]
+name = "chausar-market"
+description = "Packages, the marketplace, and playbooks: executable service businesses as data, with a strict validator."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+chausar-kernel.workspace = true
+chausar-providers.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
+futures.workspace = true
+hex.workspace = true
+regex = "1"
+reqwest.workspace = true
+rusqlite.workspace = true
+schemars.workspace = true
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_norway = "0.9"
+serde_path_to_error.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+# The right value, on every processor, of the flags that keep a link or a pipe from being read.
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+chausar-agents = { path = "../agents" }
+chausar-engine = { path = "../engine" }
+chausar-business = { path = "../business" }
+chausar-browser = { path = "../browser" }
+chausar-connect = { path = "../connect" }
+chausar-dashboards = { path = "../dashboards" }
+chausar-files = { path = "../files" }
+chausar-outreach = { path = "../outreach" }
+chausar-workflows = { path = "../workflows" }
+axum.workspace = true

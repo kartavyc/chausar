@@ -1,0 +1,128 @@
+{
+ "format": "chausar.workflow",
+ "version": 1,
+ "title": "Late invoices, every Monday",
+ "description": "Every Monday at 9:00 it reads who owes what and makes one task for each invoice that is 14 days or more past its due date, with the customer, the amount and how late it is. It sends nothing; you or an agent take the tasks from the board.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Every Monday at 9:00",
+    "config": {
+     "on": "schedule",
+     "schedule": {
+      "cron": "0 9 * * 1"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "owed",
+    "kind": "tool",
+    "title": "Who owes what",
+    "config": {
+     "tool": "money.receivables",
+     "input": {}
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "Each invoice",
+    "config": {
+     "items": "{{ nodes.owed.output.invoices }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "condition",
+    "title": "Two weeks late or more",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ item.days_late }}",
+       "op": "gte",
+       "to": 14
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "task",
+    "kind": "tool",
+    "title": "Put it on the board",
+    "config": {
+     "tool": "tasks.create",
+     "input": {
+      "title": "Ask for payment of invoice {{ item.number }}",
+      "brief": "{{ item.customer }} owes {{ item.minor }} (in {{ item.currency }} minor units) on invoice {{ item.number }}, {{ item.days_late }} days past its due date of {{ item.due_date }}.",
+      "outcome": "The customer has been reminded, or the owner decided not to."
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "end",
+    "kind": "end",
+    "title": "Done",
+    "config": {
+     "result": "{{ nodes.owed.output.as_of }}"
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "owed"
+   },
+   {
+    "from": "owed",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "late",
+    "port": "item"
+   },
+   {
+    "from": "late",
+    "to": "task",
+    "port": "yes"
+   },
+   {
+    "from": "each",
+    "to": "end",
+    "port": "done"
+   }
+  ]
+ },
+ "needs": {
+  "tools": [
+   "money.receivables",
+   "tasks.create"
+  ]
+ }
+}

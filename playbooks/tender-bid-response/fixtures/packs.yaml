@@ -1,0 +1,34 @@
+note: Invented businesses and bids. None is real.
+records:
+  - ref: pk
+    type: tb_client
+    state: active
+    fields: {"business_name": "Pack Papers", "legal_name": "Pack Papers", "contact_name": "Ravi Menon", "email": "pk@packpapers.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "21 Station Road, Nagpur 440001"}
+  - ref: pk-promise
+    type: tb_bid
+    state: ready
+    fields: {"label": "Paper reams bid", "client": "pk", "deadline": "2027-05-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 0, "docs_ok": 1, "price_ok": true, "gaps": "We guarantee that you will win this bid."}
+  - ref: pk-twice
+    type: tb_bid
+    state: ready
+    fields: {"label": "Envelope bid", "client": "pk", "deadline": "2027-05-20", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 0, "docs_ok": 1, "price_ok": true}
+  - ref: pk-doc1
+    type: tb_document
+    state: checked
+    fields: {"label": "Pack Papers Udyam, reams", "client": "pk", "bid": "pk-promise", "kind": "udyam", "holder_name": "Pack Papers", "file_ref": "u.pdf", "file_type": "pdf", "size_kb": 100}
+  - ref: pk-doc2
+    type: tb_document
+    state: checked
+    fields: {"label": "Pack Papers Udyam, envelopes", "client": "pk", "bid": "pk-twice", "kind": "udyam", "holder_name": "Pack Papers", "file_ref": "u.pdf", "file_type": "pdf", "size_kb": 100}
+  - ref: pk-price1
+    type: tb_price
+    state: checked
+    fields: {"label": "Pack Papers prices, reams", "client": "pk", "bid": "pk-promise", "lines": "A line", "lines_total": 500, "stated_total": 500, "client_decided": true}
+  - ref: pk-price2
+    type: tb_price
+    state: checked
+    fields: {"label": "Pack Papers prices, envelopes", "client": "pk", "bid": "pk-twice", "lines": "A line", "lines_total": 700, "stated_total": 700, "client_decided": true}
+  - ref: pk-made
+    type: tb_pack
+    state: made
+    fields: {"label": "Envelope bid", "client": "pk", "bid": "pk-twice"}

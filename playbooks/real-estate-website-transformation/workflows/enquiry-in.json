@@ -1,0 +1,421 @@
+{
+ "id": "enquiry-in",
+ "title": "Pass on an enquiry from a broker's site",
+ "summary": "When a visitor sends an enquiry through a broker's site, code finds the broker, sorts the enquiry hot, warm or cold from what the visitor chose, and records it once. The alert to the broker is prepared for your approval the same day. What the visitor wrote stays in Websites as outside text. An enquiry that came past the form's limits is set aside for you and not passed on.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "An enquiry arrived through a site's form",
+    "config": {
+     "on": "event",
+     "topic": "sites",
+     "event": "enquiry"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "enquiry",
+    "kind": "tool",
+    "title": "The enquiry",
+    "config": {
+     "tool": "sites.enquiry",
+     "input": {
+      "id": "{{ trigger.entity_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "whose",
+    "kind": "tool",
+    "title": "Whose site it is",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_broker",
+      "where": [
+       {
+        "field": "site_id",
+        "op": "eq",
+        "value": "{{ trigger.data.site_id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "ours",
+    "kind": "condition",
+    "title": "A broker of this desk?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.whose.output.rows | length }}",
+       "op": "eq",
+       "to": 1
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "seen",
+    "kind": "tool",
+    "title": "Recorded before?",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_enquiry",
+      "where": [
+       {
+        "field": "enquiry_id",
+        "op": "eq",
+        "value": "{{ trigger.entity_id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "Not recorded yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.seen.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "listings",
+    "kind": "tool",
+    "title": "The broker's listings",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "re_listing",
+      "where": [
+       {
+        "field": "broker",
+        "op": "eq",
+        "value": "{{ nodes.whose.output.rows.0.id }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "sort",
+    "kind": "code",
+    "title": "Sort it in code",
+    "config": {
+     "code": "\n// Hot, warm or cold, from what the visitor chose on the form, never from what they wrote.\nconst f = ((input.enquiry || {}).fields || {}).fields || {};\nconst pick = (v, ok) => (ok.indexOf(String(v || '')) >= 0 ? String(v) : 'not_said');\nconst timeline = pick(f.timeline, ['3m', '6m', 'later']);\nconst visit = pick(f.visit, ['yes', 'no', 'unsure']);\nconst loan = pick(f.loan, ['yes', 'no', 'unsure']);\nconst soon = timeline === '3m';\nconst wantsVisit = visit === 'yes';\nconst tier = soon && wantsVisit ? 'hot' : (soon || wantsVisit ? 'warm' : 'cold');\nconst words = {\n  timeline: {'3m': 'within three months', '6m': 'within six months', later: 'later than six months', not_said: 'not said'},\n  yesno: {yes: 'yes', no: 'no', unsure: 'not sure yet', not_said: 'not said'},\n};\n// Rupees as people in India say them: lakh and crore.\nconst rupees = (n) => { const r = Number(n); return r >= 10000000 ? (r / 10000000) + ' crore' : (r / 100000) + ' lakh'; };\nconst b = String(f.budget || '');\nlet budget = 'not said';\nlet m = b.match(/^upto-(\\d+)$/);\nif (m) budget = 'up to ₹' + rupees(m[1]);\nm = b.match(/^over-(\\d+)$/);\nif (m) budget = 'over ₹' + rupees(m[1]);\n// The listing in words, as the broker knows it, from their own records.\nconst ref = String((input.enquiry || {}).listing || '');\nconst l = (input.listings || []).map((x) => x.fields || {}).filter((x) => x.ref === ref)[0];\nconst listing = !ref ? '' : (l ? [l.project, l.configuration, l.locality].filter((x) => x).join(', ') : ref);\nreturn {listing, listing_ref: ref || 'no listing named', tier, tier_word: tier.charAt(0).toUpperCase() + tier.slice(1), timeline, visit, loan, budget,\n  timeline_words: words.timeline[timeline], visit_words: words.yesno[visit], loan_words: words.yesno[loan],\n  name: String(f.name || '').slice(0, 80), phone: String(f.phone || '').slice(0, 30)};\n",
+     "input": {
+      "enquiry": "{{ nodes.enquiry.output }}",
+      "listings": "{{ nodes.listings.output.rows }}"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "keep",
+    "kind": "tool",
+    "title": "Record it",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "re_enquiry",
+      "fields": {
+       "broker": "{{ nodes.whose.output.rows.0.id }}",
+       "enquiry_id": "{{ trigger.entity_id }}",
+       "listing_ref": "{{ nodes.sort.output.result.listing_ref }}",
+       "timeline": "{{ nodes.sort.output.result.timeline }}",
+       "visit": "{{ nodes.sort.output.result.visit }}",
+       "loan": "{{ nodes.sort.output.result.loan }}",
+       "budget": "{{ nodes.sort.output.result.budget }}",
+       "tier": "{{ nodes.sort.output.result.tier }}",
+       "received_on": "{{ today }}",
+       "test": "{{ nodes.enquiry.output.test }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "usual",
+    "kind": "condition",
+    "title": "Within the form's limits?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.enquiry.output.aside }}",
+       "op": "is_false"
+      }
+     ]
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "aside",
+    "kind": "tool",
+    "title": "Set it aside",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.keep.output.id }}",
+      "event": "set_aside"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "look",
+    "kind": "human",
+    "title": "An enquiry to {{ nodes.whose.output.rows.0.title }",
+    "config": {
+     "question": "An enquiry to {{ nodes.whose.output.rows.0.title }}'s site came past the form's limits, perhaps in a flood. It is set aside and not passed on; look at it on the Websites screen.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "alert",
+    "kind": "tool",
+    "title": "Write the alert",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.whose.output.rows.0.id }}",
+      "message": "enquiry-alert",
+      "with": {
+       "tier_word": "{{ nodes.sort.output.result.tier_word }}",
+       "listing": "{{ nodes.sort.output.result.listing }}",
+       "timeline": "{{ nodes.sort.output.result.timeline_words }}",
+       "visit": "{{ nodes.sort.output.result.visit_words }}",
+       "loan": "{{ nodes.sort.output.result.loan_words }}",
+       "budget": "{{ nodes.sort.output.result.budget }}",
+       "name": "{{ nodes.sort.output.result.name }}",
+       "phone": "{{ nodes.sort.output.result.phone }}",
+       "test": "{{ nodes.enquiry.output.test }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.whose.output.rows.0.fields.email }}",
+       "name": "{{ nodes.whose.output.rows.0.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "re_enquiry",
+       "id": "{{ nodes.keep.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.alert.output.subject }}",
+        "text": "{{ nodes.alert.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "re_enquiry",
+       "id": "{{ nodes.keep.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "passed",
+    "kind": "tool",
+    "title": "Passed on",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.keep.output.id }}",
+      "event": "pass_on"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Passed on for your approval",
+    "config": {},
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "skip",
+    "kind": "end",
+    "title": "Nothing to do",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "enquiry"
+   },
+   {
+    "from": "enquiry",
+    "to": "whose"
+   },
+   {
+    "from": "whose",
+    "to": "ours"
+   },
+   {
+    "from": "ours",
+    "to": "seen",
+    "port": "yes"
+   },
+   {
+    "from": "ours",
+    "to": "skip",
+    "port": "no"
+   },
+   {
+    "from": "seen",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "listings",
+    "port": "yes"
+   },
+   {
+    "from": "listings",
+    "to": "sort"
+   },
+   {
+    "from": "new",
+    "to": "skip",
+    "port": "no"
+   },
+   {
+    "from": "sort",
+    "to": "keep"
+   },
+   {
+    "from": "keep",
+    "to": "usual"
+   },
+   {
+    "from": "usual",
+    "to": "alert",
+    "port": "yes"
+   },
+   {
+    "from": "usual",
+    "to": "aside",
+    "port": "no"
+   },
+   {
+    "from": "aside",
+    "to": "look"
+   },
+   {
+    "from": "look",
+    "to": "skip"
+   },
+   {
+    "from": "alert",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "passed"
+   },
+   {
+    "from": "passed",
+    "to": "done"
+   }
+  ]
+ }
+}

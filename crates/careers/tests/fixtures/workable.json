@@ -1,0 +1,66 @@
+{
+ "name": "Orbit Labs",
+ "description": "",
+ "jobs": [
+  {
+   "title": "Senior Product Manager",
+   "shortcode": "WK1",
+   "code": "",
+   "employment_type": "Full-time",
+   "telecommuting": false,
+   "department": "Product",
+   "url": "https://apply.workable.com/j/WK1",
+   "shortlink": "https://apply.workable.com/j/WK1",
+   "application_url": "https://apply.workable.com/j/WK1/apply",
+   "published_on": "{{day-3}}",
+   "created_at": "{{day-3}}",
+   "country": "India",
+   "city": "Bengaluru",
+   "state": "KA",
+   "education": "",
+   "experience": "",
+   "function": "Engineering",
+   "industry": "Computer Software",
+   "locations": [
+    {
+     "country": "India",
+     "countryCode": "IN",
+     "city": "Bengaluru",
+     "region": "KA",
+     "hidden": false
+    }
+   ],
+   "description": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>"
+  },
+  {
+   "title": "Product Designer",
+   "shortcode": "WK2",
+   "code": "",
+   "employment_type": "Full-time",
+   "telecommuting": true,
+   "department": "Product",
+   "url": "https://apply.workable.com/j/WK2",
+   "shortlink": "https://apply.workable.com/j/WK2",
+   "application_url": "https://apply.workable.com/j/WK2/apply",
+   "published_on": "{{day-8}}",
+   "created_at": "{{day-8}}",
+   "country": "India",
+   "city": "",
+   "state": "KA",
+   "education": "",
+   "experience": "",
+   "function": "Engineering",
+   "industry": "Computer Software",
+   "locations": [
+    {
+     "country": "India",
+     "countryCode": "IN",
+     "city": "",
+     "region": "KA",
+     "hidden": false
+    }
+   ],
+   "description": "<p>Orbit Labs builds planning tools for hospitals.</p><ul><li>Own the product roadmap</li><li>5+ years in product management</li></ul>"
+  }
+ ]
+}

@@ -1,0 +1,303 @@
+//! Moves a run forward until it has to wait or has ended, and picks everything up after a restart.
+
+use super::live::{self, Live};
+use super::waits::{self, kind};
+use super::{Run, RunEvent, RunMachine, RunState, flow, get, goal, many, turn, write};
+use crate::agent::{self, AgentState};
+use crate::conversation::{self, ConversationState};
+use crate::mark::note;
+use crate::message;
+use crate::toolbox::{self, CallState};
+use crate::types::*;
+use chausar_kernel::{Code, Error, JobCtx, JobHandler, Kernel, NewEvent, Outcome, Result, Tx};
+use futures::FutureExt;
+use rusqlite::params;
+use serde::Deserialize;
+use serde_json::json;
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use tokio::sync::broadcast::error::RecvError;
+use tokio_util::sync::CancellationToken;
+
+/// A run that keeps breaking Chausar is not picked up for ever.
+const MAX_RESUMES: u32 = 6;
+
+#[derive(Deserialize)]
+struct KickOf {
+    id: String,
+}
+pub struct Kick;
+#[async_trait::async_trait]
+impl JobHandler for Kick {
+    async fn run(&self, job: JobCtx) -> Result<Outcome> {
+        spawn(&job.k, &job.payload::<KickOf>()?.id);
+        Outcome::done()
+    }
+}
+
+/// Drive a run in the background, unless someone already is.
+pub fn spawn(k: &Kernel, id: &str) {
+    let Some(live) = k.ext::<Live>() else { return };
+    let Some(cancel) = live.take(id, &k.stopping()) else { return };
+    let (k, id) = (k.clone(), id.to_string());
+    tokio::spawn(async move {
+        loop {
+            let r = AssertUnwindSafe(drive(&k, &live, &id, &cancel)).catch_unwind().await;
+            let broke = match r {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(e),
+                Err(_) => Some(Error::internal("the harness panicked")),
+            };
+            if let Some(e) = broke.filter(|_| !cancel.is_cancelled()) {
+                tracing::error!(run = %id, error = ?e, "a run broke");
+                give_up(&k, &id, e);
+            }
+            if live.release(&id) {
+                break;
+            }
+        }
+    });
+}
+fn give_up(k: &Kernel, id: &str, e: Error) {
+    let r = k.db().write(|tx| {
+        let run = get(tx, id)?;
+        if matches!(run.state, RunState::Working | RunState::Checking | RunState::Queued | RunState::Waiting)
+        {
+            write::close_broken(tx, id, write::CRASHED)?;
+            return fail(tx, &run, &e).map(Some);
+        }
+        Ok(None)
+    });
+    match r {
+        Ok(Some(run)) => live::signal(k, &run, None),
+        Ok(None) => {}
+        Err(e) => tracing::error!(run = %id, error = ?e, "could not mark a run as failed"),
+    }
+}
+/// End a run with an error the owner can read in the conversation.
+pub fn fail(tx: &Tx, run: &Run, e: &Error) -> Result<Run> {
+    tx.execute("UPDATE runs SET error=? WHERE id=?", params![serde_json::to_string(e)?, run.id])?;
+    let shown = Error { detail: None, ..e.clone() };
+    message::note(tx, &run.workspace_id, &run.conversation_id, vec![Part::Error { error: shown }])?;
+    flow::end(tx, &run.id, RunEvent::Fail, Some(&e.message))
+}
+
+async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToken) -> Result<()> {
+    loop {
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+        let run = match k.db().read(|c| get(c, id)) {
+            Ok(r) => r,
+            Err(e) if e.code == Code::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        match run.state {
+            RunState::Queued => match k.db().write(|tx| begin(tx, &run))? {
+                Some(r) => live::signal(k, &r, None),
+                None => return Ok(()),
+            },
+            RunState::Waiting | RunState::Blocked => {
+                let woken = k.db().write(|tx| {
+                    // Looked at again inside the transaction, so news cannot slip in between.
+                    if !waits::ready(tx, id)? {
+                        return Ok(None);
+                    }
+                    tx.advance::<RunMachine>(id, RunEvent::Resume, None)?;
+                    tx.execute("UPDATE runs SET stuck=NULL, ended_at=NULL WHERE id=?", [id])?;
+                    crate::task::run_resumed(tx, &run)?;
+                    get(tx, id).map(Some)
+                })?;
+                match woken {
+                    Some(r) => live::signal(k, &r, None),
+                    None => return Ok(()),
+                }
+            }
+            RunState::Working => {
+                if run.turn_open {
+                    k.db()
+                        .write(|tx| interrupted(tx, &run, "Chausar was restarted while you were working."))?;
+                    continue;
+                }
+                if let Some(why) = k.db().read(|c| flow::over_limit(c, &run))? {
+                    let r = k.db().write(|tx| exhaust(tx, &run, &why))?;
+                    live::signal(k, &r, None);
+                    return Ok(());
+                }
+                let Some(_permit) = permit(live, cancel).await else { return Ok(()) };
+                turn::take(k, live, run, cancel).await?;
+            }
+            RunState::Checking => {
+                let Some(_permit) = permit(live, cancel).await else { return Ok(()) };
+                let r = goal::judge(k, &run, cancel).await?;
+                live::signal(k, &r, None);
+            }
+            RunState::Done | RunState::OverBudget | RunState::Failed | RunState::Stopped => return Ok(()),
+        }
+    }
+}
+async fn permit(live: &Live, cancel: &CancellationToken) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    tokio::select! {
+        p = live.permits.clone().acquire_owned() => p.ok(),
+        _ = cancel.cancelled() => None,
+    }
+}
+
+/// Give a queued run the floor, if it may have it.
+fn begin(tx: &Tx, run: &Run) -> Result<Option<Run>> {
+    let a = agent::get(tx, &run.agent_id)?;
+    let c = conversation::get(tx, &run.conversation_id)?;
+    if a.state != AgentState::Active || c.state != ConversationState::Open {
+        return Ok(None);
+    }
+    let busy: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND id<>? AND state IN ('working','checking'))",
+        [&run.conversation_id, &run.id],
+        |r| r.get(0),
+    )?;
+    if busy {
+        return Ok(None); // `flow::next` gives it the floor when the other one lets go
+    }
+    tx.advance::<RunMachine>(&run.id, RunEvent::Start, None)?;
+    tx.execute("UPDATE runs SET started_at=coalesce(started_at,?) WHERE id=?", params![tx.now, run.id])?;
+    crate::task::run_started(tx, run)?;
+    get(tx, &run.id).map(Some)
+}
+
+pub fn exhaust(tx: &Tx, run: &Run, why: &str) -> Result<Run> {
+    let undone = flow::why(run);
+    let tail =
+        if undone == "no reason given" { String::new() } else { format!(" So far: {}", brief(&undone, 300)) };
+    message::note(
+        tx,
+        &run.workspace_id,
+        &run.conversation_id,
+        vec![Part::note(format!("{why} It stopped there.{tail} You can give it more and continue."))],
+    )?;
+    let e = Error::new(Code::BudgetExceeded, why).recovery("Give it a higher limit to continue.");
+    tx.execute("UPDATE runs SET error=? WHERE id=?", params![serde_json::to_string(&e)?, run.id])?;
+    flow::end(tx, &run.id, RunEvent::Exhaust, Some(why))
+}
+
+/// A turn broke off. Put everything in order so the next turn continues instead of starting over:
+/// what was asked is asked again, and the agent is told what it already finished.
+pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
+    write::close_broken(tx, &run.id, why)?;
+    let calls = toolbox::lose_turn(tx, &run.id, run.turn)?;
+    let said: Vec<String> = {
+        let mut q = tx.prepare_cached(
+            "SELECT text FROM messages WHERE run_id=? AND turn=? AND text<>'' ORDER BY seq",
+        )?;
+        q.query_map(params![run.id, run.turn], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    tx.execute(
+        "UPDATE run_inputs SET turn=NULL WHERE run_id=? AND turn=? AND kind<>?",
+        params![run.id, run.turn, kind::RESUME],
+    )?;
+    let unseen = crate::plan::unseen(tx, run)?;
+    if !calls.is_empty() || !said.is_empty() {
+        let mut t = format!("{why} Continue where you left off; what you were asked is repeated here.");
+        let list = |state: &[CallState]| -> Vec<String> {
+            calls
+                .iter()
+                .filter(|c| state.contains(&c.state))
+                .map(|c| format!("- {} {}", c.name, brief(&c.input.to_string(), 160)))
+                .collect()
+        };
+        let done = list(&[CallState::Done, CallState::Asked]);
+        if !done.is_empty() {
+            t += &format!("\nAlready finished, do not repeat:\n{}", note("you", &done.join("\n")));
+        }
+        let lost = list(&[CallState::Lost]);
+        if !lost.is_empty() {
+            t += &format!(
+                "\nCut off in the middle. Check whether these happened before doing them again:\n{}",
+                note("you", &lost.join("\n"))
+            );
+        }
+        if !said.is_empty() {
+            t += &format!("\nYou had already said:\n{}", note("you", &brief(&said.join(" "), 1500)));
+        }
+        if unseen {
+            t += "\nThe owner was not asked about your plan yet. Show it again with runs.plan.";
+        }
+        tx.execute(
+            "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,NULL,?,?)",
+            params![run.id, kind::RESUME, t, tx.now],
+        )?;
+    }
+    tx.execute("UPDATE runs SET turn_open=0, updated_at=? WHERE id=?", params![tx.now, run.id])?;
+    Ok(())
+}
+
+/// End an open turn and start it again from what is stored now. With a new number, so that nothing
+/// still on its way from the old one is taken for its own.
+pub fn cut(tx: &Tx, run: &Run, why: &str) -> Result<()> {
+    interrupted(tx, run, why)?;
+    tx.execute("UPDATE runs SET turn=turn+1 WHERE id=?", [&run.id])?;
+    tx.emit(NewEvent::new(&run.workspace_id, "runs", "interrupted", &run.id, json!({ "turn": run.turn })))?;
+    flow::kick(tx, &run.id)
+}
+
+/// Pick up after a stop or crash, and cancel work in memory when its run is stopped.
+pub fn recover(k: &Kernel) -> Result<()> {
+    let open = k
+        .db()
+        .read(|c| many(c, "state IN ('working','checking','waiting','queued') ORDER BY created_at", []))?;
+    for run in open {
+        k.db().write(|tx| {
+            match run.state {
+                RunState::Working | RunState::Checking => {
+                    if run.resumes >= MAX_RESUMES {
+                        write::close_broken(tx, &run.id, write::CRASHED)?;
+                        fail(
+                            tx,
+                            &run,
+                            &Error::new(
+                                Code::Internal,
+                                "This work was cut off too many times, so it was not started again.",
+                            )
+                            .recovery("Try it again when Chausar is steady."),
+                        )?;
+                        return Ok(());
+                    }
+                    if run.turn_open {
+                        tx.execute("UPDATE runs SET resumes=resumes+1 WHERE id=?", [&run.id])?;
+                    }
+                    flow::kick(tx, &run.id)?;
+                }
+                RunState::Waiting if waits::ready(tx, &run.id)? => flow::kick(tx, &run.id)?,
+                RunState::Queued => flow::next(tx, &run.conversation_id)?,
+                _ => {}
+            }
+            Ok(())
+        })?;
+    }
+    let (k, mut events) = (k.clone(), k.db().watch());
+    let Some(live) = k.ext::<Live>() else { return Ok(()) };
+    tokio::spawn(async move {
+        let stopping = k.stopping();
+        loop {
+            let e = tokio::select! { e = events.recv() => e, _ = stopping.cancelled() => return };
+            match e {
+                Ok(e) if e.topic == "runs" && e.data["to"] == RunState::Stopped.as_str() => {
+                    live.cancel(&e.entity_id)
+                }
+                Ok(e) if e.topic == "runs" && e.kind == "interrupted" => {
+                    live.cut(&e.entity_id, e.data["turn"].as_u64().unwrap_or_default())
+                }
+                Ok(_) => {}
+                // Too many events at once to have seen them all: look at each run being driven.
+                Err(RecvError::Lagged(_)) => {
+                    for id in live.driving() {
+                        if k.db().read(|c| get(c, &id)).map_or(true, |r| r.state == RunState::Stopped) {
+                            live.cancel(&id);
+                        }
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
+    Ok(())
+}

@@ -1,0 +1,203 @@
+metrics:
+  - id: visits_listed
+    title: Visits recorded
+    definition: "For one business and one period: visits on the lists it sent, whatever became of them."
+    query: {type: rv_customer, measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: up
+  - id: requests_sent
+    title: Requests sent
+    definition: "For one business and one period: visits recorded in the period whose request outreach shows really left."
+    query: {type: rv_customer, where: [{field: sent, op: eq, value: true}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: up
+  - id: held_back
+    title: Customers not asked
+    definition: "For one business and one period: visits recorded in the period that were not asked, for a reason on the record."
+    query: {type: rv_customer, where: [{field: state, op: eq, value: skipped}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_no_agreement
+    title: Not asked, no agreement
+    definition: "Visits not asked because the list did not say they agreed to be contacted."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: no_agreement}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_related
+    title: Not asked, staff or family
+    definition: "Visits not asked because the list marks them as staff, family or a friend of staff."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: related}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_no_proof
+    title: Not asked, no number or day
+    definition: "Visits not asked because they had no bill or booking number, or no day."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: no_proof}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_too_old
+    title: Not asked, visit too long ago
+    definition: "Visits not asked because the visit was longer ago than the days set."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: too_old}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_no_contact
+    title: Not asked, no email
+    definition: "Visits not asked because the list gave no email."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: no_contact}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: held_asked_before
+    title: Not asked, asked or stopped before
+    definition: "Visits not asked because the same person had already been asked, or had asked us to stop."
+    query: {type: rv_customer, where: [{field: skip_reason, op: eq, value: asked_before}], measures: [{fn: count, as: count}]}
+    per: business
+    period: listed_on
+    unit: count
+    good: down
+  - id: reviews_in
+    title: Reviews received
+    definition: "For one business and one period: reviews it sent us, whatever their stars."
+    query: {type: rv_review, measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: stars_total
+    title: Stars added up
+    definition: The stars of the reviews received, added.
+    query: {type: rv_review, measures: [{fn: sum, field: stars, as: total}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: stars_average
+    title: Average stars of reviews received
+    definition: The stars added up divided by the reviews received, to one place. Only for the reviews the business sent us, not for its whole profile.
+    expr: "round(m.stars_total / m.reviews_in, 1)"
+    per: business
+    unit: count
+    good: up
+  - id: stars_5
+    title: Five-star reviews received
+    definition: Reviews received with five stars.
+    query: {type: rv_review, where: [{field: stars, op: eq, value: 5}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: stars_4
+    title: Four-star reviews received
+    definition: Reviews received with four stars.
+    query: {type: rv_review, where: [{field: stars, op: eq, value: 4}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: stars_3
+    title: Three-star reviews received
+    definition: Reviews received with three stars.
+    query: {type: rv_review, where: [{field: stars, op: eq, value: 3}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: stars_2
+    title: Two-star reviews received
+    definition: Reviews received with two stars.
+    query: {type: rv_review, where: [{field: stars, op: eq, value: 2}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: down
+  - id: stars_1
+    title: One-star reviews received
+    definition: Reviews received with one star.
+    query: {type: rv_review, where: [{field: stars, op: eq, value: 1}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: down
+  - id: replies_posted
+    title: Replies posted
+    definition: "Reviews received in the period whose reply the owner says it posted."
+    query: {type: rv_review, where: [{field: state, op: eq, value: posted}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: up
+  - id: replies_waiting
+    title: Replies waiting for the owner
+    definition: "Reviews received in the period with a draft or a plain thanks that the owner has not yet posted."
+    query: {type: rv_review, where: [{field: state, op: in, value: [drafted, held]}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: down
+  - id: replies_left
+    title: Reviews left without a reply
+    definition: "Reviews received in the period that the owner chose to leave without a reply, or that were repeats."
+    query: {type: rv_review, where: [{field: state, op: eq, value: left_alone}], measures: [{fn: count, as: count}]}
+    per: business
+    period: reviewed_on
+    unit: count
+    good: down
+  - id: active_businesses
+    title: Active businesses
+    definition: Businesses whose requests and drafts are running.
+    query: {type: rv_business, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: businesses_written
+    title: Businesses written to
+    definition: Businesses that have had our one note.
+    query: {type: rv_business, where: [{field: state, op: in, value: [written, qualified, proposed, onboarding, active]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Review desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: businesses, kind: stat, title: Active businesses, metric: active_businesses, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: written, kind: stat, title: Businesses written to, metric: businesses_written, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - id: waiting
+            kind: queue
+            title: Drafts waiting for a business
+            query: {type: rv_review, where: [{field: state, op: in, value: [drafted, held]}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: monthly-review
+    cadence: monthly
+    reads: [requests_sent, held_back, replies_posted]
+    question: Which customers were not asked and why? Is one reason large enough to fix at the front desk, such as a missing email or agreement column? How many drafts did the owner change before posting?
+    who: owner
+    may_change:
+      - The wording of a request, which you approve before it replaces the message. It must keep asking for an honest review, with no offer.
+      - The tone notes the drafter is given for a business.
+  - id: economics-check
+    cadence: quarterly
+    reads: [reviews_in, active_businesses]
+    question: Do your own minutes on drafts and requests match the assumptions behind your fee?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured figures.
+      - Prices change only when you set new answers.

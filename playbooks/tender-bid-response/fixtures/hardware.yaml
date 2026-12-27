@@ -1,0 +1,10 @@
+note: Invented business and bid. None is real.
+records:
+  - ref: hard
+    type: tb_client
+    state: active
+    fields: {"business_name": "Anand Hardware", "legal_name": "Anand Hardware", "contact_name": "Anand Joshi", "email": "anand@anandhardware.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "11 Market Yard, Pune 411037"}
+  - ref: hard-bid
+    type: tb_bid
+    state: working
+    fields: {"label": "Hardware fittings bid", "client": "hard", "deadline": "2027-02-02", "validity_days": 30, "portal": "gem", "emd": "none", "docs_open": 1, "price_ok": false}

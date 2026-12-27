@@ -1,0 +1,399 @@
+# The deciding scenario. Every model answer and every agent answer below is scripted and says so
+# in the correspondence; every approval and choice is the scenario's, standing in for the owner as a test.
+id: the-story
+title: A month of the desk, from the first accountant to the end of an engagement
+kind: normal
+fixtures:
+  - fixtures/found-accountants.yaml
+model:
+  - when: "- not_now:"
+    step: 3
+    data:
+      intent: interested
+      summary: Introduces Meera Textiles and asks us to write to Meera Joshi.
+      asks_to_stop: false
+  - when: Say what they mean
+    step: 3
+    data:
+      intent: introduces_client
+      summary: Introduces Meera Textiles and asks us to write to Meera Joshi.
+      asks_to_stop: false
+  - when: introduced a business
+    step: 3
+    data:
+      business_name: Meera Textiles
+      contact_name: Meera Joshi
+      email: "meera@meeratextiles.example"
+      said: A client in Bhosari with a lot of late invoices from its customers.
+  - when: "- not_now:"
+    step: 7
+    data:
+      intent: interested
+      summary: Nine invoices overdue, oldest about 75 days, about 10 percent disputed, all business customers.
+      asks_to_stop: false
+  - when: Say what they mean
+    step: 7
+    data:
+      intent: tells_about_invoices
+      summary: Nine invoices overdue, oldest about 75 days, about 10 percent disputed, all business customers.
+      asks_to_stop: false
+  - when: described their overdue invoices
+    step: 7
+    data:
+      overdue_count: 9
+      oldest_days: 75
+      disputed_share_pct: 10
+      debtors_are_consumers: false
+      wants_pressure_tactics: false
+  - when: "- not_now:"
+    step: 10
+    data: {intent: interested, summary: Agrees to go ahead., asks_to_stop: false}
+  - when: Say what they mean
+    step: 10
+    data: {intent: accepts, summary: Agrees to go ahead., asks_to_stop: false}
+  - when: "- not_now:"
+    step: 13
+    data: {intent: interested, summary: Answers the five onboarding questions., asks_to_stop: false}
+  - when: Say what they mean
+    step: 13
+    data: {intent: answers_questions, summary: Answers the five onboarding questions., asks_to_stop: false}
+  - when: answered our onboarding questions
+    step: 13
+    data:
+      contact_name: Meera Joshi
+      udyam_registered: true
+      tone: neutral
+      sender_name: Meera Joshi, Accounts
+      contacts_allowed: Only the accounts people at each customer, never the purchase managers.
+  - when: "- not_now:"
+    step: 17
+    data:
+      intent: interested
+      summary: Confirms contacts for MT-1041 to MT-1044.
+      asks_to_stop: false
+  - when: Say what they mean
+    step: 17
+    data:
+      intent: confirms_contacts
+      summary: Confirms contacts for MT-1041 to MT-1044.
+      asks_to_stop: false
+  - when: which of their imported invoices
+    step: 17
+    data:
+      numbers:
+        - MT-1041
+        - MT-1042
+        - MT-1043
+        - MT-1044
+  - when: "- not_now:"
+    step: 36
+    data: {intent: not_now, summary: They will pay MT-1043 by 28 December., asks_to_stop: false}
+  - when: Say what they mean
+    step: 36
+    data: {intent: promise, summary: They will pay MT-1043 by 28 December., asks_to_stop: false}
+  - when: promises to pay
+    step: 36
+    data: {promise_date: "2026-12-28"}
+  - when: "- not_now:"
+    step: 37
+    data:
+      intent: question
+      summary: "They dispute MT-1041: ten of forty cartons arrived damaged."
+      asks_to_stop: false
+  - when: Say what they mean
+    step: 37
+    data:
+      intent: dispute
+      summary: "They dispute MT-1041: ten of forty cartons arrived damaged."
+      asks_to_stop: false
+  - when: disputes invoice
+    step: 37
+    data:
+      dispute_note: Ten of the forty cartons arrived damaged, and they reported it to your driver on delivery.
+  - when: "- not_now:"
+    step: 45
+    data:
+      intent: not_now
+      summary: They will pay the rest of MT-1042 by 30 December.
+      asks_to_stop: false
+  - when: Say what they mean
+    step: 45
+    data:
+      intent: promise
+      summary: They will pay the rest of MT-1042 by 30 December.
+      asks_to_stop: false
+  - when: promises to pay
+    step: 45
+    data: {promise_date: "2026-12-30"}
+steps:
+  - workflow:
+      id: find-accountants
+      answers:
+        search: {recorded: 2}
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "anand@kulkarni-ca.example"
+      text: "Thank you for writing. One of my clients, Meera Textiles in Bhosari, has a lot of late invoices from its customers. Please write to Meera Joshi at meera@meeratextiles.example and mention my name."
+      expect: reply
+  - answer: {workflow: accountant-replies, step: agree, choice: write}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "meera@meeratextiles.example"
+      text: Hello, thank you. We have 9 invoices overdue at the moment, the oldest about 75 days. One customer says some boxes were damaged, maybe 10 percent of the money. All our customers are companies.
+      expect: reply
+  - answer: {workflow: client-replies, step: send_q, choice: send}
+  - approve: {expect: 1}
+  - reply:
+      from: "meera@meeratextiles.example"
+      text: This sounds right for us. We would like to go ahead.
+      expect: reply
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "meera@meeratextiles.example"
+      text: "1. Me, Meera Joshi. 2. Yes, we are registered on Udyam as a micro enterprise. 3. Neutral please. 4. Meera Joshi, Accounts. 5. Only the accounts people at each customer, never the purchase managers. The list is attached."
+      expect: reply
+  - answer: {workflow: client-replies, step: confirm_answers, choice: store}
+  - workflow:
+      id: invoice-intake
+      input:
+        client_id: "$record:od_client:Meera Textiles"
+        csv: |
+          Invoice,Customer,Contact,Email,Business,Date,Due,Amount,Paid,PO,Proof
+          MT-1041,Sharada Auto Components,Rohan Patil,rohan@sharada-auto.example,yes,2026-10-10,2026-11-09,48000,0,PO-771,yes
+          MT-1042,Kiran Engineering Works,Sunita Rao,accounts@kiranengg.example,yes,2026-10-20,2026-11-19,60000,20000,PO-802,yes
+          MT-1043,Vardhan Packaging,Ajay Shah,ajay@vardhanpack.example,yes,2026-10-06,2026-11-05,35000,0,PO-765,yes
+          MT-1044,Om Sai Fabricators,Prakash More,prakash@omsaifab.example,yes,2026-09-30,2026-10-30,52000,0,PO-741,yes
+          MT-1042,Kiran Engineering Works,Sunita Rao,accounts@kiranengg.example,yes,2026-10-20,2026-11-19,60000,20000,PO-802,yes
+          MT-1045,Deepa Kulkarni,Deepa Kulkarni,deepa.k@example.invalid,no,2026-11-02,2026-11-17,9500,0,,yes
+          MT-1046,Shree Logistics,Manoj Pawar,manoj@shreelogistics.example,yes,2026-11-01,2026-12-01,27000,0,PO-790,no
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "meera@meeratextiles.example"
+      text: Thank you. You may write to the contacts for MT-1041, MT-1042, MT-1043 and MT-1044. Please leave Shree Logistics until I find the delivery note.
+      expect: reply
+  - answer: {workflow: client-replies, step: confirm_contacts, choice: confirm}
+  - workflow:
+      id: start-client
+      input: {client_id: "$record:od_client:Meera Textiles"}
+      choices: {connect: noted}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {id: "$record:od_client:Meera Textiles"}
+      expect:
+        output: {state: onboarding}
+  - call:
+      op: sandbox.connect
+      input:
+        ids:
+          - con_meera
+      expect: {}
+  - call:
+      op: sandbox.belongs
+      input:
+        id: con_meera
+        to: {type: od_client, id: "$record:od_client:Meera Textiles"}
+      expect: {}
+  - call:
+      op: objects.update
+      input:
+        id: "$record:od_client:Meera Textiles"
+        fields: {address: "21 Bhosari Industrial Area, Pune 411026", region: Maharashtra}
+      expect: {}
+  - workflow:
+      id: start-client
+      input: {client_id: "$record:od_client:Meera Textiles"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {id: "$record:od_client:Meera Textiles"}
+      expect:
+        output: {state: active}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 4}
+  - sent: {expect: 9}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 0}
+  - sent: {expect: 9}
+  - next_day: {days: 2}
+  - reply:
+      from: "ajay@vardhanpack.example"
+      text: Noted, sorry for the delay. We will clear MT-1043 by 28 December.
+      expect: reply
+  - reply:
+      from: "rohan@sharada-auto.example"
+      text: We cannot pay MT-1041 as billed. Ten of the forty cartons arrived damaged and we reported it to your driver on delivery.
+      expect: reply
+  - approve: {expect: 1}
+  - workflow:
+      id: record-payment
+      input:
+        invoice_id: "$record:od_invoice:MT-1042"
+        amount: 15000
+        received_on: "2026-12-21"
+        reference: UTR KKBK0000123
+      expect: {}
+  - workflow:
+      id: weekly-report
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "accounts@kiranengg.example"
+      text: Thank you. The balance of MT-1042 will be paid by 30 December.
+      expect: reply
+  - next_day: {days: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 3}
+  - workflow:
+      id: weekly-report
+      expect: {}
+  - approve: {expect: 1}
+  - workflow:
+      id: record-payment
+      input:
+        invoice_id: "$record:od_invoice:MT-1043"
+        amount: 35000
+        received_on: "2026-12-28"
+        reference: UTR HDFC0000456
+      expect: {}
+  - next_day: {days: 3}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - workflow:
+      id: monthly-billing
+      choices: {issue_q: hold}
+      expect: {}
+  - approve: {expect: 0}
+  - workflow:
+      id: monthly-billing
+      choices: {issue_q: issue, issue: approve}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {id: "$record:invoice:INV/2026-27/0001"}
+      expect:
+        output:
+          state: issued
+          fields: {number: INV/2026-27/0001, due_date: "2027-01-09"}
+  - approve: {expect: 1}
+  - next_day: {days: 4}
+  - workflow:
+      id: record-payment
+      input:
+        invoice_id: "$record:od_invoice:MT-1042"
+        amount: 25000
+        received_on: "2027-01-05"
+        reference: UTR KKBK0000789
+      expect: {}
+  - call:
+      op: money.payment_record
+      input:
+        amount: "4306.45"
+        invoice: "$record:invoice:INV/2026-27/0001"
+        method: upi
+        received_on: "2027-01-05"
+      expect: {}
+  - call:
+      op: objects.get
+      input: {id: "$record:invoice:INV/2026-27/0001"}
+      expect:
+        output: {state: paid}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - workflow:
+      id: weekly-report
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 10}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 10}
+  - workflow:
+      id: reminder-run
+      expect: {}
+  - approve: {expect: 1}
+  - workflow:
+      id: decide-invoice
+      input: {invoice_id: "$record:od_invoice:MT-1044"}
+      choices: {ask: further}
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 2}
+  - workflow:
+      id: end-engagement
+      input: {client_id: "$record:od_client:Meera Textiles"}
+      choices:
+        erase: approve
+        erase_client: approve
+        forget_out: approve
+        forget_inbox: approve
+        disconnect: done
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - call:
+      op: playbooks.tick
+      input: {}
+      expect:
+        output:
+          raised:
+            - kind: exception
+              exception: mailbox-still-connected
+  - call:
+      op: sandbox.disconnect
+      input: {id: con_meera}
+      expect: {}
+  - call:
+      op: sandbox.find_anywhere
+      input: {text: Prakash More}
+      expect:
+        output:
+          found: []
+  - call:
+      op: sandbox.find_anywhere
+      input: {text: "prakash@omsaifab.example"}
+      expect:
+        output:
+          found: []
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: "meera@meeratextiles.example"
+        text: Your follow-up has ended.
+        purpose: service
+        about: {type: od_client, id: "$record:od_client:Meera Textiles"}
+        from:
+          whose: {type: od_client, id: "$record:od_client:Meera Textiles"}
+      expect:
+        output:
+          blocks:
+            - code: sender_client

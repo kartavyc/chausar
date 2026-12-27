@@ -1,0 +1,35 @@
+customer:
+  who: Small shops that need their books kept. Invented, for engine tests.
+  size: One to five people.
+  signals: [Asks for help with books.]
+  not_for: [Large firms.]
+problem:
+  statement: Books fall behind.
+  cost: Late filings.
+  alternatives: [Doing it themselves.]
+outcome:
+  statement: Books kept every month.
+  measured_by: [active_clients]
+offer:
+  name: Bookkeeping
+  summary: Books kept monthly, extra hours billed.
+  deliverables:
+    - {what: Books kept each month, by: [keep]}
+    - {what: A welcome and start, by: [welcome]}
+  includes:
+    - {what: A monthly invoice, by: [monthly]}
+  excludes: [Tax filing.]
+  cycle: Monthly.
+pricing:
+  model: Monthly fee, setup, hours and a share.
+  components:
+    - {id: retainer, label: Monthly bookkeeping, kind: recurring, price: monthly_fee, part_month: part_months}
+    - {id: setup, label: Setup, kind: fixed, price: setup_fee}
+    - {id: hours, label: Extra hours, kind: per_unit, price: hourly_rate, unit: hours}
+    - {id: share, label: Share of money collected, kind: share, price: success_share, unit: money paid in the month billed}
+economics:
+  assumptions:
+    - {id: clients, label: Clients, value: 5, unit: clients, source: estimate, note: A test figure.}
+  formulas:
+    - {id: revenue, label: Revenue, expr: "a.clients * params.monthly_fee", unit: rupees}
+limits: []

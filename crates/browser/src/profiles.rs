@@ -1,0 +1,230 @@
+//! Browser profiles the owner manages: who may use which, a new name, and forgetting one with its
+//! sign-ins. A profile is a Chrome folder of its own; what it keeps (cookies, sessions) is what an
+//! agent borrows when it uses it, so the owner says which agents may.
+
+use crate::hub::{self, Hub};
+use crate::model::{ProfileKind, Tab, TabEvent};
+use chausar_kernel::{Actor, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup};
+use rusqlite::{OptionalExtension, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct AgentsIn {
+    /// A named profile.
+    pub id: String,
+    /// The agents that may use it. An empty list means none.
+    pub agents: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ForgetIn {
+    pub id: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Forgotten {
+    pub id: String,
+    /// Tabs that were open in it and are now closed.
+    pub tabs_closed: u32,
+}
+
+/// The agents the owner let use this profile.
+pub fn agents_of(c: &Ctx, profile: &str) -> Result<Vec<String>> {
+    c.read(|db| {
+        let mut q = db.prepare(
+            "SELECT agent_id FROM browser_profile_agents WHERE profile_id=? ORDER BY created_at, agent_id",
+        )?;
+        Ok(q.query_map([profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
+/// Whether the caller may use a profile. The owner and Chausar's own steps may use any. An agent may
+/// use the shared one, its own, and the named ones it was let into. A workflow runs with nobody's
+/// sign-ins but the shared ones: a named profile is for people and the agents the owner chose.
+fn permits(actor: &Actor, kind: ProfileKind, of_agent: Option<&str>, granted: bool) -> bool {
+    match actor {
+        Actor::Agent { agent_id, .. } => match kind {
+            ProfileKind::Shared => true,
+            ProfileKind::Agent => of_agent == Some(agent_id.as_str()),
+            ProfileKind::Named => granted,
+            ProfileKind::System => false,
+        },
+        Actor::Workflow { .. } => matches!(kind, ProfileKind::Shared),
+        Actor::Person { .. } => false,
+        Actor::Owner | Actor::System { .. } => true,
+    }
+}
+
+pub fn may_use(c: &Ctx, id: &str, kind: ProfileKind, of_agent: Option<&str>) -> Result<()> {
+    let granted = kind == ProfileKind::Named && let_agent_in(c, id)?;
+    if permits(&c.actor, kind, of_agent, granted) {
+        return Ok(());
+    }
+    Err(denied())
+}
+
+fn let_agent_in(c: &Ctx, id: &str) -> Result<bool> {
+    let Some(agent) = c.actor.agent_id() else { return Ok(false) };
+    Ok(agents_of(c, id)?.iter().any(|a| a == agent))
+}
+
+fn denied() -> Error {
+    Error::new(Code::Denied, "You are not allowed to use that browser profile.")
+        .recovery("Ask the owner to let you use it, or use the shared browser.")
+}
+
+/// IDs for the current caller, as a single SQL parameter for list queries. Apply the same rules
+/// as opening a tab, before sorting and limiting results. None means unrestricted owner access.
+pub(crate) fn visible(c: &Ctx, db: &rusqlite::Connection) -> Result<Option<Vec<String>>> {
+    if matches!(c.actor, Actor::Owner | Actor::System { .. }) {
+        return Ok(None);
+    }
+    let mut q = db.prepare_cached(
+        "SELECT p.id, p.kind, p.agent_id, a.agent_id IS NOT NULL
+         FROM browser_profiles p LEFT JOIN browser_profile_agents a
+         ON a.profile_id=p.id AND a.workspace_id=p.workspace_id AND a.agent_id=?2
+         WHERE p.workspace_id=?1",
+    )?;
+    let mut rows = q.query(params![c.workspace()?, c.actor.agent_id()])?;
+    let mut ids = vec![];
+    while let Some(row) = rows.next()? {
+        let kind = chausar_kernel::enum_col(row, "kind")?;
+        let of_agent: Option<String> = row.get(2)?;
+        if permits(&c.actor, kind, of_agent.as_deref(), row.get(3)?) {
+            ids.push(row.get(0)?);
+        }
+    }
+    Ok(Some(ids))
+}
+
+pub(crate) fn visible_json(c: &Ctx, db: &rusqlite::Connection) -> Result<Option<String>> {
+    Ok(visible(c, db)?.as_ref().map(serde_json::to_string).transpose()?)
+}
+
+/// The same check for a tab that is already open: knowing its id must not be enough.
+pub fn may_drive(c: &Ctx, tab: &Tab) -> Result<()> {
+    if matches!(c.actor, Actor::Owner | Actor::System { .. }) {
+        return Ok(());
+    }
+    let row: Option<(ProfileKind, Option<String>)> = c.read(|db| {
+        Ok(db
+            .query_row(
+                "SELECT kind, agent_id FROM browser_profiles WHERE id=? AND workspace_id=?",
+                params![tab.profile_id, c.workspace()?],
+                |r| Ok((chausar_kernel::enum_col(r, "kind")?, r.get(1)?)),
+            )
+            .optional()?)
+    })?;
+    match row {
+        Some((kind, of_agent)) => may_use(c, &tab.profile_id, kind, of_agent.as_deref()),
+        None => Err(denied()),
+    }
+}
+
+pub fn register(s: &mut Setup) {
+    let o = &mut s.ops;
+    o.add(
+        Op::new(Effect::Admin, "browser.profile_agents", "Choose which agents may use a browser profile")
+            .ui_only()
+            .describe("Agents that may use a named profile, and so its sign-ins. Others are refused.")
+            .facts(|v| Facts {
+                summary: Some(format!(
+                    "Let {} agents use a browser profile and its sign-ins",
+                    v.get("agents").and_then(Value::as_array).map_or(0, Vec::len)
+                )),
+                ..Default::default()
+            }),
+        |c: Ctx, i: AgentsIn| async move {
+            let ws = c.workspace()?.to_string();
+            let kind: Option<ProfileKind> = c.read(|db| {
+                Ok(db
+                    .query_row(
+                        "SELECT kind FROM browser_profiles WHERE id=? AND workspace_id=?",
+                        params![i.id, ws],
+                        |r| chausar_kernel::enum_col(r, "kind"),
+                    )
+                    .optional()?)
+            })?;
+            match kind {
+                None => return Err(Error::not_found("browser profile", &i.id)),
+                Some(ProfileKind::Named) => {}
+                Some(_) => {
+                    return Err(Error::invalid(
+                        "Only a profile you made can be limited to chosen agents. The shared one is open to all, and each agent's own is its alone.",
+                    ));
+                }
+            }
+            let mut agents = i.agents.clone();
+            agents.sort();
+            agents.dedup();
+            if agents.len() > 200 || agents.iter().any(|a| a.trim().is_empty() || a.len() > 100) {
+                return Err(Error::invalid("That list of agents is not valid."));
+            }
+            c.write(|tx| {
+                tx.execute("DELETE FROM browser_profile_agents WHERE profile_id=?", [&i.id])?;
+                for a in &agents {
+                    tx.execute(
+                        "INSERT INTO browser_profile_agents(profile_id,workspace_id,agent_id,created_at) VALUES(?,?,?,?)",
+                        params![i.id, ws, a, tx.now],
+                    )?;
+                }
+                tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({"agents": agents})))?;
+                Ok(DONE)
+            })
+        },
+    );
+
+    o.add(
+        Op::new(Effect::Delete, "browser.profile_forget", "Forget a browser profile and its sign-ins")
+            .ui_only()
+            .describe("Close its tabs and delete the browser folder it keeps: its sign-ins, cookies and saved pages. This cannot be undone. Notes, downloads in your files and recorded steps are kept.")
+            .facts(|v| Facts {
+                summary: Some(format!(
+                    "Forget browser profile {} and everything it is signed in to",
+                    v.get("id").and_then(Value::as_str).unwrap_or("")
+                )),
+                ..Default::default()
+            }),
+        |c: Ctx, i: ForgetIn| async move {
+            let ws = c.workspace()?.to_string();
+            let found: Option<ProfileKind> = c.read(|db| {
+                Ok(db
+                    .query_row(
+                        "SELECT kind FROM browser_profiles WHERE id=? AND workspace_id=?",
+                        params![i.id, ws],
+                        |r| chausar_kernel::enum_col(r, "kind"),
+                    )
+                    .optional()?)
+            })?;
+            match found {
+                None | Some(ProfileKind::System) => return Err(Error::not_found("browser profile", &i.id)),
+                Some(_) => {}
+            }
+            let dir = hub::profile_dir(&c.k, &i.id)?;
+            let h = Hub::of(&c.k)?;
+            let open: Vec<String> = c.read(|db| {
+                let mut q = db.prepare("SELECT id FROM browser_tabs WHERE profile_id=? AND state!='closed'")?;
+                Ok(q.query_map([&i.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+            })?;
+            // Chrome must be gone before its folder is, or it writes the sign-ins back.
+            h.stop_profile(&i.id).await;
+            for tab in &open {
+                h.close_tab(tab).await;
+            }
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir)?;
+            }
+            c.write(|tx| {
+                for tab in &open {
+                    tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
+                }
+                for table in ["browser_profile_agents", "browser_site_permissions", "browser_sites"] {
+                    tx.execute(&format!("DELETE FROM {table} WHERE profile_id=?"), [&i.id])?;
+                }
+                tx.execute("DELETE FROM browser_profiles WHERE id=? AND workspace_id=?", params![i.id, ws])?;
+                tx.emit(NewEvent::new(&ws, "browser_profiles", "forgotten", &i.id, json!({})))?;
+                Ok(Forgotten { id: i.id.clone(), tabs_closed: open.len() as u32 })
+            })
+        },
+    );
+}

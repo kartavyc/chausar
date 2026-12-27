@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: creator-results
+version: 1.0.0
+title: Campaign results report
+summary: Matches promised posts to live links and reconciles platform reports without double counting.
+category: partnerships
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [partnerships]

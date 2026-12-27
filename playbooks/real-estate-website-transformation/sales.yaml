@@ -1,0 +1,166 @@
+channels:
+  - id: own-pages-and-register
+    title: Brokers' own pages and the RERA register of agents
+    why: A broker's present site shows at once whether it lacks registrations, prices or a form, and the state authority's public register lists every registered agent in the city. A note that names what we saw on their own page is worth reading.
+    steps:
+      - Each week the desk lead looks for brokers and small developers in your city on their own pages and the public register of agents, and records new ones with the page they were found on.
+      - Every new firm gets one note that you approve word for word; no firm is written to twice.
+      - A broker who answers is qualified in code from what they wrote, and you decide whether the proposal goes.
+    limits:
+      - One note per firm. A firm that stays silent gets nothing more.
+      - Only an address the firm itself publishes for enquiries, never one worked out from a name.
+      - Never a portal's listings, and never a form filled in on anyone's site.
+    needs: [mail]
+    messages: [broker-intro]
+  - id: broker-associations
+    title: Local brokers' associations and builder meets
+    why: Brokers in a city meet at their association and at developers' channel-partner meets. One broker whose site works is the best introduction to the next.
+    steps:
+      - Ask each live broker, after their first month of enquiries, whether a colleague would want the same.
+      - At an association meeting you attend, show one live site on your phone and the enquiry alerts it produced, with the broker's permission.
+      - Record anyone who asks as a broker found through the person or meeting that introduced them, and write once from your own mailbox.
+    limits:
+      - No referral fees, paid or asked for.
+      - Never show a broker's enquiries or buyers' details to another broker.
+      - Only with the live broker's permission to show their site.
+
+research:
+  - id: broker-pages
+    step: Find brokers and small developers in your city with a website, a business page or an entry on the authority's register of agents.
+    source: The broker's own website, or the state RERA authority's public register of agents.
+    fills: [re_broker.firm, re_broker.contact_name, re_broker.email, re_broker.city, re_broker.found_at, re_broker.found_through, re_broker.old_site]
+    rule: Use what the firm publishes and nothing else. A firm with no published enquiry address is skipped.
+    tools: [browser.read]
+  - id: broker-shape
+    step: Learn how many listings they advertise, their RERA agent registration and how fast they answer an enquiry.
+    source: What the broker tells us in their reply.
+    fills: [re_broker.listings_count, re_broker.agent_rera, re_broker.answers_within_hours, re_broker.owns_photos]
+    rule: Use only what they wrote. A registration is read on the authority's register by you before a site is made.
+  - id: banned-words
+    step: Notice whether they want words the desk does not write, or a listing advertised without its registration.
+    source: What the broker tells us in their reply.
+    fills: [re_broker.wants_banned_claims]
+    rule: Mark it only when they ask for such words. Asking what the authority requires is not asking for them.
+
+qualification:
+  type: re_broker
+  rules:
+    - {id: enough-listings, when: "fields.listings_count >= 5", points: 2, reason: "Five listings or more make a site worth visiting and enquiries worth sorting."}
+    - {id: registered, when: "not empty(fields.agent_rera)", points: 2, reason: "They gave their own RERA agent registration, which every site shows."}
+    - {id: answers-fast, when: "fields.answers_within_hours <= 24", points: 2, reason: "They answer enquiries within a day, so the enquiries the site brings will be answered."}
+    - {id: own-photos, when: "fields.owns_photos", points: 1, reason: "They own their photos, so listings can show them."}
+  disqualify:
+    - {id: banned-claims, when: "fields.wants_banned_claims", reason: "They asked for words the desk does not write, such as guaranteed returns or RERA approved."}
+    - {id: slow-answers, when: "coalesce(fields.answers_within_hours, 0) > 48", reason: "Enquiries would wait more than two days for an answer."}
+  tiers:
+    - {id: strong, min: 5, action: "Prepare the proposal the same day."}
+    - {id: possible, min: 3, action: "Prepare the proposal, and say plainly what a site with few listings looks like."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again when they have more listings or their registration."}
+
+process:
+  - id: first-contact
+    state: re_broker.written
+    goal: Find out whether a site of their own, with registrations shown and enquiries sorted, matters to them now.
+    actions:
+      - Send the first note, saying where we found them.
+      - Read their answer and qualify it in code.
+    owner: desk-lead
+    messages: [broker-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe their business and fit (propose), do not fit (decline), or do not answer within ten days (decline, and nothing more is sent).
+  - id: decision
+    state: re_broker.proposed
+    goal: Get a clear yes or no to the proposal.
+    actions:
+      - Answer questions about what the site shows, who uploads it and what the desk never writes.
+      - No promise of enquiries, and no discount you have not set.
+    owner: owner
+    messages: [proposal]
+    wait_days: 10
+    if_silent: decline
+    exit: They say yes (accept), no (decline), or ten days pass in silence (decline).
+  - id: onboard
+    state: re_broker.onboarding
+    goal: Have their details, registration and listing sheet.
+    actions:
+      - Send the five onboarding questions and read the answers into the form.
+      - Read their registration on the register, then read their listing sheet.
+      - Make the site once both are in.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The answers and the sheet are in and the site is made (build), or the broker stops (decline).
+  - id: build
+    state: re_broker.building
+    goal: Hand over the first version that passes every check.
+    actions:
+      - Send the words for the broker to read, and approve them with their yes.
+      - Measure their present site, then hand over.
+    owner: owner
+    messages: [words-for-approval, handover]
+    wait_days: 14
+    exit: The first handover is made (hand_over), or the broker stops (decline).
+
+onboarding:
+  type: re_broker
+  message: onboarding-questions
+  form:
+    - field: phone
+      label: Which office phone should the site show, with the country code?
+      valid: "len(value) >= 10"
+      sample: "+91 90000 22222"
+      missing: Please give the office phone with the country code, such as +91.
+    - field: whatsapp
+      label: Which WhatsApp number takes enquiries, with the country code?
+      sample: "+91 90000 22222"
+      missing: Please give the WhatsApp number, or say you do not take enquiries on WhatsApp.
+    - field: office
+      label: Where is your office, in the words buyers use?
+      help: The road and the area, such as College Road, Nashik. Never a home address.
+      sample: College Road, Nashik
+      missing: Please tell us where the office is, so buyers can find it.
+    - field: agent_rera
+      label: What is your RERA agent registration, exactly as the register shows it?
+      sample: A51700000991
+      missing: Please give your RERA agent registration; every page of the site shows it.
+    - field: rera_authority
+      label: Which authority registered you?
+      sample: MahaRERA
+      missing: Please name the authority, such as MahaRERA.
+    - field: address
+      label: What address should stand on our invoices to you?
+      help: The firm's office address, with the city and PIN code.
+      valid: "len(value) >= 10"
+      sample: "14 College Road, Nashik 422005"
+      missing: Please give the address for our invoices to you.
+    - field: domain
+      label: At what address will the site live, if you have one?
+      sample: www.godavarihomes.in
+      missing: If you have no address yet, say so; your web person can give it later.
+  required:
+    - id: listing-sheet
+      what: Your listing sheet, one row for each property to show, with its project, kind, configuration, carpet area, price, locality, city, status, possession, its RERA registration and whether it needs one.
+      why: Every page of the site is made from it in code, and a listing without its registration is held back.
+      how: The columns are listed in our note. Send the sheet you keep, as a spreadsheet or CSV; a row we cannot read is sent back with the reason.
+      until: No site is made.
+    - id: registration
+      what: Your RERA agent registration and each project's registration number.
+      why: The site shows them with the authority's website, and you read them on the register first.
+      how: As the authority's register shows them; we read each one there ourselves.
+      until: No site is made, and listings that need a number are held back.
+
+retention:
+  - id: quiet-site
+    type: re_broker
+    when: "state == 'live' and metrics.enquiries_received == 0"
+    every: month
+    action: A month without enquiries. Look at whether the listings are current and whether the broker links to the site from their WhatsApp and business page, and tell them plainly what you see.
+
+upsell:
+  - id: walkthrough
+    type: re_broker
+    when: "state == 'live' and metrics.hot_enquiries >= 3"
+    every: month
+    action: Buyers are asking for visits. Offer a walkthrough of their best listing, made from a photo of each room the broker takes on their own phone with the property owner's written permission, quoted by you once you have seen the photos.

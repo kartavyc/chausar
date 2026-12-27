@@ -1,0 +1,13 @@
+[package]
+name = "chausar-intent"
+description = "What a control's own words say pressing it would do, in Indian and European languages."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chausar-kernel.workspace = true

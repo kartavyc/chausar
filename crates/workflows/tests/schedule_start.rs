@@ -1,0 +1,114 @@
+//! Manual and automatic starts share a clock but do not consume one another's occurrences.
+mod common;
+use chausar_kernel::{Code, HOUR, testkit};
+use common::*;
+use serde_json::{Value, json};
+
+fn scheduled(skip: Option<bool>) -> Value {
+    let mut config = json!({"on":"schedule","schedule":{"every":"2h","timezone":"America/New_York"}});
+    if let Some(v) = skip {
+        config["skip_if_running"] = json!(v);
+    }
+    json!({
+        "nodes":[node("clock","trigger",config),
+            node("proof","human",json!({"question":"Ready?", "choices":[{"id":"yes","label":"Ready"}]})),
+            node("done","end",json!({}))],
+        "edges":lines("clock>proof, proof.yes>done")
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn manual_schedule_uses_this_time_and_keeps_the_next_automatic_occurrence() {
+    let b = Bench::new().await;
+    let id = b.live(scheduled(Some(true))).await;
+    let first = b.op("workflows.get", json!({"id":id})).await;
+    let example = json!({"scheduled_for":"example", "started_at":"stale", "missed": 14, "reference":"desk"});
+    let live = b.op("workflows.run", json!({"id":id,"expected_hash":first["hash"],"input":example})).await;
+    let data = &live["input"];
+    assert_eq!(data["timezone"], "America/New_York");
+    assert_eq!(data["started_at"], "2026-01-04T23:30:00-05:00");
+    assert_eq!(data["scheduled_for"], data["started_at"]);
+    assert_eq!(data["started_at_utc"], "2026-01-05T04:30:00+00:00");
+    assert_eq!(data["scheduled_for_utc"], data["started_at_utc"]);
+    assert_eq!(data["missed"], 0);
+    assert_eq!(data["reference"], "desk");
+    let trial = b.op("workflows.run", json!({"id":id,"dry_run":true,"input":example})).await;
+    assert_eq!(trial["input"], example);
+    assert_eq!(b.op("workflows.get", json!({"id":id})).await["next_at"], first["next_at"]);
+    assert!(b.sql("SELECT key FROM workflow_fires").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn skipped_while_waiting_is_visible_and_the_next_time_can_still_run() {
+    let b = Bench::new().await;
+    // Individual calendar rows are shown for up to four occurrences per day.
+    let mut def = scheduled(Some(true));
+    def["nodes"][0]["config"]["schedule"]["every"] = json!("6h");
+    let id = b.live(def).await;
+    let run = b.run(&id, json!({})).await;
+    b.until(&run, &["waiting"]).await;
+    b.k.clock().advance(6 * HOUR);
+    testkit::eventually("skipped trigger", || {
+        b.sql("SELECT note FROM workflow_fires") == ["an earlier run was still going"]
+    })
+    .await;
+    let query = json!({"workflow_id":id,"include_skips":true});
+    let history = b.op("workflows.runs", query).await;
+    assert_eq!(history["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(history["skipped"], json!([{"at":testkit::START+6*HOUR,"reason":"busy"}]));
+    let week = b.op("routines.week", json!({"from":testkit::START,"days":1})).await;
+    assert_eq!(week["entries"][0]["outcome"], "skipped");
+    assert!(b.op("workflows.runs", json!({"include_skips":true})).await["skipped"].is_null());
+    assert!(b.op("workflows.runs",json!({"workflow_id":id,"include_skips":true, "states":["done"]})).await["skipped"].is_null());
+    b.op("workflows.run_cancel", json!({"id":run})).await;
+    b.until(&run, &["cancelled"]).await;
+    b.k.clock().advance(6 * HOUR);
+    testkit::eventually("next automatic start", || b.sql("SELECT id FROM workflow_runs").len() == 2).await;
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_fires WHERE run_id IS NOT NULL"), ["1"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn previous_definitions_keep_their_behavior_and_edits_do_not_fire_or_reset_timers() {
+    let b = Bench::new().await;
+    let id = b.live(scheduled(None)).await;
+    let first = b.op("workflows.get", json!({"id":id})).await;
+    assert!(first["definition"]["nodes"][0]["config"].get("skip_if_running").is_none());
+    let run = b.run(&id, json!({})).await;
+    b.until(&run, &["waiting"]).await;
+    b.k.clock().advance(2 * HOUR);
+    testkit::eventually("old overlap rules", || b.sql("SELECT id FROM workflow_runs").len() == 2).await;
+    let next = b.op("workflows.get", json!({"id":id})).await["next_at"].clone();
+    b.k.clock().advance(HOUR);
+    b.op("workflows.save", json!({"id":id,"definition":scheduled(Some(true))})).await;
+    b.op("workflows.publish", json!({"id":id})).await;
+    assert_eq!(next, b.op("workflows.get", json!({"id":id})).await["next_at"]);
+    let stale =
+        b.owner().call("workflows.run", json!({"id":id,"expected_hash":first["hash"]})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert_eq!(b.sql("SELECT count(*) FROM workflow_runs"), ["2"]);
+    b.k.clock().advance(HOUR);
+    testkit::eventually("new overlap policy", || {
+        b.sql("SELECT note FROM workflow_fires WHERE run_id IS NULL") == ["an earlier run was still going"]
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trial_does_not_block_the_real_timer_and_a_late_skip_has_a_reason() {
+    let b = Bench::new().await;
+    let mut def = scheduled(Some(true));
+    def["nodes"][0]["config"]["catch_up"] = json!("skip");
+    let id = b.live(def).await;
+    let trial = b.op("workflows.run", json!({"id":id,"dry_run":true})).await;
+    b.k.clock().advance(3 * HOUR);
+    testkit::eventually("late skip", || b.sql("SELECT note FROM workflow_fires") == ["late"]).await;
+    let history = b.op("workflows.runs", json!({"workflow_id":id,"include_skips":true})).await;
+    assert_eq!(history["skipped"][0]["reason"], "late");
+    assert_eq!(history["runs"], json!([]));
+    b.k.clock().advance(HOUR);
+    testkit::eventually("trial allowed the real start", || {
+        b.sql("SELECT count(*) FROM workflow_runs WHERE mode='live'") == ["1"]
+    })
+    .await;
+    assert_eq!(trial["mode"], "dry");
+}

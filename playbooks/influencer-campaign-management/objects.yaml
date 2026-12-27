@@ -1,0 +1,399 @@
+types:
+  - name: ic_brand
+    title: Brand
+    plural: Brands
+    icon: briefcase
+    description: "A business that may buy a creator campaign from the desk, from the first note to the end of its campaign. It holds what only the owner and the brand know: the budget, the contact and what was agreed about payment."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Contact who approves drafts, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the brand would recognise, such as its own website's shop page."}
+      - name: goal
+        title: What the campaign is for
+        kind: select
+        options: [sales, store_visits, signups, awareness]
+      - name: category
+        title: Category
+        kind: select
+        options: [food_drink, beauty, fashion, home_living, electronics, services, other]
+      - {name: product, title: What is promoted, kind: text}
+      - {name: budget, title: Total budget, kind: money, sensitive: true, help: "Entered by the owner from what the brand said. Only the owner and the brand ever see it."}
+      - {name: launch_on, title: Campaign starts, kind: date}
+      - {name: claims_ok, title: What creators may say, kind: long_text}
+      - {name: claims_not_ok, title: What creators must not say, kind: long_text}
+      - {name: pays_advance, title: Will pay part of the creator budget before posting, kind: boolean}
+      - {name: can_ship, title: Can ship the product to creators, kind: boolean}
+      - {name: wants_undisclosed, title: Asked for posts that hide they are paid, kind: boolean}
+      - {name: wants_fake_engagement, title: Asked for bought followers or likes or reviews, kind: boolean}
+      - {name: makes_health_claims, title: Wants health or medical or supplement or finance claims, kind: boolean}
+      - {name: restricted_product, title: Sells alcohol or tobacco or similar under another name, kind: boolean}
+      - {name: advance_received_on, title: Brand's advance reached us on, kind: date}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices for this campaign are made out to.}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: prospect, explain: "The first note is prepared or sent. We write to each brand once."}
+        - {name: qualified, explain: "Their campaign fits the service; a proposal is waiting for the owner."}
+        - {name: proposed, explain: "Proposal sent; waiting for their answer."}
+        - {name: onboarding, explain: "They agreed; collecting the brief, the budget and the advance."}
+        - {name: active, explain: "A campaign is open for them."}
+        - {name: declined, explain: "Not a fit, or they said no or asked us to stop. Nothing more is sent.", final: true}
+        - {name: ended, explain: "Their campaign is closed and the final report has gone.", final: true}
+      transitions:
+        - {from: found, event: write, to: prospect, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_undisclosed and not fields.wants_fake_engagement and not fields.makes_health_claims and not fields.restricted_product", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [system, owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.product) and not empty(fields.claims_ok) and not empty(fields.claims_not_ok) and fields.can_ship and not empty(fields.budget)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: ic_campaign
+    title: Campaign
+    plural: Campaigns
+    icon: megaphone
+    description: "One flight of a brand's creator posts. It holds what creators are told: the brief, the dates, the ad label and the rounds of changes. It never holds money."
+    title_field: name
+    fields:
+      - {name: name, title: Campaign, kind: text, required: true}
+      - {name: brand, title: Brand, kind: relation, to: ic_brand, required: true}
+      - {name: brand_name, title: Brand as creators know it, kind: text, required: true}
+      - {name: product, title: What is promoted, kind: text}
+      - {name: category, title: Category, kind: text, help: "Used to see whether a creator is already tied to a competing brand."}
+      - {name: brief, title: What the post should show and say, kind: long_text}
+      - {name: claims_ok, title: What may be said, kind: long_text}
+      - {name: claims_not_ok, title: What must not be said, kind: long_text}
+      - {name: hashtags, title: Hashtags, kind: text}
+      - {name: promo_code, title: Promo code, kind: text}
+      - {name: link, title: Tracked link, kind: url}
+      - {name: disclosure_label, title: Ad label every post must carry, kind: text, required: true, help: "Chosen by the owner for this campaign; see check before relying about the accepted wordings."}
+      - {name: starts_on, title: Posting starts, kind: date}
+      - {name: ends_on, title: Posting ends, kind: date}
+      - {name: rounds_included, title: Rounds of changes included on each draft, kind: integer, required: true}
+      - {name: brief_approved_on, title: Brand approved the brief on, kind: date}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+      - {name: advance_asked_on, title: The brand was asked for the advance on, kind: date}
+      - {name: advance_due_by, title: The advance was asked for by, kind: date}
+      - {name: advance_chased_on, title: The owner asked the brand about a late advance on, kind: date}
+      - {name: balance_asked_on, title: The brand was asked for the rest on, kind: date}
+      - {name: fees_committed, title: Creator fees agreed so far, kind: money, sensitive: true, rollup: {from: ic_agreement, via: campaign, fn: sum, field: fee, states: [agreed, working, silent, complete]}}
+      - {name: agreements_open, title: Agreements still open, kind: integer, rollup: {from: ic_agreement, via: campaign, fn: count, states: [shortlisted, invited, talking, terms_sent, agreed, working, silent]}}
+    states:
+      states:
+        - {name: briefing, explain: "The brief is written; waiting for the brand to approve it."}
+        - {name: recruiting, explain: "The brief is approved. Creators are being found, checked, invited and agreed."}
+        - {name: running, explain: "Creators are posting; drafts, posts and figures are being followed."}
+        - {name: reporting, explain: "Every post is finished or closed; the final report is being prepared."}
+        - {name: closed, explain: "The final report has gone to the brand.", final: true}
+        - {name: cancelled, explain: "The campaign was stopped before it finished.", final: true}
+      transitions:
+        - {from: briefing, event: approve_brief, to: recruiting, guard: "not empty(fields.brief_approved_on)", by: [system, owner]}
+        - {from: recruiting, event: start_posting, to: running, guard: "not empty(brand.advance_received_on)", by: [owner]}
+        - {from: running, event: finish, to: reporting, by: [system, owner]}
+        - {from: reporting, event: close, to: closed, by: [system, owner]}
+        - {from: briefing, event: cancel, to: cancelled, by: [owner]}
+        - {from: recruiting, event: cancel, to: cancelled, by: [owner]}
+        - {from: running, event: cancel, to: cancelled, by: [owner]}
+
+  - name: ic_creator
+    title: Creator
+    plural: Creators
+    icon: user
+    description: A creator in the owner's roster, found by a person looking at public profiles or by the brand or the creator themselves. It holds how we found their business address, their reach with where the figure came from and when, and whether they may be written to.
+    title_field: handle
+    fields:
+      - {name: handle, title: Handle, kind: text, required: true}
+      - {name: name, title: Name, kind: text, sensitive: true}
+      - {name: email, title: Business email, kind: email, sensitive: true}
+      - {name: email_published, title: The creator publishes this address for business enquiries, kind: boolean}
+      - {name: found_at, title: Public page the address is on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the creator would recognise, such as the collaboration email in their profile."}
+      - {name: city, title: City, kind: text}
+      - {name: niche, title: What they post about, kind: text}
+      - {name: followers, title: Followers, kind: integer}
+      - {name: avg_likes, title: Average likes on recent posts, kind: integer}
+      - {name: avg_comments, title: Average comments on recent posts, kind: integer}
+      - name: figures_source
+        title: Where those figures came from
+        kind: select
+        options: [public_page, creator_screenshot, creator_export]
+        help: "Public page means a person looked at the public profile on the date given. Never a model's estimate."
+      - {name: figures_as_of, title: Date those figures were true, kind: date}
+      - {name: figures_seen_by, title: Who looked or who sent them, kind: text}
+      - {name: engagement_pct, title: Engagement, kind: computed, expr: "(coalesce(fields.avg_likes, 0) + coalesce(fields.avg_comments, 0)) * 100 / max(coalesce(fields.followers, 0), 1)"}
+      - {name: fake_signs, title: A person saw signs of bought followers or comments, kind: boolean}
+      - {name: held_category, title: Category they are tied to, kind: text, help: "Set when an agreement with exclusivity is agreed. Never shown to a brand or another creator."}
+      - {name: held_until, title: Tied until, kind: date}
+      - {name: duplicate_of, title: Same creator as, kind: text, help: Set by the import when this address or handle was already on file. A duplicate is never written to.}
+    states:
+      states:
+        - {name: listed, explain: "On the long list; not yet checked."}
+        - {name: vetted, explain: "Checked by a person; the figures are fresh and the address is one they publish. May be asked."}
+        - {name: contacted, explain: "The first message is prepared or sent. A creator is asked once, ever."}
+        - {name: engaged, explain: "They answered."}
+        - {name: declined, explain: "They said no or asked us to stop. Nothing more is sent, for any brand.", final: true}
+        - {name: rejected, explain: "Did not pass the check, or was left off by the owner.", final: true}
+        - {name: duplicate, explain: "The same address or handle was already on file; only the first is used.", final: true}
+      transitions:
+        - {from: listed, event: set_aside, to: duplicate, guard: "not empty(fields.duplicate_of)", by: [system]}
+        - {from: listed, event: vet, to: vetted, guard: "fields.email_published and not empty(fields.email) and not fields.fake_signs and fields.followers > 0 and not empty(fields.figures_source) and days_since(fields.figures_as_of) <= params.figures_fresh_days and fields.engagement_pct >= params.min_engagement_pct and empty(fields.duplicate_of)", by: [system, owner]}
+        - {from: listed, event: reject, to: rejected, by: [owner]}
+        - {from: vetted, event: reject, to: rejected, by: [owner]}
+        - {from: vetted, event: ask, to: contacted, by: [system]}
+        - {from: contacted, event: answered, to: engaged, by: [system]}
+        - {from: contacted, event: decline, to: declined, by: [system, owner]}
+        - {from: engaged, event: decline, to: declined, by: [system, owner]}
+        - {from: vetted, event: decline, to: declined, by: [system]}
+
+  - name: ic_agreement
+    title: Agreement
+    plural: Agreements
+    icon: file-text
+    description: One creator's agreement for one campaign. It holds the fee, how it is paid, the usage rights, what the brand may see, the exact words the creator agreed to, and every post the creator owes. The fee is private to this record and to the owner.
+    title_field: name
+    fields:
+      - {name: name, title: Agreement, kind: text, required: true}
+      - {name: campaign, title: Campaign, kind: relation, to: ic_campaign, required: true}
+      - {name: creator, title: Creator, kind: relation, to: ic_creator, required: true}
+      - {name: fee, title: Fee for all posts, kind: money, sensitive: true}
+      - {name: advance_amount, title: Paid before posting, kind: money, sensitive: true}
+      - {name: balance_amount, title: Paid after the posts are verified, kind: money, sensitive: true}
+      - name: usage
+        title: Usage rights
+        kind: select
+        options: [organic_only, brand_repost, paid_ads]
+        help: "organic_only: the creator's own account only. brand_repost: the brand may repost it on its own pages. paid_ads: the brand may run it as an advertisement for the days given."
+      - {name: usage_days, title: Days of paid use, kind: integer}
+      - {name: exclusivity_days, title: Days the creator will not promote a competing brand, kind: integer}
+      - {name: exclusive_category, title: Category covered by exclusivity, kind: text}
+      - name: brand_sees
+        title: What the brand may see
+        kind: select
+        options: [posts_only, posts_and_results, posts_results_and_fee]
+        help: "posts_only: handle, drafts and live links. posts_and_results adds the figures with their source and date. The fee is shown to the brand only under the third option, which the creator must have agreed to in the terms."
+      - {name: offer_note, title: What is asked of the creator, kind: text, help: "In words the creator will read in the first message, such as one reel and two story sets."}
+      - {name: held_until, title: Exclusivity runs until, kind: date}
+      - {name: last_verified_on, title: Last post checked live on, kind: date}
+      - {name: terms_text, title: The exact words sent for agreement, kind: long_text}
+      - {name: terms_version, title: Version of the terms sent, kind: integer}
+      - {name: terms_agreed_version, title: Version the creator agreed to, kind: integer}
+      - {name: agreed_on, title: Agreed on, kind: date}
+      - {name: agreed_by, title: Person who recorded the agreement, kind: text}
+      - {name: brand_approved, title: Brand approved this creator, kind: boolean}
+      - {name: silent_since, title: Went quiet on, kind: date}
+      - {name: paid_total, title: Paid so far, kind: money, sensitive: true, rollup: {from: ic_payment, via: agreement, fn: sum, field: amount, states: [paid]}}
+      - {name: deliverable_count, title: Posts owed, kind: integer, rollup: {from: ic_deliverable, via: agreement, fn: count}}
+      - {name: done_count, title: Posts verified, kind: integer, rollup: {from: ic_deliverable, via: agreement, fn: count, states: [verified, measured]}}
+      - {name: final_count, title: Posts finished or closed, kind: integer, rollup: {from: ic_deliverable, via: agreement, fn: count, states: [measured, missed, cancelled]}}
+    states:
+      states:
+        - {name: shortlisted, explain: "Chosen for this campaign; waiting for the brand to approve the creator and for the owner to ask."}
+        - {name: invited, explain: "The first message is prepared or sent."}
+        - {name: talking, explain: "They answered and are interested; the owner is setting the terms."}
+        - {name: terms_sent, explain: "The exact terms are with the creator; waiting for their yes."}
+        - {name: agreed, explain: "A person recorded the creator's yes to these exact terms. Posts are confirmed and the brief goes out."}
+        - {name: working, explain: "The creator has the brief and is producing posts."}
+        - {name: silent, explain: "The creator has gone quiet with work owed. The balance is held and the owner decides."}
+        - {name: complete, explain: "Every post is finished or closed.", final: true}
+        - {name: declined, explain: "The creator said no or asked us to stop.", final: true}
+        - {name: lapsed, explain: "The creator never answered; nothing more is sent.", final: true}
+        - {name: cancelled, explain: "Stopped by the owner, with the reason kept on record.", final: true}
+      transitions:
+        - {from: shortlisted, event: invite, to: invited, by: [system]}
+        - {from: shortlisted, event: cancel, to: cancelled, by: [owner]}
+        - {from: invited, event: answered, to: talking, by: [system]}
+        - {from: invited, event: decline, to: declined, by: [system, owner]}
+        - {from: invited, event: lapse, to: lapsed, by: [owner]}
+        - {from: talking, event: send_terms, to: terms_sent, guard: "not empty(fields.terms_text) and fields.terms_version >= 1", by: [system]}
+        - {from: talking, event: decline, to: declined, by: [system, owner]}
+        - {from: talking, event: cancel, to: cancelled, by: [owner]}
+        - {from: terms_sent, event: revise, to: talking, by: [system, owner]}
+        - {from: terms_sent, event: agree, to: agreed, guard: "fields.terms_agreed_version == fields.terms_version and not empty(fields.agreed_on) and not empty(fields.agreed_by)", by: [owner]}
+        - {from: terms_sent, event: decline, to: declined, by: [system, owner]}
+        - {from: terms_sent, event: lapse, to: lapsed, by: [owner]}
+        - {from: agreed, event: start, to: working, by: [system]}
+        - {from: agreed, event: cancel, to: cancelled, by: [owner]}
+        - {from: agreed, event: decline, to: declined, by: [system, owner]}
+        - {from: working, event: go_silent, to: silent, by: [system, owner]}
+        - {from: working, event: finish, to: complete, by: [system, owner]}
+        - {from: working, event: cancel, to: cancelled, by: [owner]}
+        - {from: working, event: decline, to: declined, by: [system, owner]}
+        - {from: silent, event: return, to: working, by: [owner]}
+        - {from: silent, event: cancel, to: cancelled, by: [owner]}
+        - {from: silent, event: decline, to: declined, by: [system, owner]}
+        - {from: silent, event: finish, to: complete, by: [owner]}
+
+  - name: ic_deliverable
+    title: Post
+    plural: Posts
+    icon: image
+    description: One post a creator owes under an agreement, followed from the plan to the draft, the brand's review, approval, the live link, a person's check of the ad label, and the figures.
+    title_field: label
+    fields:
+      - {name: label, title: Post, kind: text, required: true}
+      - {name: agreement, title: Agreement, kind: relation, to: ic_agreement, required: true}
+      - {name: campaign, title: Campaign, kind: relation, to: ic_campaign, required: true}
+      - {name: creator, title: Creator, kind: relation, to: ic_creator, required: true}
+      - name: format
+        title: Format
+        kind: select
+        options: [reel, story, post, carousel]
+      - {name: draft_due_on, title: Draft due on, kind: date}
+      - {name: due_on, title: Post goes live on, kind: date, required: true}
+      - {name: draft_link, title: Where the draft is, kind: url}
+      - {name: caption, title: Draft caption, kind: long_text}
+      - {name: draft_received_on, title: Draft received on, kind: date}
+      - {name: rounds_used, title: Rounds of changes used, kind: integer}
+      - {name: change_notes, title: What the brand asked to change, kind: long_text}
+      - {name: nudges, title: Reminders sent to the creator, kind: integer}
+      - {name: post_url, title: Live link, kind: url}
+      - {name: posted_on, title: Went live on, kind: date}
+      - {name: posted_on_time, title: Went live on or before its date, kind: boolean}
+      - {name: label_seen_live, title: A person saw the ad label on the live post, kind: boolean}
+      - {name: label_right_first_time, title: The label was right when first checked live, kind: boolean}
+      - {name: verified_on, title: Checked live on, kind: date}
+      - {name: verified_by, title: Person who checked, kind: text}
+      - {name: label_fix_asked_on, title: Label fix asked on, kind: date}
+      - {name: missing_on, title: Found missing on, kind: date}
+      - {name: first_figures_asked_on, title: First figures asked on, kind: date}
+      - {name: second_figures_asked_on, title: Second figures asked on, kind: date}
+    states:
+      states:
+        - {name: planned, explain: "Part of the terms sent to the creator; not yet agreed."}
+        - {name: confirmed, explain: "The creator agreed. The draft is due."}
+        - {name: draft_in, explain: "A draft has arrived and is being checked for the ad label."}
+        - {name: in_review, explain: "The draft is with the brand."}
+        - {name: changes, explain: "The brand asked for changes; the creator is revising."}
+        - {name: round_limit, explain: "The brand asked for more rounds than were agreed. The owner decides."}
+        - {name: approved, explain: "The brand approved the draft. The creator may post on the date."}
+        - {name: posted, explain: "The creator says it is live, with a link; a person has not yet checked it."}
+        - {name: fix_label, explain: "Live without the right ad label; the creator was asked to fix it."}
+        - {name: verified, explain: "A person saw it live with the ad label. Figures are being collected."}
+        - {name: measured, explain: "Both sets of figures are in.", final: true}
+        - {name: missing, explain: "The post was taken down. The balance is held until the owner decides."}
+        - {name: missed, explain: "The post was never made. Closed by the owner.", final: true}
+        - {name: cancelled, explain: "Stopped, with the reason on the agreement.", final: true}
+      transitions:
+        - {from: planned, event: confirm, to: confirmed, by: [system]}
+        - {from: planned, event: cancel, to: cancelled, by: [system, owner]}
+        - {from: confirmed, event: draft, to: draft_in, guard: "not empty(fields.caption)", by: [system]}
+        - {from: confirmed, event: miss, to: missed, by: [owner]}
+        - {from: confirmed, event: cancel, to: cancelled, by: [system, owner]}
+        - {from: draft_in, event: send_review, to: in_review, by: [system]}
+        - {from: draft_in, event: needs_label, to: changes, by: [system]}
+        - {from: draft_in, event: cancel, to: cancelled, by: [owner]}
+        - {from: in_review, event: approve, to: approved, by: [system]}
+        - {from: in_review, event: request_changes, to: changes, by: [system]}
+        - {from: in_review, event: limit_reached, to: round_limit, by: [system]}
+        - {from: changes, event: draft, to: draft_in, guard: "not empty(fields.caption)", by: [system]}
+        - {from: changes, event: cancel, to: cancelled, by: [owner]}
+        - {from: round_limit, event: allow_round, to: changes, by: [owner]}
+        - {from: round_limit, event: approve_as_is, to: approved, by: [owner]}
+        - {from: round_limit, event: cancel, to: cancelled, by: [owner]}
+        - {from: approved, event: post, to: posted, guard: "not empty(fields.post_url) and not empty(fields.posted_on)", by: [system]}
+        - {from: approved, event: miss, to: missed, by: [owner]}
+        - {from: approved, event: cancel, to: cancelled, by: [owner]}
+        - {from: posted, event: verify, to: verified, guard: "fields.label_seen_live", by: [owner]}
+        - {from: posted, event: label_missing, to: fix_label, by: [owner]}
+        - {from: posted, event: remove, to: missing, by: [owner]}
+        - {from: fix_label, event: reposted, to: posted, by: [system]}
+        - {from: fix_label, event: miss, to: missed, by: [owner]}
+        - {from: verified, event: measure, to: measured, by: [system]}
+        - {from: verified, event: remove, to: missing, by: [owner]}
+        - {from: missing, event: repost, to: posted, by: [system]}
+        - {from: missing, event: miss, to: missed, by: [owner]}
+
+  - name: ic_review
+    title: Review
+    plural: Reviews
+    icon: check-square
+    description: One round of the brand's review of one draft. Counting these is how the rounds of changes are held to what was agreed.
+    title_field: name
+    fields:
+      - {name: name, title: Review, kind: text, required: true}
+      - {name: deliverable, title: Post, kind: relation, to: ic_deliverable, required: true}
+      - {name: round, title: Round, kind: integer, required: true}
+      - {name: sent_on, title: Sent to the brand on, kind: date}
+      - {name: decided_on, title: Brand answered on, kind: date}
+      - {name: notes, title: What the brand asked to change, kind: long_text}
+    states:
+      states:
+        - {name: sent, explain: "With the brand; waiting for an answer."}
+        - {name: approved, explain: "The brand approved the draft.", final: true}
+        - {name: changes, explain: "The brand asked for changes.", final: true}
+        - {name: lapsed, explain: "The brand did not answer; the owner followed up by hand.", final: true}
+      transitions:
+        - {from: sent, event: approve, to: approved, by: [system]}
+        - {from: sent, event: request_changes, to: changes, by: [system]}
+        - {from: sent, event: lapse, to: lapsed, by: [owner]}
+
+  - name: ic_result
+    title: Figures for a post
+    plural: Figures for posts
+    icon: bar-chart
+    description: What a post had reached at one point after it went live, as the creator's own screenshot or export, or the brand's own report, showed. Each one carries where it came from and the date it was true. Nothing here is estimated.
+    title_field: name
+    fields:
+      - {name: name, title: Figures, kind: text, required: true}
+      - {name: deliverable, title: Post, kind: relation, to: ic_deliverable, required: true}
+      - {name: campaign, title: Campaign, kind: relation, to: ic_campaign}
+      - name: window
+        title: Which set
+        kind: select
+        options: [first, second, other]
+        required: true
+      - {name: views, title: Views, kind: integer}
+      - {name: likes, title: Likes, kind: integer}
+      - {name: comments, title: Comments, kind: integer}
+      - {name: saves, title: Saves, kind: integer}
+      - {name: shares, title: Shares, kind: integer}
+      - {name: link_clicks, title: Clicks on the link, kind: integer}
+      - name: source
+        title: Where the figures came from
+        kind: select
+        options: [creator_screenshot, creator_export, brand_report, public_page]
+        required: true
+      - {name: as_of, title: Date the figures were true, kind: date, required: true}
+      - {name: confirmed_by, title: Person who checked them against the screenshot or export, kind: text}
+
+  - name: ic_payment
+    title: Creator payment
+    plural: Creator payments
+    icon: banknote
+    description: One payment the owner owes a creator under an agreement, from planned to due to paid, with the bank reference the owner records once they have paid. Chausar prepares and tracks it; the owner pays.
+    title_field: name
+    fields:
+      - {name: name, title: Payment, kind: text, required: true}
+      - {name: agreement, title: Agreement, kind: relation, to: ic_agreement, required: true}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [advance, balance]
+        required: true
+      - {name: amount, title: Amount, kind: money, required: true, sensitive: true}
+      - {name: paid_on, title: Paid on, kind: date}
+      - {name: reference, title: Bank reference, kind: text}
+    states:
+      states:
+        - {name: planned, explain: "Part of the agreement; not yet due."}
+        - {name: due, explain: "Owed now. It appears on the payment sheet for the owner to pay."}
+        - {name: paid, explain: "The owner paid it and recorded the bank reference.", final: true}
+        - {name: held, explain: "Not to be paid until the owner decides, for the reason given."}
+        - {name: void, explain: "No longer owed, with the reason on the agreement.", final: true}
+      transitions:
+        - {from: planned, event: release, to: due, by: [system]}
+        - {from: planned, event: hold, to: held, by: [system, owner]}
+        - {from: planned, event: void, to: void, by: [owner]}
+        - {from: due, event: pay, to: paid, guard: "not empty(fields.reference) and not empty(fields.paid_on)", by: [owner]}
+        - {from: due, event: hold, to: held, by: [system, owner]}
+        - {from: due, event: void, to: void, by: [owner]}
+        - {from: held, event: release, to: due, by: [owner]}
+        - {from: held, event: void, to: void, by: [owner]}

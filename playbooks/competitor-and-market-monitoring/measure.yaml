@@ -1,0 +1,139 @@
+metrics:
+  - id: captures_all
+    title: Everything looked at
+    definition: "For one client and one month: every capture, whatever happened to it."
+    query: {type: cm_capture, measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: changes_found
+    title: Things to report
+    definition: "For one client and one month: checked captures that are not an unchanged page, that is a change since last month or a page seen for the first time."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [price, product, offer, hiring, ad, review_count, news, regulatory]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: price_changes
+    title: Price lines
+    definition: "For one client and one month: checked captures of a price."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [price]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: product_changes
+    title: Product and offer lines
+    definition: "For one client and one month: checked captures of a product or an offer."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [product, offer]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: hiring_changes
+    title: Hiring lines
+    definition: "For one client and one month: checked captures of a rival's job posts."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [hiring]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: ads_seen
+    title: Advertising lines
+    definition: "For one client and one month: checked captures of a rival's published advertising."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [ad]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: reviews_seen
+    title: Review lines
+    definition: "For one client and one month: checked captures of review counts as the page published them."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [review_count]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: market_news
+    title: News and notice lines
+    definition: "For one client and one month: checked captures of news and public notices."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [news, regulatory]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: pages_unchanged
+    title: Pages found unchanged
+    definition: "For one client and one month: pages that were looked at and showed nothing new."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: checked}, {field: kind, op: in, value: [nothing_new]}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: up
+  - id: left_out
+    title: Could not be used
+    definition: "For one client and one month: captures that failed a check and were left out, each with its reason."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: rejected}], measures: [{fn: count, as: count}]}
+    per: client
+    period: captured_on
+    unit: count
+    good: down
+  - id: suggestions
+    title: Things to consider
+    definition: "For one client and one month: suggestions that rest on a checked capture of that client."
+    query: {type: cm_suggestion, where: [{field: state, op: eq, value: kept}], measures: [{fn: count, as: count}]}
+    per: client
+    period: made_on
+    unit: count
+    good: up
+  - id: briefs_made
+    title: Briefs made
+    definition: "Briefs prepared for all clients, one per client and month."
+    query: {type: cm_brief, measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: captures_waiting
+    title: Captures waiting for the check
+    definition: "Captures read but not yet checked, for all clients."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: captured}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: rejected_total
+    title: Captures left out
+    definition: "Captures left out for all clients; each has its reason on it."
+    query: {type: cm_capture, where: [{field: state, op: eq, value: rejected}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: active_clients
+    title: Active clients
+    definition: "Clients whose briefs are being made each month."
+    query: {type: cm_client, where: [{field: state, op: eq, value: active}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: Brief desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: clients, kind: stat, title: Active clients, metric: active_clients, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: waiting, kind: stat, title: Captures waiting for the check, metric: captures_waiting, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: left, kind: stat, title: Captures left out, metric: rejected_total, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: briefs, kind: stat, title: Briefs made, metric: briefs_made, layout: {x: 0, y: 2, w: 4, h: 2}}
+improvement:
+  - id: monthly-review
+    cadence: monthly
+    reads: [changes_found, pages_unchanged, left_out]
+    question: For each client, how many lines did the month give, how many pages were left out and why, and which lines did the client say it used?
+    who: owner
+    may_change:
+      - The pages listed for a rival, and the wording of lines, which you approve.
+  - id: economics-check
+    cadence: quarterly
+    reads: [active_clients, briefs_made]
+    question: Do your own minutes per rival match the assumptions behind your fee?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured figures.

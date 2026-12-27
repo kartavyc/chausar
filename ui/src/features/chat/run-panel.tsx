@@ -1,0 +1,333 @@
+/** How something was made: who, with what, how long it took, what it cost, and every step. */
+import { Square } from "lucide-react";
+import { type Run, type RunCall, useAction, useOp } from "@/engine";
+import { t, tn } from "@/i18n";
+import {
+  Button,
+  Code,
+  Elapsed,
+  ErrorNote,
+  Facts,
+  Field,
+  Input,
+  List,
+  Load,
+  Row,
+  Section,
+  Select,
+  Switch,
+  prefs,
+  useStore,
+  StateIcon,
+  StateLabel,
+  Textarea,
+  Time,
+  type Tone,
+  count,
+  cost,
+  duration,
+  toast,
+} from "@/kit";
+import type { PanelProps } from "@/shell/feature";
+import { usePanelNotes } from "@/shell/panel-tabs";
+import { Panel } from "@/shell/panel";
+import { useWho } from "@/features/agents/use-agents";
+import { Helpers } from "./helpers";
+import { privateStep, toolCounts, toolName } from "./tool-names";
+import { told } from "./steps";
+import { useLayoutEffect, useState } from "react";
+import { agentName } from "@/features/agents/names";
+import { useMay, useOwner } from "@/shell/role";
+
+const toneOf: Record<RunCall["state"], Tone> = {
+  started: "working",
+  asked: "needs",
+  done: "done",
+  failed: "trouble",
+  lost: "quiet",
+};
+
+/** States the engine lets the owner continue from (`runs.resume`). */
+const stuck: Run["state"][] = ["blocked", "waiting", "failed", "over_budget"];
+
+const stoppedAt = (run: Run) => JSON.stringify([run.id, run.state, run.turn, run.ended_at]);
+
+/** Go on with a note, and with more to use when a limit stopped it. */
+function CarryOn({ run }: { run: Run }) {
+  const tabs = usePanelNotes();
+  const saved = tabs?.notes;
+  const save = tabs?.save;
+  const revision = stoppedAt(run);
+  const prior = saved?.revision === revision ? saved : undefined;
+  const resume = useAction("runs.resume", {
+    quiet: true,
+    onSuccess: () => {
+      tabs?.clearNote(revision);
+      toast(t("It carries on"));
+    },
+  });
+  const [note, setNote] = useState(prior?.note ?? "");
+  const over = run.state === "over_budget";
+  const [turns, setTurns] = useState(prior?.turns ?? "");
+  const [tokens, setTokens] = useState(prior?.tokens ?? "");
+  const [minutes, setMinutes] = useState(prior?.minutes ?? "");
+  const [dollars, setDollars] = useState(prior?.dollars ?? "");
+  useLayoutEffect(() => {
+    if (!resume.isSuccess) save?.({ revision, note, turns, tokens, minutes, dollars });
+  }, [save, revision, note, turns, tokens, minutes, dollars, resume.isSuccess]);
+  const num = (x: string) => (x.trim() && Number.isFinite(Number(x)) ? Number(x) : null);
+  const [dollarPart = "", fraction = ""] = dollars.trim().split(".");
+  const micros = dollars.trim() ? Number(dollarPart + fraction.padEnd(6, "0")) : null;
+  const invalid =
+    over &&
+    ([turns, tokens].some(
+      (n) => n.trim() && (!/^\d+$/.test(n.trim()) || !Number.isSafeInteger(+n) || +n <= 0),
+    ) ||
+      (minutes.trim() &&
+        (!/^\d*\.?\d+$/.test(minutes.trim()) ||
+          !Number.isSafeInteger(Math.round(+minutes * 60)) ||
+          Math.round(+minutes * 60) < 1)) ||
+      (dollars.trim() &&
+        (!/^\d*\.?\d{1,6}$/.test(dollars.trim()) || !Number.isSafeInteger(micros) || !micros)));
+  const used = run.used;
+  const may = useMay("runs.resume");
+  // More to use is the owner's to give; others see why it stopped.
+  const owner = useOwner();
+  if (!may) return null;
+  if (over && !owner)
+    return (
+      <p className="mb-6 rounded-md border border-line p-3 text-sm text-fg2">
+        {t("It stopped at a limit. Only the owner can give it more.")}
+      </p>
+    );
+  return (
+    <form
+      className="mb-6 flex flex-col gap-3 rounded-md border border-line p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (invalid) return;
+        const budget = over
+          ? {
+              turns: num(turns),
+              tokens: num(tokens),
+              seconds: num(minutes) === null ? null : Math.round((num(minutes) ?? 0) * 60),
+              cost_micros: micros,
+            }
+          : null;
+        resume.mutate({ id: run.id, note: note.trim() || null, budget });
+      }}
+    >
+      <Field label={t("Anything it should know before it goes on")}>
+        <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      {over && (
+        <>
+          <p className="text-sm text-mute">
+            {t("It stopped at a limit. Its limits now: {limits}. Give it more where it ran out.", {
+              limits:
+                [
+                  run.budget.turns != null &&
+                    tn(run.budget.turns, "{n} turn", "{n} turns", { n: count(run.budget.turns) }),
+                  run.budget.tokens != null &&
+                    tn(run.budget.tokens, "{n} token", "{n} tokens", { n: count(run.budget.tokens) }),
+                  run.budget.seconds != null && duration(run.budget.seconds * 1000),
+                  run.budget.cost_micros != null && cost(run.budget.cost_micros),
+                ]
+                  .filter(Boolean)
+                  .join(", ") || t("none"),
+            })}
+            {used.cost_micros ? ` ${t("Used so far: {cost}.", { cost: cost(used.cost_micros) })}` : ""}
+          </p>
+          <p className="text-sm text-fg2">{t("Enter new totals. Leave a field blank to keep its limit.")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t("Turns")}>
+              <Input inputMode="numeric" value={turns} onChange={(e) => setTurns(e.target.value)} />
+            </Field>
+            <Field label={t("Tokens")}>
+              <Input inputMode="numeric" value={tokens} onChange={(e) => setTokens(e.target.value)} />
+            </Field>
+            <Field label={t("Minutes")}>
+              <Input inputMode="decimal" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+            </Field>
+            <Field label={t("US dollars")}>
+              <Input inputMode="decimal" value={dollars} onChange={(e) => setDollars(e.target.value)} />
+            </Field>
+          </div>
+        </>
+      )}
+      {resume.error && <ErrorNote error={resume.error} />}
+      {invalid && (
+        <p role="alert" className="text-sm text-fail">
+          {t("Use positive numbers. Turns and tokens must be whole numbers.")}
+        </p>
+      )}
+      <div>
+        <Button type="submit" disabled={Boolean(invalid)} busy={resume.isPending}>
+          {t("Carry on")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function RunPanel({ id }: PanelProps) {
+  const run = useOp("runs.get", { id });
+  const calls = useOp("runs.calls", { id }, { topics: ["messages"] });
+  const stop = useAction("runs.stop");
+  const mayStop = useMay("runs.stop");
+  const { byId } = useWho();
+  return (
+    <Panel title={t("How this was made")} tabTitle={run.error ? null : run.data?.title}>
+      <Load query={run}>
+        {(r) => {
+          const open = !r.ended_at;
+          const used = r.used;
+          const tokens = (used.input_tokens ?? 0) + (used.output_tokens ?? 0);
+          return (
+            <>
+              <p className="text-read font-medium">{r.title}</p>
+              <div className="mb-5 mt-1 flex items-center gap-3 text-sm text-mute">
+                <StateLabel state={r.state} />
+                {open && r.started_at && <Elapsed since={r.started_at} />}
+                {open && mayStop && (
+                  <Button size="sm" icon={Square} className="ml-auto" onClick={() => stop.mutate({ id })}>
+                    {t("Stop")}
+                  </Button>
+                )}
+              </div>
+              {r.error && <ErrorNote className="mb-5" error={r.error} />}
+              {stuck.includes(r.state) && <CarryOn key={stoppedAt(r)} run={r} />}
+              <Facts
+                rows={[
+                  [t("Done by"), agentName(byId.get(r.agent_id))],
+                  [t("Model"), r.choice.model || r.choice.provider_id || t("The default one")],
+                  [t("Started"), r.started_at ? <Time key="s" at={r.started_at} /> : t("Not yet")],
+                  [t("Took"), r.started_at && r.ended_at ? spent(r.ended_at - r.started_at) : null],
+                  [t("Tokens"), tokens > 0 ? count(tokens) : null],
+                  [t("Cost"), used.cost_micros ? cost(used.cost_micros) : null],
+                ]}
+              />
+              <Helpers run={r} />
+              <Section title={t("Steps")} className="mt-7">
+                <Load
+                  query={calls}
+                  empty={
+                    <p className="py-2 text-mute">
+                      {t("No tool calls recorded here. Check the reply for steps reported by your AI.")}
+                    </p>
+                  }
+                >
+                  {(list) => <Actions key={r.id} list={list} />}
+                </Load>
+              </Section>
+            </>
+          );
+        }}
+      </Load>
+    </Panel>
+  );
+}
+
+function Actions({ list }: { list: RunCall[] }) {
+  const named = useStore(prefs, (p) => p.showToolNames === true);
+  const [changed, toggle] = useState(false);
+  const changes = list.filter((c) => c.state === "done" && c.effect !== "read" && c.effect !== "fetch");
+  const applied = changed && !!changes.length;
+  return (
+    <>
+      <Switch
+        label={t("Show exact tool names")}
+        checked={named}
+        onChange={(showToolNames) => prefs.set((p) => ({ ...p, showToolNames }))}
+      />
+      {!!changes.length && (
+        <Button size="sm" className="mt-2" aria-pressed={applied} onClick={() => toggle(!applied)}>
+          {applied ? t("Show all steps") : t("Show completed actions ({n})", { n: changes.length })}
+        </Button>
+      )}
+      <Calls key={String(named) + String(applied)} list={applied ? changes : list} named={named} />
+    </>
+  );
+}
+
+function Calls({ list, named }: { list: RunCall[]; named: boolean }) {
+  const [filter, select] = useState<string>("");
+  const counts = named ? toolCounts(list) : new Map<string, number>();
+  const active = counts.has(filter) ? filter : "";
+  const shown = active ? list.filter((c) => c.name === active) : list;
+  return (
+    <>
+      {named && (
+        <>
+          {counts.size > 1 && (
+            <div className="mt-3">
+              <Select
+                label={t("Filter by exact tool name")}
+                className="w-full"
+                value={active || "*"}
+                onChange={(v) => select(v === "*" ? "" : v)}
+                options={[
+                  { value: "*", label: t("All tools ({n})", { n: list.length }) },
+                  ...[...counts].map(([name, n]) => ({ value: name, label: name + " (" + n + ")" })),
+                ]}
+              />
+            </div>
+          )}
+          <p className="mt-2 text-xs text-mute">
+            {t("Recorded calls only. Times include any wait for approval.")}
+          </p>
+        </>
+      )}
+      <List className="mt-2" aria-label={t("Recorded calls")}>
+        {shown.map((c) => (
+          <Call key={c.id} c={c} named={named} />
+        ))}
+      </List>
+    </>
+  );
+}
+function spent(ms: number) {
+  if (ms <= 0) return null;
+  return ms < 1000 ? t("{n} ms", { n: ms }) : duration(ms);
+}
+function Call({ c, named }: { c: RunCall; named: boolean }) {
+  const [open, setOpen] = useState(false);
+  const name = toolName(c.name);
+  const details = name && !privateStep(name) && (c.input !== undefined || c.output !== undefined);
+  const span = c.state === "done" || c.state === "failed" ? spent(c.updated_at - c.created_at) : null;
+  const status = {
+    started: t("Working"),
+    asked: t("Waiting for approval"),
+    done: t("Done"),
+    failed: t("Did not work"),
+    lost: t("Cut short"),
+  }[c.state];
+  return (
+    <Row
+      stack
+      lead={<StateIcon tone={toneOf[c.state]} />}
+      title={told(c)}
+      sub={
+        <span className="block whitespace-normal">
+          {named && name && (
+            <code className="block text-xs text-fg2 wrap-anywhere" dir="ltr">
+              {name}
+            </code>
+          )}
+          <span className="text-xs text-mute">
+            {[status, span, named && t("Turn {n}", { n: c.turn })].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+      }
+      meta={<Time at={c.created_at} clock />}
+      onOpen={details ? () => setOpen(!open) : undefined}
+    >
+      {details && open && (
+        <div className="flex flex-col gap-2 pb-3 pl-10">
+          {c.input !== undefined && <Code value={c.input} />}
+          {c.output !== undefined && <Code value={c.output} />}
+        </div>
+      )}
+    </Row>
+  );
+}

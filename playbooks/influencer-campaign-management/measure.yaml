@@ -1,0 +1,94 @@
+metrics:
+  - id: posts_live
+    title: Posts checked live
+    definition: "For one campaign: posts a person has seen live with the ad label and recorded as checked, including those whose figures are in."
+    query: {type: ic_deliverable, where: [{field: state, op: in, value: [verified, measured]}], measures: [{fn: count, as: count}]}
+    per: campaign
+    unit: count
+    good: up
+  - id: posts_on_time
+    title: Posts that went live on or before their date
+    definition: "For one campaign: posts checked live whose live date was on or before the date agreed."
+    query: {type: ic_deliverable, where: [{field: state, op: in, value: [verified, measured]}, {field: posted_on_time, op: eq, value: true}], measures: [{fn: count, as: count}]}
+    per: campaign
+    unit: count
+    good: up
+  - id: label_right_first_time
+    title: Posts with the ad label right when first checked live
+    definition: "For one campaign: posts checked live where the person saw the ad label the first time they looked."
+    query: {type: ic_deliverable, where: [{field: state, op: in, value: [verified, measured]}, {field: label_right_first_time, op: eq, value: true}], measures: [{fn: count, as: count}]}
+    per: campaign
+    unit: count
+    good: up
+  - id: creators_completed
+    title: Creators who completed every post in their agreement
+    definition: "For one campaign: agreements in which every post was checked live. This is the count the per-creator fee is charged on."
+    query: {type: ic_agreement, where: [{field: state, op: eq, value: complete}], measures: [{fn: count, as: count}]}
+    per: campaign
+    period: last_verified_on
+    unit: count
+    good: up
+  - id: creators_in_campaign
+    title: Creators in the campaign
+    definition: "For one campaign: agreements that were agreed, whether or not they are finished."
+    query: {type: ic_agreement, where: [{field: state, op: in, value: [agreed, working, silent, complete]}], measures: [{fn: count, as: count}]}
+    per: campaign
+    unit: count
+    good: up
+  - id: fees_committed
+    title: Creator fees agreed
+    definition: "For one campaign: the sum of the fees in agreements that were agreed. Only the owner and the brand's own total are shown; no single creator's fee is shown to another creator."
+    query: {type: ic_agreement, where: [{field: state, op: in, value: [agreed, working, silent, complete]}], measures: [{fn: sum, field: fee, as: total}]}
+    per: campaign
+    unit: INR
+    good: up
+  - id: creator_payments_paid
+    title: Creator payments paid
+    definition: Payments the owner has paid and recorded with a bank reference.
+    query: {type: ic_payment, where: [{field: state, op: eq, value: paid}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: payments_due
+    title: Creator payments due
+    definition: Payments owed now and not yet recorded as paid.
+    query: {type: ic_payment, where: [{field: state, op: eq, value: due}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: posts_waiting_for_brand
+    title: Drafts waiting for the brand
+    definition: Drafts that have gone to the brand and not been answered.
+    query: {type: ic_deliverable, where: [{field: state, op: eq, value: in_review}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: desk
+    title: Campaign desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: due, kind: stat, title: Payments due, metric: payments_due, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: waiting, kind: stat, title: Drafts waiting for a brand, metric: posts_waiting_for_brand, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: paid, kind: stat, title: Creator payments paid, metric: creator_payments_paid, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - id: attention
+            kind: queue
+            title: Posts that need you
+            query: {type: ic_deliverable, where: [{field: state, op: in, value: [round_limit, fix_label, missing, posted]}], sort: [{field: due_on, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: campaign-review
+    cadence: monthly
+    reads: [posts_live, posts_on_time, label_right_first_time, creators_completed]
+    question: Which kinds of creator, which brief wording and which brands lead to posts that are late or need the label put right?
+    who: owner
+    may_change:
+      - New wording for the brief template or the creator messages, which you approve before it replaces the message.
+      - The reminder gaps and the days a creator has to fix a label, through your answers.
+  - id: economics-check
+    cadence: quarterly
+    reads: [creators_completed, fees_committed]
+    question: Do your own hours per creator and the average creator fee match the assumptions behind your prices?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured hours and fees.
+      - Prices change only when you set new answers.

@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: interview-practice
+version: 1.0.0
+title: Interview practice
+summary: Builds a mock interview from a role brief and checks answers against past work.
+category: careers
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [careers]

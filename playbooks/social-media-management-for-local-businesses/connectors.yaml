@@ -1,0 +1,18 @@
+connectors:
+  - id: mail
+    title: Your own mailbox
+    why: Notes, the monthly list, changes, reports and invoices to shops leave from your mailbox.
+    tools: []
+    manual: Without it nothing is sent to shops.
+  - id: facebook_page
+    title: A shop's Facebook Page
+    why: Posts can go out from the shop's own Page, on the day, once the shop gave your account access.
+    tools: []
+    optional: true
+    manual: Without a connected Page you get the day's list of approved posts and post them yourself, for example in Meta Business Suite, and put the address where each is live on the post.
+  - id: instagram
+    title: A shop's Instagram professional account
+    why: Posts can go out from the shop's own account, with the picture on a public web address.
+    tools: []
+    optional: true
+    manual: Without a connected account you get the same list and post by hand.

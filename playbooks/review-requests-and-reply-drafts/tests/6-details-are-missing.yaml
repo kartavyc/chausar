@@ -1,0 +1,46 @@
+# Each ordinary reason for not asking is tried once by itself, then a business missing its review link is refused a start, and the wording checks are run against the request as it renders for a good visit.
+id: "details-are-missing"
+title: "Customers with no agreement, no number, no email or an old visit are not asked; a business with no review link is not started"
+kind: "missing_information"
+today: "2027-01-07"
+fixtures: ["fixtures/oak.yaml", "fixtures/customers.yaml"]
+steps:
+  - {"check": {"id": "customer_agreed", "record": "v-nonagree", "expect": "fail"}}
+  - {"check": {"id": "customer_agreed", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "customer_not_related", "record": "v-staff", "expect": "fail"}}
+  - {"check": {"id": "customer_not_related", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "visit_proved", "record": "v-noproof", "expect": "fail"}}
+  - {"check": {"id": "visit_proved", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "visit_recent", "record": "v-old", "expect": "fail"}}
+  - {"check": {"id": "visit_recent", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "contact_known", "record": "v-noemail", "expect": "fail"}}
+  - {"check": {"id": "contact_known", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "request_no_reward", "message": "review-request", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "request_neutral", "message": "review-request", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "request_can_stop", "message": "review-request", "record": "v-good", "expect": "pass"}}
+  - {"check": {"id": "request_no_reward", "record": "v-good", "with": {"text": "Leave us a five-star review and get a discount on your next visit."}, "expect": "fail"}}
+  - {"check": {"id": "request_neutral", "record": "v-good", "with": {"text": "We hope you loved your visit. Leave us a five-star review here: https://g.page/r/oakstreet-example/review. Reply stop to opt out."}, "expect": "fail"}}
+  - {"check": {"id": "request_can_stop", "record": "v-good", "with": {"text": "Please tell us what you honestly thought of your visit."}, "expect": "fail"}}
+  - {"call": {"op": "playbooks.move", "input": {"installation": "$installation", "record": "$fixture:pushy", "event": "start"}, "expect": {"code": "invalid_input"}}}
+  - {"call": {"op": "playbooks.move", "input": {"installation": "$installation", "record": "$fixture:unsure", "event": "start"}, "expect": {"code": "invalid_input"}}}
+  - {"call": {"op": "playbooks.move", "input": {"installation": "$installation", "record": "$fixture:bare", "event": "start"}, "expect": {"code": "invalid_input"}}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "take-visits", "choices": {"problems": "noted"}, "input": {"business_id": "$fixture:oak", "csv": "Name,Email,Visit date,Bill or booking number,Agreed to be contacted,Staff or family\nWes Dias,wes@mail.example,not a date,OS-77,yes,no\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_business", "where": [{"field": "rows_not_read", "op": "eq", "value": 1}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_spice"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_spice", "to": {"type": "rv_business", "id": "$fixture:bare"}}, "expect": {}}}
+  - {"check": {"id": "ready_to_start", "record": "bare", "expect": "fail"}}
+  - {"check": {"id": "ready_to_start", "record": "oak", "expect": "pass"}}
+  - {"workflow": {"id": "start-business", "input": {"business_id": "$fixture:bare"}, "choices": {"not_ready": "noted"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:bare"}, "expect": {"output": {"state": "onboarding"}}}}
+  - {"call": {"op": "sandbox.connect", "input": {"ids": ["con_oak"]}, "expect": {}}}
+  - {"call": {"op": "sandbox.belongs", "input": {"id": "con_oak", "to": {"type": "rv_business", "id": "$fixture:oak"}}, "expect": {}}}
+  - {"workflow": {"id": "request-run", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "skipped"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 5}}]}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "rv_customer", "where": [{"field": "business", "op": "eq", "value": "$fixture:oak"}, {"field": "state", "op": "eq", "value": "asked"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 1}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:v-bare"}, "expect": {"output": {"state": "listed"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:v-good", "fields": {"dropped": true}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"next_hours": {"hours": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "asha@mail.example", "contains": "honestly thought"}, "expect": {"output": {"count": 0}}}}

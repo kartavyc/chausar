@@ -1,0 +1,153 @@
+format: 1
+id: competitor-and-market-monitoring
+version: 0.1.0
+title: Monthly competitor brief
+summary: Read a client's named competitors' public pages each month, keep a saved copy and a dated address for everything seen, and send one short brief.
+category: research
+tags: [competitors, market-research, monitoring, brief, public-pages]
+publisher:
+  name: Chausar
+  id: chausar
+licence: CC-BY-4.0
+languages: [en]
+icon: search
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+
+parameters:
+  - id: business_name
+    question: What is your research desk called, as clients will see it?
+    kind: text
+    sample: Watchpost Research
+    shareable: false
+  - id: owner_name
+    question: What name do you sign your own emails with?
+    kind: text
+    sample: Kavita Rane
+    shareable: false
+  - id: city
+    question: Which city do you work from and look for clients in?
+    kind: text
+    sample: Pune
+  - id: desk_mailbox
+    question: Which of your own connected mailboxes writes to clients?
+    help: Your own mailbox. Every message waits for your approval before it leaves.
+    kind: connection
+    sample: con_desk
+  - id: monthly_fee
+    question: What do you charge a client each month for the brief on its competitors?
+    help: Time your own minutes on the first client before you fix it. What software and listed sellers charge is in the sources.
+    kind: money
+    sample: "9000"
+  - id: part_months
+    question: For the month a client starts and the month it leaves, do you charge the full month or only the days you worked?
+    help: "Full month charges the whole month; By days charges the share of the month's days the client was active."
+    kind: select
+    options: [full, by_days]
+    sample: by_days
+  - id: max_competitors
+    question: How many competitors does the monthly fee cover for one client?
+    help: A client that names more is not started until you have agreed another price with it.
+    kind: integer
+    default: 5
+  - id: stale_days
+    question: How many days old may a page capture be when the brief is made?
+    help: A capture older than this is left out of the brief, never described as this month's.
+    kind: integer
+    default: 35
+  - id: payment_terms_days
+    question: How many days does a client have to pay your invoice?
+    kind: integer
+    default: 7
+  - id: payment_details
+    question: How should clients pay you? Give the account name and UPI id or bank details exactly as they should appear on your invoice note.
+    help: Printed on the note that goes with your invoice. Never a password or a card number.
+    kind: text
+    sample: "Watchpost Research, UPI watchpost@okaxis"
+    shareable: false
+  - id: tax_treatment
+    question: Is GST added to your invoices? Choose None if you are not registered, IGST for clients in another state, or CGST and SGST for clients in your own state.
+    help: Your accountant decides this.
+    kind: select
+    options: [none, igst, cgst_sgst]
+    default: none
+  - id: tax_rate
+    question: At what GST rate, in percent?
+    help: Only used when GST is added.
+    kind: percent
+    required: false
+    sample: "18"
+  - id: service_code
+    question: What is the HSN or SAC code of your service? It is printed on every invoice when GST is added.
+    help: Your accountant gives you the code. It is only used when GST is added; leave it empty when you are not registered.
+    kind: text
+    required: false
+    sample: "998399"
+  - id: reverse_charge
+    question: Do your clients pay the GST on your service themselves (reverse charge)?
+    help: Almost never. Answer no unless your accountant says otherwise. Only used when GST is added.
+    kind: boolean
+    default: false
+
+permissions:
+  - id: read-public-pages
+    title: The researcher may read public pages and keep a copy of what it read
+    why: The monthly look at each competitor reads the competitor's own public pages and keeps the text it read in your files as the saved copy. It never signs in, fills in a form or clicks through a page.
+    rule: allow
+    tools: [browser.read, files.write]
+    agents: [researcher]
+    count_per_day: 300
+  - id: no-clicking-through
+    title: The researcher never acts on a page
+    why: Acting on a page (typing, clicking, uploading) could sign in to somebody else's site or fill in a form. Reading is all this work needs.
+    rule: deny
+    tools: [browser.open]
+    agents: [researcher, analyst]
+  - id: no-direct-send
+    title: No agent ever sends an email itself
+    why: Every message goes through outreach, which checks do-not-contact lists and sending hours and holds the exact text for your approval.
+    rule: deny
+    tools: [inbox.send]
+    agents: [researcher, analyst]
+  - id: ask-invoices
+    title: Ask before issuing any invoice to a client
+    why: Your invoices carry your prices. You see each one before it is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+
+sources:
+  - id: keeptabz
+    title: KeepTabz pricing
+    publisher: Capterra
+    url: https://www.capterra.com/p/10037825/KeepTabz/pricing/
+    review_by: "2027-06-30"
+    supports: A competitor-tracking tool sells alerts on pricing-page and news changes from about USD 49.99 a month, billed in dollars. A listing page, so the price is the vendor's claim. Read on 16 December 2026.
+  - id: beaconmon
+    title: Beaconmon
+    publisher: Capterra
+    url: https://www.capterra.com/p/10044654/Beaconmon/
+    review_by: "2027-06-30"
+    supports: Another page-change tool, from about USD 29 a month. A listing page. Read on 16 December 2026.
+  - id: ripplewatch
+    title: Ripplewatch
+    publisher: Capterra
+    url: https://www.capterra.com/p/10182398/Ripplewatch/
+    review_by: "2027-06-30"
+    supports: A mid-priced tool that tracks seven competitors from about USD 149 a month, which is what a small business compares an analyst-written brief against. A listing page. Read on 16 December 2026.
+  - id: changedetection
+    title: changedetection.io, a tool that watches public pages for changes
+    publisher: dgtlmoon, on GitHub
+    url: https://github.com/dgtlmoon/changedetection.io
+    review_by: "2027-06-30"
+    supports: An open-source tool (Apache-2.0) that can watch public pages for changes. It shows that such watching is done by software today; it says nothing about the rules of any site that is watched. Nothing here uses it yet.
+  - id: dpdp-analysis
+    title: India's data protection act and rules, an analysis
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-03-31"
+    supports: A secondary analysis saying that a named person's details are personal data and that the notice and consent duties start on 13 May 2027. Not legal advice; a lawyer must confirm. Read on 16 December 2026.
+
+changes:
+  - "0.1.0: written from the research note; run only against stand-in mailboxes and invented pages."

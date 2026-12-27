@@ -1,0 +1,161 @@
+{
+ "id": "record-extension",
+ "title": "Record a date a notification moved",
+ "summary": "When a notification moves a date, record the new date with the notification's number on the item. The reminders for it start again from the new date. The next date of a repeating item still follows the rule, not the moved date.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "item_id",
+    "label": "Item",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "new_due_on",
+    "label": "The new date",
+    "kind": "date"
+   },
+   {
+    "id": "notification",
+    "label": "The notification's number or page",
+    "kind": "text"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "item",
+    "kind": "tool",
+    "title": "The item",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.item_id }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "given",
+    "kind": "condition",
+    "title": "New date and notification given?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ trigger.new_due_on }}",
+       "op": "not_empty"
+      },
+      {
+       "value": "{{ trigger.notification }}",
+       "op": "not_empty"
+      }
+     ]
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "missing",
+    "kind": "human",
+    "title": "{{ nodes.item.output.title }}: the date was not moved. It ne",
+    "config": {
+     "question": "{{ nodes.item.output.title }}: the date was not moved. It needs the new date and the notification's number or page, so the item can say why it differs from the rule.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "set",
+    "kind": "tool",
+    "title": "Move the date",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.item_id }}",
+      "fields": {
+       "due_on": "{{ trigger.new_due_on }}",
+       "extension_note": "{{ trigger.notification }}",
+       "reminders_sent": 0
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Moved",
+    "config": {},
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "left",
+    "kind": "end",
+    "title": "Not moved",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "item"
+   },
+   {
+    "from": "item",
+    "to": "given"
+   },
+   {
+    "from": "given",
+    "to": "set",
+    "port": "yes"
+   },
+   {
+    "from": "given",
+    "to": "missing",
+    "port": "no"
+   },
+   {
+    "from": "missing",
+    "to": "left"
+   },
+   {
+    "from": "set",
+    "to": "done"
+   }
+  ]
+ }
+}

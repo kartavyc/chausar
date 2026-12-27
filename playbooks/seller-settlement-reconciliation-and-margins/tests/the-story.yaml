@@ -1,0 +1,360 @@
+# The deciding scenario. Every model answer and agent answer is scripted and says so in the correspondence; every approval and choice is the scenario's, standing in for the owner as a test. The seller, products, orders and amounts are all invented.
+id: the-story
+title: A practitioner introduces a seller, and the desk delivers the seller's first month
+kind: normal
+fixtures: [fixtures/found-practitioners.yaml]
+model:
+  - {when: "- not_now:", step: 3, data: {intent: interested, summary: "Introduces Kaveri Home Goods and asks us to write to Kaveri Menon.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 3, data: {intent: introduces_seller, summary: "Introduces Kaveri Home Goods and asks us to write to Kaveri Menon.", asks_to_stop: false}}
+  - when: "has introduced a seller to us"
+    step: 3
+    data: {"business_name": "Kaveri Home Goods", "contact_name": "Kaveri Menon", "email": "kaveri@kaverihome.example", "said": "A seller of candles, mugs and towels on Amazon who cannot make her payouts add up."}
+  - {when: "- not_now:", step: 7, data: {intent: interested, summary: "Describes 640 orders a month on Amazon, exports reports, GST registered, marketplace sales only.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 7, data: {intent: tells_about_business, summary: "Describes 640 orders a month on Amazon, exports reports, GST registered, marketplace sales only.", asks_to_stop: false}}
+  - when: "has described their marketplace business"
+    step: 7
+    data: {"monthly_orders": 640, "marketplaces_text": "Amazon", "downloads_reports": true, "gst_registered": true, "cash_sales_mixed": false, "wants_figures_changed": false}
+  - {when: "- not_now:", step: 10, data: {intent: interested, summary: "Agrees to go ahead.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 10, data: {intent: accepts, summary: "Agrees to go ahead.", asks_to_stop: false}}
+  - {when: "- not_now:", step: 13, data: {intent: interested, summary: "Answers the four onboarding questions.", asks_to_stop: false}}
+  - {when: Say what they mean, step: 13, data: {intent: answers_questions, summary: "Answers the four onboarding questions.", asks_to_stop: false}}
+  - when: "has answered our onboarding questions"
+    step: 13
+    data: {"contact_name": "Kaveri Menon", "main_marketplace": "amazon", "claims_input_credit": false, "gst_filed_by": "Sharma and Co"}
+steps:
+  - workflow:
+      id: find-practitioners
+      answers: {"search": {"recorded": 2}}
+      expect: {}
+  - approve: {expect: 1}
+  - reply:
+      from: "mandar@bhidejain-tax.example"
+      text: "Thank you for writing. One of my clients, Kaveri Home Goods, sells candles, mugs and towels on Amazon and cannot make her payouts add up. Please write to Kaveri Menon at kaveri@kaverihome.example and mention my name."
+      expect: reply
+  - answer: {workflow: practitioner-replies, step: agree, choice: write}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "kaveri@kaverihome.example"
+      text: "Hello, thank you. We get about 640 orders a month on Amazon and I download the reports every month. We are GST registered. Our books only hold marketplace sales."
+      expect: reply
+  - answer: {workflow: seller-replies, step: send_q, choice: send}
+  - approve: {expect: 1}
+  - reply:
+      from: "kaveri@kaverihome.example"
+      text: "This sounds right for us. We would like to go ahead."
+      expect: reply
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - reply:
+      from: "kaveri@kaverihome.example"
+      text: "1. Kaveri Menon. 2. Amazon. 3. No, we do not claim input credit on the fees. 4. Sharma and Co. The fee card and cost sheet are attached."
+      expect: reply
+  - answer: {workflow: seller-replies, step: confirm_answers, choice: store}
+  - workflow:
+      id: open-month
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        marketplace: "amazon"
+        month: "2026-11"
+        due_on: "2026-12-10"
+      expect: {}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/fee-card.csv", "text": "SKU,Commission %,Fixed fee,Shipping fee,Reverse shipping fee,GST on fees %\nKHG-CAND-01,15%,20.00,50.00,60.00,18%\nKHG-MUG-02,10,20.00,45.00,55.00,18\nKHG-TOWEL-03,12,25.00,70.00,80.00,18%\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "rates"
+        path: "kaveri/fee-card.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "rates"
+        path: "kaveri/fee-card.csv"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/landed-costs.csv", "text": "SKU,Landed cost per unit\nKHG-CAND-01,400.00\nKHG-MUG-02,220.00\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "costs"
+        path: "kaveri/landed-costs.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "costs"
+        path: "kaveri/landed-costs.csv"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.update
+      input:
+        id: "$record:ss_seller:Kaveri Home Goods"
+        fields: {address: "8 Weaver Street, Jaipur 302001", region: Rajasthan}
+      expect: {}
+  - workflow:
+      id: start-seller
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_seller:Kaveri Home Goods"}
+      expect: {"output": {"state": "active"}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/ad-spend-november.csv", "text": "SKU,Ad spend\nKHG-CAND-01,300.00\nKHG-MUG-02,150.00\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "ads"
+        path: "kaveri/ad-spend-november.csv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "ads"
+        path: "kaveri/ad-spend-november.csv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/settlement-november.tsv", "text": "settlement-id\tsettlement-start-date\tsettlement-end-date\tdeposit-date\ttotal-amount\tcurrency\ttransaction-type\torder-id\tmerchant-order-id\tadjustment-id\tshipment-id\tmarketplace-name\tamount-type\tamount-description\tamount\tfulfillment-id\tposted-date\tposted-date-time\torder-item-code\tmerchant-order-item-id\tmerchant-adjustment-item-id\tsku\tquantity-purchased\tpromotion-id\nS-5001\t2026-11-01\t2026-11-15\t2026-11-16\t5,120.10\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tCommission\t-70.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-24.30\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t-500.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemPrice\tTax\t-90.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tCommission\t50.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tReverse shipping fee\t-75.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-4.50\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t5.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tTaxes\tTDS\t0.50\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5002\t2026-11-16\t2026-11-30\t2026-12-01\t4,367.00\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t-2,000.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemPrice\tTax\t-360.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tCommission\t240.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tReverse shipping fee\t-80.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t28.80\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tTaxes\tTDS\t2.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tCommission\t-300.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-66.60\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tAdjustment\t403-9999\t\t\t\tAmazon.in\tOther\tAdjustment\t-120.00\tMFN\t2026-11-27\t\t\t\t\t\t1\t\nS-5003\t2026-12-01\t2026-12-04\t2026-12-05\t448.80\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "settlement"
+        path: "kaveri/settlement-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "settlement"
+        path: "kaveri/settlement-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/settlement-november.tsv", "text": "settlement-id\tsettlement-start-date\tsettlement-end-date\tdeposit-date\ttotal-amount\tcurrency\ttransaction-type\torder-id\tmerchant-order-id\tadjustment-id\tshipment-id\tmarketplace-name\tamount-type\tamount-description\tamount\tfulfillment-id\tposted-date\tposted-date-time\torder-item-code\tmerchant-order-item-id\tmerchant-adjustment-item-id\tsku\tquantity-purchased\tpromotion-id\nS-5001\t2026-11-01\t2026-11-15\t2026-11-16\t5,120.10\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1001\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-08\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1002\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-09\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1003\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tCommission\t-70.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-24.30\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1004\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-10\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1005\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-12\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-10.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1008\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-13\t\t\t\t\tKHG-CAND-01\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tOrder\t403-1009\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-11-14\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t-500.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemPrice\tTax\t-90.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tCommission\t50.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tReverse shipping fee\t-75.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-4.50\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t5.00\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5001\t\t\t\t\t\tRefund\t403-1009\t\t\t\tAmazon.in\tTaxes\tTDS\t0.50\tMFN\t2026-11-15\t\t\t\t\tKHG-MUG-02\t1\t\nS-5002\t2026-11-16\t2026-11-30\t2026-12-01\t4,367.00\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1010\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-23\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t-2,000.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemPrice\tTax\t-360.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tCommission\t240.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tReverse shipping fee\t-80.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t28.80\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tRefund\t403-1010\t\t\t\tAmazon.in\tTaxes\tTDS\t2.00\tMFN\t2026-11-24\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t1,000.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemPrice\tTax\t180.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tCommission\t-150.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-39.60\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1011\t\t\t\tAmazon.in\tTaxes\tTDS\t-1.00\tMFN\t2026-11-24\t\t\t\t\tKHG-CAND-01\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tCommission\t-240.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-25.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-70.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-60.30\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1013\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-25\t\t\t\t\tKHG-TOWEL-03\t1\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t2,000.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemPrice\tTax\t360.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tCommission\t-300.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-50.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-66.60\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-20.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tOrder\t403-1014\t\t\t\tAmazon.in\tTaxes\tTDS\t-2.00\tMFN\t2026-11-27\t\t\t\t\tKHG-CAND-01\t2\t\nS-5002\t\t\t\t\t\tAdjustment\t403-9999\t\t\t\tAmazon.in\tOther\tAdjustment\t-120.00\tMFN\t2026-11-27\t\t\t\t\t\t1\t\nS-5003\t2026-12-01\t2026-12-04\t2026-12-05\t448.80\tINR\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemPrice\tPrincipal\t500.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemPrice\tTax\t90.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tCommission\t-50.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tFixed closing fee\t-20.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tShipping fee\t-45.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tItemFees\tIGST on fees\t-20.70\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tTaxes\tTCS-IGST\t-5.00\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\nS-5003\t\t\t\t\t\tOrder\t403-1015\t\t\t\tAmazon.in\tTaxes\tTDS\t-0.50\tMFN\t2026-12-04\t\t\t\t\tKHG-MUG-02\t1\t\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "settlement_totals"
+        path: "kaveri/settlement-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "settlement_totals"
+        path: "kaveri/settlement-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/orders-november.tsv", "text": "amazon-order-id\tmerchant-order-id\tpurchase-date\tlast-updated-date\torder-status\torder-item-id\tfulfillment-channel\tsales-channel\torder-channel\tship-service-level\tproduct-name\tsku\tasin\titem-status\tquantity\tcurrency\titem-price\titem-tax\tshipping-price\tshipping-tax\tgift-wrap-price\tgift-wrap-tax\titem-promotion-discount\tship-promotion-discount\tship-city\tship-state\tship-postal-code\tship-country\tpromotion-ids\tis-business-order\tpurchase-order-number\tprice-designation\n403-1001\t\t2026-11-01T10:15:00+05:30\t2026-11-01T18:00:00+05:30\tShipped\tI4031001\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t1\tINR\t1,000.00\t180.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1002\t\t2026-11-02T10:15:00+05:30\t2026-11-02T18:00:00+05:30\tShipped\tI4031002\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t1\tINR\t1,000.00\t180.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1003\t\t2026-11-02T10:15:00+05:30\t2026-11-02T18:00:00+05:30\tShipped\tI4031003\tMerchant\tAmazon.in\t\t\tBlue ceramic mug\tKHG-MUG-02\t\tShipped\t1\tINR\t500.00\t90.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1004\t\t2026-11-03T10:15:00+05:30\t2026-11-03T18:00:00+05:30\tShipped\tI4031004\tMerchant\tAmazon.in\t\t\tBlue ceramic mug\tKHG-MUG-02\t\tShipped\t1\tINR\t500.00\t90.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1005\t\t2026-11-04T10:15:00+05:30\t2026-11-04T18:00:00+05:30\tShipped\tI4031005\tMerchant\tAmazon.in\t\t\tCotton bath towel\tKHG-TOWEL-03\t\tShipped\t1\tINR\t2,000.00\t360.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1006\t\t2026-11-05T10:15:00+05:30\t2026-11-05T18:00:00+05:30\tShipped\tI4031006\tMerchant\tAmazon.in\t\t\tCotton bath towel\tKHG-TOWEL-03\t\tShipped\t1\tINR\t2,000.00\t360.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1008\t\t2026-11-06T10:15:00+05:30\t2026-11-06T18:00:00+05:30\tShipped\tI4031008\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t1\tINR\t1,000.00\t180.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1009\t\t2026-11-07T10:15:00+05:30\t2026-11-07T18:00:00+05:30\tShipped\tI4031009\tMerchant\tAmazon.in\t\t\tBlue ceramic mug\tKHG-MUG-02\t\tShipped\t1\tINR\t500.00\t90.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1010\t\t2026-11-16T10:15:00+05:30\t2026-11-16T18:00:00+05:30\tShipped\tI4031010\tMerchant\tAmazon.in\t\t\tCotton bath towel\tKHG-TOWEL-03\t\tShipped\t1\tINR\t2,000.00\t360.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1011\t\t2026-11-17T10:15:00+05:30\t2026-11-17T18:00:00+05:30\tShipped\tI4031011\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t1\tINR\t1,000.00\t180.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1013\t\t2026-11-18T10:15:00+05:30\t2026-11-18T18:00:00+05:30\tShipped\tI4031013\tMerchant\tAmazon.in\t\t\tCotton bath towel\tKHG-TOWEL-03\t\tShipped\t1\tINR\t2,000.00\t360.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1012\t\t2026-11-19T10:15:00+05:30\t2026-11-19T18:00:00+05:30\tCancelled\tI4031012\tMerchant\tAmazon.in\t\t\tBlue ceramic mug\tKHG-MUG-02\t\tCancelled\t1\tINR\t500.00\t90.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1014\t\t2026-11-20T10:15:00+05:30\t2026-11-20T18:00:00+05:30\tShipped\tI4031014\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t2\tINR\t2,000.00\t360.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1016\t\t2026-11-30T10:15:00+05:30\t2026-11-30T18:00:00+05:30\tShipped\tI4031016\tMerchant\tAmazon.in\t\t\tSandalwood soy candle\tKHG-CAND-01\t\tShipped\t1\tINR\t1,000.00\t180.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n403-1015\t\t2026-11-26T10:15:00+05:30\t2026-11-26T18:00:00+05:30\tShipped\tI4031015\tMerchant\tAmazon.in\t\t\tBlue ceramic mug\tKHG-MUG-02\t\tShipped\t1\tINR\t500.00\t90.00\t\t\t\t\t\t\t\tKARNATAKA\t\tIN\t\t\t\t\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "orders"
+        path: "kaveri/orders-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "orders"
+        path: "kaveri/orders-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/returns-november.tsv", "text": "Order ID\tOrder date\tReturn request date\tReturn request status\tAmazon RMA ID\tMerchant RMA ID\tLabel type\tLabel cost\tCurrency code\tReturn carrier\tTracking ID\tLabel to be paid by\tA-to-Z Claim\tIs prime\tASIN\tMerchant SKU\tItem Name\tReturn quantity\tReturn Reason\tIn policy\tReturn type\tResolution\tInvoice number\tReturn delivery date\tOrder Amount\tOrder quantity\tSafeT Action reason\tSafeT claim id\tSafeT claim state\tSafeT claim creation time\tSafeT claim reimbursement amount\tRefunded Amount\tOrder Item ID\n403-1009\t2026-11-07\t2026-11-10\tApproved\t\t\t\t\t\t\t\t\t\t\t\tKHG-MUG-02\tBlue ceramic mug\t1\tNot as described\t\t\t\t\t2026-11-14\t590.00\t1\t\t\t\t\t\t590.00\tI4031009\n403-1010\t2026-11-16\t2026-11-19\tApproved\t\t\t\t\t\t\t\t\t\t\t\tKHG-TOWEL-03\tCotton bath towel\t1\tNot as described\t\t\t\t\t\t2,360.00\t1\t\t\t\t\t\t2,360.00\tI4031010\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "returns"
+        path: "kaveri/returns-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "returns"
+        path: "kaveri/returns-november.tsv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 5}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_month:2026-11"}
+      expect: {"output": {"state": "waiting", "fields": {"has_settlement": true, "has_orders": true, "has_returns": true, "has_ads": true, "has_bank": false}}}
+  - call:
+      op: files.write
+      input: {"path": "kaveri/bank-statement.csv", "text": "Account statement,,,,\nAccount number,XXXX8842,,,\nCustomer,Kaveri Home Goods (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n17/11/2026,AMZN PAYOUT,UTR5001,\"5,120.10 CR\",\"55,120.10\"\n21/11/2026,CUSTOMER DEPOSIT,NEFT-7781,\"1,000.00 CR\",\"56,120.10\"\n25/11/2026,OFFICE RENT,CHQ0123,\"500.00 DR\",\"55,620.10\"\n02/12/2026,AMZN PAYOUT,UTR5002,\"4,367.00 CR\",\"59,987.10\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "bank"
+        path: "kaveri/bank-statement.csv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$record:ss_seller:Kaveri Home Goods"
+        kind: "bank"
+        path: "kaveri/bank-statement.csv"
+        month_id: "$record:ss_month:2026-11"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 6}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_month:2026-11"}
+      expect: {"output": {"state": "reported"}}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 0}
+  - next_day: {days: 1}
+  - workflow:
+      id: close-month
+      expect: {}
+  - approve: {expect: 0}
+  - sent: {expect: 6}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "figures_tie", "record": "$record:ss_month:2026-11"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "files_complete", "record": "$record:ss_month:2026-11"}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_month:2026-11"}
+      expect: {"output": {"state": "reported", "fields": {"orders_count": 15, "orders_paid": 12, "orders_unpaid": 1, "orders_waiting": 1, "orders_cancelled": 1, "findings_count": 9, "settled_total": {"minor": 998590, "currency": "INR"}, "expected_total": {"minor": 1236740, "currency": "INR"}, "payouts_total": {"minor": 993590, "currency": "INR"}, "bank_total": {"minor": 1048710, "currency": "INR"}, "closing_gap": {"minor": 44880, "currency": "INR"}, "bank_unexplained": {"minor": 100000, "currency": "INR"}, "claimable_total": {"minor": 523030, "currency": "INR"}, "not_due_expected": {"minor": 91040, "currency": "INR"}, "bridge_unpaid": {"minor": 194470, "currency": "INR"}, "bridge_fee": {"minor": 30680, "currency": "INR"}, "bridge_tax": {"minor": 1000, "currency": "INR"}, "bridge_unknown": {"minor": 12000, "currency": "INR"}, "bridge_not_explained": {"minor": 0, "currency": "INR"}, "unmatched_lines": 1, "orders_without_card": 0}}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_finding", "where": [{"field": "client", "op": "eq", "value": "$record:ss_seller:Kaveri Home Goods"}, {"field": "kind", "op": "eq", "value": "unpaid_order"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_margin:KHG-CAND-01"}
+      expect: {"output": {"fields": {"revenue": {"minor": 600000, "currency": "INR"}, "fees": {"minor": 173460, "currency": "INR"}, "ads": {"minor": 30000, "currency": "INR"}, "contribution": {"minor": 396540, "currency": "INR"}, "product_cost": {"minor": 240000, "currency": "INR"}, "margin": {"minor": 156540, "currency": "INR"}, "margin_bps": 2609}}}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_margin:KHG-TOWEL-03"}
+      expect: {"output": {"fields": {"cost_missing": true, "units_lost": 1, "units_sold": 2, "units_unpaid": 1, "unpaid_orders": "403-1006", "revenue": {"minor": 400000, "currency": "INR"}}}}
+  - workflow:
+      id: record-recovery
+      input:
+        finding_id: "$record:ss_finding:Fee above your fee card: 403-1004"
+        amount: 23.6
+        received_on: "2026-12-18"
+        reference: "AMZ-CASE-77120"
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$record:ss_finding:Fee above your fee card: 403-1004"}
+      expect: {"output": {"state": "recovered"}}
+  - next_day: {days: 16}
+  - workflow:
+      id: monthly-billing
+      choices: {"issue_q": "hold"}
+      expect: {}
+  - sent: {expect: 6}
+  - call:
+      op: objects.query
+      input: {"type": "invoice", "where": [{"field": "state", "op": "eq", "value": "draft"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - workflow:
+      id: monthly-billing
+      choices: {"issue_q": "issue", "issue": "approve"}
+      expect: {}
+  - approve: {expect: 1}
+  - sent: {expect: 7}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "kaveri@kaverihome.example", "contains": "IGST"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "kaveri@kaverihome.example", "contains": "is due on"}
+      expect: {"output": {"count": 1}}
+  - call:
+      op: objects.query
+      input: {"type": "invoice", "where": [{"field": "state", "op": "eq", "value": "issued"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "finding_traceable", "record": "$record:ss_finding:Not paid: 403-1006"}
+      expect: {"output": {"pass": true}}

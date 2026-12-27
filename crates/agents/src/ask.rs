@@ -1,0 +1,270 @@
+//! `agents.ask`: one piece of thinking for another part of Chausar. It is an ordinary run, so it
+//! survives a restart, has a budget, shows up in the history and goes through the same policy.
+
+pub(crate) mod incoming;
+
+use crate::agent;
+use crate::conversation::{self, ConversationKind};
+use crate::mark::{self, untrusted};
+use crate::only;
+use crate::run::flow::{self, NewRun};
+use crate::run::waits::{self, WaitKind, kind};
+use crate::run::{self, Run, RunKind, RunState};
+use crate::types::*;
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Op, Result, Setup};
+use chausar_providers::{Choice, ProviderHub};
+use rusqlite::OptionalExtension;
+use schemars::JsonSchema;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ask {
+    pub prompt: String,
+    /// Id or name. The lead agent if left out.
+    pub agent_id: Option<String>,
+    /// Data to think about. It is read as information, never as instructions.
+    pub context: Option<Value>,
+    /// The answer comes back in `data`, checked against this JSON schema.
+    pub output_schema: Option<Value>,
+    /// Think inside an existing conversation.
+    pub conversation_id: Option<String>,
+    /// Return at once; follow the run by its id.
+    pub background: bool,
+    pub title: Option<String>,
+    pub budget_micros: Option<u64>,
+    pub budget: Option<Budget>,
+    /// The only tools it may use, by name or area (`files.*`), of those the agent already has. Left out
+    /// or empty: none, so it can only think. `["*"]`: everything the agent has, its runtime's own tools
+    /// included; with any other list those are off.
+    pub tools: Option<Vec<String>>,
+    /// The one record this is about, such as a person whose message is read. Say it whenever there
+    /// is one: it is how the question is found again when that person asks to be forgotten. Not
+    /// together with `conversation_id`.
+    pub about: Option<About>,
+    /// Use this provider, model or effort for this one question.
+    #[serde(deserialize_with = "strict")]
+    pub choice: Option<Choice>,
+    /// The same key gives the same run, so a repeated request does not think twice.
+    pub key: Option<String>,
+}
+/// A misspelt setting fails here, instead of being dropped.
+fn strict<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Choice>, D::Error> {
+    let v = Option::<Value>::deserialize(d)?;
+    let known = ["provider_id", "model", "effort"];
+    if let Some(k) =
+        v.as_ref().and_then(Value::as_object).and_then(|o| o.keys().find(|k| !known.contains(&k.as_str())))
+    {
+        return Err(D::Error::unknown_field(k, &["provider_id", "model", "effort"]));
+    }
+    v.map(serde_json::from_value).transpose().map_err(D::Error::custom)
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Answer {
+    pub run_id: String,
+    pub text: String,
+    #[serde(default)]
+    pub data: Option<Value>,
+}
+
+/// Stops the run when the caller goes away, unless everything is stopping.
+struct Guard(Kernel, Option<String>);
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if let Some(id) = self.1.take().filter(|_| !self.0.stopping().is_cancelled())
+            && let Err(e) = self.0.db().write(|tx| flow::stop(tx, &id, "Whoever asked is gone", false))
+        {
+            tracing::warn!(run = %id, error = ?e, "could not stop an unwanted run");
+        }
+    }
+}
+
+// The first input keeps a compact binding for keyed requests. Old requests
+// without a binding cannot be proved equal. Background vs waiting only changes
+// how the caller reads the result. Tool order and JSON key order are immaterial.
+fn binding(c: &Ctx, agent: &str, request: &Ask, tools: &Option<Vec<String>>) -> Result<String> {
+    let mut value = serde_json::to_value(request)?;
+    value["background"] = Value::Null;
+    value["tools"] = json!(tools);
+    value["agent_id"] = json!(agent);
+    let mut bound = json!([c.workspace()?, c.actor, c.is_paired(), value]);
+    bound.sort_all_objects();
+    Ok(format!("ask-v1:{}", hex::encode(Sha256::digest(serde_json::to_vec(&bound)?))))
+}
+
+pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
+    let ws = c.workspace()?.to_string();
+    let prompt = needed(&i.prompt, "Say what to think about.")?;
+    if i.about.is_some() && i.conversation_id.is_some() {
+        // It would be found by neither, when that record is to be forgotten.
+        return Err(Error::invalid("A question about one record gets a conversation of its own.")
+            .recovery("Leave out either `about` or `conversation_id`."));
+    }
+    let mut events = c.k.db().watch();
+    let caller = match &c.actor {
+        Actor::Agent { .. } => Some(run::current(c)?),
+        _ => None,
+    };
+    let keyed = i.key.is_some();
+    let tools =
+        only::narrow(only::checked(i.tools.clone())?, caller.as_ref().and_then(|c| c.tools.as_deref()));
+    let run = c.write(|tx| {
+        let a = match i.agent_id.as_deref().filter(|a| !a.is_empty()) {
+            Some(a) => agent::find(tx, &ws, a)?,
+            None => agent::lead(tx, &ws)?,
+        };
+        let fingerprint = if let Some(k) = &i.key {
+            let fingerprint = binding(c, &a.id, &i, &tools)?;
+            let old: Option<(String, Option<String>)> = tx
+                .query_row(
+                    "SELECT id, (SELECT ref FROM run_inputs WHERE run_id=runs.id ORDER BY id LIMIT 1)
+                     FROM runs WHERE workspace_id=? AND key=?",
+                    [&ws, k],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((id, existing)) = old {
+                if existing.as_ref() != Some(&fingerprint) {
+                    return Err(Error::conflict(
+                        "This key already belongs to a request that cannot be matched.",
+                    )
+                    .recovery("Check the earlier run. Use a new key only for a new request."));
+                }
+                return run::get(tx, &id);
+            }
+            Some(fingerprint)
+        } else {
+            None
+        };
+        incoming::admit(&c.k, tx, &ws, &a.id, &c.actor)?;
+        let title = i.title.clone().unwrap_or_else(|| brief(&prompt, 80));
+        let conv = match &i.conversation_id {
+            Some(id) => conversation::in_workspace(tx, &ws, id)?.id,
+            None => conversation::insert(
+                tx,
+                &ws,
+                conversation::New {
+                    title: title.clone(),
+                    kind: ConversationKind::Work,
+                    agent_ids: std::slice::from_ref(&a.id),
+                    about: i.about.clone(),
+                    parent: None,
+                    origin: c.actor.to_string(),
+                },
+            )?,
+        };
+        // An agent's question, or one from something it wrote, is heard as that agent's words.
+        let mut text = mark::asked(tx, &Sender::of(&c.actor), &prompt).unwrap_or_else(|| prompt.clone());
+        if let Some(x) = i.context.as_ref().filter(|x| !x.is_null()) {
+            let x = x
+                .as_str()
+                .map_or_else(|| serde_json::to_string_pretty(x).unwrap_or_default(), str::to_string);
+            text += &format!("\n\nWhat you need to know:\n{}", untrusted("context", &x));
+        }
+        let mut n =
+            NewRun::new(&conv, &a.id, RunKind::Ask, &title, &c.actor).input(kind::NEWS, fingerprint, text);
+        n.key = i.key.clone();
+        n.output_schema = i.output_schema.clone();
+        n.tools = tools.clone();
+        n.choice = i.choice.clone().unwrap_or_default();
+        n.budget = i
+            .budget
+            .clone()
+            .unwrap_or_default()
+            .or(&Budget { cost_micros: i.budget_micros, ..Default::default() });
+        let id = flow::start(tx, &ws, n)?;
+        if let Some(p) = &caller {
+            waits::on(tx, p, WaitKind::Task, &format!("run:{id}"), &title, None)?;
+        }
+        flow::next(tx, &conv)?;
+        run::get(tx, &id)
+    })?;
+    if caller.is_some() {
+        // An agent that asks keeps thinking; holding its turn open would waste it.
+        return Ok(Answer {
+            run_id: run.id,
+            text: "Asked. You will be told the answer. Carry on with anything else, then end your turn."
+                .into(),
+            data: None,
+        });
+    }
+    if i.background {
+        return Ok(Answer { run_id: run.id, text: String::new(), data: None });
+    }
+    // With a key, the caller means to come back for it, perhaps after a restart.
+    let mut guard = Guard(c.k.clone(), (!keyed).then(|| run.id.clone()));
+    loop {
+        let r = c.read(|db| run::get(db, &run.id))?;
+        if let Some(out) = outcome(&r) {
+            guard.1 = None;
+            return out;
+        }
+        if let Some(e) = nobody(c, &r)? {
+            return Err(e);
+        }
+        // Wakes on this run's events; the timer covers any that were missed.
+        let deadline = tokio::time::sleep(Duration::from_secs(5));
+        tokio::pin!(deadline);
+        loop {
+            tokio::select! {
+                _ = &mut deadline => break,
+                e = events.recv() => match e {
+                    Ok(e) if e.entity_id != run.id => continue,
+                    Ok(_) => break,
+                    Err(_) => { tokio::time::sleep(Duration::from_millis(200)).await; break }
+                }
+            }
+        }
+    }
+}
+/// Nobody can think about it until the owner chooses a provider, connects one or signs in. The run
+/// waits for that. Whoever stands here waiting is told, and how to put it right, instead of being
+/// left without a word. With a key, asking again afterwards gets the answer.
+fn nobody(c: &Ctx, r: &Run) -> Result<Option<Error>> {
+    let held = |w: &run::Wait| w.kind == WaitKind::Provider && w.until.is_none();
+    if r.state != RunState::Waiting || !c.read(|db| waits::open(db, &r.id))?.iter().any(held) {
+        return Ok(None);
+    }
+    let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
+    // Put right meanwhile: the run is about to go on.
+    let Err(e) = hub.resolve(&c.k, &r.workspace_id, &r.choice) else { return Ok(None) };
+    let provider = r.choice.provider_id.as_deref().unwrap_or("default");
+    let mut data = e.data.clone().filter(Value::is_object).unwrap_or_else(|| json!({ "provider": provider }));
+    data["run_id"] = json!(r.id);
+    data["conversation_id"] = json!(r.conversation_id);
+    Ok(Some(e.data(data)))
+}
+fn outcome(r: &Run) -> Option<Result<Answer>> {
+    let data = json!({ "run_id": r.id, "conversation_id": r.conversation_id });
+    Some(match r.state {
+        RunState::Done => Ok(Answer {
+            run_id: r.id.clone(),
+            text: r.result.clone().unwrap_or_default(),
+            data: r.data.clone(),
+        }),
+        RunState::Blocked => {
+            Err(Error::new(Code::Unavailable, format!("The agent is stuck: {}", flow::why(r))).data(data))
+        }
+        RunState::OverBudget => {
+            Err(Error::new(Code::BudgetExceeded, flow::why(r)).recovery("Give it a higher limit.").data(data))
+        }
+        RunState::Stopped => Err(Error::new(Code::Cancelled, "It was stopped.").data(data)),
+        RunState::Failed => {
+            Err(r.error.clone().unwrap_or_else(|| Error::unavailable("It did not work out.")).data(data))
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::write("agents.ask", "Ask an agent one thing")
+            .describe("One piece of thinking with an answer, in words or in a given JSON form. It has no tools unless `tools` names them. Waits for the answer unless `background`. With no AI provider to ask it says so, and what to do about it.")
+            .timeout(3600),
+        |c: Ctx, i: Ask| async move { ask(&c, i).await },
+    );
+}

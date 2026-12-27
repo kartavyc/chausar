@@ -1,0 +1,118 @@
+{
+ "id": "import-diary",
+ "title": "Import a practice's diary",
+ "summary": "You paste the practice's upcoming bookings, with each start written as the practice's own clock shows it, such as 2026-12-17 10:30. Code reads each row into an appointment and ties it to the practice. A time that does not exist or happens twice on that day is refused by name. Rows without a phone number or without agreement to reminders are kept but never reminded.",
+ "definition": {
+  "inputs": [
+   {
+    "id": "practice_id",
+    "label": "Practice",
+    "kind": "text",
+    "required": true
+   },
+   {
+    "id": "csv",
+    "label": "The bookings, as CSV",
+    "kind": "long_text",
+    "required": true
+   }
+  ],
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "import",
+    "kind": "tool",
+    "title": "Read the rows in code",
+    "config": {
+     "tool": "objects.import",
+     "input": {
+      "type": "ar_appointment",
+      "csv": "{{ trigger.csv }}",
+      "mapping": {
+       "Client": "client_name",
+       "Phone": "phone",
+       "Service": "service",
+       "Starts": "starts_at",
+       "Agreed": "agreed_to_reminders"
+      }
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "rows",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.import.output.created }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "tie",
+    "kind": "tool",
+    "title": "Tie it to the practice",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item }}",
+      "fields": {
+       "practice": "{{ trigger.practice_id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Imported",
+    "config": {},
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "import"
+   },
+   {
+    "from": "import",
+    "to": "rows"
+   },
+   {
+    "from": "rows",
+    "port": "item",
+    "to": "tie"
+   },
+   {
+    "from": "rows",
+    "port": "done",
+    "to": "done"
+   }
+  ]
+ }
+}

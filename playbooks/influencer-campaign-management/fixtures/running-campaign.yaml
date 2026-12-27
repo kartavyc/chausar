@@ -1,0 +1,214 @@
+note: Invented brand, creators and addresses, for the shorter scenarios. None is real.
+records:
+  - ref: chai-brand
+    type: ic_brand
+    state: active
+    fields:
+      business_name: Aroma Chai Co
+      contact_name: Nisha Rao
+      email: nisha@aromachai.example
+      city: Jaipur
+      product: A tin of four chai blends
+      budget: 150000
+      pays_advance: true
+      can_ship: true
+      wants_undisclosed: false
+      wants_fake_engagement: false
+      makes_health_claims: false
+      restricted_product: false
+  - ref: chai-campaign
+    type: ic_campaign
+    state: running
+    fields:
+      name: Winter Spice gift box
+      brand: chai-brand
+      brand_name: Aroma Chai
+      product: The Winter Spice gift box, a tin of four chai blends
+      category: food and drink
+      brief: A short, warm reel showing the tin in a real morning.
+      claims_ok: Hand-blended in Jaipur.
+      claims_not_ok: Nothing about health benefits.
+      hashtags: "#AromaChai #WinterSpice"
+      promo_code: AROMA10
+      link: https://aromachai.example/winter
+      disclosure_label: "#ad"
+      starts_on: 2026-12-24
+      ends_on: 2027-01-05
+      rounds_included: 2
+      brief_approved_on: 2026-12-16
+  - ref: meera
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@meera.makes"
+      name: Meera Joshi
+      email: meera@meeramakes.example
+      email_published: true
+      city: Pune
+      niche: food
+      followers: 24000
+      avg_likes: 900
+      avg_comments: 60
+      figures_as_of: 2026-12-10
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: tarun
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@tarun.tastes"
+      name: Tarun Bedi
+      email: tarun@taruntastes.example
+      email_published: true
+      city: Delhi
+      niche: food
+      followers: 18000
+      avg_likes: 700
+      avg_comments: 40
+      figures_as_of: 2026-12-11
+      figures_seen_by: Neha Kapoor, public profile
+  - ref: meera-agreement
+    type: ic_agreement
+    state: working
+    fields:
+      name: "@meera.makes for Winter Spice gift box"
+      campaign: chai-campaign
+      creator: meera
+      fee: 31000
+      advance_amount: 15500
+      balance_amount: 15500
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_and_results
+      exclusivity_days: 14
+      exclusive_category: food and drink
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2026-12-17
+      agreed_by: Meera Joshi, in a reply of 17 December
+  - ref: tarun-agreement
+    type: ic_agreement
+    state: working
+    fields:
+      name: "@tarun.tastes for Winter Spice gift box"
+      campaign: chai-campaign
+      creator: tarun
+      fee: 9500
+      advance_amount: 4750
+      balance_amount: 4750
+      usage: organic_only
+      usage_days: 0
+      brand_sees: posts_and_results
+      exclusivity_days: 7
+      exclusive_category: food and drink
+      terms_version: 1
+      terms_agreed_version: 1
+      agreed_on: 2026-12-17
+      agreed_by: Tarun Bedi, in a reply of 17 December
+  - ref: meera-reel
+    type: ic_deliverable
+    state: draft_in
+    fields:
+      label: Meera's Winter Spice reel
+      agreement: meera-agreement
+      campaign: chai-campaign
+      creator: meera
+      draft_due_on: 2026-12-21
+      due_on: 2026-12-26
+      draft_link: https://drafts.example/meera-1
+      caption: "A winter morning in Pune, with the Winter Spice tin. #ad"
+      draft_received_on: 2026-12-20
+      rounds_used: 0
+  - ref: old-numbers
+    type: ic_creator
+    state: listed
+    fields:
+      handle: "@old.numbers"
+      name: Ira Sen
+      email: ira@oldnumbers.example
+      email_published: true
+      city: Kolkata
+      niche: food
+      followers: 9000
+      avg_likes: 300
+      avg_comments: 20
+      figures_as_of: 2026-09-01
+      figures_source: public profile
+  - ref: no-fee-agreement
+    type: ic_agreement
+    state: talking
+    fields:
+      name: "@old.numbers for Winter Spice gift box"
+      campaign: chai-campaign
+      creator: old-numbers
+  - ref: bare-reel
+    type: ic_deliverable
+    state: draft_in
+    fields:
+      label: Tarun's Winter Spice reel
+      agreement: tarun-agreement
+      campaign: chai-campaign
+      creator: tarun
+      due_on: 2026-12-27
+      caption: "The tin on my shelf this winter."
+      draft_link: https://drafts.example/tarun-1
+  - ref: unlabelled-result
+    type: ic_result
+    fields:
+      name: Tarun's reel, first figures
+      window: first
+      source: creator_screenshot
+      deliverable: bare-reel
+      campaign: chai-campaign
+      views: 3000
+      as_of: 2026-12-30
+  - ref: noodle-brand
+    type: ic_brand
+    state: active
+    fields:
+      business_name: Noodle Bar Delhi
+      contact_name: Kabir Anand
+      email: kabir@noodlebar.example
+      city: Delhi
+      pays_advance: true
+  - ref: noodle-campaign
+    type: ic_campaign
+    state: running
+    fields:
+      name: Noodle bar launch
+      brand: noodle-brand
+      brand_name: Noodle Bar Delhi
+      product: A new noodle bar in Delhi
+      category: food and drink
+      disclosure_label: "#ad"
+      rounds_included: 2
+      starts_on: 2027-01-10
+      ends_on: 2027-01-20
+  - ref: tarun-quiet
+    type: ic_creator
+    state: engaged
+    fields:
+      handle: "@tarun.tastes"
+      name: Tarun Bedi
+      email: tarun@taruntastes.example
+      email_published: true
+      city: Delhi
+      niche: food
+      held_category: food and drink
+      held_until: 2027-02-01
+  - ref: second-brand-agreement
+    type: ic_agreement
+    state: shortlisted
+    fields:
+      name: "@tarun.tastes for Noodle bar launch"
+      campaign: noodle-campaign
+      creator: tarun-quiet
+      brand_approved: true
+  - ref: payment-no-reference
+    type: ic_payment
+    state: due
+    fields:
+      name: "@tarun.tastes for Winter Spice gift box, paid after the posts are checked"
+      agreement: tarun-agreement
+      kind: balance
+      amount: 4750
+      paid_on: 2027-01-10

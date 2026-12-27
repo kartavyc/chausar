@@ -1,0 +1,153 @@
+channels:
+  - id: weekly-search
+    title: Small firms that say they sell to government buyers
+    why: A firm that publishes an enquiry address and says it supplies government or public-sector buyers may want help with its next bid.
+    steps:
+      - Each week the scout finds a few such firms in your city from their own public pages and records each with the address it publishes for enquiries.
+      - Each new firm gets one note, which you approve.
+    limits:
+      - Up to five firms a week, and one note per firm ever; a firm that does not answer is not written to again.
+    needs: [mail]
+    messages: [first-note]
+  - id: people-you-know
+    title: Firms you already know
+    why: A firm you know can tell you which bid it is looking at.
+    steps:
+      - Ask owners you know whether they are looking at a bid.
+      - Record a firm that wants help as found, with how you know it, and let the desk write to the address it gives you.
+    limits:
+      - Never show one client's documents or price to another.
+  - id: associations
+    title: Chambers and associations that hold bidding workshops
+    why: Members who attend a workshop on government buying often have a bid in mind.
+    steps:
+      - Offer to speak at a workshop you are invited to.
+      - Record each member who asks for help as found, with the association's name as how you found them.
+    limits:
+      - Only where you are invited, and one firm per request.
+
+research:
+  - id: listings
+    step: Find small firms in your city that say on their own page that they supply government or public-sector buyers, and publish an enquiry address.
+    source: The firm's own public page.
+    fills: [tb_client.business_name, tb_client.contact_name, tb_client.email, tb_client.found_at, tb_client.found_through, tb_client.city]
+    rule: Use only what the firm publishes. Never guess an address.
+    tools: [browser.read]
+  - id: what-they-want
+    step: Learn what the firm supplies and whether it has named a bid.
+    source: What the firm tells us in its answer.
+    fills: [tb_client.sector, tb_client.bid_named]
+    rule: Use only what the firm says.
+  - id: asks
+    step: Learn whether the firm asks for anything we do not do.
+    source: What the firm tells us in its answer.
+    fills: [tb_client.wants_forged, tb_client.wants_inside_view, tb_client.wants_price_sharing]
+    rule: "Mark only what is asked outright: a document or letter that does not exist, an insider's view of a bid, or a price agreed with other bidders."
+
+qualification:
+  type: tb_client
+  rules:
+    - {id: bid-named, when: "fields.bid_named", points: 3, reason: "A named bid tells us there is something to prepare and a day to work to."}
+    - {id: supplies-known, when: "not empty(fields.sector)", points: 1, reason: What the firm supplies decides which documents the bid will want.}
+    - {id: city-known, when: "not empty(fields.city)", points: 1, reason: "A firm in a city you cover can be met, and its papers can be checked against its address."}
+  disqualify:
+    - {id: forged-documents, when: "fields.wants_forged", reason: "They asked for a document, certificate or letter that does not exist, or to be named in one they did not get."}
+    - {id: inside-view, when: "fields.wants_inside_view", reason: "They asked for inside knowledge of a bid or the buyer's decision."}
+    - {id: price-sharing, when: "fields.wants_price_sharing", reason: "They asked for a price agreed or shared with other bidders."}
+  tiers:
+    - {id: strong, min: 4, action: Send the proposal the same day.}
+    - {id: possible, min: 3, action: Send the proposal and say plainly what the desk does not do.}
+    - {id: later, min: 0, action: Thank them and suggest they write again when they have a bid in view.}
+
+process:
+  - id: find
+    state: tb_client.found
+    goal: Write once to each new firm.
+    actions:
+      - The weekly search prepares the first note.
+    owner: scout
+    messages: [first-note]
+    wait_days: 7
+    exit: The note is approved and sent (write).
+  - id: first-contact
+    state: tb_client.prospect
+    goal: Find out which bid the firm has in view.
+    actions:
+      - Send the first note.
+      - Read their answer.
+    owner: scout
+    messages: [first-note]
+    wait_days: 10
+    if_silent: decline
+    exit: They answer and fit (qualify), or do not (decline).
+  - id: decision
+    state: tb_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer their questions.
+    owner: owner
+    messages: [proposal]
+    wait_days: 10
+    if_silent: decline
+    exit: They agree (accept), or say no (decline).
+  - id: onboarding
+    state: tb_client.onboarding
+    goal: Have the firm's legal name, the reader, the address and the state before the first bid is opened.
+    actions:
+      - Send the starting questions and read the answers.
+    owner: owner
+    messages: [questions]
+    wait_days: 10
+    exit: Everything is in and you start them (start).
+
+onboarding:
+  type: tb_client
+  message: questions
+  form:
+    - field: contact_name
+      label: Who handles the bid and signs it?
+      sample: Anil Deshpande
+      missing: Please tell us who handles the bid.
+      sensitive: true
+    - field: legal_name
+      label: What is the firm's name exactly as it is on its registration and GST papers?
+      sample: Kothrud Stationery Works
+      missing: Please give the firm's name exactly as on its papers.
+    - field: address
+      label: What is your business address, as it should appear on invoices?
+      sample: 14 Kothrud Industrial Estate, Pune 411038
+      missing: Please give your business address.
+    - field: region
+      label: In which state is that address?
+      sample: Maharashtra
+      missing: Please tell us the state.
+  required:
+    - id: documents
+      what: The documents each bid asks for, such as the Udyam certificate, GST and PAN, bank details, financial statements and experience letters, as files.
+      why: The check works on the files themselves, and a missing or old one is the commonest reason a bid is rejected.
+      how: Send them in reply to the checklist we write for each bid. You are not asked for any at this stage.
+      until: The bid pack waits.
+    - id: signing
+      what: Your own digital signature certificate and portal login.
+      why: Only you may sign and upload.
+      how: You keep them. We never ask for them and you should not send them.
+      until: The pack is handed over to you to upload yourself.
+    - id: mailbox-access
+      what: Access to send from your own mailbox.
+      why: Clients answer you, not an unknown sender.
+      how: You connect the mailbox inside Chausar yourself. Nobody asks you for a password.
+      until: Nothing is sent.
+
+retention:
+  - id: after-the-bid
+    type: tb_client
+    when: "state == 'active'"
+    every: month
+    action: Ask each client whether the last bid was accepted or rejected and, if rejected, for the reason the portal gave. Note it for the next bid.
+
+upsell:
+  - id: next-bid
+    type: tb_client
+    when: "state == 'active'"
+    every: month
+    action: Ask whether another bid is in view, and offer a bid pack for it at the same fee.

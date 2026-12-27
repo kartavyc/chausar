@@ -1,0 +1,203 @@
+/** The conversation, newest at the bottom. Only what is on screen is in the page. */
+import { ReplyMessage, ReplySide } from "./reply-side";
+import { useVirtualizer, defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
+import { ArrowDown } from "lucide-react";
+import {
+  type ReactNode,
+  use,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { Conversation, Message } from "@/engine";
+import { t } from "@/i18n";
+import { Button, ErrorNote, Waiting, Spinner, dayLabel, daysBetween } from "@/kit";
+import { useWho } from "@/features/agents/use-agents";
+import { type useTranscript, writtenAgain } from "./live";
+import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./reading";
+import { useLessonHints } from "./correction";
+import { MessageRow } from "./message";
+
+const sameSender = (a: Message, b: Message) =>
+  a.sender.kind === b.sender.kind &&
+  (a.sender.kind !== "person" || b.sender.kind !== "person" || a.sender.device_id === b.sender.device_id) &&
+  (a.sender.kind !== "agent" || b.sender.kind !== "agent" || a.sender.agent_id === b.sender.agent_id);
+
+export type TranscriptHandle = { goTo: (id: string) => Promise<void>; toEnd: () => void };
+
+export function TranscriptView({
+  data,
+  conversation,
+  beside,
+  jump,
+  onReply,
+  onFollow,
+  foot,
+  ref,
+}: {
+  data: ReturnType<typeof useTranscript>;
+  conversation: Conversation;
+  beside: boolean;
+  jump: boolean;
+  onReply: (m: Message) => void;
+  onFollow?: (prompt: string) => void;
+  /** After the last message: what is being worked on right now. */
+  foot?: ReactNode;
+  ref?: React.Ref<TranscriptHandle>;
+}) {
+  const { messages, store, loadOlder, older, latest, reach } = data;
+  const lessons = useLessonHints(conversation);
+  const { byId, actor, mine, self } = useWho();
+  const box = useRef<HTMLDivElement>(null);
+  const [found, setFound] = useState<string | null>(null);
+  const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
+  const again = useMemo(() => writtenAgain(messages), [messages]);
+  const position = usePlaceInChat(store, beside, jump);
+  const end = useRef<HTMLDivElement>(null);
+  const space = use(ReplySide);
+  const kept = space?.active?.message;
+  const pinned = kept ? index.get(kept) : undefined;
+  const v = useVirtualizer<HTMLDivElement, Element, string | number>({
+    count: messages.length,
+    getScrollElement: () => box.current,
+    estimateSize: () => estimate,
+    initialMeasurementsCache: position?.sizes ?? [],
+    initialOffset: position?.offset ?? 0,
+    getItemKey: useCallback((i: number) => messages[i]?.id ?? i, [messages]),
+    // Keep one moved reply alive when the owner scrolls to another part of the chat.
+    rangeExtractor: useCallback(
+      (range: Range) => {
+        const visible = defaultRangeExtractor(range);
+        if (pinned === undefined || visible.includes(pinned)) return visible;
+        return [...visible, pinned].sort((a, b) => a - b);
+      },
+      [pinned],
+    ),
+    overscan: 6,
+    paddingEnd: 8,
+    anchorTo: "end",
+    followOnAppend: true,
+    scrollEndThreshold: 80,
+  });
+  const [away, setAway] = useState(Boolean(position));
+  useKeepPlace(store, beside, box, v, messages.length > 0, Boolean(position));
+  const newest = messages.at(-1)?.id;
+  useReadThrough(
+    conversation.id,
+    conversation.unread && latest.data?.[0]?.id === newest ? newest : undefined,
+    end,
+    box,
+  );
+
+  const goTo = useCallback(
+    async (id: string) => {
+      if (!(await reach(id))) return;
+      // The index is read after the older pages have been drawn.
+      requestAnimationFrame(() => {
+        const i = store.getList().findIndex((m) => m.id === id);
+        if (i >= 0) v.scrollToIndex(i, { align: "center" });
+        setFound(id);
+        setTimeout(() => setFound(null), 1600);
+      });
+    },
+    [reach, store, v],
+  );
+  useImperativeHandle(ref, () => ({ goTo, toEnd: () => v.scrollToEnd() }), [goTo, v]);
+
+  const items = v.getVirtualItems();
+  // A kept first row does not mean the reader is near the top.
+  const nearTop = (v.calculateRange()?.startIndex ?? 99) < 12;
+  useEffect(() => {
+    if (!nearTop || !messages.length || store.complete || older.busy || older.error) return;
+    // On first paint the virtual rows still start at zero while the log moves to its opening
+    // position. Fetch an older page only if the reader actually stayed near the top.
+    const frame = requestAnimationFrame(() => {
+      if ((v.calculateRange()?.startIndex ?? 99) < 12 && box.current) void loadOlder();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [nearTop, messages.length, store, older, loadOlder, v]);
+
+  if (!messages.length) {
+    if (latest.error)
+      return <ErrorNote className="m-6" error={latest.error} onRetry={() => void latest.refetch()} />;
+    if (!latest.data) return <Waiting className="mx-auto w-full max-w-[47rem] px-6 py-8" />;
+  }
+  return (
+    <div className="relative min-h-0 flex-1">
+      <div
+        ref={box}
+        tabIndex={0}
+        role="log"
+        aria-label={t("Conversation")}
+        aria-live="off"
+        className="h-full overflow-y-auto overflow-x-hidden outline-none [overflow-anchor:none]"
+        onScroll={() => setAway(!v.isAtEnd(80))}
+      >
+        {older.busy && (
+          <p className="absolute inset-x-0 top-2 z-10 flex justify-center text-mute">
+            <Spinner label={t("Loading earlier messages")} />
+          </p>
+        )}
+        {older.error && (
+          <ErrorNote className="mx-6 my-3" error={older.error} onRetry={() => void loadOlder()} />
+        )}
+        <div className="relative w-full" style={{ height: v.getTotalSize() }}>
+          {items.map((item) => {
+            const m = messages[item.index];
+            if (!m) return null;
+            const before = messages[item.index - 1];
+            const newDay = !before || daysBetween(before.created_at, m.created_at) !== 0;
+            const first =
+              newDay || !before || !sameSender(before, m) || m.created_at - before.created_at > 15 * 60_000;
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={v.measureElement}
+                className="absolute inset-x-0 top-0"
+                style={{ transform: `translateY(${item.start}px)` }}
+              >
+                {newDay && (
+                  <p className="pt-6 text-center text-xs font-medium text-mute">{dayLabel(m.created_at)}</p>
+                )}
+                <ReplyMessage key={space?.reader} value={m.id}>
+                  <MessageRow
+                    message={m}
+                    lesson={lessons.get(m.id)}
+                    mine={mine(m.sender)}
+                    self={self}
+                    store={store}
+                    agent={m.sender.kind === "agent" ? byId.get(m.sender.agent_id) : undefined}
+                    from={actor(m.sender)}
+                    first={first}
+                    again={again.has(m.id)}
+                    quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
+                    onReply={onReply}
+                    onFollow={onFollow}
+                    onGoTo={(id) => void goTo(id)}
+                    found={found === m.id}
+                  />
+                </ReplyMessage>
+              </div>
+            );
+          })}
+        </div>
+        <div ref={end} className="h-px" aria-hidden />
+        {foot}
+      </div>
+      {away && (
+        <Button
+          size="sm"
+          icon={ArrowDown}
+          className="anim-rise absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lift"
+          onClick={() => v.scrollToEnd({ behavior: "smooth" })}
+        >
+          {t("Latest")}
+        </Button>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,215 @@
+//! What can be asked of a conversation's queue, and sending itself.
+
+use super::{MessageSend, QueueEvent, QueueMachine, QueueState, changed, check_recipient, item, list, send};
+use crate::conversation;
+use crate::run::flow;
+use crate::types::*;
+use chausar_kernel::{Actor, Ctx, DONE, Error, Op, Result, Setup};
+use rusqlite::params;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueueOf {
+    pub conversation_id: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueueSnapshot {
+    pub text: String,
+    pub state: QueueState,
+}
+impl QueueSnapshot {
+    fn check(&self, message: &super::QueuedMessage) -> Result<()> {
+        if self.text != message.text || self.state != message.state {
+            return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct QueueChange {
+    id: String,
+    /// What was on screen when the person made this choice. Older callers pass the id alone.
+    #[serde(default)]
+    seen: Option<QueueSnapshot>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueueEdit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<QueueSnapshot>,
+    pub id: String,
+    pub text: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueueReorder {
+    pub conversation_id: String,
+    /// Every waiting message, in the new order.
+    pub ids: Vec<String>,
+}
+
+pub(super) fn require_author(c: &Ctx, sender: &Sender) -> Result<()> {
+    if &Sender::of(&c.actor) != sender {
+        return Err(Error::new(
+            chausar_kernel::Code::Denied,
+            "Only the author can change a waiting message.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct QueueContinue {
+    id: String,
+    #[serde(default)]
+    expected: Option<chausar_kernel::tool_choice::RequestedTool>,
+    #[serde(default)]
+    expected_text: Option<String>,
+}
+
+fn queue_event(
+    c: &Ctx,
+    id: &str,
+    e: QueueEvent,
+    seen: Option<&QueueContinue>,
+    snapshot: Option<&QueueSnapshot>,
+) -> Result<()> {
+    let ws = c.workspace()?.to_string();
+    c.write(|tx| {
+        let m = item(tx, &ws, id)?;
+        if !(c.actor == Actor::Owner && matches!(e, QueueEvent::Cancel)) {
+            require_author(c, &m.sender)?;
+        }
+        if let Some(snapshot) = snapshot { snapshot.check(&m)?; }
+        if let Some(seen) = seen {
+            let text_changed = match &seen.expected_text {
+                Some(text) => text != &m.text,
+                None => m.requested_tool.is_some(),
+            };
+            if text_changed || seen.expected != m.requested_tool {
+                return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
+            }
+        }
+        if matches!(e, QueueEvent::Continue | QueueEvent::Release) {
+            let chat=conversation::in_workspace(tx,&ws,&m.conversation_id)?;
+            check_recipient(
+                tx,
+                &chat,
+                &m.to,
+                m.sender.agent_id(),
+            )?;
+            super::skills::verify(tx,&chat,&m)?;
+            super::request::check(tx,&chat,&m)?;
+            tx.execute(
+                "UPDATE queued_messages SET reason='' WHERE id=? AND reason IN ('recipient_unavailable','skill_unavailable','tool_unavailable')",
+                [id],
+            )?;
+        }
+        tx.advance::<QueueMachine>(id, e, None)?;
+        changed(tx, &ws, &m.conversation_id)?;
+        flow::next(tx, &m.conversation_id)
+    })
+}
+
+pub(crate) fn register(s: &mut Setup) {
+    s.machine::<QueueMachine>();
+    super::route::register(s);
+    super::request::register(s);
+    let o = &mut s.ops;
+    o.add(
+        Op::write("messages.send", "Send a message")
+            .describe("Say something in a conversation. Starts work, joins the work in progress, or waits in the queue."),
+        |c: Ctx, i: MessageSend| async move { send(&c, i).await },
+    );
+    o.add(Op::read("messages.queue", "Messages waiting their turn"), |c: Ctx, i: QueueOf| async move {
+        let ws = c.workspace()?.to_string();
+        c.read(|db| {
+            conversation::in_workspace(db, &ws, &i.conversation_id)?;
+            Ok(super::request::visible(list(db, &i.conversation_id)?, &c.actor))
+        })
+    });
+    o.add(
+        Op::write("messages.queue_hold", "Hold a queued message while editing it").ui_only().for_team(),
+        |c: Ctx, i: QueueChange| async move {
+            queue_event(&c, &i.id, QueueEvent::Hold, None, i.seen.as_ref())?;
+            Ok(DONE)
+        },
+    );
+    o.add(
+        Op::write("messages.queue_release", "Put a held message back in line").ui_only().for_team(),
+        |c: Ctx, i: QueueChange| async move {
+            queue_event(&c, &i.id, QueueEvent::Release, None, i.seen.as_ref())?;
+            Ok(DONE)
+        },
+    );
+    o.add(
+        Op::write("messages.queue_continue", "Send a message held after Stop").ui_only().for_team(),
+        |c: Ctx, i: QueueContinue| async move {
+            queue_event(&c, &i.id, QueueEvent::Continue, Some(&i), None)?;
+            Ok(DONE)
+        },
+    );
+    o.add(
+        Op::write("messages.queue_cancel", "Take a message out of the queue").ui_only().for_team(),
+        |c: Ctx, i: QueueChange| async move {
+            queue_event(&c, &i.id, QueueEvent::Cancel, None, i.seen.as_ref())?;
+            Ok(DONE)
+        },
+    );
+    o.add(
+        Op::write("messages.queue_edit", "Edit a queued message").ui_only().for_team(),
+        |c: Ctx, i: QueueEdit| async move {
+            let ws = c.workspace()?.to_string();
+            let text = needed(&i.text, "A message needs some words.")?;
+            c.write(|tx| {
+                let m = item(tx, &ws, &i.id)?;
+                require_author(&c, &m.sender)?;
+                if let Some(seen) = &i.seen {
+                    seen.check(&m)?;
+                }
+                tx.execute(
+                    "UPDATE queued_messages SET text=?, updated_at=? WHERE id=?",
+                    params![text, tx.now, i.id],
+                )?;
+                if m.state == QueueState::Held {
+                    tx.advance::<QueueMachine>(&i.id, QueueEvent::Release, None)?;
+                }
+                changed(tx, &ws, &m.conversation_id)?;
+                let after = list(tx, &m.conversation_id)?;
+                flow::next(tx, &m.conversation_id)?;
+                Ok(super::request::visible(after, &c.actor))
+            })
+        },
+    );
+    o.add(
+        Op::write("messages.queue_reorder", "Reorder queued messages").ui_only().for_team(),
+        |c: Ctx, i: QueueReorder| async move {
+            let ws = c.workspace()?.to_string();
+            c.write(|tx| {
+                conversation::in_workspace(tx, &ws, &i.conversation_id)?;
+                let rows = list(tx, &i.conversation_id)?;
+                if c.actor != Actor::Owner {
+                    for row in &rows {
+                        require_author(&c, &row.sender)?;
+                    }
+                }
+                let (mut now, mut new): (Vec<String>, Vec<String>) =
+                    (rows.into_iter().map(|m| m.id).collect(), i.ids.clone());
+                now.sort();
+                new.sort();
+                if now != new {
+                    return Err(Error::conflict("The queue changed while you were moving things.")
+                        .recovery("Look at it again and retry."));
+                }
+                for (n, id) in i.ids.iter().enumerate() {
+                    tx.execute(
+                        "UPDATE queued_messages SET position=?, updated_at=? WHERE id=?",
+                        params![n as i64 + 1, tx.now, id],
+                    )?;
+                }
+                changed(tx, &ws, &i.conversation_id)?;
+                Ok(super::request::visible(list(tx, &i.conversation_id)?, &c.actor))
+            })
+        },
+    );
+}

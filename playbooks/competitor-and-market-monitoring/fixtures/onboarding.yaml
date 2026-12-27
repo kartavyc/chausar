@@ -1,0 +1,34 @@
+note: Invented businesses and people. None is real.
+records:
+  - ref: rangoli
+    type: cm_client
+    state: onboarding
+    fields: {"business_name": "Rangoli Sweets", "contact_name": "Sunita Rao", "email": "sunita@rangolisweets.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to open a second shop", "sector": "Sweets and snacks sold from two shops", "competitors_named": 3}
+  - ref: sprint
+    type: cm_client
+    state: onboarding
+    fields: {"business_name": "Sprint Fitness", "contact_name": "Rohit Nair", "email": "rohit@sprintfitness.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to cut membership fees", "sector": "A chain of gyms", "competitors_named": 6}
+  - ref: nocontact
+    type: cm_client
+    state: onboarding
+    fields: {"business_name": "Nobody Home Foods", "contact_name": null, "email": "team@nobodyhome.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to launch in Nagpur", "competitors_named": 2}
+  - ref: vague
+    type: cm_client
+    state: prospect
+    fields: {"business_name": "Vague Ventures", "contact_name": "Asha Kulkarni", "email": "hello@vague.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false}
+  - ref: asks-private
+    type: cm_client
+    state: prospect
+    fields: {"business_name": "Private Eyes Foods", "contact_name": "Asha Kulkarni", "email": "a@privateeyes.example", "wants_private_access": true, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to match a rival", "competitors_named": 1, "sector": "Foods"}
+  - ref: asks-reviews
+    type: cm_client
+    state: prospect
+    fields: {"business_name": "Review Rescue Cafe", "contact_name": "Asha Kulkarni", "email": "b@reviewrescue.example", "wants_private_access": false, "wants_review_changes": true, "wants_share_advice": false, "decisions": "Whether to match a rival", "competitors_named": 1, "sector": "Cafes"}
+  - ref: asks-shares
+    type: cm_client
+    state: prospect
+    fields: {"business_name": "Share Tip Traders", "contact_name": "Asha Kulkarni", "email": "c@sharetip.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": true, "decisions": "Whether to buy a rival share", "competitors_named": 1, "sector": "Trading"}
+  - ref: fits-well
+    type: cm_client
+    state: prospect
+    fields: {"business_name": "Fits Well Foods", "contact_name": "Asha Kulkarni", "email": "d@fitswell.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to change prices", "competitors_named": 3, "sector": "Foods"}

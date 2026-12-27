@@ -1,0 +1,39 @@
+# A broker wants "assured returns" and "RERA approved" on the site. They are disqualified and cannot be moved on, the desk's own check refuses the words, and the site engine blocks a handover with them even after a person approved them. Nothing is sent.
+id: banned-words
+title: A broker asks for promised returns and "RERA approved"
+kind: pushy_client
+fixtures: [fixtures/brokers.yaml]
+steps:
+  - qualify: {record: pushy, expect: {disqualified: banned-claims}}
+  - transition: {record: pushy, event: propose, expect: refused}
+  - check: {id: no_banned_claims, message: broker-intro, record: pushy, expect: pass}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "no_banned_claims", "record": "$fixture:pushy", "text": "Assured returns of 12% a year. A RERA approved project, only few left."}
+      expect: {"output": {"pass": false}}
+  - call:
+      op: playbooks.run_check
+      input: {"installation": "$installation", "check": "no_banned_claims", "record": "$fixture:pushy", "text": "Flats on Gangapur Road. Each listing shows its MahaRERA registration."}
+      expect: {"output": {"pass": true}}
+  - call:
+      op: sites.save
+      input:
+        title: Shreeji Spaces
+        body:
+          business: {name: Shreeji Spaces, phone: "+91 90000 55555", office: "Mumbai Naka, Nashik", city: Nashik, state: Maharashtra, agent_registration: {number: A51700009915, authority: MahaRERA, website: "https://maharera.maharashtra.gov.in", checked_on: "2026-12-16"}}
+          languages: [en]
+          design: {style: tower}
+          home: [hero, featured, about, contact]
+          listings: [{id: naka-3bhk, project: Shreeji Skyline, kind: apartment, configuration: 3 BHK, locality: Mumbai Naka, city: Nashik, status: under_construction, possession: "2028-12", registration: {number: P51700050001, authority: MahaRERA, website: "https://maharera.maharashtra.gov.in"}, registration_required: true, featured: true}]
+          form: {mode: chausar}
+      expect: {}
+  - call:
+      op: sites.texts_propose
+      input: {"site_id": "$site:Shreeji Spaces", "texts": [{"key": "home.headline", "lang": "en", "text": "RERA approved flats at Mumbai Naka"}, {"key": "home.intro", "lang": "en", "text": "Assured returns of 12% a year."}, {"key": "about.body", "lang": "en", "text": "Shreeji Spaces sells flats at Mumbai Naka, Nashik."}]}
+      expect: {}
+  - owner: {op: sites.texts_decide, input: {"site_id": "$site:Shreeji Spaces"}, expect: {}}
+  - call:
+      op: sites.build
+      input: {"site_id": "$site:Shreeji Spaces"}
+      expect: {"output": {"version": {"n": 1, "blocking": 3}}}
+  - sent: {expect: 0}

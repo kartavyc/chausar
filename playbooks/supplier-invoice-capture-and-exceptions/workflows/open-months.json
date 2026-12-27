@@ -1,0 +1,198 @@
+{
+ "id": "open-months",
+ "title": "Open last month for every active client",
+ "summary": "On the first of each month, code opens the month just ended for every active client, with the day its files are due. A month already open is left as it is, so running this twice opens nothing twice.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Start",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "when",
+    "kind": "code",
+    "title": "Which month and when it is due",
+    "config": {
+     "code": "// The month that has just ended, and the day its files are due in the month after it.\nconst now = String(input.now).slice(0, 10);\nlet y = Number(now.slice(0, 4)), m = Number(now.slice(5, 7));\nconst due = Math.min(Math.max(Number(input.due_day) || 15, 1), 28);\nconst dueOn = y + '-' + String(m).padStart(2, '0') + '-' + String(due).padStart(2, '0');\nm -= 1; if (m === 0) { m = 12; y -= 1; }\nreturn { month: y + '-' + String(m).padStart(2, '0'), due_on: dueOn };",
+     "input": {
+      "now": "{{ now }}",
+      "due_day": "{{ settings.params.files_due_day }}"
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "active",
+    "kind": "tool",
+    "title": "Active clients",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "Each client",
+    "config": {
+     "items": "{{ nodes.active.output.rows }}"
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "exists",
+    "kind": "tool",
+    "title": "Is the month open",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_month",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.when.output.result.month }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "new",
+    "kind": "condition",
+    "title": "Not open yet",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.exists.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "create",
+    "kind": "tool",
+    "title": "Open the month",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "si_month",
+      "fields": {
+       "label": "{{ item.fields.business_name }} {{ nodes.when.output.result.month }}",
+       "client": "{{ item.id }}",
+       "month": "{{ nodes.when.output.result.month }}",
+       "due_on": "{{ nodes.when.output.result.due_on }}",
+       "needs_payables": "{{ item.fields.sends_payables | default(false) }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "open_already",
+    "kind": "end",
+    "title": "Already open",
+    "config": {},
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "when"
+   },
+   {
+    "from": "when",
+    "to": "active"
+   },
+   {
+    "from": "active",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "exists",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "exists",
+    "to": "new"
+   },
+   {
+    "from": "new",
+    "to": "create",
+    "port": "yes"
+   },
+   {
+    "from": "new",
+    "to": "open_already",
+    "port": "no"
+   }
+  ]
+ }
+}

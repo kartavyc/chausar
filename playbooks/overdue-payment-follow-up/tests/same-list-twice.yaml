@@ -1,0 +1,34 @@
+# The same list arrives twice. The second import sets every row aside as a duplicate; nothing is
+# reminded twice and the client sees each invoice once. Approvals are the scenario's, standing in
+# for the owner as a test.
+id: same-list-twice
+title: A client sends the same invoice list twice
+kind: duplicate
+fixtures: [fixtures/clients.yaml]
+steps:
+  - workflow:
+      id: invoice-intake
+      input:
+        client_id: $fixture:kale
+        csv: |
+          Invoice,Customer,Contact,Email,Business,Date,Due,Amount,Paid,PO,Proof
+          KF-11,Mehta Garments,Rina Mehta,rina@mehtagarments.example,yes,2026-10-05,2026-11-04,15000,0,PO-9,yes
+          KF-12,Shah Exports,Arjun Shah,arjun@shahexports.example,yes,2026-10-15,2026-11-14,26000,0,PO-12,yes
+      expect: {}
+  - approve: {expect: 1}
+  - next_day: {days: 1}
+  - workflow:
+      id: invoice-intake
+      input:
+        client_id: $fixture:kale
+        csv: |
+          Invoice,Customer,Contact,Email,Business,Date,Due,Amount,Paid,PO,Proof
+          KF-11,Mehta Garments,Rina Mehta,rina@mehtagarments.example,yes,2026-10-05,2026-11-04,15000,0,PO-9,yes
+          KF-12,Shah Exports,Arjun Shah,arjun@shahexports.example,yes,2026-10-15,2026-11-14,26000,0,PO-12,yes
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.query
+      input: {type: od_invoice, where: [{field: state, op: eq, value: duplicate}, {field: client, op: eq, value: $fixture:kale}], measures: [{fn: count, as: n}]}
+      expect: {output: {groups: [{measures: {n: 2}}]}}
+  - sent: {expect: 2}

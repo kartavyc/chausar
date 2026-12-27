@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: mcp
+id: playwright
+version: "1.0.0"
+title: Browser by Playwright
+summary: Lets agents open web pages in a browser, click, type and fill in forms.
+description: "Microsoft's Playwright MCP server. It starts its own browser on this computer, not yours, and drives it: open pages, click, type, fill in and send forms, upload files, take pictures of pages, and run code inside a page. Chausar's own browser tool does this with Chausar's limits; add this only when an agent needs Playwright itself. It needs Node.js 20 or newer."
+category: web
+publisher:
+  id: chausar
+  name: Chausar
+licence: Apache-2.0
+homepage: https://github.com/microsoft/playwright-mcp
+needs:
+  programs:
+    - npx
+may:
+  - mcp.playwright.*
+changes:
+  - version: "1.0.0"
+    text: First version. Checked against the maker's documentation on 16 December 2026.
+tags:
+  - mcp

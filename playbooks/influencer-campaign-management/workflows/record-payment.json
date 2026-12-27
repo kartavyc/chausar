@@ -1,0 +1,306 @@
+{
+ "id": "record-payment",
+ "title": "Record a creator payment you have made",
+ "summary": "You pay the creator from your bank, then enter the date and the bank reference here. Code marks the payment paid only when both are present, and prepares a short note to the creator saying it was paid. Chausar never pays and keeps no bank details.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "payment",
+    "kind": "tool",
+    "title": "The payment",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.payment_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Record the date and the reference",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ trigger.payment_id }}",
+      "fields": {
+       "paid_on": "{{ trigger.paid_on }}",
+       "reference": "{{ trigger.reference }}"
+      }
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "proof",
+    "kind": "tool",
+    "title": "Date and reference present",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "paid_has_reference",
+      "record": "{{ trigger.payment_id }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "proved",
+    "kind": "condition",
+    "title": "Present?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.proof.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "paid",
+    "kind": "tool",
+    "title": "Mark it paid",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.payment_id }}",
+      "event": "pay"
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreement",
+    "kind": "tool",
+    "title": "The agreement",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.payment.output.fields.agreement }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.agreement.output.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "this",
+    "kind": "tool",
+    "title": "This payment",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "id",
+        "op": "eq",
+        "value": "{{ trigger.payment_id }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "note",
+    "kind": "tool",
+    "title": "Tell the creator",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.payment.output.fields.agreement }}",
+      "message": "payment-note",
+      "with": {
+       "payments": "{{ nodes.this.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_agreement",
+       "id": "{{ nodes.payment.output.fields.agreement }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.note.output.subject }}",
+        "text": "{{ nodes.note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_agreement",
+       "id": "{{ nodes.payment.output.fields.agreement }}"
+      },
+      "stop_on": [
+       "state:declined",
+       "state:cancelled",
+       "state:lapsed"
+      ]
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "missing",
+    "kind": "human",
+    "title": "Not marked paid",
+    "config": {
+     "question": "The payment was not marked paid: it needs the date you paid and the bank reference.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "I will add them"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Recorded",
+    "config": {},
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "payment"
+   },
+   {
+    "from": "payment",
+    "to": "record"
+   },
+   {
+    "from": "record",
+    "to": "proof"
+   },
+   {
+    "from": "proof",
+    "to": "proved"
+   },
+   {
+    "from": "proved",
+    "to": "paid",
+    "port": "yes"
+   },
+   {
+    "from": "proved",
+    "to": "missing",
+    "port": "no"
+   },
+   {
+    "from": "paid",
+    "to": "agreement"
+   },
+   {
+    "from": "agreement",
+    "to": "creator"
+   },
+   {
+    "from": "creator",
+    "to": "this"
+   },
+   {
+    "from": "this",
+    "to": "note"
+   },
+   {
+    "from": "note",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "missing",
+    "to": "done"
+   }
+  ]
+ }
+}

@@ -1,0 +1,6 @@
+routines:
+  - id: find-clients
+    title: Find sellers to write to
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-clients}
+    why: A small weekly batch lets you read every note and change it until you would sign it.

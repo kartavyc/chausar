@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="300">
+<title>Chausar service status</title>
+<link rel="alternate" type="application/atom+xml" href="feed.xml" title="Service updates">
+<style>
+:root{--page:#fbfbfa;--fg:#16181b;--second:#535a62;--line:#dedfe2;--card:#fff;--good:#0b7a45;--warn:#915507;--down:#bc3628;--plan:#4355a8}
+@media(prefers-color-scheme:dark){:root{--page:#101113;--fg:#f3f3f4;--second:#b3bac2;--line:#36383b;--card:#191b1e;--good:#60dca1;--warn:#ffbc63;--down:#ff978b;--plan:#a7b8ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--fg);font:15px/1.5 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100% - 36px,760px);margin:0 auto;padding:34px 0 42px}
+header,li,nav,footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+a{color:var(--good);text-underline-offset:4px}
+nav{padding-bottom:16px;border-bottom:1px solid var(--line)}
+nav b{font-size:18px;display:flex;gap:9px;align-items:center;letter-spacing:-.6px}
+svg{height:22px;width:22px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.16;letter-spacing:-.04em;margin:32px 0 8px}
+h2,h3{font-size:17px;letter-spacing:-.02em}
+h2{margin:30px 0 12px}
+span,p,li time,footer,summary{font-size:14px;color:var(--second)}
+time,b{font-variant-numeric:tabular-nums}
+article{border:1px solid var(--line);border-radius:15px;background:var(--card);padding:18px 20px;margin-top:10px}
+.history{display:flex;gap:clamp(1px,.28vw,3px);height:28px;margin:16px 0 10px}
+i{flex:1;border-radius:2px;background:currentColor}
+strong{font-size:14px}
+strong:before,.legend span:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;background:currentColor;border-radius:50%}
+.up{color:var(--good)}.warning{color:var(--warn)}.down{color:var(--down)}.maintenance{color:var(--plan)}.missing{color:var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:14px 0 4px}
+.legend .gap:before{background:var(--line)}
+ul{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--line);padding:12px 0}
+footer{margin-top:32px;border-top:1px solid var(--line);padding-top:18px}
+summary{cursor:pointer;padding:8px 0}
+details p{max-width:69ch}
+#stale{margin-top:14px;color:var(--warn);font-weight:600}
+@media(max-width:520px){article{padding:14px}main{padding-top:18px}.history{height:22px}h3{font-size:16px}}
+</style>
+</head>
+<body>
+<main>
+<nav><b><svg viewBox="0 0 37 37" aria-hidden="true"><rect width="18" height="18" rx="4.5" fill="currentColor"/><rect x="19" y="19" width="18" height="18" rx="4.5" fill="#2fb67c"/></svg>chausar</b><a href="feed.xml">Subscribe via Atom</a></nav>
+<h1>Service status</h1>
+<p>Last checked <time>{{checked}}</time> · Every five minutes</p>
+<p id="stale" data-expires="{{expires}}" role="status">These are the last recorded results. Check the time above.</p>
+<h2>Availability over 90 days</h2>
+{{services}}
+<div class="legend"><span class="up">Passed</span><span class="down">Failed check</span><span class="maintenance">Maintenance</span><span class="gap">No checks</span></div>
+<details><summary>How are these figures calculated?</summary>
+<p>Each bar represents a day in UTC, with today on the right. The engine check looks for a health reply. The web check looks for the Chausar start page. They cannot confirm individual AI providers or connected accounts.</p>
+<p>Availability is the share of successful checks. Missed checks and scheduled maintenance are excluded. Two failures in consecutive checks open an incident. The first successful check closes it.</p></details>
+<h2>Recent updates</h2>
+<ul>{{events}}</ul>
+<footer><span>Chausar service monitor</span><a href="status.json">Download check history</a></footer>
+</main>
+<script>
+const note=document.getElementById("stale");
+function refresh(){
+  const stale=Date.now()>=Number(note.dataset.expires);
+  note.hidden=!stale;
+  if(stale)note.textContent="No recent check. Current availability is unknown.";
+  document.querySelectorAll("article strong").forEach(label=>{label.hidden=stale});
+}
+refresh();
+setInterval(refresh,15000);
+</script>
+</body>
+</html>

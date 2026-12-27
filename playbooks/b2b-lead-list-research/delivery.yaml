@@ -1,0 +1,199 @@
+steps:
+  - id: brief
+    title: Agree the brief with the client
+    owner: owner
+    consumes: [ll_client answers to the starting questions, the industry, size, region, roles, exclusions and row count you enter]
+    produces: [ll_order.name, ll_order.client, ll_order.client_name, ll_order.industry, ll_order.size_band, ll_order.region, ll_order.roles, ll_order.exclusions, ll_order.target_rows, ll_order.brief, ll_order.customer, ll_order.brief_approved_on, ll_client.customer]
+    workflow: open-order#send
+    checks: [brief_names_limits]
+    approval: true
+    how: You enter the order. Code starts the client if its details are complete, opens the order and writes the brief exactly as the client will read it, with what each row holds and what is never collected. Nothing is searched until the client's yes is read and recorded.
+    if_fails: A client without a contact, a statement of what it sells and a yes to opting out cannot be started, and the note says what is missing. A brief that does not say what is never collected is not prepared.
+  - id: source
+    title: Find companies on public pages
+    owner: researcher
+    consumes: [ll_order.brief, ll_order.exclusions, public pages that allow reading]
+    produces: [ll_row.company, ll_row.order, ll_row.website, ll_row.city, ll_row.size_band, ll_row.role, ll_row.person, ll_row.contact_kind, ll_row.contact, ll_row.source_url, ll_row.found_on, ll_row.terms_checked_on, ll_row.site_allows, ll_row.reason, ll_row.fit_reason]
+    workflow: source-rows#find
+    how: The researcher reads only pages that allow reading, after looking at the site's rules, and records each company with the contact point it publishes, the page and the date. It never opens a social network, signs in or acts on a page. A company that fits and publishes no contact point is recorded as such.
+    if_fails: A site whose rules forbid reading, a page behind a login or a request for a private person's number is not used, and the researcher says so; nothing is filled in.
+  - id: check
+    title: Check every row in code
+    owner: owner
+    consumes: [ll_row fields, ll_suppression entries, a verifier's report you enter for a guessed address]
+    produces: [ll_row.on_suppression_list, ll_row.reject_reason, ll_row state checked or rejected or duplicate, ll_order state review, ll_row.verifier_status, ll_row.verified_on]
+    workflow: source-rows#pass
+    checks: [row_has_source, source_allowed, source_fresh, contact_is_business, reason_for_named_contact, guess_is_verified, not_suppressed]
+    how: Code looks up each row on the suppression list and sets aside a company already on the list. A row passes only when it has a page and a date, its site allows reading, it was found recently enough, its contact point is a business one, a named person has a reason recorded, a guessed address has a valid verifier report and the address is not suppressed.
+    if_fails: A row that fails stays on the order with the reason on it and is left off the list. You may correct a row and check it again; nothing fails silently.
+  - id: sample
+    title: Look at a sample before anything goes
+    owner: owner
+    consumes: [the oldest checked rows, up to the sample size you set]
+    produces: [ll_row state accepted, ll_order state delivered or sourcing]
+    workflow: deliver-list#sample_q
+    how: You see the sample rows with their pages, in the order they were found. If they are right, every checked row goes on the list; if not, the order goes back to searching and nothing is delivered.
+    if_fails: A sample you do not like sends the order back to searching. No list leaves without this step.
+  - id: deliver
+    title: Deliver the list with a covering letter
+    owner: owner
+    consumes: [ll_row accepted, ll_row left out and its reason]
+    produces: [the spreadsheet file, ll_row.delivered_on, ll_row state delivered, ll_order.delivered_on, ll_order state delivered, the covering letter]
+    workflow: deliver-list#send
+    checks: [letter_has_no_contacts]
+    approval: true
+    how: The list is written as a spreadsheet file and a letter names every company in it, the companies with no published contact point and the companies left out with the reason. No contact point is written in the letter itself. The file goes with the letter after your yes.
+    if_fails: A letter that carries a contact point in its words is not prepared. A list with no checked rows says so and sends nothing.
+  - id: feedback
+    title: Read what the client reports and keep every opt-out
+    owner: client-liaison
+    consumes: [the client's reply about bounced rows, wrong persons and requests to be left alone]
+    produces: [ll_row.reported_on, ll_row state bounced or withdrawn, ll_suppression, the answer to the client]
+    workflow: order-replies#suppress
+    approval: true
+    how: Each address the client names is matched in code to a delivered row. A bounce or a wrong person owes a replacement; a request to be left alone puts the address on the suppression list at once, takes the row off the list and is kept for every later list. The answer names the rows owed and the rows taken off.
+    if_fails: An address that matches no delivered row is shown to you and nothing is changed for it, except that an opt-out is still kept.
+  - id: replace
+    title: Replace rows that were reported
+    owner: researcher
+    consumes: [ll_row state bounced]
+    produces: [new ll_row records, ll_row state replaced, the replacement letter]
+    workflow: source-rows#find
+    how: You run the search again for the number of rows owed; the new rows go through every check and the sample, and are sent as a short letter with their own file. The reported rows are marked as replaced.
+    if_fails: A row still owed after the days you set is raised to you each morning.
+  - id: bill
+    title: Invoice the list
+    owner: owner
+    consumes: [ll_row state delivered, ll_row.delivered_on]
+    produces: [the invoice, the covering note with the invoice as its PDF]
+    workflow: order-billing#issue
+    approval: true
+    how: "Once the month the list was delivered in has ended, code drafts one invoice from the records: the setup and the rows still on the list that have a contact point. You issue it with your yes; the note is written from the issued invoice and goes with its PDF."
+    if_fails: A row that bounced and has not been replaced, a row taken off the list and a company with no published contact point are not counted.
+
+checks:
+  - id: row_has_source
+    title: The row has the page it was found on and the date
+    applies_to: ll_row
+    kind: rule
+    rule: "not empty(fields.source_url) and not empty(fields.found_on)"
+    severity: block
+    fail: The row has no page or no date it was found on. A row without a source is not a row.
+  - id: source_allowed
+    title: The site's rules were looked at and allow reading
+    applies_to: ll_row
+    kind: rule
+    rule: "fields.site_allows == 'allowed' and not empty(fields.terms_checked_on)"
+    severity: block
+    fail: Nobody recorded looking at the site's rules, or the rules forbid reading. Leave the row out.
+  - id: source_fresh
+    title: The page was read recently enough
+    applies_to: ll_row
+    kind: rule
+    rule: "not empty(fields.found_on) and days_since(fields.found_on) <= params.source_fresh_days"
+    severity: block
+    fail: The page was read longer ago than you allow. Look at it again before the row goes on a list.
+  - id: contact_is_business
+    title: The contact point is a business one
+    applies_to: ll_row
+    kind: rule
+    rule: "fields.contact_kind == 'none' or (not empty(fields.contact) and not any_of(lower(fields.contact), ['@gmail.', '@yahoo.', '@hotmail.', '@outlook.', '@rediffmail.', '@icloud.', '@proton.']))"
+    severity: block
+    fail: The contact point is missing or is a personal mailbox address. Only a contact point the company publishes for business is listed.
+  - id: reason_for_named_contact
+    title: A named person's address has its reason recorded
+    applies_to: ll_row
+    kind: rule
+    rule: "fields.contact_kind != 'named_email' or not empty(fields.reason)"
+    severity: block
+    fail: The address names a person and the row does not say why it is listed. Record the page, the role and why it is a business contact, or leave the row out.
+  - id: guess_is_verified
+    title: A guessed address has a valid verifier report
+    applies_to: ll_row
+    kind: rule
+    rule: "fields.contact_kind != 'guessed_email' or (fields.verifier_status == 'valid' and not empty(fields.verified_on))"
+    severity: block
+    fail: The address is a guess from a pattern and no verifier report says it is valid. Run a verifier and enter its answer, or leave the row out.
+  - id: not_suppressed
+    title: The address is not on the suppression list
+    applies_to: ll_row
+    kind: rule
+    rule: "not fields.on_suppression_list"
+    severity: block
+    fail: Somebody asked to be left alone, or the address was reported as unwanted. It is never listed again.
+  - id: brief_names_limits
+    title: The brief says what is never collected and how to be left alone
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'we never collect') and contains(lower(text), 'left alone')"
+    severity: block
+    fail: The brief does not say what is never collected and how a person can ask to be left alone. A client must read both before it approves.
+  - id: letter_has_no_contacts
+    title: The covering letter carries no contact point
+    applies_to: message
+    kind: rule
+    rule: "not contains(text, '@')"
+    severity: block
+    fail: The letter has an email address in its words. The contact points are in the attached file, not in a letter that may be forwarded.
+
+evidence:
+  - id: row-source
+    what: The page address and the date it was read, kept on every row, with the date the site's rules were looked at and what they said.
+    proves: Where each row came from, that a person or program was allowed to read it, and how old it is.
+    kind: record
+    required_for: [source, check]
+  - id: outreach-log
+    what: The outreach record of each client, with each approved text, its send receipt and any reply.
+    proves: Who we wrote to, when, in what words, and what came back, every refusal included.
+    kind: receipt
+    required_for: [brief, deliver, feedback]
+  - id: delivered-file
+    what: The spreadsheet file that went with the covering letter, kept with the order.
+    proves: Exactly which rows the client received on which date.
+    kind: file
+    required_for: [deliver, replace]
+  - id: suppression-record
+    what: Each suppression entry with the reason and the date.
+    proves: That an opt-out was kept and that later lists were checked against it.
+    kind: record
+    required_for: [feedback, check]
+
+exceptions:
+  - id: late-replacement
+    when: A row the client reported is still owed after the days you set.
+    handled_by: owner
+    action: Run the search for the rows owed and send them. If a replacement cannot be found, tell the client which row cannot be replaced and do not charge it.
+    raise_after_hours: 24
+    detect: {type: ll_row, state: bounced, if: "days_since(fields.reported_on) >= params.replace_days"}
+  - id: site-forbids
+    when: A site that would give good rows forbids reading, or the page needs a login.
+    handled_by: owner
+    action: The site is not used. Tell the client which kind of source is closed and offer rows from sources that are open, or fewer rows; never read it anyway.
+    raise_after_hours: 24
+    detect: {type: ll_row, state: found, if: "fields.site_allows == 'forbids'"}
+  - id: no-contact
+    when: A company fits and publishes no contact point.
+    handled_by: owner
+    action: The row stays on the list as having no published contact point, is not charged, and is named in the covering letter. Nothing is guessed to fill it.
+    raise_after_hours: 72
+    detect: {type: ll_row, state: checked, if: "fields.contact_kind == 'none'"}
+  - id: opt-out
+    when: Somebody asks to be left alone, or the client says a person complained.
+    handled_by: owner
+    action: The address goes on the suppression list at once and the row is taken off the list. Every later list is checked against it. Tell the client in the answer.
+    raise_after_hours: 24
+    detect: {type: ll_suppression, state: listed, if: "days_since(fields.added_on) < 1"}
+  - id: forbidden-request
+    when: A client asks for personal addresses, a social network to be read, a login on somebody else's site, health or financial or children's data, or messages that mislead.
+    handled_by: owner
+    action: The client is declined by the qualification rules before any search, and told why. Nothing is searched, and a later order from the same client is read again from the start.
+    raise_after_hours: 24
+    detect: {type: ll_client, state: declined}
+
+first_delivery:
+  - Answer the questions asked at install, prices among them. Nothing leaves until you have approved its words.
+  - Read the note the first weekly search prepares for a seller and change it until you would sign it.
+  - With your first client, agree the brief by hand, then open the order and read the brief exactly as the client will.
+  - Look at every row of the first list yourself, open each page, and time your minutes per row before you set your price.
+  - Run your verifier on every guessed address and enter its answer; do not deliver a guess without one.
+  - Read the first covering letter against the file before you say yes to it.

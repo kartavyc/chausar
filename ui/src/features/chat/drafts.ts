@@ -1,0 +1,349 @@
+import type { DraftSkill } from "./use-here";
+import { useCallback, useSyncExternalStore } from "react";
+import type { Choice, RequestedTool } from "@/contracts";
+import { readTool } from "./tool-choice";
+import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import { store, useStore, type Store } from "@/kit";
+
+export type Attached = {
+  key: string;
+  name: string;
+  mime: string;
+  size: number;
+  file: Pick<StoredFile, "id" | "sha256" | "version"> | null;
+  failed?: string;
+  local?: { draft: string; source: File; screen: boolean };
+};
+
+type Contents = {
+  /** Only the message ID. Resolve its current text in this chat, never from storage. */
+  replyTo?: string;
+  text: string;
+  files: Attached[];
+  tool?: RequestedTool;
+  skill?: DraftSkill;
+  choice?: Choice | null;
+};
+type Saved = Contents & { id: string; uncertain?: boolean };
+type State = Contents & { saved: Saved[]; unsaved?: boolean };
+export type DraftStore = Store<State> & { refresh?: () => void };
+export function needsOriginalWindow(draft: State) {
+  return (
+    draft.unsaved ||
+    draft.saved.some((entry) => entry.uncertain) ||
+    [draft, ...draft.saved].some(({ files }) => files.some((f) => f.local || (!f.file && !f.failed)))
+  );
+}
+const empty = (): Contents => ({ text: "", files: [] });
+const prefix = "chausar.chat-draft.v1.";
+const sessions = new Map<string, DraftStore>();
+
+/** Saved text and uploaded files survive a restart. An unacknowledged send
+ * or local attachment needs a decision in its original chat first. */
+export function hasVolatileDraft() {
+  for (const store of sessions.values()) {
+    if (needsOriginalWindow(store.get())) return true;
+  }
+  return false;
+}
+
+// Store only uploaded references. An incomplete upload must never silently
+// disappear on reload. A desktop screen selection stays in memory exclusively.
+function encode({ text, files, choice, skill, tool, replyTo }: Contents) {
+  return {
+    text,
+    replyTo,
+    choice,
+    skill,
+    tool: readTool(tool),
+    files: files.map(({ key, name, size, mime, file, local }) => ({
+      key,
+      name: local ? t("Local attachment") : name,
+      size: local ? 0 : size,
+      mime: local ? "" : mime,
+      file: file ? { id: file.id, version: file.version, sha256: file.sha256 } : null,
+    })),
+  };
+}
+
+function read(key: string): State {
+  const blank = { ...empty(), saved: [] };
+  try {
+    const raw = localStorage.getItem(prefix + key);
+    if (!raw) {
+      const legacy = JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}")?.[key];
+      return typeof legacy === "string" ? { ...blank, text: legacy } : blank;
+    }
+    const decode = ({ text, files, choice, skill, tool, replyTo }: Contents): Contents => {
+      if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
+      return {
+        text,
+        // Malformed references must remain blocked until explicitly removed.
+        replyTo:
+          replyTo === undefined
+            ? undefined
+            : typeof replyTo === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(replyTo)
+              ? replyTo
+              : "",
+        tool: readTool(tool),
+        skill:
+          skill === undefined
+            ? undefined
+            : skill &&
+                [skill.id, skill.agent, skill.name, skill.revision].every(
+                  (x) => typeof x === "string" && x.length > 0,
+                )
+              ? { id: skill.id, agent: skill.agent, revision: skill.revision, name: skill.name }
+              : { id: "", agent: "", name: "", revision: "" },
+        choice:
+          choice &&
+          typeof choice.provider_id === "string" &&
+          (choice.model == null || typeof choice.model === "string") &&
+          (choice.effort == null || ["minimal", "low", "medium", "high", "max"].includes(choice.effort))
+            ? { provider_id: choice.provider_id, model: choice.model, effort: choice.effort }
+            : null,
+        files: files.map(({ key, name, size, mime, file }) => {
+          if (
+            typeof key !== "string" ||
+            typeof name !== "string" ||
+            typeof mime !== "string" ||
+            typeof size !== "number"
+          )
+            throw new TypeError();
+          if (
+            file &&
+            typeof file.id === "string" &&
+            typeof file.sha256 === "string" &&
+            typeof file.version === "number"
+          )
+            return { key, name, size, mime, file };
+          return { key, name, size, mime, file: null, failed: t("Attach again") };
+        }),
+      };
+    };
+    const data: State = JSON.parse(raw);
+    return {
+      ...decode(data),
+      saved: data.saved.map((entry) => {
+        if (typeof entry.id !== "string") throw new TypeError();
+        return { ...decode(entry), id: entry.id, uncertain: entry.uncertain === true };
+      }),
+    };
+  } catch {
+    return { ...blank, unsaved: true };
+  }
+}
+
+// Conversation lists should never mount permanent draft stores for every unopened chat.
+// Announce only the presence of local work, never its words, attachments or author.
+const changes = new EventTarget();
+function active(draft: State) {
+  return !!(
+    draft.replyTo !== undefined ||
+    draft.tool ||
+    draft.skill ||
+    draft.text.trim() ||
+    draft.files.length ||
+    draft.saved.length
+  );
+}
+
+// Count stored drafts, including those set aside. Never expose text or create live
+// stores for unopened chats. Scope each key exactly as the composer does.
+export function draftCount(keyFor: (area: string) => string) {
+  const keys = new Set<string>();
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(prefix)) keys.add(key.slice(prefix.length));
+  }
+  for (const key of Object.keys(JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}"))) keys.add(key);
+  let count = 0;
+  for (const key of keys) {
+    let parts;
+    try {
+      parts = JSON.parse(key);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(parts) || typeof parts[2] !== "string" || keyFor(parts[2]) !== key) continue;
+    const draft = read(key);
+    if (draft.unsaved) return null;
+    count += draft.saved.length;
+    if (draft.replyTo !== undefined || draft.tool || draft.skill || draft.text.trim() || draft.files.length)
+      count++;
+  }
+  return count;
+}
+
+export function useHasDraft(key: string) {
+  const listen = useCallback(
+    (changed: () => void) => {
+      const otherWindow = (e: StorageEvent) => {
+        if (!e.key || e.key === prefix + key) changed();
+      };
+      changes.addEventListener(key, changed);
+      window.addEventListener("storage", otherWindow);
+      return () => {
+        changes.removeEventListener(key, changed);
+        window.removeEventListener("storage", otherWindow);
+      };
+    },
+    [key],
+  );
+  return useSyncExternalStore(listen, () => active(sessions.get(key)?.get() ?? read(key)));
+}
+
+export function draftStore(key: string | null): DraftStore {
+  if (!key) return store<State>(null, { ...empty(), saved: [] });
+  const seen = sessions.get(key);
+  if (seen) return seen;
+  const memory = store<State>(null, read(key));
+  const session: DraftStore = {
+    ...memory,
+    refresh() {
+      const local = memory.get();
+      if (needsOriginalWindow(local)) return;
+      const next = read(key);
+      memory.set(next);
+      if (active(local) !== active(next)) changes.dispatchEvent(new Event(key));
+    },
+    set(change) {
+      const current = memory.get();
+      const next = typeof change === "function" ? change(current) : change;
+      if (next === current) return;
+      let unsaved = false;
+      try {
+        // Each conversation gets a separate key, so edits in other windows
+        // never replace a workspace's complete set of drafts.
+        const old = localStorage.getItem("chausar.drafts");
+        const legacy = JSON.parse(old ?? "{}");
+        const hasOld = Object.hasOwn(legacy, key);
+        if (
+          next.replyTo === undefined &&
+          !next.text &&
+          !next.tool &&
+          !next.skill &&
+          !next.files.length &&
+          !next.saved.length &&
+          !next.choice &&
+          !hasOld
+        ) {
+          localStorage.removeItem(prefix + key);
+        } else {
+          localStorage.setItem(
+            prefix + key,
+            JSON.stringify({
+              ...encode(next),
+              saved: next.saved.map((draft) => ({
+                ...encode(draft),
+                id: draft.id,
+                uncertain: draft.uncertain,
+              })),
+            }),
+          );
+        }
+        if (hasOld || !old) {
+          delete legacy[key];
+          localStorage.setItem("chausar.drafts", JSON.stringify(legacy));
+        }
+      } catch {
+        unsaved = true;
+      }
+      memory.set({ ...next, unsaved });
+      if (active(current) !== active(next)) changes.dispatchEvent(new Event(key));
+    },
+  };
+  window.addEventListener("storage", (e) => {
+    if (e.key !== prefix + key && e.key !== null) return;
+    const local = memory.get();
+    if (local.unsaved) return;
+    const next = read(key);
+    // Text written in another window must not drop this window's local
+    // files, or turn a local upload that is still running into a stale one.
+    next.files = next.files.map((f) =>
+      !f.file ? (local.files.find((l) => l.key === f.key && !l.failed) ?? f) : f,
+    );
+    memory.set(next);
+    if (active(local) !== active(next)) changes.dispatchEvent(new Event(key));
+  });
+  sessions.set(key, session);
+  return session;
+}
+
+const legacyMembers = new WeakMap<object, string>();
+export function useDraftKeys() {
+  const server = useCurrentServer();
+  const ws = useWorkspace();
+  const me = useOp("people.me", {}).data;
+  if (me?.role === "owner") return (area: string) => JSON.stringify([server.id, ws.id, area]);
+  if (!me?.device_id && !legacyMembers.has(server)) legacyMembers.set(server, crypto.randomUUID());
+  return (area: string) =>
+    JSON.stringify([server.id, ws.id, area, me?.device_id ?? legacyMembers.get(server)]);
+}
+
+export function useDraftKey(area: string) {
+  return useDraftKeys()(area);
+}
+
+export function useDraftText(area: "home" | "new" | "plan") {
+  return useStore(draftStore(useDraftKey(area)), (d) => d.text);
+}
+
+export function useSetDraft(area: "home" | "new" | "plan") {
+  const source = draftStore(useDraftKey(area));
+  return useCallback((text: string) => source.set((d) => ({ ...d, text })), [source]);
+}
+
+export function quotedDraft(now: string, words: string) {
+  // The engine reads @ after punctuation (including / and another @) as a request
+  // for a teammate. Keep ordinary addresses such as hello@example.com intact.
+  const quoted = words
+    .replace(/([\p{L}\p{N}])?@/gu, (match, before: string = "") =>
+      /[\p{L}\p{N}]$/u.test(before.toLowerCase()) ? match : before + "＠",
+    )
+    .replace(/\r\n?/g, "\n")
+    .replace(/^/gm, "> ");
+  return (now ? now + "\n\n" : "") + quoted + "\n\n";
+}
+
+/** Keep the outgoing draft until the engine acknowledges it. Never resend from storage. */
+export function park(source: DraftStore, uncertain = false) {
+  const id = crypto.randomUUID();
+  source.set(({ text, files, saved, choice, skill, tool, replyTo }) => ({
+    ...empty(),
+    saved: [{ id, text, files, choice, skill, tool, replyTo, uncertain }, ...saved],
+  }));
+  return id;
+}
+
+export function removeSaved(source: DraftStore, id: string) {
+  source.set((d) => ({ ...d, saved: d.saved.filter((s) => s.id !== id) }));
+}
+
+export function restore(source: DraftStore, id: string) {
+  source.set((d) => {
+    const entry = d.saved.find((s) => s.id === id);
+    if (!entry) return d;
+    const saved = d.saved.filter((s) => s.id !== id);
+    if (d.replyTo !== undefined || d.text || d.files.length || d.skill || d.tool)
+      saved.unshift({
+        id: crypto.randomUUID(),
+        text: d.text,
+        replyTo: d.replyTo,
+        files: d.files,
+        choice: d.choice,
+        skill: d.skill,
+        tool: d.tool,
+      });
+    return {
+      text: entry.text,
+      replyTo: entry.replyTo,
+      files: entry.files,
+      choice: entry.choice,
+      skill: entry.skill,
+      tool: entry.tool,
+      saved,
+    };
+  });
+}

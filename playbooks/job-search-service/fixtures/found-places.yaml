@@ -1,0 +1,33 @@
+note: Invented groups and people. They stand for what the scout's weekly search records from public pages; no real group is named.
+records:
+  - ref: alumni
+    type: js_place
+    state: found
+    fields:
+      name: Vasanth College Alumni Circle
+      sort: alumni_group
+      person: Lakshmi Narayan
+      email: lakshmi@vasanth-alumni.example
+      city: Bengaluru
+      found_at: https://vasanth-alumni.example/careers
+      found_through: your page for alumni who are changing careers
+  - ref: product-group
+    type: js_place
+    state: found
+    fields:
+      name: Product People Jayanagar
+      sort: community
+      person: Arun Mathew
+      email: hello@product-people.example
+      city: Bengaluru
+      found_at: https://product-people.example/
+      found_through: your website, which says members help each other to their next job
+  - ref: product-group-old
+    type: js_place
+    state: written
+    fields:
+      name: Product People (old page)
+      sort: community
+      person: Arun Mathew
+      email: hello@product-people.example
+      city: Bengaluru

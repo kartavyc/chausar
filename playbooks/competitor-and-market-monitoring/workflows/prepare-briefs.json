@@ -1,0 +1,473 @@
+{
+ "id": "prepare-briefs",
+ "title": "Make the briefs",
+ "summary": "Once a month, for each active client with checked captures and no brief yet for that month, code counts every line from the records, renders the letter, runs the two checks on its words and prepares it for your approval. A month that already has a brief makes no second one.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "clients",
+    "kind": "tool",
+    "title": "Active clients",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_client",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "active"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each client",
+    "config": {
+     "items": "{{ nodes.clients.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "latest",
+    "kind": "tool",
+    "title": "The client's newest checked capture",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_capture",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "checked"
+       }
+      ],
+      "sort": [
+       {
+        "field": "month",
+        "dir": "desc"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "any",
+    "kind": "condition",
+    "title": "Anything checked?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.latest.output.rows | length }}",
+       "op": "gt",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "existing",
+    "kind": "tool",
+    "title": "A brief for that month already?",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_brief",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "month",
+        "op": "eq",
+        "value": "{{ nodes.latest.output.rows.0.fields.month }}"
+       }
+      ],
+      "limit": 1
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_new",
+    "kind": "condition",
+    "title": "No brief yet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.existing.output.rows | length }}",
+       "op": "eq",
+       "to": 0
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "rivals",
+    "kind": "tool",
+    "title": "The rivals",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "cm_competitor",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "watching"
+       }
+      ],
+      "limit": 50
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "brief",
+    "kind": "tool",
+    "title": "Write the letter",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "monthly-brief",
+      "period": "{{ nodes.latest.output.rows.0.fields.month }}",
+      "with": {
+       "period": "{{ nodes.latest.output.rows.0.fields.month }}",
+       "rivals": "{{ nodes.rivals.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_acc",
+    "kind": "tool",
+    "title": "Check: no_accusations",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_accusations",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.brief.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "c_lab",
+    "kind": "tool",
+    "title": "Check: inference_labelled",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "inference_labelled",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.brief.output.body }}"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Both checks pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.c_acc.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.c_lab.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare the letter",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.email }}",
+       "name": "{{ item.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "cm_client",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.brief.output.subject }}",
+        "text": "{{ nodes.brief.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "cm_client",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "record",
+    "kind": "tool",
+    "title": "Remember the month has its brief",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "cm_brief",
+      "fields": {
+       "label": "{{ item.fields.business_name }}, {{ nodes.latest.output.rows.0.fields.month }}",
+       "client": "{{ item.id }}",
+       "month": "{{ nodes.latest.output.rows.0.fields.month }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The brief was not prepared",
+    "config": {
+     "question": "The brief for {{ item.fields.business_name }} was not prepared: its words accuse a rival or have lost the label on the things to consider. Look at the lines before you try again.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.brief.output.body }}"
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "nothing",
+    "kind": "human",
+    "title": "Nothing usable this month",
+    "config": {
+     "question": "There is nothing checked to put in a brief for {{ item.fields.business_name }}. Look at what was left out and why before the month ends.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ]
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "already",
+    "kind": "end",
+    "title": "Already made",
+    "config": {},
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "skip",
+    "kind": "end",
+    "title": "Not made",
+    "config": {},
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "clients"
+   },
+   {
+    "from": "clients",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "latest",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "latest",
+    "to": "any"
+   },
+   {
+    "from": "any",
+    "to": "existing",
+    "port": "yes"
+   },
+   {
+    "from": "any",
+    "to": "nothing",
+    "port": "no"
+   },
+   {
+    "from": "nothing",
+    "to": "skip"
+   },
+   {
+    "from": "existing",
+    "to": "is_new"
+   },
+   {
+    "from": "is_new",
+    "to": "rivals",
+    "port": "yes"
+   },
+   {
+    "from": "is_new",
+    "to": "already",
+    "port": "no"
+   },
+   {
+    "from": "rivals",
+    "to": "brief"
+   },
+   {
+    "from": "brief",
+    "to": "c_acc"
+   },
+   {
+    "from": "c_acc",
+    "to": "c_lab"
+   },
+   {
+    "from": "c_lab",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "fix",
+    "to": "skip"
+   },
+   {
+    "from": "send",
+    "to": "record"
+   }
+  ]
+ }
+}

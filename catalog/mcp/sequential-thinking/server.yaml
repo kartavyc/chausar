@@ -1,0 +1,13 @@
+name: thinking
+transport:
+  kind: stdio
+  command: npx
+  args:
+    - "-y"
+    - "@modelcontextprotocol/server-sequential-thinking@2.2.1"
+  env: {}
+sign_in: none
+tools:
+  reads:
+    - sequentialthinking
+fetches: npm @modelcontextprotocol/server-sequential-thinking@2.2.1

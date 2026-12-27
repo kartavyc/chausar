@@ -1,0 +1,143 @@
+export const hi = {
+  "Could not copy. Select and copy the words above.": "कॉपी नहीं हुआ। ऊपर लिखे शब्द चुनें और कॉपी करें।",
+  "The original file changed or is unavailable. Review it in Files before posting.":
+    "मूल फ़ाइल बदल गई है या उपलब्ध नहीं है। पोस्ट करने से पहले फ़ाइलों में जाँच लें।",
+  "Download post file": "पोस्ट की फ़ाइल डाउनलोड करें",
+  "Could not download this exact file. Check it in Files and try again.":
+    "यही फ़ाइल डाउनलोड नहीं हो सकी। फ़ाइलों में जाँचें और फिर कोशिश करें।",
+  "Planned for {date}. Only mark this as posted if you already published it.":
+    "पोस्ट करने का समय {date} है। पहले से प्रकाशित कर चुके हों तभी इसे पोस्ट किया हुआ चिह्नित करें।",
+  Posts: "पोस्ट",
+  "Write a post": "पोस्ट लिखें",
+  "Save the post": "पोस्ट सहेजें",
+  "Where posts can go": "पोस्ट कहाँ जा सकती हैं",
+  "You bring: {needs}": "आपको लाना है: {needs}",
+  "To post by hand": "हाथ से डालने की पोस्ट",
+  "A picture": "एक तस्वीर",
+  "Open {name} in Files": "{name} को फ़ाइलों में खोलें",
+  "The words are copied.": "शब्द कॉपी हो गए।",
+  "Copy the words": "शब्द कॉपी करें",
+  "Open the file {name} in Files: {path}.": "फ़ाइलों में {name} खोलें: {path}।",
+  "Post the words below on {platform}.": "नीचे के शब्द {platform} पर डालें।",
+  "Add the picture description where the platform asks for it.":
+    "तस्वीर का विवरण वहाँ जोड़ें जहाँ प्लैटफ़ॉर्म माँगता है।",
+  "Look at the account first: it may be up already.": "पहले खाता देखें: हो सकता है वह पहले से डली हो।",
+  "Then say you posted it, with its address if you have it.":
+    "फिर बताएँ कि आपने उसे डाल दिया, पता हो तो उसके साथ।",
+  Picture: "तस्वीर",
+  "Take it off": "हटाएँ",
+  "Search Files by name.": "फ़ाइलों में नाम से खोजें।",
+  "Name of the picture": "तस्वीर का नाम",
+  "A post": "एक पोस्ट",
+  Close: "बंद करें",
+  Words: "शब्द",
+  "Picture description": "तस्वीर का विवरण",
+  "Picture web address": "तस्वीर का वेब पता",
+  Account: "खाता",
+  "Posted by hand": "हाथ से डाली गई",
+  "You post it by hand": "आप हाथ से डालेंगे",
+  "None: you post it by hand": "कोई नहीं: आप हाथ से डालेंगे",
+  "Address of the post": "पोस्ट का पता",
+  Change: "बदलें",
+  "Cancel it": "रद्द करें",
+  "Post it now": "अभी डालें",
+  "It goes out as soon as you say yes, not at its time.": "आपके हाँ कहते ही यह चली जाएगी, अपने समय पर नहीं।",
+  "Not now": "अभी नहीं",
+  "Read it first": "पहले इसे पढ़ें",
+  "Look on the account": "खाते पर देखें",
+  "It is not up": "यह नहीं डली है",
+  "It is up. Its address": "यह डली है। इसका पता",
+  "It is up": "यह डली है",
+  "If you have it, so it can be found again.": "अगर आपके पास है, ताकि यह फिर मिल सके।",
+  "I posted it": "मैंने इसे डाल दिया",
+  "Changing it takes back your yes. You will say yes again.": "बदलने पर आपकी हाँ वापस हो जाएगी। आप फिर हाँ कहेंगे।",
+  When: "कब",
+  "Leave it": "रहने दें",
+  Save: "सहेजें",
+  "Previous month": "पिछला महीना",
+  "This is this month": "यही इस महीने है",
+  "This month": "इस महीने",
+  "Next month": "अगला महीना",
+  "No posts this month": "इस महीने कोई पोस्ट नहीं",
+  "One post waits for your yes.": "एक पोस्ट आपकी हाँ का इंतज़ार कर रही है।",
+  "{n} posts wait for your yes.": "{n} पोस्ट आपकी हाँ का इंतज़ार कर रही हैं।",
+  "Read it and say yes": "पढ़ें और हाँ कहें",
+  "Read them and say yes": "पढ़ें और हाँ कहें",
+  "Your yes no longer holds: {what} changed after you said yes. Look at it again and say yes again.":
+    "आपकी हाँ अब लागू नहीं है: हाँ कहने के बाद {what} बदल गया। इसे फिर देखें और फिर हाँ कहें।",
+  "It arrived from another engine, so the yes does not count here. Say yes again.":
+    "यह दूसरे इंजन से आई है, इसलिए वहाँ की हाँ यहाँ नहीं गिनी जाती। फिर हाँ कहें।",
+  "You looked and it is not up. It is posted only after you say yes again.":
+    "आपने देखा और यह नहीं डली है। यह तभी डलेगी जब आप फिर हाँ कहेंगे।",
+  "We cannot tell whether it is up: the answer did not come back. It will not be posted again by itself. Look at the account, then say what you found, or ask Chausar to look for it.":
+    "हम नहीं कह सकते कि यह डली है या नहीं: जवाब वापस नहीं आया। यह अपने आप दोबारा नहीं डलेगी। खाता देखें और जो मिला वह बताएँ, या चौसर से इसे खोजने को कहें।",
+  "Chausar looked at the account's latest posts and did not find it. That does not prove it is not there: a platform can be slow to show a post. Look at the account yourself, then say what you found.":
+    "चौसर ने खाते की ताज़ा पोस्ट देखीं और यह नहीं मिली। इसका मतलब यह नहीं कि यह नहीं है: प्लैटफ़ॉर्म पोस्ट दिखाने में देर कर सकता है। खाता खुद देखें और जो मिला वह बताएँ।",
+  "It was not posted: {why}": "यह नहीं डली: {why}",
+  "It was not posted, because it breaks a rule that is checked at the moment of posting. See below.":
+    "यह नहीं डली, क्योंकि यह उस नियम को तोड़ती है जो डालते समय जाँचा जाता है। नीचे देखें।",
+  "It has no account, so it was not posted. It is on the list to post by hand.":
+    "इसका कोई खाता नहीं है, इसलिए यह नहीं डली। यह हाथ से डालने की सूची में है।",
+  "The picture changed after you said yes, so it was not posted. Say yes again to the new one.":
+    "हाँ कहने के बाद तस्वीर बदल गई, इसलिए यह नहीं डली। नई के लिए फिर हाँ कहें।",
+  "It has no words and no picture.": "इसमें न शब्द हैं, न तस्वीर।",
+  "It is an advert, so the words must say so, for example with #ad or Paid partnership.":
+    "यह विज्ञापन है, इसलिए शब्दों में यह लिखा होना चाहिए, जैसे #ad या Paid partnership।",
+  "The picture was made with AI, so the words must say so, for example “Made with AI”.":
+    "तस्वीर AI से बनी है, इसलिए शब्दों में यह लिखा होना चाहिए, जैसे “Made with AI”।",
+  "The client's line “{line}” is not in the words.": "ग्राहक की पंक्ति “{line}” शब्दों में नहीं है।",
+  "The picture has no description for people who cannot see it.":
+    "तस्वीर का वह विवरण नहीं है जो न देख पाने वालों के लिए होता है।",
+  "A Facebook Page takes a JPEG, PNG, GIF, BMP or TIFF picture.":
+    "फ़ेसबुक पेज JPEG, PNG, GIF, BMP या TIFF तस्वीर लेता है।",
+  "A Facebook picture can be at most 10 MB.": "फ़ेसबुक की तस्वीर अधिकतम 10 MB की हो सकती है।",
+  "Instagram takes a JPEG picture here.": "यहाँ इंस्टाग्राम JPEG तस्वीर लेता है।",
+  "An Instagram post needs a picture.": "इंस्टाग्राम पोस्ट के लिए तस्वीर चाहिए।",
+  "The picture's web address must start with https://.": "तस्वीर का वेब पता https:// से शुरू होना चाहिए।",
+  "Instagram only takes a picture from a public web address, and this computer has none. Put the picture on your own website and give its address, or post it by hand.":
+    "इंस्टाग्राम तस्वीर सिर्फ़ सार्वजनिक वेब पते से लेता है, और इस कंप्यूटर के पास ऐसा कोई पता नहीं है। तस्वीर अपनी वेबसाइट पर रखें और उसका पता दें, या हाथ से डालें।",
+  "Posts words and a picture to a Page, sending the picture itself.":
+    "पेज पर शब्द और तस्वीर डालता है, तस्वीर खुद भेजता है।",
+  "A Meta app with posting permission (Meta reviews it), and a token for the Page.":
+    "पोस्ट करने की अनुमति वाला Meta ऐप (Meta उसे जाँचता है), और पेज का टोकन।",
+  "Instagram only takes a picture from a public web address, and this computer has none. Until you give an address on your own website, posts for Instagram are on the list to post by hand.":
+    "इंस्टाग्राम तस्वीर सिर्फ़ सार्वजनिक वेब पते से लेता है, और इस कंप्यूटर के पास ऐसा कोई पता नहीं है। जब तक आप अपनी वेबसाइट का पता नहीं देते, इंस्टाग्राम की पोस्ट हाथ से डालने की सूची में रहती हैं।",
+  "A Meta app with Instagram posting permission (Meta reviews it), a professional account linked to a Page, and a place on your own website where pictures can be put.":
+    "इंस्टाग्राम पर पोस्ट करने की अनुमति वाला Meta ऐप (Meta उसे जाँचता है), पेज से जुड़ा प्रोफ़ेशनल खाता, और आपकी अपनी वेबसाइट पर तस्वीरें रखने की जगह।",
+  "Not connected yet. Posts for it are on the list to post by hand.":
+    "अभी जुड़ा नहीं है। इसकी पोस्ट हाथ से डालने की सूची में रहती हैं।",
+  "Its developer access, which you register. See the handover.":
+    "इसकी डेवलपर पहुँच, जो आप पंजीकृत करते हैं। हैंडओवर देखें।",
+  "Not said yes to": "हाँ नहीं कही गई",
+  "You post it": "आप डालेंगे",
+  "Will be posted": "डाली जाएगी",
+  "Needs a new yes": "नई हाँ चाहिए",
+  "Being posted": "डाली जा रही है",
+  Posted: "डाली गई",
+  "Not posted": "नहीं डली",
+  "Please check": "कृपया जाँचें",
+  Cancelled: "रद्द",
+  "Nothing is posted until you say yes to it.": "आपकी हाँ के बिना कुछ नहीं डलता।",
+  "Write the words or give a picture": "शब्द लिखें या तस्वीर दें",
+  "Give a time": "समय दें",
+  Where: "कहाँ",
+  "None: I will post it by hand": "कोई नहीं: मैं हाथ से डालूँगा",
+  "For people who cannot see the picture.": "उन लोगों के लिए जो तस्वीर नहीं देख सकते।",
+  "It is an advert": "यह विज्ञापन है",
+  "The picture was made with AI": "तस्वीर AI से बनी है",
+  "They are posted at their times, exactly as shown. A change to a post takes back its yes.":
+    "वे अपने समय पर, ठीक वैसी ही डाली जाती हैं जैसी दिखाई गई। किसी पोस्ट में बदलाव से उसकी हाँ वापस हो जाती है।",
+  "Read them first": "पहले इन्हें पढ़ें",
+  "Say yes to this post": "इस पोस्ट पर हाँ कहें",
+  "Say yes to these posts": "इन पोस्ट पर हाँ कहें",
+  "the platform": "प्लैटफ़ॉर्म",
+  "the account": "खाता",
+  "the client it is for": "जिस ग्राहक के लिए है",
+  "the picture or file": "तस्वीर या फ़ाइल",
+  "the words": "शब्द",
+  "the picture's description": "तस्वीर का विवरण",
+  "the picture's web address": "तस्वीर का वेब पता",
+  "the time": "समय",
+  "the lines that must be in it": "जो पंक्तियाँ इसमें होनी चाहिए",
+  "whether it is an advert or made with AI": "विज्ञापन है या AI से बनी है",
+};

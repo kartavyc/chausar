@@ -1,0 +1,82 @@
+metrics:
+  - id: rows_delivered
+    title: Rows delivered that stay on the list and have a contact point
+    definition: "For one order: delivered rows with a contact point that are still on the list. A row that bounced and has not been replaced, a row taken off the list and a company with no published contact point are not counted. This is the count the per-row fee is charged on."
+    query: {type: ll_row, where: [{field: state, op: eq, value: delivered}, {field: contact_kind, op: ne, value: none}], measures: [{fn: count, as: count}]}
+    per: order
+    period: delivered_on
+    unit: count
+    good: up
+  - id: rows_found
+    title: Rows found
+    definition: "For one order: every company recorded, whether it passed or not."
+    query: {type: ll_row, where: [{field: state, op: in, value: [found, checked, accepted, delivered, bounced, replaced, withdrawn, rejected, duplicate]}], measures: [{fn: count, as: count}]}
+    per: order
+    unit: count
+    good: up
+  - id: rows_rejected
+    title: Rows left out by a check
+    definition: "For one order: companies that failed a check and were left out, each with its reason on the row."
+    query: {type: ll_row, where: [{field: state, op: eq, value: rejected}], measures: [{fn: count, as: count}]}
+    per: order
+    unit: count
+    good: down
+  - id: rows_bounced
+    title: Rows the client reported as bounced or wrong
+    definition: "For one order: delivered rows the client reported and that are still owed a replacement."
+    query: {type: ll_row, where: [{field: state, op: eq, value: bounced}], measures: [{fn: count, as: count}]}
+    per: order
+    unit: count
+    good: down
+  - id: rows_withdrawn
+    title: Rows taken off the list at a request to be left alone
+    definition: "For one order: rows taken off the list and kept on the suppression list."
+    query: {type: ll_row, where: [{field: state, op: eq, value: withdrawn}], measures: [{fn: count, as: count}]}
+    per: order
+    unit: count
+    good: down
+  - id: rows_without_contact
+    title: Companies delivered with no published contact point
+    definition: "For one order: companies that fit and publish no contact point, delivered as such and not charged."
+    query: {type: ll_row, where: [{field: state, op: eq, value: delivered}, {field: contact_kind, op: eq, value: none}], measures: [{fn: count, as: count}]}
+    per: order
+    unit: count
+    good: down
+  - id: suppression_entries
+    title: Entries on the suppression list
+    definition: Every address kept on the suppression list.
+    query: {type: ll_suppression, where: [{field: state, op: eq, value: listed}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: desk
+    title: List desk
+    pages:
+      - id: today
+        title: Today
+        widgets:
+          - {id: owed, kind: stat, title: Rows owed to clients, metric: rows_bounced, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: gone, kind: stat, title: Rows taken off the list, metric: rows_withdrawn, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: suppressed, kind: stat, title: On the suppression list, metric: suppression_entries, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - id: attention
+            kind: queue
+            title: Rows that need you
+            query: {type: ll_row, where: [{field: state, op: in, value: [found, checked, bounced]}], sort: [{field: found_on, dir: asc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: list-review
+    cadence: monthly
+    reads: [rows_delivered, rows_rejected, rows_bounced, rows_withdrawn]
+    question: Which kinds of source and which kinds of company lead to rows that fail a check, bounce or name the wrong person?
+    who: owner
+    may_change:
+      - New wording for the researcher's instructions, which you approve before they replace the old ones.
+      - How many days a page may be old and how many rows you look at, through your answers.
+  - id: economics-check
+    cadence: quarterly
+    reads: [rows_delivered, rows_bounced]
+    question: Do your own minutes per row and the share of rows that bounce match the assumptions behind your prices?
+    who: owner
+    may_change:
+      - Replace the estimate assumptions with measured minutes and rates.
+      - Prices change only when you set new answers.

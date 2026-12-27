@@ -1,0 +1,2056 @@
+{
+ "id": "deliverable-run",
+ "title": "The daily round: drafts, posts, figures, payments and quiet creators",
+ "summary": "Each working day code asks creators for drafts and posts that are due, asks for each live post's figures at the two points you set, closes agreements whose posts are all checked, releases the payments that are due to your sheet, and brings forward any creator who has stopped answering. Every message waits for your approval. Nothing is paid by Chausar.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "drafts",
+    "kind": "tool",
+    "title": "Posts waiting for a draft",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "confirmed"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_draft",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.drafts.output.rows }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft_due",
+    "kind": "tool",
+    "title": "A draft to ask for today?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "draft_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_draft_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.draft_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft_creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft_note",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "draft-nudge"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "draft_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.draft_creator.output.fields.email }}",
+       "name": "{{ nodes.draft_creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.draft_note.output.subject }}",
+        "text": "{{ nodes.draft_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "sent_draft",
+        "means": "They send a draft: a caption and perhaps a link to the video or image"
+       },
+       {
+        "id": "posted",
+        "means": "They say the post is live and give the link"
+       },
+       {
+        "id": "sent_figures",
+        "means": "They send the post's figures, as numbers or a screenshot"
+       },
+       {
+        "id": "needs_time",
+        "means": "They ask for more time or say something got in the way"
+       }
+      ],
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "draft_count",
+    "kind": "tool",
+    "title": "Count the reminder",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "nudges": "{{ (item.fields.nudges | default(0)) + 1 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft_none",
+    "kind": "end",
+    "title": "Nothing due",
+    "config": {},
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "Approved posts",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "approved"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_post",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.posts.output.rows }}"
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "post_due",
+    "kind": "tool",
+    "title": "A post to chase today?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "post_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_post_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.post_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "post_creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "post_note",
+    "kind": "tool",
+    "title": "Write the reminder",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "post-nudge"
+     }
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "post_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.post_creator.output.fields.email }}",
+       "name": "{{ nodes.post_creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.post_note.output.subject }}",
+        "text": "{{ nodes.post_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "sent_draft",
+        "means": "They send a draft: a caption and perhaps a link to the video or image"
+       },
+       {
+        "id": "posted",
+        "means": "They say the post is live and give the link"
+       },
+       {
+        "id": "sent_figures",
+        "means": "They send the post's figures, as numbers or a screenshot"
+       },
+       {
+        "id": "needs_time",
+        "means": "They ask for more time or say something got in the way"
+       }
+      ],
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "post_count",
+    "kind": "tool",
+    "title": "Count the reminder",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "nudges": "{{ (item.fields.nudges | default(0)) + 1 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "post_none",
+    "kind": "end",
+    "title": "Nothing due",
+    "config": {},
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "live",
+    "kind": "tool",
+    "title": "Posts checked live",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "verified"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_first",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.live.output.rows }}"
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "first_due",
+    "kind": "tool",
+    "title": "First figures to ask for?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "first_figures_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_first_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.first_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "first_creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 6440,
+     "y": 0
+    }
+   },
+   {
+    "id": "first_note",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "figures-request",
+      "with": {
+       "which": "first"
+      }
+     }
+    },
+    "position": {
+     "x": 6720,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "first_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.first_creator.output.fields.email }}",
+       "name": "{{ nodes.first_creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.first_note.output.subject }}",
+        "text": "{{ nodes.first_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "sent_draft",
+        "means": "They send a draft: a caption and perhaps a link to the video or image"
+       },
+       {
+        "id": "posted",
+        "means": "They say the post is live and give the link"
+       },
+       {
+        "id": "sent_figures",
+        "means": "They send the post's figures, as numbers or a screenshot"
+       },
+       {
+        "id": "needs_time",
+        "means": "They ask for more time or say something got in the way"
+       }
+      ],
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 7000,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "first_day",
+    "kind": "tool",
+    "title": "Note that it was asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "first_figures_asked_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 7280,
+     "y": 0
+    }
+   },
+   {
+    "id": "first_none",
+    "kind": "end",
+    "title": "Nothing due",
+    "config": {},
+    "position": {
+     "x": 7560,
+     "y": 0
+    }
+   },
+   {
+    "id": "live2",
+    "kind": "tool",
+    "title": "Posts checked live",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "verified"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 7840,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_second",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.live2.output.rows }}"
+    },
+    "position": {
+     "x": 8120,
+     "y": 0
+    }
+   },
+   {
+    "id": "second_due",
+    "kind": "tool",
+    "title": "Second figures to ask for?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "second_figures_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 8400,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_second_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.second_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 8680,
+     "y": 0
+    }
+   },
+   {
+    "id": "second_creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 8960,
+     "y": 0
+    }
+   },
+   {
+    "id": "second_note",
+    "kind": "tool",
+    "title": "Write the request",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "figures-request",
+      "with": {
+       "which": "second"
+      }
+     }
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "second_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.second_creator.output.fields.email }}",
+       "name": "{{ nodes.second_creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.second_note.output.subject }}",
+        "text": "{{ nodes.second_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "sent_draft",
+        "means": "They send a draft: a caption and perhaps a link to the video or image"
+       },
+       {
+        "id": "posted",
+        "means": "They say the post is live and give the link"
+       },
+       {
+        "id": "sent_figures",
+        "means": "They send the post's figures, as numbers or a screenshot"
+       },
+       {
+        "id": "needs_time",
+        "means": "They ask for more time or say something got in the way"
+       }
+      ],
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 9520,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "second_day",
+    "kind": "tool",
+    "title": "Note that it was asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "second_figures_asked_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 9800,
+     "y": 0
+    }
+   },
+   {
+    "id": "second_none",
+    "kind": "end",
+    "title": "Nothing due",
+    "config": {},
+    "position": {
+     "x": 10080,
+     "y": 0
+    }
+   },
+   {
+    "id": "owing",
+    "kind": "tool",
+    "title": "Posts still owed",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "confirmed",
+         "approved"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 10360,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_owed",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.owing.output.rows }}"
+    },
+    "position": {
+     "x": 10640,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet",
+    "kind": "tool",
+    "title": "Has this creator gone quiet?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "gone_quiet",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 10920,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_quiet",
+    "kind": "condition",
+    "title": "Quiet?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.quiet.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 11200,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 11480,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_ask",
+    "kind": "human",
+    "title": "A creator has gone quiet",
+    "config": {
+     "question": "{{ item.title }}: {{ nodes.quiet_creator.output.title }} has had reminders and has not answered. Hold what is unpaid and send one kind check, or wait another day?",
+     "choices": [
+      {
+       "id": "hold",
+       "label": "Hold the unpaid parts and send a kind check"
+      },
+      {
+       "id": "wait",
+       "label": "Wait another day"
+      }
+     ]
+    },
+    "position": {
+     "x": 11760,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_day",
+    "kind": "tool",
+    "title": "Note the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.fields.agreement }}",
+      "fields": {
+       "silent_since": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 12040,
+     "y": 0
+    }
+   },
+   {
+    "id": "go_silent",
+    "kind": "tool",
+    "title": "The agreement goes quiet",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.fields.agreement }}",
+      "event": "go_silent"
+     }
+    },
+    "position": {
+     "x": 12320,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "unpaid",
+    "kind": "tool",
+    "title": "Payments not yet paid",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ item.fields.agreement }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "planned",
+         "due"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 12600,
+     "y": 0
+    }
+   },
+   {
+    "id": "hold_each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.unpaid.output.rows }}"
+    },
+    "position": {
+     "x": 12880,
+     "y": 0
+    }
+   },
+   {
+    "id": "hold",
+    "kind": "tool",
+    "title": "Hold it",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "hold"
+     }
+    },
+    "position": {
+     "x": 13160,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_note",
+    "kind": "tool",
+    "title": "Write the kind check",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "silent-check"
+     }
+    },
+    "position": {
+     "x": 13440,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.quiet_creator.output.fields.email }}",
+       "name": "{{ nodes.quiet_creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.quiet_note.output.subject }}",
+        "text": "{{ nodes.quiet_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "sent_draft",
+        "means": "They send a draft: a caption and perhaps a link to the video or image"
+       },
+       {
+        "id": "posted",
+        "means": "They say the post is live and give the link"
+       },
+       {
+        "id": "sent_figures",
+        "means": "They send the post's figures, as numbers or a screenshot"
+       },
+       {
+        "id": "needs_time",
+        "means": "They ask for more time or say something got in the way"
+       }
+      ],
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 13720,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_none",
+    "kind": "end",
+    "title": "Nothing quiet",
+    "config": {},
+    "position": {
+     "x": 14000,
+     "y": 0
+    }
+   },
+   {
+    "id": "quiet_waits",
+    "kind": "end",
+    "title": "Waiting another day",
+    "config": {},
+    "position": {
+     "x": 14280,
+     "y": 0
+    }
+   },
+   {
+    "id": "working",
+    "kind": "tool",
+    "title": "Creators working",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "working"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 14560,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_working",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.working.output.rows }}"
+    },
+    "position": {
+     "x": 14840,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_posts",
+    "kind": "tool",
+    "title": "Every post of this creator",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 15120,
+     "y": 0
+    }
+   },
+   {
+    "id": "done_posts",
+    "kind": "tool",
+    "title": "The posts checked live",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "verified",
+         "measured"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 15400,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_done",
+    "kind": "condition",
+    "title": "Is every post checked live?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.all_posts.output.rows | length) > 0 }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ (nodes.all_posts.output.rows | length) == (nodes.done_posts.output.rows | length) }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 15680,
+     "y": 0
+    }
+   },
+   {
+    "id": "finish",
+    "kind": "tool",
+    "title": "The creator has completed every post",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "finish"
+     }
+    },
+    "position": {
+     "x": 15960,
+     "y": 0
+    }
+   },
+   {
+    "id": "still_working",
+    "kind": "end",
+    "title": "Still working",
+    "config": {},
+    "position": {
+     "x": 16240,
+     "y": 0
+    }
+   },
+   {
+    "id": "advances",
+    "kind": "tool",
+    "title": "Advances not yet due",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "planned"
+       },
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "advance"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 16520,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_advance",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.advances.output.rows }}"
+    },
+    "position": {
+     "x": 16800,
+     "y": 0
+    }
+   },
+   {
+    "id": "advance_due",
+    "kind": "tool",
+    "title": "Is the advance due?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "advance_due",
+      "record": "{{ item.fields.agreement }}"
+     }
+    },
+    "position": {
+     "x": 17080,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_advance_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.advance_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 17360,
+     "y": 0
+    }
+   },
+   {
+    "id": "release_advance",
+    "kind": "tool",
+    "title": "Put it on the sheet",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "release"
+     }
+    },
+    "position": {
+     "x": 17640,
+     "y": 0
+    }
+   },
+   {
+    "id": "advance_none",
+    "kind": "end",
+    "title": "Not due",
+    "config": {},
+    "position": {
+     "x": 17920,
+     "y": 0
+    }
+   },
+   {
+    "id": "balances",
+    "kind": "tool",
+    "title": "Balances not yet due",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "planned"
+       },
+       {
+        "field": "kind",
+        "op": "eq",
+        "value": "balance"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 18200,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_balance",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.balances.output.rows }}"
+    },
+    "position": {
+     "x": 18480,
+     "y": 0
+    }
+   },
+   {
+    "id": "balance_due",
+    "kind": "tool",
+    "title": "Is the balance due?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "balance_due",
+      "record": "{{ item.fields.agreement }}"
+     }
+    },
+    "position": {
+     "x": 18760,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_balance_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.balance_due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 19040,
+     "y": 0
+    }
+   },
+   {
+    "id": "release_balance",
+    "kind": "tool",
+    "title": "Put it on the sheet",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "release"
+     }
+    },
+    "position": {
+     "x": 19320,
+     "y": 0
+    }
+   },
+   {
+    "id": "balance_none",
+    "kind": "end",
+    "title": "Not due",
+    "config": {},
+    "position": {
+     "x": 19600,
+     "y": 0
+    }
+   },
+   {
+    "id": "owed",
+    "kind": "tool",
+    "title": "Payments due",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "due"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 19880,
+     "y": 0
+    }
+   },
+   {
+    "id": "any_owed",
+    "kind": "condition",
+    "title": "Anything due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.owed.output.rows | length) > 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 20160,
+     "y": 0
+    }
+   },
+   {
+    "id": "sheet",
+    "kind": "tool",
+    "title": "Write the payment sheet",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.owed.output.rows.0.id }}",
+      "message": "payment-sheet",
+      "with": {
+       "payments": "{{ nodes.owed.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 20440,
+     "y": 0
+    }
+   },
+   {
+    "id": "pay",
+    "kind": "human",
+    "title": "Payments to make",
+    "config": {
+     "question": "These creator payments are due. Pay each one from your bank, then record it with its bank reference.",
+     "choices": [
+      {
+       "id": "noted",
+       "label": "Noted"
+      }
+     ],
+     "details": "{{ nodes.sheet.output.body }}"
+    },
+    "position": {
+     "x": 20720,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaigns",
+    "kind": "tool",
+    "title": "Running campaigns",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_campaign",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "running"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 21000,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_campaign",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.campaigns.output.rows }}"
+    },
+    "position": {
+     "x": 21280,
+     "y": 0
+    }
+   },
+   {
+    "id": "open_agreements",
+    "kind": "tool",
+    "title": "Agreements not yet finished",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "shortlisted",
+         "invited",
+         "talking",
+         "terms_sent",
+         "agreed",
+         "working",
+         "silent"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 21560,
+     "y": 0
+    }
+   },
+   {
+    "id": "open_posts",
+    "kind": "tool",
+    "title": "Posts not yet finished",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ item.id }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "planned",
+         "confirmed",
+         "draft_in",
+         "in_review",
+         "changes",
+         "round_limit",
+         "approved",
+         "posted",
+         "fix_label",
+         "verified",
+         "missing"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 21840,
+     "y": 0
+    }
+   },
+   {
+    "id": "all_finished",
+    "kind": "condition",
+    "title": "Every agreement and every post finished?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ (nodes.open_agreements.output.rows | length) == 0 }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ (nodes.open_posts.output.rows | length) == 0 }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 22120,
+     "y": 0
+    }
+   },
+   {
+    "id": "finish_campaign",
+    "kind": "tool",
+    "title": "Ready for its report",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "finish"
+     }
+    },
+    "position": {
+     "x": 22400,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign_none",
+    "kind": "end",
+    "title": "Still running",
+    "config": {},
+    "position": {
+     "x": 22680,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Today's messages wait for your approval",
+    "config": {},
+    "position": {
+     "x": 22960,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "drafts"
+   },
+   {
+    "from": "drafts",
+    "to": "each_draft"
+   },
+   {
+    "from": "each_draft",
+    "to": "draft_due",
+    "port": "item"
+   },
+   {
+    "from": "each_draft",
+    "to": "posts",
+    "port": "done"
+   },
+   {
+    "from": "draft_due",
+    "to": "is_draft_due"
+   },
+   {
+    "from": "is_draft_due",
+    "to": "draft_creator",
+    "port": "yes"
+   },
+   {
+    "from": "is_draft_due",
+    "to": "draft_none",
+    "port": "no"
+   },
+   {
+    "from": "draft_creator",
+    "to": "draft_note"
+   },
+   {
+    "from": "draft_note",
+    "to": "draft_send"
+   },
+   {
+    "from": "draft_send",
+    "to": "draft_count"
+   },
+   {
+    "from": "posts",
+    "to": "each_post"
+   },
+   {
+    "from": "each_post",
+    "to": "post_due",
+    "port": "item"
+   },
+   {
+    "from": "each_post",
+    "to": "live",
+    "port": "done"
+   },
+   {
+    "from": "post_due",
+    "to": "is_post_due"
+   },
+   {
+    "from": "is_post_due",
+    "to": "post_creator",
+    "port": "yes"
+   },
+   {
+    "from": "is_post_due",
+    "to": "post_none",
+    "port": "no"
+   },
+   {
+    "from": "post_creator",
+    "to": "post_note"
+   },
+   {
+    "from": "post_note",
+    "to": "post_send"
+   },
+   {
+    "from": "post_send",
+    "to": "post_count"
+   },
+   {
+    "from": "live",
+    "to": "each_first"
+   },
+   {
+    "from": "each_first",
+    "to": "first_due",
+    "port": "item"
+   },
+   {
+    "from": "each_first",
+    "to": "live2",
+    "port": "done"
+   },
+   {
+    "from": "first_due",
+    "to": "is_first_due"
+   },
+   {
+    "from": "is_first_due",
+    "to": "first_creator",
+    "port": "yes"
+   },
+   {
+    "from": "is_first_due",
+    "to": "first_none",
+    "port": "no"
+   },
+   {
+    "from": "first_creator",
+    "to": "first_note"
+   },
+   {
+    "from": "first_note",
+    "to": "first_send"
+   },
+   {
+    "from": "first_send",
+    "to": "first_day"
+   },
+   {
+    "from": "live2",
+    "to": "each_second"
+   },
+   {
+    "from": "each_second",
+    "to": "second_due",
+    "port": "item"
+   },
+   {
+    "from": "each_second",
+    "to": "owing",
+    "port": "done"
+   },
+   {
+    "from": "second_due",
+    "to": "is_second_due"
+   },
+   {
+    "from": "is_second_due",
+    "to": "second_creator",
+    "port": "yes"
+   },
+   {
+    "from": "is_second_due",
+    "to": "second_none",
+    "port": "no"
+   },
+   {
+    "from": "second_creator",
+    "to": "second_note"
+   },
+   {
+    "from": "second_note",
+    "to": "second_send"
+   },
+   {
+    "from": "second_send",
+    "to": "second_day"
+   },
+   {
+    "from": "owing",
+    "to": "each_owed"
+   },
+   {
+    "from": "each_owed",
+    "to": "quiet",
+    "port": "item"
+   },
+   {
+    "from": "each_owed",
+    "to": "working",
+    "port": "done"
+   },
+   {
+    "from": "quiet",
+    "to": "is_quiet"
+   },
+   {
+    "from": "is_quiet",
+    "to": "quiet_creator",
+    "port": "yes"
+   },
+   {
+    "from": "is_quiet",
+    "to": "quiet_none",
+    "port": "no"
+   },
+   {
+    "from": "quiet_creator",
+    "to": "quiet_ask"
+   },
+   {
+    "from": "quiet_ask",
+    "to": "quiet_day",
+    "port": "hold"
+   },
+   {
+    "from": "quiet_ask",
+    "to": "quiet_waits",
+    "port": "wait"
+   },
+   {
+    "from": "quiet_day",
+    "to": "go_silent"
+   },
+   {
+    "from": "go_silent",
+    "to": "quiet_note"
+   },
+   {
+    "from": "quiet_note",
+    "to": "quiet_send"
+   },
+   {
+    "from": "quiet_send",
+    "to": "unpaid"
+   },
+   {
+    "from": "unpaid",
+    "to": "hold_each"
+   },
+   {
+    "from": "hold_each",
+    "to": "hold",
+    "port": "item"
+   },
+   {
+    "from": "working",
+    "to": "each_working"
+   },
+   {
+    "from": "each_working",
+    "to": "all_posts",
+    "port": "item"
+   },
+   {
+    "from": "all_posts",
+    "to": "done_posts"
+   },
+   {
+    "from": "done_posts",
+    "to": "all_done"
+   },
+   {
+    "from": "all_done",
+    "to": "finish",
+    "port": "yes"
+   },
+   {
+    "from": "all_done",
+    "to": "still_working",
+    "port": "no"
+   },
+   {
+    "from": "each_working",
+    "to": "advances",
+    "port": "done"
+   },
+   {
+    "from": "advances",
+    "to": "each_advance"
+   },
+   {
+    "from": "each_advance",
+    "to": "advance_due",
+    "port": "item"
+   },
+   {
+    "from": "each_advance",
+    "to": "balances",
+    "port": "done"
+   },
+   {
+    "from": "advance_due",
+    "to": "is_advance_due"
+   },
+   {
+    "from": "is_advance_due",
+    "to": "release_advance",
+    "port": "yes"
+   },
+   {
+    "from": "is_advance_due",
+    "to": "advance_none",
+    "port": "no"
+   },
+   {
+    "from": "balances",
+    "to": "each_balance"
+   },
+   {
+    "from": "each_balance",
+    "to": "balance_due",
+    "port": "item"
+   },
+   {
+    "from": "each_balance",
+    "to": "owed",
+    "port": "done"
+   },
+   {
+    "from": "balance_due",
+    "to": "is_balance_due"
+   },
+   {
+    "from": "is_balance_due",
+    "to": "release_balance",
+    "port": "yes"
+   },
+   {
+    "from": "is_balance_due",
+    "to": "balance_none",
+    "port": "no"
+   },
+   {
+    "from": "owed",
+    "to": "any_owed"
+   },
+   {
+    "from": "any_owed",
+    "to": "sheet",
+    "port": "yes"
+   },
+   {
+    "from": "any_owed",
+    "to": "campaigns",
+    "port": "no"
+   },
+   {
+    "from": "sheet",
+    "to": "pay"
+   },
+   {
+    "from": "pay",
+    "to": "campaigns"
+   },
+   {
+    "from": "campaigns",
+    "to": "each_campaign"
+   },
+   {
+    "from": "each_campaign",
+    "to": "open_agreements",
+    "port": "item"
+   },
+   {
+    "from": "open_agreements",
+    "to": "open_posts"
+   },
+   {
+    "from": "open_posts",
+    "to": "all_finished"
+   },
+   {
+    "from": "all_finished",
+    "to": "finish_campaign",
+    "port": "yes"
+   },
+   {
+    "from": "all_finished",
+    "to": "campaign_none",
+    "port": "no"
+   },
+   {
+    "from": "each_campaign",
+    "to": "done",
+    "port": "done"
+   }
+  ]
+ },
+ "main": true
+}

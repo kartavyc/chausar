@@ -1,0 +1,312 @@
+import { SwitchDashboard } from "./library";
+import { SavedNumbers } from "./history";
+import { Arrange } from "./arrange";
+import { useBoardData } from "./board-data";
+import { liveTables, privateTableNote } from "./records";
+import { RefreshCw, MoreHorizontal } from "lucide-react";
+import { useState } from "react";
+import type { Dashboard } from "@/contracts";
+import { useAction, useOp, useStatus, useWorkspace } from "@/engine";
+import { t } from "@/i18n";
+import {
+  ErrorNote,
+  IconButton,
+  Load,
+  Menu,
+  Page,
+  Segmented,
+  Select,
+  Time,
+  toast,
+  Waiting,
+  full,
+  useNow,
+} from "@/kit";
+import { useNarrow } from "@/shell/layout";
+import type { ScreenProps } from "@/shell/feature";
+import { useQueryValue, usePlace } from "@/shell/router";
+import { ChangeInWords } from "./ask";
+import { ReviewBoard, useReview } from "./review";
+import { Comments, Versions } from "./notes";
+import { ShareDialog } from "./share-dialog";
+import { Widget } from "./widget";
+import { Present, Question } from "./present";
+import { useCan } from "@/shell/role";
+import { isPin, hasPins } from "./pinned";
+import { LiveButton, LiveDashboard } from "./live";
+
+export default function DashboardScreen({ params }: ScreenProps) {
+  const id = params.id ?? "";
+  const { query } = usePlace();
+  const status = useStatus();
+  if (query.get("live") === "1") {
+    if (status.state !== "online") return <Waiting />;
+    return <LiveDashboard id={id} />;
+  }
+  return <Regular id={id} />;
+}
+
+function Regular({ id }: { id: string }) {
+  const ws = useWorkspace().id;
+  const dash = useOp("dashboards.get", { id });
+  if (dash.error) return <ErrorNote error={dash.error} onRetry={() => void dash.refetch()} />;
+  return (
+    <Load query={dash}>
+      {(d) => <Board key={JSON.stringify([ws, d.id])} d={d} refresh={() => void dash.refetch()} />}
+    </Load>
+  );
+}
+
+function tracksFigures(d: Dashboard) {
+  return d.pages.some((p) => p.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text"));
+}
+
+function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
+  const narrow = useNarrow();
+  const boards = useOp("dashboards.list", {}).data ?? [];
+  const switchable = boards.some((board) => board.id !== d.id);
+  const can = useCan();
+  const [chosen, setPage] = useQueryValue("page");
+  const page = d.pages.find((p) => p.id === chosen) ?? d.pages[0];
+  const fixed = page?.widgets?.length && page.widgets.every(isPin);
+  const [history, showHistory] = useState(false);
+  const dynamic = tracksFigures(d);
+  const canAsk = page?.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text");
+  const data = useBoardData(d, page);
+  const pageOptions = d.pages.map((p) => ({ value: p.id ?? "", label: t(p.title) }));
+  const arrange = (
+    <Arrange
+      d={d}
+      page={page?.id}
+      onSaved={(id) => {
+        refresh();
+        setPage(id);
+      }}
+    />
+  );
+  return (
+    <Page
+      title={t(d.title)}
+      width="full"
+      up={{ to: "/dashboards", label: t("Dashboards") }}
+      actions={
+        <>
+          {arrange}
+          <IconButton
+            icon={RefreshCw}
+            label={t("Refresh dashboard")}
+            disabled={data.isFetching}
+            onClick={() => void data.refetch()}
+          />
+          {page && canAsk && (
+            <Question
+              key={page.id}
+              d={d}
+              page={page}
+              data={data.error ? undefined : data.data}
+              at={data.dataUpdatedAt}
+            />
+          )}
+          {page && <Present d={d} start={page} />}
+          {page && <LiveButton dashboard={d} page={page.id} />}
+          <More d={d} refresh={refresh} openHistory={() => showHistory(true)} />
+        </>
+      }
+      tools={
+        (switchable || d.pages.length > 1) && (
+          <>
+            {switchable && <SwitchDashboard current={d.id} boards={boards} />}
+            {d.pages.length > 1 ? (
+              narrow || d.pages.length > 4 || d.pages.some((p) => p.title.length > 22) ? (
+                <Select
+                  label={t("Page")}
+                  className="max-w-full"
+                  value={page?.id ?? ""}
+                  onChange={(v) => setPage(v, true)}
+                  options={pageOptions}
+                />
+              ) : (
+                <Segmented
+                  label={t("Page")}
+                  value={page?.id ?? ""}
+                  onChange={(v) => setPage(v, true)}
+                  options={pageOptions}
+                />
+              )
+            ) : undefined}
+          </>
+        )
+      }
+    >
+      {history && can("dashboards.snapshots") && (
+        <SavedNumbers d={d} canSave={dynamic} close={() => showHistory(false)} refresh={refresh} />
+      )}
+      {data.error && <ErrorNote error={data.error} onRetry={() => void data.refetch()} />}
+      {!page?.widgets?.length && (
+        <div className="rounded-lg border border-dashed border-line-strong bg-inner p-5 text-fg2">
+          <p className="font-medium text-fg">{t("No cards on this page yet.")}</p>
+          {can("dashboards.save") && (
+            <p className="mt-1">
+              {t(
+                "Use Arrange to add a note or move a card here. You can also pin a chart from Chat or add a live table from Records.",
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      {data.dataUpdatedAt > 0 && !fixed && !!page?.widgets?.length && (
+        <p className="mb-3 text-sm text-mute">
+          {t("Figures last checked")} <Time clock at={data.dataUpdatedAt} />{" "}
+          {dynamic && can("dashboards.snapshots") && (
+            <button
+              type="button"
+              className="font-medium text-accent-text hover:underline ml-2"
+              onClick={() => showHistory(true)}
+            >
+              {t("Compare saved numbers")}
+            </button>
+          )}
+          {hasPins(d) && <> · {t("Chat figures stay fixed and are left out of saved history.")}</>}
+        </p>
+      )}
+      {liveTables(d) && <p className="mb-3 text-sm text-mute">{privateTableNote()}</p>}
+      <div className="grid grid-cols-12 gap-4 bg-bg [grid-auto-rows:5rem] fullscreen:overflow-auto fullscreen:p-6 narrow:grid-cols-1 narrow:[grid-auto-rows:auto]">
+        {(page?.widgets ?? []).map((w) => (
+          <Widget
+            key={JSON.stringify([d.id, page?.id, w.id])}
+            d={d}
+            w={w}
+            data={data.error ? undefined : data.data?.[w.id ?? ""]}
+            loading={data.isPending}
+          />
+        ))}
+      </div>
+      <p className="mt-6 text-sm text-mute">
+        {t("Version {n}, changed", { n: d.version })} <Time at={d.updated_at} />
+      </p>
+    </Page>
+  );
+}
+
+/** Everything else about a dashboard, out of the way. */
+function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; openHistory: () => void }) {
+  const now = useNow();
+  const can = useCan();
+  const [sharing, setSharing] = useState(false);
+  const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | null>(null);
+  const canReview = useReview();
+  const { query } = usePlace();
+  const exp = useAction("dashboards.export", {
+    onSuccess: (h) => {
+      const url = URL.createObjectURL(new Blob([h.html], { type: "text/html" }));
+      Object.assign(document.createElement("a"), { href: url, download: h.filename }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    },
+  });
+  const canReport = d.pages.some((p) => p.widgets?.some((w) => w.kind !== "records"));
+  const dynamic = tracksFigures(d);
+  const snap = useAction("dashboards.snapshot", {
+    onSuccess: () => toast(t("Saved the numbers as they are now")),
+  });
+  const unpublish = useAction("dashboards.unpublish", {
+    onSuccess: () => {
+      refresh();
+      toast(t("Snapshot links no longer work"));
+    },
+  });
+  const hold = useAction("dashboards.hold");
+  const schedule = useAction("dashboards.schedule", { onSuccess: refresh });
+  const mine = d.held_by === "owner";
+  return (
+    <>
+      <Menu
+        label={t("More")}
+        trigger={<IconButton icon={MoreHorizontal} label={t("More")} />}
+        items={[
+          canReview && {
+            label: t("Suggest edits"),
+            hint: t("Choose what to share and review each change"),
+            onSelect: () => setDoing("suggest"),
+          },
+          can("dashboards.draft") && {
+            label: t("Change it in words"),
+            hint: t("Rework and save the whole dashboard"),
+            onSelect: () => setDoing("words"),
+          },
+          can("dashboards.snapshots") && {
+            label: t("Saved numbers"),
+            hint: t("Compare dates and set a schedule"),
+            onSelect: openHistory,
+          },
+          { label: t("Earlier versions"), onSelect: () => setDoing("versions") },
+          { label: t("Comments"), onSelect: () => setDoing("talk") },
+          "separator",
+          canReport &&
+            can("dashboards.export") && {
+              label: t("Download as a page"),
+              disabled: exp.isPending,
+              onSelect: () => exp.mutate({ id: d.id }),
+            },
+          dynamic &&
+            can("dashboards.snapshot") && {
+              label: t("Save today's numbers"),
+              disabled: snap.isPending,
+              onSelect: () => snap.mutate({ id: d.id }),
+            },
+          !can("dashboards.snapshots") &&
+            (dynamic || !!d.schedule) &&
+            can("dashboards.schedule") && {
+              label: t("Save the numbers every day"),
+              checked: d.schedule === "daily",
+              onSelect: () => schedule.mutate({ id: d.id, every: d.schedule === "daily" ? null : "daily" }),
+            },
+          "separator",
+          d.published && (!d.protected_until || d.protected_until > now)
+            ? can("dashboards.unpublish") && {
+                label: t("Stop sharing by link"),
+                hint: d.protected_until
+                  ? t("Access ends {date}", { date: full(d.protected_until) })
+                  : t("Stops snapshot links only. Manage live viewers separately."),
+                disabled: unpublish.isPending,
+                onSelect: () => unpublish.mutate({ id: d.id }),
+              }
+            : canReport &&
+              can("dashboards.publish") &&
+              can("dashboards.publish_preview") && {
+                label: t("Share a read-only link"),
+                hint: t("Anyone with the link sees today's numbers"),
+                onSelect: () => setSharing(true),
+              },
+          can("dashboards.hold") && {
+            label: mine ? t("Let agents change it") : t("Only I change it"),
+            hint: mine ? undefined : t("Agents can still comment"),
+            onSelect: () => hold.mutate({ id: d.id, take: !mine }),
+          },
+        ]}
+      />
+      {doing === "suggest" && canReview && (
+        <ReviewBoard
+          d={d}
+          initial={query.get("page") ?? undefined}
+          close={() => setDoing(null)}
+          saved={() => {
+            refresh();
+            setDoing(null);
+          }}
+        />
+      )}
+      {doing === "words" && <ChangeInWords id={d.id} close={() => setDoing(null)} />}
+      {doing === "versions" && <Versions d={d} close={() => setDoing(null)} />}
+      {doing === "talk" && <Comments d={d} close={() => setDoing(null)} />}
+      {sharing && (
+        <ShareDialog
+          d={d}
+          onClose={() => {
+            setSharing(false);
+            refresh();
+          }}
+        />
+      )}
+    </>
+  );
+}

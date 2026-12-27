@@ -1,0 +1,238 @@
+//! A child program that speaks JSON, one value per line, on its standard streams.
+
+use chausar_kernel::{Error, Result};
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+// What a program learns from Chausar's own environment, shared with every other program Chausar
+// starts (MCP servers included).
+pub use chausar_kernel::environment::{KNOWN, environment};
+
+/// How to start a program.
+#[derive(Debug, Clone, Default)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub cwd: Option<PathBuf>,
+    /// `env` is all it knows. Otherwise it also gets the plain things in `KNOWN`.
+    pub only_env: bool,
+}
+impl Launch {
+    pub fn new(program: impl Into<PathBuf>, args: &[&str]) -> Self {
+        Self {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..Self::default()
+        }
+    }
+    /// A command with a working PATH and nothing of Chausar's own.
+    pub fn command(&self) -> Command {
+        let mut c = Command::new(&self.program);
+        c.args(&self.args).env_clear();
+        if !self.only_env {
+            c.envs(environment());
+        }
+        c.env("PATH", crate::paths::joined());
+        c.envs(self.env.iter().map(|(k, v)| (k, v)));
+        if let Some(d) = &self.cwd {
+            c.current_dir(d);
+        }
+        #[cfg(unix)]
+        c.process_group(0);
+        c
+    }
+    /// Run to the end and return what it printed. For `--version` and status commands.
+    pub async fn output(&self, limit: Duration) -> Result<(bool, String)> {
+        let mut c = self.command();
+        c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+        let out = tokio::time::timeout(limit, c.output()).await.map_err(|_| {
+            Error::unavailable("A program on this computer took too long to answer.")
+                .detail(self.program.display())
+        })??;
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        if text.trim().is_empty() {
+            text = String::from_utf8_lossy(&out.stderr).into_owned();
+        }
+        Ok((out.status.success(), text))
+    }
+}
+
+pub struct Process {
+    /// Gone once we have said everything.
+    stdin: Mutex<Option<mpsc::Sender<String>>>,
+    #[cfg(unix)]
+    id: Option<u32>,
+    stop: CancellationToken,
+    gone: CancellationToken,
+    words: Arc<Mutex<VecDeque<String>>>,
+}
+impl Process {
+    /// Start it. The receiver ends when the program's output does.
+    pub fn start(launch: &Launch) -> Result<(Process, mpsc::Receiver<Value>)> {
+        let mut child = launch
+            .command()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => {
+                    Error::missing("program", "That program is not on this computer.")
+                        .detail(launch.program.display())
+                }
+                _ => e.into(),
+            })?;
+        let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (Some(mut input), Some(output), Some(errors)) = pipes else {
+            return Err(Error::internal("child started without pipes"));
+        };
+        let (stdin, mut lines) = mpsc::channel::<String>(256);
+        let (out, values) = mpsc::channel::<Value>(1024);
+        let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
+        let words = Arc::new(Mutex::new(VecDeque::new()));
+
+        tokio::spawn(async move {
+            while let Some(mut line) = lines.recv().await {
+                line.push('\n');
+                if input.write_all(line.as_bytes()).await.is_err() || input.flush().await.is_err() {
+                    break;
+                }
+            }
+            // Dropping `input` closes the program's stdin, which asks well-behaved ones to finish.
+        });
+        let heard = words.clone();
+        tokio::spawn(async move {
+            let mut r = BufReader::new(errors).lines();
+            while let Ok(Some(l)) = r.next_line().await {
+                let mut w = heard.lock().unwrap_or_else(|p| p.into_inner());
+                w.push_back(l);
+                if w.len() > 20 {
+                    w.pop_front();
+                }
+            }
+        });
+        tokio::spawn(async move {
+            let mut r = BufReader::new(output).lines();
+            while let Ok(Some(l)) = r.next_line().await {
+                match serde_json::from_str::<Value>(&l) {
+                    Ok(v) if v.is_object() => {
+                        if out.send(v).await.is_err() {
+                            break;
+                        }
+                    }
+                    _ if l.trim().is_empty() => {}
+                    _ => tracing::debug!(len = l.len(), "ignored a line that is not a message"),
+                }
+            }
+        });
+        let (ask, done) = (stop.clone(), gone.clone());
+        #[cfg(unix)]
+        let group = child.id();
+        #[cfg(unix)]
+        if let Some(id) = group {
+            crate::started::began_here(id);
+        }
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = child.wait() => {}
+                _ = ask.cancelled() => {
+                    #[cfg(unix)]
+                    signal(group, false);
+                    if tokio::time::timeout(Duration::from_secs(2), child.wait()).await.is_err() {
+                        let _ = child.start_kill();
+                        let _ = child.wait().await;
+                    }
+                }
+            }
+            // Anything it started and left behind goes too.
+            #[cfg(unix)]
+            signal(group, true);
+            #[cfg(unix)]
+            if let Some(id) = group {
+                crate::started::ended_here(id);
+            }
+            done.cancel();
+        });
+        Ok((
+            Process {
+                stdin: Mutex::new(Some(stdin)),
+                #[cfg(unix)]
+                id: group,
+                stop,
+                gone,
+                words,
+            },
+            values,
+        ))
+    }
+    /// Queue one message. `false` means the program is gone.
+    pub async fn send(&self, v: &Value) -> bool {
+        let to = self.stdin.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let Some(to) = to.filter(|_| !self.is_gone()) else { return false };
+        to.send(v.to_string()).await.is_ok()
+    }
+    /// Say nothing more and let it finish by itself. Stopped if it takes longer than `limit`.
+    pub async fn finish(&self, limit: Duration) {
+        self.stdin.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if tokio::time::timeout(limit, self.gone.cancelled()).await.is_err() {
+            self.stop();
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.gone.cancelled()).await;
+        }
+    }
+    /// What Ctrl-C does: end the current work in an orderly way. Only on Unix; elsewhere it stops.
+    pub fn interrupt(&self) {
+        #[cfg(unix)]
+        if let Some(pid) =
+            self.id.and_then(|i| i32::try_from(i).ok()).and_then(rustix::process::Pid::from_raw)
+            && !self.is_gone()
+        {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
+        }
+        #[cfg(not(unix))]
+        self.stop();
+    }
+    pub fn stop(&self) {
+        self.stop.cancel();
+    }
+    pub fn is_gone(&self) -> bool {
+        self.gone.is_cancelled()
+    }
+    /// After its output ended: wait a moment for it to be really gone. `false` if it is still alive.
+    pub async fn ended(&self) -> bool {
+        let gone = tokio::time::timeout(Duration::from_secs(1), self.gone.cancelled()).await.is_ok();
+        tokio::time::sleep(Duration::from_millis(30)).await; // its last words travel separately
+        gone
+    }
+    pub fn gone(&self) -> CancellationToken {
+        self.gone.clone()
+    }
+    /// The last things it wrote to stderr, for the log only.
+    pub fn last_words(&self) -> String {
+        let w = self.words.lock().unwrap_or_else(|p| p.into_inner());
+        crate::fault::scrub(&w.iter().cloned().collect::<Vec<_>>().join("\n"))
+    }
+}
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+#[cfg(unix)]
+fn signal(group: Option<u32>, hard: bool) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    let sig = if hard { Signal::KILL } else { Signal::TERM };
+    if let Some(pid) = group.and_then(|g| i32::try_from(g).ok()).and_then(Pid::from_raw) {
+        let _ = kill_process_group(pid, sig);
+    }
+}

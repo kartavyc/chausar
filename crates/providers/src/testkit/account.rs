@@ -1,0 +1,113 @@
+//! A provider with an account, for tests: its health is whatever the test says, and it answers with
+//! a script.
+
+use super::Scripted;
+use crate::backend::*;
+use crate::runtime::*;
+use async_trait::async_trait;
+use chausar_kernel::Result;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::{mpsc, watch};
+
+pub struct Account {
+    brain: Arc<Scripted>,
+    health: Mutex<Health>,
+    checks: AtomicUsize,
+    glances: AtomicUsize,
+    news: watch::Sender<u64>,
+    caution: Option<String>,
+    before: Option<String>,
+}
+impl Account {
+    pub fn new(brain: Arc<Scripted>, health: Health) -> Arc<Self> {
+        Self::beyond(brain, health, None, None)
+    }
+    /// One that Chausar cannot control, and what connecting it does outside Chausar.
+    pub fn beyond(
+        brain: Arc<Scripted>,
+        health: Health,
+        caution: Option<&str>,
+        before: Option<&str>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            caution: caution.map(Into::into),
+            before: before.map(Into::into),
+            brain,
+            health: Mutex::new(health),
+            checks: AtomicUsize::new(0),
+            glances: AtomicUsize::new(0),
+            news: watch::Sender::new(0),
+        })
+    }
+    /// What the next check finds.
+    pub fn becomes(&self, health: Health) {
+        *self.health.lock().unwrap_or_else(|e| e.into_inner()) = health;
+    }
+    /// The provider says its account changed.
+    pub fn tells(&self) {
+        self.news.send_modify(|n| *n += 1);
+    }
+    pub fn checks(&self) -> usize {
+        self.checks.load(Ordering::SeqCst)
+    }
+    pub fn glances(&self) -> usize {
+        self.glances.load(Ordering::SeqCst)
+    }
+    fn health(&self) -> Health {
+        self.health.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+#[async_trait]
+impl Runtime for Account {
+    fn capabilities(&self) -> Capabilities {
+        self.brain.capabilities()
+    }
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        self.brain.models().await
+    }
+    async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.brain.turn(req, events).await
+    }
+    async fn turn_tracked(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+    ) -> Result<Ended> {
+        self.brain.turn_tracked(req, events, receipts).await
+    }
+    async fn forget(&self, session: &str) -> Result<bool> {
+        self.brain.forget(session).await
+    }
+}
+#[async_trait]
+impl Backend for Account {
+    async fn check(&self) -> Health {
+        self.checks.fetch_add(1, Ordering::SeqCst);
+        self.health()
+    }
+    /// Like the real ones: it tells what is missing, and proves nothing.
+    async fn glance(&self) -> Health {
+        self.glances.fetch_add(1, Ordering::SeqCst);
+        let h = self.health();
+        match h.found {
+            Found::NotInstalled | Found::NeedsSignIn => h,
+            _ => Health::new(Found::Unproven)
+                .because("It is on this computer.", Fix::new(FixKind::CheckAgain, "Check it")),
+        }
+    }
+    async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
+        Ok(SignIn::OpenUrl { url: "http://127.0.0.1/sign-in".into() })
+    }
+    fn caution(&self) -> Option<String> {
+        self.caution.clone()
+    }
+    fn before(&self) -> Option<String> {
+        self.before.clone()
+    }
+    fn changed(&self) -> Option<watch::Receiver<u64>> {
+        Some(self.news.subscribe())
+    }
+}

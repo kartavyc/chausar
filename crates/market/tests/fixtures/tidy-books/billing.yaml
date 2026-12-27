@@ -1,0 +1,37 @@
+due_days: terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: monthly
+    title: Monthly bookkeeping
+    every: month
+    for: {type: tb_client, bill_to: customer, if: "state == 'active'"}
+    components: [retainer]
+    message: our-invoice
+  - id: setup
+    title: Setup
+    every: once
+    for: {type: tb_client, bill_to: customer, if: "fields.plan == 'pilot' and state == 'active'"}
+    components: [setup]
+    message: our-invoice
+  - id: hours
+    title: Extra hours
+    every: month
+    for: {type: tb_client, bill_to: customer, if: "metrics.hours_in_month > 0"}
+    components: [hours]
+    quantity: hours_in_month
+    message: our-invoice
+  - id: share
+    title: Share of money collected
+    every: month
+    for: {type: tb_client, bill_to: customer, if: "metrics.paid_in_month > 0"}
+    components: [share]
+    quantity: paid_in_month
+    message: our-invoice
+terms: Due within the days the owner set.
+late:
+  - A reminder a week after the due date.
+disputes: Questions about fees go to the owner.
+tax: Set by the owner's answers.

@@ -1,0 +1,151 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "./fixtures";
+import type { Conversation, Task } from "../../src/contracts";
+
+test("create a team, change the first responder and restore the chat", async ({ page, app }, info) => {
+  const ws = await app.workspace("Studio team");
+  const { id: lead } = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const { id: asha } = (await app.call("agents.create", { name: "Asha Rao" }, ws)) as { id: string };
+  await app.open(page, "/chat/new", ws);
+  await page.getByRole("button", { name: "New team chat" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Chat name").fill("Studio planning");
+  const create = dialog.getByRole("button", { name: "Create team chat" });
+  await expect(create).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: "Asha Rao" }).check();
+  await create.click();
+  const team = page.getByRole("button", { name: "Team and tasks" });
+  await team.click();
+  await dialog.getByRole("button", { name: "Let Asha Rao answer first" }).click();
+  await page.screenshot({ path: info.outputPath("team.png") });
+  await dialog.getByRole("button", { name: "Save team" }).click();
+  await expect(dialog).toHaveCount(0);
+  const [c] = (await app.call("conversations.list", {}, ws)) as Conversation[];
+  expect(c?.agent_ids).toEqual([asha, lead]);
+  expect(c?.kind).toBe("group");
+  const menu = page.getByRole("button", { name: "More for this conversation" });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  await expect(page.getByText("This conversation is archived.")).toBeVisible();
+  await team.click();
+  await expect(dialog.getByRole("button", { name: "New task" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Open it again" }).click();
+  await expect(page.getByText("This conversation is archived.")).toHaveCount(0);
+  await page.reload();
+  await team.click();
+  await expect(dialog.getByRole("checkbox", { name: "Asha Rao" })).toBeChecked();
+  await dialog.getByRole("checkbox", { name: "Chausar" }).uncheck();
+  await dialog.getByRole("button", { name: "Save team" }).click();
+  await expect
+    .poll(async () => ((await app.call("conversations.get", { id: c?.id }, ws)) as Conversation).agent_ids)
+    .toEqual([asha]);
+});
+
+test("delegate from a team chat and start a real replacement attempt when reassigned", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Delegate team");
+  const db = new DatabaseSync(app.home + "/chausar.sqlite");
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.prepare("INSERT INTO holds(workspace_id, why, since) VALUES(?, ?, ?)").run(ws, "put_back", Date.now());
+  db.close();
+  const { id: lead } = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const { id: asha } = (await app.call("agents.create", { name: "Asha Rao" }, ws)) as { id: string };
+  const { id } = (await app.call(
+    "conversations.create",
+    { title: "Briefs", agent_ids: [lead, asha] },
+    ws,
+  )) as Conversation;
+  await app.open(page, "/chat/" + id, ws);
+  const team = page.getByRole("button", { name: "Team and tasks" });
+  await team.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "New task" }).click();
+  await dialog.getByLabel("What needs doing").fill("Prepare a quote");
+  await dialog.getByRole("combobox", { name: "Who" }).click();
+  await page.getByRole("option", { name: "Nobody yet" }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const who = panel.getByRole("combobox", { name: "Who" });
+  await who.click();
+  await page.getByRole("option", { name: "Asha Rao" }).click();
+  const task = async () =>
+    ((await app.call("tasks.list", { about: { type: "conversation", id } }, ws)) as Task[])[0];
+  await expect.poll(async () => (await task())?.agent_id).toBe(asha);
+  const first = await task();
+  expect(first?.run_id).toBeTruthy();
+  await panel.getByRole("link", { name: "Back to team chat" }).click();
+  await team.click();
+  await dialog.getByRole("button", { name: "Prepare a quote" }).click();
+  await expect(who).toContainText("Asha Rao");
+  await who.click();
+  await page.getByRole("option", { name: "Chausar" }).click();
+  const review = page.getByRole("dialog", { name: "Change who does this task" });
+  await expect(review).toContainText("Prepare a quote");
+  await expect(review).toContainText("Asha Rao");
+  expect((await task())?.agent_id).toBe(asha);
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await expect(review).toHaveCount(0);
+  expect((await task())?.run_id).toBe(first?.run_id);
+  expect(await app.call("runs.get", { id: first?.run_id }, ws)).toMatchObject({ state: "queued" });
+  await who.click();
+  await page.getByRole("option", { name: "Chausar" }).click();
+  await review.getByRole("button", { name: "Stop and reassign" }).click();
+  await expect.poll(async () => (await task())?.agent_id).toBe(lead);
+  const replacement = await task();
+  expect(replacement?.run_id).toBeTruthy();
+  expect(replacement?.run_id).not.toBe(first?.run_id);
+  expect(await app.call("runs.get", { id: first?.run_id }, ws)).toMatchObject({ state: "stopped" });
+  expect(await app.call("runs.get", { id: replacement?.run_id }, ws)).toMatchObject({
+    state: "queued",
+    agent_id: lead,
+  });
+});
+
+test("stop one agent in a group without stopping its teammate", async ({ page, app }) => {
+  const ws = await app.workspace("Parallel team");
+  const db = new DatabaseSync(app.home + "/chausar.sqlite");
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.prepare("INSERT INTO holds(workspace_id, why, since) VALUES(?, ?, ?)").run(ws, "put_back", Date.now());
+  db.close();
+  const { id: lead } = (await app.call("agents.lead", {}, ws)) as { id: string };
+  const { id: asha } = (await app.call("agents.create", { name: "Asha Rao" }, ws)) as { id: string };
+  const { id } = (await app.call(
+    "conversations.create",
+    { title: "Parallel", agent_ids: [lead, asha] },
+    ws,
+  )) as Conversation;
+  await app.open(page, "/chat/" + id, ws);
+  const box = page.getByRole("textbox", { name: /Message Chausar/ });
+  await box.fill("@Asha Rao and @everyone draft an outline");
+  await box.press("Enter");
+  await page.getByRole("button", { name: "Team and tasks" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Stop Asha Rao" }).click();
+  await expect(dialog.getByRole("button", { name: "Stop Asha Rao" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Stop Chausar" })).toBeVisible();
+  const c = (await app.call("conversations.get", { id }, ws)) as Conversation;
+  expect(c.active.map((a) => a.agent_id)).toEqual([lead]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "More for this conversation" }).click();
+  await page.getByRole("menuitem", { name: "Archive and stop current replies" }).click();
+  await expect(page.getByText("This conversation is archived.")).toBeVisible();
+  expect(await app.call("runs.get", { id: c.active[0]?.id }, ws)).toMatchObject({ state: "stopped" });
+});
+
+test("queued messages keep their recipients until delivered or removed", async ({ page, app }) => {
+  const ws = await app.workspace("Paused team");
+  const { id } = (await app.call("conversations.create", { title: "Proposals" }, ws)) as Conversation;
+  await app.call("conversations.pause", { id }, ws);
+  await app.call("messages.send", { conversation_id: id, text: "Check the outline" }, ws);
+  await app.open(page, "/chat/" + id, ws);
+  await page.getByRole("button", { name: "Team and tasks" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("checkbox", { name: "Chausar" })).toBeDisabled();
+  await expect(dialog.getByText(/Clear or deliver queued/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Waiting in line" })).toHaveCount(0);
+});

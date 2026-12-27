@@ -1,0 +1,343 @@
+import { ImportPlugin } from "@/features/connections/import-plugin";
+import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import type { McpServer, McpServerState } from "@/contracts";
+import { useAction, useHas, useOp } from "@/engine";
+import { t } from "@/i18n";
+import {
+  Button,
+  Dialog,
+  Empty,
+  Field,
+  Input,
+  IconButton,
+  List,
+  Load,
+  Row,
+  Section,
+  type StateWords,
+  StateLabel,
+} from "@/kit";
+import { openPanel } from "@/shell/panel";
+import { Directory, ImportServers, type Destination } from "./directory";
+import { useOwner } from "@/shell/role";
+
+/** What a server is doing, in the words the rest of Connections uses. */
+export function serverState(s: Pick<McpServer, "enabled" | "state">): string {
+  if (!s.enabled) return "switched_off";
+  const m: Record<McpServerState, string> = {
+    added: "not_tried",
+    ready: "ready",
+    failed: "failed",
+    removed: "removed",
+  };
+  return m[s.state];
+}
+export const serverWords: StateWords = {
+  switched_off: ["quiet", "Switched off"],
+  not_tried: ["quiet", "Not tried yet"],
+};
+
+/** Tool servers (MCP): programs and services that give agents more tools. */
+export function Servers({ filter = "", expanded = false }: { filter?: string; expanded?: boolean }) {
+  const has = useHas("mcp.list");
+  const owner = useOwner();
+  const [adding, setAdding] = useState<Destination | null>(null);
+  const [browse, setBrowse] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const canImport = useHas("mcp.import");
+  const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  if (!has) return null;
+  const add = owner ? (
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" onClick={() => setBrowse(true)}>
+        {t("Browse MCP servers")}
+      </Button>
+      <ImportPlugin />
+      {canImport && (
+        <Button size="sm" onClick={() => setImporting(true)}>
+          {t("Import MCP settings")}
+        </Button>
+      )}
+      <Button size="sm" icon={Plus} onClick={() => setAdding({ name: "", url: "" })}>
+        {t("Add a tool server")}
+      </Button>
+    </div>
+  ) : undefined;
+  const term = filter.toLowerCase();
+  const match = (s: McpServer) =>
+    [s.title, s.name, summary(s), ...s.tools.map((x) => x.tool)].some((value) =>
+      value.toLowerCase().includes(term),
+    );
+  if (!expanded && filter && !list.data?.some(match) && !owner) return null;
+  return (
+    <Section title={t("Tool servers")}>
+      <p className="mb-2 max-w-prose text-fg2">
+        {t("A tool server gives agents more tools, such as reading a calendar or searching a database.")}
+      </p>
+      <div className="mb-3">{add}</div>
+      <Load
+        isEmpty={(v) => !v.some(match)}
+        query={list}
+        empty={
+          <Empty title={filter ? t("No matching tool servers") : t("No tool servers yet")}>
+            {t("Add one when an agent needs a tool Chausar does not have.")}
+          </Empty>
+        }
+      >
+        {(v) => (
+          <List>
+            {v.filter(match).map((s) => (
+              <Row
+                key={s.id}
+                title={s.title}
+                stack
+                sub={
+                  s.last_error?.split("\n")[0] ??
+                  (s.enabled && s.state === "ready"
+                    ? t("{n} tools · {where}", { n: s.tools.length, where: summary(s) })
+                    : summary(s))
+                }
+                meta={<StateLabel state={serverState(s)} words={serverWords} />}
+                onOpen={() => openPanel("mcp", s.id)}
+              />
+            ))}
+          </List>
+        )}
+      </Load>
+      {browse && (
+        <Directory
+          servers={list.data ?? []}
+          initial={filter}
+          onClose={() => setBrowse(false)}
+          onChoose={(dest) => {
+            setBrowse(false);
+            setAdding(dest);
+          }}
+        />
+      )}
+      {importing && (
+        <ImportServers
+          onClose={() => {
+            setImporting(false);
+            void list.refetch();
+          }}
+        />
+      )}
+      {adding && <Add initial={adding} onClose={() => setAdding(null)} />}
+    </Section>
+  );
+}
+
+function summary(s: McpServer): string {
+  return s.transport.kind === "http" ? s.transport.url : s.transport.command;
+}
+
+/** Add by address or as a program on this computer, saying plainly what a program can do. */
+export function Add({ initial, onClose }: { initial: Destination; onClose: () => void }) {
+  const [kind, setKind] = useState<"http" | "stdio">("http");
+  const [name, setName] = useState(initial.name);
+  const [url, setUrl] = useState(initial.url);
+  const [cwd, setCwd] = useState("");
+  const [token, setToken] = useState("");
+  const [pairs, setPairs] = useState<{ key: string; value: string }[]>([]);
+  const check = useAction("mcp.test");
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState("");
+  const save = useAction("mcp.add", {
+    onSuccess: (s) => {
+      onClose();
+      openPanel("mcp", s.id);
+      if (s.enabled && s.transport.kind === "http" && !s.asking) check.mutate({ id: s.id });
+    },
+  });
+  const argv = argumentsForProgram(args);
+  const names = pairs.map((p) => (kind === "http" ? p.key.trim().toLowerCase() : p.key.trim()));
+  const valid = pairs.every(
+    (p) =>
+      p.key.trim() &&
+      p.value &&
+      !/[\r\n]/.test(p.value) &&
+      (kind === "http" ? /^[a-zA-Z0-9_-]+$/ : /^[a-zA-Z_][a-zA-Z0-9_]*$/).test(p.key.trim()),
+  );
+  const ready =
+    valid &&
+    new Set(names).size === pairs.length &&
+    (!token || (!names.includes("authorization") && !!token.trim() && !/[\r\n]/.test(token))) &&
+    name.trim() &&
+    (kind === "http" ? url.trim() : command.trim() && argv);
+  const fields = Object.fromEntries(pairs.map((p) => [p.key.trim(), p.value]));
+  const switchKind = (to: "http" | "stdio") => {
+    if (to !== kind) {
+      setToken("");
+      setPairs([]);
+      setKind(to);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("Add a tool server")}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ready || save.isPending) return;
+          save.mutate({
+            name: name.trim(),
+            transport:
+              kind === "http"
+                ? {
+                    kind: "http",
+                    url: url.trim(),
+                    headers: token
+                      ? { ...fields, Authorization: "Bearer " + token.trim().replace(/^Bearer +/i, "") }
+                      : fields,
+                  }
+                : {
+                    kind: "stdio",
+                    command: command.trim(),
+                    args: argv ?? [],
+                    cwd: cwd.trim() || null,
+                    env: fields,
+                  },
+          });
+        }}
+      >
+        <div className="flex gap-2" role="group" aria-label={t("Where it runs")}>
+          <Button kind={kind === "http" ? "primary" : "plain"} onClick={() => switchKind("http")}>
+            {t("A web address")}
+          </Button>
+          <Button kind={kind === "stdio" ? "primary" : "plain"} onClick={() => switchKind("stdio")}>
+            {t("A program on this computer")}
+          </Button>
+        </div>
+        <Field label={t("Name")} hint={t("Letters and digits. Agents see its tools under this name.")}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+        </Field>
+        {kind === "http" ? (
+          <>
+            {initial.name === "T3 Code" && (
+              <p className="text-sm">
+                {t(
+                  "Paste the MCP address from T3 Code on this computer. Put its access token in the private field.",
+                )}
+              </p>
+            )}
+            <Field label={t("Address")}>
+              <Input
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setToken("");
+                  setPairs((p) => p.map((v) => ({ ...v, value: "" })));
+                }}
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://"
+              />
+            </Field>
+            <Field
+              label={t("Private access token")}
+              optional
+              hint={t(
+                "Leave blank to sign in through your browser. A token is sent only to this address as a bearer token.",
+              )}
+            >
+              <Input
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+            </Field>
+            {token && names.includes("authorization") && (
+              <p role="alert">{t("Use either the token or the Authorization header.")}</p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-fg2">
+              {t(
+                "A program runs on this computer with your own access. It can read your files and use anything you are signed in to. Add only a program you trust.",
+              )}
+            </p>
+            <Field label={t("Program")}>
+              <Input value={command} onChange={(e) => setCommand(e.target.value)} autoComplete="off" />
+            </Field>
+            <Field label={t("Working folder")} optional>
+              <Input value={cwd} onChange={(e) => setCwd(e.target.value)} autoComplete="off" />
+            </Field>
+            <Field
+              label={t("Arguments")}
+              optional
+              hint={t("Separate with spaces or use a JSON list for arguments with spaces.")}
+              error={!argv ? t("Enter a list of text values.") : undefined}
+            >
+              <Input value={args} onChange={(e) => setArgs(e.target.value)} autoComplete="off" />
+            </Field>
+          </>
+        )}
+        <p className="text-sm text-mute">
+          {kind === "http"
+            ? t(
+                "Adding checks this address. Sign in on the next screen if needed. Put keys in headers, never in the address.",
+              )
+            : t("Keep keys in environment variables, never in arguments.")}
+        </p>
+        {pairs.map((p, index) => (
+          <div key={index} className="flex items-end gap-2">
+            <Field label={kind === "http" ? t("Header name") : t("Variable name")}>
+              <Input
+                autoComplete="off"
+                value={p.key}
+                onChange={(e) =>
+                  setPairs(pairs.map((v, i) => (index === i ? { ...v, key: e.target.value } : v)))
+                }
+              />
+            </Field>
+            <Field label={t("Private value")}>
+              <Input
+                autoComplete="new-password"
+                type="password"
+                value={p.value}
+                onChange={(e) =>
+                  setPairs(pairs.map((v, i) => (index === i ? { ...v, value: e.target.value } : v)))
+                }
+              />
+            </Field>
+            <IconButton
+              label={t("Remove value")}
+              icon={Trash2}
+              onClick={() => setPairs(pairs.filter((_, i) => i !== index))}
+            />
+          </div>
+        ))}
+        {(!valid || new Set(names).size !== pairs.length) && (
+          <p className="text-sm text-fail">
+            {t("Use a different name for each value and fill in both fields.")}
+          </p>
+        )}
+        <Button kind="plain" size="sm" onClick={() => setPairs([...pairs, { key: "", value: "" }])}>
+          {kind === "http" ? t("Add a private header") : t("Add an environment variable")}
+        </Button>
+        <div className="flex gap-2">
+          <Button kind="primary" type="submit" busy={save.isPending} disabled={!ready}>
+            {kind === "stdio" ? t("Add program") : t("Add")}
+          </Button>
+          <Button kind="ghost" onClick={onClose}>
+            {t("Not now")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function argumentsForProgram(raw: string): string[] | null {
+  if (!raw.trimStart().startsWith("[")) return raw.split(/\s+/).filter(Boolean);
+  try {
+    const values: unknown = JSON.parse(raw);
+    return Array.isArray(values) && values.every((v) => typeof v === "string") ? values : null;
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,42 @@
+[package]
+name = "chausar-workflows"
+description = "Workflows as data, the durable executor that runs them, their triggers and webhooks, and routines."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+chausar-kernel.workspace = true
+chausar-net = { path = "../net" }
+chausar-server.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+croner = "5"
+futures.workspace = true
+hex.workspace = true
+hmac = "0.13"
+minijinja = { version = "3.1", default-features = false, features = ["builtins", "serde", "fuel", "json", "preserve_order", "debug", "adjacent_loop_items", "std_collections"] }
+reqwest.workspace = true
+rquickjs = "0.15"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+chausar-browser = { path = "../browser" }
+proptest.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }

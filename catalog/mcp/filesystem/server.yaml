@@ -1,0 +1,33 @@
+name: files
+transport:
+  kind: stdio
+  command: npx
+  args:
+    - "-y"
+    - "@modelcontextprotocol/server-filesystem@2.4.3"
+  env: {}
+sign_in: none
+values:
+  - name: folder
+    question: Which folder may it use? Give the full path.
+    put: arg
+tools:
+  reads:
+    - read_text_file
+    - read_media_file
+    - read_multiple_files
+    - read_file
+    - list_directory
+    - list_directory_with_sizes
+    - directory_tree
+    - search_files
+    - get_file_info
+    - list_allowed_directories
+  changes:
+    - create_directory
+    - write_file
+    - append_file
+    - edit_file
+    - copy_file
+    - move_file
+fetches: npm @modelcontextprotocol/server-filesystem@2.4.3

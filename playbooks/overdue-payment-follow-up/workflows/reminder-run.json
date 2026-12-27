@@ -1,0 +1,1149 @@
+{
+ "id": "reminder-run",
+ "title": "Today's reminders",
+ "summary": "Each working day, in code: invoices that are fully paid are closed; invoices ready for reminders start them; a missed promise gets its own note; a part payment gets a thank-you before anything else; and each invoice whose next step is due gets it, rendered with what is owed today and checked for its number and its words. An invoice with every reminder sent goes to the client for a decision. Everything waits in outreach for your approval.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "live",
+    "kind": "tool",
+    "title": "Invoices still open",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "open",
+         "reminding",
+         "promised",
+         "decision",
+         "escalated"
+        ]
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_paid",
+    "kind": "each",
+    "title": "For each open invoice",
+    "config": {
+     "items": "{{ nodes.live.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "covered",
+    "kind": "tool",
+    "title": "Fully paid?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "paid_up",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_paid",
+    "kind": "condition",
+    "title": "Paid?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.covered.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "close",
+    "kind": "tool",
+    "title": "Close it as paid",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "pay"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "still_owed",
+    "kind": "end",
+    "title": "Money still owed",
+    "config": {},
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "open",
+    "kind": "tool",
+    "title": "Invoices not yet in reminders",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "open"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_open",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.open.output.rows }}"
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Ready for reminders?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "ready_to_start",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_ready",
+    "kind": "condition",
+    "title": "Ready?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.ready.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    }
+   },
+   {
+    "id": "begin",
+    "kind": "tool",
+    "title": "Start reminders",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "start_reminders"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "not_ready",
+    "kind": "end",
+    "title": "Not yet; the weekly report says why",
+    "config": {},
+    "position": {
+     "x": 2640,
+     "y": 0
+    }
+   },
+   {
+    "id": "promised",
+    "kind": "tool",
+    "title": "Promised invoices",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "promised"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 2860,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_promise",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.promised.output.rows }}"
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "missed",
+    "kind": "tool",
+    "title": "Promise missed?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "promise_missed",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 3300,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_missed",
+    "kind": "condition",
+    "title": "Missed?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.missed.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3520,
+     "y": 0
+    }
+   },
+   {
+    "id": "back",
+    "kind": "tool",
+    "title": "Back to reminders",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "promise_missed"
+     }
+    },
+    "position": {
+     "x": 3740,
+     "y": 0
+    }
+   },
+   {
+    "id": "owner_of_p",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 3960,
+     "y": 0
+    }
+   },
+   {
+    "id": "missed_note",
+    "kind": "tool",
+    "title": "Write the note after a missed promise",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "promise-missed"
+     }
+    },
+    "position": {
+     "x": 4180,
+     "y": 0
+    }
+   },
+   {
+    "id": "missed_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.debtor_email }}",
+       "name": "{{ item.fields.debtor_contact }}",
+       "channel": "email"
+      },
+      "from": {
+       "whose": {
+        "type": "od_client",
+        "id": "{{ item.fields.client }}"
+       }
+      },
+      "about": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "payment_reminder",
+      "steps": [
+       {
+        "subject": "{{ nodes.missed_note.output.subject }}",
+        "text": "{{ nodes.missed_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "promise",
+        "means": "They say when they will pay"
+       },
+       {
+        "id": "paid",
+        "means": "They say they have paid, perhaps with a reference"
+       },
+       {
+        "id": "dispute",
+        "means": "They disagree with the invoice: the amount, the goods, the work or the delivery"
+       },
+       {
+        "id": "document_request",
+        "means": "They ask for a copy of the invoice, the order or the delivery proof"
+       }
+      ],
+      "stop_on": [
+       "state:paid",
+       "state:disputed",
+       "state:withdrawn",
+       "state:written_off"
+      ]
+     }
+    },
+    "position": {
+     "x": 4400,
+     "y": 0
+    }
+   },
+   {
+    "id": "kept",
+    "kind": "end",
+    "title": "Not missed",
+    "config": {},
+    "position": {
+     "x": 4620,
+     "y": 0
+    }
+   },
+   {
+    "id": "running",
+    "kind": "tool",
+    "title": "Invoices in reminders",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "od_invoice",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "reminding"
+       }
+      ],
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 4840,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_run",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.running.output.rows }}"
+    },
+    "position": {
+     "x": 5060,
+     "y": 0
+    }
+   },
+   {
+    "id": "owner_of",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 5280,
+     "y": 0
+    }
+   },
+   {
+    "id": "thanks",
+    "kind": "tool",
+    "title": "A part payment to acknowledge?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "thanks_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 5500,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_thanks",
+    "kind": "condition",
+    "title": "Thanks due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.thanks.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 5720,
+     "y": 0
+    }
+   },
+   {
+    "id": "thanks_note",
+    "kind": "tool",
+    "title": "Write the thank-you",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "part-payment-thanks"
+     }
+    },
+    "position": {
+     "x": 5940,
+     "y": 0
+    }
+   },
+   {
+    "id": "thanks_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.debtor_email }}",
+       "name": "{{ item.fields.debtor_contact }}",
+       "channel": "email"
+      },
+      "from": {
+       "whose": {
+        "type": "od_client",
+        "id": "{{ item.fields.client }}"
+       }
+      },
+      "about": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "payment_reminder",
+      "steps": [
+       {
+        "subject": "{{ nodes.thanks_note.output.subject }}",
+        "text": "{{ nodes.thanks_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "promise",
+        "means": "They say when they will pay"
+       },
+       {
+        "id": "paid",
+        "means": "They say they have paid, perhaps with a reference"
+       },
+       {
+        "id": "dispute",
+        "means": "They disagree with the invoice: the amount, the goods, the work or the delivery"
+       },
+       {
+        "id": "document_request",
+        "means": "They ask for a copy of the invoice, the order or the delivery proof"
+       }
+      ],
+      "stop_on": [
+       "state:paid",
+       "state:disputed",
+       "state:withdrawn",
+       "state:written_off"
+      ]
+     }
+    },
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   },
+   {
+    "id": "thanked",
+    "kind": "tool",
+    "title": "Note it was acknowledged",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "thank_part_payment": false
+      }
+     }
+    },
+    "position": {
+     "x": 6380,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "tool",
+    "title": "Next reminder due?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "reminder_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 6600,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_due",
+    "kind": "condition",
+    "title": "Due?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.due.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 6820,
+     "y": 0
+    }
+   },
+   {
+    "id": "draft",
+    "kind": "tool",
+    "title": "Write the next step",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "sequence": [
+       "reminder-friendly",
+       "reminder-firm",
+       "reminder-formal",
+       "reminder-last"
+      ],
+      "step": "{{ item.fields.ladder_step | default(0) }}"
+     }
+    },
+    "position": {
+     "x": 7040,
+     "y": 0
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "No threatening words",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_threats",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.draft.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7260,
+     "y": 0
+    }
+   },
+   {
+    "id": "number",
+    "kind": "tool",
+    "title": "Quotes this invoice",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "invoice_number_in_text",
+      "record": "{{ item.id }}",
+      "text": "{{ nodes.draft.output.subject }} {{ nodes.draft.output.body }}"
+     }
+    },
+    "position": {
+     "x": 7480,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Both pass?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.number.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 7700,
+     "y": 0
+    }
+   },
+   {
+    "id": "prepare",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ item.fields.debtor_email }}",
+       "name": "{{ item.fields.debtor_contact }}",
+       "channel": "email"
+      },
+      "from": {
+       "whose": {
+        "type": "od_client",
+        "id": "{{ item.fields.client }}"
+       }
+      },
+      "about": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "payment_reminder",
+      "steps": [
+       {
+        "subject": "{{ nodes.draft.output.subject }}",
+        "text": "{{ nodes.draft.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_invoice",
+       "id": "{{ item.id }}"
+      },
+      "intents": [
+       {
+        "id": "promise",
+        "means": "They say when they will pay"
+       },
+       {
+        "id": "paid",
+        "means": "They say they have paid, perhaps with a reference"
+       },
+       {
+        "id": "dispute",
+        "means": "They disagree with the invoice: the amount, the goods, the work or the delivery"
+       },
+       {
+        "id": "document_request",
+        "means": "They ask for a copy of the invoice, the order or the delivery proof"
+       }
+      ],
+      "stop_on": [
+       "state:paid",
+       "state:disputed",
+       "state:withdrawn",
+       "state:written_off"
+      ]
+     }
+    },
+    "position": {
+     "x": 7920,
+     "y": 0
+    }
+   },
+   {
+    "id": "stepped",
+    "kind": "tool",
+    "title": "Count the step",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "ladder_step": "{{ (item.fields.ladder_step | default(0)) + 1 }}"
+      }
+     }
+    },
+    "position": {
+     "x": 8140,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "A reminder failed its checks",
+    "config": {
+     "question": "The next reminder for invoice {{ item.fields.number }} failed a check on its words or its invoice number, so it was not prepared. Look at the message before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.draft.output.body }}"
+    },
+    "position": {
+     "x": 8360,
+     "y": 0
+    }
+   },
+   {
+    "id": "used",
+    "kind": "tool",
+    "title": "Reminders used up?",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "used_up",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 8580,
+     "y": 0
+    }
+   },
+   {
+    "id": "is_used",
+    "kind": "condition",
+    "title": "Used up?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.used.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 8800,
+     "y": 0
+    }
+   },
+   {
+    "id": "to_decision",
+    "kind": "tool",
+    "title": "Bring it to a decision",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "used_up"
+     }
+    },
+    "position": {
+     "x": 9020,
+     "y": 0
+    }
+   },
+   {
+    "id": "decide_note",
+    "kind": "tool",
+    "title": "Tell the client",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "decision-needed"
+     }
+    },
+    "position": {
+     "x": 9240,
+     "y": 0
+    }
+   },
+   {
+    "id": "tell",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.owner_of.output.fields.email }}",
+       "name": "{{ nodes.owner_of.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "od_client",
+       "id": "{{ item.fields.client }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.decide_note.output.subject }}",
+        "text": "{{ nodes.decide_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "od_client",
+       "id": "{{ item.fields.client }}"
+      }
+     }
+    },
+    "position": {
+     "x": 9460,
+     "y": 0
+    }
+   },
+   {
+    "id": "nothing",
+    "kind": "end",
+    "title": "Nothing due today",
+    "config": {},
+    "position": {
+     "x": 9680,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Today's messages wait for your approval",
+    "config": {},
+    "position": {
+     "x": 9900,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "live"
+   },
+   {
+    "from": "live",
+    "to": "each_paid"
+   },
+   {
+    "from": "each_paid",
+    "port": "item",
+    "to": "covered"
+   },
+   {
+    "from": "each_paid",
+    "port": "done",
+    "to": "open"
+   },
+   {
+    "from": "covered",
+    "to": "is_paid"
+   },
+   {
+    "from": "is_paid",
+    "port": "yes",
+    "to": "close"
+   },
+   {
+    "from": "is_paid",
+    "port": "no",
+    "to": "still_owed"
+   },
+   {
+    "from": "open",
+    "to": "each_open"
+   },
+   {
+    "from": "each_open",
+    "port": "item",
+    "to": "ready"
+   },
+   {
+    "from": "each_open",
+    "port": "done",
+    "to": "promised"
+   },
+   {
+    "from": "ready",
+    "to": "is_ready"
+   },
+   {
+    "from": "is_ready",
+    "port": "yes",
+    "to": "begin"
+   },
+   {
+    "from": "is_ready",
+    "port": "no",
+    "to": "not_ready"
+   },
+   {
+    "from": "promised",
+    "to": "each_promise"
+   },
+   {
+    "from": "each_promise",
+    "port": "item",
+    "to": "missed"
+   },
+   {
+    "from": "each_promise",
+    "port": "done",
+    "to": "running"
+   },
+   {
+    "from": "missed",
+    "to": "is_missed"
+   },
+   {
+    "from": "is_missed",
+    "port": "yes",
+    "to": "back"
+   },
+   {
+    "from": "is_missed",
+    "port": "no",
+    "to": "kept"
+   },
+   {
+    "from": "back",
+    "to": "owner_of_p"
+   },
+   {
+    "from": "owner_of_p",
+    "to": "missed_note"
+   },
+   {
+    "from": "missed_note",
+    "to": "missed_send"
+   },
+   {
+    "from": "running",
+    "to": "each_run"
+   },
+   {
+    "from": "each_run",
+    "port": "item",
+    "to": "owner_of"
+   },
+   {
+    "from": "each_run",
+    "port": "done",
+    "to": "done"
+   },
+   {
+    "from": "owner_of",
+    "to": "thanks"
+   },
+   {
+    "from": "thanks",
+    "to": "is_thanks"
+   },
+   {
+    "from": "is_thanks",
+    "port": "yes",
+    "to": "thanks_note"
+   },
+   {
+    "from": "is_thanks",
+    "port": "no",
+    "to": "due"
+   },
+   {
+    "from": "thanks_note",
+    "to": "thanks_send"
+   },
+   {
+    "from": "thanks_send",
+    "to": "thanked"
+   },
+   {
+    "from": "due",
+    "to": "is_due"
+   },
+   {
+    "from": "is_due",
+    "port": "yes",
+    "to": "draft"
+   },
+   {
+    "from": "is_due",
+    "port": "no",
+    "to": "used"
+   },
+   {
+    "from": "draft",
+    "to": "words"
+   },
+   {
+    "from": "words",
+    "to": "number"
+   },
+   {
+    "from": "number",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "port": "yes",
+    "to": "prepare"
+   },
+   {
+    "from": "clean",
+    "port": "no",
+    "to": "fix"
+   },
+   {
+    "from": "prepare",
+    "to": "stepped"
+   },
+   {
+    "from": "used",
+    "to": "is_used"
+   },
+   {
+    "from": "is_used",
+    "port": "yes",
+    "to": "to_decision"
+   },
+   {
+    "from": "is_used",
+    "port": "no",
+    "to": "nothing"
+   },
+   {
+    "from": "to_decision",
+    "to": "decide_note"
+   },
+   {
+    "from": "decide_note",
+    "to": "tell"
+   }
+  ]
+ }
+}

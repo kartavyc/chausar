@@ -1,0 +1,23 @@
+format: chausar.package/1
+kind: mcp
+id: time
+version: "1.0.0"
+title: Time and time zones
+summary: Tells agents the time anywhere and converts between time zones.
+description: "The reference Time server from the Model Context Protocol project. It only reads the clock: the time now in a time zone, the same time in another zone, and how long ago something was. It needs uv."
+category: productivity
+publisher:
+  id: chausar
+  name: Chausar
+licence: MIT
+homepage: https://github.com/modelcontextprotocol/servers/tree/main/src/time
+needs:
+  programs:
+    - uvx
+may:
+  - mcp.time.*
+changes:
+  - version: "1.0.0"
+    text: First version. Checked against the maker's documentation on 16 December 2026.
+tags:
+  - mcp

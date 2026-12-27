@@ -1,0 +1,14 @@
+name: time
+transport:
+  kind: stdio
+  command: uvx
+  args:
+    - mcp-server-time@2026.12.5
+  env: {}
+sign_in: none
+tools:
+  reads:
+    - get_current_time
+    - convert_time
+    - get_time_ago
+fetches: PyPI mcp-server-time 2026.12.5

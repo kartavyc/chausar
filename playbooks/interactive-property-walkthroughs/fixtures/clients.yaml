@@ -1,0 +1,191 @@
+{
+ "note": "Invented brokers, people, homes, registrations and addresses. None is real.",
+ "records": [
+  {
+   "ref": "kesar",
+   "type": "pw_client",
+   "fields": {
+    "firm": "Kesar Realty",
+    "contact_name": "Meera Joshi",
+    "email": "meera@kesarrealty.example",
+    "city": "Pune",
+    "introduced_by": "Farah Shaikh of Deccan Nest Realtors"
+   }
+  },
+  {
+   "ref": "baner",
+   "type": "pw_property",
+   "state": "written",
+   "fields": {
+    "client": "kesar",
+    "ref": "baner-2bhk",
+    "project": "Tidke Park",
+    "kind": "apartment",
+    "configuration": "2 BHK",
+    "locality": "Baner",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false
+   }
+  },
+  {
+   "ref": "sunrise",
+   "type": "pw_client",
+   "fields": {
+    "firm": "Sunrise Nest Homes",
+    "contact_name": "Kiran Pawar",
+    "email": "kiran@sunrisenest.example",
+    "city": "Pune"
+   }
+  },
+  {
+   "ref": "aundh",
+   "type": "pw_property",
+   "state": "booked",
+   "fields": {
+    "client": "sunrise",
+    "ref": "aundh-3bhk",
+    "kind": "apartment",
+    "configuration": "3 BHK",
+    "locality": "Aundh",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false,
+    "phone": "+91 90000 66666",
+    "office": "ITI Road, Aundh",
+    "agent_rera": "A52100003141",
+    "rera_authority": "MahaRERA",
+    "rera_site": "https://maharera.maharashtra.gov.in",
+    "state_name": "Maharashtra",
+    "lived_in": true,
+    "photos_own": true,
+    "people_cleared": true
+   }
+  },
+  {
+   "ref": "wakad",
+   "type": "pw_property",
+   "state": "booked",
+   "fields": {
+    "client": "sunrise",
+    "ref": "wakad-2bhk",
+    "project": "Sunrise Meadows",
+    "kind": "apartment",
+    "configuration": "2 BHK",
+    "locality": "Wakad",
+    "city": "Pune",
+    "status": "under_construction",
+    "needs_rera": true,
+    "phone": "+91 90000 66666",
+    "office": "ITI Road, Aundh",
+    "agent_rera": "A52100003141",
+    "rera_authority": "MahaRERA",
+    "rera_site": "https://maharera.maharashtra.gov.in",
+    "state_name": "Maharashtra",
+    "lived_in": false,
+    "photos_own": true,
+    "people_cleared": true
+   }
+  },
+  {
+   "ref": "pashan",
+   "type": "pw_property",
+   "state": "booked",
+   "fields": {
+    "client": "sunrise",
+    "ref": "pashan-1bhk",
+    "kind": "apartment",
+    "configuration": "1 BHK",
+    "locality": "Pashan",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false,
+    "phone": "+91 90000 66666",
+    "office": "ITI Road, Aundh",
+    "agent_rera": "A52100003141",
+    "rera_authority": "MahaRERA",
+    "rera_site": "https://maharera.maharashtra.gov.in",
+    "state_name": "Maharashtra",
+    "lived_in": false,
+    "photos_own": true,
+    "people_cleared": true
+   }
+  },
+  {
+   "ref": "balewadi",
+   "type": "pw_property",
+   "state": "booked",
+   "fields": {
+    "client": "sunrise",
+    "ref": "balewadi-2bhk",
+    "kind": "apartment",
+    "configuration": "2 BHK",
+    "locality": "Balewadi",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false,
+    "phone": "+91 90000 66666",
+    "office": "ITI Road, Aundh",
+    "agent_rera": "A52100003141",
+    "rera_authority": "MahaRERA",
+    "rera_site": "https://maharera.maharashtra.gov.in",
+    "state_name": "Maharashtra",
+    "lived_in": false,
+    "photos_own": true,
+    "people_cleared": true
+   }
+  },
+  {
+   "ref": "nirmal",
+   "type": "pw_client",
+   "fields": {
+    "firm": "Nirmal Homes",
+    "contact_name": "Asha Kulkarni",
+    "email": "asha@nirmalhomes.example",
+    "city": "Pune",
+    "found_at": "https://nirmalhomes.example/listings",
+    "found_through": "your own listings page"
+   }
+  },
+  {
+   "ref": "hinjewadi",
+   "type": "pw_property",
+   "state": "found",
+   "fields": {
+    "client": "nirmal",
+    "ref": "hinjewadi-2bhk",
+    "kind": "apartment",
+    "configuration": "2 BHK",
+    "locality": "Hinjewadi Phase 3",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false
+   }
+  },
+  {
+   "ref": "nirmal-twice",
+   "type": "pw_client",
+   "fields": {
+    "firm": "Nirmal Homes (Wakad office)",
+    "contact_name": "Asha Kulkarni",
+    "email": "asha@nirmalhomes.example",
+    "city": "Pune"
+   }
+  },
+  {
+   "ref": "wakad-found",
+   "type": "pw_property",
+   "state": "found",
+   "fields": {
+    "client": "nirmal-twice",
+    "ref": "wakad-1bhk",
+    "kind": "apartment",
+    "configuration": "1 BHK",
+    "locality": "Wakad",
+    "city": "Pune",
+    "status": "ready",
+    "needs_rera": false
+   }
+  }
+ ]
+}

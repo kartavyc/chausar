@@ -1,0 +1,56 @@
+import { MessageSquare, SquarePen } from "lucide-react";
+import { RecentSwitcher } from "./recent-switcher";
+import { chatActions, newKey } from "./shortcuts";
+import { t } from "@/i18n";
+import { defineFeature, finder } from "@/shell/feature";
+
+export default defineFeature({
+  id: "chat",
+  title: "Chat",
+  icon: MessageSquare,
+  group: "top",
+  order: 10,
+  path: "/chat",
+  keywords: ["conversation", "message", "talk", "ask"],
+  needs: ["conversations.list", "messages.list", "messages.send"],
+  routes: { "/chat": () => import("./screen"), "/chat/:id": () => import("./screen") },
+  panels: { conversation: () => import("./conversation-panel"), run: () => import("./run-panel") },
+  Always: RecentSwitcher,
+  commands: [
+    {
+      id: "chat.new",
+      title: "New conversation",
+      keywords: ["chat", "ask", "message"],
+      icon: SquarePen,
+      shortcut: "mod+shift+o",
+      needs: ["conversations.create"],
+      acceptsKey: newKey,
+      run: ({ go }) => go("/chat/new"),
+    },
+    ...chatActions,
+  ],
+  find: [
+    finder({
+      title: "Conversations",
+      op: "conversations.list",
+      input: () => ({ limit: 200 }),
+      hits: (out, text) =>
+        out
+          .filter((c) => c.title.toLowerCase().includes(text.toLowerCase()))
+          .map((c) => ({ id: c.id, title: c.title || t("Conversation"), to: `/chat/${c.id}` })),
+    }),
+    finder({
+      title: "Messages",
+      op: "messages.search",
+      last: true,
+      input: (query) => ({ query, limit: 6 }),
+      hits: (out) =>
+        out.map((h) => ({
+          id: h.message_id,
+          title: h.conversation_title || t("Conversation"),
+          sub: h.snippet.replaceAll(/[[\]]/g, ""),
+          to: `/chat/${h.conversation_id}?message=${h.message_id}`,
+        })),
+    }),
+  ],
+});

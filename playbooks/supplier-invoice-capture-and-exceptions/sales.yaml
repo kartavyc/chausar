@@ -1,0 +1,164 @@
+channels:
+  - id: accountants
+    title: CA firms and bookkeepers
+    why: The firm that files a trader's GST has to know which purchase invoices are missing from the GSTR-2B before it files, and usually finds out the night before. A list made each month, with the rows, saves them that work.
+    steps:
+      - Each week the desk lead looks for CA firms and bookkeepers in your city whose own pages show they file GST or keep books for traders, and records new ones.
+      - Each firm found gets a single note written for it, which you read and approve before it goes; a firm already written to is never written to again.
+      - If a firm names a client of theirs, you choose whether we write; our first note to the client names the firm.
+    limits:
+      - One note to a firm, and silence is taken as no.
+      - No commission is paid to a firm for an introduction, and none is asked of them.
+      - We write only to an address the firm publishes for enquiries, never to one guessed from a name.
+    needs: [mail]
+    messages: [firm-intro]
+  - id: trade-associations
+    title: Trade associations and traders' groups
+    why: Traders ask in their association's group why their CA says a supplier's invoice is missing, and a plain method answers them better than a pitch.
+    steps:
+      - In the groups you already belong to, look for a trader describing an invoice missing from the GSTR-2B or a bill booked twice, in their own words.
+      - Reply in the thread with how to find such invoices, and offer to check one past month of their files for nothing.
+      - Someone who writes to you from a group becomes a prospect recorded as coming from that group, and you answer them from your own mailbox.
+    limits:
+      - Reply only where the group allows replies to members' posts, and never message a member privately unasked.
+      - A single reply to a post, with no prices and no links to them.
+      - No member is ever asked for a password, or to post a file in the group.
+
+research:
+  - id: firm-pages
+    step: Find CA firms and bookkeepers in your city whose clients include traders, wholesalers, small manufacturers, restaurants or clinics.
+    source: A page the firm runs itself, such as its website or a directory entry it keeps up.
+    fills: [si_firm.firm, si_firm.name, si_firm.email, si_firm.city, si_firm.found_at, si_firm.found_through]
+    rule: Record only what the firm itself puts on that page. No published enquiry address means the firm is left out.
+    tools: [browser.read]
+  - id: client-shape
+    step: Learn how many supplier invoices the business books in a month, in which software, and whether it can get the GSTR-2B each month.
+    source: The prospect's own answer to our first note.
+    fills: [si_client.monthly_invoices, si_client.software, si_client.keys_register, si_client.gets_2b]
+    rule: Use only numbers they gave. A business whose bills are never keyed into a register is not a fit yet.
+  - id: pressure
+    step: Check whether they want anything other than what their files say.
+    source: The words of the prospect's answer.
+    fills: [si_client.wants_dates_changed]
+    rule: Mark it only when they ask for a date to be changed, an invoice to be added that a supplier did not issue, or credit without an invoice. Asking what a mismatch means is not pressure.
+
+qualification:
+  type: si_client
+  rules:
+    - {id: enough-invoices, when: "fields.monthly_invoices >= 100", points: 3, reason: "A hundred supplier invoices a month or more gives a month enough invoices for the matching to find what a person misses."}
+    - {id: some-invoices, when: "fields.monthly_invoices >= 40 and fields.monthly_invoices < 100", points: 1, reason: "A small month; the monthly fee may be more than the exceptions are worth to them."}
+    - {id: keys-register, when: "fields.keys_register", points: 2, reason: "Their bills are already keyed into a register, so there is a file to check."}
+    - {id: gets-2b, when: "fields.gets_2b", points: 1, reason: "They or their CA download the GSTR-2B already, so the second file will arrive."}
+  disqualify:
+    - {id: dates-changed, when: "fields.wants_dates_changed", reason: "They asked for dates to be changed or invoices added; the desk checks what the files say."}
+    - {id: paper-only, when: "fields.keys_register == false", reason: "Their bills are not keyed into any register or software; there is nothing to check yet."}
+  tiers:
+    - {id: strong, min: 5, action: "Prepare the proposal for your approval at once."}
+    - {id: possible, min: 3, action: "Prepare the proposal, and tell them plainly that a month with few invoices may show little."}
+    - {id: later, min: 0, action: "Thank them and suggest they write again when their invoices are keyed in each month."}
+
+process:
+  - id: first-contact
+    state: si_client.prospect
+    goal: Find out whether invoices missing from the GSTR-2B are a real problem for them now.
+    actions:
+      - Write once, naming the firm that introduced them.
+      - Their answer is read and qualified in code against the rules above.
+    owner: desk-lead
+    messages: [client-intro]
+    wait_days: 10
+    if_silent: decline
+    exit: They describe how they book invoices and qualify (qualify), do not fit (decline), or do not answer within ten days (decline, and nothing more is sent).
+  - id: propose
+    state: si_client.qualified
+    goal: Show them what the desk would check each month and what it costs.
+    actions:
+      - The proposal goes only if you decide it should, after reading it.
+    owner: owner
+    messages: [proposal]
+    wait_days: 2
+    exit: Either the proposal goes out (propose) or you decide the business is not a fit (decline).
+  - id: decision
+    state: si_client.proposed
+    goal: Get a clear yes or no.
+    actions:
+      - Answer questions about which files, what the report shows and what is never done.
+      - Promise nothing about credit, and offer no discount you have not set yourself.
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: A yes moves them on (accept); a no, or ten silent days, ends it (decline).
+  - id: onboard
+    state: si_client.onboarding
+    goal: Have their answers and the first month's files.
+    actions:
+      - Send the six onboarding questions and read the answers into the form.
+      - Start them once their GSTIN holds and the first month is named; their first month opens then.
+    owner: owner
+    messages: [onboarding-questions]
+    wait_days: 7
+    follow_up: onboarding-questions
+    exit: The answers are in and they are started (start), or they stop (decline).
+
+onboarding:
+  type: si_client
+  message: onboarding-questions
+  form:
+    - field: contact_name
+      label: Who should receive the monthly report?
+      sample: Farida Lokhandwala
+      missing: Please name the person the report should go to.
+      sensitive: true
+    - field: gstin
+      label: What is your own GSTIN, all fifteen characters?
+      valid: "len(value) == 15"
+      sample: 27AAPFU0939F1ZV
+      missing: Please send your GSTIN, all fifteen characters; the desk compares its state with each supplier's.
+    - field: gst_filed_by
+      label: Who files your GST returns, you or a firm?
+      sample: Mehta and Associates
+      missing: Please tell us who files your returns, so we know whom the report is for.
+    - field: sends_payables
+      label: Would you like the list of supplier bills unpaid for a long time, yes or no?
+      help: If yes, your payables list is needed each month and a month waits for it.
+      sample: true
+      missing: Please tell us yes or no; a month waits for the payables list only if you want it.
+    - field: address
+      label: What is your business address, as it should appear on our invoices to you?
+      sample: "14 Lohar Chawl, Mumbai 400002"
+      missing: Please send your business address; our invoices to you print it.
+    - field: first_month
+      label: Which past month should we check first, written like 2026-11?
+      valid: "len(value) == 7"
+      sample: 2026-11
+      missing: Please name a month that has ended, written like 2026-11.
+  required:
+    - id: register
+      what: Your purchase register for the month as your software exports it, one row for each invoice or for each tax rate of an invoice, with the supplier's GSTIN, the supplier's invoice number and date, the taxable value and the tax.
+      why: Every supplier invoice in it is checked; nothing else is.
+      how: Export it from Tally, Zoho Books or Busy as a spreadsheet and email it unchanged. The first time, the owner shows you how its columns are read.
+      until: The month waits and you are asked for it.
+    - id: gstr2b
+      what: The GSTR-2B for the month, the Excel file from the GST portal.
+      why: Without it nothing can be matched; a month is never reported on the register alone.
+      how: Download it from the portal yourself or ask your CA; we never ask for the login.
+      until: The month waits and you are asked for it.
+    - id: payables
+      what: If you asked for the old-bill list, your list of unpaid supplier bills with each bill's date and the amount still pending.
+      why: Bills nearing the number of days your CA gave us are listed with the date each reaches it.
+      how: Export the bills payable or outstanding report as a spreadsheet.
+      until: The month waits for it, because you asked for the list.
+
+retention:
+  - id: clean-month
+    type: si_client
+    when: "state == 'active' and metrics.exceptions_listed == 0"
+    every: month
+    action: A month with nothing to act on is a result. Tell the client what was matched and that the two files agreed, and ask whether older months should be checked too.
+
+upsell:
+  - id: older-months
+    type: si_client
+    when: "state == 'active' and metrics.exceptions_listed >= 10"
+    every: month
+    action: Many items were listed last month. Ask whether the client would like the months since April checked before their annual return, at your monthly fee for each.

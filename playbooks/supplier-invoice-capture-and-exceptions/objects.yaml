@@ -1,0 +1,255 @@
+types:
+  - name: si_firm
+    title: Accountant or bookkeeper
+    plural: Accountants and bookkeepers
+    icon: users
+    description: "A CA firm or bookkeeper that files GST or keeps books for traders, found by the weekly search and written to once, who may introduce clients."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: name, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page the firm is listed on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the firm would recognise, such as their own website."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: "Our one note to this firm is prepared or sent; no second note follows."}
+        - {name: talking, explain: They answered.}
+        - {name: referring, explain: They have introduced a client., final: true}
+        - {name: declined, explain: "They said no, asked us not to write, or were already on file.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: answered, to: talking, by: [system]}
+        - {from: talking, event: introduced, to: referring, by: [system]}
+        - {from: written, event: decline, to: declined, by: [owner, system]}
+        - {from: talking, event: decline, to: declined, by: [owner, system]}
+
+  - name: si_client
+    title: Client
+    plural: Clients
+    icon: store
+    description: "A business whose supplier invoices the desk checks each month, from the first introduction to the end of the engagement."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Who gets the report, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - name: source
+        title: How they came to us
+        kind: select
+        options: [accountant, asked_us, own_network]
+      - {name: referred_by, title: Introduced by, kind: relation, to: si_firm}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Asked when they start."}
+      - {name: gstin, title: The client's own GSTIN, kind: text, help: "Its first two digits are the client's state; the desk compares them with each supplier's."}
+      - {name: monthly_invoices, title: Supplier invoices a month, kind: integer}
+      - {name: software, title: Where they keep their books, kind: text}
+      - {name: keys_register, title: Keys supplier invoices into a register or accounting software, kind: boolean}
+      - {name: gets_2b, title: Can get the GSTR-2B each month, kind: boolean}
+      - {name: wants_dates_changed, title: Asked for dates changed or invoices added, kind: boolean, help: "Set when they ask for an invoice date to be moved, an invoice to be added that a supplier did not issue, or credit without an invoice."}
+      - {name: gst_filed_by, title: Who files their GST, kind: text}
+      - {name: sends_payables, title: Sends a list of unpaid bills each month, kind: boolean}
+      - {name: first_month, title: First month to check, kind: text, help: "Written 2026-11."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices to this client are made out to.}
+    states:
+      states:
+        - {name: prospect, explain: "We have written once and wait for their answer."}
+        - {name: qualified, explain: Their situation fits; a proposal is waiting for the owner.}
+        - {name: proposed, explain: The proposal went out and we wait for a yes or no.}
+        - {name: onboarding, explain: "They agreed; collecting their answers and first files."}
+        - {name: active, explain: Their months are being checked and reported.}
+        - {name: declined, explain: "Not a fit for the desk, or they said no; nothing further is sent.", final: true}
+        - {name: ended, explain: "The engagement has finished; their files and reports stay with you.", final: true}
+      transitions:
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_dates_changed and fields.keys_register", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [owner, system]}
+        - {from: qualified, event: propose, to: proposed, by: [owner, system]}
+        - {from: qualified, event: decline, to: declined, by: [owner, system]}
+        - {from: proposed, event: accept, to: onboarding, by: [owner, system]}
+        - {from: proposed, event: decline, to: declined, by: [owner, system]}
+        - {from: onboarding, event: start, to: active, guard: "len(coalesce(fields.gstin, '')) == 15 and not empty(fields.contact_name) and not empty(fields.first_month)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner, system]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: si_month
+    title: Month checked
+    plural: Months checked
+    icon: calendar
+    description: "One client's month, from the files expected to the report sent. Its figures are written by the check in code and nowhere else."
+    title_field: label
+    fields:
+      - {name: label, title: Name, kind: text, required: true, help: "The client and the month, such as Lokhandwala Hardware Mart 2026-11."}
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: text, required: true, help: "Written 2026-11."}
+      - {name: due_on, title: Files due on, kind: date, required: true}
+      - {name: has_register, title: Purchase register accepted, kind: boolean}
+      - {name: has_2b, title: GSTR-2B accepted, kind: boolean}
+      - {name: has_payables, title: Payables list accepted, kind: boolean}
+      - {name: needs_payables, title: The client sends a payables list, kind: boolean}
+      - {name: b2b_names_client, title: The GSTR-2B names the client's GSTIN, kind: boolean}
+      - {name: register_import, title: Purchase register file read in, kind: text}
+      - {name: b2b_import, title: GSTR-2B file read in, kind: text}
+      - {name: payables_import, title: Payables file read in, kind: text}
+      - {name: register_file, title: Name of the purchase register file, kind: text}
+      - {name: b2b_file, title: Name of the GSTR-2B file, kind: text}
+      - {name: payables_file, title: Name of the payables file, kind: text}
+      - {name: last_chased_on, title: Last asked for missing files, kind: date}
+      - {name: checked_on, title: Checked on, kind: date}
+      - {name: reported_on, title: Report prepared on, kind: date}
+      - {name: stuck_reason, title: Why it waits for the owner, kind: long_text}
+      - {name: lines_count, title: Lines in the register, kind: integer}
+      - {name: invoices_count, title: Invoices in the register, kind: integer}
+      - {name: b2b_rows, title: Lines in the GSTR-2B, kind: integer}
+      - {name: b2b_invoices, title: Invoices in the GSTR-2B, kind: integer}
+      - {name: register_tax, title: Tax in the register, kind: money}
+      - {name: b2b_tax, title: Tax in the GSTR-2B, kind: money}
+      - {name: matched_count, title: Invoices in both, kind: integer}
+      - {name: not_in_2b_count, title: Invoices not in the GSTR-2B, kind: integer}
+      - {name: only_in_2b_count, title: GSTR-2B invoices not in the register, kind: integer}
+      - {name: differs_count, title: Invoices in both whose tax differs, kind: integer}
+      - {name: twice_count, title: Lines keyed twice, kind: integer}
+      - {name: before_count, title: Invoices already booked in an earlier month, kind: integer}
+      - {name: gstin_count, title: GSTINs to look at, kind: integer}
+      - {name: sums_count, title: Invoices whose figures do not add up, kind: integer}
+      - {name: tax_type_count, title: Tax types that do not fit the states, kind: integer}
+      - {name: outside_count, title: Invoices dated outside the month, kind: integer}
+      - {name: bills_due_count, title: Unpaid bills past or nearing the limit, kind: integer}
+      - {name: bills_due_total, title: Pending on those bills, kind: money}
+      - {name: exceptions_count, title: Exceptions listed, kind: integer}
+      - {name: gap_not_in_2b, title: "Of the difference: invoices not in the GSTR-2B", kind: money}
+      - {name: gap_twice, title: "Of the difference: lines keyed twice", kind: money}
+      - {name: gap_before, title: "Of the difference: invoices booked in an earlier month", kind: money}
+      - {name: gap_differs, title: "Of the difference: invoices in both whose tax differs", kind: money}
+      - {name: gap_small, title: "Of the difference: rounding within the tolerance", kind: money}
+      - {name: gap_only_in_2b, title: "Of the difference: GSTR-2B invoices not in the register", kind: money}
+      - {name: gap_not_explained, title: "Of the difference: not explained by any item", kind: money}
+    states:
+      states:
+        - {name: waiting, explain: Some of the month's files have not been accepted.}
+        - {name: ready, explain: Every file the month needs is accepted.}
+        - {name: needs_owner, explain: "The check stopped for a reason the owner must look at; the reason is on the month."}
+        - {name: checked, explain: "Matched and worked out in code; the report is being prepared."}
+        - {name: reported, explain: The report is with the client., final: true}
+        - {name: held, explain: "The owner holds the month, for example because a file cannot be had.", final: true}
+      transitions:
+        - {from: waiting, event: files_in, to: ready, guard: "fields.has_register and fields.has_2b and (fields.has_payables or not fields.needs_payables)", by: [system]}
+        - {from: ready, event: stop, to: needs_owner, by: [system]}
+        - {from: needs_owner, event: retry, to: ready, by: [owner]}
+        - {from: ready, event: check, to: checked, by: [system]}
+        - {from: checked, event: stop, to: needs_owner, by: [system]}
+        - {from: checked, event: report, to: reported, by: [system]}
+        - {from: waiting, event: hold, to: held, by: [owner]}
+        - {from: needs_owner, event: hold, to: held, by: [owner]}
+
+  - name: si_line
+    title: Register line
+    plural: Register lines
+    icon: list
+    description: "One row of the client's purchase register as their software exported it: one invoice, or one tax rate of one invoice."
+    title_field: invoice_no
+    fields:
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: relation, to: si_month, required: true}
+      - {name: supplier_name, title: Supplier, kind: text}
+      - {name: supplier_gstin, title: Supplier GSTIN, kind: text}
+      - {name: invoice_no, title: Invoice number, kind: text, required: true}
+      - {name: invoice_date, title: Invoice date, kind: date, required: true}
+      - {name: rate_text, title: Tax rate as written, kind: text}
+      - {name: taxable_value, title: Taxable value, kind: money, required: true}
+      - {name: igst, title: IGST, kind: money}
+      - {name: cgst, title: CGST, kind: money}
+      - {name: sgst, title: SGST, kind: money}
+      - {name: cess, title: Cess, kind: money}
+      - {name: invoice_value, title: Invoice value, kind: money}
+
+  - name: si_gstr
+    title: GSTR-2B line
+    plural: GSTR-2B lines
+    icon: landmark
+    description: "One row of the B2B sheet of the client's GSTR-2B download: one invoice a supplier filed, or one tax rate of it."
+    title_field: invoice_no
+    fields:
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: relation, to: si_month, required: true}
+      - {name: supplier_gstin, title: Supplier GSTIN, kind: text, required: true}
+      - {name: supplier_name, title: Supplier, kind: text}
+      - {name: invoice_no, title: Invoice number, kind: text, required: true}
+      - {name: invoice_type, title: Invoice type, kind: text}
+      - {name: invoice_date, title: Invoice date, kind: date, required: true}
+      - {name: invoice_value, title: Invoice value, kind: money}
+      - {name: place_of_supply, title: Place of supply, kind: text}
+      - {name: reverse_charge, title: Reverse charge, kind: text}
+      - {name: rate_text, title: Tax rate as written, kind: text}
+      - {name: taxable_value, title: Taxable value, kind: money, required: true}
+      - {name: igst, title: IGST, kind: money}
+      - {name: cgst, title: CGST, kind: money}
+      - {name: sgst, title: SGST, kind: money}
+      - {name: cess, title: Cess, kind: money}
+      - {name: filed_on, title: Filed by the supplier on, kind: text}
+      - {name: itc_available, title: Credit available as the GSTR-2B says, kind: text}
+
+  - name: si_bill
+    title: Unpaid bill
+    plural: Unpaid bills
+    icon: clock
+    description: "One line of the client's payables list: a supplier bill and what is still pending on it, as their software shows it on the day they exported it."
+    title_field: bill_ref
+    fields:
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: relation, to: si_month, required: true}
+      - {name: bill_date, title: Bill date, kind: date, required: true}
+      - {name: bill_ref, title: Bill number, kind: text}
+      - {name: party, title: Supplier, kind: text, required: true}
+      - {name: pending, title: Pending, kind: money, required: true}
+
+  - name: si_exception
+    title: Exception
+    plural: Exceptions
+    icon: alert
+    description: "One thing the check found in a month's files, with the rows it comes from and the tax involved, for the client or their CA to act on."
+    title_field: headline
+    fields:
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: relation, to: si_month, required: true}
+      - {name: headline, title: Title, kind: text, required: true}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [not_in_2b, only_in_2b, tax_differs, gstin_differs, keyed_twice, booked_before, gstin_invalid, gstin_missing, sums_differ, rate_differs, tax_type, outside_month, itc_not_available, reverse_charge, bill_past_limit, bill_near_limit]
+        required: true
+      - {name: supplier, title: Supplier, kind: text}
+      - {name: gstin, title: GSTIN, kind: text}
+      - {name: invoice_no, title: Invoice number, kind: text}
+      - {name: invoice_date, title: Invoice or bill date, kind: date}
+      - {name: amount, title: Tax or amount involved, kind: money}
+      - {name: detail, title: What the files show, kind: long_text, required: true}
+      - {name: rows, title: Rows it comes from, kind: long_text, required: true}
+      - {name: found_on, title: Found on, kind: date}
+    states:
+      states:
+        - {name: open, explain: Listed for the client or their CA.}
+        - {name: cleared, explain: "The client corrected it or explained it.", final: true}
+        - {name: dropped, explain: "The client chose not to act on it.", final: true}
+      transitions:
+        - {from: open, event: clear, to: cleared, by: [owner]}
+        - {from: open, event: drop, to: dropped, by: [owner]}
+
+  - name: si_refused
+    title: Refused file
+    plural: Refused files
+    icon: file
+    description: "A file a client sent that was not read, with the reason; nothing from it was kept."
+    title_field: filename
+    fields:
+      - {name: client, title: Client, kind: relation, to: si_client, required: true}
+      - {name: month, title: Month, kind: relation, to: si_month}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [register, gstr2b, payables]
+        required: true
+      - {name: filename, title: File name, kind: text, required: true}
+      - {name: reasons, title: Why it was not read, kind: long_text, required: true}
+      - {name: refused_on, title: Refused on, kind: date}

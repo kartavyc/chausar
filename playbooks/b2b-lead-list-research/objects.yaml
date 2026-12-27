@@ -1,0 +1,170 @@
+types:
+  - name: ll_client
+    title: Client
+    plural: Clients
+    icon: briefcase
+    description: "A small business that may buy a list, from the first note to the end of its order. It holds what only the owner and the client know: the contact, what they sell and how they will use the list."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Contact who approves, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the client would recognise, such as its own website's contact page."}
+      - {name: sells, title: What they sell and to whom, kind: text}
+      - {name: target_rows, title: Rows wanted, kind: integer}
+      - name: channel
+        title: How they will reach the rows
+        kind: select
+        options: [email, calls, both]
+      - {name: address, title: Business address, kind: long_text, help: "Printed on our invoices to them; also the address their own messages carry."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+      - {name: leave_out, title: Companies to leave out, kind: long_text, help: "Their best customers and any company they would rather not reach, as they named them in answer to our first questions."}
+      - {name: has_optout, title: Every message says how to opt out and gives a business address, kind: boolean}
+      - {name: wants_personal_emails, title: Asked for personal addresses of private people, kind: boolean}
+      - {name: wants_forbidden_reading, title: Asked for sites that forbid it or a social network to be read, kind: boolean}
+      - {name: wants_sensitive_data, title: Asked for health or financial or children's data, kind: boolean}
+      - {name: plans_misleading_messages, title: Plans messages that mislead or sells something illegal, kind: boolean}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices for this client's lists are made out to.}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: prospect, explain: "The first note is prepared or sent. We write to each business once."}
+        - {name: qualified, explain: "What they need fits the service; a proposal is waiting for the owner."}
+        - {name: proposed, explain: "Proposal sent; waiting for their answer."}
+        - {name: onboarding, explain: "They agreed; collecting what the list is for and how people can opt out."}
+        - {name: active, explain: "An order is open for them."}
+        - {name: declined, explain: "Not a fit, or they said no or asked us to stop. Nothing more is sent.", final: true}
+        - {name: ended, explain: "Their order is closed.", final: true}
+      transitions:
+        - {from: found, event: write, to: prospect, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_personal_emails and not fields.wants_forbidden_reading and not fields.wants_sensitive_data and not fields.plans_misleading_messages", by: [system, owner]}
+        - {from: prospect, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [system, owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.sells) and fields.has_optout", by: [system, owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: ll_order
+    title: List order
+    plural: List orders
+    icon: list
+    description: "One list for one client. It holds what the list is for, the rows wanted and the dates. It never holds prices."
+    title_field: name
+    fields:
+      - {name: name, title: List, kind: text, required: true}
+      - {name: client, title: Client, kind: relation, to: ll_client, required: true}
+      - {name: client_name, title: Client as written in letters, kind: text, required: true}
+      - {name: industry, title: Industry, kind: text}
+      - {name: size_band, title: Company size, kind: text}
+      - {name: region, title: Region, kind: text}
+      - {name: roles, title: Roles wanted, kind: text}
+      - {name: exclusions, title: Companies and kinds to leave out, kind: long_text}
+      - {name: target_rows, title: Rows agreed, kind: integer, required: true}
+      - {name: brief, title: The brief as the client approves it, kind: long_text}
+      - {name: brief_approved_on, title: Client approved the brief on, kind: date}
+      - {name: delivered_on, title: Delivered on, kind: date}
+      - {name: customer, title: Billed as, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: briefing, explain: "The brief is written; waiting for the client to approve it."}
+        - {name: sourcing, explain: "The brief is approved. Rows are being found and checked."}
+        - {name: review, explain: "Rows are checked; you are looking at a sample before delivery."}
+        - {name: delivered, explain: "The list has gone to the client. Rows that bounce are replaced for the days agreed."}
+        - {name: closed, explain: "The order is finished and invoiced.", final: true}
+        - {name: cancelled, explain: "The order was stopped before delivery.", final: true}
+      transitions:
+        - {from: briefing, event: approve_brief, to: sourcing, guard: "not empty(fields.brief_approved_on)", by: [system, owner]}
+        - {from: sourcing, event: submit, to: review, by: [system, owner]}
+        - {from: review, event: more_rows, to: sourcing, by: [owner]}
+        - {from: review, event: deliver, to: delivered, guard: "not empty(fields.delivered_on)", by: [system, owner]}
+        - {from: delivered, event: close, to: closed, by: [owner]}
+        - {from: briefing, event: cancel, to: cancelled, by: [owner]}
+        - {from: sourcing, event: cancel, to: cancelled, by: [owner]}
+        - {from: review, event: cancel, to: cancelled, by: [owner]}
+
+  - name: ll_row
+    title: Row
+    plural: Rows
+    icon: building
+    description: "One company for one list, with the one business contact point it publishes, the page it was found on and the date. A row that fails a check is kept with the reason, never filled in."
+    title_field: company
+    fields:
+      - {name: company, title: Company, kind: text, required: true}
+      - {name: order, title: List, kind: relation, to: ll_order, required: true}
+      - {name: website, title: Website, kind: url}
+      - {name: city, title: City, kind: text}
+      - {name: size_band, title: Size band, kind: text}
+      - {name: role, title: Role of the contact, kind: text}
+      - {name: person, title: Person named on the page, kind: text, sensitive: true}
+      - name: contact_kind
+        title: Kind of contact point
+        kind: select
+        options: [role_email, named_email, contact_form, phone, guessed_email, none]
+        required: true
+      - {name: contact, title: The contact point as published, kind: text, sensitive: true}
+      - {name: source_url, title: Page it was found on, kind: url}
+      - {name: found_on, title: Date it was found, kind: date}
+      - {name: terms_checked_on, title: Date the site's rules for readers were looked at, kind: date}
+      - name: site_allows
+        title: What the site's rules say
+        kind: select
+        options: [allowed, not_checked, forbids]
+        required: true
+      - {name: reason, title: Why a named person's address is listed, kind: text, help: "Required when the address names a person: the page, the role and why it is a business contact."}
+      - {name: fit_reason, title: Why the company fits, kind: text}
+      - name: verifier_status
+        title: What a verifier's report says about the address
+        kind: select
+        options: [unchecked, valid, risky, invalid, unknown]
+        required: true
+      - {name: verified_on, title: Date of the verifier's report, kind: date}
+      - {name: on_suppression_list, title: On the suppression list, kind: boolean}
+      - {name: reject_reason, title: Why it was left out, kind: text}
+      - {name: delivered_on, title: Delivered on, kind: date}
+      - {name: reported_on, title: Client reported it on, kind: date}
+    states:
+      states:
+        - {name: found, explain: "Read from a public page; not checked yet."}
+        - {name: checked, explain: "Passed every check; waiting for the sample."}
+        - {name: rejected, explain: "Left out, with the reason on the row.", final: true}
+        - {name: duplicate, explain: "The same company and contact point is already on this list.", final: true}
+        - {name: accepted, explain: "Passed the checks and the owner's sample; goes on the list."}
+        - {name: delivered, explain: "On the list the client has."}
+        - {name: bounced, explain: "The client reported that it bounced or names the wrong person; a replacement is owed."}
+        - {name: replaced, explain: "Replaced by another row.", final: true}
+        - {name: withdrawn, explain: "Taken off the list at an opt-out or a complaint, and kept on the suppression list.", final: true}
+      transitions:
+        - {from: found, event: check, to: checked, by: [system, owner]}
+        - {from: found, event: reject, to: rejected, by: [system, owner]}
+        - {from: found, event: duplicate, to: duplicate, by: [system]}
+        - {from: checked, event: accept, to: accepted, by: [system, owner]}
+        - {from: checked, event: reject, to: rejected, by: [system, owner]}
+        - {from: accepted, event: deliver, to: delivered, by: [system]}
+        - {from: accepted, event: reject, to: rejected, by: [owner]}
+        - {from: delivered, event: bounce, to: bounced, by: [system, owner]}
+        - {from: delivered, event: withdraw, to: withdrawn, by: [system, owner]}
+        - {from: bounced, event: replace, to: replaced, by: [system, owner]}
+        - {from: bounced, event: withdraw, to: withdrawn, by: [system, owner]}
+
+  - name: ll_suppression
+    title: Suppression entry
+    plural: Suppression list
+    icon: ban
+    description: "An address or a company that must never be listed again, with why and when. Every list is checked against it."
+    title_field: name
+    fields:
+      - {name: name, title: Entry, kind: text, required: true}
+      - {name: email, title: Address, kind: email, sensitive: true}
+      - {name: reason, title: Why, kind: text, required: true}
+      - {name: added_on, title: Added on, kind: date}
+    states:
+      states:
+        - {name: listed, explain: "On the list; never listed again.", final: true}
+      transitions: []

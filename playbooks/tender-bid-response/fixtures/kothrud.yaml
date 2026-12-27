@@ -1,0 +1,16 @@
+note: Invented business and person. None is real.
+records:
+  - ref: kothrud
+    type: tb_client
+    state: found
+    fields:
+      business_name: Kothrud Stationery Works
+      contact_name: Anil Deshpande
+      email: anil@kothrudstationery.example
+      city: Pune
+      found_at: https://kothrudstationery.example/contact
+      found_through: the contact page of its website
+      bid_named: false
+      wants_forged: false
+      wants_inside_view: false
+      wants_price_sharing: false

@@ -1,0 +1,10 @@
+note: Invented business, person and bid. None is real.
+records:
+  - ref: tara
+    type: tb_client
+    state: active
+    fields: {"business_name": "Tara Tiffins", "legal_name": "Tara Tiffins", "contact_name": "Meena Pillai", "email": "meena@taratiffins.example", "bid_named": false, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false, "address": "5 Lake Road, Nashik 422001"}
+  - ref: tara-bid
+    type: tb_bid
+    state: working
+    fields: {"label": "Canteen tiffin bid", "client": "tara", "deadline": "2027-03-31", "validity_days": 30, "portal": "state_portal", "emd": "none", "docs_open": 0}

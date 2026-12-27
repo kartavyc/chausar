@@ -1,0 +1,125 @@
+types:
+  - name: rv_business
+    title: Business
+    plural: Businesses
+    icon: store
+    description: "A local business, a clinic, salon, workshop or restaurant, from the day we found its public page to the end of the engagement. Its customers are asked for reviews from its own mailbox."
+    title_field: name
+    fields:
+      - {name: name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Who receives our letters and approves replies, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: found_at, title: Public page we found them on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the owner would recognise, such as their own website."}
+      - name: kind
+        title: Kind of business
+        kind: select
+        options: [clinic, salon, workshop, restaurant, other]
+      - {name: weekly_customers, title: Customers a week, kind: integer}
+      - {name: rows_not_read, title: Rows of their last sheet that could not be read, kind: integer, help: "How many rows were left out, so the business can be asked to send them again."}
+      - {name: left_out, title: Columns of their last sheet that we left out, kind: text, help: "Names of columns we do not read, such as one about how a customer felt. Nothing in them is ever used."}
+      - {name: has_listing, title: They manage their own Google Business Profile, kind: boolean}
+      - {name: customers_agreed, title: Each customer on their lists agreed to be contacted after a visit, kind: boolean}
+      - {name: asked_for_forbidden, title: Asked for something we never do, kind: boolean, help: "Set when they ask us to ask only happy customers, to reward a review, to write reviews or to push a bad one off. Asking us to reply to reviews is not that."}
+      - {name: forbidden_what, title: What they asked for, kind: text}
+      - {name: review_link, title: Their link for writing a review, kind: url, help: "The link from their own profile. We never make a review, only point to the place to write one."}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: "The organisation your invoices to this business are made out to."}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our one note to this business is prepared or sent; no second note follows.}
+        - {name: qualified, explain: Their situation fits; a proposal waits for you.}
+        - {name: proposed, explain: Proposal sent; waiting for their answer.}
+        - {name: onboarding, explain: "They agreed; we collect their answers, their link and their lists."}
+        - {name: active, explain: Requests and reply drafts are running.}
+        - {name: declined, explain: "Not a fit, asked for something we never do, or said no. Nothing more is sent.", final: true}
+        - {name: ended, explain: The engagement has finished., final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: qualify, to: qualified, guard: "not fields.asked_for_forbidden", by: [system]}
+        - {from: written, event: decline, to: declined, by: [system, owner]}
+        - {from: qualified, event: propose, to: proposed, by: [system, owner]}
+        - {from: qualified, event: decline, to: declined, by: [system, owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [system, owner]}
+        - {from: proposed, event: decline, to: declined, by: [system, owner]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.contact_name) and not empty(fields.review_link) and fields.customers_agreed and not fields.asked_for_forbidden", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [system, owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: rv_customer
+    title: Visit
+    plural: Visits
+    icon: user
+    description: "One visit by one customer, from the business's own list. It is asked for a review only when the visit is real, the customer agreed to be contacted and nothing else says no; everyone who passes gets the same request."
+    title_field: name
+    fields:
+      - {name: business, title: Business, kind: relation, to: rv_business}
+      - {name: name, title: Customer, kind: text, required: true, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: visit_on, title: Day of the visit, kind: date}
+      - {name: visit_ref, title: Bill or booking number, kind: text, help: "The business's own number for the visit. It is what shows the person was a customer."}
+      - {name: agreed, title: Agreed to be contacted after the visit, kind: boolean}
+      - {name: related, title: "Staff, family or friend of staff", kind: boolean}
+      - {name: listed_on, title: Day the list reached us, kind: date}
+      - name: skip_reason
+        title: Why they were not asked
+        kind: select
+        options: [no_agreement, related, no_proof, too_old, no_contact, asked_before]
+      - {name: sequence, title: The request in outreach, kind: text}
+      - {name: sent, title: The request really left, kind: boolean, help: "Set only when outreach shows it was sent."}
+      - {name: dropped, title: It will not go, kind: boolean, help: "Set when the request bounced or was held back."}
+      - {name: sent_on, title: Day it was seen to have left, kind: date}
+      - {name: sent_month, title: Month it left, kind: text, help: "Like 2027-01."}
+    states:
+      states:
+        - {name: listed, explain: "On a list we were given; not yet looked at."}
+        - {name: asked, explain: "The request is prepared for approval, or has gone."}
+        - {name: stopped, explain: "They asked us to stop, or complained. Never written to again.", final: true}
+        - {name: skipped, explain: "Not asked, for the reason on the record.", final: true}
+      transitions:
+        - {from: listed, event: ask, to: asked, by: [system]}
+        - {from: listed, event: skip, to: skipped, by: [system]}
+        - {from: listed, event: stop, to: stopped, by: [system, owner]}
+        - {from: asked, event: stop, to: stopped, by: [system, owner]}
+
+  - name: rv_review
+    title: Review
+    plural: Reviews
+    icon: message
+    description: "One review the business sent us, from its first line to the reply the owner posted. We write drafts only; the owner posts."
+    title_field: reviewer
+    fields:
+      - {name: business, title: Business, kind: relation, to: rv_business}
+      - {name: reviewer, title: Name as shown on the review, kind: text, required: true}
+      - {name: stars, title: Stars, kind: integer, required: true}
+      - {name: review_text, title: What the review says, kind: long_text}
+      - {name: reviewed_on, title: Day it was written, kind: date}
+      - {name: review_ref, title: Its link or number, kind: text, required: true}
+      - {name: draft, title: Draft reply, kind: long_text}
+      - {name: draft_kind, title: Kind of draft, kind: select, options: [written, plain]}
+      - {name: hold_reason, title: Why the owner should write it, kind: text}
+      - {name: feedback, title: What the owner wants changed, kind: long_text}
+      - {name: told, title: The draft is in a letter to the owner, kind: boolean}
+      - {name: told_on, title: Day the draft went to the owner, kind: date}
+      - {name: told_month, title: Month the draft went, kind: text, help: "Like 2027-01."}
+      - {name: replied_on, title: Day the owner posted a reply, kind: date}
+    states:
+      states:
+        - {name: new, explain: "Sent to us; no draft yet."}
+        - {name: drafted, explain: "A draft was written and is with the owner."}
+        - {name: held, explain: "Only a plain thanks was drafted; the owner should write their own words."}
+        - {name: posted, explain: "The owner says they posted a reply.", final: true}
+        - {name: left_alone, explain: "No reply, because the owner chose none or it is a repeat.", final: true}
+      transitions:
+        - {from: new, event: draft, to: drafted, by: [system]}
+        - {from: new, event: hold, to: held, by: [system]}
+        - {from: new, event: leave, to: left_alone, by: [system, owner]}
+        - {from: drafted, event: redraft, to: new, by: [system, owner]}
+        - {from: drafted, event: post, to: posted, guard: "not empty(fields.replied_on)", by: [system, owner]}
+        - {from: drafted, event: leave, to: left_alone, by: [system, owner]}
+        - {from: held, event: post, to: posted, guard: "not empty(fields.replied_on)", by: [system, owner]}
+        - {from: held, event: leave, to: left_alone, by: [system, owner]}

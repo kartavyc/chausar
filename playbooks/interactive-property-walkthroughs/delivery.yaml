@@ -1,0 +1,132 @@
+steps:
+  - id: intake
+    title: The client's answers on registrations, photos and people
+    owner: owner
+    consumes: [the client's answers to the intake questions, pw_property]
+    produces: [pw_property.phone, pw_property.whatsapp, pw_property.office, pw_property.agent_rera, pw_property.rera_authority, pw_property.rera_project, pw_property.lived_in, pw_property.photos_own, pw_property.people_cleared, pw_property.occupant_yes, pw_property.address, pw_property.rera_site, pw_property.rera_checked_on, pw_property.state_name]
+    workflow: client-replies#store
+    checks: [registration_for_this_home, photos_cleared]
+    how: "The reader takes the answers out of the client's email, code checks each one, and you store them after reading the client's and the project's registrations on the authority's register; then add the authority's website and the day you read them."
+    if_fails: An unclear answer comes back to you to ask again. A yes that is not plain is left empty, and the photos are not taken in.
+  - id: rooms
+    title: Take the photos and the room sheet
+    owner: owner
+    consumes: [a photo of each room and the room sheet, in one folder in Files]
+    produces: [pw_room.room_id, pw_room.position, pw_room.room, pw_room.name, pw_room.photo, pw_room.ways, pw_room.on_plan, pw_room.listing, pw_room.broker]
+    workflow: take-walkthrough#add
+    checks: [rooms_from_this_home]
+    how: "Save the files as the client sent them in one folder and run this with the client, the home and the folder. The client's answers on photos and people are looked at first; then the sheet is read in code and each photo is taken into the library as the client's, for the web only. The same sheet again changes the rooms; it never doubles them."
+    if_fails: "Unclear answers on photos or people stop it before any photo is taken in. A sheet naming a photo that was not sent, a way to a room that is not on it or a spot off the photo is refused whole; the client is told the row."
+  - id: make
+    title: Make the walkthrough
+    owner: owner
+    consumes: [pw_property, pw_room]
+    produces: [pw_property.site_id, pw_property.built_version, pw_property.customer, a site version with its checks]
+    workflow: make-walk#build
+    checks: [registration_for_this_home, photos_cleared]
+    how: "Code makes a small site for the home: its page and its walkthrough in each language, both registrations, call and WhatsApp, and a few words from the record that you read and approve on the Websites screen. A staged or AI-made picture, or one not cleared for the web, stops it in the site's own checks."
+    if_fails: "A home without the registration it needs, without a plain yes on photos and people, or with a photo already in another home's walkthrough is not made; a note telling the client what we need waits for your yes."
+  - id: show
+    title: Show it to the client
+    owner: owner
+    consumes: [the site with approved words]
+    produces: [pw_property.shown_version, a folder and zip in Files, the letter asking them to look]
+    workflow: show-walk#send
+    checks: [plain_letter]
+    approval: true
+    how: "Only a version with nothing that stops it goes, as a zip with the letter. The letter says what it is, that one round of corrections is included, and that the version they say is right is the one they keep."
+    if_fails: Whatever stops it is listed for you word for word, and nothing goes to the client.
+  - id: corrections
+    title: One round of corrections
+    owner: owner
+    consumes: [the client's corrections]
+    produces: [pw_property.corrections, a changed version shown again]
+    workflow: client-replies#count
+    how: "The reader says in a sentence what they want changed. Save the changed photos or sheet in the same folder, take the walkthrough again, make it and show it again; the letter says what changed. A second round is yours to quote."
+    if_fails: A change this service does not do, such as a 3D tour or a photo of another home, is said plainly to the client by you.
+  - id: hand
+    title: Hand it over for good
+    owner: owner
+    consumes: [the client saying it is right]
+    produces: [pw_property.handed_version, pw_property.handed_on, the letter on what they keep]
+    workflow: client-replies#send_keep
+    checks: [handed_has_version, plain_letter]
+    approval: true
+    how: "The version they looked at becomes theirs. The letter says what they keep, where they may put it, and that it works without a connection."
+    if_fails: A client who goes silent after the look is written to by you once; nothing is handed over without their word.
+
+checks:
+  - id: registration_for_this_home
+    title: A home that needs a registration has one
+    applies_to: pw_property
+    kind: rule
+    rule: "not fields.needs_rera or not empty(fields.rera_project)"
+    severity: block
+    fail: The home needs its project registration to be advertised and none is given. No walkthrough is made until the client sends it.
+  - id: photos_cleared
+    title: The client's plain yes on photos and people
+    applies_to: pw_property
+    kind: rule
+    rule: "in(state, ['written', 'quoted', 'booked', 'declined']) or (fields.photos_own and fields.people_cleared and (not fields.lived_in or fields.occupant_yes))"
+    severity: block
+    fail: The client has not said plainly that the photos are theirs, that nobody can be made out in them, or that the people living there agreed in writing.
+  - id: rooms_from_this_home
+    title: Each room has the client's photo and its place in the walk
+    applies_to: pw_room
+    kind: rule
+    rule: "not empty(fields.photo) and fields.position >= 1 and not empty(fields.room_id)"
+    severity: block
+    fail: The room has no photo from the client or no place in the walk.
+  - id: handed_has_version
+    title: A home handed over names the version kept
+    applies_to: pw_property
+    kind: rule
+    rule: "state != 'handed' or (fields.handed_version > 0 and not empty(fields.handed_on))"
+    severity: block
+    fail: The home is marked handed over, but no version or date is recorded.
+  - id: plain_letter
+    title: The letter does not oversell the walkthrough
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['virtual reality', 'immersive', 'like being there', 'guaranteed', 'rera approved'])"
+    severity: block
+    fail: The words promise more than flat photos joined room to room, or claim an approval. Change them.
+
+evidence:
+  - id: versions
+    what: Each version of each walkthrough with its checks, and each zip shown, with its date and what changed.
+    proves: What the client saw and kept, and that it passed its checks that day.
+    kind: record
+    required_for: [show, hand]
+  - id: photo-rights
+    what: Each photo in the library with the client as its owner, for the web only, and the client's answers on photos and people on the job.
+    proves: That only the client's own photos were used, with their word on who is in them.
+    kind: record
+    required_for: [rooms, intake]
+
+exceptions:
+  - id: wants-3d
+    when: The client asks for a 3D model, a 360 tour or drone pictures.
+    handled_by: owner
+    action: Say plainly that this service joins flat photos, and point them to a capture specialist. Never call the walkthrough 3D.
+  - id: someone-in-a-photo
+    when: You see a face, a name plate, a family picture or a document in a photo.
+    handled_by: owner
+    action: Leave the photo out and ask for one taken again; the client's yes does not outweigh what you see.
+  - id: no-registration
+    when: A home needs a registration and the client has none.
+    handled_by: owner
+    action: Nothing is made. Ask for the number once; decline the home if the client wants it advertised without one.
+    detect: {type: pw_property, if: "fields.needs_rera and empty(fields.rera_project) and state == 'booked'"}
+  - id: silent-after-look
+    when: A walkthrough has been with the client two weeks with no word.
+    handled_by: owner
+    action: Write once yourself. The second half waits for their word.
+    detect: {type: pw_property, state: shown}
+
+first_delivery:
+  - Answer the install questions with your two halves; nothing is sent until you approve it.
+  - Walk one home of your own or a friend's with your phone, fill in the room sheet yourself and see what a client will go through.
+  - With the first client, read both registrations on the authority's register before anything is made, and go through the photos with them for faces and name plates.
+  - Open the first walkthrough on a phone and a computer, with the keyboard alone, and from the zip without a connection, before you show it.
+  - After three homes, put your measured hours in place of the estimate.

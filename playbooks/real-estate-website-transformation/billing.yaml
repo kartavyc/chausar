@@ -1,0 +1,24 @@
+due_days: payment_terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: build-invoice
+    title: Website build
+    every: once
+    for: {type: re_broker, bill_to: customer, if: "state == 'live'"}
+    components: [build]
+    message: our-invoice
+  - id: monthly
+    title: Monthly website care
+    every: month
+    for: {type: re_broker, bill_to: customer, if: "state == 'live'"}
+    components: [care]
+    message: our-invoice
+terms: Due within the number of days you set, from the date of the invoice. The build is billed once, after the first version that passed every check was handed over; the care plan after each month.
+late:
+  - A polite note a week after the due date, from your own mailbox, written by you.
+  - The site already handed over is the broker's; it is never taken back or altered to press for payment. Listing changes wait until the account is settled.
+disputes: A broker who questions an invoice writes to you; each handover is recorded with its version, date and what changed, so a month's care can be checked against it. A credit note corrects what was wrong.
+tax: GST is added as you chose when installing; your accountant decides the treatment for each broker's state.

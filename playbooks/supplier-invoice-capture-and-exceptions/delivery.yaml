@@ -1,0 +1,175 @@
+steps:
+  - id: start
+    title: Start the client once their answers are in
+    owner: owner
+    consumes: [the client's onboarding answers, si_client]
+    produces: [si_client.customer, si_client.address, si_month.month, si_month.due_on, si_month.needs_payables]
+    workflow: start-client#begin
+    how: Check that the client's GSTIN holds in code, that someone receives the report and that the first month has ended, then start them. Their first month opens at once. The start is refused and says what is missing.
+    if_fails: A GSTIN that does not check out usually has one character keyed wrongly. Ask the client to copy it from their registration certificate.
+  - id: layouts
+    title: Confirm how each kind of file is read
+    owner: owner
+    consumes: [the client's first file of each kind]
+    produces: [the layout of the client's register, GSTR-2B and payables list]
+    workflow: take-file#propose_own
+    how: "The first time a kind of file comes, code proposes how it is read: the GSTR-2B by its known columns, the register and the payables list by the columns the file reader names, which code checks are really in the file. Open Client files, read each column against real rows and confirm it."
+    if_fails: If the file reader cannot name a needed column, you are told which, and you propose the layout yourself or ask for a plainer export.
+  - id: intake
+    title: Read each file the client sends
+    owner: owner
+    consumes: [the file as the client downloaded it, si_month]
+    produces: [si_line.supplier_name, si_line.supplier_gstin, si_line.invoice_no, si_line.invoice_date, si_line.rate_text, si_line.taxable_value, si_line.igst, si_line.cgst, si_line.sgst, si_line.cess, si_line.invoice_value, si_line.client, si_line.month, si_gstr.supplier_gstin, si_gstr.supplier_name, si_gstr.invoice_no, si_gstr.invoice_type, si_gstr.invoice_date, si_gstr.invoice_value, si_gstr.place_of_supply, si_gstr.reverse_charge, si_gstr.rate_text, si_gstr.taxable_value, si_gstr.igst, si_gstr.cgst, si_gstr.sgst, si_gstr.cess, si_gstr.filed_on, si_gstr.itc_available, si_gstr.client, si_gstr.month, si_bill.bill_date, si_bill.bill_ref, si_bill.party, si_bill.pending, si_bill.client, si_bill.month, si_refused.reasons]
+    workflow: take-file#read
+    checks: [files_complete]
+    how: "Save the file as the client sent it, then give its month, its kind and where it is saved. It is read with the layout confirmed for this client and kind: every column must be known to the layout and every row must fit, or the file is refused whole and the client gets a note naming the row and column. A GSTR-2B that names another business is refused. A file that fits waits for you on Client files and counts only when you accept it. The same file twice is not read twice."
+    if_fails: A refused file is listed in the client's note and nothing from it is kept. If the same file keeps failing, look at its header together with the client; if their software changed its export, propose the layout again and confirm it.
+  - id: accept
+    title: Note each accepted file on its month
+    owner: owner
+    consumes: [a file you accepted on Client files]
+    produces: [si_month.has_register, si_month.has_2b, si_month.has_payables, si_month.register_import, si_month.b2b_import, si_month.payables_import, si_month.register_file, si_month.b2b_file, si_month.payables_file, si_month.b2b_names_client]
+    workflow: file-accepted#note
+    how: When you accept a file, code notes it on its month. A newer file of the same kind replaces the earlier one, whose lines are archived so nothing counts twice.
+    if_fails: A GSTR-2B accepted by mistake that names another business is not noted, and you are told.
+  - id: check
+    title: Check every supplier invoice of the month
+    owner: owner
+    consumes: [si_line, si_gstr, si_bill, the client's GSTIN, the tolerance and the days your CA gave]
+    produces: [si_month.lines_count, si_month.invoices_count, si_month.b2b_rows, si_month.b2b_invoices, si_month.register_tax, si_month.b2b_tax, si_month.matched_count, si_month.not_in_2b_count, si_month.only_in_2b_count, si_month.differs_count, si_month.twice_count, si_month.before_count, si_month.gstin_count, si_month.sums_count, si_month.tax_type_count, si_month.outside_count, si_month.bills_due_count, si_month.bills_due_total, si_month.exceptions_count, si_month.gap_not_in_2b, si_month.gap_twice, si_month.gap_before, si_month.gap_differs, si_month.gap_small, si_month.gap_only_in_2b, si_month.gap_not_explained, si_exception.amount]
+    workflow: close-month#calc
+    checks: [gap_adds_up, nothing_unexplained, exception_traceable]
+    how: "Each working day code checks months whose files are in, in whole paise: the register by invoice, lines keyed twice, invoices already booked in an earlier month, GSTINs and their check character, taxable value and tax against the invoice value and the rate, tax types against the two states, every invoice against the GSTR-2B by GSTIN and invoice number written either way, and unpaid bills against the days your CA gave. The difference in tax is explained in lines that must add up to it."
+    if_fails: A month with more lines than one run reads, or whose lines do not add up to the difference in tax, comes to you with the reason, and nothing is prepared.
+  - id: report
+    title: Prepare the month's report
+    owner: owner
+    consumes: [si_month, the items found]
+    produces: [the monthly report to the client, si_month.reported_on]
+    workflow: close-month#report_send
+    checks: [no_tax_advice, gap_shown, plain_words]
+    approval: true
+    how: Code renders the report from the month's figures and items, and outreach holds it for your approval. Read the items against the client's rows before you approve.
+    if_fails: A report that fails its checks is not prepared; the month comes to you with the reason.
+  - id: chase
+    title: Ask for files that are missing
+    owner: owner
+    consumes: [si_month]
+    produces: [si_month.last_chased_on, a request for the missing files]
+    workflow: close-month#chase_send
+    checks: [chase_due]
+    approval: true
+    how: Once the files were due and the days you set have passed, the desk asks for exactly the missing ones, then waits a week before asking again.
+    if_fails: A month still waiting long after its due date comes to you to decide whether to hold it.
+
+checks:
+  - id: files_complete
+    title: Every file the month needs is in
+    applies_to: si_month
+    kind: rule
+    rule: "fields.has_register and fields.has_2b and (fields.has_payables or not fields.needs_payables)"
+    severity: block
+    fail: The purchase register, the GSTR-2B or the payables list the client asked to be checked has not been accepted for this month.
+  - id: chase_due
+    title: The client should be asked for what is missing
+    applies_to: si_month
+    kind: rule
+    rule: "state == 'waiting' and days_since(fields.due_on) >= params.chase_after_days and (empty(fields.last_chased_on) or days_since(fields.last_chased_on) >= 7)"
+    severity: block
+    fail: Not yet. The month is not waiting, the files are not yet late, or the client was asked less than a week ago.
+  - id: gap_adds_up
+    title: The lines explain the whole difference in tax
+    applies_to: si_month
+    kind: rule
+    rule: "fields.register_tax - fields.b2b_tax == fields.gap_not_in_2b + fields.gap_twice + fields.gap_before + fields.gap_differs + fields.gap_small - fields.gap_only_in_2b + fields.gap_not_explained"
+    severity: block
+    fail: The tax in the register less the tax in the GSTR-2B is not the sum of the lines that explain it.
+  - id: nothing_unexplained
+    title: No part of the difference is left unexplained
+    applies_to: si_month
+    kind: rule
+    rule: "fields.gap_not_explained == 0"
+    severity: block
+    fail: Part of the difference in tax is explained by no item. The lines of the files and the invoices made from them do not agree, so the month is not reported until you have looked.
+  - id: gap_shown
+    title: The report prints what no item explains
+    applies_to: message
+    kind: rule
+    rule: "any_of(text, ['Not explained by any item'])"
+    severity: block
+    fail: The report does not print the line "Not explained by any item". It is printed always, also when it is nothing, so a client can see nothing is hidden.
+  - id: exception_traceable
+    title: An item says what the files show and the rows it comes from
+    applies_to: si_exception
+    kind: rule
+    rule: "not empty(fields.detail) and not empty(fields.rows) and (fields.amount >= 0)"
+    severity: block
+    fail: The item has no explanation or no rows behind it.
+  - id: no_tax_advice
+    title: The text gives information, not tax advice
+    applies_to: message
+    kind: rule
+    rule: "not any_of(text, ['you should claim', 'you must claim', 'you must file', 'tax advice on', 'reduce your tax', 'lower your tax', 'save tax', 'avoid tax', 'evade', 'guaranteed', 'credit is lost', 'you will lose'])"
+    severity: block
+    fail: The text advises on tax or promises a result. Reports show what the files say and leave the meaning to the client's CA.
+  - id: plain_words
+    title: The report reads plainly
+    applies_to: message
+    kind: judge
+    rubric:
+      - Every item says which supplier, which invoice, how much tax and which row, in words a trader would use.
+      - Nothing is stated as certain that depends on the CA's or the department's view, and no result is promised.
+      - A missing file, a file not read or an unchecked part is said plainly and not hidden in a total.
+    severity: warn
+    fail: The reviewer found the report unclear or too certain; change it before approving.
+
+evidence:
+  - id: file-register
+    what: Each file received, with its checksum, kind, rows read, rows left out and whether it was accepted or refused with the reason.
+    proves: Which files each figure was worked out from, and that a file seen twice was read once.
+    kind: record
+    required_for: [intake, accept]
+  - id: item-rows
+    what: Each item with its kind, its tax, what the files show and the rows of the register, the GSTR-2B or the payables list it comes from.
+    proves: That every item in the report traces to rows in the client's own files.
+    kind: record
+    required_for: [check, report]
+
+exceptions:
+  - id: month-late
+    when: A month's files are long overdue after the client was asked.
+    handled_by: owner
+    action: Ask the client what is stopping them. A month is never reported without the GSTR-2B or the register; hold it if a file cannot be had.
+    raise_after_hours: 120
+    detect: {type: si_month, state: waiting, if: "days_since(fields.due_on) >= 14"}
+  - id: month-stopped
+    when: The check stopped a month, because it has more lines than one run reads, its lines do not add up to the difference in tax, or its report failed its words check.
+    handled_by: owner
+    action: Read the reason on the month. For too many lines, ask the client for the month in two files by date and read each in. When it is put right, move the month back to ready.
+    raise_after_hours: 24
+    detect: {type: si_month, state: needs_owner}
+  - id: many-not-in-2b
+    when: Many invoices are not in the GSTR-2B.
+    handled_by: owner
+    action: Check first that the GSTR-2B is for the same month as the register; a GSTR-2B of another month makes every invoice look missing. Then the report goes as it is.
+  - id: changed-columns
+    when: A client's software exports its register with different columns.
+    handled_by: owner
+    action: The file is refused and the client told. If the new columns are how they will export from now on, propose the layout again from the new file and confirm it with real rows.
+  - id: records-change-request
+    when: A client asks for a date to be changed, an invoice added that a supplier did not issue, or a figure made to look different.
+    handled_by: owner
+    action: Decline in writing. The desk reports what the files say and shows the rows; the client or their CA decides what to do with them.
+    raise_after_hours: 24
+    detect: {type: si_client, if: "fields.wants_dates_changed and state != 'declined' and state != 'ended'"}
+  - id: wrong-business
+    when: A GSTR-2B names a GSTIN that is not the client's.
+    handled_by: owner
+    action: It is refused and the client asked for their own. If you accepted it by mistake, it is not noted on the month and nothing is checked against it.
+
+first_delivery:
+  - Answer the install questions, including your prices and the number of days the CA wants unpaid bills flagged; nothing is sent until you approve it.
+  - Read the note the first weekly search prepares for an accountant and change it until you would sign it.
+  - With your first client, check one past month together. Confirm the layout of their register against real rows, and open their GSTR-2B download to see that its headings are on one row, before promising a date.
+  - Read every item of the first report against the client's own files before you approve it, and ask the client's CA whether the items are the ones they need.
+  - After three months, compare the items listed, the invoices checked and your own minutes with the assumptions in the economics, and replace the estimates.

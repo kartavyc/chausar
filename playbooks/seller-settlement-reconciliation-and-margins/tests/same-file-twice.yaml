@@ -1,0 +1,88 @@
+# The same text arrives twice and is read once. A later statement that overlaps the first adds only the rows that are new; a file that repeats a row inside itself is refused whole with the row named.
+id: same-file-twice
+title: A seller sends the same file twice, then a file that repeats rows
+kind: duplicate
+fixtures: [fixtures/sellers.yaml]
+steps:
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-october.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n05/11/2026,AMZN PAYOUT,UTRN201,\"1,250.00 CR\",\"11,250.00\"\n19/11/2026,AMZN PAYOUT,UTRN202,980.00 CR,\"12,230.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_bank", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 2}}]}}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-october-again.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n05/11/2026,AMZN PAYOUT,UTRN201,\"1,250.00 CR\",\"11,250.00\"\n19/11/2026,AMZN PAYOUT,UTRN202,980.00 CR,\"12,230.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october-again.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - call:
+      op: objects.query
+      input: {"type": "ss_bank", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 2}}]}}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-october-longer.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n05/11/2026,AMZN PAYOUT,UTRN201,\"1,250.00 CR\",\"11,250.00\"\n19/11/2026,AMZN PAYOUT,UTRN202,980.00 CR,\"12,230.00\"\n26/11/2026,AMZN PAYOUT,UTRN203,410.00 CR,\"12,640.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october-longer.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - owner: {op: objects.import_accept, expect: {}}
+  - call:
+      op: objects.query
+      input: {"type": "ss_bank", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - call:
+      op: files.write
+      input: {"path": "lotus/bank-october-doubled.csv", "text": "Account statement,,,,\nCustomer,Lotus Lane Crafts (invented),,,\n\nTxn Date,Narration,Ref No,Dr/Cr Amount,Balance\n28/11/2026,AMZN PAYOUT,UTRN204,500.00 CR,\"13,140.00\"\n28/11/2026,AMZN PAYOUT,UTRN204,500.00 CR,\"13,640.00\"\n"}
+      expect: {}
+  - workflow:
+      id: take-file
+      input:
+        seller_id: "$fixture:lotus"
+        kind: "bank"
+        path: "lotus/bank-october-doubled.csv"
+        month_id: "$fixture:lotus-oct"
+      choices: {"to_accept": "noted", "decline_rates": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: objects.query
+      input: {"type": "ss_bank", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 3}}]}}
+  - sent: {expect: 1}

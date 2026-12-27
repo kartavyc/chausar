@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: viewing-handoff
+version: 1.0.0
+title: Viewing handoff
+summary: Turns buyer preferences into a broker brief with viewing constraints and unanswered questions.
+category: property
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [property]

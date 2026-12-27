@@ -1,0 +1,28 @@
+# The same person reached by two routes: a list that repeats a creator already on file, and a
+# second brand that wants a creator who has agreed to keep clear of competing food brands until
+# February (that half is asserted in who-sees-what.yaml). The list repeats one creator already on
+# file twice; both rows are kept as duplicates of the first, and nothing is sent to anyone.
+id: same-creator-twice
+title: One creator on two lists, and wanted by two brands
+kind: duplicate
+fixtures: [fixtures/creators-on-file.yaml]
+steps:
+  - call: {op: objects.get, input: {id: "$fixture:meera-listed"}, expect: {output: {state: listed}}}
+  - workflow:
+      id: add-creators
+      input:
+        csv: |
+          Handle,Name,Email,Published,FoundAt,FoundThrough,City,Niche,Followers,Likes,Comments,Source,AsOf,SeenBy,FakeSigns
+          @meera.makes,Meera Joshi,meera@meeramakes.example,yes,https://meeramakes.example/contact,the contact page on your website,Pune,food,24000,900,60,public_page,2026-12-14,Neha Kapoor,no
+          @meera.again,Meera Joshi,meera@meeramakes.example,yes,https://meeramakes.example/contact,the contact page on your website,Pune,food,24100,905,61,public_page,2026-12-14,Neha Kapoor,no
+      expect: {}
+  - call:
+      op: objects.query
+      input: {type: ic_creator, where: [{field: email, op: eq, value: meera@meeramakes.example}, {field: duplicate_of, op: not_empty}]}
+      expect: {output: {total: 2}}
+  - call:
+      op: objects.query
+      input: {type: ic_creator, where: [{field: email, op: eq, value: meera@meeramakes.example}, {field: duplicate_of, op: not_empty}]}
+      expect: {output: {total: 2}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

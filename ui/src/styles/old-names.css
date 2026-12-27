@@ -1,0 +1,39 @@
+/*
+ * The first palette's names, pointing at the colours that now have their meaning. Only for screens
+ * written before the change; nothing new uses these, and the file goes at integration.
+ */
+@theme inline {
+  --color-paper: var(--bg);
+  --color-shade: var(--inner);
+  --color-raised: var(--surface);
+  --color-edge: var(--field);
+  --color-ink: var(--fg);
+  --color-ink-2: var(--fg2);
+  --color-ink-3: var(--mute);
+
+  --color-peacock: var(--accent-text);
+  --background-color-peacock: var(--accent);
+  --color-peacock-strong: var(--accent-strong);
+  --color-peacock-tint: var(--accent-soft);
+  --color-on-peacock: var(--accent-ink);
+
+  --color-turmeric: var(--wait-ring);
+  --color-turmeric-ink: var(--wait-strong);
+  --color-turmeric-tint: var(--wait-soft);
+  --color-madder: var(--fail);
+  --background-color-madder: var(--fail-ring);
+  --color-madder-strong: var(--fail);
+  --color-madder-tint: var(--fail-soft);
+  --color-leaf: var(--accent-text);
+  --background-color-leaf: var(--accent);
+  --color-leaf-tint: var(--accent-soft);
+
+  --color-q1: var(--prod);
+  --color-q1-tint: var(--prod-tint);
+  --color-q2: var(--sales);
+  --color-q2-tint: var(--sales-tint);
+  --color-q3: var(--ops);
+  --color-q3-tint: var(--ops-tint);
+  --color-q4: var(--mkt);
+  --color-q4-tint: var(--mkt-tint);
+}

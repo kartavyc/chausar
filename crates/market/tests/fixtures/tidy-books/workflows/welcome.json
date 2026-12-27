@@ -1,0 +1,23 @@
+{
+  "id": "welcome",
+  "title": "Start a client",
+  "summary": "The owner decides whether to start a client.",
+  "main": true,
+  "definition": {
+    "inputs": [{"id": "client_id", "label": "Client", "kind": "text", "required": false}],
+    "nodes": [
+      {"id": "start", "kind": "trigger", "title": "Started", "config": {"on": "manual"}, "position": {"x": 0, "y": 0}},
+      {"id": "ask", "kind": "human", "title": "Start them?", "config": {"question": "Start keeping this client's books?", "choices": [{"id": "start", "label": "Start"}, {"id": "decline", "label": "Decline"}]}, "position": {"x": 200, "y": 0}},
+      {"id": "go", "kind": "tool", "title": "Start", "config": {"tool": "playbooks.move", "input": {"installation": "{{ settings.playbook }}", "record": "{{ trigger.client_id }}", "event": "start"}}, "position": {"x": 400, "y": -80}},
+      {"id": "no", "kind": "tool", "title": "Decline", "config": {"tool": "playbooks.move", "input": {"installation": "{{ settings.playbook }}", "record": "{{ trigger.client_id }}", "event": "decline"}}, "position": {"x": 400, "y": 80}},
+      {"id": "done", "kind": "end", "title": "Done", "config": {}, "position": {"x": 600, "y": 0}}
+    ],
+    "edges": [
+      {"from": "start", "to": "ask"},
+      {"from": "ask", "port": "start", "to": "go"},
+      {"from": "ask", "port": "decline", "to": "no"},
+      {"from": "go", "to": "done"},
+      {"from": "no", "to": "done"}
+    ]
+  }
+}

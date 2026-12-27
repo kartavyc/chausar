@@ -1,0 +1,168 @@
+import { expect, test } from "./fixtures";
+import type { Page } from "@playwright/test";
+
+// Entirely local stand-in for native replies. No endpoint or download in these tests.
+async function desktop(page: Page, enabled: boolean) {
+  await page.addInitScript((enabled) => {
+    const actions: unknown[] = [];
+    let checks = 0;
+    let installs = 0;
+    let downloaded: string | null = null;
+    Object.assign(window, {
+      __TAURI__: {
+        core: {
+          invoke: async (name: string, args: { action: string; version?: string }) => {
+            if (name !== "desktop_update") throw Error("unsupported");
+            const status = {
+              current: "1.2.3",
+              enabled,
+              available: downloaded,
+              prepared: downloaded ? 42 : null,
+              restart_later: false,
+            };
+            if (args.action === "status") return status;
+            actions.push(args);
+            sessionStorage.setItem("updates", JSON.stringify(actions));
+            if (args.action === "check") {
+              checks++;
+              if (checks === 1) throw new Error("private request details");
+              if (checks === 2) return status;
+              return { ...status, available: checks === 3 ? "1.2.4" : "1.2.5" };
+            }
+            if (args.action === "download") {
+              if (args.version === "1.2.4") throw "changed";
+              downloaded = args.version!;
+              return { ...status, available: downloaded, prepared: 42 };
+            }
+            if (args.action === "discard") {
+              downloaded = null;
+              return { ...status, available: null, prepared: null };
+            }
+            if (args.action === "install") {
+              if (!downloaded || (args as { prepared?: number }).prepared !== 42) throw "changed";
+              installs++;
+              if (installs === 1) throw "working";
+              if (installs === 2) throw "signin";
+              downloaded = null;
+              if (installs === 3) throw "install";
+              return { ...status, available: null, prepared: null };
+            }
+            throw Error("unexpected request");
+          },
+        },
+      },
+    });
+  }, enabled);
+  return () => page.evaluate(() => JSON.parse(sessionStorage.getItem("updates") ?? "[]"));
+}
+
+test("local desktop gives its version without contacting an update service", async ({ app, page }) => {
+  const ws = await app.workspace("Manual update");
+  const actions = await desktop(page, false);
+  await app.open(page, "/settings/this-device", ws);
+  await expect(page.getByText("Chausar 1.2.3", { exact: true })).toBeVisible();
+  await expect(page.getByText("This build uses manual updates.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+  expect(await actions()).toEqual([]);
+});
+
+test("an available update waits for review, and a changed version or failed install requires a fresh check", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Signed desktop");
+  const actions = await desktop(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/settings/this-device", ws);
+  const check = page.getByRole("button", { name: "Check for updates" });
+  const install = page.getByRole("button", { name: "Install update" });
+  const restart = page.getByRole("button", { name: "Install and restart" });
+  await expect(check).toBeVisible();
+  expect(await actions()).toEqual([]);
+  await check.click();
+  await expect(page.getByText(/Could not check for updates/)).toBeVisible();
+  await expect(page.getByText(/private request details/)).toHaveCount(0);
+  await check.click();
+  await expect(page.getByText("Chausar is up to date.")).toBeVisible();
+  await check.click();
+  await expect(page.getByText("Version 1.2.4 is available.")).toBeVisible();
+  const download = page.getByRole("button", { name: "Download update" });
+  await expect(install).toHaveCount(0);
+  await download.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("device.png") });
+  await download.click();
+  await expect(page.getByText(/The update changed/)).toBeVisible();
+  await check.click();
+  await download.click();
+  await expect(page.getByText("Version 1.2.5 is verified and ready.")).toBeVisible();
+  await install.click();
+  await expect(page.getByText("Install Chausar 1.2.5?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await actions()).filter((a: { action: string }) => a.action === "install")).toEqual([]);
+  await install.click();
+  await restart.click();
+  const wait = page.getByRole("button", { name: "Restart when work finishes" });
+  await expect(wait).toBeVisible();
+  await page.screenshot({ path: info.outputPath("wait.png"), animations: "disabled" });
+  await wait.click();
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await install.click();
+  await restart.click();
+  await expect(page.getByText(/Finish or cancel sign-in/)).toBeVisible();
+  await expect(wait).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove download" }).click();
+  await expect(install).toHaveCount(0);
+  await check.click();
+  await download.click();
+  await install.click();
+  await restart.click();
+  await expect(page.getByText(/could not verify or install/)).toBeVisible();
+  await check.click();
+  await download.click();
+  await install.click();
+  await restart.click();
+  await expect(page.getByText("Restarting Chausar…")).toBeVisible();
+  await expect(install).toHaveCount(0);
+  const yes = { action: "install", version: "1.2.5", prepared: 42 };
+  const checkAgain = [{ action: "check" }, { action: "download", version: "1.2.5" }];
+  expect(await actions()).toEqual([
+    ...Array(3).fill({ action: "check" }),
+    { action: "download", version: "1.2.4" },
+    ...checkAgain,
+    yes,
+    yes,
+    { ...yes, action: "discard" },
+    ...checkAgain,
+    yes,
+    ...checkAgain,
+    yes,
+  ]);
+});
+
+test("automatic restart waits for work to end and rechecks the same download", async ({ app, page }) => {
+  const ws = await app.workspace("Wait for running work");
+  await page.addInitScript(() => {
+    let count = 0;
+    Object.assign(window, {
+      __TAURI__: {
+        core: {
+          invoke: async (name: string, args: { action: string; prepared?: number }) => {
+            if (name !== "desktop_update") throw Error("unsupported");
+            const status = { current: "1.0.0", enabled: true, available: "1.2.5", prepared: 51 };
+            if (args.action === "status") return status;
+            if (args.action !== "install" || args.prepared !== 51) throw "changed";
+            if (++count === 1) throw "working";
+            return { ...status, restart_later: true, prepared: null, available: null };
+          },
+        },
+      },
+    });
+  });
+  await app.open(page, "/settings/this-device", ws);
+  await page.getByRole("button", { name: "Install update" }).click();
+  await page.getByRole("button", { name: "Install and restart" }).click();
+  await page.getByRole("button", { name: "Restart when work finishes" }).click();
+  await expect(page.getByText(/Waiting for work to finish/)).toBeVisible();
+  await expect(page.getByText(/Update installed. Quit and reopen/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "Install update" })).toHaveCount(0);
+});

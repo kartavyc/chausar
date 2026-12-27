@@ -1,0 +1,132 @@
+# The deciding scenario. A Pune stationery maker is found by the weekly search, names a bid it wants help with, agrees, gives the name on its papers and
+# gets a checklist. Two documents fail a check and are sent back once; the price sheet comes late; the client is reminded; the pack is handed over for the
+# client to sign and upload; the invoice follows. The scout's own reading of the bid and the person's recording of each file are stood in for by scripted
+# answers and call steps. Every approval, choice and answer is the scenario's, standing in for the owner as a test.
+id: the-story
+title: "A stationery maker, from the first note to its first bid pack and invoice"
+kind: normal
+fixtures:
+  - fixtures/kothrud.yaml
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Makes notebooks; first bid; GeM bid for 5,000 notebooks closing 12 January 2027.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "describes_need", "summary": "Makes notebooks; first bid; GeM bid for 5,000 notebooks closing 12 January 2027.", "asks_to_stop": false}}
+  - {"when": "has described what it wants help with", "step": 4, "data": {"sector": "Notebooks and office stationery", "bid_named": true, "wants_forged": false, "wants_inside_view": false, "wants_price_sharing": false}}
+  - {"when": "- not_now:", "step": 8, "data": {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 8, "data": {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "- not_now:", "step": 11, "data": {"intent": "interested", "summary": "Answers the starting questions.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 11, "data": {"intent": "answers_questions", "summary": "Answers the starting questions.", "asks_to_stop": false}}
+  - {"when": "has answered our starting questions", "step": 11, "data": {"contact_name": "Anil Deshpande", "legal_name": "Kothrud Stationery Works", "address": "14 Kothrud Industrial Estate, Pune 411038", "region": "Maharashtra"}}
+steps:
+  # 16 December 2026, 10:00 in Pune. The firm was found last week by the weekly search.
+  - {"workflow": {"id": "find-clients", "answers": {"search": {"recorded": 0}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"reply": {"from": "anil@kothrudstationery.example", "text": "Hello, we make notebooks and office stationery in Kothrud and have registered on GeM. We would like help with GeM bid GEM/2026/B/5500123, for 5,000 notebooks, closing on 12 January 2027. It is our first bid.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 2}}
+  - {"reply": {"from": "anil@kothrudstationery.example", "text": "Yes, please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 3}}
+  - {"reply": {"from": "anil@kothrudstationery.example", "text": "I handle and sign the bid, Anil Deshpande. The firm's name on its papers is Kothrud Stationery Works. Our address is 14 Kothrud Industrial Estate, Pune 411038, Maharashtra.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}}
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$fixture:kothrud"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:kothrud"}, "expect": {"output": {"state": "active"}}}}
+  # The bid is read; 27 days are left.
+  - {"workflow": {"id": "open-bid", "input": {"client_id": "$fixture:kothrud", "label": "GeM bid for notebooks", "bid_ref": "GEM/2026/B/5500123", "portal": "gem", "deadline": "2027-01-12", "validity_days": 30, "emd": "exempt_claimed", "bid_text": "Supply of 5,000 ruled notebooks. Bidders must have supplied similar goods in the last two years and attach a test report from an accredited laboratory. Micro and small enterprises that upload proof are exempt from earnest money. The bid closes on 12 January 2027 and stays valid for 30 days."}, "answers": {"read": {"gaps": "The bid asks for supply of similar goods in the last two years; you have told us of one order.\nThe bid asks for a test report from an accredited laboratory; you have not told us you hold one.", "gaps_count": 2}}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "assessed", "fields": {"gaps_count": 2}}}}}
+  - {"workflow": {"id": "add-documents", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks", "csv": "Document,Kind\nUdyam registration certificate,udyam\nGST registration certificate,gst\nPAN card,pan\nCancelled cheque,bank\nTest report for notebooks,test_report\n"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$record:tb_bid:GeM bid for notebooks"}, {"field": "state", "op": "eq", "value": "asked"}], "limit": 200}, "expect": {"output": {"total": 5}}}}
+  - {"workflow": {"id": "send-checklist", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "choices": {"go_q": "go"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "working"}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 4}}
+  # The checklist letter lists every document and the two gaps, and says they are our reading.
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "- Udyam registration certificate"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "Gaps we found, which are our reading of the text"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Udyam registration certificate", "fields": {"holder_name": "Kothrud Stationery Works", "file_ref": "udyam.pdf", "file_type": "pdf", "size_kb": 340}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Udyam registration certificate", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:GST registration certificate", "fields": {"holder_name": "Kothrud Stationery Works", "file_ref": "gst.pdf", "file_type": "pdf", "size_kb": 410}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:GST registration certificate", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:PAN card", "fields": {"holder_name": "Kothrud Stationery Works", "file_ref": "pan.pdf", "file_type": "pdf", "size_kb": 120}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:PAN card", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Cancelled cheque", "fields": {"holder_name": "Kothrud Stationery", "file_ref": "cheque.pdf", "file_type": "pdf", "size_kb": 150}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Cancelled cheque", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Test report for notebooks", "fields": {"holder_name": "Kothrud Stationery Works", "file_ref": "test-report.pdf", "file_type": "pdf", "size_kb": 900, "expires_on": "2027-01-05"}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Test report for notebooks", "event": "receive"}, "expect": {}}}
+  # Each file is checked in code.
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$record:tb_bid:GeM bid for notebooks"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 3}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$record:tb_bid:GeM bid for notebooks"}, {"field": "state", "op": "eq", "value": "rejected"}], "limit": 200}, "expect": {"output": {"total": 2}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_document:Cancelled cheque"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "The name on it differs from the name on your registration papers."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_document:Test report for notebooks"}, "expect": {"output": {"state": "rejected", "fields": {"reject_reason": "It expires before the day the bid closes plus the days it must stay valid."}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "working", "fields": {"docs_open": 2, "docs_ok": 3}}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 5}}
+  # One letter names both documents that went back, and why.
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "Cancelled cheque: The name on it differs"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "Test report for notebooks: It expires before the day the bid closes"}, "expect": {"output": {"count": 1}}}}
+  # Run again at once: nothing new was sent in, so nothing is written twice.
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 5}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Cancelled cheque", "fields": {"holder_name": "Kothrud Stationery Works"}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Cancelled cheque", "event": "ask_again"}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Cancelled cheque", "event": "receive"}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_document:Test report for notebooks", "fields": {"expires_on": "2027-03-31"}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Test report for notebooks", "event": "ask_again"}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_document:Test report for notebooks", "event": "receive"}, "expect": {}}}
+  # The two corrected files are checked.
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_document", "where": [{"field": "bid", "op": "eq", "value": "$record:tb_bid:GeM bid for notebooks"}, {"field": "state", "op": "eq", "value": "checked"}], "limit": 200}, "expect": {"output": {"total": 5}}}}
+  # All five documents are checked, but there is no price sheet, so the bid is not ready.
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "working", "fields": {"docs_open": 0, "docs_ok": 5, "price_ok": false}}}}}
+  - {"approve": {"expect": 0}}
+  # 9 January 2027. The bid closes in three days.
+  - {"next_day": {"days": 24}}
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 6}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "Every document we have is checked. Your price sheet is not checked yet"}, "expect": {"output": {"count": 1}}}}
+  # Run again at once: this reminder has gone.
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 6}}
+  # 10 January. The client chose its prices.
+  - {"next_day": {"days": 1}}
+  - {"call": {"op": "objects.create", "input": {"type": "tb_price", "fields": {"label": "Price sheet for notebooks", "client": "$fixture:kothrud", "bid": "$record:tb_bid:GeM bid for notebooks", "lines": "5,000 ruled notebooks at 48 rupees each: 240000", "lines_total": 240000, "stated_total": 240000, "client_decided": true}}, "expect": {}}}
+  - {"workflow": {"id": "check-bid", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "ready", "fields": {"price_ok": true}}}}}
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "choices": {"backed_q": "backed"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "handed_over"}}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 7}}
+  # The pack letter says the client signs and uploads, and what the desk could not check.
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "The pack for GeM bid for notebooks is ready"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "whether the bid is accepted or won"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "The price sheet adds up to"}, "expect": {"output": {"count": 1}}}}
+  # Run again: the bid has its pack.
+  - {"workflow": {"id": "hand-over", "input": {"bid_id": "$record:tb_bid:GeM bid for notebooks"}, "choices": {"backed_q": "backed"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 7}}
+  - {"call": {"op": "objects.query", "input": {"type": "tb_pack", "where": [{"field": "bid", "op": "eq", "value": "$record:tb_bid:GeM bid for notebooks"}], "limit": 200}, "expect": {"output": {"total": 1}}}}
+  # 11 January. The bid is handed over, so no last reminder goes.
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "remind-deadlines", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 7}}
+  # 14 January. The client sends the portal's acknowledgement.
+  - {"next_day": {"days": 3}}
+  - {"call": {"op": "objects.update", "input": {"id": "$record:tb_bid:GeM bid for notebooks", "fields": {"ack_ref": "GEM-ACK-26-0099"}}, "expect": {}}}
+  - {"call": {"op": "objects.move", "input": {"id": "$record:tb_bid:GeM bid for notebooks", "event": "submit"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:tb_bid:GeM bid for notebooks"}, "expect": {"output": {"state": "submitted"}}}}
+  # 1 February 2027. The pack is billed.
+  - {"next_day": {"days": 18}}
+  - {"workflow": {"id": "bid-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 8}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anil@kothrudstationery.example", "contains": "The attached PDF is invoice"}, "expect": {"output": {"count": 1}}}}
+  # Run again: the invoice is issued and its note has gone, so nobody is asked and nothing is written.
+  - {"workflow": {"id": "bid-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 8}}

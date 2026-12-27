@@ -1,0 +1,26 @@
+.chausar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+  margin: 0.7em 0;
+}
+.chausar-input {
+  display: block;
+  width: 100%;
+  margin: 1em 0;
+  min-height: 6em;
+  resize: vertical;
+}
+.chausar-input[hidden] {
+  display: none;
+}
+.chausar-history {
+  overflow: auto;
+  max-height: 33vh;
+  overflow-wrap: anywhere;
+}
+.chausar-history p {
+  white-space: pre-wrap;
+  margin: 0.4em 0 1em;
+}

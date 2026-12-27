@@ -1,0 +1,121 @@
+//! Which providers exist, and how to build each one.
+
+use super::store::{ProviderKind, Reach};
+use crate::acp::{
+    Acp,
+    catalog::{self, Program},
+};
+use crate::backend::Backend;
+use crate::claude::{self, Claude};
+use crate::codex::{self, Codex};
+use crate::models::{Api, KeySource, Kind};
+use chausar_kernel::{Home, Result, Secret, Vault};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub enum Make {
+    Codex,
+    Claude,
+    Acp(Program),
+    Api(Kind),
+    /// Built elsewhere, for tests.
+    Ready(Arc<dyn Backend>),
+}
+#[derive(Clone)]
+pub struct Listed {
+    pub id: String,
+    pub name: String,
+    pub kind: ProviderKind,
+    pub make: Make,
+}
+impl Listed {
+    fn new(id: &str, name: &str, kind: ProviderKind, make: Make) -> Self {
+        Self { id: id.into(), name: name.into(), kind, make }
+    }
+    /// One the owner described.
+    pub fn custom(id: &str, name: &str, reach: &Reach) -> Self {
+        if reach.command.is_empty() {
+            let kind = reach.service.map_or(Kind::Compatible, |s| s.kind());
+            let billing = if reach.service.is_some() { ProviderKind::Api } else { ProviderKind::Local };
+            return Self::new(id, name, billing, Make::Api(kind));
+        }
+        let program = Program::custom(id, name, &reach.command, &reach.args);
+        Self::new(id, name, ProviderKind::Program, Make::Acp(program))
+    }
+    /// Takes a key or an address.
+    pub fn api(&self) -> Option<Kind> {
+        match self.make {
+            Make::Api(k) => Some(k),
+            _ => None,
+        }
+    }
+    /// `home` is Chausar's own.
+    pub fn build(&self, home: &Home, reach: &Reach, key: KeySource) -> Result<Arc<dyn Backend>> {
+        Ok(match &self.make {
+            Make::Codex => Arc::new(Codex::standard(home.dir("programs")?)),
+            Make::Claude => Arc::new(Claude::at(None, home.dir("programs")?.join(claude::ID).join("home"))),
+            Make::Acp(p) => {
+                let mut p = p.clone();
+                p.hosts.extend(reach.hosts.iter().cloned());
+                Arc::new(Acp::new(p, None, home.dir("programs")?.join(&self.id)))
+            }
+            Make::Api(kind) => {
+                let base = if reach.service.is_some() { "" } else { &reach.base_url };
+                Arc::new(
+                    Api::new(&self.id, &self.name, *kind, base, key)?
+                        .with_manual_model(reach.manual_model.clone()),
+                )
+            }
+            Make::Ready(b) => b.clone(),
+        })
+    }
+}
+
+pub fn standard() -> Vec<Listed> {
+    use ProviderKind::{Api as Key, Local, Program as Tool};
+    let mut all = vec![
+        Listed::new(codex::ID, codex::NAME, Tool, Make::Codex),
+        Listed::new(claude::ID, claude::NAME, Tool, Make::Claude),
+        Listed::new("openai", "OpenAI", Key, Make::Api(Kind::OpenAi)),
+        Listed::new("anthropic", "Anthropic", Key, Make::Api(Kind::Anthropic)),
+        Listed::new("gemini", "Google Gemini", Key, Make::Api(Kind::Gemini)),
+        Listed::new("openrouter", "OpenRouter", Key, Make::Api(Kind::OpenRouter)),
+        Listed::new("ollama", "Ollama", Local, Make::Api(Kind::Ollama)),
+        Listed::new("lmstudio", "LM Studio", Local, Make::Api(Kind::LmStudio)),
+    ];
+    all.extend(
+        catalog::known().into_iter().map(|p| Listed::new(&p.id.clone(), &p.name.clone(), Tool, Make::Acp(p))),
+    );
+    all
+}
+
+/// Where the owner makes a key for this one.
+pub fn key_page(id: &str) -> Option<&'static str> {
+    standard().iter().find(|l| l.id == id)?.api()?.key_page()
+}
+pub fn key_name(id: &str) -> String {
+    format!("provider:{id}:key")
+}
+pub fn credential_name(id: &str, reach: &Reach) -> String {
+    let prefix = key_name(id);
+    match &reach.key_id {
+        Some(slot) => format!("{prefix}:{slot}"),
+        None => prefix,
+    }
+}
+/// An in-flight turn must never pick up a replacement key for another server or workspace.
+pub fn saved_key(vault: &Vault, provider: &Listed, reach: &Reach) -> KeySource {
+    let slot = credential_name(&provider.id, reach);
+    let required = reach.key_id.is_some();
+    let (vault, id, name) = (vault.clone(), provider.id.clone(), provider.name.clone());
+    Arc::new(move || {
+        let value = vault.get(&slot)?;
+        if required && value.is_none() {
+            return Err(crate::fault::auth(&id, &name));
+        }
+        Ok(value)
+    })
+}
+pub fn this_key(key: Option<Secret>) -> KeySource {
+    Arc::new(move || Ok(key.clone()))
+}

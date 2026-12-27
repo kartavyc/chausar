@@ -1,0 +1,77 @@
+# The deciding scenario. Every model answer and agent answer is scripted and says so in the correspondence; every approval and choice is the scenario’s, standing in for the owner as a test. The firm, the manufacturer, the ledgers and every figure are invented.
+id: the-story
+title: "An accountant introduces a manufacturer, and the desk reports the manufacturer’s first month"
+kind: normal
+fixtures: ["fixtures/found-firms.yaml"]
+model:
+  - {"when": "- not_now:", "step": 4, "data": {"intent": "interested", "summary": "Introduces Joshi Auto Components and asks us to write to Anita Joshi.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 4, "data": {"intent": "introduces_client", "summary": "Introduces Joshi Auto Components and asks us to write to Anita Joshi.", "asks_to_stop": false}}
+  - {"when": "has introduced a business to us", "step": 4, "data": {"business_name": "Joshi Auto Components", "contact_name": "Anita Joshi", "email": "anita@joshi-auto.example", "said": "A components maker in Bhosari whose books the firm keeps monthly; the owner sees only annual statements."}}
+  - {"when": "- not_now:", "step": 8, "data": {"intent": "interested", "summary": "Tally, kept by Kulkarni and Co and up to date each month end; can send a trial balance in the first week; bank reconciled.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 8, "data": {"intent": "tells_about_business", "summary": "Tally, kept by Kulkarni and Co and up to date each month end; can send a trial balance in the first week; bank reconciled.", "asks_to_stop": false}}
+  - {"when": "has described how their books are kept", "step": 8, "data": {"software": "Tally", "keeper": "Kulkarni and Co", "books_kept": true, "sends_monthly": true, "reconciled": true, "wants_figures_changed": false}}
+  - {"when": "- not_now:", "step": 11, "data": {"intent": "interested", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 11, "data": {"intent": "accepts", "summary": "Agrees to go ahead.", "asks_to_stop": false}}
+  - {"when": "- not_now:", "step": 14, "data": {"intent": "interested", "summary": "Answers the five onboarding questions.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 14, "data": {"intent": "answers_questions", "summary": "Answers the five onboarding questions.", "asks_to_stop": false}}
+  - {"when": "has answered our onboarding questions", "step": 14, "data": {"contact_name": "Anita Joshi", "books_name": "Joshi Auto Components", "sends_bank": true, "first_month": "2026-11", "address": "Plot 12, Bhosari MIDC, Pune 411026"}}
+  - {"when": "- not_now:", "step": 50, "data": {"intent": "interested", "summary": "Says the HDFC difference is a cheque not yet cleared.", "asks_to_stop": false}}
+  - {"when": "Say what they mean", "step": 50, "data": {"intent": "about_month", "summary": "Says the HDFC difference is a cheque not yet cleared.", "asks_to_stop": false}}
+  - {"when": "has written about one month", "step": 50, "data": {"about": "She says \"The 12,500 on HDFC is a cheque to a supplier that has not cleared yet.\"", "named": "HDFC Current A/c 5521"}}
+steps:
+  - {"workflow": {"id": "find-firms", "answers": {"search": {"recorded": 2}}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_firm:Deshpande Associates"}, "expect": {"output": {"state": "declined"}}}}
+  - {"reply": {"from": "sameer@kulkarni-co.example", "text": "Thank you for your note. One of our clients, Joshi Auto Components in Bhosari, has books we keep every month but the owner only ever sees the annual figures. Please write to Anita Joshi at anita@joshi-auto.example and mention us.", "expect": "reply"}}
+  - {"answer": {"workflow": "firm-replies", "step": "agree", "choice": "write"}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "anita@joshi-auto.example", "text": "Hello, yes, Sameer told me. Our books are in Tally and Sameer’s firm keeps them up to date every month end. I could send a trial balance in the first week of each month, and the bank is reconciled each month.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "send_q", "choice": "send"}}
+  - {"approve": {"expect": 1}}
+  - {"reply": {"from": "anita@joshi-auto.example", "text": "This is what we need. Please go ahead.", "expect": "reply"}}
+  - {"approve": {"expect": 1}}
+  - {"next_day": {"days": 1}}
+  - {"reply": {"from": "anita@joshi-auto.example", "text": "1. Anita Joshi. 2. Joshi Auto Components 3. Yes, I will send the bank balances. 4. 2026-11 5. Plot 12, Bhosari MIDC, Pune 411026. I will send the files for November now.", "expect": "reply"}}
+  - {"answer": {"workflow": "client-replies", "step": "confirm_answers", "choice": "store"}}
+  - {"workflow": {"id": "start-client", "input": {"client_id": "$record:mm_client:Joshi Auto Components"}, "expect": {}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_client:Joshi Auto Components"}, "expect": {"output": {"state": "active", "fields": {"address": "Plot 12, Bhosari MIDC, Pune 411026", "books_name": "Joshi Auto Components"}}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"state": "waiting", "fields": {"month": "2026-11", "needs_bank": true}}}}}
+  - {"call": {"op": "files.write", "input": {"path": "joshi/trial-balance-nov.csv", "text": "Joshi Auto Components\nTrial Balance\n1-Nov-2026 to 30-Nov-2026\n\nParticulars,Group,Opening Dr,Opening Cr,Debit,Credit,Closing Dr,Closing Cr\nCapital - Anita Joshi,Capital Account,,\"10,62,000.00\",,,,\"10,62,000.00\"\nHDFC Current A/c 5521,Bank Accounts,\"5,20,000.00\",,\"9,00,000.00\",\"7,18,000.00\",\"7,02,000.00\",\nCosmos Bank A/c 0318,Bank Accounts,\"85,000.00\",,\"1,03,000.00\",,\"1,88,000.00\",\nCash,Cash-in-hand,\"18,000.00\",,\"20,000.00\",\"7,250.00\",\"30,750.00\",\nRane Motors,Sundry Debtors,\"7,00,000.00\",,\"8,26,000.00\",\"5,00,000.00\",\"10,26,000.00\",\nBhosale Auto Spares,Sundry Debtors,\"3,10,000.00\",,\"5,04,000.00\",\"4,00,000.00\",\"4,14,000.00\",\nSree Steel Traders,Sundry Creditors,,\"4,50,000.00\",\"3,00,000.00\",\"4,72,000.00\",,\"6,22,000.00\"\nPune Alloys,Sundry Creditors,,\"1,20,000.00\",,\"2,36,000.00\",,\"3,56,000.00\"\nStock - Raw material,Stock-in-hand,\"6,40,000.00\",,\"60,000.00\",,\"7,00,000.00\",\nPlant and Machinery,Fixed Assets,\"18,00,000.00\",,,,\"18,00,000.00\",\nOutput GST,Duties & Taxes,,\"95,000.00\",,\"1,80,000.00\",,\"2,75,000.00\"\nInput GST,Duties & Taxes,\"60,000.00\",,\"1,08,000.00\",,\"1,68,000.00\",\nSuspense A/c,Suspense A/c,,,\"4,500.00\",,\"4,500.00\",\nProfit & Loss A/c (b/f),Reserves & Surplus,,\"4,00,000.00\",,,,\"4,00,000.00\"\nSales - Domestic,Sales Accounts,,\"90,00,000.00\",,\"10,00,000.00\",,\"1,00,00,000.00\"\nSales - Export,Sales Accounts,,\"6,00,000.00\",,\"1,50,000.00\",,\"7,50,000.00\"\nPurchases - Raw Material,Purchase Accounts,\"55,00,000.00\",,\"6,00,000.00\",,\"61,00,000.00\",\nFreight Inward,Direct Expenses,\"1,80,000.00\",,\"25,000.00\",,\"2,05,000.00\",\nStock Adjustment,Direct Expenses,,,,\"60,000.00\",,\"60,000.00\"\nSalaries,Indirect Expenses,\"14,70,000.00\",,\"2,10,000.00\",,\"16,80,000.00\",\nRent,Indirect Expenses,\"2,80,000.00\",,\"40,000.00\",,\"3,20,000.00\",\nElectricity,Indirect Expenses,\"1,26,000.00\",,\"18,500.00\",,\"1,44,500.00\",\nOffice Expenses,Indirect Expenses,\"52,000.00\",,\"7,250.00\",,\"59,250.00\",\nInterest Received,Indirect Incomes,,\"14,000.00\",,\"3,000.00\",,\"17,000.00\"\nGrand Total,,\"1,17,41,000.00\",\"1,17,41,000.00\",\"37,26,250.00\",\"37,26,250.00\",\"1,35,42,000.00\",\"1,35,42,000.00\"\n"}, "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:mm_month:Joshi Auto Components 2026-11", "kind": "tb", "path": "joshi/trial-balance-nov.csv"}, "answers": {"map": {"ledger": "Particulars", "ledger_group": "Group", "opening_dr": "Opening Dr", "opening_cr": "Opening Cr", "debit": "Debit", "credit": "Credit", "closing_dr": "Closing Dr", "closing_cr": "Closing Cr", "bank_ledger": "", "statement_balance": "", "note": ""}}, "choices": {"confirm_layout": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.layout_confirm", "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:mm_month:Joshi Auto Components 2026-11", "kind": "tb", "path": "joshi/trial-balance-nov.csv"}, "choices": {"to_accept": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.import_accept", "expect": {}}}
+  - {"next_hours": {"hours": 1}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"state": "waiting", "fields": {"has_tb": true, "tb_names_client": true}}}}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"call": {"op": "files.write", "input": {"path": "joshi/bank-balances-nov.csv", "text": "Bank ledger,Balance per bank statement\nHDFC Current A/c 5521,\"6,89,500.00\"\nCosmos Bank A/c 0318,\"1,88,000.00\"\n"}, "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:mm_month:Joshi Auto Components 2026-11", "kind": "bank", "path": "joshi/bank-balances-nov.csv"}, "answers": {"map": {"ledger": "", "ledger_group": "", "opening_dr": "", "opening_cr": "", "debit": "", "credit": "", "closing_dr": "", "closing_cr": "", "bank_ledger": "Bank ledger", "statement_balance": "Balance per bank statement", "note": ""}}, "choices": {"confirm_layout": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.layout_confirm", "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:mm_month:Joshi Auto Components 2026-11", "kind": "bank", "path": "joshi/bank-balances-nov.csv"}, "choices": {"to_accept": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.import_accept", "expect": {}}}
+  - {"next_hours": {"hours": 1}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anita@joshi-auto.example", "contains": "Management information, unaudited"}, "expect": {"output": {"count": 1}}}}
+  - {"sent": {"expect": 5}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"state": "reported", "fields": {"bank_diff_count": 1, "bank_diff_total": {"minor": 1250000, "currency": "INR"}, "bank_ledgers_count": 2, "cash_bank": {"minor": 92075000, "currency": "INR"}, "cost_of_sales": {"minor": 56500000, "currency": "INR"}, "direct_expenses": {"minor": -3500000, "currency": "INR"}, "exceptions_count": 2, "gross_margin_bp": 5087, "gross_profit": {"minor": 58500000, "currency": "INR"}, "ledgers_count": 24, "net_margin_bp": 2715, "net_profit": {"minor": 31225000, "currency": "INR"}, "operating_expenses": {"minor": 27575000, "currency": "INR"}, "other_income": {"minor": 300000, "currency": "INR"}, "payables": {"minor": 97800000, "currency": "INR"}, "placed_count": 24, "purchases": {"minor": 60000000, "currency": "INR"}, "receivables": {"minor": 144000000, "currency": "INR"}, "rows_off_count": 0, "sales": {"minor": 115000000, "currency": "INR"}, "stock_change": {"minor": 6000000, "currency": "INR"}, "tb_closing_cr": {"minor": 1354200000, "currency": "INR"}, "tb_closing_dr": {"minor": 1354200000, "currency": "INR"}, "tb_credits": {"minor": 372625000, "currency": "INR"}, "tb_debits": {"minor": 372625000, "currency": "INR"}, "tb_opening_cr": {"minor": 1174100000, "currency": "INR"}, "tb_opening_dr": {"minor": 1174100000, "currency": "INR"}}}}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "check": "tb_balances", "record": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"pass": true}}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "check": "rows_agree", "record": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"pass": true}}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "check": "all_placed", "record": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"pass": true}}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "check": "profit_adds_up", "record": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"pass": true}}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "check": "files_complete", "record": "$record:mm_month:Joshi Auto Components 2026-11"}, "expect": {"output": {"pass": true}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "mm_exception", "where": [{"field": "client", "op": "eq", "value": "$record:mm_client:Joshi Auto Components"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anita@joshi-auto.example", "contains": "Trial balance row 7"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anita@joshi-auto.example", "contains": "Not compared"}, "expect": {"output": {"count": 0}}}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"call": {"op": "objects.query", "input": {"type": "mm_exception", "where": [{"field": "client", "op": "eq", "value": "$record:mm_client:Joshi Auto Components"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"reply": {"from": "anita@joshi-auto.example", "text": "Thank you, this is clear. The 12,500 on HDFC is a cheque to a supplier that has not cleared yet.", "expect": "reply"}}
+  - {"answer": {"workflow": "month-replies", "step": "answer", "choice": "done"}}
+  - {"next_day": {"days": 16}}
+  - {"workflow": {"id": "monthly-billing", "choices": {"issue_q": "issue", "issue": "approve"}, "expect": {}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 6}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "anita@joshi-auto.example", "contains": "November 2026, report of"}, "expect": {"output": {"count": 1}}}}

@@ -1,0 +1,322 @@
+/** The money screen's own flows: write an invoice, offers and orders, repeating bills, expenses, the bank file, what is expected, what customers cost. */
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+
+type Obj = { id: string; state: string | null; title: string; fields: Record<string, unknown> };
+type Rows = { rows: Obj[]; total: number };
+
+const customer = async (
+  call: (op: string, i?: unknown, ws?: string) => Promise<unknown>,
+  ws: string,
+  name = "Asha Traders",
+) => ((await call("objects.create", { type: "customer", fields: { name } }, ws)) as Obj).id;
+
+async function pick(page: Page, dialog: ReturnType<Page["getByRole"]>, who: string) {
+  await dialog.getByRole("combobox", { name: "Customer" }).click();
+  await page.getByRole("option", { name: who }).click();
+}
+async function oneLine(dialog: ReturnType<Page["getByRole"]>, what: string, price: string) {
+  await dialog.getByLabel("Description").fill(what);
+  await dialog.getByLabel("Price of one").fill(price);
+}
+async function menu(page: Page, item: string) {
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+test("an invoice is written from the money screen and waits as a draft", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  await customer(app.call, ws);
+  await app.open(page, "/money", ws);
+  await menu(page, "Write an invoice");
+  const w = page.getByRole("dialog", { name: "Write an invoice" });
+  await expect(w.getByRole("button", { name: "Save draft" })).toHaveAttribute("aria-disabled", "true");
+  await pick(page, w, "Asha Traders");
+  await oneLine(w, "Birthday cake, two kilos", "1800");
+  await w.getByLabel("Tax %").fill("5");
+  await w.getByRole("button", { name: "Save draft" }).click();
+  await expect(w).toBeHidden();
+  const found = (await app.call("objects.query", { type: "invoice" }, ws)) as Rows;
+  expect(found.total).toBe(1);
+  expect(found.rows[0]?.state).toBe("draft");
+  expect(found.rows[0]?.fields.total).toMatchObject({ minor: 189_000 });
+});
+
+test("an offer is sent, agreed, becomes an order, and the order is invoiced", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  await customer(app.call, ws);
+  await app.open(page, "/money?tab=offers", ws);
+  await expect(page.getByText("No offers yet")).toBeVisible();
+  await menu(page, "Write an offer");
+  const w = page.getByRole("dialog", { name: "Write an offer" });
+  await pick(page, w, "Asha Traders");
+  await oneLine(w, "Wedding cake", "15000");
+  await w.getByRole("button", { name: "Save offer" }).click();
+  await expect(w).toBeHidden();
+  // Nothing is sent from here: it is only marked as sent.
+  await page.getByRole("button", { name: "Mark as sent" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await expect(panel.getByText("With the customer")).toBeVisible();
+  await page.getByRole("button", { name: "They said yes" }).click();
+  await page.getByRole("button", { name: "Yes, make the order" }).click();
+  await expect(page.getByRole("button", { name: "Write the invoice" })).toBeVisible();
+  const orders = (await app.call("objects.query", { type: "order" }, ws)) as Rows;
+  expect(orders.total).toBe(1);
+  expect((await app.call("objects.query", { type: "offer" }, ws)) as Rows).toMatchObject({
+    rows: [{ state: "accepted" }],
+  });
+  await page.getByRole("button", { name: "Write the invoice" }).click();
+  await expect
+    .poll(async () => ((await app.call("objects.query", { type: "invoice" }, ws)) as Rows).total)
+    .toBe(1);
+  const inv = ((await app.call("objects.query", { type: "invoice" }, ws)) as Rows).rows[0];
+  expect(inv?.fields.total).toMatchObject({ minor: 1_500_000 });
+});
+
+test("an offer can be said no to, and an order delivered and closed", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  const line = [{ description: "Cupcakes, a dozen", qty: 1, unit_minor: 60_000 }];
+  const offer = (await app.call("money.offer_save", { customer: who, lines: line }, ws)) as Obj;
+  await app.call("money.offer_send", { id: offer.id }, ws);
+  await app.open(page, `/money?panel=doc:${offer.id}`, ws);
+  await page.getByRole("button", { name: "They said no" }).click();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  await expect(panel.getByText("Said no")).toBeVisible();
+  const order = (await app.call("money.order_create", { customer: who, lines: line }, ws)) as Obj;
+  await page.goto(`${app.url}/money?tab=orders&panel=doc:${order.id}`);
+  await page.getByRole("button", { name: "Mark delivered" }).click();
+  await expect(panel.getByText("Delivered", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close it" }).click();
+  await expect(panel.getByText("Closed", { exact: true })).toBeVisible();
+});
+
+test("a repeating bill is set up and raises a draft invoice when it is due", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  await customer(app.call, ws);
+  await app.open(page, "/money?tab=repeating", ws);
+  await expect(page.getByText("No repeating bills yet")).toBeVisible();
+  await menu(page, "Set up a repeating bill");
+  const w = page.getByRole("dialog", { name: "Set up a repeating bill" });
+  await pick(page, w, "Asha Traders");
+  await w.getByLabel("Name of the plan").fill("Monthly bread supply");
+  await oneLine(w, "Bread, forty loaves a week", "8000");
+  await w.getByRole("button", { name: "Start plan" }).click();
+  await expect(w).toBeHidden();
+  await page.goto(`${app.url}/money?tab=repeating`);
+  await page.getByRole("button", { name: "Raise what is due now" }).click();
+  await expect(page.getByRole("status")).toContainText("1 draft invoices raised");
+  const inv = (await app.call("objects.query", { type: "invoice" }, ws)) as Rows;
+  expect(inv).toMatchObject({ total: 1, rows: [{ state: "draft" }] });
+  // What it brings in each month is on the page that says what is expected.
+  await page.goto(`${app.url}/money?tab=expected`);
+  await expect(page.getByText(/Together they bring in/)).toBeVisible();
+});
+
+test("an expense is recorded and counts toward what winning customers cost", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  await app.open(page, "/money", ws);
+  await menu(page, "Record an expense");
+  const w = page.getByRole("dialog", { name: "Record an expense" });
+  await expect(w.getByRole("button", { name: "Save expense" })).toHaveAttribute("aria-disabled", "true");
+  await w.getByLabel("What it was for").fill("Handbills for the market");
+  await w.getByLabel("Amount").fill("2500");
+  await w.getByRole("combobox", { name: "Kind of cost" }).click();
+  await page.getByRole("option", { name: /Marketing/ }).click();
+  await w.getByRole("button", { name: "Save expense" }).click();
+  await expect(w).toBeHidden();
+  const e = (await app.call("objects.query", { type: "expense" }, ws)) as Rows;
+  expect(e.rows[0]?.fields).toMatchObject({ category: "marketing", amount: { minor: 250_000 } });
+  await page.goto(`${app.url}/money?view=expense`);
+  await expect(page.getByRole("row", { name: /Handbills/ })).toBeVisible();
+});
+
+test("a bank file is brought in, read, matched to an invoice, and the payment is recorded", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  const inv = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Cake", qty: 1, unit_minor: 300_000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: inv.id }, ws);
+  await app.open(page, "/money?tab=bank", ws);
+  await expect(page.getByText("No statement lines here")).toBeVisible();
+  await page.getByRole("button", { name: "Bring in a statement" }).click();
+  const w = page.getByRole("dialog", { name: "Bring in a bank statement" });
+  const csv = [
+    "Date,Description,Credit,Debit,Reference",
+    "2026-11-03,UPI Asha Traders cake,3000.00,,UPI1",
+    "2026-11-04,Flour supplier,,1200.00,NEFT2",
+  ].join("\n");
+  await w.getByLabel("Or paste it here").fill(csv);
+  await w.getByRole("button", { name: "Look at it" }).click();
+  await expect(w.getByText("2 lines will come in")).toBeVisible();
+  await w.getByRole("button", { name: "Bring in 2 lines" }).click();
+  await expect(w.getByRole("status")).toContainText("2 lines brought in");
+  await w.getByRole("button", { name: "Done" }).click();
+  // Nothing was recorded by bringing the file in.
+  expect(((await app.call("objects.query", { type: "payment" }, ws)) as Rows).total).toBe(0);
+  await page.getByRole("row", { name: /Asha Traders cake/ }).click();
+  const m = page.getByRole("dialog", { name: "Which invoice is this for?" });
+  await m.getByRole("button", { name: "This one" }).click();
+  await expect(m).toBeHidden();
+  await expect
+    .poll(async () => ((await app.call("objects.query", { type: "payment" }, ws)) as Rows).total)
+    .toBe(1);
+  // The spending line is set aside with one press, and can be brought back.
+  await page
+    .getByRole("row", { name: /Flour supplier/ })
+    .getByRole("button", { name: "Set aside" })
+    .click();
+  await expect(page.getByText("No statement lines here")).toBeVisible();
+});
+
+test("issuing an invoice puts its PDF in Files, where it stays", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  await app.call(
+    "objects.update",
+    { id: who, fields: { address: "14 Station Road", tax_id: "27AAPFU0939F1ZV" } },
+    ws,
+  );
+  const inv = (await app.call(
+    "money.invoice_create",
+    {
+      customer: who,
+      lines: [{ description: "Cake", qty: 1, unit_minor: 300_000, code: "1905" }],
+      seller_tax_id: "29ZZZZZ9999Z1Z4",
+      place_of_supply: "27",
+      tax_treatment: "igst",
+      reverse_charge: false,
+    },
+    ws,
+  )) as Obj;
+  await app.open(page, `/money?panel=invoice:${inv.id}`, ws);
+  // Before issuing, the paper says what it still lacks.
+  await expect(page.getByRole("region", { name: "What the paper lacks" })).toContainText(
+    "Your business address",
+  );
+  await page.getByRole("button", { name: "Issue", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Issue", exact: true }).click();
+  await page.getByRole("button", { name: "Open the PDF in Files" }).click();
+  await expect(page).toHaveURL(/\/files\?path=Invoices/);
+  await expect(page.getByRole("heading", { name: /^Invoice INV-/ })).toBeVisible();
+  // It was not asked for twice: one file, and it cannot be put in the trash.
+  const list = (await app.call("files.list", { path: "Invoices" }, ws)) as { name: string }[];
+  expect(list.filter((f) => f.name.startsWith("Invoice"))).toHaveLength(1);
+  const gone = await app.call("files.remove", { path: `Invoices/${list[0]?.name}` }, ws).then(
+    () => "removed",
+    (e: Error) => e.message,
+  );
+  expect(gone).toContain("kept exactly as it was issued");
+});
+
+test("a bank file that writes Dr and Cr shows money in and out before anything is booked", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Bakul Bakery");
+  await app.open(page, "/money?tab=bank", ws);
+  await page.getByRole("button", { name: "Bring in a statement" }).click();
+  const w = page.getByRole("dialog", { name: "Bring in a bank statement" });
+  // One file with the letters beside the amount, then one with a column of their own.
+  const beside = [
+    "Date,Narration,Amount",
+    '2026-11-03,UPI Asha Traders cake,"3,000.00 CR"',
+    "2026-11-04,Flour supplier,1200.00 DR",
+  ].join("\n");
+  await w.getByLabel("Or paste it here").fill(beside);
+  await w.getByRole("button", { name: "Look at it" }).click();
+  await expect(w.getByText("2 lines will come in")).toBeVisible();
+  const lines = w.getByRole("listitem");
+  await expect(lines.filter({ hasText: "UPI Asha Traders cake" })).toContainText("In");
+  await expect(lines.filter({ hasText: "UPI Asha Traders cake" })).toContainText("3,000");
+  await expect(lines.filter({ hasText: "Flour supplier" })).toContainText("Out");
+  const column = [
+    "Date,Narration,Amount,Dr/Cr",
+    "2026-11-03,UPI Asha Traders cake,3000.00,Cr",
+    "2026-11-04,Flour supplier,1200.00,Dr",
+  ].join("\n");
+  await w.getByLabel("Or paste it here").fill(column);
+  await w.getByRole("button", { name: "Look at it" }).click();
+  await expect(lines.filter({ hasText: "Flour supplier" })).toContainText("Out");
+  await w.getByRole("button", { name: "Bring in 2 lines" }).click();
+  await expect(w.getByRole("status")).toContainText("2 lines brought in");
+  const got = (await app.call("money.bank_lines", {}, ws)) as { amount_minor: number }[];
+  expect(got.map((l) => l.amount_minor).sort((a, b) => a - b)).toEqual([-120_000, 300_000]);
+});
+
+test("what is expected is a projection that says what it rests on", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  const inv = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Cake", qty: 1, unit_minor: 500_000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: inv.id }, ws);
+  await app.open(page, "/money?tab=expected", ws);
+  await expect(page.getByText(/A projection, not a promise/)).toBeVisible();
+  await page.getByText("What this rests on").click();
+  await expect(page.getByRole("listitem").filter({ hasText: /./ }).first()).toBeVisible();
+  // The figure for what is already owed opens the invoice behind it.
+  await page
+    .getByRole("button", { name: /Already owed.*Show what it is made of/ })
+    .first()
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("The records this was added up from");
+});
+
+test("what winning a customer costs is labelled an estimate and opens the customers counted", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  await app.call(
+    "money.expense_record",
+    {
+      description: "Handbills",
+      amount_minor: 500_000,
+      currency: "INR",
+      category: "marketing",
+      spent_on: new Date().toISOString().slice(0, 10),
+    },
+    ws,
+  );
+  const inv = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Cake", qty: 1, unit_minor: 300_000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: inv.id }, ws);
+  await app.open(page, "/money?tab=customers", ws);
+  await expect(page.getByText("An estimate")).toBeVisible();
+  await expect(
+    page.getByText("Cost of winning one customer").locator("xpath=following-sibling::dd[1]"),
+  ).toContainText("5,000");
+  await page.getByRole("button", { name: /Customers won: 1/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Asha Traders");
+  await page.keyboard.press("Escape");
+  await page.getByText("How this is worked out").click();
+  await expect(page.getByText(/first invoice/i).first()).toBeVisible();
+});
+
+test("a recorded payment is never called a draft", async ({ page, app }) => {
+  const ws = await app.workspace("Bakul Bakery");
+  const who = await customer(app.call, ws);
+  const inv = (await app.call(
+    "money.invoice_create",
+    { customer: who, lines: [{ description: "Cake", qty: 1, unit_minor: 300_000 }] },
+    ws,
+  )) as Obj;
+  await app.call("money.invoice_issue", { id: inv.id }, ws);
+  await app.call("money.payment_record", { invoice: inv.id, amount_minor: 100_000, method: "upi" }, ws);
+  await app.open(page, "/money?view=payment", ws);
+  await expect(page.getByRole("row", { name: /Payment of/ })).toBeVisible();
+  await expect(page.getByText("Draft payment")).toHaveCount(0);
+});

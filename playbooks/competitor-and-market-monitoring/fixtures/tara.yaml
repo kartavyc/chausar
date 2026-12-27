@@ -1,0 +1,10 @@
+note: Invented business and rival. None is real.
+records:
+  - ref: tara
+    type: cm_client
+    state: active
+    fields: {"business_name": "Tara Tiffins", "contact_name": "Meena Pillai", "email": "meena@taratiffins.example", "wants_private_access": false, "wants_review_changes": false, "wants_share_advice": false, "decisions": "Whether to add a weekend plan", "competitors_named": 1}
+  - ref: spice
+    type: cm_competitor
+    state: watching
+    fields: {"name": "Spice Box", "client": "tara", "website": "https://spicebox.example"}

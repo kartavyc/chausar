@@ -1,0 +1,222 @@
+{
+ "id": "place-replies",
+ "title": "Read a community's answer",
+ "summary": "When a community writes back, outreach says in code what kind of message it is. If they will pass the form on, that is noted. A no ends it. Everything else comes to you.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "They wrote back",
+    "config": {
+     "on": "event",
+     "topic": "outreach",
+     "event": "heard",
+     "where": [
+      {
+       "field": "about.type",
+       "op": "eq",
+       "value": "js_place"
+      }
+     ]
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "read",
+    "kind": "tool",
+    "title": "What came back",
+    "config": {
+     "tool": "outreach.classify_reply",
+     "input": {
+      "message_id": "{{ trigger.data.message_id }}",
+      "intents": [
+       {
+        "id": "shares",
+        "means": "They will pass the form on to their members, or have done so"
+       },
+       {
+        "id": "declines",
+        "means": "They say no"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 240,
+     "y": 0
+    }
+   },
+   {
+    "id": "kind",
+    "kind": "switch",
+    "title": "Kind of message",
+    "config": {
+     "value": "{{ nodes.read.output.kind }}",
+     "cases": [
+      {
+       "id": "reply",
+       "label": "A real answer",
+       "op": "eq",
+       "to": "reply"
+      },
+      {
+       "id": "auto",
+       "label": "An automatic answer",
+       "op": "eq",
+       "to": "auto"
+      }
+     ]
+    },
+    "position": {
+     "x": 480,
+     "y": 0
+    }
+   },
+   {
+    "id": "means",
+    "kind": "switch",
+    "title": "What they mean",
+    "config": {
+     "value": "{{ nodes.read.output.intent }}",
+     "cases": [
+      {
+       "id": "shares",
+       "label": "They pass it on",
+       "op": "eq",
+       "to": "shares"
+      },
+      {
+       "id": "declines",
+       "label": "No",
+       "op": "eq",
+       "to": "declines"
+      }
+     ]
+    },
+    "position": {
+     "x": 720,
+     "y": 0
+    }
+   },
+   {
+    "id": "share",
+    "kind": "tool",
+    "title": "Note that they pass it on",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "share"
+     }
+    },
+    "position": {
+     "x": 960,
+     "y": 0
+    }
+   },
+   {
+    "id": "decline",
+    "kind": "tool",
+    "title": "Leave them alone",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.data.about.id }}",
+      "event": "decline"
+     }
+    },
+    "position": {
+     "x": 1200,
+     "y": 0
+    }
+   },
+   {
+    "id": "you",
+    "kind": "human",
+    "title": "You answer",
+    "config": {
+     "question": "A community wrote something only you can answer. Read it and answer them yourself.",
+     "choices": [
+      {
+       "id": "done",
+       "label": "I have answered"
+      }
+     ],
+     "details": "{{ nodes.read.output }}"
+    },
+    "position": {
+     "x": 1440,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Noted",
+    "config": {},
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "read"
+   },
+   {
+    "from": "read",
+    "to": "kind"
+   },
+   {
+    "from": "kind",
+    "to": "means",
+    "port": "reply"
+   },
+   {
+    "from": "means",
+    "to": "share",
+    "port": "shares"
+   },
+   {
+    "from": "share",
+    "to": "done"
+   },
+   {
+    "from": "means",
+    "to": "decline",
+    "port": "declines"
+   },
+   {
+    "from": "decline",
+    "to": "done"
+   },
+   {
+    "from": "means",
+    "to": "you",
+    "port": "other"
+   },
+   {
+    "from": "you",
+    "to": "done"
+   },
+   {
+    "from": "kind",
+    "to": "done",
+    "port": "auto"
+   },
+   {
+    "from": "kind",
+    "to": "you",
+    "port": "other"
+   }
+  ]
+ }
+}

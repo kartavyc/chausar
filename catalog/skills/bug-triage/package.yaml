@@ -1,0 +1,17 @@
+format: chausar.package/1
+kind: skill
+id: bug-triage
+version: 1.0.0
+title: Bug triage
+summary: Turns a defect report into repeatable steps and an impact assessment.
+category: product
+publisher:
+  id: chausar
+  name: Chausar
+licence: AGPL-3.0-only
+needs:
+  ai: true
+changes:
+  - version: 1.0.0
+    text: First version.
+tags: [product]

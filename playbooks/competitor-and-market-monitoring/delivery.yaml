@@ -1,0 +1,199 @@
+steps:
+  - id: add-rivals
+    title: Record each rival with its pages
+    owner: owner
+    consumes: [the client's answer naming its rivals and the pages that matter]
+    produces: [cm_competitor.name, cm_competitor.client, cm_competitor.website, cm_competitor.pages, cm_competitor.not_to_confuse, cm_competitor.listed_company]
+    workflow: add-competitors#import
+    how: Paste the rivals, one to a line, with the website, the pages to look at, any firm with a similar name and whether the company's shares are traded. Code ties each to the client and sets aside a rival the client already has under that name.
+    if_fails: A rival that is already on the client's list is set aside and named; a line with no name is refused. Fix the line and paste it again.
+  - id: start
+    title: Start the client
+    owner: owner
+    consumes: [cm_client.contact_name, cm_client.decisions, cm_client.competitors_named, the client's rivals]
+    produces: [cm_client.state, cm_client.customer, cm_client.gstin]
+    workflow: start-client#begin
+    how: Write the client's address and state on its record, because your invoices print them. Code checks that the client has at least one rival recorded and no more than your plan covers, that the number it named is the number recorded, and that a reader and a decision are on file. Then it starts the client.
+    if_fails: With no rival, too many rivals, or a number that does not match, the start is refused and says which. A client with more rivals than the plan covers is quoted another price first.
+  - id: collect
+    title: Read each rival's pages and record what is there
+    owner: researcher
+    consumes: [cm_competitor.pages, cm_competitor.not_to_confuse, last month's captures of the same pages]
+    produces: [cm_capture.label, cm_capture.client, cm_capture.competitor, cm_capture.kind, cm_capture.what, cm_capture.before, cm_capture.first_look, cm_capture.price_number, cm_capture.price_currency, cm_capture.source_url, cm_capture.captured_on, cm_capture.snapshot_ref, cm_capture.site_allows, cm_capture.needs_login, cm_capture.is_that_rival]
+    workflow: collect-month#collect
+    how: Near the end of the month the researcher reads the pages listed for each rival of each active client, saves the text it read and records each thing seen, and each page found unchanged, as a capture with its address, the day and the saved copy.
+    if_fails: A page that forbids reading, needs a login or belongs to a similar name is still recorded, with that said, and the next step leaves it out. You see it in the brief's list of what could not be used.
+  - id: check
+    title: Check every capture and set the month on it
+    owner: owner
+    consumes: [cm_capture.source_url, cm_capture.captured_on, cm_capture.snapshot_ref, cm_capture.site_allows, cm_capture.needs_login, cm_capture.is_that_rival, cm_capture.price_number, cm_capture.price_currency, cm_capture.before]
+    produces: [cm_capture.state, cm_capture.month, cm_capture.reject_reason]
+    workflow: check-month#pass
+    checks: [capture_cited, capture_allowed, capture_same_rival, capture_fresh, price_readable, change_has_before, capture_says_something]
+    how: Code runs each check on each capture in turn, sets aside a capture that is the same as one already kept, and moves a capture that passes every one to checked. A capture that fails one is moved to rejected with the reason written on it.
+    if_fails: Nothing is changed by hand. A rejected capture stays on file with its reason and is listed in the brief under what could not be used.
+  - id: suggest
+    title: Write the things to consider
+    owner: analyst
+    consumes: [the client's checked captures of the month, cm_client.decisions]
+    produces: [cm_suggestion.client, cm_suggestion.text, cm_suggestion.confidence, cm_suggestion.evidence, cm_suggestion.made_on, cm_suggestion.month]
+    workflow: check-month#draft
+    checks: [suggestion_plain]
+    how: The analyst reads one client's checked captures and writes at most three suggestions, each tied to one capture. Code keeps a suggestion only if its capture is checked, is not an unchanged page and belongs to the same client, and its words promise nothing.
+    if_fails: A suggestion with no capture, with another client's capture, resting on an unchanged page or promising a result is dropped. The brief then says there are none.
+  - id: brief
+    title: Make the brief and ask for your yes
+    owner: owner
+    consumes: [cm_capture.state, cm_suggestion.state, cm_client.contact_name]
+    produces: [cm_brief.client, cm_brief.month, cm_brief.made_on]
+    workflow: prepare-briefs#send
+    checks: [no_accusations, inference_labelled]
+    approval: true
+    how: Once a month, for each active client with no brief yet for the month, code renders the letter from the records, runs the two checks on its words and prepares it for your approval. You read it line against the saved copies, take out what is weak, and approve it.
+    if_fails: A letter that accuses a rival or loses the label on the suggestions is not prepared and you are told why. A month that already has a brief makes no second one.
+  - id: correct
+    title: Take back a line that was wrong
+    owner: owner
+    consumes: [the client's report of a wrong line, the saved copy of that line]
+    produces: [cm_capture.retracted_why, cm_capture.state]
+    how: Open the saved copy of the line. If it was wrong, write why on the capture and mark it retracted, then write to the client yourself with the correction and say which line it replaces. A line that was right on the day it was read stays as it was.
+    if_fails: A capture cannot be marked retracted without the reason written on it. If you are not sure, leave it and ask the client for the page address it saw.
+  - id: bill
+    title: Bill last month
+    owner: owner
+    consumes: [cm_client.state]
+    produces: [the invoice for the month]
+    workflow: monthly-billing#issue_q
+    approval: true
+    how: On the first, code drafts each client's invoice for the month just ended, the monthly fee with part months as you chose. You issue each one; the covering note is written from the issued invoice and carries its PDF.
+    if_fails: An invoice that is already issued is not asked about again, and one that has no finished PDF is left for you to send yourself.
+
+checks:
+  - id: capture_cited
+    title: The capture has its page address, its day and a saved copy
+    applies_to: cm_capture
+    kind: rule
+    rule: "not empty(fields.source_url) and not empty(fields.captured_on) and not empty(fields.snapshot_ref)"
+    severity: block
+    fail: The capture has no page address, no day it was read or no saved copy, so nobody could check the line. It is left out.
+  - id: capture_allowed
+    title: The site allows readers and the page needed no login
+    applies_to: cm_capture
+    kind: rule
+    rule: "fields.site_allows == 'allowed' and not fields.needs_login"
+    severity: block
+    fail: The site's rules were not looked at or forbid reading, or the page needed a login. It is left out.
+  - id: capture_same_rival
+    title: The page is the named rival's own, and the rival belongs to this client
+    applies_to: cm_capture
+    kind: rule
+    rule: "fields.is_that_rival and competitor.client == fields.client and competitor.state == 'watching'"
+    severity: block
+    fail: The page may belong to a firm with a similar name, or the rival is another client's, or it is no longer watched. It is left out.
+  - id: capture_fresh
+    title: The page was read recently enough to call it this month's
+    applies_to: cm_capture
+    kind: rule
+    rule: "days_since(fields.captured_on) >= 0 and days_since(fields.captured_on) <= params.stale_days"
+    severity: block
+    fail: The day it was read is in the future or older than the days you set, so it cannot be called this month's. It is left out.
+  - id: price_readable
+    title: A price is a number with its currency
+    applies_to: cm_capture
+    kind: rule
+    rule: "fields.kind != 'price' or (not empty(fields.price_number) and fields.price_number > 0 and not empty(fields.price_currency))"
+    severity: block
+    fail: A price line has no readable number or no currency. It is left out; a price is never guessed.
+  - id: change_has_before
+    title: A change shows what was there before, or says it is a first look
+    applies_to: cm_capture
+    kind: rule
+    rule: "fields.kind == 'nothing_new' or fields.first_look or not empty(fields.before)"
+    severity: block
+    fail: The line says something changed but does not show what the page said before, and it is not marked as a first look. It is left out.
+  - id: capture_says_something
+    title: A line has words, unless it records an unchanged page
+    applies_to: cm_capture
+    kind: rule
+    rule: "fields.kind == 'nothing_new' or not empty(fields.what)"
+    severity: block
+    fail: The line says nothing about what the page shows. It is left out.
+  - id: suggestion_plain
+    title: A suggestion promises nothing
+    applies_to: cm_suggestion
+    kind: rule
+    rule: "not any_of(lower(fields.text), ['guarantee', 'will gain', 'sure to', 'certain to', '100%', 'will win'])"
+    severity: block
+    fail: The suggestion promises a result. It is dropped.
+  - id: no_accusations
+    title: The brief accuses no rival
+    applies_to: message
+    kind: rule
+    rule: "not any_of(lower(text), ['fraud', 'scam', 'cheat', 'fake ', 'dishonest', 'illegal', 'stole', 'liar'])"
+    severity: block
+    fail: The brief uses a word that accuses a rival of something. It states what the page shows and nothing about intent; change the lines before it goes.
+  - id: inference_labelled
+    title: The things to consider are labelled as our reading
+    applies_to: message
+    kind: rule
+    rule: "contains(lower(text), 'not seen on any page')"
+    severity: block
+    fail: The brief does not say that its suggestions were not seen on any page, so a reader could take them for facts.
+  - id: material_change
+    title: A line is worth the client's time
+    applies_to: cm_capture
+    kind: judge
+    rubric:
+      - The change could affect a decision the client named, and is not a wording tweak or a layout change.
+      - The line cannot be mixed up with a different firm of a similar name.
+    severity: warn
+    fail: The reviewer found the line weak; take it out before you approve the brief.
+
+evidence:
+  - id: saved-copy
+    what: The text of each page as it was read, saved by the researcher, with the page address and the day on the capture.
+    proves: What the page showed on the day it was read, so a line in a brief can be checked and a wrong one taken back.
+    kind: record
+    required_for: [collect, brief]
+  - id: letter-and-approval
+    what: The exact words of each brief and the owner's yes to them.
+    proves: That the client saw only a brief that its owner approved, and which captures it held.
+    kind: receipt
+    required_for: [brief]
+
+exceptions:
+  - id: login-or-forbidden
+    when: A rival's page asks for a login, or the site's rules forbid readers.
+    handled_by: owner
+    action: The page is left out and named in the brief. Look for the same facts on a public page of the rival, such as a press note or a listing the rival controls; never sign in and never ask a rival's staff.
+  - id: wrong-line
+    when: A client says a line in a brief is wrong, or you find it so.
+    handled_by: owner
+    action: Open the saved copy of that line. If it is wrong, mark the capture retracted with the reason, write to the client with the correction and say which line it replaces. A line that was right on the day it was read stays.
+  - id: similar-name
+    when: A page or a line may belong to a firm with a similar name to the rival.
+    handled_by: owner
+    action: Leave it out until you have confirmed from the rival's own site that it is the rival; add the other firm's name to the rival's list of names not to confuse.
+  - id: nothing-new
+    when: A month in which no page shows a change.
+    handled_by: owner
+    action: Send the brief anyway. It lists the pages that were looked at and found unchanged, which is worth knowing, and it says that a monthly read is not an alert.
+  - id: more-rivals
+    when: The client wants more rivals than the plan covers.
+    handled_by: owner
+    action: Agree another fee with the client first. The client is not started and nothing is read for the extra ones until it is agreed.
+  - id: blocked-site
+    when: A rival's site blocks the researcher from reading its pages.
+    handled_by: owner
+    action: Do not look for a way round. Record the page as not used, say so in the brief, and offer the client a different public page to watch.
+  - id: private-request
+    when: The client asks for something that is not public.
+    handled_by: owner
+    action: Refuse in writing and say what the brief does and does not hold; the client is declined and nothing is read.
+
+first_delivery:
+  - Answer the install questions; nothing is sent until you approve it.
+  - With your first client, read every page the researcher read yourself on the same day and compare it with the capture, before you approve the first brief.
+  - Time your minutes per rival, from the page to the approved line, before you quote the second client.
+  - Open the saved copy of at least five lines in the first brief and check each against its page address.
+  - After the first month, ask the client which lines it acted on and which pages it wanted watched that were not.

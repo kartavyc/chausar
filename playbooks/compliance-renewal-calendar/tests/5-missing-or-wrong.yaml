@@ -1,0 +1,158 @@
+# Each input here is missing or wrong, and each is refused or left open, with the client told in plain words which row and which column. Nothing from a refused list is kept. The people and dates are invented.
+id: missing-or-wrong
+title: A list with a blank date, a list with words where a date should be, a date read with nothing to show for it, an item closed with no number
+kind: missing_information
+fixtures: [fixtures/clients.yaml]
+steps:
+  - call:
+      op: files.write
+      input: {"path": "lotus/blank-date.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,yearly,,TL/22,renewal form\nFactory licence,Labour office,licence,yearly,15/03/2027,FL/09,\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:lotus"
+        path: "lotus/blank-date.csv"
+      choices: {"confirm_layout": "noted"}
+      expect: {}
+  - owner: {op: objects.layout_confirm, expect: {}}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:lotus"
+        path: "lotus/blank-date.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "rekha@lotuslane.example", "contains": "Nothing from it was kept"}
+      expect: {"output": {"count": 1}}
+  - next_day: {days: 1}
+  - call:
+      op: files.write
+      input: {"path": "lotus/wrong-words.csv", "text": "Item,Filed with or issued by,Filing or licence,How often,Next date or end date,Registration or licence number,Documents it needs\nTrade licence,Municipal licence office,licence,every year,after Diwali,TL/22,renewal form\nFactory licence,Labour office,licence,yearly,15/03/2027,FL/09,\n"}
+      expect: {}
+  - workflow:
+      id: take-register
+      input:
+        client_id: "$fixture:lotus"
+        path: "lotus/wrong-words.csv"
+      choices: {"to_accept": "noted"}
+      expect: {}
+  - approve: {expect: 1}
+  - call:
+      op: sandbox.outbox
+      input: {"to": "rekha@lotuslane.example", "contains": "Nothing from it was kept"}
+      expect: {"output": {"count": 2}}
+  - call:
+      op: objects.query
+      input: {"type": "rc_item", "where": [{"field": "client", "op": "eq", "value": "$fixture:lotus"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 5}}]}}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$fixture:lotus-draft"
+        source_url: ""
+        read_on: ""
+        due_on: ""
+      choices: {"missing": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-draft"}
+      expect: {"output": {"state": "draft"}}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$fixture:lotus-draft"
+        source_url: ""
+        read_on: "2027-03-15"
+        due_on: "2027-04-01"
+      choices: {"missing": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-draft"}
+      expect: {"output": {"state": "draft"}}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$fixture:lotus-draft"
+        source_url: "https://permits.example/page"
+        read_on: ""
+        due_on: "2027-04-01"
+      choices: {"missing": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-draft"}
+      expect: {"output": {"state": "draft"}}
+  - workflow:
+      id: verify-item
+      input:
+        item_id: "$fixture:lotus-draft"
+        source_url: "https://permits.example/page"
+        read_on: "2027-03-15"
+        due_on: ""
+      choices: {"missing": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-draft"}
+      expect: {"output": {"state": "draft"}}
+  - check: {id: item_checked, record: lotus-draft, expect: fail}
+  - check: {id: item_checked, record: lotus-gst, expect: pass}
+  - check: {id: read_recently, record: lotus-gst, expect: pass}
+  - check: {id: read_recently, record: lotus-old-read, expect: fail}
+  - check: {id: stale_page, record: lotus-old-read, expect: pass}
+  - check: {id: stale_page, record: lotus-gst, expect: fail}
+  - check: {id: evidence_on_done, record: lotus-done-bare, expect: fail}
+  - check: {id: evidence_on_done, record: lotus-gst, expect: pass}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$fixture:lotus-gst"
+        done_on: "2027-01-19"
+        ack_reference: ""
+      choices: {"no_number": "noted"}
+      expect: {}
+  - workflow:
+      id: record-done
+      input:
+        item_id: "$fixture:lotus-gst"
+        done_on: ""
+        ack_reference: "ARN-0304-1177"
+      choices: {"no_number": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-gst"}
+      expect: {"output": {"state": "checked"}}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-gst"}
+      expect: {"output": {"state": "checked"}}
+  - workflow:
+      id: record-extension
+      input:
+        item_id: "$fixture:lotus-gst"
+        new_due_on: "2027-02-05"
+        notification: ""
+      choices: {"missing": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:lotus-gst"}
+      expect: {"output": {"fields": {"due_on": "2027-03-04"}}}
+  - workflow:
+      id: start-client
+      input:
+        client_id: "$fixture:newco"
+      choices: {"not_ready": "noted"}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {"id": "$fixture:newco"}
+      expect: {"output": {"state": "onboarding"}}
+  - sent: {expect: 2}

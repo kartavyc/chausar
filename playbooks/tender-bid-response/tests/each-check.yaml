@@ -1,0 +1,61 @@
+# Every check of the playbook is run on a bid, document or price sheet made to fail it in one way and, where it can, one made to pass. The guards that keep
+# a bid from being called ready with something unchecked, and from being called submitted without the portal's acknowledgement, are asked directly. Nothing is sent.
+id: each-check
+title: "Each check passes what it should and stops what it should"
+kind: edge
+today: "2027-02-10"
+fixtures:
+  - fixtures/protections.yaml
+model: []
+steps:
+  - {"check": {"id": "bid_time_left", "record": "bid-a", "expect": "pass"}}
+  - {"check": {"id": "bid_time_left", "record": "bid-near", "expect": "fail"}}
+  - {"check": {"id": "bid_time_left", "record": "bid-past", "expect": "fail"}}
+  - {"check": {"id": "doc_attached", "record": "d-good", "expect": "pass"}}
+  - {"check": {"id": "doc_attached", "record": "d-no-file", "expect": "fail"}}
+  - {"check": {"id": "doc_format", "record": "d-good", "expect": "pass"}}
+  - {"check": {"id": "doc_format", "record": "d-jpg", "expect": "fail"}}
+  - {"check": {"id": "doc_format", "record": "d-big", "expect": "fail"}}
+  - {"check": {"id": "doc_format", "record": "d-no-size", "expect": "fail"}}
+  - {"check": {"id": "doc_current", "record": "d-good", "expect": "pass"}}
+  - {"check": {"id": "doc_current", "record": "d-expiry-ok", "expect": "pass"}}
+  - {"check": {"id": "doc_current", "record": "d-expired", "expect": "fail"}}
+  - {"check": {"id": "doc_name_matches", "record": "d-good", "expect": "pass"}}
+  - {"check": {"id": "doc_name_matches", "record": "d-name-case", "expect": "pass"}}
+  - {"check": {"id": "doc_name_matches", "record": "d-name", "expect": "fail"}}
+  - {"check": {"id": "doc_same_client", "record": "d-good", "expect": "pass"}}
+  - {"check": {"id": "doc_same_client", "record": "d-other-bid", "expect": "fail"}}
+  - {"check": {"id": "price_adds_up", "record": "p-good", "expect": "pass"}}
+  - {"check": {"id": "price_adds_up", "record": "p-sum", "expect": "fail"}}
+  - {"check": {"id": "price_adds_up", "record": "p-nototal", "expect": "fail"}}
+  - {"check": {"id": "price_is_clients", "record": "p-good", "expect": "pass"}}
+  - {"check": {"id": "price_is_clients", "record": "p-undecided", "expect": "fail"}}
+  - {"check": {"id": "reminder_first_due", "record": "bid-soon", "expect": "pass"}}
+  - {"check": {"id": "reminder_first_due", "record": "bid-soon-told", "expect": "fail"}}
+  - {"check": {"id": "reminder_first_due", "record": "bid-far", "expect": "fail"}}
+  - {"check": {"id": "reminder_first_due", "record": "bid-near", "expect": "fail"}}
+  - {"check": {"id": "reminder_last_due", "record": "bid-near", "expect": "pass"}}
+  - {"check": {"id": "reminder_last_due", "record": "bid-near-told", "expect": "fail"}}
+  - {"check": {"id": "reminder_last_due", "record": "bid-soon", "expect": "fail"}}
+  - {"check": {"id": "reminder_last_due", "record": "bid-past", "expect": "fail"}}
+  - {"check": {"id": "no_win_promise", "message": "first-note", "record": "mill", "expect": "pass"}}
+  # A checklist whose gap text promises a win is stopped.
+  - {"check": {"id": "no_win_promise", "message": "bid-checklist", "with": {"client": {"fields": {"contact_name": "Asha Kulkarni"}}, "docs": []}, "record": "bid-promise", "expect": "fail"}}
+  - {"check": {"id": "no_win_promise", "message": "bid-checklist", "with": {"client": {"fields": {"contact_name": "Asha Kulkarni"}}, "docs": []}, "record": "bid-a", "expect": "pass"}}
+  # A letter that does not say the client signs and uploads is stopped.
+  - {"check": {"id": "customer_signs", "message": "document-returned", "with": {"client": {"fields": {"contact_name": "Asha Kulkarni"}}, "docs": [{"fields": {"label": "PAN card", "reject_reason": "No file has been recorded for it, or its type is not known."}}]}, "record": "bid-a", "expect": "fail"}}
+  - {"check": {"id": "customer_signs", "message": "bid-checklist", "with": {"client": {"fields": {"contact_name": "Asha Kulkarni"}}, "docs": []}, "record": "bid-a", "expect": "pass"}}
+  # Two documents are still open and no price sheet is checked.
+  - {"transition": {"record": "bid-a", "event": "ready", "expect": "refused"}}
+  - {"transition": {"record": "bid-open", "event": "ready", "expect": "refused"}}
+  - {"transition": {"record": "bid-nodocs", "event": "ready", "expect": "refused"}}
+  - {"transition": {"record": "bid-noprice", "event": "ready", "expect": "refused"}}
+  - {"transition": {"record": "bid-unset", "event": "ready", "expect": "refused"}}
+  # Every document and the price sheet are checked, so this bid moves on.
+  - {"transition": {"record": "bid-b", "event": "ready", "expect": "ready"}}
+  # No acknowledgement is written, so the bid cannot be called submitted.
+  - {"transition": {"record": "bid-handed", "event": "submit", "expect": "refused"}}
+  # A bid that is not ready cannot be handed over.
+  - {"transition": {"record": "bid-a", "event": "hand_over", "expect": "refused"}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

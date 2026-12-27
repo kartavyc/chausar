@@ -1,0 +1,345 @@
+types:
+  - name: ss_practitioner
+    title: GST practitioner
+    plural: GST practitioners
+    icon: users
+    description: "A GST practitioner or CA firm that files returns for marketplace sellers, found by the weekly search and written to once, who may introduce sellers."
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: name, title: Person, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - {name: city, title: City, kind: text}
+      - {name: found_at, title: Public page the firm is listed on, kind: url}
+      - {name: found_through, title: How we found them, kind: text, help: "In words the practitioner would recognise, such as their firm's own website."}
+    states:
+      states:
+        - {name: found, explain: "Found by the weekly search; nothing sent yet."}
+        - {name: written, explain: Our one note to this firm is prepared or sent; no second note follows.}
+        - {name: talking, explain: They answered.}
+        - {name: referring, explain: They have introduced a seller., final: true}
+        - {name: declined, explain: "They said no, asked us not to write, or were already on file.", final: true}
+      transitions:
+        - {from: found, event: write, to: written, by: [system]}
+        - {from: found, event: drop, to: declined, by: [system]}
+        - {from: written, event: answered, to: talking, by: [system]}
+        - {from: written, event: introduced, to: referring, by: [system]}
+        - {from: talking, event: introduced, to: referring, by: [system]}
+        - {from: written, event: decline, to: declined, by: [owner, system]}
+        - {from: talking, event: decline, to: declined, by: [owner, system]}
+
+  - name: ss_seller
+    title: Seller
+    plural: Sellers
+    icon: store
+    description: "A marketplace seller that hires the desk, from the first introduction to the end of the engagement."
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Seller's trading name, kind: text, required: true}
+      - {name: contact_name, title: Who gets the report, kind: text, sensitive: true}
+      - {name: email, title: Email, kind: email, sensitive: true}
+      - name: source
+        title: How they came to us
+        kind: select
+        options: [practitioner, asked_us, own_network]
+      - {name: referred_by, title: Introduced by, kind: relation, to: ss_practitioner}
+      - {name: monthly_orders, title: Orders a month, kind: integer}
+      - {name: marketplaces_text, title: Marketplaces they sell on, kind: text}
+      - {name: downloads_reports, title: Can export the reports each month, kind: boolean}
+      - {name: gst_registered, title: GST registered, kind: boolean}
+      - {name: cash_sales_mixed, title: Cash or offline sales mixed into the same books, kind: boolean}
+      - {name: wants_figures_changed, title: Asked to change figures, kind: boolean, help: "Set when they ask for profit to look lower or higher than the files show."}
+      - {name: main_marketplace, title: Marketplace of the first reports, kind: select, options: [amazon, flipkart]}
+      - {name: claims_input_credit, title: Claims input credit on marketplace fees, kind: boolean, help: "Decides whether the GST on fees counts as a cost in the margin."}
+      - {name: gst_filed_by, title: Who files their GST, kind: text}
+      - {name: customer, title: Billed as, kind: relation, to: organisation, help: The organisation our invoices to this seller are made out to.}
+      - {name: address, title: Their address, kind: long_text, help: "Printed on your invoices to them. Ask them once."}
+      - {name: region, title: Their state, kind: text, help: "Decides the tax on your invoices when they have no GSTIN."}
+      - {name: gstin, title: Their GSTIN, kind: text, help: "Only if they are registered for GST."}
+    states:
+      states:
+        - {name: prospect, explain: "We have written once and wait for their answer."}
+        - {name: qualified, explain: Their situation fits; a proposal is waiting for the owner.}
+        - {name: proposed, explain: The proposal went out and we wait for a yes or no.}
+        - {name: onboarding, explain: "They agreed; collecting their answers, fee card and product costs."}
+        - {name: active, explain: Months are being reconciled and reported.}
+        - {name: declined, explain: "Not a fit for the desk, or they said no; nothing further is sent.", final: true}
+        - {name: ended, explain: "The engagement has finished; their files and figures stay with you.", final: true}
+      transitions:
+        - {from: prospect, event: qualify, to: qualified, guard: "not fields.wants_figures_changed and not fields.cash_sales_mixed", by: [system]}
+        - {from: prospect, event: decline, to: declined, by: [owner, system]}
+        - {from: qualified, event: propose, to: proposed, by: [owner, system]}
+        - {from: qualified, event: decline, to: declined, by: [owner, system]}
+        - {from: proposed, event: accept, to: onboarding, by: [owner, system]}
+        - {from: proposed, event: decline, to: declined, by: [owner, system]}
+        - {from: onboarding, event: start, to: active, guard: "not empty(fields.main_marketplace) and not empty(fields.contact_name)", by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: end, to: ended, by: [owner]}
+
+  - name: ss_month
+    title: Settlement month
+    plural: Settlement months
+    icon: calendar
+    description: "One seller's month on one marketplace, from the files expected to the report delivered. Its figures are written by the reconciliation and nowhere else."
+    title_field: month
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: text, required: true, help: "Written 2026-11."}
+      - {name: marketplace, title: Marketplace, kind: select, options: [amazon, flipkart], required: true}
+      - {name: due_on, title: Files due on, kind: date, required: true}
+      - {name: has_settlement, title: Settlement report accepted (rows and totals), kind: boolean}
+      - {name: has_orders, title: Orders file accepted, kind: boolean}
+      - {name: has_bank, title: Bank file accepted, kind: boolean}
+      - {name: has_ads, title: Ad spend file accepted, kind: boolean}
+      - {name: has_returns, title: Returns report accepted, kind: boolean}
+      - {name: last_chased_on, title: Last asked for missing files, kind: date}
+      - {name: reported_on, title: Report prepared on, kind: date}
+      - {name: orders_count, title: Orders read, kind: integer}
+      - {name: orders_paid, title: Orders with settlement rows, kind: integer}
+      - {name: orders_unpaid, title: Delivered orders with no settlement row after the wait, kind: integer}
+      - {name: orders_waiting, title: Orders still inside the payment wait, kind: integer}
+      - {name: orders_cancelled, title: Cancelled orders, kind: integer}
+      - {name: orders_in_transit, title: Orders not yet delivered, kind: integer}
+      - {name: unchecked_total, title: Settled on orders whose product is not on the fee card, kind: money}
+      - {name: not_due_expected, title: What the orders inside the wait should bring, kind: money}
+      - {name: bridge_unpaid, title: "Of the difference: orders not paid", kind: money}
+      - {name: bridge_fee, title: "Of the difference: fees above the fee card", kind: money}
+      - {name: bridge_tax, title: "Of the difference: tax collected above your rate", kind: money}
+      - {name: bridge_unknown, title: "Of the difference: rows for orders we do not have", kind: money}
+      - {name: bridge_not_explained, title: "Of the difference: not explained by any finding", kind: money}
+      - {name: settled_total, title: Paid by the marketplace for the orders, kind: money}
+      - {name: expected_total, title: What the orders should have paid, kind: money}
+      - {name: payouts_total, title: Payouts announced, kind: money}
+      - {name: bank_total, title: Credits found in the bank, kind: money}
+      - {name: closing_gap, title: Payouts announced that the bank does not show, kind: money}
+      - {name: bank_unexplained, title: Bank credits that tie to no payout, kind: money}
+      - {name: claimable_total, title: Listed as underpaid or wrongly charged, kind: money}
+      - {name: findings_count, title: Findings, kind: integer}
+      - {name: orders_without_card, title: Orders whose product is not on the fee card, kind: integer}
+      - {name: unmatched_lines, title: Settlement rows that match no order, kind: integer}
+    states:
+      states:
+        - {name: waiting, explain: Some of the month's files have not arrived.}
+        - {name: ready, explain: Every file the month needs is accepted.}
+        - {name: reconciled, explain: "Matched and worked out in code; the report is being prepared."}
+        - {name: reported, explain: The report is with the seller., final: true}
+        - {name: held, explain: "The owner holds the month, for example because the seller cannot supply a file.", final: true}
+      transitions:
+        - {from: waiting, event: files_in, to: ready, guard: "fields.has_settlement and fields.has_orders and fields.has_bank", by: [system]}
+        - {from: ready, event: reconcile, to: reconciled, by: [system]}
+        - {from: reconciled, event: report, to: reported, by: [system]}
+        - {from: waiting, event: hold, to: held, by: [owner]}
+
+  - name: ss_order
+    title: Order
+    plural: Orders
+    icon: package
+    description: "One order line from the seller's own orders report, with what the settlement rows paid for it and the verdict worked out in code."
+    title_field: order_id
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: order_id, title: Order id, kind: text, required: true}
+      - {name: sku, title: SKU, kind: text, required: true}
+      - {name: product_name, title: Product name, kind: text}
+      - {name: qty, title: Units, kind: integer, required: true}
+      - {name: order_date, title: Ordered on, kind: date}
+      - {name: status, title: Status as the report says, kind: text}
+      - {name: item_price, title: Price before tax, kind: money}
+      - {name: item_tax, title: Tax on the price, kind: money}
+      - {name: settled_net, title: Net settled, kind: money}
+      - {name: expected_net, title: Net it should have settled, kind: money}
+      - {name: difference, title: Difference, kind: money}
+      - name: verdict
+        title: Verdict
+        kind: select
+        options: [matched, underpaid, overpaid, unpaid, not_due, returned_ok, no_card_line, return_pending, cancelled]
+      - {name: line_refs, title: Settlement rows used, kind: long_text}
+
+  - name: ss_return
+    title: Return
+    plural: Returns
+    icon: undo
+    description: "One return from the seller's own returns report: whether the goods are back with the seller and what was refunded."
+    title_field: order_id
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: order_id, title: Order id, kind: text, required: true}
+      - {name: sku, title: SKU, kind: text}
+      - {name: qty, title: Units returned, kind: integer}
+      - {name: requested_on, title: Return requested on, kind: date}
+      - {name: delivered_back_on, title: Delivered back to the seller on, kind: date}
+      - {name: return_status, title: Status as the report says, kind: text}
+      - {name: refunded, title: Refunded to the buyer, kind: money}
+
+  - name: ss_line
+    title: Settlement line
+    plural: Settlement lines
+    icon: list
+    description: "What one settlement paid or took for one order, one kind of transaction: the rows of the marketplace's own settlement file for it added into one record. A line with no order is the settlement's own header, with its deposit date and total."
+    title_field: settlement_id
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: settlement_id, title: Settlement id, kind: text, required: true}
+      - {name: order_id, title: Order id, kind: text}
+      - {name: sku, title: SKU, kind: text}
+      - {name: line_kind, title: Kind of transaction, kind: text}
+      - {name: posted_on, title: Posted on, kind: date}
+      - {name: qty, title: Units, kind: integer}
+      - {name: taxable_value, title: Price before tax, kind: money}
+      - {name: item_tax, title: Tax on the price, kind: money}
+      - {name: commission, title: Commission, kind: money}
+      - {name: fixed_fee, title: Fixed closing fee, kind: money}
+      - {name: collection_fee, title: Collection fee, kind: money}
+      - {name: shipping_fee, title: Shipping fee, kind: money}
+      - {name: reverse_shipping_fee, title: Reverse shipping fee, kind: money}
+      - {name: fee_tax, title: GST on fees, kind: money}
+      - {name: tcs, title: Tax collected at source, kind: money}
+      - {name: tds, title: Tax deducted at source, kind: money}
+      - {name: adjustment, title: Other adjustment, kind: money}
+
+  - name: ss_payout
+    title: Settlement total
+    plural: Settlement totals
+    icon: banknote
+    description: "What the marketplace announced for one settlement: its deposit date and the total it says it pays, from the settlement report's own header row."
+    title_field: settlement_id
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: settlement_id, title: Settlement id, kind: text, required: true}
+      - {name: deposit_on, title: Deposit date, kind: date, required: true}
+      - {name: amount, title: Total announced, kind: money, required: true}
+
+  - name: ss_bank
+    title: Bank line
+    plural: Bank lines
+    icon: landmark
+    description: "One line of the seller's bank statement, with its sign: credits are money in. Only credits are used."
+    title_field: reference
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: credit_date, title: Date, kind: date, required: true}
+      - {name: amount, title: Amount, kind: money, required: true}
+      - {name: reference, title: Reference, kind: text}
+      - {name: narration, title: Narration, kind: text}
+
+  - name: ss_cost
+    title: Product cost
+    plural: Product costs
+    icon: tag
+    description: "What one unit of a SKU costs the seller to land, as the seller states it."
+    title_field: sku
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: sku, title: SKU, kind: text, required: true}
+      - {name: landed_cost, title: Landed cost of one unit, kind: money, required: true}
+
+  - name: ss_rate
+    title: Fee card line
+    plural: Fee card lines
+    icon: percent
+    description: "The fees the marketplace should charge for one SKU, copied from the seller's own fee statement. Percentages are kept as written and turned into basis points in code, which refuses what it cannot read."
+    title_field: sku
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - name: marketplace
+        title: Marketplace
+        kind: select
+        options: [amazon, flipkart]
+        required: true
+      - {name: sku, title: SKU, kind: text, required: true}
+      - {name: commission_pct, title: Commission as written, kind: text, required: true}
+      - {name: fixed_fee, title: Fixed fee per order, kind: money, required: true}
+      - {name: shipping_fee, title: Shipping fee per order, kind: money, required: true}
+      - {name: reverse_shipping_fee, title: Reverse shipping fee per return, kind: money, required: true}
+      - {name: fee_tax_pct, title: GST on fees as written, kind: text, required: true}
+
+  - name: ss_ads
+    title: Ad spend
+    plural: Ad spend
+    icon: megaphone
+    description: "What the seller spent on advertising one SKU in a month, from the seller's own ad report."
+    title_field: sku
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: sku, title: SKU, kind: text, required: true}
+      - {name: spend, title: Spend, kind: money, required: true}
+
+  - name: ss_margin
+    title: Margin of a product
+    plural: Margins of products
+    icon: chart
+    description: "One SKU's month, worked out in code from the order, settlement, cost and ad rows listed on it."
+    title_field: sku
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: sku, title: SKU, kind: text, required: true}
+      - {name: units_sold, title: Units delivered, kind: integer}
+      - {name: units_returned, title: Units returned, kind: integer}
+      - {name: product_name, title: Product name, kind: text}
+      - {name: units_lost, title: Returned units not back in stock, kind: integer}
+      - {name: units_unpaid, title: Units delivered and not paid after the wait, kind: integer}
+      - {name: units_waiting, title: Units delivered and still inside the payment wait, kind: integer}
+      - {name: revenue, title: Taxable revenue net of returns, kind: money}
+      - {name: fees, title: Fees and charges, kind: money}
+      - {name: ads, title: Ad spend, kind: money}
+      - {name: contribution, title: Left after fees and ads, kind: money}
+      - {name: product_cost, title: Cost of units sold and lost, kind: money}
+      - {name: margin, title: Margin after product cost, kind: money}
+      - {name: margin_bps, title: Margin in basis points of revenue, kind: integer}
+      - {name: cost_missing, title: No product cost on file, kind: boolean}
+      - {name: order_ids, title: Orders it adds up, kind: long_text}
+      - {name: unpaid_orders, title: Orders delivered and not paid, kind: long_text}
+      - {name: waiting_orders, title: Orders inside the payment wait, kind: long_text}
+
+  - name: ss_finding
+    title: Finding
+    plural: Findings
+    icon: alert
+    description: "One difference between what the files say should have happened and what did, with the rows behind it, the amount and what became of it."
+    title_field: headline
+    fields:
+      - {name: client, title: Seller, kind: relation, to: ss_seller, required: true}
+      - {name: month, title: Month, kind: relation, to: ss_month, required: true}
+      - {name: headline, title: Title, kind: text, required: true}
+      - name: kind
+        title: Kind
+        kind: select
+        options: [unpaid_order, fee_over_card, tcs_mismatch, return_not_received, payout_not_in_bank, row_without_order, closing_gap, unexplained_short, paid_above_card]
+        required: true
+      - {name: order_id, title: Order id, kind: text}
+      - {name: amount, title: Amount, kind: money, required: true}
+      - {name: expected, title: Expected, kind: money}
+      - {name: charged, title: Charged or paid, kind: money}
+      - {name: explanation, title: What the rows show, kind: long_text}
+      - {name: line_refs, title: Rows behind it, kind: long_text}
+      - {name: found_on, title: Found on, kind: date}
+      - {name: recovered_amount, title: Recovered, kind: money}
+      - {name: recovered_on, title: Recovered on, kind: date}
+      - {name: recovery_reference, title: Marketplace reference or bank reference of the recovery, kind: text}
+    states:
+      states:
+        - {name: open, explain: Listed for the seller to look at.}
+        - {name: to_claim, explain: The seller chose to raise it with the marketplace.}
+        - {name: claimed, explain: The seller says it was raised.}
+        - {name: recovered, explain: "Money came back and its reference is recorded.", final: true}
+        - {name: rejected, explain: The marketplace refused it., final: true}
+        - {name: dropped, explain: "The seller explained it or chose not to pursue it.", final: true}
+      transitions:
+        - {from: open, event: choose, to: to_claim, by: [owner]}
+        - {from: open, event: drop, to: dropped, by: [owner]}
+        - {from: to_claim, event: raised, to: claimed, by: [owner]}
+        - {from: to_claim, event: drop, to: dropped, by: [owner]}
+        - {from: claimed, event: recover, to: recovered, by: [system, owner]}
+        - {from: claimed, event: reject, to: rejected, by: [owner]}
+        - {from: to_claim, event: recover, to: recovered, by: [system, owner]}
+        - {from: open, event: recover, to: recovered, by: [system, owner]}
+        - {from: claimed, event: drop, to: dropped, by: [owner]}
+        - {from: open, event: reject, to: rejected, by: [owner]}
+

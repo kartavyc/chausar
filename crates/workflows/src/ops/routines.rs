@@ -1,0 +1,258 @@
+//! Routines: list, save, switch, run and look back.
+
+use super::runs::{RunWait, waits};
+use crate::engine::store::Run;
+use crate::hands::{self, same};
+use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
+use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, week};
+use crate::schedule::Schedule;
+use chausar_kernel::rusqlite::OptionalExtension;
+use chausar_kernel::{ById, Ctx, DAY, Effect, Empty, Facts, Ms, Op, Result, Setup, base};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutineRow {
+    /// Send back as `expected` to avoid acting on another editor's changes.
+    pub revision: String,
+    #[serde(flatten)]
+    pub routine: Routine,
+    pub last: Option<Log>,
+    /// The run going on now, and what it waits for.
+    pub run_id: Option<String>,
+    pub waits: Vec<RunWait>,
+    /// When it runs, what it looks at first and what it does, in full, a line each: what switching
+    /// it on says yes to.
+    pub reads: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutineHistoryQuery {
+    pub id: String,
+    /// 90 unless set.
+    #[serde(default)]
+    pub days: Option<u32>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct SchedulePreview {
+    pub words: String,
+    /// The next few times.
+    pub next: Vec<Ms>,
+    pub timezone: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutineChange {
+    pub id: String,
+    /// Revision from routines.list or routines.get.
+    #[serde(default)]
+    pub expected: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RoutineSwitchOn {
+    #[serde(default)]
+    pub expected: Option<String>,
+    pub id: String,
+    /// The `hash` of the routine you looked at. Refused when it has changed since, so a yes is only
+    /// ever for what was seen. The owner may leave it out.
+    #[serde(default)]
+    pub hash: Option<String>,
+    /// Sent by the routine's own screen once the owner read all it does there (`reads`): then even
+    /// what a playbook wrote becomes theirs. Counts only with the `hash` of what was read, for the
+    /// owner themselves, under no other yes.
+    #[serde(default)]
+    pub read: bool,
+}
+
+fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
+    let ws = ctx.workspace()?.to_string();
+    ctx.read(|c| {
+        let all = match only {
+            Some(id) => vec![routines::get(c, &ws, id)?],
+            None => routines::list(c, &ws, false)?,
+        };
+        all.into_iter()
+            .map(|r| {
+                let last = routines::history(c, &r.id, 0, 1)?.pop();
+                let run_id: Option<String> = c
+                    .query_row("SELECT id FROM workflow_runs WHERE routine_id=? AND state IN ('queued','running','waiting') ORDER BY created_at DESC LIMIT 1", [&r.id], |x| x.get(0))
+                    .optional()?;
+                let waits = run_id.as_deref().map(|id| waits(c, id)).transpose()?.unwrap_or_default();
+                let reads = r.body.lines();
+                Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, waits, reads })
+            })
+            .collect()
+    })
+}
+async fn save(ctx: Ctx, i: RoutineSave) -> Result<Routine> {
+    let ws = ctx.workspace()?.to_string();
+    let hands = routines::hands_after(&ctx, &i).await?;
+    routines::check(&ctx, &i, &hands).await?;
+    ctx.write(|tx| routines::save(tx, &ws, i, &hands))
+}
+/// What saving it allows. Switched on, it is a standing rule.
+fn save_facts(v: &Value) -> Facts {
+    let title = v["title"].as_str().unwrap_or("a routine").trim();
+    let off = v["paused"] == json!(true);
+    let body = serde_json::from_value::<RoutineBody>(v.clone()).ok();
+    let what = body.as_ref().map_or("What it does cannot be read.".into(), RoutineBody::words);
+    let on = if off { "switched off" } else { "and let it run by itself" };
+    Facts {
+        effect: (!off).then_some(Effect::Admin),
+        summary: Some(format!("Save the routine \"{title}\" {on}. {what}")),
+        content: body.and_then(|b| b.hash().ok()),
+        ..Default::default()
+    }
+}
+pub(super) async fn find(ctx: &Ctx, v: &Value) -> Result<Routine> {
+    let ws = ctx.workspace()?.to_string();
+    ctx.read(|c| routines::get(c, &ws, v["id"].as_str().unwrap_or_default()))
+}
+async fn resume_facts(ctx: Ctx, v: Value) -> Facts {
+    let found = find(&ctx, &v).await.ok();
+    let summary = match &found {
+        Some(r) => format!("Let the routine \"{}\" run by itself. {}", r.title, r.body.words()),
+        None => "Switch on a routine that cannot be found".into(),
+    };
+    Facts { summary: Some(summary), content: found.map(|r| r.hash), ..Default::default() }
+}
+fn switch(
+    ctx: &Ctx,
+    id: &str,
+    e: RoutineEvent,
+    seen: Option<&str>,
+    read: bool,
+    expected: Option<&str>,
+) -> Result<Routine> {
+    let ws = ctx.workspace()?.to_string();
+    ctx.write(|tx| {
+        let r = routines::get(tx, &ws, id)?;
+        r.check_revision(expected)?;
+        if e == RoutineEvent::Resume {
+            same(&ctx.actor, seen, &r.hash)?;
+        }
+        // Being there already is what was asked for.
+        let there = matches!(
+            (e, r.state),
+            (RoutineEvent::Pause, RoutineState::Paused)
+                | (RoutineEvent::Resume, RoutineState::Active | RoutineState::Failing)
+                | (RoutineEvent::Remove, RoutineState::Removed)
+        );
+        if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {
+            let left = hands::after_yes(&r.hands, read);
+            tx.execute(
+                "UPDATE routines SET hands=? WHERE id=?",
+                chausar_kernel::rusqlite::params![serde_json::to_string(&left)?, &r.id],
+            )?;
+        }
+        if there { Ok(r) } else { routines::switch(tx, &r, e) }
+    })
+}
+fn preview(ctx: &Ctx, s: Schedule) -> Result<SchedulePreview> {
+    let ws = ctx.workspace()?.to_string();
+    let now = ctx.k.now();
+    let tz = ctx.read(|c| Ok(base::workspace(c, &ws)?.timezone))?;
+    s.check(&tz, now)?;
+    let mut next = vec![];
+    let mut t = now;
+    while let (true, Some(n)) = (next.len() < 5, s.next(&tz, now, t)?) {
+        next.push(n);
+        t = n;
+    }
+    Ok(SchedulePreview { words: s.words(), next, timezone: s.zone(&tz)?.name().into() })
+}
+
+pub fn register(s: &mut Setup) {
+    s.machine::<RoutineMachine>();
+    let o = &mut s.ops;
+    o.add(
+        Op::write("routines.save", "Save a routine")
+            .describe("Something to do again and again, or once later: a schedule (cron, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. With `paused` it waits for the owner to switch it on.")
+            .facts(save_facts)
+            .shows_or(super::yes::save),
+        save,
+    );
+    o.add(Op::read("routines.list", "List routines"), |c: Ctx, _: Empty| async move { rows(&c, None) });
+    o.add(Op::read("routines.get", "Open a routine"), |c: Ctx, i: ById| async move {
+        Ok(rows(&c, Some(&i.id))?.remove(0))
+    });
+    o.add(
+        Op::write("routines.run_now", "Run a routine now")
+            .describe("Does it once, whatever its check says. Its next time stays the same.")
+            .facts_in(|c, v| async move {
+                let found = find(&c, &v).await.ok();
+                let summary = match &found {
+                    Some(r) => format!("Run the routine \"{}\" once now. {}", r.title, r.body.words()),
+                    None => "Run a routine that cannot be found".into(),
+                };
+                Facts {
+                    effect: Some(Effect::Act),
+                    summary: Some(summary),
+                    content: found.map(|r| r.hash),
+                    ..Default::default()
+                }
+            })
+            .shows_or(super::yes::run_now),
+        |c: Ctx, i: RoutineChange| async move {
+            let ws = c.workspace()?.to_string();
+            let r = c.read(|db| routines::get(db, &ws, &i.id))?;
+            r.check_revision(i.expected.as_deref())?;
+            routines::run_now(&c, r).await as Result<Run>
+        },
+    );
+    o.add(
+        Op::write("routines.pause", "Pause a routine").idempotent(),
+        |c: Ctx, i: RoutineChange| async move {
+            switch(&c, &i.id, RoutineEvent::Pause, None, false, i.expected.as_deref())
+        },
+    );
+    o.add(
+        Op::new(Effect::Admin, "routines.resume", "Switch a routine on")
+            .describe("It runs by itself from then on. Send back the `hash` of the routine as you saw it.")
+            .idempotent()
+            .facts_in(resume_facts)
+            .shows_or(super::yes::resume)
+            .ready(|c, v| async move {
+                let r = find(&c, &v).await?;
+                same(&c.actor, v["hash"].as_str(), &r.hash)
+            }),
+        |c: Ctx, i: RoutineSwitchOn| async move {
+            let read = hands::read_it(&c, i.read && i.hash.is_some());
+            switch(&c, &i.id, RoutineEvent::Resume, i.hash.as_deref(), read, i.expected.as_deref())
+        },
+    );
+    o.add(
+        Op::write("routines.remove", "Remove a routine")
+            .describe("It stops and leaves the list. Its history is kept.")
+            .idempotent(),
+        |c: Ctx, i: RoutineChange| async move {
+            switch(&c, &i.id, RoutineEvent::Remove, None, false, i.expected.as_deref())
+        },
+    );
+    o.add(
+        Op::read("routines.history", "Look back at a routine")
+            .describe("Every time it came round, newest first, including the times there was nothing to do."),
+        |c: Ctx, i: RoutineHistoryQuery| async move {
+            let ws = c.workspace()?.to_string();
+            let from = c.k.now() - Ms::from(i.days.unwrap_or(90)) * DAY;
+            c.read(|db| {
+                let r = routines::get(db, &ws, &i.id)?;
+                routines::history(db, &r.id, from, i.limit.unwrap_or(200).clamp(1, 2000))
+            }) as Result<Vec<Log>>
+        },
+    );
+    o.add(Op::read("routines.week", "Show what runs by itself on a calendar").describe("Routines and scheduled workflows between `from` and `from` plus `days`, past ones with what happened."), |c: Ctx, i: week::WeekQuery| async move {
+        let ws = c.workspace()?.to_string();
+        let now = c.k.now();
+        c.read(|db| week::week(db, &ws, &i, now))
+    });
+    o.add(
+        Op::read("routines.schedule_preview", "Read a schedule back")
+            .describe("A schedule in words, with its next five times."),
+        |c: Ctx, i: Schedule| async move { preview(&c, i) },
+    );
+    s.ops.export::<LogOutcome>();
+}

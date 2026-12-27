@@ -1,0 +1,47 @@
+# A reminder for one client's invoice may leave only from that client's own mailbox. Asking for
+# another client's is refused in code, and so is the business's own account. The mailboxes are
+# marked as each client's by the scenario, standing in for the owner as a test.
+id: another-clients-mailbox
+title: A reminder cannot leave from another client's mailbox
+kind: edge
+fixtures: [fixtures/clients.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_oak, con_kale]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_oak, to: {type: od_client, id: $fixture:oak}}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_kale, to: {type: od_client, id: $fixture:kale}}, expect: {}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: nisha@laxmiinteriors.example
+        text: Invoice OJ-210 is still unpaid.
+        purpose: payment_reminder
+        about: {type: od_invoice, id: $fixture:oak-1}
+        basis: {type: od_invoice, id: $fixture:oak-1}
+        from: {whose: {type: od_client, id: $fixture:kale}}
+      expect: {output: {blocks: [{code: sender_client}]}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: nisha@laxmiinteriors.example
+        text: Invoice OJ-210 is still unpaid.
+        purpose: payment_reminder
+        about: {type: od_invoice, id: $fixture:oak-1}
+        basis: {type: od_invoice, id: $fixture:oak-1}
+        from: {connection_id: con_kale}
+      expect: {output: {blocks: [{code: sender_client}]}}
+  - call:
+      op: outreach.preflight
+      input:
+        channel: email
+        to: nisha@laxmiinteriors.example
+        text: Invoice OJ-210 is still unpaid.
+        purpose: payment_reminder
+        about: {type: od_invoice, id: $fixture:oak-1}
+        basis: {type: od_invoice, id: $fixture:oak-1}
+        from: {whose: {type: od_client, id: $fixture:oak}}
+      expect: {}
+  - workflow: {id: reminder-run, expect: {}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}

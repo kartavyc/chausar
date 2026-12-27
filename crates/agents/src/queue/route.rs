@@ -1,0 +1,285 @@
+//! Direct one waiting message without releasing its neighbours.
+use super::*;
+use chausar_kernel::{Op, Setup};
+
+#[derive(Deserialize, JsonSchema)]
+struct QueueSteer {
+    id: String,
+    expected_text: String,
+    expected_run_id: String,
+    expected_turn: u32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct QueueNewChat {
+    id: String,
+    expected_text: String,
+    expected_agent_id: String,
+}
+
+fn waiting(tx: &Tx, c: &Ctx, id: &str, text: &str) -> Result<(QueuedMessage, Conversation)> {
+    let ws = c.workspace()?;
+    let m = item(tx, ws, id)?;
+    ops::require_author(c, &m.sender)?;
+    // A workflow written by a teammate can have their sender label. It is still the
+    // workflow's work, with its own limits. Never turn it into a direct instruction.
+    let allowed = match (&c.actor, m.actor.as_ref()) {
+        (Actor::Owner, Some(Actor::Owner)) => true,
+        (Actor::Person { device_id, .. }, Some(Actor::Person { .. })) => {
+            tx.member_can_write(device_id, ws)?
+        }
+        _ => false,
+    };
+    if !allowed {
+        return Err(Error::new(Code::Denied, "Only the author can change a waiting message."));
+    }
+    let conv = conversation::in_workspace(tx, ws, &m.conversation_id)?;
+    if m.state == QueueState::AfterStop {
+        return Err(Error::conflict("Choose Send again to release this message after Stop."));
+    }
+    if m.state != QueueState::Waiting || text != m.text {
+        return Err(Error::conflict("This message changed or is on hold. Check the queue again."));
+    }
+    if conv.state != ConversationState::Open || conv.kind == ConversationKind::Work {
+        return Err(Error::conflict("Open or resume the chat before moving this message."));
+    }
+    if m.to.len() > 1 || m.to.iter().any(|id| !conv.agent_ids.contains(id)) {
+        return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+    }
+    request::check(tx, &conv, &m)?;
+    Ok((m, conv))
+}
+
+pub(super) struct Push {
+    run: String,
+    turn: u32,
+    input: i64,
+    words: String,
+}
+
+impl Push {
+    pub(super) fn offer(self, live: &Live, sent: &mut MessageSent) {
+        // If this turn just ended, the next one may already have taken the saved input.
+        // Never push into that turn again.
+        if !live.push(&self.run, self.turn, self.input, self.words) {
+            sent.reason =
+                Some("This reply could not take the message. It was saved for the next turn.".into());
+        }
+    }
+}
+
+// Same delivery path for a fresh correction and one selected in the queue. Save it
+// first so that a crash or a late acknowledgement cannot silently lose the words.
+pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Result<(MessageSent, Push)> {
+    message::insert(
+        tx,
+        NewMessage {
+            id: Some(m.id.clone()),
+            reply_to: m.reply_to.clone(),
+            state: MessageState::Complete,
+            ..NewMessage::new(
+                &r.workspace_id,
+                &r.conversation_id,
+                &m.sender,
+                vec![Part::text(m.text.clone())],
+            )
+        },
+    )?;
+    hand::join(tx, r, actor)?;
+    waits::tell(tx, &r.id, kind::MESSAGE, Some(&m.id), &m.text)?;
+    let push = Push {
+        run: r.id.clone(),
+        turn: r.turn,
+        input: tx.last_insert_rowid(),
+        words: mark::said(tx, &m.sender, &m.text),
+    };
+    Ok((
+        MessageSent {
+            message_id: m.id.clone(),
+            run_id: Some(r.id.clone()),
+            delivery: Delivery::Steered,
+            reason: None,
+        },
+        push,
+    ))
+}
+
+fn reviewed_reply(tx: &Tx, c: &Ctx, i: &QueueSteer, m: &QueuedMessage, conv: &Conversation) -> Result<Run> {
+    let who = speakers(tx, conv, &m.text, &m.to, m.reply_to.as_deref(), None)?;
+    if !conv
+        .active
+        .iter()
+        .any(|r| r.id == i.expected_run_id && r.turn == i.expected_turn && r.state == RunState::Working)
+        || !run::holds(tx, &i.expected_run_id, i.expected_turn)?
+    {
+        return Err(Error::conflict("The reply changed. Check the queue again."));
+    }
+    let r = run::in_workspace(tx, &conv.workspace_id, &i.expected_run_id)?;
+    if r.kind != RunKind::Chat
+        || who.as_slice() != std::slice::from_ref(&r.agent_id)
+        || Hand::of(tx, &c.actor)?.is_below(&r)
+        || agent::in_workspace(tx, &conv.workspace_id, &r.agent_id)?.state != agent::AgentState::Active
+    {
+        return Err(Error::conflict("This reply cannot take that message. It is still in line."));
+    }
+    Ok(r)
+}
+
+fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
+    let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
+    let (mut sent, push) = c.write(|tx| {
+        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        if m.requested_tool.is_some()
+            || !m.files.is_empty()
+            || !m.skills.is_empty()
+            || m.text.trim().is_empty()
+        {
+            return Err(Error::invalid("Only text can join a reply in progress."));
+        }
+        let r = reviewed_reply(tx, &c, &i, &m, &conv)?;
+        if !live.steerable(&r.id, r.turn) {
+            return Err(Error::conflict("This reply cannot take that message. It is still in line."));
+        }
+        tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+        let result = prepare(tx, &m, &r, &c.actor)?;
+        changed(tx, &conv.workspace_id, &conv.id)?;
+        Ok(result)
+    })?;
+    push.offer(&live, &mut sent);
+    Ok(sent)
+}
+
+/// An interrupt is for one live reply, not whatever happens to be running when
+/// the click arrives. Validate, reorder and stop in one writer transaction.
+fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
+    c.write(|tx| {
+        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        if conv.active.len() != 1 {
+            return Err(Error::conflict("The reply changed. Check the queue again."));
+        }
+        let r = reviewed_reply(tx, &c, &i, &m, &conv)?;
+        if r.parent_run_id.is_some() || (c.actor != Actor::Owner && Sender::of(&r.actor) != m.sender) {
+            return Err(Error::conflict("This reply cannot take that message. It is still in line."));
+        }
+        tx.execute(
+            "UPDATE queued_messages SET position=(
+               SELECT min(position)-1 FROM queued_messages WHERE conversation_id=?1
+             ) WHERE id=?2",
+            params![conv.id, m.id],
+        )?;
+        // Ending the run delivers the first eligible message. Do not hold or
+        // release any other messages, including ones being edited elsewhere.
+        flow::stop(tx, &r.id, "You sent something more urgent", false)?;
+        changed(tx, &conv.workspace_id, &conv.id)?;
+        Ok(chausar_kernel::DONE)
+    })
+}
+
+fn new_chat(c: Ctx, i: QueueNewChat) -> Result<Conversation> {
+    let ws = c.workspace()?;
+    c.write(|tx| {
+        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        if m.reply_to.is_some()
+            || conv.kind == ConversationKind::Group
+            || conv.agent_ids.as_slice() != std::slice::from_ref(&i.expected_agent_id)
+            || agent::in_workspace(tx, ws, &i.expected_agent_id)?.state != agent::AgentState::Active {
+            return Err(Error::conflict("Only a separate message for one active agent can start a new chat."));
+        }
+        // Preserve the selected provider and original attachment revisions. No parent,
+        // copied transcript, quotes or hidden context from the original conversation.
+        let child = conversation::create(tx, ws, conversation::ConversationCreate {
+            agent_ids: conv.agent_ids,
+            ..Default::default()
+        })?;
+        if conv.choice.is_some() {
+            tx.execute(
+                "UPDATE conversations SET ai_choice=(SELECT ai_choice FROM conversations WHERE id=?) WHERE id=?",
+                params![conv.id, child.id],
+            )?;
+        }
+        tx.advance::<QueueMachine>(&m.id, QueueEvent::Deliver, None)?;
+        deliver(tx, &child, &m)?;
+        changed(tx, ws, &conv.id)?;
+        flow::next(tx, &child.id)?;
+        flow::next(tx, &conv.id)?;
+        conversation::get_for(tx, &child.id, conversation::reader(&c, tx)?.as_ref())
+    })
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct GuideHelper {
+    id: String,
+    expected_turn: u32,
+    text: String,
+}
+
+// This instruction is for one particular active attempt. Never convert it into
+// a top-level task or another message for whoever happens to be working now.
+fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
+    let ws = c.workspace()?;
+    let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
+    let text = needed(&i.text, "A message needs some words.")?;
+    if text.chars().count() > 4000 {
+        return Err(Error::invalid("Keep your guidance under 4,000 characters."));
+    }
+    let (mut sent, push) = c.write(|tx| {
+        let r = run::in_workspace(tx, ws, &i.id)?;
+        let allowed = match &c.actor {
+            Actor::Owner => true,
+            Actor::Person { device_id, .. } => tx.member_can_write(device_id, ws)?,
+            _ => false,
+        };
+        if !allowed
+            || r.turn != i.expected_turn
+            || !run::holds(tx, &i.id, r.turn)?
+            || !run::helpers::guide_allowed(tx, ws, &i.id)?
+            || Hand::of(tx, &c.actor)?.is_below(&r)
+            || !live.steerable(&i.id, r.turn)
+        {
+            return Err(Error::conflict(
+                "This agent can no longer take that guidance. Check the task before trying again.",
+            ));
+        }
+        let message = QueuedMessage {
+            id: new_id("msg"),
+            conversation_id: r.conversation_id.clone(),
+            text,
+            sender: Sender::of(&c.actor),
+            actor: Some(c.actor.clone()),
+            to: vec![r.agent_id.clone()],
+            files: vec![],
+            skills: vec![],
+            expect_skills: None,
+            requested_tool: None,
+            reply_to: None,
+            state: QueueState::Waiting,
+            reason: String::new(),
+            created_at: c.k.now(),
+        };
+        prepare(tx, &message, &r, &c.actor)
+    })?;
+    push.offer(&live, &mut sent);
+    Ok(sent)
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::write("messages.queue_now", "Send a queued message now")
+            .describe("Stop the work in progress in that conversation and deliver this message at once.")
+            .ui_only()
+            .for_team(),
+        |c: Ctx, i: QueueSteer| async move { interrupt(c, i) },
+    );
+    s.ops.add(
+        Op::write("runs.guide", "Guide a working agent").ui_only().for_team(),
+        |c: Ctx, i: GuideHelper| async move { guide(c, i) },
+    );
+    s.ops.add(
+        Op::write("messages.queue_steer", "Add a waiting message to the current reply").ui_only().for_team(),
+        |c: Ctx, i: QueueSteer| async move { steer(c, i) },
+    );
+    s.ops.add(
+        Op::write("messages.queue_new_chat", "Move a waiting message to a new chat").ui_only().for_team(),
+        |c: Ctx, i: QueueNewChat| async move { new_chat(c, i) },
+    );
+}

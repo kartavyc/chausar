@@ -1,0 +1,22 @@
+# The same round runs twice at once and again the next day. Each letter is prepared once. Every
+# approval is the scenario's, standing in for the owner as a test.
+id: the-round-twice
+title: The desk goes round twice at once
+kind: duplicate
+steps:
+  - call:
+      op: "careers.lead_submit"
+      input: {"name": "Tariq Shaikh", "phone": "+447700900125", "is_adult": true, "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form", "form": {"email": "tariq@shaikh.example", "city": "Bengaluru", "current_role": "Billing analyst", "current_company": "Zenith Corp", "years": 4, "switch": "new_field", "target_field": "Product management", "why": "I want to build the product, not only run it."}}
+      expect: {"output": {"ok": true}}
+  - workflow: {"id": "new-sign-up", "expect": {}}
+  - owner:
+      op: "careers.lead_pick"
+      input: {"name": "Tariq Shaikh"}
+      expect: {"output": {"name": "Tariq Shaikh"}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 1}
+  - next_day: {"days": 1}
+  - workflow: {"id": "desk-round", "expect": {}}
+  - approve: {"expect": 0}
+  - sent: {"expect": 1}

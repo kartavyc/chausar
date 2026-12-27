@@ -1,0 +1,8 @@
+id: start
+title: The owner starts a client
+kind: normal
+fixtures: [fixtures/shop.yaml]
+steps:
+  - workflow: {id: welcome, input: {client_id: "$fixture:asha"}, choices: {ask: start}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:asha"}, expect: {output: {state: active}}}
+  - render: {message: welcome, record: asha, expect: {contains: [Tidy Books Test]}}

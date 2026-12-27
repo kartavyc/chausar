@@ -1,0 +1,126 @@
+import { SavedTool } from "./use-tool-choice";
+import { Archive, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { t } from "@/i18n";
+import { Button, Dialog, IconButton, useStore } from "@/kit";
+import { type DraftStore, removeSaved, restore } from "./drafts";
+
+export function DraftTools({
+  source,
+  save,
+  busy,
+  focus,
+}: {
+  source: DraftStore;
+  save?: () => void;
+  busy: boolean;
+  focus: () => void;
+}) {
+  const [open, show] = useState(false);
+  const [deleting, ask] = useState("");
+  const { saved, text, files, skill, tool, replyTo, unsaved } = useStore(source);
+  const doubtful = saved.some((s) => s.uncertain);
+  const full = Boolean(replyTo !== undefined || text || files.length || skill || tool);
+  if (busy || (!save && !saved.length && !unsaved)) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm text-fg2">
+      {unsaved && (
+        <p role="alert" className="w-full text-fail">
+          {t("This device could not save the draft. Copy your text before leaving.")}
+        </p>
+      )}
+      {doubtful && (
+        <p role="status" className="w-full">
+          {t("Delivery was not confirmed. Check the conversation before sending again.")}
+        </p>
+      )}
+      {save && !unsaved && (
+        <Button kind="ghost" size="sm" icon={Archive} onClick={save} title={t("Set aside this draft")}>
+          {t("Set aside")}
+        </Button>
+      )}
+      {saved.length > 0 && (
+        <Button size="sm" onClick={() => show(true)}>
+          {t("Saved drafts ({n})", { n: saved.length })}
+        </Button>
+      )}
+      {open && (
+        <Dialog
+          open
+          onOpenChange={show}
+          title={t("Saved drafts")}
+          about={
+            full
+              ? t("Opening one sets your current draft aside. Nothing is sent.")
+              : t("Only on this device, for this chat.")
+          }
+        >
+          <ul className="divide-y divide-line">
+            {saved.map((entry) => (
+              <li key={entry.id} className="flex flex-col gap-2 py-3">
+                {entry.uncertain && (
+                  <span className="text-sm font-medium text-fail">{t("Delivery not confirmed")}</span>
+                )}
+                {entry.replyTo !== undefined && <p className="text-sm text-fg2">{t("Reply to a message")}</p>}
+                {entry.tool && (
+                  <p className="truncate text-sm text-fg2">
+                    {t("Requested tool")} · <SavedTool request={entry.tool} />
+                  </p>
+                )}
+                {entry.skill && (
+                  <p className="truncate text-sm text-fg2">
+                    {t("Requested skill")} · {entry.skill.name}
+                  </p>
+                )}
+                {entry.text && <p className="line-clamp-4 whitespace-pre-wrap wrap-anywhere">{entry.text}</p>}
+                {!!entry.files.length && (
+                  <p className="truncate text-sm text-mute">{entry.files.map((f) => f.name).join(", ")}</p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {deleting === entry.id ? (
+                    <>
+                      <Button
+                        size="sm"
+                        kind="danger"
+                        onClick={() => {
+                          removeSaved(source, entry.id);
+                          ask("");
+                          if (saved.length === 1) show(false);
+                        }}
+                      >
+                        {t("Delete draft")}
+                      </Button>
+                      <Button size="sm" onClick={() => ask("")}>
+                        {t("Cancel")}
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={full && !save}
+                        onClick={() => {
+                          restore(source, entry.id);
+                          show(false);
+                          requestAnimationFrame(focus);
+                        }}
+                      >
+                        {t("Open draft")}
+                      </Button>
+                      <IconButton
+                        icon={Trash2}
+                        size="sm"
+                        label={t("Delete draft")}
+                        onClick={() => ask(entry.id)}
+                      />
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
+      )}
+    </div>
+  );
+}

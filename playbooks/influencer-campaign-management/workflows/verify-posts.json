@@ -1,0 +1,582 @@
+{
+ "id": "verify-posts",
+ "title": "Check each live post yourself",
+ "summary": "Each working day code lists the posts a creator says are live. You open each one in the app as an ordinary viewer and say whether the ad label is visible, missing, or the post is gone. Nothing reads the post for you. A missing label goes back to the creator kindly; a removed post holds the unpaid parts of the fee.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "posted",
+    "kind": "tool",
+    "title": "Posts the creator says are live",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "posted"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.posted.output.rows }}"
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.creator }}"
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "decide",
+    "kind": "human",
+    "title": "Look at the live post",
+    "config": {
+     "question": "Open {{ item.fields.post_url }} yourself. Is the ad label visible in the post? Post: {{ item.title }}.",
+     "choices": [
+      {
+       "id": "ok",
+       "label": "The label is there"
+      },
+      {
+       "id": "missing",
+       "label": "The label is missing"
+      },
+      {
+       "id": "gone",
+       "label": "I cannot find the post"
+      },
+      {
+       "id": "later",
+       "label": "I will look later"
+      }
+     ],
+     "details": "{{ item.fields.post_url }}"
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "seen",
+    "kind": "tool",
+    "title": "Record that you saw it",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "label_seen_live": true,
+       "verified_on": "{{ today }}",
+       "verified_by": "{{ settings.params.owner_name }}",
+       "label_right_first_time": "{{ not item.fields.label_fix_asked_on }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "proof",
+    "kind": "tool",
+    "title": "Seen and recorded",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "label_seen_on_post",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "proved",
+    "kind": "condition",
+    "title": "Recorded?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.proof.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "verified",
+    "kind": "tool",
+    "title": "The post is verified",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "verify"
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreement_day",
+    "kind": "tool",
+    "title": "Note the day on the agreement",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.fields.agreement }}",
+      "fields": {
+       "last_verified_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "ask_day",
+    "kind": "tool",
+    "title": "Note that the label was asked for",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "label_fix_asked_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "label_missing",
+    "kind": "tool",
+    "title": "The label is missing",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "label_missing"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix_note",
+    "kind": "tool",
+    "title": "Ask the creator to add it",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "label-fix"
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.fix_note.output.subject }}",
+        "text": "{{ nodes.fix_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone_day",
+    "kind": "tool",
+    "title": "Note the day it was gone",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "missing_on": "{{ today }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone",
+    "kind": "tool",
+    "title": "The post is gone",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "remove"
+     }
+    },
+    "position": {
+     "x": 4200,
+     "y": 0
+    }
+   },
+   {
+    "id": "unpaid",
+    "kind": "tool",
+    "title": "Payments not yet paid",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_payment",
+      "where": [
+       {
+        "field": "agreement",
+        "op": "eq",
+        "value": "{{ item.fields.agreement }}"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "planned",
+         "due"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 4480,
+     "y": 0
+    }
+   },
+   {
+    "id": "hold_each",
+    "kind": "each",
+    "title": "For each",
+    "config": {
+     "items": "{{ nodes.unpaid.output.rows }}"
+    },
+    "position": {
+     "x": 4760,
+     "y": 0
+    }
+   },
+   {
+    "id": "hold",
+    "kind": "tool",
+    "title": "Hold it",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "hold"
+     }
+    },
+    "position": {
+     "x": 5040,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone_note",
+    "kind": "tool",
+    "title": "Ask the creator what happened",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "post-missing-query"
+     }
+    },
+    "position": {
+     "x": 5320,
+     "y": 0
+    }
+   },
+   {
+    "id": "gone_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.creator.output.fields.email }}",
+       "name": "{{ nodes.creator.output.fields.name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "follow_up",
+      "steps": [
+       {
+        "subject": "{{ nodes.gone_note.output.subject }}",
+        "text": "{{ nodes.gone_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_deliverable",
+       "id": "{{ item.id }}"
+      },
+      "stop_on": [
+       "state:cancelled",
+       "state:missed"
+      ]
+     }
+    },
+    "position": {
+     "x": 5600,
+     "y": 0
+    }
+   },
+   {
+    "id": "next",
+    "kind": "end",
+    "title": "Next post",
+    "config": {},
+    "position": {
+     "x": 5880,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Checked",
+    "config": {},
+    "position": {
+     "x": 6160,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "posted"
+   },
+   {
+    "from": "posted",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "creator",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "creator",
+    "to": "decide"
+   },
+   {
+    "from": "decide",
+    "to": "seen",
+    "port": "ok"
+   },
+   {
+    "from": "decide",
+    "to": "ask_day",
+    "port": "missing"
+   },
+   {
+    "from": "decide",
+    "to": "gone_day",
+    "port": "gone"
+   },
+   {
+    "from": "decide",
+    "to": "next",
+    "port": "later"
+   },
+   {
+    "from": "seen",
+    "to": "proof"
+   },
+   {
+    "from": "proof",
+    "to": "proved"
+   },
+   {
+    "from": "proved",
+    "to": "verified",
+    "port": "yes"
+   },
+   {
+    "from": "proved",
+    "to": "next",
+    "port": "no"
+   },
+   {
+    "from": "verified",
+    "to": "agreement_day"
+   },
+   {
+    "from": "agreement_day",
+    "to": "next"
+   },
+   {
+    "from": "ask_day",
+    "to": "label_missing"
+   },
+   {
+    "from": "label_missing",
+    "to": "fix_note"
+   },
+   {
+    "from": "fix_note",
+    "to": "fix_send"
+   },
+   {
+    "from": "fix_send",
+    "to": "next"
+   },
+   {
+    "from": "gone_day",
+    "to": "gone"
+   },
+   {
+    "from": "gone",
+    "to": "gone_note"
+   },
+   {
+    "from": "gone_note",
+    "to": "gone_send"
+   },
+   {
+    "from": "gone_send",
+    "to": "unpaid"
+   },
+   {
+    "from": "unpaid",
+    "to": "hold_each"
+   },
+   {
+    "from": "hold_each",
+    "to": "hold",
+    "port": "item"
+   },
+   {
+    "from": "hold_each",
+    "to": "next",
+    "port": "done"
+   }
+  ]
+ }
+}

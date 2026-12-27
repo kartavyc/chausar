@@ -1,0 +1,359 @@
+{
+ "id": "final-report",
+ "title": "Report honestly at the end of a campaign",
+ "summary": "When every agreement is finished, code counts the posts checked live, the posts on time and those with the ad label right first time, and lists every post and every figure with its source and date. The report says what could not be checked. You approve it; once it is sent the campaign closes and the invoice can be made.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.campaign_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "posts",
+    "kind": "tool",
+    "title": "Its posts",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_deliverable",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ trigger.campaign_id }}"
+       }
+      ],
+      "limit": 500,
+      "sort": [
+       {
+        "field": "due_on",
+        "dir": "asc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "results",
+    "kind": "tool",
+    "title": "Its figures",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_result",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ trigger.campaign_id }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "fee_rows",
+    "kind": "tool",
+    "title": "Fees the creators agreed that the brand may see",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_agreement",
+      "where": [
+       {
+        "field": "campaign",
+        "op": "eq",
+        "value": "{{ trigger.campaign_id }}"
+       },
+       {
+        "field": "brand_sees",
+        "op": "eq",
+        "value": "posts_results_and_fee"
+       },
+       {
+        "field": "state",
+        "op": "in",
+        "value": [
+         "working",
+         "complete"
+        ]
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "Write the report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.campaign_id }}",
+      "message": "campaign-report",
+      "with": {
+       "posts": "{{ nodes.posts.output.rows }}",
+       "results": "{{ nodes.results.output.rows }}",
+       "fee_rows": "{{ nodes.fee_rows.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ trigger.campaign_id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ trigger.campaign_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ nodes.campaign.output.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "close",
+    "kind": "tool",
+    "title": "Close the campaign",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.campaign_id }}",
+      "event": "close"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "end_brand",
+    "kind": "tool",
+    "title": "The brand's campaign is done",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.campaign.output.fields.brand }}",
+      "event": "end"
+     }
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The report failed a check",
+    "config": {
+     "question": "The final report failed a check, so it was not prepared. Look at it.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.report.output.body }}"
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The report waits for your approval",
+    "config": {},
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "posts"
+   },
+   {
+    "from": "posts",
+    "to": "results"
+   },
+   {
+    "from": "results",
+    "to": "fee_rows"
+   },
+   {
+    "from": "fee_rows",
+    "to": "report"
+   },
+   {
+    "from": "report",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "send",
+    "to": "close"
+   },
+   {
+    "from": "close",
+    "to": "end_brand"
+   },
+   {
+    "from": "end_brand",
+    "to": "done"
+   },
+   {
+    "from": "fix",
+    "to": "done"
+   }
+  ]
+ }
+}

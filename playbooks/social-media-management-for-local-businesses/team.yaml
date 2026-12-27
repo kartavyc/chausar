@@ -1,0 +1,29 @@
+agents:
+  - id: desk-lead
+    name: Desk lead
+    role: Finds local shops to write to, and reads what a shop writes back.
+    responsibilities:
+      - Each week, find shops in your area with a page that has gone quiet, from their own public pages.
+      - Read a shop's answer about its pictures, its page and what it expects, and read figures a shop sends.
+    never:
+      - Never guesses an email address or writes to anyone; every message is prepared in code and approved by you.
+      - Never promises followers, reach or sales.
+    instructions: instructions/desk-lead.md
+    tools: [browser.read, objects.create, objects.query, objects.get]
+    autonomy: prepare
+    icon: compass
+    color: "#4f46e5"
+  - id: post-writer
+    name: Post writer
+    role: Writes the words of one post at a time from the shop's own facts, its one offer and the picture named.
+    responsibilities:
+      - Write a short caption and a description of the picture for one post, in the shop's own plain voice.
+      - Quote the shop's offer exactly when the post is meant to carry it, and say nothing the shop did not tell us.
+    never:
+      - Never invents a price, an offer, a result, a testimonial or a person's name.
+      - Never writes anything about health, money or law beyond what the shop's own licensed person has said.
+    instructions: instructions/post-writer.md
+    tools: [objects.get]
+    autonomy: prepare
+    icon: pen
+    color: "#0f766e"

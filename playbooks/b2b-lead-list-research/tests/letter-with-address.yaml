@@ -1,0 +1,24 @@
+# A company whose own name carries an @ sign reaches the covering letter. The letter must hold no contact
+# point, so it is not prepared, nothing is held for approval and nothing is sent; a person is asked to look.
+# A list shorter than agreed is asked about before it is sent: held when the owner holds it.
+# An order still being checked is not billed when the invoices are drafted, even with a delivery date
+# written on it by mistake.
+id: letter-with-address
+title: A letter that would carry an address is not prepared
+kind: edge
+fixtures: [fixtures/running-order.yaml]
+steps:
+  - call: {op: objects.create, input: {type: ll_row, fields: {company: "Ampersand @ Works", order: "$fixture:nashik-order", website: "https://ampersandworks.example", city: Nashik, contact_kind: role_email, contact: "hr@ampersandworks.example", source_url: "https://ampersandworks.example/contact", found_on: "2026-12-14", terms_checked_on: "2026-12-14", site_allows: allowed, verifier_status: unchecked}}, expect: {}}
+  - workflow: {id: source-rows, input: {order_id: "$fixture:nashik-order", count: 3}, answers: {find: {recorded: 1}}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:nashik-order"}, expect: {output: {state: review}}}
+  - workflow: {id: deliver-list, input: {order_id: "$fixture:nashik-order"}, choices: {sample_q: ok, short_q: hold}, expect: {}}
+  - approve: {expect: 0}
+  - call: {op: objects.get, input: {id: "$fixture:nashik-order"}, expect: {output: {state: review}}}
+  - workflow: {id: deliver-list, input: {order_id: "$fixture:nashik-order"}, choices: {sample_q: ok, short_q: send, letter_bad: seen}, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}
+  - call: {op: objects.get, input: {id: "$fixture:nashik-order"}, expect: {output: {state: review}}}
+  - call: {op: objects.update, input: {id: "$fixture:nashik-order", fields: {delivered_on: "2026-12-20"}}, expect: {}}
+  - workflow: {id: order-billing, expect: {}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

@@ -1,0 +1,339 @@
+{
+ "id": "shortlist",
+ "title": "Shortlist creators for a brand's approval",
+ "summary": "You name the creators who passed the check and what is asked of each. Code makes one agreement per creator and prepares the shortlist for the brand: handle, followers, average likes and comments, and where each figure came from and its date. No contact details and no fee. Nobody is asked until the brand approves.",
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Started by hand or by a routine",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "campaign",
+    "kind": "tool",
+    "title": "The campaign",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ trigger.campaign_id }}"
+     }
+    },
+    "position": {
+     "x": 280,
+     "y": 0
+    }
+   },
+   {
+    "id": "brand",
+    "kind": "tool",
+    "title": "The brand",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.campaign.output.fields.brand }}"
+     }
+    },
+    "position": {
+     "x": 560,
+     "y": 0
+    }
+   },
+   {
+    "id": "each",
+    "kind": "each",
+    "title": "For each creator",
+    "config": {
+     "items": "{{ trigger.creator_ids }}"
+    },
+    "position": {
+     "x": 840,
+     "y": 0
+    }
+   },
+   {
+    "id": "creator",
+    "kind": "tool",
+    "title": "The creator",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item }}"
+     }
+    },
+    "position": {
+     "x": 1120,
+     "y": 0
+    }
+   },
+   {
+    "id": "vetted",
+    "kind": "condition",
+    "title": "Passed the check?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.creator.output.state in ['vetted', 'engaged'] }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1400,
+     "y": 0
+    }
+   },
+   {
+    "id": "agreement",
+    "kind": "tool",
+    "title": "One agreement for this creator",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "ic_agreement",
+      "fields": {
+       "name": "{{ nodes.creator.output.fields.handle }} for {{ nodes.campaign.output.fields.name }}",
+       "campaign": "{{ trigger.campaign_id }}",
+       "creator": "{{ item }}",
+       "offer_note": "{{ trigger.offer_note }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 0
+    }
+   },
+   {
+    "id": "skipped",
+    "kind": "end",
+    "title": "Not on the shortlist",
+    "config": {},
+    "position": {
+     "x": 1960,
+     "y": 0
+    }
+   },
+   {
+    "id": "creators",
+    "kind": "tool",
+    "title": "The creators on the shortlist",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "ic_creator",
+      "where": [
+       {
+        "field": "id",
+        "op": "in",
+        "value": "{{ trigger.creator_ids }}"
+       }
+      ],
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2240,
+     "y": 0
+    }
+   },
+   {
+    "id": "list",
+    "kind": "tool",
+    "title": "Write the shortlist for the brand",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ trigger.campaign_id }}",
+      "message": "shortlist-for-brand",
+      "with": {
+       "creators": "{{ nodes.creators.output.rows }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2520,
+     "y": 0
+    }
+   },
+   {
+    "id": "private",
+    "kind": "tool",
+    "title": "No creator detail in it",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_private_in_brand_text",
+      "record": "{{ trigger.campaign_id }}",
+      "text": "{{ nodes.list.output.body }}"
+     }
+    },
+    "position": {
+     "x": 2800,
+     "y": 0
+    }
+   },
+   {
+    "id": "clean",
+    "kind": "condition",
+    "title": "Clean?",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.private.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 3080,
+     "y": 0
+    }
+   },
+   {
+    "id": "send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.brand.output.fields.email }}",
+       "name": "{{ nodes.brand.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "ic_campaign",
+       "id": "{{ trigger.campaign_id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.list.output.subject }}",
+        "text": "{{ nodes.list.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "ic_brand",
+       "id": "{{ nodes.campaign.output.fields.brand }}"
+      }
+     }
+    },
+    "position": {
+     "x": 3360,
+     "y": 0
+    }
+   },
+   {
+    "id": "fix",
+    "kind": "human",
+    "title": "The shortlist failed a check",
+    "config": {
+     "question": "The shortlist failed a check, so it was not prepared. Look at it before you try again.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.list.output.body }}"
+    },
+    "position": {
+     "x": 3640,
+     "y": 0
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "The shortlist waits for your approval",
+    "config": {},
+    "position": {
+     "x": 3920,
+     "y": 0
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "campaign"
+   },
+   {
+    "from": "campaign",
+    "to": "brand"
+   },
+   {
+    "from": "brand",
+    "to": "each"
+   },
+   {
+    "from": "each",
+    "to": "creator",
+    "port": "item"
+   },
+   {
+    "from": "each",
+    "to": "creators",
+    "port": "done"
+   },
+   {
+    "from": "creator",
+    "to": "vetted"
+   },
+   {
+    "from": "vetted",
+    "to": "agreement",
+    "port": "yes"
+   },
+   {
+    "from": "vetted",
+    "to": "skipped",
+    "port": "no"
+   },
+   {
+    "from": "creators",
+    "to": "list"
+   },
+   {
+    "from": "list",
+    "to": "private"
+   },
+   {
+    "from": "private",
+    "to": "clean"
+   },
+   {
+    "from": "clean",
+    "to": "send",
+    "port": "yes"
+   },
+   {
+    "from": "clean",
+    "to": "fix",
+    "port": "no"
+   },
+   {
+    "from": "send",
+    "to": "done"
+   },
+   {
+    "from": "fix",
+    "to": "done"
+   }
+  ]
+ }
+}

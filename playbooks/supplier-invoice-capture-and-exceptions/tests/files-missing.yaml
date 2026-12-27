@@ -1,0 +1,34 @@
+# Nothing is guessed while a file is missing. The month stays waiting, the client is asked for exactly what is missing, and a second run on the same day or the next prepares nothing new. The routine that opens months is run too, twice.
+id: files-missing
+title: "November files do not arrive: the desk asks once, does not ask twice, and asks again a week later"
+kind: missing_information
+fixtures: ["fixtures/files-missing.yaml"]
+steps:
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 2}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "imran@galapaints.example", "contains": "your list of unpaid supplier bills"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "heena@kamdarpipes.example", "contains": "your list of unpaid supplier bills"}, "expect": {"output": {"count": 0}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "heena@kamdarpipes.example", "contains": "the GSTR-2B for November 2026"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:si_month:Gala Paints House 2026-11"}, "expect": {"output": {"state": "waiting"}}}}
+  - {"call": {"op": "files.write", "input": {"path": "kamdar/register-nov.csv", "text": "Kamdar Pipe Fittings\nPurchase Register\n1-Nov-2026 to 30-Nov-2026\n\nDate,Particulars,Voucher No.,Supplier Invoice No.,GSTIN/UIN,Taxable Value,Rate,IGST,CGST,SGST/UTGST,Cess,Gross Total\n04-11-2026,Shree Ambica Traders,PV/101,SAT/01187,24AAQFS2231D1ZH,10000.00,18%,1800.00,,,,11800.00\n06-11-2026,Bharat Fasteners,PV/102,BF/2611,27AAHCB5521M1ZH,25000.00,18%,,2250.00,2250.00,,29500.00\n06-11-2026,Bharat Fasteners,PV/103,BF/2611,27AAHCB5521M1ZH,25000.00,18%,,2250.00,2250.00,,29500.00\n07-11-2026,Deccan Paints and Coatings,PV/104,DP-4410,29AACCD7302P1ZB,8000.00,18%,1440.00,,,,11680.00\n07-11-2026,Deccan Paints and Coatings,PV/104,DP-4410,29AACCD7302P1ZB,2000.00,12%,240.00,,,,11680.00\n10-11-2026,Kohinoor Electricals,PV/105,KE/778,27ABBPK6611E1Z1,12000.00,18%,,1080.00,1080.00,,14160.00\n12-11-2026,Patel Packaging Works,PV/106,PP/552,24AAJFP8890L1ZH,5000.00,18%,900.00,,,,5900.00\n14-11-2026,Sahyadri Tools,PV/107,ST/3390,27AAMFS4149N1ZN,7000.00,18%,,630.00,630.00,,8260.00\n15-11-2026,Malabar Plywood Mills,PV/108,MP/9012,32AABCM4470R1Z5,20000.00,18%,3600.00,,,,23700.00\n18-11-2026,Nashik Steel Works,PV/109,NSW/115,27AAEFN3381C1ZH,15000.00,18%,2700.00,,,,17700.00\n28-10-2026,Shree Ambica Traders,PV/110,SAT/01150,24AAQFS2231D1ZH,4000.00,18%,720.00,,,,4720.00\n21-11-2026,Bharat Fasteners,PV/111,BF/2650,27AAHCB5521M1ZH,1000.00,18%,,90.40,90.00,,1180.40\n22-11-2026,Sahyadri Tools,PV/112,ST/3401,27AAMFS1149N1ZN,5000.00,12%,,350.00,350.00,,5700.00\n,Grand Total,,,,,,,,,,\n"}, "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:si_month:Kamdar Pipe Fittings 2026-11", "kind": "register", "path": "kamdar/register-nov.csv"}, "answers": {"map": {"supplier_name": "Particulars", "supplier_gstin": "GSTIN/UIN", "invoice_no": "Supplier Invoice No.", "invoice_date": "Date", "rate_text": "Rate", "taxable_value": "Taxable Value", "igst": "IGST", "cgst": "CGST", "sgst": "SGST/UTGST", "cess": "Cess", "invoice_value": "Gross Total", "bill_date": "", "bill_ref": "", "party": "", "pending": "", "dates": "dmy", "note": "Voucher No. is your own number, not the supplier’s; it is left out."}}, "choices": {"confirm_layout": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.layout_confirm", "expect": {}}}
+  - {"workflow": {"id": "take-file", "input": {"month_id": "$record:si_month:Kamdar Pipe Fittings 2026-11", "kind": "register", "path": "kamdar/register-nov.csv"}, "choices": {"to_accept": "noted"}, "expect": {}}}
+  - {"owner": {"op": "objects.import_accept", "expect": {}}}
+  - {"next_hours": {"hours": 1}}
+  - {"next_day": {"days": 6}}
+  - {"workflow": {"id": "close-month", "expect": {}}}
+  - {"approve": {"expect": 2}}
+  - {"sent": {"expect": 4}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "heena@kamdarpipes.example", "contains": "the GSTR-2B for November 2026"}, "expect": {"output": {"count": 2}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:si_month:Kamdar Pipe Fittings 2026-11"}, "expect": {"output": {"state": "waiting", "fields": {"has_register": true}}}}}
+  - {"workflow": {"id": "open-months", "expect": {}}}
+  - {"workflow": {"id": "open-months", "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "si_month", "where": [{"field": "client", "op": "eq", "value": "$record:si_client:Gala Paints House"}], "measures": [{"fn": "count", "as": "n"}]}, "expect": {"output": {"groups": [{"measures": {"n": 2}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$record:si_month:Kamdar Pipe Fittings 2026-12"}, "expect": {"output": {"state": "waiting", "fields": {"month": "2026-12", "needs_payables": false}}}}}

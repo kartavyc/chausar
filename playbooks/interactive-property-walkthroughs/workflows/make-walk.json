@@ -1,0 +1,544 @@
+{
+  "id": "make-walk",
+  "title": "Make the walkthrough",
+  "summary": "Code makes a small site for one home from the client's answers and the rooms taken from their sheet: the home's page and its walkthrough, both registrations, call and WhatsApp, and a few words made from the record for you to approve. A home without the registration it needs, without a plain yes on photos and people, or with a photo that already stands in another home's walkthrough is not made, and a note telling the client what is needed waits for your approval.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Started by hand with the home",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "home",
+        "kind": "tool",
+        "title": "The home",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.property_id }}"
+          }
+        },
+        "position": {
+          "x": 220,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "The client",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.home.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 440,
+          "y": 0
+        }
+      },
+      {
+        "id": "rooms",
+        "kind": "tool",
+        "title": "Rooms taken from sheets",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "pw_room",
+            "limit": 500
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "plan",
+        "kind": "code",
+        "title": "Make the record in code",
+        "config": {
+          "code": "\n// The walkthrough's site, made in code from the client's answers and the rooms taken from their sheet.\n// Nothing is invented, and anything that stops it is said in words the client can act on.\nconst h = input.home || {};\nconst f = h.fields || {};\nconst c = (input.client || {}).fields || {};\nconst reasons = [];\nif (f.needs_rera && !String(f.rera_project || '').trim()) reasons.push('This home needs its project registration on every page, and we have none. Please send the number exactly as the register shows it.');\nif (f.photos_own !== true || f.people_cleared !== true || (f.lived_in === true && f.occupant_yes !== true)) reasons.push('We still need your word on who took the photos and who can be seen in them, and the written yes of anyone living there.');\nfor (const [k, w] of [['phone', 'the phone the pages show'], ['office', 'where your office is'], ['agent_rera', 'your RERA agent registration'], ['rera_authority', 'the authority that registered you'], ['rera_site', \"the authority's website\"], ['state_name', 'the state']]) {\n  if (!String(f[k] || '').trim()) reasons.push('We still need ' + w + '.');\n}\nconst all = (input.rooms || []).filter((r) => r && r.fields);\nconst mine = all.filter((r) => r.fields.listing === h.id).sort((a, b) => a.fields.position - b.fields.position);\nif (!mine.some((r) => r.fields.room !== 'floor_plan')) reasons.push('No room of this home has been taken from your room sheet yet.');\nfor (const r of mine) {\n  const twin = all.find((o) => o.fields.listing !== h.id && o.fields.photo === r.fields.photo);\n  if (twin) reasons.push('The photo for ' + (r.fields.name || r.fields.room_id) + ' is the same picture as one in the walkthrough of another home. Please send a photo of this room in this home.');\n}\nif (reasons.length) return {ok: false, reasons, body: null};\nconst spot = (t) => { const m = /^\\s*(\\d+(?:\\.\\d+)?)\\s+(\\d+(?:\\.\\d+)?)\\s*$/.exec(String(t || '')); return m ? {x: Number(m[1]), y: Number(m[2])} : null; };\nconst plan = mine.find((r) => r.fields.room === 'floor_plan');\nconst tour = mine.filter((r) => r.fields.room !== 'floor_plan').map((r) => {\n  const t = {id: r.fields.room_id, room: r.fields.room, photo: r.fields.photo,\n    doors: String(r.fields.ways || '').split(';').map((w) => w.trim()).filter(Boolean).map((w) => { const [to, at] = w.split('@'); return {to: to.trim(), at: spot(at)}; })};\n  if (r.fields.name) t.name = r.fields.name;\n  const p = spot(r.fields.on_plan);\n  if (p && plan) t.on_plan = p;\n  return t;\n});\nconst reg = (n) => { const x = {number: String(n).trim(), authority: f.rera_authority, website: f.rera_site}; if (f.rera_checked_on) x.checked_on = f.rera_checked_on; return x; };\nconst listing = {id: f.ref, kind: f.kind, locality: f.locality, city: f.city, status: f.status, registration_required: !!f.needs_rera, featured: true, tour,\n  photos: tour.map((t) => ({asset_id: t.photo, room: t.room}))};\nif (plan) listing.floor_plan = plan.fields.photo;\nif (f.project) listing.project = f.project;\nif (f.configuration) listing.configuration = f.configuration;\nif (f.rera_project) listing.registration = reg(f.rera_project);\nconst business = {name: c.firm, phone: f.phone, office: f.office, city: f.city, state: f.state_name, agent_registration: reg(f.agent_rera)};\nif (f.whatsapp) business.whatsapp = f.whatsapp;\nconst body = {business, languages: input.hindi ? ['en', 'hi'] : ['en'], design: {style: input.design || 'plain'},\n  home: ['hero', 'featured', 'contact'], listings: [listing], form: {mode: 'links_only'}};\n// The few words on the pages, from the record alone, for you to approve.\nconst what = [f.configuration, f.project].filter(Boolean).join(', ') || 'A home';\nconst texts = [\n  {key: 'home.headline', lang: 'en', text: what + ' in ' + f.locality + ', ' + f.city + ': walk through it room by room'},\n  {key: 'home.intro', lang: 'en', text: 'Photos taken by ' + c.firm + ' in this home, in the order you would walk it. Choose a way on a photo to go to the next room.'},\n  {key: 'privacy.body', lang: 'en', text: 'These pages keep nothing about you and set no cookies. If you call or message ' + c.firm + ', they answer you themselves.'}];\nif (input.hindi) texts.push(\n  {key: 'home.headline', lang: 'hi', text: f.locality + ', ' + f.city + ' में ' + what + ': कमरा-दर-कमरा देखिए'},\n  {key: 'home.intro', lang: 'hi', text: c.firm + ' ने ये फ़ोटो इसी घर में खींची हैं, उसी क्रम में जिसमें आप घर में चलेंगे। अगले कमरे में जाने के लिए फ़ोटो पर रास्ता चुनिए।'},\n  {key: 'privacy.body', lang: 'hi', text: 'ये पेज आपके बारे में कुछ नहीं रखते और कोई कुकी नहीं लगाते। आप ' + c.firm + ' को फ़ोन या संदेश करेंगे तो वे ख़ुद जवाब देंगे।'});\nreturn {ok: true, reasons: [], body, texts, rooms: tour.length};\n",
+          "input": {
+            "home": "{{ nodes.home.output }}",
+            "client": "{{ nodes.client.output }}",
+            "rooms": "{{ nodes.rooms.output.rows }}",
+            "design": "{{ settings.params.design }}",
+            "hindi": "{{ settings.params.also_hindi }}"
+          }
+        },
+        "position": {
+          "x": 880,
+          "y": 0
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Everything there?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.plan.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1100,
+          "y": 0
+        }
+      },
+      {
+        "id": "held_note",
+        "kind": "tool",
+        "title": "Write to the client",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.property_id }}",
+            "message": "walk-held",
+            "with": {
+              "reasons": "{{ nodes.plan.output.result.reasons }}",
+              "client": "{{ nodes.client.output.fields }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1320,
+          "y": 0
+        }
+      },
+      {
+        "id": "held_tell",
+        "kind": "tool",
+        "title": "Prepare it for your approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.client.output.fields.email }}",
+              "name": "{{ nodes.client.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            },
+            "purpose": "service",
+            "steps": [
+              {
+                "subject": "{{ nodes.held_note.output.subject }}",
+                "text": "{{ nodes.held_note.output.body }}"
+              }
+            ],
+            "approval": "each",
+            "basis": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1540,
+          "y": 0
+        }
+      },
+      {
+        "id": "not_ready",
+        "kind": "human",
+        "title": "{{ nodes.home.output.title }}'s walkthrough was no",
+        "config": {
+          "question": "{{ nodes.home.output.title }}'s walkthrough was not made: {{ nodes.plan.output.result.reasons | join(' ') }} A note asking the client waits for your approval.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 1760,
+          "y": 0
+        }
+      },
+      {
+        "id": "stage",
+        "kind": "switch",
+        "title": "Where the home is",
+        "config": {
+          "value": "{{ nodes.home.output.state }}",
+          "cases": [
+            {
+              "id": "booked",
+              "label": "Booked",
+              "op": "eq",
+              "to": "booked"
+            },
+            {
+              "id": "building",
+              "label": "Being made",
+              "op": "eq",
+              "to": "building"
+            },
+            {
+              "id": "shown",
+              "label": "Shown",
+              "op": "eq",
+              "to": "shown"
+            }
+          ]
+        },
+        "position": {
+          "x": 1980,
+          "y": 0
+        }
+      },
+      {
+        "id": "begin",
+        "kind": "tool",
+        "title": "Start making it",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.property_id }}",
+            "event": "build"
+          }
+        },
+        "position": {
+          "x": 2200,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_site",
+        "kind": "condition",
+        "title": "Made before?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.home.output.fields.site_id }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 2420,
+          "y": 0
+        }
+      },
+      {
+        "id": "save_new",
+        "kind": "tool",
+        "title": "Make the site",
+        "config": {
+          "tool": "sites.save",
+          "input": {
+            "title": "{{ nodes.client.output.fields.firm }}: {{ nodes.home.output.title }}",
+            "body": "{{ nodes.plan.output.result.body }}"
+          }
+        },
+        "position": {
+          "x": 2640,
+          "y": 0
+        }
+      },
+      {
+        "id": "link",
+        "kind": "tool",
+        "title": "Note the site on the home",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.property_id }}",
+            "fields": {
+              "site_id": "{{ nodes.save_new.output.site.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 2860,
+          "y": 0
+        }
+      },
+      {
+        "id": "propose",
+        "kind": "tool",
+        "title": "Propose the words; nothing is approved",
+        "config": {
+          "tool": "sites.texts_propose",
+          "input": {
+            "site_id": "{{ nodes.save_new.output.site.id }}",
+            "texts": "{{ nodes.plan.output.result.texts }}"
+          }
+        },
+        "position": {
+          "x": 3080,
+          "y": 0
+        }
+      },
+      {
+        "id": "build",
+        "kind": "tool",
+        "title": "Build and check it",
+        "config": {
+          "tool": "sites.build",
+          "input": {
+            "site_id": "{{ nodes.save_new.output.site.id }}",
+            "note": "Made from the client's photos and room sheet"
+          }
+        },
+        "position": {
+          "x": 3300,
+          "y": 0
+        }
+      },
+      {
+        "id": "built",
+        "kind": "tool",
+        "title": "Note the version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.property_id }}",
+            "fields": {
+              "built_version": "{{ nodes.build.output.version.n }}"
+            }
+          }
+        },
+        "position": {
+          "x": 3520,
+          "y": 0
+        }
+      },
+      {
+        "id": "approve_here",
+        "kind": "human",
+        "title": "Version {{ nodes.build.output.version.n }} of {{ n",
+        "config": {
+          "question": "Version {{ nodes.build.output.version.n }} of {{ nodes.home.output.title }}'s walkthrough is built with {{ nodes.build.output.version.blocking }} things that stop a handover. Read its words and approve them on the Websites screen, open it on a phone, then run Show it.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "I will look"
+            }
+          ]
+        },
+        "position": {
+          "x": 3740,
+          "y": 0
+        }
+      },
+      {
+        "id": "save_old",
+        "kind": "tool",
+        "title": "Change the site",
+        "config": {
+          "tool": "sites.save",
+          "input": {
+            "site_id": "{{ nodes.home.output.fields.site_id }}",
+            "title": "{{ nodes.client.output.fields.firm }}: {{ nodes.home.output.title }}",
+            "body": "{{ nodes.plan.output.result.body }}"
+          }
+        },
+        "position": {
+          "x": 3960,
+          "y": 0
+        }
+      },
+      {
+        "id": "rebuild",
+        "kind": "tool",
+        "title": "Build and check it again",
+        "config": {
+          "tool": "sites.build",
+          "input": {
+            "site_id": "{{ nodes.home.output.fields.site_id }}",
+            "note": "Remade from the client's changed photos or room sheet"
+          }
+        },
+        "position": {
+          "x": 4180,
+          "y": 0
+        }
+      },
+      {
+        "id": "rebuilt",
+        "kind": "tool",
+        "title": "Note the version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.property_id }}",
+            "fields": {
+              "built_version": "{{ nodes.rebuild.output.version.n }}"
+            }
+          }
+        },
+        "position": {
+          "x": 4400,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Made; its words wait for you",
+        "config": {},
+        "position": {
+          "x": 4620,
+          "y": 0
+        }
+      },
+      {
+        "id": "remade",
+        "kind": "end",
+        "title": "Remade; show it when it passes",
+        "config": {},
+        "position": {
+          "x": 4840,
+          "y": 0
+        }
+      },
+      {
+        "id": "stopped",
+        "kind": "end",
+        "title": "Not made",
+        "config": {},
+        "position": {
+          "x": 5060,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "home"
+      },
+      {
+        "from": "home",
+        "to": "client"
+      },
+      {
+        "from": "client",
+        "to": "rooms"
+      },
+      {
+        "from": "rooms",
+        "to": "plan"
+      },
+      {
+        "from": "plan",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "stage",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "held_note",
+        "port": "no"
+      },
+      {
+        "from": "held_note",
+        "to": "held_tell"
+      },
+      {
+        "from": "held_tell",
+        "to": "not_ready"
+      },
+      {
+        "from": "not_ready",
+        "to": "stopped"
+      },
+      {
+        "from": "stage",
+        "to": "begin",
+        "port": "booked"
+      },
+      {
+        "from": "stage",
+        "to": "has_site",
+        "port": "building"
+      },
+      {
+        "from": "stage",
+        "to": "has_site",
+        "port": "shown"
+      },
+      {
+        "from": "stage",
+        "to": "stopped",
+        "port": "other"
+      },
+      {
+        "from": "begin",
+        "to": "has_site"
+      },
+      {
+        "from": "has_site",
+        "to": "save_old",
+        "port": "yes"
+      },
+      {
+        "from": "has_site",
+        "to": "save_new",
+        "port": "no"
+      },
+      {
+        "from": "save_new",
+        "to": "link"
+      },
+      {
+        "from": "link",
+        "to": "propose"
+      },
+      {
+        "from": "propose",
+        "to": "build"
+      },
+      {
+        "from": "build",
+        "to": "built"
+      },
+      {
+        "from": "built",
+        "to": "approve_here"
+      },
+      {
+        "from": "approve_here",
+        "to": "done"
+      },
+      {
+        "from": "save_old",
+        "to": "rebuild"
+      },
+      {
+        "from": "rebuild",
+        "to": "rebuilt"
+      },
+      {
+        "from": "rebuilt",
+        "to": "remade"
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+note: Invented shops and posts that each protection is shown against. None is real.
+records:
+  - ref: clinic
+    type: sm_shop
+    state: active
+    fields:
+      name: Dr Rao Dental Clinic
+      contact_name: Anita Rao
+      email: anita@raodental.example
+      kind_of_shop: clinic
+      regulated: true
+      offer_now: "Free cleaning with every check-up until 31 December"
+      can_send_pictures: true
+      page_access: true
+  - ref: clinic-1
+    type: sm_picture
+    state: usable
+    fields: {shop: clinic, name: clinic-1.jpg, received_on: 2026-12-01, people_agreed: true}
+  - ref: glow-no-picture
+    type: sm_post
+    state: planned
+    fields: {shop: glow, channel: instagram, topic: Bridal makeup, publish_on: "2026-12-20 12:30", extra: false, mentions_offer: false}
+  - ref: glow-leaf-picture
+    type: sm_post
+    state: planned
+    fields: {shop: glow, channel: instagram, topic: Festive sarees, publish_on: "2026-12-21 12:30", picture: leaf-1, extra: false, mentions_offer: false}
+  - ref: glow-own-picture
+    type: sm_post
+    state: planned
+    fields: {shop: glow, channel: instagram, topic: Hair spa, publish_on: "2026-12-22 12:30", picture: glow-1, extra: false, mentions_offer: false}
+  - ref: clinic-unread
+    type: sm_post
+    state: drafted
+    fields: {shop: clinic, channel: facebook, topic: Brushing twice a day, publish_on: "2026-12-23 12:30", picture: clinic-1, extra: false, mentions_offer: false, text: "Brushing twice a day keeps teeth healthy.", professional_ok: false}
+  - ref: clinic-read
+    type: sm_post
+    state: drafted
+    fields: {shop: clinic, channel: facebook, topic: Check-ups, publish_on: "2026-12-24 12:30", picture: clinic-1, extra: false, mentions_offer: false, text: "A check-up every six months is a good habit.", professional_ok: true}
+  - ref: glow-claims
+    type: sm_post
+    state: planned
+    fields: {shop: glow, channel: facebook, topic: Hair growth, publish_on: "2026-12-25 12:30", picture: glow-2, extra: false, mentions_offer: false}

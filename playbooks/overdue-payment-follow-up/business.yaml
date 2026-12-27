@@ -1,0 +1,192 @@
+customer:
+  who: Small Indian businesses and freelancers that sell to other businesses on credit, such as printers, contractors, agencies, IT freelancers and component suppliers, with several invoices 15 to 120 days past due.
+  size: One to fifty people; usually the owner or one accounts person handles collections between other work.
+  where: India, starting with industrial estates and service clusters the owner can reach through associations and accountants.
+  buyer: The owner decides; the accounts person shares the ledger and answers questions.
+  signals:
+    - Says at month end that cash is stuck in receivables, or that tax or salary payments are due while customers have not paid.
+    - Has invoices older than the payment terms printed on them, with no reminder sent because the owner worries about the relationship.
+    - Is registered on Udyam as a micro or small enterprise and sells to larger buyers who pay slowly.
+    - An accountant or CA mentions the client's receivables are ageing.
+  not_for:
+    - Businesses chasing consumers (individuals). Consumer debt follow-up carries harassment risks and rules this playbook does not cover.
+    - Invoices that are disputed, fictitious or older than about three years; these need a lawyer, not reminders.
+    - Owners who want threats, shaming, calls to family members or contact at night. The desk declines these.
+
+problem:
+  statement: Money owed by business customers sits unpaid for weeks because nobody follows up steadily. The owner feels awkward chasing, reminders are irregular, disputes surface late, and partial payments are never matched, so nobody knows what is truly outstanding.
+  cost: Unpaid invoices force the business to delay its own suppliers, salaries or taxes, or borrow. Collection costs are generally not recoverable from the debtor in India, so late, aggressive collection is expensive and damages relationships.
+  alternatives:
+    - The owner sends occasional emails or calls when cash is short; it is irregular and often too late.
+    - Accounting software reminders (Zoho Books, Vyapar, Refrens) send generic automatic emails but do not read replies, catch disputes or match part payments.
+    - Collection agencies take a commission on recovered money and typically step in late, which strains the relationship.
+    - Lawyers' notices are for the end of the road and cost more than most small invoices are worth.
+
+outcome:
+  statement: Ask the owner to approve a sequence of polite reminders for overdue business invoices. Read replies, hold disputed invoices, match payments to invoices and send the client a weekly report of overdue balances and expected payments.
+  measured_by: [collected_after_reminders, paid_in_period, open_disputes, active_clients]
+
+offer:
+  name: Overdue invoice follow-up
+  summary: We follow up your overdue invoices to business customers from your own mailbox, with your approval of every message, read the replies, record payments and report to you each week.
+  deliverables:
+    - what: Your invoice list imported, with duplicates, invoices to individuals and invoices without delivery proof set aside, and the list sent back to you to confirm who we may write to.
+      by: [import, confirm-contacts]
+    - what: Up to four reminders for each confirmed invoice, from friendly to a last note, each with its own gap, rendered with the amount still owed on the day and approved before it leaves your mailbox.
+      by: [remind]
+    - what: Replies read the day they arrive. Promised dates are recorded and reminders wait until the day after; a missed promise gets its own note. Disputes stop reminders and come to you the same day.
+      by: [read-replies, missed-promise, dispute]
+    - what: Payments you tell us about recorded against each invoice with their bank reference. A part payment is thanked separately, and reminders then quote what is left.
+      by: [record-payments]
+    - what: A weekly report of what is still owed by age, what was paid that week and what was promised.
+      by: [report]
+    - what: When an invoice has had all its reminders, a summary of the invoice, every reminder and every reply, for you to take to your adviser if you decide to.
+      by: [decide, escalate]
+  includes:
+    - what: When the engagement ends, removing your customers' contact names and email addresses from the invoices we keep, asking you to disconnect your mailbox, and a letter saying exactly what was removed and what is kept, why and for how long.
+      by: [end]
+    - what: A monthly invoice from us, listing each payment the share was worked out from.
+      by: [monthly]
+  excludes:
+    - Legal notices, cheque bounce complaints, court cases or delayed payment applications. We prepare the summary; you or your advocate take it further.
+    - Phone calls or WhatsApp messages on your behalf. We write by email only.
+    - Debts owed by individuals, buying debts, or lending against invoices.
+  cycle: Monthly, with reminders prepared every working day and a report each week.
+
+pricing:
+  model: A monthly fee per client, plus an optional share of the money your customers pay after our first reminder about that invoice was sent.
+  components:
+    - id: retainer
+      label: Monthly follow-up
+      kind: recurring
+      price: monthly_fee
+      part_month: part_months
+      when: Billed after each month for every client active during it; a month they start or leave partway through is charged as the owner chose.
+    - id: success
+      label: Share of money paid after our first reminder
+      kind: share
+      price: success_share
+      unit: money your customers paid in the month billed, on invoices we had already sent a reminder about, counting each payment from the date it reached you
+  guidance:
+    - Agencies take a commission on recovered money; a lower monthly fee with a small share keeps you aligned with the client without pricing like an agency.
+    - Money paid before our first reminder was sent is never counted in the share, and neither is anything the client had already been paid when the list reached us.
+    - Clients with many small invoices cost more time than clients with a few large ones; weigh the invoice count when you set the monthly fee.
+    - Never price by promising a recovery rate. Report the measured rate after three months instead.
+
+economics:
+  assumptions:
+    - id: invoices_per_client
+      label: Overdue invoices per client at any time
+      value: 8
+      unit: invoices
+      source: estimate
+      note: From the research scenario of a printer with eight overdue invoices; check against real ledgers with the first three clients.
+    - id: invoice_value
+      label: Average overdue invoice value
+      value: 45000
+      unit: rupees
+      source: estimate
+      note: Midpoint of invoices of twenty to ninety thousand rupees in the research scenario; replace with the average from real ledgers.
+    - id: monthly_recovery_pct
+      label: Share of overdue value paid in a month after reminders start
+      value: 25
+      unit: percent
+      source: estimate
+      note: Unknown before real clients. Measured by the collected_after_reminders metric; replace after three months.
+    - id: owner_minutes
+      label: Owner minutes per client per month on approvals and exceptions
+      value: 90
+      unit: minutes
+      source: estimate
+      note: About twenty approvals of a minute each plus disputes and the weekly report; time it with the first client.
+    - id: owner_hour_value
+      label: What an hour of the owner's time is worth
+      value: 600
+      unit: rupees per hour
+      source: estimate
+      note: The owner's own figure; set it to what they would earn doing other paid work.
+    - id: compute_cost
+      label: Model and messaging cost per client per month
+      value: 350
+      unit: rupees
+      source: estimate
+      note: Drafting about thirty reminders and reading replies; check the provider's usage report after the first month.
+    - id: agency_commission_pct
+      label: Commission a business-to-business collection agency charges
+      value: 19.5
+      unit: percent
+      source: oddcoll-pricing
+      note: A vendor's published tier, for comparison only.
+  formulas:
+    - id: overdue_value
+      label: Overdue value under follow-up per client
+      expr: a.invoices_per_client * a.invoice_value
+      unit: rupees
+    - id: collected_per_month
+      label: Money paid per client per month after reminders
+      expr: f.overdue_value * a.monthly_recovery_pct / 100
+      unit: rupees
+    - id: revenue_per_client
+      label: Revenue per client per month
+      expr: params.monthly_fee + f.collected_per_month * params.success_share / 100
+      unit: rupees
+    - id: cost_per_client
+      label: Cost per client per month
+      expr: a.compute_cost + a.owner_minutes / 60 * a.owner_hour_value
+      unit: rupees
+    - id: margin_per_client
+      label: Margin per client per month
+      expr: f.revenue_per_client - f.cost_per_client
+      unit: rupees
+    - id: agency_equivalent
+      label: What an agency would take on the same payments
+      expr: f.collected_per_month * a.agency_commission_pct / 100
+      unit: rupees
+    - id: clients_per_twenty_hours
+      label: Clients one owner can serve with twenty hours a month of approvals
+      expr: round(1200 / a.owner_minutes, 1)
+      unit: clients
+  sensitivity:
+    - The recovery share drives the success fee; it is unknown until real clients. Read it from collected_after_reminders after each month.
+    - Owner minutes per client decide how many clients one person can run. Time approvals and disputes with the first client.
+    - Invoice value varies widely by sector; use the client's own figures in the proposal, never the default.
+
+limits:
+  - id: msmed-payment-period
+    kind: law
+    rule: "Under sections 15 and 16 of the MSMED Act, 2006, a buyer must pay a micro or small enterprise within the period agreed in writing, never more than 45 days from acceptance, or within 15 days where nothing was agreed; after that the buyer owes compound interest with monthly rests at three times the RBI bank rate (6.25 percent from 4 December 2026, so 18.75 percent a year)."
+    handling: Reminders to customers of Udyam-registered clients say once, in neutral words, that the agreed payment period has passed. The desk never works out or asks for statutory interest; the client's adviser does that.
+    sources: [msmed-act, rbi-bank-rate, udyam]
+    enforced_by: [no_threats]
+  - id: delayed-payment-forum
+    kind: law
+    rule: Under section 18 of the MSMED Act a micro or small supplier may refer a delayed payment to the Micro and Small Enterprises Facilitation Council. New applications are now made on the MSME ODR portal; the Samadhaan site says so.
+    handling: Named only in the escalation summary to the client, as something to discuss with their adviser. The desk never files anything.
+    sources: [msmed-act, samadhaan, msme-odr]
+  - id: buyer-tax-deduction
+    kind: tax
+    rule: A buyer's tax deduction for money owed to a micro or small enterprise has depended on paying within the MSMED period (section 43B(h) of the 1961 Act). Its place in the Income-tax Act, 2025 could not be confirmed from an official text.
+    handling: Never mentioned to customers or clients until the official text has been read. Listed under check before you rely on this.
+    sources: [income-tax-2025]
+  - id: legal-work
+    kind: professional
+    rule: Legal notices, cheque dishonour complaints under section 138 of the Negotiable Instruments Act and court or council filings are the work of an advocate or the client, under strict time limits.
+    handling: The desk prepares a summary and stops. A bounced cheque goes to the client the same day so they can reach their advocate in time.
+    sources: [scc-138, msmed-act]
+  - id: business-debtors-only
+    kind: ethics
+    rule: Only invoices to businesses are followed up, never individuals, and never through threats, shaming, third parties or contact at unreasonable hours.
+    handling: A prospect whose customers are individuals, or who asks for pressure, is declined in code. Each invoice records whether the customer is a business, and reminders are refused otherwise. Outreach keeps sending hours.
+    sources: [allianz-india]
+    enforced_by: [no_threats]
+  - id: personal-data
+    kind: privacy
+    rule: Names and email addresses of people at the client's customers are personal data, used only to follow up these invoices. The DPDP Rules were notified on 14 November 2025; the rules on keeping and erasing data apply from May 2027.
+    handling: "Contacts are marked sensitive and never leave the workspace in exports. When the engagement ends, the contact names and email addresses on the client's invoices are emptied. Copies stay in those invoices' change history, in the reminders sent and in the replies read, until scoped removal (objects.erase_fields, outreach.forget_about) is in the engine; the closing letter says so. The client's mailbox is disconnected by the owner, and stays on the owner's list of things to do until it is."
+    sources: [dpdp-rules]
+
+check_before_relying:
+  - What replaced section 43B(h) in the Income-tax Act, 2025. Reported as section 37(2)(g), from search results only; the Income Tax Department page refused us and the Gazette copy did not open. Nothing a customer reads mentions it.
+  - The date new delayed payment applications moved to the MSME ODR portal. Reported as 15 October 2025, from search results only; the portal did not open and the Ministry's annual report refused us. Customers are told only that their adviser can explain where to apply.
+  - The RBI bank rate changes at each policy meeting. It is used only in this file, never in messages.
+  - How long accounts must be kept. Section 36 of the CGST Act, 2017 is reported to require 72 months after the due date of the annual return; the official text did not open as readable text here. The ending letter states the number of years the owner answers, not the law.

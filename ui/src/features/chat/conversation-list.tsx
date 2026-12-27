@@ -1,0 +1,338 @@
+import { previews } from "@/kit/privacy";
+import { conversationPreview } from "@/features/chat/summary";
+import { Archive, ArchiveRestore, ListFilter, Pin, PinOff, Plus, Search, Users, X } from "lucide-react";
+import { DirectShortcut } from "./direct";
+import { useCommands } from "@/shell/commands";
+import { createContext, useContext, useDeferredValue, useRef, useState, type ReactNode } from "react";
+import { type Conversation, useAction, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { ContextMenu, Empty, IconButton, Load, Menu, StateIcon, Time, cx, useStore } from "@/kit";
+import { useAsleep } from "@/shell/asleep";
+import { progress, progressLabel } from "./progress";
+import { Link, go } from "@/shell/router";
+import { useDraftKeys, useHasDraft } from "./drafts";
+import { Face, useAgents, useWho } from "@/features/agents/use-agents";
+import { useNeedsYou } from "@/features/home/use-needs-you";
+import { useCan } from "@/shell/role";
+
+type Filter = "all" | "team" | "active" | "unread" | "archived";
+function useListState() {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [text, setText] = useState("");
+  const jumpingRef = useRef<string | null>(null);
+  return { filter, setFilter, text, setText, jumpingRef };
+}
+const ListState = createContext<ReturnType<typeof useListState> | null>(null);
+// Keep the filter while changing chats, but forget searches on leaving this
+// screen, changing workspace or changing server. The drawer uses the same list.
+export function Chats({ children }: { children: ReactNode }) {
+  const state = useListState();
+  return <ListState.Provider value={state}>{children}</ListState.Provider>;
+}
+export function useListNavigation() {
+  const state = useContext(ListState);
+  if (!state) throw new Error("Conversation list needs a chat screen");
+  return state;
+}
+
+/** Every conversation, the pinned ones first. Typing looks in titles and in what was said. */
+export function ConversationList({ current, onOpen }: { current?: string; onOpen?: () => void }) {
+  const draftKey = useDraftKeys();
+  const needs = useNeedsYou().conversations;
+  const can = useCan();
+  const { byId, actor } = useWho();
+  const asleep = useAsleep();
+  const filters = {
+    all: t("All conversations"),
+    team: t("Team chats"),
+    active: t("Unfinished work"),
+    unread: t("Unread"),
+    archived: t("Archived"),
+  };
+  const { filter, setFilter, text, setText } = useListNavigation();
+  const newKey = useCommands().find((c) => c.id === "chat.new")?.shortcut;
+  const all = useOp(
+    "conversations.list",
+    filter === "archived" ? { include_archived: true, limit: 1000 } : {},
+    { topics: ["messages", "runs"] },
+  );
+  const typed = useDeferredValue(text.trim());
+  const search = typed.toLowerCase();
+  const matches = (c: Conversation) => {
+    if (filter === "archived") return c.state === "archived";
+    if (filter === "team") return c.kind === "group";
+    if (filter === "active") return c.active.length > 0 || c.queued > 0;
+    if (filter === "unread") return c.unread > 0;
+    return true;
+  };
+  const selected = (all.data ?? []).filter(matches);
+  const sorted = selected
+    .filter(
+      (c) =>
+        !typed ||
+        c.title.toLowerCase().includes(search) ||
+        c.agent_ids.some((id) => byId.get(id)?.name.toLowerCase().includes(search)),
+    )
+    .toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.last_at - a.last_at);
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-1 px-2 py-2">
+        <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-wash px-2.5 text-mute focus-within:outline-2 focus-within:outline-focus touch:h-10">
+          <Search size={15} aria-hidden className="shrink-0" />
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={t("Search chats")}
+            aria-label={t("Search conversations")}
+            className="min-w-0 flex-1 bg-transparent text-fg outline-none"
+          />
+          {text && (
+            <button type="button" aria-label={t("Clear search")} onClick={() => setText("")}>
+              <X size={14} aria-hidden />
+            </button>
+          )}
+        </label>
+        <Menu
+          trigger={<IconButton icon={ListFilter} label={t("Filter conversations")} plainTip />}
+          items={(Object.keys(filters) as (keyof typeof filters)[]).map((key) => ({
+            label: filters[key],
+            checked: key === filter,
+            onSelect: () => setFilter(key),
+          }))}
+        />
+        {can("conversations.create") && (
+          <IconButton
+            icon={Plus}
+            label={t("New conversation")}
+            shortcut={newKey}
+            onClick={() => {
+              go("/chat/new");
+              onOpen?.();
+            }}
+          />
+        )}
+      </div>
+      {filter === "all" && !text && <DirectShortcut onOpen={onOpen} />}
+      {filter !== "all" && (
+        <button
+          type="button"
+          aria-label={t("Clear conversation filter")}
+          onClick={() => setFilter("all")}
+          className="mx-2 mb-1 flex items-center justify-between rounded-md bg-accent-soft px-2.5 py-1.5 text-sm text-accent-text"
+        >
+          {filters[filter]}
+          <X size={14} aria-hidden />
+        </button>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <Load
+          query={all}
+          rows={6}
+          empty={<Empty className="px-3 py-10" title={t("Conversations appear here")} />}
+        >
+          {() => (
+            <>
+              <ul className="flex flex-col gap-px">
+                {sorted.map((c) => (
+                  <Item
+                    key={c.id}
+                    c={c}
+                    actor={actor}
+                    draftKey={draftKey(c.id)}
+                    asleep={asleep}
+                    needs={needs.has(c.id)}
+                    on={c.id === current}
+                    onOpen={onOpen}
+                  />
+                ))}
+              </ul>
+              {!sorted.length && (
+                <p className="px-2 py-3 text-sm text-mute">{t("No matching conversations")}</p>
+              )}
+              {typed.length > 1 && (
+                <Said
+                  text={typed}
+                  matches={filter === "all" ? undefined : new Set(selected.map((c) => c.id))}
+                  onOpen={onOpen}
+                />
+              )}
+            </>
+          )}
+        </Load>
+      </div>
+    </div>
+  );
+}
+
+type ItemProps = {
+  actor: ReturnType<typeof useWho>["actor"];
+  draftKey: string;
+  c: Conversation;
+  asleep: boolean;
+  needs: boolean;
+  on: boolean;
+  onOpen?: () => void;
+};
+function Item({ c, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
+  const { jumpingRef } = useListNavigation();
+  const draft = useHasDraft(draftKey);
+  const excerpts = useStore(previews, (p) => p.excerpts);
+  const { byId } = useAgents();
+  const update = useAction("conversations.update");
+  const archive = useAction("conversations.archive");
+  const restore = useAction("conversations.restore");
+  const can = useCan();
+  const { state } = progress(c, asleep, byId);
+  const label = progressLabel(state);
+  // The first agent is the default responder, not necessarily the writer.
+  // A system line (including imports) or an older server has no human attribution.
+  const first = byId.get(c.agent_ids[0] ?? "");
+  const sender = c.preview_sender;
+  const who =
+    excerpts &&
+    c.preview &&
+    sender &&
+    sender.kind !== "chausar" &&
+    !(sender.kind === "agent" && byId.get(sender.agent_id)?.lead && c.kind !== "group")
+      ? actor(sender)
+      : null;
+  return (
+    <ContextMenu
+      items={[
+        can("conversations.update") && {
+          label: c.pinned ? t("Unpin") : t("Pin"),
+          icon: c.pinned ? PinOff : Pin,
+          onSelect: () => update.mutate({ id: c.id, pinned: !c.pinned }),
+        },
+        c.state === "archived"
+          ? can("conversations.restore") && {
+              label: t("Open it again"),
+              icon: ArchiveRestore,
+              onSelect: () => restore.mutate({ id: c.id }),
+            }
+          : can("conversations.archive") && {
+              label: c.active.length ? t("Archive and stop current replies") : t("Archive"),
+              icon: Archive,
+              onSelect: () => archive.mutate({ id: c.id }),
+            },
+      ]}
+    >
+      <li
+        className={cx(
+          "relative flex items-center gap-2.5 rounded-xl px-2.5 py-2.5",
+          on ? "bg-inner ring-1 ring-inset ring-line" : "hover:bg-hover",
+        )}
+      >
+        {c.kind === "group" ? (
+          <span
+            title={t("Team chat")}
+            className="grid size-8 shrink-0 place-items-center rounded-lg bg-mkt-tint text-mkt"
+          >
+            <Users aria-hidden size={17} />
+          </span>
+        ) : (
+          <Face agent={first} size={32} />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="flex items-baseline gap-2">
+            <Link
+              to={`/chat/${c.id}`}
+              data-chat-link=""
+              onClick={(e) => {
+                jumpingRef.current = !on && !onOpen && e.detail === 0 ? c.id : null;
+                onOpen?.();
+              }}
+              aria-current={on ? "page" : undefined}
+              className={cx(
+                "min-w-0 flex-1 truncate outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-focus",
+                c.unread > 0 || on ? "font-semibold" : "font-medium",
+              )}
+            >
+              {c.title || t("New conversation")}
+            </Link>
+            {draft && <span className="shrink-0 text-xs font-medium text-accent-text">{t("Draft")}</span>}
+            {c.pinned && (
+              <Pin size={12} aria-label={t("Pinned")} className="shrink-0 self-center text-mute" />
+            )}
+          </p>
+          <p className="flex items-center gap-1.5 text-sm text-mute">
+            {needs && !asleep ? (
+              <>
+                <StateIcon tone="needs" size={13} />
+                <span className={cx("truncate", on ? "text-fg" : "text-wait-strong")}>{t("Needs you")}</span>
+              </>
+            ) : label ? (
+              <span
+                className={cx(
+                  "truncate",
+                  on ? "text-fg" : (state === "working" || state === "checking") && "text-accent-text",
+                )}
+              >
+                {label}
+              </span>
+            ) : excerpts ? (
+              <span className={cx("truncate", c.unread > 0 && "text-fg2")}>
+                {who && (
+                  <>
+                    <bdi>{who}</bdi>
+                    {": "}
+                  </>
+                )}
+                {conversationPreview(c.preview) || t("Empty")}
+              </span>
+            ) : null}
+            {c.unread > 0 && !on ? (
+              <span className="ml-auto rounded-full bg-accent-soft px-1.5 text-xs font-semibold text-accent-text">
+                {c.unread}
+              </span>
+            ) : (
+              <Time at={c.last_at} className="ml-auto shrink-0 pl-1 text-xs" />
+            )}
+          </p>
+        </div>
+      </li>
+    </ContextMenu>
+  );
+}
+
+/** What was said, with the words that matched marked. */
+function Said({ text, matches, onOpen }: { text: string; matches?: Set<string>; onOpen?: () => void }) {
+  const excerpts = useStore(previews, (p) => p.excerpts);
+  const hits = useOp("messages.search", { query: text, limit: 20 }, { keep: true });
+  const visible = hits.data?.filter((h) => !matches || matches.has(h.conversation_id));
+  if (!visible?.length) return null;
+  return (
+    <section aria-label={t("In messages")} className="mt-3">
+      <h3 className="px-2 pb-1 text-sm text-mute">{t("In messages")}</h3>
+      <ul className="flex flex-col gap-px">
+        {visible.map((h) => (
+          <li key={h.message_id} className="relative rounded-md px-2 py-1.5 hover:bg-hover">
+            <Link
+              to={`/chat/${h.conversation_id}?message=${h.message_id}`}
+              onClick={onOpen}
+              className="block truncate font-medium after:absolute after:inset-0"
+            >
+              {h.conversation_title || t("New conversation")}
+            </Link>
+            {excerpts && (
+              <p className="line-clamp-2 text-sm text-fg2">
+                <Marked text={h.snippet} />
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+/** The engine marks matches with square brackets. */
+export const Marked = ({ text }: { text: string }) =>
+  text.split(/\[([^\]]*)\]/).map((s, i) =>
+    i % 2 ? (
+      <mark key={i} className="bg-transparent font-semibold text-fg">
+        {s}
+      </mark>
+    ) : (
+      s
+    ),
+  );

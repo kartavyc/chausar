@@ -1,0 +1,439 @@
+{
+  "id": "show-walk",
+  "title": "Show the walkthrough",
+  "summary": "The site is built again from what is approved and checked. Only a version with nothing that stops it goes to the client, as a folder and a zip in Files with notes for whoever puts it online, and a letter asking them to look and saying one round of corrections is included. The version they say is right is the one they keep. Nothing is uploaded anywhere.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Started by hand with the home",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "home",
+        "kind": "tool",
+        "title": "The home",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.property_id }}"
+          }
+        },
+        "position": {
+          "x": 220,
+          "y": 0
+        }
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "The client",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.home.output.fields.client }}"
+          }
+        },
+        "position": {
+          "x": 440,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_site",
+        "kind": "condition",
+        "title": "Made?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.home.output.fields.site_id }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "no_site",
+        "kind": "human",
+        "title": "{{ nodes.home.output.title }} has no walkthrough y",
+        "config": {
+          "question": "{{ nodes.home.output.title }} has no walkthrough yet. Run Make the walkthrough first.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Noted"
+            }
+          ]
+        },
+        "position": {
+          "x": 880,
+          "y": 0
+        }
+      },
+      {
+        "id": "build",
+        "kind": "tool",
+        "title": "Build and check it",
+        "config": {
+          "tool": "sites.build",
+          "input": {
+            "site_id": "{{ nodes.home.output.fields.site_id }}",
+            "note": "Built to show the client"
+          }
+        },
+        "position": {
+          "x": 1100,
+          "y": 0
+        }
+      },
+      {
+        "id": "clear",
+        "kind": "condition",
+        "title": "Nothing stops it?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.build.output.version.blocking }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1320,
+          "y": 0
+        }
+      },
+      {
+        "id": "stops",
+        "kind": "code",
+        "title": "Say what stops it",
+        "config": {
+          "code": "const f = (input.findings || []).filter((x) => x.level === 'blocking');\nreturn {lines: f.slice(0, 12).map((x) => x.problem + (x.fix ? ' ' + x.fix : ''))};\n",
+          "input": {
+            "findings": "{{ nodes.build.output.findings }}"
+          }
+        },
+        "position": {
+          "x": 1540,
+          "y": 0
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "human",
+        "title": "Version {{ nodes.build.output.version.n }} of {{ n",
+        "config": {
+          "question": "Version {{ nodes.build.output.version.n }} of {{ nodes.home.output.title }}'s walkthrough cannot be shown yet: {{ nodes.stops.output.result.lines | join(' ') }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "I will fix it"
+            }
+          ]
+        },
+        "position": {
+          "x": 1760,
+          "y": 0
+        }
+      },
+      {
+        "id": "hand",
+        "kind": "tool",
+        "title": "Hand it over as a folder and a zip",
+        "config": {
+          "tool": "sites.handover",
+          "input": {
+            "site_id": "{{ nodes.home.output.fields.site_id }}",
+            "n": "{{ nodes.build.output.version.n }}"
+          }
+        },
+        "position": {
+          "x": 1980,
+          "y": 0
+        }
+      },
+      {
+        "id": "zip",
+        "kind": "tool",
+        "title": "The zip in Files",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.hand.output.zip_path }}"
+          }
+        },
+        "position": {
+          "x": 2200,
+          "y": 0
+        }
+      },
+      {
+        "id": "facts",
+        "kind": "code",
+        "title": "What changed",
+        "config": {
+          "code": "\n// What changed since the last version shown, as lines for the letter, from the handover's own answer.\nconst c = input.changes || {};\nlet lines = (c.lines || []).slice(0, 20);\nif (c.since === null || c.since === undefined) lines = ['This is the first version: every page is new.'];\nelse if (!lines.length) lines = ['Nothing on the pages changed since version ' + c.since + '.'];\nreturn {lines, first: c.since === null || c.since === undefined};\n",
+          "input": {
+            "changes": "{{ nodes.hand.output.changes }}"
+          }
+        },
+        "position": {
+          "x": 2420,
+          "y": 0
+        }
+      },
+      {
+        "id": "record",
+        "kind": "tool",
+        "title": "Note the version shown",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.property_id }}",
+            "fields": {
+              "built_version": "{{ nodes.build.output.version.n }}",
+              "shown_version": "{{ nodes.hand.output.n }}"
+            }
+          }
+        },
+        "position": {
+          "x": 2640,
+          "y": 0
+        }
+      },
+      {
+        "id": "stage",
+        "kind": "switch",
+        "title": "Where the home is",
+        "config": {
+          "value": "{{ nodes.home.output.state }}",
+          "cases": [
+            {
+              "id": "building",
+              "label": "Being made",
+              "op": "eq",
+              "to": "building"
+            },
+            {
+              "id": "shown",
+              "label": "Shown",
+              "op": "eq",
+              "to": "shown"
+            }
+          ]
+        },
+        "position": {
+          "x": 2860,
+          "y": 0
+        }
+      },
+      {
+        "id": "shown",
+        "kind": "tool",
+        "title": "With the client to look at",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.property_id }}",
+            "event": "show"
+          }
+        },
+        "position": {
+          "x": 3080,
+          "y": 0
+        }
+      },
+      {
+        "id": "letter",
+        "kind": "tool",
+        "title": "Write the letter",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.property_id }}",
+            "message": "have-a-look",
+            "with": {
+              "client": "{{ nodes.client.output.fields }}",
+              "version": "{{ nodes.hand.output.n }}",
+              "zip_name": "{{ nodes.hand.output.zip_name }}",
+              "changes": "{{ nodes.facts.output.result.lines }}",
+              "again": "{{ nodes.home.output.state }}"
+            }
+          }
+        },
+        "position": {
+          "x": 3300,
+          "y": 0
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Prepare it for your approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.client.output.fields.email }}",
+              "name": "{{ nodes.client.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            },
+            "purpose": "service",
+            "steps": [
+              {
+                "subject": "{{ nodes.letter.output.subject }}",
+                "text": "{{ nodes.letter.output.body }}",
+                "files": [
+                  "{{ nodes.zip.output.id }}"
+                ]
+              }
+            ],
+            "approval": "each",
+            "basis": {
+              "type": "pw_property",
+              "id": "{{ trigger.property_id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 3520,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Shown; the letter waits for your approval",
+        "config": {},
+        "position": {
+          "x": 3740,
+          "y": 0
+        }
+      },
+      {
+        "id": "stopped",
+        "kind": "end",
+        "title": "Not shown",
+        "config": {},
+        "position": {
+          "x": 3960,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "home"
+      },
+      {
+        "from": "home",
+        "to": "client"
+      },
+      {
+        "from": "client",
+        "to": "has_site"
+      },
+      {
+        "from": "has_site",
+        "to": "build",
+        "port": "yes"
+      },
+      {
+        "from": "has_site",
+        "to": "no_site",
+        "port": "no"
+      },
+      {
+        "from": "no_site",
+        "to": "stopped"
+      },
+      {
+        "from": "build",
+        "to": "clear"
+      },
+      {
+        "from": "clear",
+        "to": "hand",
+        "port": "yes"
+      },
+      {
+        "from": "clear",
+        "to": "stops",
+        "port": "no"
+      },
+      {
+        "from": "stops",
+        "to": "blocked"
+      },
+      {
+        "from": "blocked",
+        "to": "stopped"
+      },
+      {
+        "from": "hand",
+        "to": "zip"
+      },
+      {
+        "from": "zip",
+        "to": "facts"
+      },
+      {
+        "from": "facts",
+        "to": "record"
+      },
+      {
+        "from": "record",
+        "to": "stage"
+      },
+      {
+        "from": "stage",
+        "to": "shown",
+        "port": "building"
+      },
+      {
+        "from": "stage",
+        "to": "letter",
+        "port": "shown"
+      },
+      {
+        "from": "stage",
+        "to": "letter",
+        "port": "other"
+      },
+      {
+        "from": "shown",
+        "to": "letter"
+      },
+      {
+        "from": "letter",
+        "to": "send"
+      },
+      {
+        "from": "send",
+        "to": "done"
+      }
+    ]
+  }
+}

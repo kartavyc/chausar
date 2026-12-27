@@ -1,0 +1,24 @@
+[package]
+name = "chausar-net"
+description = "One guarded way to open web addresses that come from agents, pages, feeds or records."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chausar-kernel = { path = "../kernel" }
+futures.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+psl = "2"
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+url = "2"
+
+[dev-dependencies]
+axum.workspace = true

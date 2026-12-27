@@ -1,0 +1,1408 @@
+{
+ "id": "close-month",
+ "title": "Check the months whose files are in, and ask for the ones that are not",
+ "summary": "Each working day code moves a month on once every file it needs is accepted, and asks a client for exactly the missing files once the days you set have passed, then once a week. A month whose files are in is checked in code: every register invoice against the GSTR-2B, its own figures and the GSTIN rules, unpaid bills against the days your CA gave, and the whole difference in tax explained in lines. A month that does not add up, or whose report fails its words check, comes to you and nothing is prepared. The report names the row of every item and waits for your approval.",
+ "main": true,
+ "definition": {
+  "nodes": [
+   {
+    "id": "start",
+    "kind": "trigger",
+    "title": "Start",
+    "config": {
+     "on": "manual"
+    },
+    "position": {
+     "x": 0,
+     "y": 0
+    }
+   },
+   {
+    "id": "waiting",
+    "kind": "tool",
+    "title": "Months waiting for files",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "waiting"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 0
+    }
+   },
+   {
+    "id": "each_w",
+    "kind": "each",
+    "title": "Each waiting month",
+    "config": {
+     "items": "{{ nodes.waiting.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 0
+    }
+   },
+   {
+    "id": "files",
+    "kind": "tool",
+    "title": "Every file in",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "files_complete",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 0
+    }
+   },
+   {
+    "id": "in",
+    "kind": "condition",
+    "title": "All in",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.files.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 0
+    }
+   },
+   {
+    "id": "ready",
+    "kind": "tool",
+    "title": "Files in",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "event": "files_in"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 0
+    }
+   },
+   {
+    "id": "late",
+    "kind": "tool",
+    "title": "Time to ask",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "chase_due",
+      "record": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 0
+    }
+   },
+   {
+    "id": "due",
+    "kind": "condition",
+    "title": "Ask now",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.late.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1540,
+     "y": 0
+    }
+   },
+   {
+    "id": "client_w",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_note",
+    "kind": "tool",
+    "title": "Ask for what is missing",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ item.id }}",
+      "message": "files-needed"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 0
+    }
+   },
+   {
+    "id": "chase_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client_w.output.fields.email }}",
+       "name": "{{ nodes.client_w.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "si_month",
+       "id": "{{ item.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.chase_note.output.subject }}",
+        "text": "{{ nodes.chase_note.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "si_month",
+       "id": "{{ item.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 0
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "chase_waits",
+    "kind": "human",
+    "title": "An earlier request waits",
+    "config": {
+     "question": "Asking {{ nodes.client_w.output.title }} again for the files of {{ item.fields.month }} was not prepared: {{ nodes.chase_send.output.error.message }} Approve or decline the request that waits; the next run asks again if files are still missing.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 2420,
+     "y": 0
+    }
+   },
+   {
+    "id": "chased",
+    "kind": "tool",
+    "title": "Note the day we asked",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ item.id }}",
+      "fields": {
+       "last_chased_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 140
+    }
+   },
+   {
+    "id": "ready_q",
+    "kind": "tool",
+    "title": "Months whose files are in",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_month",
+      "where": [
+       {
+        "field": "state",
+        "op": "eq",
+        "value": "ready"
+       }
+      ],
+      "limit": 20
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 140
+    }
+   },
+   {
+    "id": "each_r",
+    "kind": "each",
+    "title": "Each month to check",
+    "config": {
+     "items": "{{ nodes.ready_q.output.rows }}"
+    },
+    "position": {
+     "x": 440,
+     "y": 140
+    }
+   },
+   {
+    "id": "month",
+    "kind": "tool",
+    "title": "The month",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.id }}"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 140
+    }
+   },
+   {
+    "id": "client",
+    "kind": "tool",
+    "title": "The client",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ item.fields.client }}"
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 140
+    }
+   },
+   {
+    "id": "reg_0",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.register_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "reg_1",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.register_import }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "reg_2",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.register_import }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "b2b_0",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.b2b_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "b2b_1",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.b2b_import }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "b2b_2",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.b2b_import }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "pay_0",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.payables_import }}",
+      "offset": 0,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 140
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "pay_1",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.payables_import }}",
+      "offset": 500,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 280
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "pay_2",
+    "kind": "tool",
+    "title": "Lines of the file",
+    "config": {
+     "tool": "objects.import_lines",
+     "input": {
+      "id": "{{ nodes.month.output.fields.payables_import }}",
+      "offset": 1000,
+      "limit": 500
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 280
+    },
+    "on_error": "continue"
+   },
+   {
+    "id": "gst",
+    "kind": "code",
+    "title": "Suppliers of the month",
+    "config": {
+     "code": "// The suppliers of this month's register, to look for their invoices in earlier months.\n// A query takes 1 to 500 values: with none, a value no GSTIN has; past 500, the first 500 and a note.\nconst s = new Set();\nfor (const p of [input.p0, input.p1, input.p2]) for (const l of p || []) { const g = String((l.fields || {}).supplier_gstin || '').toUpperCase().replace(/\\s+/g, ''); if (g) s.add(g); }\nconst all = [...s];\nreturn { gstins: all.length ? all.slice(0, 500) : ['none'], limited: all.length > 500 };",
+     "input": {
+      "p0": "{{ nodes.reg_0.output.lines | default([]) }}",
+      "p1": "{{ nodes.reg_1.output.lines | default([]) }}",
+      "p2": "{{ nodes.reg_2.output.lines | default([]) }}"
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 280
+    }
+   },
+   {
+    "id": "months",
+    "kind": "tool",
+    "title": "The client's months",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_month",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.fields.client }}"
+       }
+      ],
+      "limit": 200
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 280
+    }
+   },
+   {
+    "id": "earlier",
+    "kind": "tool",
+    "title": "Their invoices in earlier registers",
+    "config": {
+     "tool": "objects.query",
+     "input": {
+      "type": "si_line",
+      "where": [
+       {
+        "field": "client",
+        "op": "eq",
+        "value": "{{ item.fields.client }}"
+       },
+       {
+        "field": "supplier_gstin",
+        "op": "in",
+        "value": "{{ nodes.gst.output.result.gstins }}"
+       }
+      ],
+      "sort": [
+       {
+        "field": "invoice_date",
+        "dir": "desc"
+       }
+      ],
+      "limit": 1000
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 280
+    }
+   },
+   {
+    "id": "calc",
+    "kind": "code",
+    "title": "Check the month in code",
+    "config": {
+     "code": "// Checks one client's month from the lines of their files. Whole paise only; no floats on money.\n// Every line keeps the rows of the file it came from, and every item names them.\nconst PAGE = 500, PAGES = 3;\nconst cat = (k) => { let out = []; for (let i = 0; i < PAGES; i++) out = out.concat(input[k + '_' + i] || []); return out; };\nconst tooMany = [];\nif (Number(input.reg_total) > PAGE * PAGES) tooMany.push('the purchase register has ' + input.reg_total + ' lines');\nif (Number(input.b2b_total) > PAGE * PAGES) tooMany.push('the GSTR-2B has ' + input.b2b_total + ' lines');\nif (input.has_payables && Number(input.pay_total) > PAGE * PAGES) tooMany.push('the payables list has ' + input.pay_total + ' lines');\nif (tooMany.length) throw new Error('One run reads at most ' + PAGE * PAGES + ' lines of each file, and ' + tooMany.join(' and ') + '. Nothing was worked out; ask the client for the month in two parts.');\nconst regLines = cat('reg'), b2bLines = cat('b2b'), payLines = input.has_payables ? cat('pay') : [];\nif (regLines.length !== Number(input.reg_total) || b2bLines.length !== Number(input.b2b_total) || (input.has_payables && payLines.length !== Number(input.pay_total)))\n  throw new Error('The pages read do not add up to the lines the files have; nothing was worked out.');\n\nconst P = input.params || {};\nconst asMinor = (v) => {\n  if (v && typeof v === 'object' && 'minor' in v) return Number(v.minor);\n  const s = String(v == null ? '0' : v).replace(/[^0-9.\\-]/g, '');\n  const neg = s.startsWith('-');\n  const [w, f = ''] = s.replace('-', '').split('.');\n  const x = Number(w || 0) * 100 + Number((f + '00').slice(0, 2) || 0);\n  return neg ? -x : x;\n};\nconst tol = asMinor(P.tolerance);\nconst limitDays = Number(P.unpaid_limit_days);\nconst warnDays = Number(P.warn_before_days);\nif (!(limitDays > 0) || !(warnDays >= 0)) throw new Error('The number of days for unpaid bills is not set; nothing was worked out.');\nconst mm = (v) => (v && typeof v === 'object' && 'minor' in v) ? Number(v.minor) : 0;\nconst has = (v) => !!(v && typeof v === 'object' && 'minor' in v);\nconst txt = (v) => (v == null ? '' : String(v)).trim();\nconst group = (n) => { const s = String(n); if (s.length <= 3) return s; return s.slice(0, -3).replace(/\\B(?=(\\d{2})+(?!\\d))/g, ',') + ',' + s.slice(-3); };\nconst rupees = (x) => (x < 0 ? '-' : '') + '₹' + group(Math.floor(Math.abs(x) / 100)) + (Math.abs(x) % 100 ? '.' + String(Math.abs(x) % 100).padStart(2, '0') : '');\nconst MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];\nconst day = (s) => { const [y, mo, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, mo - 1, d) / 86400000; };\nconst iso = (n) => new Date(n * 86400000).toISOString().slice(0, 10);\nconst words = (s) => { if (!s) return 'no date'; const [y, mo, d] = String(s).slice(0, 10).split('-').map(Number); return d + ' ' + MONTHS[mo - 1] + ' ' + y; };\n// A filing date as the GSTR-2B writes it, 11-12-2026, in words; anything else as written.\nconst filedWords = (t) => { const m = /^(\\d{2})[-\\/.](\\d{2})[-\\/.](\\d{4})$/.exec(String(t).trim()); return m ? words(m[3] + '-' + m[2] + '-' + m[1]) : String(t); };\nconst monthWords = (p) => MONTHS[Number(String(p).slice(5, 7)) - 1] + ' ' + String(p).slice(0, 4);\nconst today = day(input.today);\nconst month = String(input.month);\nconst mStart = day(month + '-01');\nconst mEnd = (() => { const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)); return Date.UTC(mo === 12 ? y + 1 : y, mo === 12 ? 0 : mo, 1) / 86400000 - 1; })();\nconst rowList = (rows) => { const r = rows.slice().sort((a, b) => a - b); return (r.length === 1 ? 'row ' : 'rows ') + r.join(', '); };\n\n// A GSTIN as written, and whether its form and its check character hold.\nconst gstinOf = (v) => txt(v).toUpperCase().replace(/\\s+/g, '');\nconst CH = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';\nconst gstinValid = (g) => {\n  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(g)) return false;\n  let sum = 0;\n  for (let i = 0; i < 14; i++) { const p = CH.indexOf(g[i]) * (i % 2 ? 2 : 1); sum += Math.floor(p / 36) + (p % 36); }\n  return CH[(36 - (sum % 36)) % 36] === g[14];\n};\n// Invoice numbers as suppliers write them differently: case, spaces, slashes, dashes and leading zeros.\nconst normNo = (v) => txt(v).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/\\d+/g, (d) => d.replace(/^0+(?=\\d)/, ''));\n// A rate as written: 18, 18%, 18.0 or 0.25. Anything else is not used.\nconst rateBps = (v) => { const t = txt(v).replace(/%$/, '').trim(); if (!/^\\d{1,2}(\\.\\d{1,2})?$/.test(t)) return null; const [w, f = ''] = t.split('.'); return Number(w) * 100 + Number((f + '00').slice(0, 2)); };\nconst mulDiv = (a, b, d) => { const n = a * b; const q = Math.abs(n) / d; const r = Math.floor(q + 0.5); return n < 0 ? -r : r; };\n\nconst line = (l) => {\n  const f = l.fields || {};\n  return {\n    rows: (l.rows || []).map(Number), gstin: gstinOf(f.supplier_gstin), name: txt(f.supplier_name), no: txt(f.invoice_no), key: normNo(f.invoice_no),\n    date: txt(f.invoice_date).slice(0, 10), rate: txt(f.rate_text), taxable: mm(f.taxable_value),\n    igst: mm(f.igst), cgst: mm(f.cgst), sgst: mm(f.sgst), cess: mm(f.cess),\n    value: has(f.invoice_value) ? mm(f.invoice_value) : null,\n    rc: txt(f.reverse_charge).toUpperCase(), itc: txt(f.itc_available).toUpperCase(), filed: txt(f.filed_on), type: txt(f.invoice_type),\n  };\n};\nconst taxOf = (x) => x.igst + x.cgst + x.sgst + x.cess;\nconst reg = regLines.map(line), b2b = b2bLines.map(line);\nconst clientGstin = gstinOf(input.client_gstin);\nconst clientState = gstinValid(clientGstin) ? clientGstin.slice(0, 2) : '';\n\nconst exceptions = [];\nconst r = { not_in_2b: [], only_in_2b: [], fix: [], supplier: [], ca: [], bills: [], gap: [], unchecked: [], written: [] };\nconst who = (x) => (x.name || 'A supplier') + (x.gstin ? ' (' + x.gstin + ')' : ', no GSTIN');\nconst inv = (x) => 'invoice ' + (x.no || 'without a number') + ' of ' + words(x.date);\n// One item: stored as an exception and printed in one section of the report, with the same rows.\nconst item = (kind, x, amount, headline, detail, rows, section) => {\n  exceptions.push({ kind, supplier: x.name || '', gstin: x.gstin || '', invoice_no: x.no || '', invoice_date: x.date || '', amount, headline, detail, rows });\n  if (section) r[section].push(who(x) + ', ' + inv(x) + ': ' + detail + ' ' + rows + '.');\n};\n\n// 1. The register by invoice. The rows of one invoice are its tax rates; a row the same in every figure as an earlier row of the same invoice was keyed twice.\nconst invoices = new Map();\nlet gapTwice = 0, twiceCount = 0;\nconst sig = (y) => [y.date, y.rate, y.taxable, y.igst, y.cgst, y.sgst, y.cess, y.value].join('|');\nfor (const x of reg) {\n  const k = x.gstin + '|' + x.key;\n  if (!invoices.has(k)) invoices.set(k, { gstin: x.gstin, name: x.name, no: x.no, key: x.key, date: x.date, lines: [], rows: [] });\n  const g = invoices.get(k);\n  const first = g.lines.find((y) => sig(y) === sig(x));\n  if (first) {\n    twiceCount++; gapTwice += taxOf(x);\n    item('keyed_twice', x, taxOf(x), 'Keyed twice: ' + (x.no || 'an invoice') + ' from ' + (x.name || x.gstin || 'a supplier'),\n      'keyed twice, the same in every figure, so its tax of ' + rupees(taxOf(x)) + ' is counted twice.',\n      'Register rows ' + first.rows.concat(x.rows).join(' and '), 'fix');\n    continue;\n  }\n  g.lines.push(x); g.rows = g.rows.concat(x.rows);\n}\nconst sumUp = (g) => {\n  let taxable = 0, igst = 0, cgst = 0, sgst = 0, cess = 0;\n  for (const x of g.lines) { taxable += x.taxable; igst += x.igst; cgst += x.cgst; sgst += x.sgst; cess += x.cess; }\n  const vals = g.lines.map((x) => x.value);\n  const value = vals.some((v) => v === null) ? null : (g.lines.length > 1 && vals.every((v) => v === vals[0]) ? vals[0] : vals.reduce((a, b) => a + b, 0));\n  return Object.assign(g, { taxable, igst, cgst, sgst, cess, tax: igst + cgst + sgst + cess, value });\n};\nconst regInv = [...invoices.values()].map(sumUp);\n\n// 2. The GSTR-2B by invoice.\nconst b2bMap = new Map();\nfor (const x of b2b) {\n  const k = x.gstin + '|' + x.key;\n  if (!b2bMap.has(k)) b2bMap.set(k, { gstin: x.gstin, name: x.name, no: x.no, key: x.key, date: x.date, lines: [], rows: [], rc: x.rc, itc: x.itc, filed: x.filed, type: x.type });\n  const g = b2bMap.get(k); g.lines.push(x); g.rows = g.rows.concat(x.rows);\n}\nconst b2bInv = [...b2bMap.values()].map(sumUp);\n\n// 3. Each register invoice by itself.\nlet noValue = 0, noRate = 0, gstinCount = 0, sumsCount = 0, typeCount = 0, outsideCount = 0;\nfor (const g of regInv) {\n  const at = 'Register ' + rowList(g.rows);\n  if (!g.gstin) {\n    gstinCount++;\n    item('gstin_missing', g, g.tax, 'No GSTIN: ' + (g.no || 'an invoice') + ' from ' + (g.name || 'a supplier'),\n      'the register has no supplier GSTIN, so it cannot be found in the GSTR-2B by GSTIN.', at, 'fix');\n  } else if (!gstinValid(g.gstin)) {\n    gstinCount++;\n    item('gstin_invalid', g, g.tax, 'GSTIN to look at: ' + g.gstin,\n      'the GSTIN ' + g.gstin + ' does not have the form of a GSTIN, or its last character does not follow from the first fourteen, so it may be keyed wrongly.', at, 'fix');\n  }\n  if (g.value === null) noValue++;\n  else if (Math.abs(g.taxable + g.tax - g.value) > tol) {\n    sumsCount++;\n    item('sums_differ', g, Math.abs(g.taxable + g.tax - g.value), 'Figures do not add up: ' + (g.no || 'an invoice'),\n      'taxable value ' + rupees(g.taxable) + ' and tax ' + rupees(g.tax) + ' make ' + rupees(g.taxable + g.tax) + ', but the invoice value is ' + rupees(g.value) + '.', at, 'fix');\n  }\n  for (const x of g.lines) {\n    const b = rateBps(x.rate);\n    if (b === null) { noRate++; continue; }\n    const want = mulDiv(x.taxable, b, 10000), got = x.igst + x.cgst + x.sgst;\n    if (Math.abs(want - got) > tol) {\n      sumsCount++;\n      item('rate_differs', g, Math.abs(want - got), 'Tax does not fit the rate: ' + (g.no || 'an invoice'),\n        'at ' + x.rate.replace(/%$/, '') + '% on ' + rupees(x.taxable) + ' the tax would be ' + rupees(want) + ', and the register has ' + rupees(got) + '.', 'Register ' + rowList(x.rows), 'fix');\n    }\n  }\n  if (clientState && g.gstin && gstinValid(g.gstin)) {\n    const same = g.gstin.slice(0, 2) === clientState;\n    const why = same && g.igst > 0 ? 'the supplier is in your state and the invoice carries IGST of ' + rupees(g.igst) + '.'\n      : !same && g.cgst + g.sgst > 0 ? 'the supplier is in another state and the invoice carries CGST and SGST of ' + rupees(g.cgst + g.sgst) + '.'\n      : Math.abs(g.cgst - g.sgst) > tol ? 'CGST of ' + rupees(g.cgst) + ' and SGST of ' + rupees(g.sgst) + ' are not equal.' : '';\n    if (why) { typeCount++; item('tax_type', g, g.tax, 'Tax type to look at: ' + (g.no || 'an invoice'), why, at, 'ca'); }\n  }\n  if (g.date) {\n    const d = day(g.date);\n    if (d < mStart || d > mEnd) {\n      outsideCount++;\n      item('outside_month', g, g.tax, 'Dated outside ' + monthWords(month) + ': ' + (g.no || 'an invoice'),\n        'dated outside ' + monthWords(month) + ' and booked in this month’s register.', at, 'ca');\n    }\n  }\n}\n\n// 4. Invoices already booked in an earlier month, by supplier GSTIN and invoice number.\nconst monthOf = {};\nfor (const x of input.months || []) monthOf[x.id] = x.fields && x.fields.month;\nconst before = new Map();\nfor (const e of input.earlier || []) {\n  const f = e.fields || {};\n  const label = monthOf[f.month];\n  if (!label || label >= month) continue;\n  const k = gstinOf(f.supplier_gstin) + '|' + normNo(f.invoice_no);\n  if (!before.has(k)) before.set(k, label);\n}\nconst beforeCount = { n: 0 };\nfor (const g of regInv) {\n  const label = g.gstin && before.get(g.gstin + '|' + g.key);\n  if (label) {\n    g.before = label; beforeCount.n++;\n    item('booked_before', g, g.tax, 'Booked before: ' + (g.no || 'an invoice') + ' from ' + (g.name || g.gstin),\n      'already in your register for ' + monthWords(label) + ', and booked again this month.', 'Register ' + rowList(g.rows), 'fix');\n  }\n}\n\n// 5. Matching. First by GSTIN and invoice number; then what is left, by invoice number and taxable value, which finds a GSTIN keyed wrongly.\nlet gapNotIn = 0, gapBefore = 0, gapDiffers = 0, gapSmall = 0, gapOnly = 0;\nlet matched = 0, notInCount = 0, onlyCount = 0, differsCount = 0;\nconst used = new Set();\nconst pairs = [];\nfor (const g of regInv) {\n  if (!g.gstin) continue;\n  const b = b2bMap.get(g.gstin + '|' + g.key);\n  if (b && !used.has(b)) { used.add(b); pairs.push([g, b]); g.paired = true; }\n}\nfor (const g of regInv) {\n  if (g.paired) continue;\n  const b = b2bInv.find((y) => !used.has(y) && y.key === g.key && g.key && Math.abs(y.taxable - g.taxable) <= tol);\n  if (b) {\n    used.add(b); pairs.push([g, b]); g.paired = true; gstinCount++;\n    item('gstin_differs', g, g.tax, 'GSTIN differs: ' + (g.no || 'an invoice'),\n      'your register has GSTIN ' + (g.gstin || 'none') + ' and the GSTR-2B has ' + b.gstin + ' (' + (b.name || 'no name') + ') for the same invoice number and taxable value.',\n      'Register ' + rowList(g.rows) + ', GSTR-2B ' + rowList(b.rows), 'fix');\n  }\n}\nfor (const [g, b] of pairs) {\n  matched++;\n  if (g.no !== b.no) r.written.push(who(g) + ': ' + g.no + ' in your register and ' + b.no + ' in the GSTR-2B, register ' + rowList(g.rows) + ', GSTR-2B ' + rowList(b.rows) + '.');\n  const d = g.tax - b.tax;\n  if (Math.abs(d) > tol) {\n    differsCount++; gapDiffers += d;\n    item('tax_differs', g, Math.abs(d), 'Tax differs: ' + (g.no || 'an invoice') + ' from ' + (g.name || g.gstin),\n      'tax ' + rupees(g.tax) + ' in your register and ' + rupees(b.tax) + ' in the GSTR-2B, ' + rupees(Math.abs(d)) + ' ' + (d > 0 ? 'more' : 'less') + ' in your register.',\n      'Register ' + rowList(g.rows) + ', GSTR-2B ' + rowList(b.rows), 'supplier');\n  } else gapSmall += d;\n  if (b.itc === 'NO' || b.itc === 'N') item('itc_not_available', b, b.tax, 'GSTR-2B says credit not available: ' + (b.no || 'an invoice'), 'the GSTR-2B marks credit on this invoice as not available.', 'GSTR-2B ' + rowList(b.rows), 'ca');\n  if (b.rc === 'Y' || b.rc === 'YES') item('reverse_charge', b, b.tax, 'Reverse charge: ' + (b.no || 'an invoice'), 'the GSTR-2B marks this invoice as reverse charge.', 'GSTR-2B ' + rowList(b.rows), 'ca');\n}\nfor (const g of regInv) {\n  if (g.paired) continue;\n  if (g.before) { gapBefore += g.tax; continue; }\n  notInCount++; gapNotIn += g.tax;\n  item('not_in_2b', g, g.tax, 'Not in the GSTR-2B: ' + (g.no || 'an invoice') + ' from ' + (g.name || g.gstin || 'a supplier'),\n    'tax ' + rupees(g.tax) + ', not in the GSTR-2B.', 'Register ' + rowList(g.rows), 'not_in_2b');\n}\nfor (const b of b2bInv) {\n  if (used.has(b)) continue;\n  onlyCount++; gapOnly += b.tax;\n  item('only_in_2b', b, b.tax, 'Not in your register: ' + (b.no || 'an invoice') + ' from ' + (b.name || b.gstin),\n    'tax ' + rupees(b.tax) + ', in the GSTR-2B' + (b.filed ? ' (filed by the supplier on ' + filedWords(b.filed) + ')' : '') + ' and not in your register.', 'GSTR-2B ' + rowList(b.rows), 'only_in_2b');\n  if (b.itc === 'NO' || b.itc === 'N') item('itc_not_available', b, b.tax, 'GSTR-2B says credit not available: ' + (b.no || 'an invoice'), 'the GSTR-2B marks credit on this invoice as not available.', 'GSTR-2B ' + rowList(b.rows), 'ca');\n  if (b.rc === 'Y' || b.rc === 'YES') item('reverse_charge', b, b.tax, 'Reverse charge: ' + (b.no || 'an invoice'), 'the GSTR-2B marks this invoice as reverse charge.', 'GSTR-2B ' + rowList(b.rows), 'ca');\n}\n\n// 6. The difference in tax, explained line by line. What no line explains is its own line, printed always.\nconst regTax = reg.reduce((a, x) => a + taxOf(x), 0);\nconst b2bTax = b2b.reduce((a, x) => a + taxOf(x), 0);\nconst notExplained = regTax - b2bTax - (gapNotIn + gapTwice + gapBefore + gapDiffers + gapSmall - gapOnly);\nconst side = (x, more) => x === 0 ? rupees(0) : rupees(Math.abs(x)) + ' ' + ((x > 0) === more ? 'more in your register' : 'more in the GSTR-2B');\nconst total = regTax - b2bTax;\nr.gap_total = total === 0 ? 'The tax in the two is the same.' : 'Your register has ' + rupees(Math.abs(total)) + ' ' + (total > 0 ? 'more' : 'less') + ' tax than the GSTR-2B.';\nr.gap.push('Invoices not in the GSTR-2B: ' + side(gapNotIn, true));\nr.gap.push('Lines keyed twice: ' + side(gapTwice, true));\nr.gap.push('Invoices booked in an earlier month and not in this GSTR-2B: ' + side(gapBefore, true));\nr.gap.push('Invoices in both whose tax differs, listed below: ' + side(gapDiffers, true));\nr.gap.push('Differences within ' + rupees(tol) + ' on an invoice, treated as rounding: ' + side(gapSmall, true));\nr.gap.push('GSTR-2B invoices not in your register: ' + side(-gapOnly, true));\nr.gap.push('Not explained by any item: ' + side(notExplained, true));\n\n// 7. Unpaid bills past or nearing the days the CA gave.\nlet billsCount = 0, billsTotal = 0, billsNoDate = 0;\nfor (const l of payLines) {\n  const f = l.fields || {};\n  const pending = mm(f.pending);\n  if (pending <= 0) continue;\n  const date = txt(f.bill_date).slice(0, 10);\n  const x = { name: txt(f.party), gstin: '', no: txt(f.bill_ref), date, rows: (l.rows || []).map(Number) };\n  if (!date) { billsNoDate++; continue; }\n  const reach = day(date) + limitDays;\n  const left = reach - today;\n  if (left > warnDays) continue;\n  billsCount++; billsTotal += pending;\n  const past = left <= 0;\n  exceptions.push({ kind: past ? 'bill_past_limit' : 'bill_near_limit', supplier: x.name, gstin: '', invoice_no: x.no, invoice_date: date, amount: pending,\n    headline: (past ? 'Unpaid past ' : 'Unpaid, nearing ') + limitDays + ' days: ' + (x.no || x.name),\n    detail: rupees(pending) + ' pending; ' + limitDays + ' days from the bill date ' + (past ? 'passed' : 'is') + ' on ' + words(iso(reach)) + '.',\n    rows: 'Payables ' + rowList(x.rows) });\n  r.bills.push(x.name + ', bill ' + (x.no || 'without a number') + ' of ' + words(date) + ': ' + rupees(pending) + ' pending; ' + (past ? 'it passed ' + limitDays + ' days on ' : 'it reaches ' + limitDays + ' days on ') + words(iso(reach)) + '. Payables ' + rowList(x.rows) + '.');\n}\n\n// 8. What could not be checked, said plainly.\nconst left = Number(input.reg_left_out || 0), leftB = Number(input.b2b_left_out || 0);\nif (left) r.unchecked.push(left + ' rows of the register were left out as totals or empty rows; they are not invoices.');\nif (leftB) r.unchecked.push(leftB + ' rows of the GSTR-2B were left out as totals or empty rows.');\nif (noValue) r.unchecked.push(noValue + ' invoices have no invoice value in the register, so their figures could not be added up.');\nif (noRate) r.unchecked.push(noRate + ' register lines have no tax rate we could read, so their tax was not checked against a rate.');\nif (!clientState) r.unchecked.push('We have no valid GSTIN of yours, so tax types were not checked against the states.');\nif (input.gstins_limited === true || input.gstins_limited === 'true') r.unchecked.push('The register has more than 500 suppliers, so only the invoices of 500 of them were compared with earlier months.');\nif (Number(input.earlier_total || 0) > (input.earlier || []).length) r.unchecked.push('Only the ' + (input.earlier || []).length + ' most recent earlier register lines of these suppliers were compared for invoices booked twice across months.');\nif (!input.has_payables) r.unchecked.push('We had no payables list, so unpaid bills were not checked.');\nif (billsNoDate) r.unchecked.push(billsNoDate + ' bills in the payables list have no date, so their age could not be worked out.');\nif (!input.b2b_names_client) r.unchecked.push('The GSTR-2B file does not name whose return it is; it was taken as yours on your word.');\nr.unchecked.push('Credit notes, debit notes and the other sheets of the GSTR-2B are not read in this version, and pictures or PDFs of single bills are never read.');\n\n// The opening words of each section, in the right number.\nconst many = (n, one, more) => n + ' ' + (n === 1 ? one : more);\nr.head_not_in_2b = many(notInCount, 'invoice in your register is', 'invoices in your register are') + ' not in the GSTR-2B, with ' + rupees(gapNotIn) + ' of tax.';\nr.head_only_in_2b = many(onlyCount, 'invoice in the GSTR-2B is', 'invoices in the GSTR-2B are') + ' not in your register, with ' + rupees(gapOnly) + ' of tax.';\nr.head_fix = many(r.fix.length, 'item', 'items') + ':';\nr.head_bills = many(billsCount, 'bill, with ' + rupees(billsTotal) + ' pending, is', 'bills, with ' + rupees(billsTotal) + ' pending, are') + ' past the ' + limitDays + ' days from their date that your CA gave us, or ' + warnDays + ' days or less from reaching it:';\nconst inr = (x) => ({ minor: x, currency: 'INR' });\nreturn {\n  exceptions: exceptions.map((e) => Object.assign(e, { amount: inr(e.amount) })),\n  r,\n  month: {\n    lines_count: reg.length, invoices_count: regInv.length, b2b_rows: b2b.length, b2b_invoices: b2bInv.length,\n    register_tax: inr(regTax), b2b_tax: inr(b2bTax), matched_count: matched, not_in_2b_count: notInCount, only_in_2b_count: onlyCount,\n    differs_count: differsCount, twice_count: twiceCount, before_count: beforeCount.n, gstin_count: gstinCount, sums_count: sumsCount,\n    tax_type_count: typeCount, outside_count: outsideCount, bills_due_count: billsCount, bills_due_total: inr(billsTotal), exceptions_count: exceptions.length,\n    gap_not_in_2b: inr(gapNotIn), gap_twice: inr(gapTwice), gap_before: inr(gapBefore), gap_differs: inr(gapDiffers), gap_small: inr(gapSmall),\n    gap_only_in_2b: inr(gapOnly), gap_not_explained: inr(notExplained),\n  },\n};",
+     "input": {
+      "month": "{{ nodes.month.output.fields.month }}",
+      "today": "{{ now[:10] }}",
+      "client_gstin": "{{ nodes.client.output.fields.gstin }}",
+      "has_payables": "{{ nodes.month.output.fields.has_payables | default(false) }}",
+      "b2b_names_client": "{{ nodes.month.output.fields.b2b_names_client | default(false) }}",
+      "reg_total": "{{ nodes.reg_0.output.total | default(-1) }}",
+      "b2b_total": "{{ nodes.b2b_0.output.total | default(-1) }}",
+      "pay_total": "{{ nodes.pay_0.output.total | default(-1) }}",
+      "reg_left_out": "{{ nodes.reg_0.output.import.notes.left_out | default([]) | length }}",
+      "b2b_left_out": "{{ nodes.b2b_0.output.import.notes.left_out | default([]) | length }}",
+      "gstins_limited": "{{ nodes.gst.output.result.limited }}",
+      "months": "{{ nodes.months.output.rows }}",
+      "earlier": "{{ nodes.earlier.output.rows }}",
+      "earlier_total": "{{ nodes.earlier.output.total }}",
+      "params": {
+       "tolerance": "{{ settings.params.tolerance }}",
+       "unpaid_limit_days": "{{ settings.params.unpaid_limit_days }}",
+       "warn_before_days": "{{ settings.params.warn_before_days }}"
+      },
+      "reg_0": "{{ nodes.reg_0.output.lines | default([]) }}",
+      "reg_1": "{{ nodes.reg_1.output.lines | default([]) }}",
+      "reg_2": "{{ nodes.reg_2.output.lines | default([]) }}",
+      "b2b_0": "{{ nodes.b2b_0.output.lines | default([]) }}",
+      "b2b_1": "{{ nodes.b2b_1.output.lines | default([]) }}",
+      "b2b_2": "{{ nodes.b2b_2.output.lines | default([]) }}",
+      "pay_0": "{{ nodes.pay_0.output.lines | default([]) }}",
+      "pay_1": "{{ nodes.pay_1.output.lines | default([]) }}",
+      "pay_2": "{{ nodes.pay_2.output.lines | default([]) }}"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 280
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "stuck_c",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "{{ nodes.calc.output.error.message }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 280
+    }
+   },
+   {
+    "id": "stop_c",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 280
+    }
+   },
+   {
+    "id": "calc_bad",
+    "kind": "human",
+    "title": "The check stopped",
+    "config": {
+     "question": "{{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} was not checked: {{ nodes.calc.output.error.message }} Nothing was prepared. When it is put right, move the month back to ready.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 1760,
+     "y": 280
+    }
+   },
+   {
+    "id": "checking",
+    "kind": "tool",
+    "title": "Checked",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "check"
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 280
+    }
+   },
+   {
+    "id": "figs",
+    "kind": "tool",
+    "title": "Store the figures",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "lines_count": "{{ nodes.calc.output.result.month.lines_count }}",
+       "invoices_count": "{{ nodes.calc.output.result.month.invoices_count }}",
+       "b2b_rows": "{{ nodes.calc.output.result.month.b2b_rows }}",
+       "b2b_invoices": "{{ nodes.calc.output.result.month.b2b_invoices }}",
+       "register_tax": "{{ nodes.calc.output.result.month.register_tax }}",
+       "b2b_tax": "{{ nodes.calc.output.result.month.b2b_tax }}",
+       "matched_count": "{{ nodes.calc.output.result.month.matched_count }}",
+       "not_in_2b_count": "{{ nodes.calc.output.result.month.not_in_2b_count }}",
+       "only_in_2b_count": "{{ nodes.calc.output.result.month.only_in_2b_count }}",
+       "differs_count": "{{ nodes.calc.output.result.month.differs_count }}",
+       "twice_count": "{{ nodes.calc.output.result.month.twice_count }}",
+       "before_count": "{{ nodes.calc.output.result.month.before_count }}",
+       "gstin_count": "{{ nodes.calc.output.result.month.gstin_count }}",
+       "sums_count": "{{ nodes.calc.output.result.month.sums_count }}",
+       "tax_type_count": "{{ nodes.calc.output.result.month.tax_type_count }}",
+       "outside_count": "{{ nodes.calc.output.result.month.outside_count }}",
+       "bills_due_count": "{{ nodes.calc.output.result.month.bills_due_count }}",
+       "bills_due_total": "{{ nodes.calc.output.result.month.bills_due_total }}",
+       "exceptions_count": "{{ nodes.calc.output.result.month.exceptions_count }}",
+       "gap_not_in_2b": "{{ nodes.calc.output.result.month.gap_not_in_2b }}",
+       "gap_twice": "{{ nodes.calc.output.result.month.gap_twice }}",
+       "gap_before": "{{ nodes.calc.output.result.month.gap_before }}",
+       "gap_differs": "{{ nodes.calc.output.result.month.gap_differs }}",
+       "gap_small": "{{ nodes.calc.output.result.month.gap_small }}",
+       "gap_only_in_2b": "{{ nodes.calc.output.result.month.gap_only_in_2b }}",
+       "gap_not_explained": "{{ nodes.calc.output.result.month.gap_not_explained }}",
+       "checked_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 280
+    }
+   },
+   {
+    "id": "gap",
+    "kind": "tool",
+    "title": "The difference adds up",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "gap_adds_up",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 2420,
+     "y": 280
+    }
+   },
+   {
+    "id": "explained",
+    "kind": "tool",
+    "title": "Nothing left unexplained",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "nothing_unexplained",
+      "record": "{{ nodes.month.output.id }}"
+     }
+    },
+    "position": {
+     "x": 0,
+     "y": 420
+    }
+   },
+   {
+    "id": "gap_ok",
+    "kind": "condition",
+    "title": "Both hold",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.gap.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.explained.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 220,
+     "y": 420
+    }
+   },
+   {
+    "id": "stuck_g",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "The lines explaining the difference in tax do not add up to it, or part of it is explained by no item, so no report was prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 420
+    }
+   },
+   {
+    "id": "stop_g",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 660,
+     "y": 420
+    }
+   },
+   {
+    "id": "gap_bad",
+    "kind": "human",
+    "title": "The month does not add up",
+    "config": {
+     "question": "The tax of {{ nodes.month.output.fields.month }} for {{ nodes.client.output.title }} does not lead from the register to the GSTR-2B in the lines of the report, so no report was prepared. Look at the figures on the month.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 880,
+     "y": 420
+    }
+   },
+   {
+    "id": "report",
+    "kind": "tool",
+    "title": "The report",
+    "config": {
+     "tool": "playbooks.render",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "message": "month-report",
+      "with": {
+       "r": "{{ nodes.calc.output.result.r }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 420
+    }
+   },
+   {
+    "id": "words",
+    "kind": "tool",
+    "title": "No tax advice",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "no_tax_advice",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1320,
+     "y": 420
+    }
+   },
+   {
+    "id": "shown",
+    "kind": "tool",
+    "title": "The unexplained line is printed",
+    "config": {
+     "tool": "playbooks.run_check",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "check": "gap_shown",
+      "record": "{{ nodes.month.output.id }}",
+      "text": "{{ nodes.report.output.body }}"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 420
+    }
+   },
+   {
+    "id": "words_ok",
+    "kind": "condition",
+    "title": "Both hold",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.words.output.pass }}",
+       "op": "is_true"
+      },
+      {
+       "value": "{{ nodes.shown.output.pass }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 1760,
+     "y": 420
+    }
+   },
+   {
+    "id": "stuck_w",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "The report failed its words check, so it was not prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 1980,
+     "y": 420
+    }
+   },
+   {
+    "id": "stop_w",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 2200,
+     "y": 420
+    }
+   },
+   {
+    "id": "words_bad",
+    "kind": "human",
+    "title": "The report failed its words check",
+    "config": {
+     "question": "The report for {{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} failed its words check, so it was not prepared. Look at the message before the next run.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ],
+     "details": "{{ nodes.report.output.body }}"
+    },
+    "position": {
+     "x": 2420,
+     "y": 420
+    }
+   },
+   {
+    "id": "each_x",
+    "kind": "each",
+    "title": "Each item found",
+    "config": {
+     "items": "{{ nodes.calc.output.result.exceptions }}"
+    },
+    "position": {
+     "x": 0,
+     "y": 560
+    }
+   },
+   {
+    "id": "x_create",
+    "kind": "tool",
+    "title": "Record the item",
+    "config": {
+     "tool": "objects.create",
+     "input": {
+      "type": "si_exception",
+      "fields": {
+       "client": "{{ nodes.client.output.id }}",
+       "month": "{{ nodes.month.output.id }}",
+       "headline": "{{ item.headline }}",
+       "kind": "{{ item.kind }}",
+       "supplier": "{{ item.supplier }}",
+       "gstin": "{{ item.gstin }}",
+       "invoice_no": "{{ item.invoice_no }}",
+       "invoice_date": "{{ item.invoice_date }}",
+       "amount": "{{ item.amount }}",
+       "detail": "{{ item.detail }}",
+       "rows": "{{ item.rows }}",
+       "found_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 220,
+     "y": 560
+    }
+   },
+   {
+    "id": "report_send",
+    "kind": "tool",
+    "title": "Prepare it for your approval",
+    "config": {
+     "tool": "outreach.start",
+     "input": {
+      "recipient": {
+       "address": "{{ nodes.client.output.fields.email }}",
+       "name": "{{ nodes.client.output.fields.contact_name }}",
+       "channel": "email"
+      },
+      "from": {
+       "connection_id": "{{ settings.params.desk_mailbox }}"
+      },
+      "about": {
+       "type": "si_month",
+       "id": "{{ nodes.month.output.id }}"
+      },
+      "purpose": "service",
+      "steps": [
+       {
+        "subject": "{{ nodes.report.output.subject }}",
+        "text": "{{ nodes.report.output.body }}"
+       }
+      ],
+      "approval": "each",
+      "basis": {
+       "type": "si_month",
+       "id": "{{ nodes.month.output.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 440,
+     "y": 560
+    },
+    "on_error": "branch"
+   },
+   {
+    "id": "clash",
+    "kind": "condition",
+    "title": "Another message about the month waits",
+    "config": {
+     "rules": [
+      {
+       "value": "{{ nodes.report_send.output.existing }}",
+       "op": "is_true"
+      }
+     ]
+    },
+    "position": {
+     "x": 660,
+     "y": 560
+    }
+   },
+   {
+    "id": "stuck_s",
+    "kind": "tool",
+    "title": "Note why it stopped",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "stuck_reason": "An earlier message about this month, such as a request for files, still waits for your approval, so the report was not prepared."
+      }
+     }
+    },
+    "position": {
+     "x": 880,
+     "y": 560
+    }
+   },
+   {
+    "id": "stop_s",
+    "kind": "tool",
+    "title": "To you",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "stop"
+     }
+    },
+    "position": {
+     "x": 1100,
+     "y": 560
+    }
+   },
+   {
+    "id": "clash_note",
+    "kind": "human",
+    "title": "An earlier message waits",
+    "config": {
+     "question": "An earlier message about {{ nodes.month.output.fields.month }} of {{ nodes.client.output.title }} still waits for your approval, so the report was not prepared. Approve or decline that message, then move the month back to ready.",
+     "choices": [
+      {
+       "id": "seen",
+       "label": "I will look"
+      }
+     ]
+    },
+    "position": {
+     "x": 1320,
+     "y": 560
+    }
+   },
+   {
+    "id": "reported",
+    "kind": "tool",
+    "title": "Reported",
+    "config": {
+     "tool": "playbooks.move",
+     "input": {
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.month.output.id }}",
+      "event": "report"
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 560
+    }
+   },
+   {
+    "id": "stamped",
+    "kind": "tool",
+    "title": "Note the day",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.month.output.id }}",
+      "fields": {
+       "reported_on": "{{ now[:10] }}"
+      }
+     }
+    },
+    "position": {
+     "x": 1760,
+     "y": 560
+    }
+   },
+   {
+    "id": "not_yet",
+    "kind": "end",
+    "title": "Not late yet",
+    "config": {},
+    "position": {
+     "x": 1980,
+     "y": 560
+    }
+   },
+   {
+    "id": "done",
+    "kind": "end",
+    "title": "Done",
+    "config": {},
+    "position": {
+     "x": 2200,
+     "y": 560
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "waiting"
+   },
+   {
+    "from": "waiting",
+    "to": "each_w"
+   },
+   {
+    "from": "each_w",
+    "to": "files",
+    "port": "item"
+   },
+   {
+    "from": "each_w",
+    "to": "ready_q",
+    "port": "done"
+   },
+   {
+    "from": "files",
+    "to": "in"
+   },
+   {
+    "from": "in",
+    "to": "ready",
+    "port": "yes"
+   },
+   {
+    "from": "in",
+    "to": "late",
+    "port": "no"
+   },
+   {
+    "from": "late",
+    "to": "due"
+   },
+   {
+    "from": "due",
+    "to": "not_yet",
+    "port": "no"
+   },
+   {
+    "from": "due",
+    "to": "client_w",
+    "port": "yes"
+   },
+   {
+    "from": "client_w",
+    "to": "chase_note"
+   },
+   {
+    "from": "chase_note",
+    "to": "chase_send"
+   },
+   {
+    "from": "chase_send",
+    "to": "chased"
+   },
+   {
+    "from": "chase_send",
+    "to": "chase_waits",
+    "port": "error"
+   },
+   {
+    "from": "ready_q",
+    "to": "each_r"
+   },
+   {
+    "from": "each_r",
+    "to": "month",
+    "port": "item"
+   },
+   {
+    "from": "each_r",
+    "to": "done",
+    "port": "done"
+   },
+   {
+    "from": "month",
+    "to": "client"
+   },
+   {
+    "from": "client",
+    "to": "reg_0"
+   },
+   {
+    "from": "reg_0",
+    "to": "reg_1"
+   },
+   {
+    "from": "reg_1",
+    "to": "reg_2"
+   },
+   {
+    "from": "reg_2",
+    "to": "b2b_0"
+   },
+   {
+    "from": "b2b_0",
+    "to": "b2b_1"
+   },
+   {
+    "from": "b2b_1",
+    "to": "b2b_2"
+   },
+   {
+    "from": "b2b_2",
+    "to": "pay_0"
+   },
+   {
+    "from": "pay_0",
+    "to": "pay_1"
+   },
+   {
+    "from": "pay_1",
+    "to": "pay_2"
+   },
+   {
+    "from": "pay_2",
+    "to": "gst"
+   },
+   {
+    "from": "gst",
+    "to": "months"
+   },
+   {
+    "from": "months",
+    "to": "earlier"
+   },
+   {
+    "from": "earlier",
+    "to": "calc"
+   },
+   {
+    "from": "calc",
+    "to": "stuck_c",
+    "port": "error"
+   },
+   {
+    "from": "stuck_c",
+    "to": "stop_c"
+   },
+   {
+    "from": "stop_c",
+    "to": "calc_bad"
+   },
+   {
+    "from": "calc",
+    "to": "checking"
+   },
+   {
+    "from": "checking",
+    "to": "figs"
+   },
+   {
+    "from": "figs",
+    "to": "gap"
+   },
+   {
+    "from": "gap",
+    "to": "explained"
+   },
+   {
+    "from": "explained",
+    "to": "gap_ok"
+   },
+   {
+    "from": "gap_ok",
+    "to": "report",
+    "port": "yes"
+   },
+   {
+    "from": "gap_ok",
+    "to": "stuck_g",
+    "port": "no"
+   },
+   {
+    "from": "stuck_g",
+    "to": "stop_g"
+   },
+   {
+    "from": "stop_g",
+    "to": "gap_bad"
+   },
+   {
+    "from": "report",
+    "to": "words"
+   },
+   {
+    "from": "words",
+    "to": "shown"
+   },
+   {
+    "from": "shown",
+    "to": "words_ok"
+   },
+   {
+    "from": "words_ok",
+    "to": "report_send",
+    "port": "yes"
+   },
+   {
+    "from": "words_ok",
+    "to": "stuck_w",
+    "port": "no"
+   },
+   {
+    "from": "stuck_w",
+    "to": "stop_w"
+   },
+   {
+    "from": "stop_w",
+    "to": "words_bad"
+   },
+   {
+    "from": "report_send",
+    "to": "clash"
+   },
+   {
+    "from": "report_send",
+    "to": "stuck_s",
+    "port": "error"
+   },
+   {
+    "from": "clash",
+    "to": "stuck_s",
+    "port": "yes"
+   },
+   {
+    "from": "stuck_s",
+    "to": "stop_s"
+   },
+   {
+    "from": "stop_s",
+    "to": "clash_note"
+   },
+   {
+    "from": "clash",
+    "to": "each_x",
+    "port": "no"
+   },
+   {
+    "from": "each_x",
+    "to": "x_create",
+    "port": "item"
+   },
+   {
+    "from": "each_x",
+    "to": "reported",
+    "port": "done"
+   },
+   {
+    "from": "reported",
+    "to": "stamped"
+   }
+  ]
+ }
+}

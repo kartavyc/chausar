@@ -1,0 +1,705 @@
+import { learningHi } from "./learning-hi";
+import { usageHi } from "./usage-hi";
+import { paletteHi } from "./palette-hi";
+export const hi = {
+  "Show exact tool names": "टूल के सही नाम दिखाएँ",
+  "Show the names recorded for each step in chat and in How this was made. Applies across workspaces on this device.":
+    "चैट और ‘यह कैसे बना’ में हर चरण के लिए दर्ज टूल का नाम दिखाएँ। यह विकल्प इस डिवाइस के सभी कार्यस्थानों पर लागू होता है।",
+  "Choose connected tools again for queued messages. Previous approvals for those tools won’t carry over.":
+    "कतार में रखे संदेशों के लिए जुड़े टूल फिर से चुनें। इन टूल के लिए पुरानी मंज़ूरियाँ लागू नहीं होंगी।",
+  ...learningHi,
+  "Search settings": "सेटिंग्स खोजें",
+  "Matching settings": "मिलती-जुलती सेटिंग्स",
+  "No matching settings": "कोई मिलती-जुलती सेटिंग नहीं मिली",
+  "This setting is unavailable here.": "यह सेटिंग यहाँ उपलब्ध नहीं है।",
+  "This setting is unavailable here. Search for another setting.":
+    "यह सेटिंग यहाँ उपलब्ध नहीं है। कोई दूसरी सेटिंग खोजें।",
+  "No default AI is available here. Review your connections first.":
+    "यहाँ कोई डिफ़ॉल्ट AI उपलब्ध नहीं है। पहले अपने कनेक्शन जाँचें।",
+  "Chat previews": "चैट की झलकियाँ",
+  Privacy: "गोपनीयता",
+  "Reset previews": "झलकियाँ रीसेट करें",
+  "These display choices apply across workspaces in this app or browser profile. Reset turns both previews on.":
+    "ये विकल्प इस ऐप या ब्राउज़र प्रोफ़ाइल के सभी कार्यस्थलों पर लागू होते हैं। रीसेट करने से दोनों झलकियाँ चालू हो जाएँगी।",
+  "Show chat excerpts": "चैट के अंश दिखाएँ",
+  "Show message text in the chat list and recent work on Home. Titles, searches and open chats can still reveal details.":
+    "चैट सूची और होम पर हाल के काम में संदेश दिखाएँ। शीर्षकों, खोज और खुली चैट में जानकारी फिर भी दिख सकती है।",
+  "Show attached pictures automatically": "संलग्न तस्वीरें अपने आप दिखाएँ",
+  "When off, picture attachments in chat messages show a file name. Open one to see it.":
+    "बंद होने पर चैट में संलग्न तस्वीर की जगह फ़ाइल का नाम दिखेगा। देखने के लिए उसे खोलें।",
+  "Only this window changed. Check your browser’s storage settings before relying on this choice.":
+    "यह बदलाव केवल इसी विंडो में हुआ है। इस पर भरोसा करने से पहले अपने ब्राउज़र की स्टोरेज सेटिंग जाँचें।",
+  "Notice previews": "सूचनाओं की झलकियाँ",
+  "Saved on this device": "इस डिवाइस पर सेव किया गया",
+  "Refresh counts": "गिनती अपडेट करें",
+  "For this login in {name}. Clearing app or browser data can remove local work. Copies you shared or downloaded are separate.":
+    "{name} में इस लॉगिन के लिए। ऐप या ब्राउज़र का डेटा साफ़ करने से यहाँ का काम मिट सकता है। साझा या डाउनलोड की हुई प्रतियाँ अलग हैं।",
+  "Local counts are unavailable for this login.": "इस लॉगिन के लिए स्थानीय गिनती उपलब्ध नहीं है।",
+  "Saved chat drafts": "सेव किए चैट ड्राफ़्ट",
+  "Includes Home and new conversations.": "होम और नई बातचीत भी शामिल हैं।",
+  "Saved meetings": "सेव की गई मीटिंग",
+  "Use Meeting notes in Chat to review recordings.": "रिकॉर्डिंग देखने के लिए चैट में मीटिंग नोट्स खोलें।",
+  "My notes": "मेरे नोट्स",
+  "Review, export or delete local notes.": "इस डिवाइस के नोट्स देखें, निर्यात करें या मिटाएँ।",
+  ...usageHi,
+  "Check the activity strip setting again. It may have changed in another window.":
+    "गतिविधि पट्टी की सेटिंग फिर जाँचें। हो सकता है कि किसी दूसरी विंडो में इसे बदला गया हो।",
+  "Show activity above other windows": "दूसरी विंडो के ऊपर गतिविधि दिखाएँ",
+  "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":
+    "इस Mac के सभी कार्यस्थलों के काम और मंज़ूरी की संख्या दिखती है। कोई नाम या संदेश नहीं दिखता। स्क्रीन साझा करने से पहले इसे छिपाएँ क्योंकि कुछ ऐप इसे रिकॉर्ड कर सकते हैं।",
+  "Drag the strip to move it. Open brings Chausar forward. Hide turns the strip off.":
+    "पट्टी को खींचकर हिलाएँ। खोलें से Chausar सामने आता है। छिपाएँ से पट्टी बंद हो जाती है।",
+  "Review this workspace on Home": "होम पर इस कार्यस्थल की समीक्षा करें",
+  Power: "ऊर्जा",
+  "Normal sleep settings apply.": "स्लीप की सामान्य सेटिंग लागू हैं।",
+  "Power source unavailable. Chausar is letting this Mac sleep.":
+    "बिजली के स्रोत का पता नहीं चला। यह Mac स्लीप में जा सकता है।",
+  "Paused on battery. Plug in to resume.": "बैटरी पर यह सुविधा रुकी हुई है। फिर से चलाने के लिए चार्जर लगाएँ।",
+  "The Mac sleep control is unavailable. Normal sleep settings apply.":
+    "Mac का स्लीप नियंत्रण उपलब्ध नहीं है। स्लीप की सामान्य सेटिंग लागू हैं।",
+  "Keeping this Mac awake on battery.": "बैटरी पर भी यह Mac जागता रहेगा।",
+  "Keeping this Mac awake while plugged in.": "बिजली से जुड़ा रहने पर यह Mac जागता रहेगा।",
+  "Another window changed this setting. Review it before trying again.":
+    "दूसरी विंडो में यह सेटिंग बदल गई। दोबारा कोशिश करने से पहले जाँचें।",
+  "Chausar could not change the sleep setting. Try again from this Mac.":
+    "Chausar स्लीप सेटिंग नहीं बदल पाया। इस Mac से दोबारा कोशिश करें।",
+  "Keep this Mac awake": "इस Mac को जागता रखें",
+  "Keep agents and routines running when the Mac is idle. The display can turn off. Closing the lid may still put the Mac to sleep.":
+    "Mac इस्तेमाल न करने पर भी एजेंट और नियमित काम चलते रहें। स्क्रीन बंद हो सकती है। ढक्कन बंद करने पर Mac स्लीप में जा सकता है।",
+  "Also on battery": "बैटरी पर भी",
+  "Uses more power. Leave off to pause when unplugged.":
+    "इसमें ज़्यादा बिजली लगती है। चार्जर हटाने पर इस सुविधा को रोकने के लिए इसे बंद रखें।",
+  "Closing the window keeps Chausar in the menu bar. Quitting the app releases the sleep control.":
+    "विंडो बंद करने पर Chausar मेन्यू बार में रहता है। ऐप से बाहर निकलने पर Mac फिर स्लीप में जा सकता है।",
+  "This change lasts only until you quit. Check this setting next time you open Chausar.":
+    "यह बदलाव ऐप बंद होने तक ही रहेगा। अगली बार Chausar खोलते समय यह सेटिंग जाँचें।",
+  "Use the saved team to add a personal device. Owners always have full access.":
+    "निजी डिवाइस जोड़ने के लिए सहेजी गई टीम खोलें। मालिकों की पहुँच हमेशा पूरी रहती है।",
+  "Add another device for {name}": "{name} के लिए एक और डिवाइस जोड़ें",
+  "Share this code only with {name}. Both devices will keep access.":
+    "यह कोड सिर्फ़ {name} को दें। दोनों डिवाइस की पहुँच बनी रहेगी।",
+  "Personal workspace access": "निजी वर्कस्पेस की पहुँच",
+  "Owners can read all chats. Give an extra device only to the same person. It can read their earlier work.":
+    "मालिक सभी चैट पढ़ सकते हैं। दूसरा डिवाइस केवल उसी व्यक्ति को दें। उससे उनका पिछला काम पढ़ा जा सकता है।",
+  "Access for {name}": "{name} की पहुँच",
+  "An earlier login can read this personal workspace. Access has not changed. Check the device with {name} or remove access.":
+    "एक पुराने लॉगिन को इस निजी वर्कस्पेस की पहुँच है। पहुँच नहीं बदली है। {name} से डिवाइस की पुष्टि करें या पहुँच हटाएँ।",
+  "An old invitation cannot be used here. Cancel it under Unused codes.":
+    "एक पुराना निमंत्रण यहाँ नहीं चलेगा। उसे अप्रयुक्त कोड में रद्द करें।",
+  "Is {device} used by {name}?": "क्या {name} इस डिवाइस का इस्तेमाल करते हैं, {device}?",
+  "This login can already read {personal} and {shared}. Confirm only after checking the device with the person.":
+    "यह लॉगिन {personal} और {shared} पढ़ सकता है। व्यक्ति के साथ डिवाइस जाँचने के बाद ही पुष्टि करें।",
+  "Confirm device": "डिवाइस की पुष्टि करें",
+  Confirmed: "पुष्टि हुई",
+  "Needs review": "जाँच ज़रूरी है",
+  "Limit access": "पहुँच सीमित करें",
+  "Several starter chats match. Check the chats in {name} before continuing.":
+    "कई शुरुआती चैट मिलीं। आगे बढ़ने से पहले {name} में चैट जाँचें।",
+  "Restore the archived starter chat in {name} before continuing.":
+    "आगे बढ़ने से पहले {name} में शुरुआती चैट को संग्रह से वापस लाएँ।",
+  "Check team chats": "टीम की चैट जाँचें",
+  "Missing starter chats will be created. Only people who have not joined get a new five-minute code.":
+    "अगर शुरुआती चैट नहीं है तो बना दी जाएगी। केवल नहीं जुड़े लोगों को पाँच मिनट का नया कोड मिलेगा।",
+  ...paletteHi,
+  "App updates": "ऐप के अपडेट",
+  "Chausar {version}": "Chausar {version}",
+  "This build uses manual updates.": "इस संस्करण को आपको ख़ुद अपडेट करना होगा।",
+  "Chausar checks only when you ask.": "Chausar आपके कहने पर ही अपडेट खोजता है।",
+  "Check for updates": "अपडेट खोजें",
+  "Checking for updates…": "अपडेट खोज रहे हैं…",
+  "Chausar is up to date.": "आपके पास Chausar का सबसे नया संस्करण है।",
+  "Version {version} is available.": "संस्करण {version} उपलब्ध है।",
+  "Install update": "अपडेट इंस्टॉल करें",
+  "Install Chausar {version}?": "Chausar {version} इंस्टॉल करें?",
+  "Close other windows and save your work. Chausar checks for active work before it installs and restarts.":
+    "बाकी विंडो बंद करें और काम सहेजें। इंस्टॉल करके फिर शुरू होने से पहले Chausar जाँचता है कि कोई काम चल तो नहीं रहा।",
+  "Close the other Chausar windows and keep this one open.": "Chausar की बाकी विंडो बंद करें और इसे खुला रखें।",
+  "Finish computer control before restarting.": "फिर शुरू करने से पहले कंप्यूटर का नियंत्रण छोड़ें।",
+  "Finish or cancel sign-in before restarting.": "फिर शुरू करने से पहले साइन इन पूरा करें या रद्द करें।",
+  "Chausar is still working. Your update is ready when the work finishes.":
+    "Chausar में अभी काम चल रहा है। काम पूरा होते ही आप अपडेट इंस्टॉल कर सकते हैं।",
+  "Chausar could not check for active work. Try again when the engine is available.":
+    "Chausar चालू काम की जाँच नहीं कर पाया। इंजन उपलब्ध होने पर फिर कोशिश करें।",
+  "A chat has a local file, an unsaved draft or a message awaiting confirmation. Review it before restarting.":
+    "किसी चैट में इस डिवाइस की फ़ाइल है, ड्राफ़्ट सहेजा नहीं गया है या संदेश की पुष्टि बाकी है। फिर शुरू करने से पहले उसे देख लें।",
+  "Finish recording or listening before restarting.": "फिर शुरू करने से पहले रिकॉर्डिंग या सुनना पूरा कर लें।",
+  "Update installed. Quit and reopen Chausar when you finish working.":
+    "अपडेट इंस्टॉल हो गया। काम पूरा होने पर Chausar बंद करके फिर खोलें।",
+  "Waiting for work to finish. Chausar will install and restart while this screen stays open.":
+    "काम पूरा होने का इंतज़ार है। यह स्क्रीन खुली रही तो Chausar अपडेट इंस्टॉल करके फिर शुरू होगा।",
+  "Checking for active work before installation…": "इंस्टॉल करने से पहले चालू काम की जाँच हो रही है…",
+  "Removing the download…": "डाउनलोड हटा रहे हैं…",
+  "Version {version} is verified and ready.": "संस्करण {version} की जाँच हो गई है और वह तैयार है।",
+  "Stop waiting": "इंतज़ार रोकें",
+  "Remove download": "डाउनलोड हटाएँ",
+  "Restart when work finishes": "काम पूरा होने पर फिर शुरू करें",
+  "Download update": "अपडेट डाउनलोड करें",
+  "Install and restart": "इंस्टॉल करके फिर शुरू करें",
+  "Downloading and verifying the update…": "अपडेट डाउनलोड करके जाँच रहे हैं…",
+  "Restarting Chausar…": "Chausar फिर से शुरू हो रहा है…",
+  "Another window is checking or installing an update. Try again shortly.":
+    "दूसरी विंडो में अपडेट खोजा या इंस्टॉल किया जा रहा है। थोड़ी देर में फिर कोशिश करें।",
+  "The update changed. Check again to review the new version.":
+    "अपडेट बदल गया है। नया संस्करण देखने के लिए फिर से खोजें।",
+  "The update details could not be verified. Nothing was installed.":
+    "अपडेट की जानकारी की पुष्टि नहीं हुई। कुछ इंस्टॉल नहीं किया गया।",
+  "Chausar could not verify or install this update. Check again before retrying.":
+    "Chausar इस अपडेट की पुष्टि या इसे इंस्टॉल नहीं कर सका। फिर कोशिश करने से पहले अपडेट खोजें।",
+  "Could not check for updates. Check your connection and try again.":
+    "अपडेट नहीं खोज सके। अपना इंटरनेट कनेक्शन जाँचकर फिर कोशिश करें।",
+  "This code is no longer active.": "यह कोड अब काम नहीं करता।",
+  "Forget this login?": "सहेजा हुआ लॉगिन हटाएँ?",
+  "Sign out of this device?": "इस डिवाइस से साइन आउट करें?",
+  "This removes the saved login here. Ask the owner to remove the device too, so copies of the login stop working.":
+    "यहाँ से सहेजा गया लॉगिन हट जाएगा। इसकी दूसरी कॉपी भी न चल सके, इसके लिए मालिक से डिवाइस हटाने को कहें।",
+  "This signs you out of all tabs using this login. Ask the owner for a new code to come back.":
+    "इस लॉगिन वाले सभी टैब से आप साइन आउट हो जाएँगे। लौटने के लिए मालिक से नया कोड माँगें।",
+  "Forget login": "लॉगिन हटाएँ",
+  "Sign-out was not confirmed. Try again, or forget the login here.":
+    "साइन आउट की पुष्टि नहीं हुई। दोबारा कोशिश करें या यहाँ से लॉगिन हटाएँ।",
+  "Your access": "आपकी पहुँच",
+  "You can manage access and read every workspace, including personal spaces.":
+    "आप सबकी पहुँच तय कर सकते हैं और निजी कार्यक्षेत्रों सहित हर कार्यक्षेत्र पढ़ सकते हैं।",
+  "You can work with agents. Only an owner can change access or limits.":
+    "आप एजेंटों के साथ काम कर सकते हैं। सिर्फ़ मालिक पहुँच या सीमाएँ बदल सकते हैं।",
+  "You can read shared work. Ask the owner for member access to make changes.":
+    "आप साझा काम पढ़ सकते हैं। बदलाव करने के लिए मालिक से सदस्य बनने की अनुमति माँगें।",
+  "Who else can see {name}?": "{name} को और कौन देख सकता है?",
+  "Owners can read all chats and files. Other devices with access are listed below.":
+    "मालिक सभी बातचीत और फ़ाइलें पढ़ सकते हैं। पहुँच वाले दूसरे डिवाइस नीचे दिए हैं।",
+  "Other devices with access": "पहुँच वाले दूसरे डिवाइस",
+  "No other members or viewers here.": "यहाँ कोई और सदस्य या दर्शक नहीं है।",
+  "Workspaces shared with you": "आपके साथ साझा किए गए कार्यक्षेत्र",
+  "Every workspace, including new ones": "सभी कार्यक्षेत्र, नए भी",
+  "Your workspaces": "आपके कार्यक्षेत्र",
+  "Open now": "अभी खुला है",
+  "Unused codes": "बचे हुए कोड",
+  "Codes can only be seen when created. Cancel one here to stop it working.":
+    "कोड सिर्फ़ बनाते समय दिखाई देते हैं। कोई कोड रोकने के लिए उसे यहाँ रद्द करें।",
+  "Unknown workspace": "अनजान कार्यक्षेत्र",
+  "New device": "नया डिवाइस",
+  "Cancel code": "कोड रद्द करें",
+  "Saved teams": "सहेजी हुई टीमें",
+  "Workspace unavailable": "कार्यक्षेत्र उपलब्ध नहीं है",
+  "Restore the workspace first": "पहले कार्यक्षेत्र वापस लाएँ",
+  "Both connected": "दोनों जुड़ गए",
+  "Cancel unused codes first": "पहले बचे हुए कोड रद्द करें",
+  "Create new": "नया बनाएं",
+  "Choose only spaces from a previous setup. A selected space includes all its existing chats, dashboards and files.":
+    "सिर्फ़ पिछली तैयारी के कार्यक्षेत्र चुनें। इनमें सभी पुरानी बातचीत, डैशबोर्ड और फ़ाइलें शामिल हैं।",
+  "Shared with both people": "दोनों के साथ साझा",
+  "Personal space for {name}": "{name} का निजी कार्यक्षेत्र",
+  "Choose a different personal workspace for each member.": "हर सदस्य के लिए अलग निजी कार्यक्षेत्र चुनें।",
+  "I checked who will see the existing work in these spaces.":
+    "मैंने जाँच लिया है कि इन कार्यक्षेत्रों का पुराना काम किसे दिखेगा।",
+  "Update Chausar to set up two people and review unused codes.":
+    "दो लोगों की टीम बनाने और बचे हुए कोड जाँचने के लिए चौसर अपडेट करें।",
+  "Recover an earlier setup": "पिछली तैयारी जारी रखें",
+  "Confirm access and continue": "पहुँच की पुष्टि करके आगे बढ़ें",
+  "Only members who have not joined need a new code. Each code works once for five minutes.":
+    "सिर्फ़ बचे हुए सदस्यों के लिए नया कोड चाहिए। हर कोड पाँच मिनट में एक बार चलता है।",
+  "Cancel any unused codes for every workspace before starting.":
+    "शुरू करने से पहले हर कार्यक्षेत्र की पहुँच देने वाले बचे हुए कोड रद्द करें।",
+  "Resume here or reopen your saved team in Phones and computers. Cancel any unused codes first.":
+    "यहीं से जारी रखें या फ़ोन और कंप्यूटर में अपनी सहेजी टीम फिर खोलें। पहले बचे हुए कोड रद्द करें।",
+  "{name} · Setting up {id}": "{name} · तैयारी जारी है {id}",
+  "Other codes for every workspace also give access here. Let those codes expire first.":
+    "सभी कार्यक्षेत्रों के दूसरे कोड से भी यहाँ पहुँच मिलेगी। पहले उन कोड की अवधि ख़त्म होने दें।",
+  "Enter both names and a shared workspace name.": "दोनों लोगों के नाम और साझा कार्यक्षेत्र का नाम लिखें।",
+  "Use up to 40 visible characters per name.": "हर नाम में ज़्यादा से ज़्यादा 40 दिखने वाले अक्षर रखें।",
+  "Choose two different names.": "दो अलग नाम चुनें।",
+  "Use a different name for the shared workspace.": "साझा कार्यक्षेत्र के लिए कोई और नाम चुनें।",
+  "{name} · Personal": "{name} · निजी",
+  "Team chat": "टीम की बातचीत",
+  "{name}’s notes": "{name} के नोट",
+  "A member or viewer can see every workspace. Limit their access in Phones and computers before starting.":
+    "कोई सदस्य या दर्शक सारे कार्यक्षेत्र देख सकता है। शुरू करने से पहले फ़ोन और कंप्यूटर में उनकी पहुँच सीमित करें।",
+  "A workspace changed during setup. Check the workspaces before continuing.":
+    "तैयारी के दौरान एक कार्यक्षेत्र बदल गया। आगे बढ़ने से पहले कार्यक्षेत्र जाँचें।",
+  "A workspace named {name} already exists. Choose a new name. Existing work is never shared here.":
+    "{name} नाम का कार्यक्षेत्र पहले से है। कोई नया नाम चुनें। यहाँ पुराना काम साझा नहीं होता।",
+  "Check the workspaces before making codes.": "कोड बनाने से पहले कार्यक्षेत्र जाँचें।",
+  "The last code may still be valid. Wait five minutes before trying again.":
+    "पिछला कोड अभी भी चल सकता है। पाँच मिनट बाद फिर कोशिश करें।",
+  "Chausar could not verify who would have access. No code was shared.":
+    "चौसर पुष्टि नहीं कर पाया कि किसे पहुँच मिलेगी। कोई कोड साझा नहीं हुआ।",
+  "A team of two": "दो लोगों की टीम",
+  "Start with one shared workspace, two separate personal workspaces and a chat in each.":
+    "एक साझा और दो अलग निजी कार्यक्षेत्र बनाएं। हर एक में एक बातचीत होगी।",
+  "Set up two people": "दो लोगों के लिए तैयार करें",
+  "Shared office": "साझा दफ़्तर",
+  "Each member can work in the shared space and their own personal space. Owners can read all three, including the chats.":
+    "हर सदस्य साझा और अपने निजी कार्यक्षेत्र में काम कर सकता है। मालिक तीनों कार्यक्षेत्र और उनमें हुई बातचीत पढ़ सकते हैं।",
+  "Leave codes to expire": "कोड अपने आप ख़त्म होने दें",
+  "Cancel unused codes": "बचे हुए कोड रद्द करें",
+  "Resume setup": "तैयारी जारी रखें",
+  "Renew expired codes": "ख़त्म हो चुके कोड फिर बनाएं",
+  "Create spaces and codes": "कार्यक्षेत्र और कोड बनाएं",
+  "First person": "पहला व्यक्ति",
+  "Second person": "दूसरा व्यक्ति",
+  "Shared workspace": "साझा कार्यक्षेत्र",
+  "Only new workspaces are included. Both codes work once for five minutes. No messages will be sent.":
+    "सिर्फ़ नए कार्यक्षेत्र शामिल हैं। हर कोड पाँच मिनट में एक बार चल सकता है। कोई संदेश नहीं भेजा जाएगा।",
+  "Preparing chat": "बातचीत तैयार हो रही है",
+  "Checking access and preparing your team…": "पहुँच जाँचकर टीम तैयार कर रहे हैं…",
+  "Keep this window open until both join. Closing cancels unused codes and keeps the workspaces.":
+    "दोनों के जुड़ने तक यह विंडो खुली रखें। बंद करने से बचे हुए कोड रद्द होंगे। कार्यक्षेत्र बने रहेंगे।",
+  "Resume here to keep finished steps. Closing keeps workspaces already made.":
+    "पूरे हो चुके कदम बचाने के लिए यहीं से जारी रखें। बंद करने पर बने हुए कार्यक्षेत्र रहेंगे।",
+  "Some unused codes may still work until they expire.": "कुछ बचे हुए कोड समय ख़त्म होने तक चल सकते हैं।",
+  "Give each code only to the named person. Open {address} in a separate browser profile or on their own device and enter the code.":
+    "हर कोड उसी व्यक्ति को दें जिसका नाम है। अलग ब्राउज़र प्रोफ़ाइल या उनके डिवाइस पर {address} खोलकर कोड लिखें।",
+  "This address only works on this computer. Use separate browser profiles here.":
+    "यह पता इसी कंप्यूटर पर चलता है। यहाँ अलग ब्राउज़र प्रोफ़ाइल इस्तेमाल करें।",
+  Connected: "जुड़ गया",
+  "Copy code for {name}": "{name} का कोड कॉपी करें",
+  "Expires in {n}s": "{n} सेकंड में ख़त्म होगा",
+  "Could not finish setup. Try again.": "तैयारी पूरी नहीं हो पाई। फिर कोशिश करें।",
+  "This page will open when Chausar reconnects": "चौसर से फिर जुड़ने पर यह पन्ना खुलेगा",
+  "Return to the open page": "पिछले पन्ने पर वापस जाएँ",
+  "Installation requested. Check your device to finish.":
+    "इंस्टॉल करने का अनुरोध किया गया। प्रक्रिया पूरी करने के लिए अपना डिवाइस जाँचें।",
+  "No connection. This action was not sent.": "कनेक्शन नहीं है। यह अनुरोध नहीं भेजा गया।",
+  "Try again once Chausar reconnects.": "चौसर से फिर जुड़ने पर दोबारा कोशिश करें।",
+  "Check that the computer running Chausar is awake. If you use a private network, reconnect to it.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, उसे चालू रखें। निजी नेटवर्क इस्तेमाल करते हैं तो उससे फिर जुड़ें।",
+  "Check Wi-Fi or mobile data. Chausar will retry when the network returns.":
+    "वाई-फ़ाई या मोबाइल डेटा जाँचें। नेटवर्क वापस आते ही चौसर दोबारा कोशिश करेगा।",
+  "Next try in {n}s": "{n} सेकंड बाद फिर कोशिश होगी",
+  "Connecting, try {n}": "जुड़ रहे हैं, कोशिश {n}",
+  "Chausar is not responding": "चौसर से जवाब नहीं मिल रहा है",
+  "This device is offline": "यह डिवाइस ऑफ़लाइन है",
+  "Disconnected {time} ago. You can still read the open page. New actions wait for you to try again.":
+    "{time} पहले कनेक्शन टूटा। खुला पन्ना अभी पढ़ सकते हैं। नए अनुरोध फिर से भेजने होंगे।",
+  "No workspaces available": "कोई कार्यक्षेत्र उपलब्ध नहीं है",
+  "Ask the owner to share a workspace with this device, then try again.":
+    "मालिक से इस डिवाइस के साथ कार्यक्षेत्र साझा करने को कहें और फिर कोशिश करें।",
+  "Chausar is installed on this device.": "चौसर इस डिवाइस पर इंस्टॉल है।",
+  "Open Chausar over HTTPS to install it and get the offline recovery screen.":
+    "चौसर इंस्टॉल करने और ऑफ़लाइन मदद पाने के लिए इसे HTTPS पर खोलें।",
+  "In Safari, tap Share, then Add to Home Screen. Open the new icon and pair there if asked.":
+    "Safari में शेयर दबाएँ, फिर होम स्क्रीन पर जोड़ें। नया आइकन खोलें और ज़रूरत हो तो वहाँ से डिवाइस जोड़ें।",
+  "Open the browser menu and choose Install Chausar or Add to Home Screen. If neither is available, bookmark this page.":
+    "ब्राउज़र के मेन्यू से चौसर इंस्टॉल करें या होम स्क्रीन पर जोड़ें चुनें। दोनों विकल्प न मिलें तो पन्ना बुकमार्क करें।",
+  "Install Chausar": "चौसर इंस्टॉल करें",
+  "How to install Chausar": "चौसर कैसे इंस्टॉल करें",
+  "Connection on this device": "इस डिवाइस का कनेक्शन",
+  "Connected to {name}": "{name} से जुड़े हैं",
+  "Waiting for {name}": "{name} का इंतज़ार है",
+  "Check connection": "कनेक्शन जाँचें",
+  "Chausar answered in {n} ms": "चौसर ने {n} मिलीसेकंड में जवाब दिया",
+  "If you lose the connection, keep this page open to read it. Reopening private work requires a connection.":
+    "कनेक्शन टूटने पर पढ़ने के लिए पन्ना खुला रखें। निजी काम दोबारा खोलने के लिए कनेक्शन ज़रूरी है।",
+  "Ask about screen from any app": "किसी भी ऐप से स्क्रीन के बारे में पूछें",
+  "Drag to select an area. Esc cancels. Review and cover private details before sending.":
+    "हिस्सा चुनने के लिए खींचें। रद्द करने के लिए Esc दबाएँ। भेजने से पहले निजी जानकारी जाँचें और ढकें।",
+  "This shortcut is unavailable. Check other apps or use ⇧⌘S while writing a message.":
+    "यह शॉर्टकट उपलब्ध नहीं है। दूसरे ऐप जाँचें या संदेश लिखते समय ⇧⌘S दबाएँ।",
+  "Quit Chausar to release this shortcut.": "शॉर्टकट को खाली करने के लिए Chausar बंद करें।",
+  "The shortcut setting could not be saved on this Mac.": "इस Mac पर शॉर्टकट की सेटिंग सहेजी नहीं जा सकी।",
+
+  // AI
+  "In use": "इस्तेमाल में",
+  "Add your own": "अपना जोड़ें",
+  "What agents use": "एजेंट क्या इस्तेमाल करें",
+  "If that does not answer": "अगर वह जवाब न दे",
+  "Work may then be sent to it as well.": "तब काम उसे भी भेजा जा सकता है।",
+  "Wait until it does": "जवाब आने तक रुकें",
+  "Use {name}": "{name} इस्तेमाल करें",
+  "Last 30 days": "पिछले 30 दिन",
+  "Show by": "इसके अनुसार दिखाएँ",
+  "{n} tokens": "{n} टोकन",
+  "No price given": "कीमत नहीं बताई गई",
+  "{name} answered": "{name} ने जवाब दिया",
+  "Add your own AI": "अपना AI जोड़ें",
+  "Fill in both first": "पहले दोनों भरें",
+  "Add and test": "जोड़ें और परखें",
+  "A server": "सर्वर",
+  "A program": "प्रोग्राम",
+  Command: "कमांड",
+  "It must speak OpenAI’s Chat Completions.": "यह OpenAI के Chat Completions पर चलता हो।",
+  "It must speak the Agent Client Protocol.": "यह Agent Client Protocol पर चलता हो।",
+  "1 piece of work": "1 काम",
+  "{n} pieces of work": "{n} काम",
+  // Backup and data
+  "Backup and data": "बैकअप और डेटा",
+  "Back up the data": "डेटा का बैकअप लें",
+  "A copy of the data of every workspace, kept where Chausar runs. The files are not in it.":
+    "हर वर्कस्पेस के डेटा की कॉपी, वहीं रखी जाती है जहाँ Chausar चलता है। फ़ाइलें इसमें नहीं हैं।",
+  "Back up now": "अभी बैकअप लें",
+  "Saved {size} to": "{size} यहाँ सहेजा गया",
+  "Take one workspace with you": "एक कार्यक्षेत्र साथ ले जाएँ",
+  "Export it": "फ़ाइल बनाएँ",
+  "One file with everything in {name}, files and pictures included, to bring in on another Chausar. Keys and passwords never go along.":
+    "{name} की हर चीज़, फ़ाइलों और तस्वीरों समेत, एक फ़ाइल में, किसी दूसरे Chausar में लाने के लिए। कुंजियाँ और पासवर्ड कभी साथ नहीं जाते।",
+  "What stays here:": "जो यहीं रहता है:",
+  "Making the file. A large workspace takes a while.": "फ़ाइल बन रही है। बड़े कार्यक्षेत्र में कुछ समय लगता है।",
+  "{size} with {n} records and {files} files. If it did not download, ":
+    "{size}, {n} रिकॉर्ड और {files} फ़ाइलें। अगर डाउनलोड नहीं हुई, तो ",
+  "download it here": "यहाँ से डाउनलोड करें",
+  "1 file was already missing here and is not in it.": "1 फ़ाइल यहाँ पहले से नहीं थी, इसलिए उसमें नहीं है।",
+  "{n} files were already missing here and are not in it.": "{n} फ़ाइलें यहाँ पहले से नहीं थीं, इसलिए उसमें नहीं हैं।",
+  "Bring in a workspace": "कार्यक्षेत्र लाएँ",
+  "A file exported from another Chausar. It arrives asleep: nothing in it acts until you have seen what would start and switched it on.":
+    "किसी दूसरे Chausar से बनी फ़ाइल। यह सोई हुई आती है: जब तक आप देखकर चालू न करें कि क्या शुरू होगा, इसमें कुछ नहीं चलता।",
+  "Choose the file": "फ़ाइल चुनें",
+  "Sending {name}": "{name} भेजी जा रही है",
+  Sent: "भेजा गया",
+  "Checking the whole file": "पूरी फ़ाइल जाँची जा रही है",
+  Made: "बनी",
+  Records: "रिकॉर्ड",
+  "Files and pictures": "फ़ाइलें और तस्वीरें",
+  "1, {size}": "1, {size}",
+  "{n}, {size}": "{n}, {size}",
+  "This workspace is here already, so it cannot be brought in again.":
+    "यह कार्यक्षेत्र यहाँ पहले से है, इसलिए दोबारा नहीं लाया जा सकता।",
+  "Bring it in": "इसे लाएँ",
+  "{name} is here, asleep until you switch it on": "{name} आ गया है, आपके चालू करने तक सोया रहेगा",
+  // Arrival
+  "Switched off unless you keep it": "बंद रहेगा, जब तक आप इसे रखें नहीं",
+  "Asks you first unless you keep it": "पहले आपसे पूछेगा, जब तक आप इसे रखें नहीं",
+  "No longer counts unless you keep it": "अब मान्य नहीं, जब तक आप इसे रखें नहीं",
+  "Goes on as shown": "जैसा दिखाया, वैसा चलेगा",
+  "{name} is switched on": "{name} चालू हो गया",
+  "{name} is asleep": "{name} सोया हुआ है",
+  "It came from another engine. Nothing in it runs, sends or answers until you switch it on.":
+    "यह दूसरे इंजन से आया है। जब तक आप चालू न करें, इसमें कुछ नहीं चलता, भेजा जाता या जवाब देता।",
+  "Its data is from before an update of Chausar, or was put back from an older copy. Nothing in it runs, sends or answers until you switch it on.":
+    "इसका डेटा Chausar के अपडेट से पहले का है, या किसी पुरानी कॉपी से वापस लाया गया है। जब तक आप इसे चालू नहीं करते, इसमें न कुछ चलेगा, न कुछ भेजा जाएगा, न कोई जवाब आएगा।",
+  // Put back from an older copy
+  "This data was put back from an older copy": "यह डेटा किसी पुरानी कॉपी से वापस रखा गया है",
+  "This data was opened in another place": "यह डेटा किसी दूसरी जगह खोला गया है",
+  "It last ran in another place: another computer, or another folder on this one. Only one of the two may work with it, or messages could go out twice. If Chausar still runs there, stop it and remove the data there before you switch anything on here. Switching on here makes this place its own.":
+    "यह पिछली बार किसी दूसरी जगह चला था: किसी दूसरे कंप्यूटर पर, या इसी कंप्यूटर के किसी दूसरे फ़ोल्डर में। दोनों में से केवल एक ही इसके साथ काम कर सकता है, नहीं तो संदेश दो बार जा सकते हैं। अगर वहाँ Chausar अब भी चल रहा है, तो यहाँ कुछ भी चालू करने से पहले उसे वहाँ बंद करें और वहाँ का डेटा हटा दें। यहाँ चालू करने से यह जगह इसकी अपनी हो जाती है।",
+  "The newest change in it is from {when}.": "इसमें सबसे नया बदलाव {when} का है।",
+  "It holds no changes at all.": "इसमें कोई बदलाव नहीं है।",
+  "This computer had come as far as {when}.": "यह कंप्यूटर {when} तक पहुँच चुका था।",
+  "This computer had no note of how far its data had come, so it cannot tell how old this copy is.":
+    "इस कंप्यूटर के पास यह नोट नहीं था कि इसका डेटा कहाँ तक पहुँचा था, इसलिए यह नहीं बता सकता कि यह कॉपी कितनी पुरानी है।",
+  "It is not the data this computer had before.": "यह वह डेटा नहीं है जो इस कंप्यूटर पर पहले था।",
+  "Messages, payments and anything else that left after that may or may not have gone out. The receipts are not in this copy, so before you send something again, check whether it already arrived.":
+    "उसके बाद निकले संदेश, भुगतान और बाकी सब शायद गए हों, शायद नहीं। उनकी रसीदें इस कॉपी में नहीं हैं, इसलिए कुछ दोबारा भेजने से पहले देख लें कि वह पहले ही पहुँच तो नहीं गया।",
+  "Kept as they were most recently: people forgotten, do-not-contact entries, consents, devices and their access, rules and their limits, saved sign-ins, invoice numbers.":
+    "जैसे सबसे हाल में थे वैसे रखे गए: भुलाए गए लोग, संपर्क न करने की सूची, सहमतियाँ, डिवाइस और उनकी पहुँच, नियम और उनकी सीमाएँ, सहेजे गए साइन-इन, इनवॉइस नंबर।",
+  "Some later decisions could not be put back over this copy:": "बाद के कुछ फ़ैसले इस कॉपी पर वापस नहीं रखे जा सके:",
+  "1 row of {table}": "{table} की 1 पंक्ति",
+  "{n} rows of {table}": "{table} की {n} पंक्तियाँ",
+  "These may include people who asked not to be contacted, consents taken back or people forgotten. Check them before you switch it on, because nothing here stops a message to them.":
+    "इनमें वे लोग हो सकते हैं जिन्होंने संपर्क न करने को कहा, वापस ली गई सहमतियाँ या भुलाए गए लोग। चालू करने से पहले इन्हें जाँच लें, क्योंकि यहाँ कुछ भी उन्हें संदेश जाने से नहीं रोकता।",
+  "Earlier approvals no longer count unless you keep them below.":
+    "पहले की मंज़ूरियाँ अब मान्य नहीं, जब तक आप नीचे उन्हें रखें नहीं।",
+  "Nothing in it would start by itself.": "इसमें अपने-आप कुछ शुरू नहीं होगा।",
+  "1 thing would start": "1 चीज़ शुरू होगी",
+  "{n} things would start": "{n} चीज़ें शुरू होंगी",
+  "Next on {when}": "अगली बार {when}",
+  "Keep as it was": "जैसा था वैसा रखें",
+  "Keep everything as it was": "सब कुछ जैसा था वैसा रखें",
+  "Not checked, so it may also start things: {parts}": "जाँचा नहीं गया, इसलिए ये भी कुछ शुरू कर सकते हैं: {parts}",
+  "Something changed since you looked.": "आपके देखने के बाद कुछ बदल गया।",
+  "Look at the list again.": "सूची फिर से देखें।",
+  "Switch it on": "चालू करें",
+  "This Chausar": "यह Chausar",
+  Version: "संस्करण",
+  "Its data": "इसका डेटा",
+  "Free space": "खाली जगह",
+  Memory: "मेमोरी",
+  "Hide the log": "लॉग छिपाएँ",
+  "Show the log": "लॉग दिखाएँ",
+  "Back up or export": "बैकअप लें या फ़ाइल बनाएँ",
+  "Connect an AI": "AI जोड़ें",
+  "Connect a phone or another computer": "फ़ोन या दूसरा कंप्यूटर जोड़ें",
+  // Phones and computers
+  "Phones and computers": "फ़ोन और कंप्यूटर",
+  "Paired with this Chausar": "इस Chausar से जुड़े",
+  "Only this computer so far. Add your phone to answer from anywhere.":
+    "अभी सिर्फ़ यह कंप्यूटर। कहीं से भी जवाब देने के लिए अपना फ़ोन जोड़ें।",
+  "{name} was removed": "{name} हटा दिया गया",
+  "Remove {name}?": "{name} को हटाएँ?",
+  "It is signed out at once. It can only come back with a new code.":
+    "यह तुरंत साइन आउट हो जाएगा। फिर सिर्फ़ नए कोड से जुड़ सकेगा।",
+  "Change {name}": "{name} बदलें",
+  "It can": "यह कर सकता है",
+  "{name} is connected": "{name} जुड़ गया",
+  "It can: {what}.": "यह कर सकता है: {what}।",
+  "Make a code": "कोड बनाएँ",
+  "What it can do": "यह क्या कर सकता है",
+  "That code has run out.": "उस कोड का समय खत्म हो गया।",
+  "Make a new one": "नया बनाएँ",
+  "Right now only this computer can open Chausar. To use a phone, start it like this on a network you trust:":
+    "अभी सिर्फ़ यह कंप्यूटर Chausar खोल सकता है। फ़ोन के लिए, भरोसे वाले नेटवर्क पर इसे ऐसे चलाएँ:",
+  "For another browser on this computer, use this code.": "इसी कंप्यूटर के दूसरे ब्राउज़र के लिए यह कोड इस्तेमाल करें।",
+  "Code to scan with the camera": "कैमरे से स्कैन करने का कोड",
+  "Scan it with the phone’s camera, or open {address} and type": "फ़ोन के कैमरे से स्कैन करें, या {address} खोलकर लिखें",
+  "Copy the link": "लिंक कॉपी करें",
+  "Waiting. The code works for {n} more minutes.": "इंतज़ार है। कोड {n} मिनट और चलेगा।",
+  "Other Chausars this device can open": "दूसरे Chausar जो यह डिवाइस खोल सकता है",
+  Forget: "भूल जाएँ",
+  "Sees every workspace and can do all you can, including pairing others.":
+    "हर कार्यक्षेत्र देखता है और जो आप कर सकते हैं वह सब, दूसरे डिवाइस जोड़ना भी।",
+  "Work with it": "इसके साथ काम करना",
+  "Sees the workspaces you choose, talks to agents and does the work there. Deletes nothing for good: moving to the trash, archiving and pausing still work. Changes no limits, answers no requests, adds no agents and changes no settings.":
+    "आपके चुने कार्यक्षेत्र देखता है, वहाँ एजेंटों से बात और काम करता है। कुछ हमेशा के लिए नहीं मिटाता: ट्रैश में डालना, संग्रह करना और रोकना चलता है। सीमाएँ नहीं बदलता, अनुरोधों का जवाब नहीं देता, एजेंट नहीं जोड़ता और सेटिंग नहीं बदलता।",
+  "Look only": "सिर्फ़ देखना",
+  "Sees the workspaces you choose and only looks.": "आपके चुने कार्यक्षेत्र देखता है, और सिर्फ़ देखता है।",
+  "Which workspaces they see": "वे कौन-से कार्यक्षेत्र देखें",
+  "Every workspace, also ones you make later": "हर कार्यक्षेत्र, बाद में बनने वाले भी",
+  "They will see every workspace and can do all you can.":
+    "वे हर कार्यक्षेत्र देखेंगे और जो आप कर सकते हैं वह सब कर सकेंगे।",
+  "They will see every workspace, also the ones you make later.": "वे हर कार्यक्षेत्र देखेंगे, बाद में बनने वाले भी।",
+  "Choose at least one workspace.": "कम से कम एक कार्यक्षेत्र चुनें।",
+  "They will see {names} and nothing of your other {n} workspaces.":
+    "वे {names} देखेंगे, और आपके बाकी {n} कार्यक्षेत्रों का कुछ नहीं।",
+  "They will see {names}.": "वे {names} देखेंगे।",
+  "Every workspace": "हर कार्यक्षेत्र",
+  "Every workspace, as paired before you could choose": "हर कार्यक्षेत्र, क्योंकि यह चुनने की सुविधा से पहले जुड़ा था",
+  "No workspace": "कोई कार्यक्षेत्र नहीं",
+  "Workspaces it sees": "यह कौन-से कार्यक्षेत्र देखे",
+  "What {name} sees": "{name} क्या देखता है",
+  "It reconnects at once and sees only what you chose.": "यह तुरंत दोबारा जुड़ेगा और सिर्फ़ वही देखेगा जो आपने चुना।",
+  "It sees: {what}.": "यह देखता है: {what}।",
+  "Connected now": "अभी जुड़ा है",
+  // This device
+  "This device": "यह डिवाइस",
+  Look: "रूप",
+  Appearance: "रंग",
+  "Same as computer": "कंप्यूटर जैसा",
+  Light: "हल्का",
+  Dark: "गहरा",
+  "Text size": "अक्षरों का आकार",
+  Small: "छोटा",
+  Large: "बड़ा",
+  Largest: "सबसे बड़ा",
+  Writing: "लिखना",
+  "Enter sends the message": "Enter दबाने पर संदेश भेजें",
+  "Shift and Enter makes a new line.": "Shift और Enter से नई पंक्ति बनती है।",
+  "Enter makes a new line.": "Enter से नई पंक्ति बनती है।",
+  Notices: "सूचनाएँ",
+  "For workspaces on this computer. Your system settings also control which notices appear.":
+    "इस कंप्यूटर के कार्यक्षेत्रों के लिए। कौन सी सूचनाएँ दिखेंगी, यह सिस्टम की सेटिंग पर भी निर्भर है।",
+  "If no test appears, allow Chausar notifications in system settings.":
+    "अगर नमूना नहीं दिखता है तो सिस्टम की सेटिंग में Chausar को सूचनाएँ दिखाने की अनुमति दें।",
+  "Chausar could not confirm your notice settings. Focus this window and try again.":
+    "सूचनाओं की सेटिंग की पुष्टि नहीं हो सकी। इस विंडो पर वापस आकर फिर कोशिश करें।",
+  "Checking this device…": "इस डिवाइस की जाँच हो रही है…",
+  "Show notice previews": "सूचना की झलक दिखाएँ",
+  "Previews may reveal workspace names, requests and messages on your lock screen.":
+    "लॉक स्क्रीन पर कार्यक्षेत्र के नाम, अनुरोध और संदेश दिख सकते हैं।",
+  "Pause notices": "सूचनाएँ रोकें",
+  "Paused until {time}": "{time} तक रुकी हैं",
+  "Resume notices": "सूचनाएँ फिर चालू करें",
+  "8 hours": "8 घंटे",
+  "15 minutes": "15 मिनट",
+  "Open Chausar to see the update.": "अपडेट देखने के लिए Chausar खोलें।",
+  "Tell me when something needs me": "जब मेरी ज़रूरत हो तो बताएँ",
+  "This browser cannot show notices.": "यह ब्राउज़र सूचनाएँ नहीं दिखा सकता।",
+  "Notices are blocked for this site. Allow them in the browser’s settings first.":
+    "इस साइट की सूचनाएँ बंद हैं। पहले ब्राउज़र की सेटिंग में अनुमति दें।",
+  "Only while Chausar is open in the background.": "सिर्फ़ तब जब Chausar पीछे खुला हो।",
+  "Send a test notice": "परीक्षण सूचना भेजें",
+  "This is a test": "यह एक परीक्षण है",
+  "A notice from Chausar looks like this.": "Chausar की सूचना ऐसी दिखती है।",
+  "Each agent says when it may tell you, on its page under Details.":
+    "हर एजेंट के पेज पर “विवरण” में तय होता है कि वह आपको कब बताए।",
+  // Workspace
+  Workspace: "कार्यक्षेत्र",
+  "Archive {name}?": "{name} को संग्रह में रखें?",
+  "Its agents stop and it leaves the list. Nothing is deleted, and you can bring it back here.":
+    "इसके एजेंट रुक जाएँगे और यह सूची से हट जाएगा। कुछ मिटेगा नहीं, और आप इसे यहीं से वापस ला सकते हैं।",
+  Currency: "मुद्रा",
+  "Time zone": "समय क्षेत्र",
+  "Archive this workspace": "यह कार्यक्षेत्र संग्रह में रखें",
+  // Shortcuts
+  Shortcuts: "शॉर्टकट",
+  "Start with Cmd, Ctrl or Alt.": "Cmd, Ctrl या Alt से शुरू करें।",
+  "Already used by “{name}”.": "“{name}” में पहले से इस्तेमाल है।",
+  "Change the shortcut for {name}": "{name} का शॉर्टकट बदलें",
+  "Press keys": "कुंजियाँ दबाएँ",
+  Set: "तय करें",
+  "No shortcut for {name}": "{name} का शॉर्टकट हटाएँ",
+  "Only the owner can change these.": "इन्हें सिर्फ़ मालिक बदल सकते हैं।",
+  "Only people who may work here can back up.": "बैकअप सिर्फ़ वही ले सकते हैं जो यहाँ काम कर सकते हैं।",
+  "Backed up and checked": "बैकअप बन गया और जाँच लिया",
+  Backups: "बैकअप",
+  "A copy of the data and the files of every workspace, kept where Chausar runs. One is made every day and the last seven are kept. Passwords stay locked with this computer's key, and sign-ins are not copied.":
+    "हर वर्कस्पेस के डेटा और फ़ाइलों की कॉपी, वहीं रखी जाती है जहाँ Chausar चलता है। हर दिन एक बनती है और आख़िरी सात रखी जाती हैं। पासवर्ड इस कंप्यूटर की चाबी से बंद रहते हैं, और साइन-इन कॉपी नहीं होते।",
+  "Data only, without files": "सिर्फ़ डेटा, फ़ाइलों के बिना",
+  Holds: "इसमें है",
+  "The data only. The files stay as they are when it is brought back.":
+    "सिर्फ़ डेटा। इसे वापस लाने पर फ़ाइलें जैसी हैं वैसी ही रहती हैं।",
+  "The data and one file": "डेटा और एक फ़ाइल",
+  "The data and {n} files": "डेटा और {n} फ़ाइलें",
+  "This backup was made before files were part of backups: it brings back the data only, and the files stay as they are now.":
+    "यह बैकअप तब बना था जब फ़ाइलें बैकअप में नहीं आती थीं: यह सिर्फ़ डेटा वापस लाता है, और फ़ाइलें अभी जैसी हैं वैसी ही रहती हैं।",
+  "Only the owner can see and bring back backups.": "बैकअप सिर्फ़ मालिक देख और वापस ला सकते हैं।",
+  "Made just before a backup was brought back": "एक बैकअप वापस लाने से ठीक पहले बना",
+  "No backups yet": "अभी कोई बैकअप नहीं",
+  "Backup from {when}": "{when} का बैकअप",
+  "Check it": "जाँचें",
+  "Bring back the backup from {when}?": "{when} का बैकअप वापस लाएँ?",
+  "A backup of how things are now is made first, so you can come back to it.":
+    "पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
+  "Bring this back": "इसे वापस लाएँ",
+  Size: "आकार",
+  "Damaged: it cannot be brought back.": "ख़राब है: इसे वापस नहीं लाया जा सकता।",
+  "Whole and unchanged, checked {when}": "पूरा और बिना बदलाव के, {when} जाँचा",
+  "Not checked yet. It is checked again before it is brought back.":
+    "अभी जाँचा नहीं। वापस लाने से पहले यह फिर जाँचा जाता है।",
+  "What would be lost": "क्या खो जाएगा",
+  "The last one {when}.": "आख़िरी {when}।",
+  "Nothing was changed after this backup.": "इस बैकअप के बाद कुछ नहीं बदला।",
+  "Chausar is stopping to bring it back. It starts again by itself.":
+    "इसे वापस लाने के लिए Chausar रुक रहा है। यह अपने आप फिर शुरू होगा।",
+  "Bringing the backup back. Chausar stops and starts again; this takes a moment.":
+    "बैकअप वापस आ रहा है। Chausar रुककर फिर शुरू होता है; इसमें थोड़ा समय लगता है।",
+  "Your data is as it was on {when}.": "आपका डेटा वैसा है जैसा {when} को था।",
+  "What you had just before is kept as a backup, to go back to.":
+    "इससे ठीक पहले जो था वह बैकअप में रखा है, ताकि आप लौट सकें।",
+  "The backup was not brought back": "बैकअप वापस नहीं आया",
+  "Nothing was changed.": "कुछ नहीं बदला।",
+  "Go back to how it was just before?": "ठीक पहले जैसा था, वैसा कर दें?",
+  "Everything changes back to how it was before the backup was brought back.":
+    "सब कुछ वैसा हो जाएगा जैसा बैकअप लाने से पहले था।",
+  "Go back to how it was": "पहले जैसा कर दें",
+  "Go back": "वापस जाएँ",
+  "One change made since then will be gone. A backup of how things are now is made first, so you can come back to it.":
+    "तब से हुआ एक बदलाव चला जाएगा। पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
+  "{n} changes made since then will be gone. A backup of how things are now is made first, so you can come back to it.":
+    "तब से हुए {n} बदलाव चले जाएँगे। पहले अभी की हालत का बैकअप बनेगा, ताकि आप उस पर लौट सकें।",
+  "One change was made after this backup.": "इस बैकअप के बाद एक बदलाव हुआ।",
+  "{n} changes were made after this backup.": "इस बैकअप के बाद {n} बदलाव हुए।",
+  "One other change": "एक और बदलाव",
+  "{n} other changes": "{n} और बदलाव",
+  Checked: "जाँचा हुआ",
+  "Not checked yet": "अभी जाँचा नहीं",
+  Damaged: "ख़राब",
+  Done: "हो गया",
+  "One message": "एक संदेश",
+  "{n} messages": "{n} संदेश",
+  "One conversation": "एक बातचीत",
+  "{n} conversations": "{n} बातचीत",
+  "One customer record": "एक ग्राहक रिकॉर्ड",
+  "{n} customer records": "{n} ग्राहक रिकॉर्ड",
+  "One file": "एक फ़ाइल",
+  "{n} files": "{n} फ़ाइलें",
+  "One task": "एक काम",
+  "{n} tasks": "{n} काम",
+  "One change to agents": "एजेंटों में एक बदलाव",
+  "{n} changes to agents": "एजेंटों में {n} बदलाव",
+  "One thing an agent noted": "एक बात जो एजेंट ने नोट की",
+  "{n} things agents noted": "{n} बातें जो एजेंटों ने नोट कीं",
+  "One change to workflows": "वर्कफ़्लो में एक बदलाव",
+  "{n} changes to workflows": "वर्कफ़्लो में {n} बदलाव",
+  "One invoice": "एक इनवॉइस",
+  "{n} invoices": "{n} इनवॉइस",
+  "The first one is made today, or now with Back up now.": 'पहला आज बनेगा, या अभी "अभी बैकअप लें" से।',
+  "For this workspace, on every device. Times are in {zone}.":
+    "इस वर्कस्पेस के लिए, हर डिवाइस पर। समय {zone} में हैं।",
+  "Morning briefing": "सुबह की ब्रीफ़िंग",
+  "What is planned, due and waiting today. Not sent on a day with nothing to say.":
+    "आज क्या तय, देय और इंतज़ार में है। जिस दिन बताने को कुछ न हो, नहीं भेजी जाती।",
+  "Morning time": "सुबह का समय",
+  "End of the day": "दिन का अंत",
+  "What came in today and what is due tomorrow.": "आज क्या आया और कल क्या देय है।",
+  "Evening time": "शाम का समय",
+  "Quiet hours": "शांत घंटे",
+  "Nothing is sent in these hours. A briefing that falls in them waits for their end, if that is soon.":
+    "इन घंटों में कुछ नहीं भेजा जाता। इनमें पड़ने वाली ब्रीफ़िंग इनके ख़त्म होने तक रुकती है, अगर वह जल्दी हो।",
+  "Watched for you": "आपके लिए नज़र में",
+  "Watch something": "किसी चीज़ पर नज़र रखें",
+  "Looked at once a day. You hear only when something really changed, with where it was seen. A competitor or a market uses a search service, within its monthly allowance.":
+    "दिन में एक बार देखा जाता है। आपको तभी बताया जाता है जब सच में कुछ बदला हो, और कहाँ दिखा। प्रतियोगी या बाज़ार के लिए खोज सेवा इस्तेमाल होती है, उसकी महीने की सीमा के भीतर।",
+  "Nothing is watched yet": "अभी किसी पर नज़र नहीं रखी जा रही",
+  "Name a page, a competitor or a market, and Chausar tells you when it changes.":
+    "कोई पेज, प्रतियोगी या बाज़ार बताएँ, और बदलने पर Chausar आपको बताएगा।",
+  "Something changed. It is on Home.": "कुछ बदला है। यह होम पर है।",
+  "Looked.": "देख लिया।",
+  "Not looked at yet": "अभी तक नहीं देखा",
+  "Look now": "अभी देखें",
+  "Watch again": "फिर से नज़र रखें",
+  "Stop watching for now": "अभी के लिए देखना रोकें",
+  "Stop watching": "देखना बंद करें",
+  "A page": "कोई पेज",
+  "A competitor": "कोई प्रतियोगी",
+  "A market": "कोई बाज़ार",
+  "Words to search for": "खोजने के लिए शब्द",
+  "Chausar reads the page once a day and compares it with the day before.":
+    "Chausar दिन में एक बार पेज पढ़ता है और उसे पिछले दिन से मिलाता है।",
+  "Needs Exa or Firecrawl in Connections, with a monthly allowance.":
+    "कनेक्शन में Exa या Firecrawl चाहिए, महीने की सीमा के साथ।",
+  "Daily briefing": "रोज़ की ब्रीफ़िंग",
+  Looked: "देखा",
+  Watch: "नज़र रखें",
+  Servers: "सर्वर",
+  "Add a server": "सर्वर जोड़ें",
+  "No server yet.": "अभी कोई सर्वर नहीं।",
+  Answering: "जवाब दे रहा है",
+  "Not answering": "जवाब नहीं दे रहा",
+  "Another version": "दूसरा संस्करण",
+  "No longer accepts this computer": "अब इस कंप्यूटर को नहीं मानता",
+  "Moving there": "वहाँ जा रहा है",
+  "Works there": "वहाँ काम करता है",
+  "Being taken back": "वापस लिया जा रहा है",
+  "Coming back": "वापस आ रहा है",
+  "Checked here": "यहाँ जाँचा गया",
+  "Being switched on here": "यहाँ चालू किया जा रहा है",
+  "Back here": "यहाँ वापस",
+  "Stayed here": "यहीं रहा",
+  "{name} answers": "{name} जवाब दे रहा है",
+  "Not known yet": "अभी पता नहीं",
+  "Last seen": "आख़िरी बार दिखा",
+  Never: "कभी नहीं",
+  "Check now": "अभी जाँचें",
+  "Give work to it": "उसे काम दें",
+  "What runs there": "वहाँ क्या चल रहा है",
+  "No workspace there yet.": "वहाँ अभी कोई वर्कस्पेस नहीं।",
+  "given from here": "यहाँ से दिया गया",
+  "1 agent": "1 एजेंट",
+  "{n} agents": "{n} एजेंट",
+  "1 workflow": "1 वर्कफ़्लो",
+  "{n} workflows": "{n} वर्कफ़्लो",
+  "1 at work now": "1 अभी काम पर",
+  "{n} at work now": "{n} अभी काम पर",
+  "nothing at work now": "अभी कुछ काम पर नहीं",
+  "Take it back": "वापस लें",
+  "{name} is added": "{name} जोड़ा गया",
+  Address: "पता",
+  "Pairing code": "जोड़ने का कोड",
+  "{name} works on {server} now": "{name} अब {server} पर काम करता है",
+  "Give work to {server}": "{server} को काम दें",
+  "Give it": "दे दें",
+  "{name} works here again": "{name} फिर से यहाँ काम करता है",
+  "Take {name} back from {server}": "{name} को {server} से वापस लें",
+  "A server of your own keeps work going while this computer is off. Set one up with chausar deploy, then add it here with the code it printed.":
+    "आपका अपना सर्वर तब भी काम चलाता रहता है जब यह कंप्यूटर बंद हो। उसे chausar deploy से तैयार करें, फिर जो कोड उसने दिखाया उससे उसे यहाँ जोड़ें।",
+  "This computer forgets it and its key. Chausar on it keeps running.":
+    "यह कंप्यूटर उसे और उसकी कुंजी भूल जाता है। उस पर Chausar चलता रहता है।",
+  "Such as http://127.0.0.1:4690 through an ssh tunnel, or your own https address.":
+    "जैसे ssh टनल से http://127.0.0.1:4690, या आपका अपना https पता।",
+  "The code chausar deploy printed, or a new one from chausar pair on the server.":
+    "chausar deploy ने जो कोड दिखाया, या सर्वर पर chausar pair से नया कोड।",
+  "Otherwise rules that allow without asking are off, agents ask first and earlier yeses no longer count.":
+    "वरना बिना पूछे इजाज़त देने वाले नियम बंद रहेंगे, एजेंट पहले पूछेंगे और पहले की हाँ नहीं गिनी जाएगी।",
+  "Its agents, workflows and routines then work there, also while this computer is off. Here it is put away until you take it back. It is never awake in both places.":
+    "तब उसके एजेंट, वर्कफ़्लो और रूटीन वहाँ काम करेंगे, तब भी जब यह कंप्यूटर बंद हो। यहाँ वह तब तक रखा रहेगा जब तक आप उसे वापस न लें। वह कभी दोनों जगह एक साथ जागा नहीं रहता।",
+  "It is put asleep there, comes here, is checked and switched on here, and only then put away there. Work running there ends first.":
+    "वहाँ उसे सुला दिया जाता है, वह यहाँ आता है, जाँचा जाता है और यहाँ चालू होता है, और तभी वहाँ रखा जाता है। वहाँ चल रहा काम पहले पूरा होता है।",
+  "A conversation": "एक बातचीत",
+  Conversation: "बातचीत",
+  "Chausar looks every hour and tells you once when a message comes in or a reply goes out.":
+    "Chausar हर घंटे देखता है और कोई संदेश आने या जवाब जाने पर एक बार बताता है।",
+  "A record, every hour": "एक रिकॉर्ड, हर घंटे",
+  "A date, every hour": "एक तारीख, हर घंटे",
+  "A conversation, every hour": "एक बातचीत, हर घंटे",
+  "Pages are looked at once a day, records, dates and conversations every hour. You hear once when something really changed, with what it was and what it is now. A competitor or a market uses a search service, within its monthly allowance.":
+    "पेज दिन में एक बार देखे जाते हैं, रिकॉर्ड, तारीखें और बातचीत हर घंटे। सच में कुछ बदलने पर आपको एक बार बताया जाता है, पहले क्या था और अब क्या है। किसी प्रतियोगी या बाज़ार के लिए खोज सेवा इस्तेमाल होती है, उसके महीने के बजट के अंदर।",
+  "Your business": "आपका कारोबार",
+  "Printed on every invoice you make. Leave the GSTIN empty if you are not registered for GST.":
+    "आपके हर बिल पर छपता है। अगर आप GST में पंजीकृत नहीं हैं तो GSTIN खाली छोड़ दें।",
+  "Name on papers": "कागज़ों पर नाम",
+  "If it differs from the workspace name.": "अगर वह कार्यक्षेत्र के नाम से अलग है।",
+  "Your state": "आपका राज्य",
+  "This is not a valid GSTIN. Check each character.": "यह सही GSTIN नहीं है। हर अक्षर जाँचिए।",
+  "Any phone or browser paired since then has to be paired again.":
+    "तब से जोड़े गए हर फ़ोन या ब्राउज़र को फिर से जोड़ना होगा।",
+  "It was stopped part way.": "यह बीच में रुक गया।",
+};
