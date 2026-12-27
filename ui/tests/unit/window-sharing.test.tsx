@@ -174,6 +174,10 @@ it("explains host permission problems and a missed decline in Hindi", () => {
     const html = render("viewer", "");
     expect(html).toContain("विंडो देखने का अनुरोध अस्वीकार हुआ");
     expect(html).toContain("तस्वीरें साझा नहीं कर सकता");
+    expect(html).toContain("सर्वर से जुड़ने पर उसके डेस्कटॉप का इस्तेमाल होता है");
+    prefs.set({ ...prefs.get(), language: "en" });
+    expect(render("viewer", "")).toContain("A server connection uses the server’s desktop");
+    expect(render("host", "")).not.toContain("A server connection uses the server’s desktop");
     expect(html).toContain("disabled");
     expect(state.windows).not.toHaveBeenCalled();
   } finally {

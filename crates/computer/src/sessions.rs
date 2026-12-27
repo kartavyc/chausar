@@ -4,7 +4,7 @@ use crate::model::{ControlEvent, ControlMachine, ControlState};
 use crate::ops::{Empty, Native, control_id, history};
 use chausar_kernel::kernel::{ComputerOrigin, SharedWorkspace};
 use chausar_kernel::{Actor, Code, Ctx, DONE, Error, Kernel, MINUTE, NewEvent, Op, Result, Setup, Tx};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
@@ -68,18 +68,48 @@ pub(crate) fn check(c: &Ctx) -> Result<()> {
     })
 }
 
-pub(crate) fn available(c: &Ctx, db: &Connection, ws: &str) -> Result<()> {
-    let conflict: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM computer_control WHERE (workspace_id=?1 AND state='stopped')
-        OR state='person' OR (state='agent' AND (workspace_id!=?1 OR (agent_id IS NOT NULL AND ?2 IS NOT NULL AND agent_id!=?2))))",
-        params![ws, c.actor.agent_id()],
-        |r| r.get(0),
-    )?;
-    if conflict {
-        return Err(Error::new(Code::NotAllowedNow, "Computer control is stopped or already in use.")
-            .recovery("Wait for the current task to finish or check Computer control in Settings."));
+pub(crate) fn stopped() -> Error {
+    Error::new(
+        Code::NotAllowedNow,
+        "Computer control is stopped. On the computer running Chausar, the owner can open Settings, then Computer control, and choose Allow again.",
+    )
+}
+
+fn busy() -> Error {
+    Error::new(
+        Code::NotAllowedNow,
+        "Another task is using the computer running Chausar. Wait for it to finish.",
+    )
+}
+
+fn availability(db: &Connection, ws: &str, agent: Option<&str>, sharing: bool) -> Result<()> {
+    let state = db
+        .query_row(
+            "SELECT state FROM computer_control WHERE (workspace_id=?1 AND state='stopped')
+             OR state='person' OR (state='agent' AND (?3 OR workspace_id!=?1 OR
+                 (agent_id IS NOT NULL AND ?2 IS NOT NULL AND agent_id!=?2)))
+             ORDER BY CASE state WHEN 'stopped' THEN 0 WHEN 'person' THEN 1 ELSE 2 END LIMIT 1",
+            params![ws, agent, sharing],
+            |r| chausar_kernel::enum_col::<ControlState>(r, "state"),
+        )
+        .optional()?;
+    match state {
+        Some(ControlState::Stopped) => Err(stopped()),
+        Some(ControlState::Person) => Err(Error::new(
+            Code::NotAllowedNow,
+            "The owner has control on the computer running Chausar. Wait until they hand it back.",
+        )),
+        Some(ControlState::Agent) => Err(busy()),
+        _ => Ok(()),
     }
-    Ok(())
+}
+
+pub(crate) fn available(c: &Ctx, db: &Connection, ws: &str) -> Result<()> {
+    availability(db, ws, c.actor.agent_id(), false)
+}
+
+pub(crate) fn available_for_sharing(db: &Connection, ws: &str) -> Result<()> {
+    availability(db, ws, None, true)
 }
 
 pub(crate) fn allowed(db: &Connection, ws: &str, key: &str) -> Result<bool> {
@@ -303,23 +333,26 @@ pub(crate) fn register(s: &mut Setup) {
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?)
             })?;
-            if crate::desktop::Access::start(&c).is_err() {
-                for task in &mut active {
-                    task.app = None;
-                }
-            }
+            let access = crate::desktop::Access::start(&c).map(|_| ());
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
-            let (view_role, view, view_starts) = crate::view::status(&c)?;
+            let (view_role, mut view, view_starts) = crate::view::status(&c)?;
             let live_view_available = crate::view::live_available(&c);
             let last_view_end = crate::view::last(&c)?;
-            let window_problem =
+            let (window_problem, private) =
                 if c.workspace_opt().is_some() && !matches!(view_role, crate::view::ViewRole::Unavailable) {
                     let n = c.k.ext::<Native>().ok_or_else(|| Error::internal("missing computer"))?;
                     let p = crate::ops::blocking(move || Ok(n.0.permissions())).await?;
-                    crate::capability::issue(&c, &p)?
+                    let access = access.and_then(|_| crate::desktop::Access::start(&c).map(|_| ()));
+                    (crate::capability::issue(&c, &p, &access)?, access.is_err())
                 } else {
-                    None
+                    (None, access.is_err())
                 };
+            if private {
+                for task in &mut active {
+                    task.app = None;
+                }
+                view = None;
+            }
             Ok(ComputerSessions {
                 active,
                 starts,

@@ -18,14 +18,14 @@ pub struct Mac;
 fn ax_guide() -> Guide {
     Guide {
         permission: "accessibility".into(),
-        steps: "Open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.".into(),
+        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.".into(),
         settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility".into()),
     }
 }
 fn screen_guide() -> Guide {
     Guide {
         permission: "screen_recording".into(),
-        steps: "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.".into(),
+        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.".into(),
         settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture".into()),
     }
 }

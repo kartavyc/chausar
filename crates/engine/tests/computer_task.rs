@@ -4,7 +4,8 @@ use chausar_agents::run::{NewRun, RunKind, flow};
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
 use chausar_computer::platform::{App, Capture, Computer, Node, Permissions, Window};
-use chausar_kernel::{Actor, Clock, Code, Ctx, Home, Kernel, Module, Result, Setup, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, Error, Home, Kernel, Module, Result, Setup, testkit};
+use chausar_providers::testkit::{Scripted, answer, call};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +18,8 @@ struct State {
     closed: bool,
     reads: Vec<i32>,
     writes: Vec<i32>,
+    screen_blocked: bool,
+    capture_failed: bool,
 }
 
 #[derive(Clone, Default)]
@@ -34,10 +37,10 @@ impl Module for Desk {
 impl Computer for Desk {
     fn permissions(&self) -> Permissions {
         Permissions {
-            platform: "fixture".into(),
+            platform: "macos".into(),
             verified: false,
             control: true,
-            screen: true,
+            screen: !self.0.lock().unwrap().screen_blocked,
             guidance: vec![],
         }
     }
@@ -116,7 +119,13 @@ impl Computer for Desk {
     }
     fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
         self.press(0, "")?;
+        if self.0.lock().unwrap().capture_failed {
+            return Err(Error::unavailable("Capture failed for private fixture window: Draft invoice"));
+        }
         Ok(vec![])
+    }
+    fn focused(&self, _: i32) -> Result<Option<Node>> {
+        Ok(None)
     }
     fn owner_at(&self, _: f64, _: f64) -> Result<Option<i32>> {
         Ok(Some(OTHER))
@@ -124,11 +133,15 @@ impl Computer for Desk {
 }
 
 fn open(home: Home, desk: &Desk) -> Kernel {
+    open_with(home, desk, Scripted::echo())
+}
+
+fn open_with(home: Home, desk: &Desk, brain: Arc<Scripted>) -> Kernel {
     testkit::open(
         home,
         Clock::manual(testkit::START),
         vec![
-            Box::new(chausar_providers::testkit::module(chausar_providers::testkit::Scripted::echo())),
+            Box::new(chausar_providers::testkit::module(brain)),
             Box::new(chausar_agents::Agents),
             Box::new(ComputerModule),
             Box::new(desk.clone()),
@@ -330,4 +343,57 @@ async fn an_approval_edit_and_a_reopened_process_cannot_redirect_the_press() {
     assert_eq!(desk.0.lock().unwrap().reads.len(), reads);
     assert!(desk.0.lock().unwrap().writes.is_empty());
     c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_scripted_agent_receives_host_guidance_and_no_private_capture_errors() {
+    for screen_blocked in [true, false] {
+        let desk = Desk::default();
+        {
+            let mut state = desk.0.lock().unwrap();
+            state.screen_blocked = screen_blocked;
+            state.capture_failed = true;
+        }
+        let brain = Scripted::new([
+            call("computer.status", json!({})),
+            call("computer.screenshot", json!({"pid":NOTES})),
+            call("computer.tree", json!({"pid":NOTES})),
+            answer("I checked what is available."),
+        ]);
+        let k = open_with(testkit::temp_home(), &desk, brain.clone());
+        k.start().await.unwrap();
+        let owner = testkit::owner(&k);
+        allow(&owner, NOTES, true).await;
+        let chat = ok(&owner, "conversations.create", json!({})).await;
+        ok(
+            &owner,
+            "messages.send",
+            json!({"conversation_id":chat["id"],"text":"Read the selected test app."}),
+        )
+        .await;
+        testkit::eventually("scripted computer tool results", || {
+            brain.last().is_some_and(|turn| turn.results.len() == 3)
+        })
+        .await;
+        let results = brain.last().unwrap().results;
+        let status = results[0].as_ref().unwrap().as_str().unwrap();
+        let error = results[1].as_ref().unwrap_err();
+        if screen_blocked {
+            assert_eq!(error.code, Code::Missing);
+            assert!(error.message.contains("Mac running Chausar"));
+            assert!(error.message.contains("Screen & System Audio Recording"));
+            assert!(status.contains(&error.message));
+            assert!(desk.0.lock().unwrap().writes.is_empty());
+        } else {
+            assert_eq!(error.code, Code::Unavailable);
+            assert!(error.recovery.as_deref().unwrap().contains("display is awake"));
+            assert_eq!(desk.0.lock().unwrap().writes, [0]);
+        }
+        assert!(!format!("{error:?}").contains("Draft invoice"));
+        assert!(error.detail.is_none());
+        assert!(!status.contains("allowed_apps") && !status.contains("Canvas"));
+        let tree = results[2].as_ref().unwrap().as_str().unwrap();
+        assert!(tree.contains("First"), "{tree}");
+        k.shutdown().await;
+    }
 }

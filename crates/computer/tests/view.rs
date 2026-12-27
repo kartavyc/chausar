@@ -488,3 +488,68 @@ async fn windows_loses_reviewed_pixels_even_after_unlock() {
     assert_eq!(sessions(&local).await["view_starts"], 0);
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn host_diagnostics_match_paired_request_errors_without_reading_windows() {
+    use chausar_computer::platform::{Guide, Permissions, windows::Session};
+
+    let (k, local, app) = host().await;
+    let viewer = paired(&k, &local);
+    for (platform, control, session, guidance, expected) in [
+        ("macos", true, None, vec![], "Screen & System Audio Recording under Privacy & Security"),
+        ("macos", false, None, vec![], "Accessibility"),
+        ("linux", false, None, vec![], "has no X11 display"),
+        (
+            "linux",
+            false,
+            None,
+            vec![Guide { permission: "wayland".into(), steps: String::new(), settings_url: None }],
+            "uses Wayland",
+        ),
+        ("windows", true, Some(Session::Locked), vec![], "is locked. Ask the person"),
+        ("windows", true, Some(Session::Unknown), vec![], "cannot verify an unlocked Windows desktop"),
+        ("windows", true, Some(Session::Unlocked), vec![], "cannot share window pictures"),
+    ] {
+        {
+            let mut w = app.0.lock().unwrap();
+            w.permissions = Some(Permissions {
+                platform: platform.into(),
+                control,
+                screen: false,
+                verified: false,
+                guidance,
+            });
+            w.session = session;
+            w.during_windows = Some(Box::new(|| panic!("diagnostics must not read window data")));
+        }
+        let here = local.call("computer.status", json!({})).await.unwrap();
+        let there = sessions(&viewer).await;
+        let e = viewer.call("computer.view_request", json!({})).await.unwrap_err();
+        let guidance =
+            if platform == "macos" && !control { e.recovery.as_deref().unwrap() } else { &e.message };
+        assert!(guidance.contains(expected), "{e:?}");
+        assert_eq!(here["window_problem"], guidance);
+        assert_eq!(there["window_problem"], guidance);
+        assert!(!e.message.contains("Fixture Mail") && !e.message.contains("New message"));
+        let denied = viewer.call("computer.status", json!({})).await.unwrap_err();
+        assert_eq!(denied.code, Code::Denied);
+        assert!(denied.recovery.unwrap().contains("A server connection uses the server’s desktop"));
+    }
+    {
+        let mut w = app.0.lock().unwrap();
+        w.session = None;
+        w.permissions = None;
+    }
+    local.call("computer.stop", json!({})).await.unwrap();
+    let stopped = viewer.call("computer.view_request", json!({})).await.unwrap_err();
+    assert!(stopped.message.contains("choose Allow again"));
+    assert_eq!(sessions(&viewer).await["window_problem"], stopped.message);
+    let status = local.call("computer.status", json!({})).await.unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["window_problem"], stopped.message);
+    let agent = testkit::agent(&k, "agent_mira");
+    assert_eq!(agent.call("computer.status", json!({})).await.unwrap_err().message, stopped.message);
+    assert_eq!(agent.call("computer.tree", json!({"pid":PID})).await.unwrap_err().message, stopped.message);
+    assert!(app.did().is_empty());
+    k.shutdown().await;
+}

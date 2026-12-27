@@ -307,13 +307,13 @@ pub(crate) fn expire(k: &Kernel) -> Result<()> {
 
 async fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
     let id = viewer(c)?;
+    crate::capability::require_picture(c).await?;
     if i.live && (i.previous.is_some() || !live_available(c)) {
         return Err(Error::new(
             Code::NotAllowedNow,
             "Live view is unavailable here. Request one picture instead.",
         ));
     }
-    crate::capability::require_picture(c).await?;
     let review = match i.task {
         Some(_) if i.live || i.previous.is_some() => return Err(changed()),
         Some(task) => Some(task.resolve(c).await?),
@@ -332,8 +332,9 @@ async fn request(c: &Ctx, i: ViewRequest) -> Result<ViewTurn> {
             if stale(&c.k, tx)? {
                 stop(&c.k, tx, None, "expired")?;
             }
-            if current(tx)?.is_some() || !available(&c.k, tx, ws)? {
-                return Err(Error::new(Code::NotAllowedNow, "Window sharing needs an idle computer and an unshared workspace."));
+            crate::capability::sharing(c, tx, ws)?;
+            if current(tx)?.is_some() {
+                return Err(Error::new(Code::NotAllowedNow, "A window sharing request is already open on the computer running Chausar."));
             }
             let session = new_id(if review.is_some() { "review" } else { "view" });
             team::bind(&c.k, &session, review)?;

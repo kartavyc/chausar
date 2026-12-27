@@ -179,11 +179,11 @@ function LocalSettings() {
                     </span>
                   )}
                 </p>
-              ) : (
+              ) : s.permissions.guidance.some((g) => g.permission === "accessibility") ? (
                 <p className="mt-3 text-sm text-mute">
                   {t("The stop shortcut needs the accessibility permission.")}
                 </p>
-              )}
+              ) : null}
             </div>
             {!elsewhere && <ComputerHost />}
             <Section
@@ -199,8 +199,24 @@ function LocalSettings() {
             >
               <Facts
                 rows={[
-                  [t("Control apps"), <Granted key="c" ok={s.permissions.control} />],
-                  [t("See the screen"), <Granted key="s" ok={s.permissions.screen} />],
+                  [
+                    t("Control apps"),
+                    <Granted
+                      key="c"
+                      ok={s.permissions.control}
+                      permission="accessibility"
+                      guides={s.permissions.guidance}
+                    />,
+                  ],
+                  [
+                    t("See the screen"),
+                    <Granted
+                      key="s"
+                      ok={s.permissions.screen}
+                      permission="screen_recording"
+                      guides={s.permissions.guidance}
+                    />,
+                  ],
                   [
                     t("This system"),
                     s.permissions.verified
@@ -211,7 +227,12 @@ function LocalSettings() {
               />
               {s.permissions.guidance.length > 0 && <Guidance guides={s.permissions.guidance} />}
             </Section>
-            <Apps saved={s.allowed_apps ?? {}} />
+            <Apps
+              saved={s.allowed_apps ?? {}}
+              enabled={
+                s.permissions.control || s.permissions.guidance.some((g) => g.permission === "accessibility")
+              }
+            />
             <Activity key={JSON.stringify([server.id, ws.id])} />
           </>
         )}
@@ -220,15 +241,16 @@ function LocalSettings() {
   );
 }
 
-function Granted({ ok }: { ok: boolean }) {
-  return ok ? (
-    <Status tone="done">{t("Allowed")}</Status>
-  ) : (
-    <Status tone="needs">{t("Not allowed yet")}</Status>
+type Guide = { permission: string; steps: string; settings_url?: string | null };
+
+function Granted({ ok, permission, guides }: { ok: boolean; permission: string; guides: Guide[] }) {
+  if (ok) return <Status tone="done">{t("Allowed")}</Status>;
+  return (
+    <Status tone="needs">
+      {guides.some((g) => g.permission === permission) ? t("Not allowed yet") : t("Unavailable")}
+    </Status>
   );
 }
-
-type Guide = { permission: string; steps: string; settings_url?: string | null };
 function Guidance({ guides }: { guides: Guide[] }) {
   const open = useAction("computer.open_settings");
   return (
@@ -242,7 +264,9 @@ function Guidance({ guides }: { guides: Guide[] }) {
                 ? t("Allow Chausar to control apps")
                 : g.permission === "screen_recording"
                   ? t("Allow Chausar to see the screen")
-                  : t("Host permissions")}
+                  : g.permission === "window"
+                    ? t("Screen capture")
+                    : t("Desktop session")}
             </p>
             <p className="mt-1 text-sm text-fg2">{said(g.steps)}</p>
             {g.settings_url && (
@@ -262,15 +286,16 @@ function Guidance({ guides }: { guides: Guide[] }) {
   );
 }
 
-function Apps({ saved }: { saved: Record<string, string> }) {
-  const apps = useOpenApps();
+function Apps({ saved, enabled }: { saved: Record<string, string>; enabled: boolean }) {
+  const apps = useOpenApps(enabled);
+  const openApps = enabled ? apps.data : undefined;
   const [query, find] = useState("");
   const matches = (name: string, key: string) =>
     (name + " " + key).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  const search = !!query || (apps.data?.length ?? 0) + Object.keys(saved).length > 6;
+  const search = !!query || (openApps?.length ?? 0) + Object.keys(saved).length > 6;
   const allow = useAction("computer.allow_app");
   const closed = Object.entries(saved).filter(
-    ([key, name]) => matches(name, key) && !apps.data?.some((a) => a.key === key && !a.blocked),
+    ([key, name]) => matches(name, key) && !openApps?.some((a) => a.key === key && !a.blocked),
   );
 
   return (
@@ -280,18 +305,20 @@ function Apps({ saved }: { saved: Record<string, string> }) {
         <IconButton
           label={t("Refresh open apps")}
           icon={RefreshCw}
-          disabled={apps.isFetching}
+          disabled={!enabled || apps.isFetching}
           onClick={() => void apps.refetch()}
         />
       }
     >
-      <p className="mb-2 text-sm text-fg2">
-        {t("Open an app and refresh this list to add it. Access stays on until you turn it off.")}
-      </p>
+      {enabled && (
+        <p className="mb-2 text-sm text-fg2">
+          {t("Open an app and refresh this list to add it. Access stays on until you turn it off.")}
+        </p>
+      )}
       {search && (
         <SearchField value={query} onChange={find} placeholder={t("Find an app")} className="mb-2" />
       )}
-      {query && apps.data && !closed.length && !apps.data.some((a) => matches(a.name, a.key)) && (
+      {query && openApps && !closed.length && !openApps.some((a) => matches(a.name, a.key)) && (
         <p className="py-2 text-fg2">{t("No matching apps")}</p>
       )}
       {closed.length > 0 && (
@@ -313,33 +340,35 @@ function Apps({ saved }: { saved: Record<string, string> }) {
           ))}
         </List>
       )}
-      <Load query={apps} empty={!query && <Empty title={t("No apps with open windows")} />}>
-        {(list) => (
-          <List>
-            {list
-              .filter((a) => matches(a.name, a.key))
-              .map((a) => (
-                <Row
-                  key={a.key + ":" + a.pid}
-                  title={a.name}
-                  sub={a.blocked ? t("Kept out: {why}", { why: said(a.blocked) }) : a.bundle_id}
-                  meta={
-                    a.blocked ? (
-                      <Status tone="quiet">{t("Unavailable")}</Status>
-                    ) : (
-                      <Switch
-                        label={t("Allow {name}", { name: a.name })}
-                        checked={a.allowed}
-                        disabled={allow.isPending}
-                        onChange={(on) => allow.mutate({ app: a.key, name: a.name, allowed: on })}
-                      />
-                    )
-                  }
-                />
-              ))}
-          </List>
-        )}
-      </Load>
+      {enabled && (
+        <Load query={apps} empty={!query && <Empty title={t("No apps with open windows")} />}>
+          {(list) => (
+            <List>
+              {list
+                .filter((a) => matches(a.name, a.key))
+                .map((a) => (
+                  <Row
+                    key={a.key + ":" + a.pid}
+                    title={a.name}
+                    sub={a.blocked ? t("Kept out: {why}", { why: said(a.blocked) }) : a.bundle_id}
+                    meta={
+                      a.blocked ? (
+                        <Status tone="quiet">{t("Unavailable")}</Status>
+                      ) : (
+                        <Switch
+                          label={t("Allow {name}", { name: a.name })}
+                          checked={a.allowed}
+                          disabled={allow.isPending}
+                          onChange={(on) => allow.mutate({ app: a.key, name: a.name, allowed: on })}
+                        />
+                      )
+                    }
+                  />
+                ))}
+            </List>
+          )}
+        </Load>
+      )}
     </Section>
   );
 }

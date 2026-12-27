@@ -116,6 +116,12 @@ pub(crate) async fn apps(c: &Ctx, n: Arc<Native>, pid: Option<i32>) -> Result<Ve
     }
     let guard = c.clone();
     let apps = desktop::read(c, move || {
+        // On macOS app discovery also lets the owner choose apps before
+        // granting Accessibility. A Linux host needs a usable display even for discovery.
+        let permissions = n.0.permissions();
+        if permissions.platform == "linux" {
+            crate::capability::control(&permissions)?;
+        }
         if let Some(p) = pick {
             p.verify(&guard, &*n.0)?;
             return Ok(vec![p.app]);
@@ -173,15 +179,15 @@ pub(crate) fn register(s: &mut Setup) {
     s.provide(Arc::new(OpenApps::default()));
     s.ops.add(Op::write("computer.start_task", "Start a task in the selected app").ui_only(),
         |c: Ctx, i: ComputerTask| async move {
-            if !c.is_host_owner() { return Err(changed()); }
+            crate::ops::control_host(&c)?;
+            let n = native(&c)?;
             let ws = c.workspace()?;
             let tasks = c.k.ext::<ComputerTasks>().ok_or_else(changed)?;
             let pick = c.read(|db| resolve(&c, db, ws, &i.instance))?;
             if pick.app.pid != i.pid { return Err(changed()); }
-            let n = native(&c)?;
             let guard = c.clone();
             desktop::read(&c, move || {
-                if !n.0.permissions().control { return Err(changed()); }
+                crate::capability::control(&n.0.permissions())?;
                 pick.verify(&guard, &*n.0)
             }).await?;
             c.write(|tx| {

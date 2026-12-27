@@ -2,17 +2,50 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A window sharing request is already open on the computer running Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ विंडो साझा करने का एक अनुरोध पहले से खुला है।",
+  "Another task is using the computer running Chausar. Wait for it to finish.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, उस पर एक और काम चल रहा है। उसके पूरा होने का इंतज़ार करें।",
+  "Ask the owner to review app access in Settings, then Computer control, on the computer running Chausar.":
+    "मालिक से कहें कि जिस कंप्यूटर पर Chausar चल रहा है, उसकी सेटिंग में कंप्यूटर नियंत्रण खोलकर ऐप की अनुमति जाँचें।",
+  "Ask the person at that computer to check that the display is awake and the window is open.":
+    "उस कंप्यूटर पर मौजूद व्यक्ति से जाँचने को कहें कि डिस्प्ले चालू है और विंडो खुली है।",
+  "Chausar cannot verify an unlocked Windows desktop on the machine running it. Check that Chausar is running in a signed-in desktop session.":
+    "Chausar पुष्टि नहीं कर सकता कि जिस कंप्यूटर पर वह चल रहा है, उसका Windows डेस्कटॉप अनलॉक है। जाँचें कि Chausar साइन इन किए गए डेस्कटॉप सत्र में चल रहा है।",
+  "Chausar could not capture a picture on the computer running it.":
+    "Chausar उस कंप्यूटर पर तस्वीर नहीं ले सका जिस पर वह चल रहा है।",
+  "Chausar may only use apps the owner has allowed.":
+    "Chausar सिर्फ़ उन्हीं ऐप का इस्तेमाल कर सकता है जिन्हें मालिक ने अनुमति दी है।",
+  "Check Settings, then Computer control, on the computer running Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, उसकी सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
+  "Computer control is stopped. On the computer running Chausar, the owner can open Settings, then Computer control, and choose Allow again.":
+    "कंप्यूटर नियंत्रण रोक दिया गया है। मालिक जिस कंप्यूटर पर Chausar चल रहा है उसकी सेटिंग में कंप्यूटर नियंत्रण खोलकर फिर से अनुमति दें चुन सकते हैं।",
+  "Computer control is unavailable on the machine running Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ कंप्यूटर नियंत्रण उपलब्ध नहीं है।",
+  "Computer control needs Accessibility permission on the Mac running Chausar.":
+    "कंप्यूटर नियंत्रण के लिए जिस Mac पर Chausar चल रहा है, वहाँ ऐक्सेसिबिलिटी की अनुमति चाहिए।",
+  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar.":
+    "जिस Mac पर Chausar चल रहा है, उसकी सिस्टम सेटिंग में गोपनीयता और सुरक्षा खोलें। फिर ऐक्सेसिबिलिटी में Chausar की अनुमति चालू करें।",
+  "Open Chausar on the computer you want to control and go to Settings, then Computer control. A server connection uses the server’s desktop, when it has one.":
+    "जिस कंप्यूटर को चलाना चाहते हैं, उसी पर Chausar खोलें और सेटिंग में कंप्यूटर नियंत्रण चुनें। सर्वर से जुड़ने पर उसके डेस्कटॉप का इस्तेमाल होता है, अगर उसके पास डेस्कटॉप है।",
+  "Screen capture is unavailable on the machine running Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ स्क्रीन की तस्वीर लेना उपलब्ध नहीं है।",
+  "The Windows display on the computer running Chausar is locked. Ask the person at that computer to unlock it.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, उसका Windows डिस्प्ले लॉक है। वहाँ मौजूद व्यक्ति से उसे अनलॉक करने को कहें।",
+  "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ X11 डिस्प्ले नहीं है। ऐप नियंत्रित करने के लिए Chausar को ऐसे कंप्यूटर पर चलाएँ जिसके डेस्कटॉप में यह सुविधा उपलब्ध है।",
+  "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ Wayland इस्तेमाल हो रहा है। Linux पर उपलब्ध नियंत्रण इस्तेमाल करने के लिए Chausar को X11 डेस्कटॉप सत्र में चलाएँ।",
+  "The owner has control on the computer running Chausar. Wait until they hand it back.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, उसका नियंत्रण मालिक के पास है। उनके वापस सौंपने तक इंतज़ार करें।",
+  "Window sharing is unavailable in this workspace.": "इस वर्कस्पेस में विंडो साझा करना उपलब्ध नहीं है।",
   "Chausar cannot control apps in this Wayland session.": "इस Wayland सत्र में Chausar ऐप नियंत्रित नहीं कर सकता।",
-  "Check screen and app permissions on the computer running Chausar.":
-    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ स्क्रीन और ऐप की अनुमतियाँ जाँचें।",
   "Describe the task in one short line and choose 30 or 60 seconds.":
     "एक छोटी पंक्ति में काम बताएँ और 30 या 60 सेकंड चुनें।",
   "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.":
     "इस होस्ट पर किसी ऐप की अनुमति नहीं है। जहाँ Chausar चल रहा है, उस कंप्यूटर की सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
-  "On the Mac running Chausar, allow Screen & System Audio Recording in Privacy & Security, then reopen Chausar.":
-    "जिस Mac पर Chausar चल रहा है, उसकी गोपनीयता और सुरक्षा में स्क्रीन और सिस्टम ऑडियो रिकॉर्डिंग की अनुमति दें और Chausar दोबारा खोलें।",
-  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility.":
-    "जिस Mac पर Chausar चल रहा है, उसकी सिस्टम सेटिंग खोलें। फिर गोपनीयता और सुरक्षा में एक्सेसिबिलिटी खोलें।",
+  "On the Mac running Chausar, open System Settings and allow Screen & System Audio Recording under Privacy & Security, then reopen Chausar.":
+    "जिस Mac पर Chausar चल रहा है, उसकी सिस्टम सेटिंग खोलें। गोपनीयता और सुरक्षा में स्क्रीन और सिस्टम ऑडियो रिकॉर्डिंग की अनुमति दें और Chausar दोबारा खोलें।",
   "This engine has no X11 display. Check the desktop session on the host running Chausar.":
     "इस इंजन के पास X11 डिस्प्ले नहीं है। जिस होस्ट पर Chausar चल रहा है, उसका डेस्कटॉप सत्र जाँचें।",
   "This host cannot share window pictures on Windows or Linux.":
@@ -44,27 +77,21 @@ export const hi: Words = {
   "Review computer activity in this workspace": "इस वर्कस्पेस में कंप्यूटर पर हुए काम देखें",
   "Computer access changed. Check Computer control in Settings.":
     "कंप्यूटर की अनुमति बदली है। सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
-  "Computer control is stopped or already in use.": "कंप्यूटर नियंत्रण बंद है या पहले से इस्तेमाल हो रहा है।",
   "Computer tasks need the owner’s own request in an unshared workspace.":
     "कंप्यूटर के काम का अनुरोध मालिक खुद ऐसे वर्कस्पेस में करें जो साझा न हो।",
   "Show active computer tasks across workspaces": "सभी वर्कस्पेस में कंप्यूटर पर चल रहे काम दिखाएँ",
   "Start a new task in a workspace with no other readers or unused invitations.":
     "ऐसे वर्कस्पेस में नया काम शुरू करें जिसमें दूसरे पाठक या अप्रयुक्त निमंत्रण न हों।",
   "Stop computer control in every workspace": "सभी वर्कस्पेस में कंप्यूटर नियंत्रण रोकें",
-  "Wait for the current task to finish or check Computer control in Settings.":
-    "मौजूदा काम पूरा होने दें या सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
   "Accessibility is not available.": "एक्सेसिबिलिटी उपलब्ध नहीं है।",
   "Allow computer control again": "कंप्यूटर नियंत्रण फिर से चालू करने दें",
   "Allow or forbid an app": "किसी ऐप की अनुमति दें या रोकें",
   "Apps on this computer": "इस कंप्यूटर के ऐप",
   "Ask the owner to allow it on the computer control screen.":
     "मालिक से कहें कि कंप्यूटर नियंत्रण स्क्रीन पर इसकी अनुमति दें।",
-  "Ask the owner to allow this app on the computer control screen.":
-    "मालिक से कहें कि कंप्यूटर नियंत्रण स्क्रीन पर इस ऐप की अनुमति दें।",
   "Chausar needs the {what} permission on this computer for that.":
     "इसके लिए Chausar को इस कंप्यूटर पर {what} की अनुमति चाहिए।",
   "Click it by position instead.": "इसकी जगह इसे जगह बताकर दबाएँ।",
-  "Computer control is stopped.": "कंप्यूटर नियंत्रण रुका हुआ है।",
   "Computer control on Linux needs the {cmd} tool.": "Linux पर कंप्यूटर नियंत्रण के लिए {cmd} टूल चाहिए।",
   "Computer control status": "कंप्यूटर नियंत्रण की स्थिति",
   "Could not create a click.": "क्लिक बनाया नहीं जा सका।",
@@ -85,10 +112,10 @@ export const hi: Words = {
   "Hand the computer to the owner": "कंप्यूटर मालिक को सौंपें",
   "Install {cmd} with your system's package manager.": "{cmd} को अपने सिस्टम के पैकेज मैनेजर से इंस्टॉल करें।",
   "Look at part of the screen": "स्क्रीन का एक हिस्सा देखें",
-  "Open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.":
-    "System Settings खोलें, फिर Privacy & Security, फिर Accessibility, और Chausar को चालू करें। अगर वह पहले से चालू है, तो उसे बंद करके फिर चालू करें: Chausar के नए संस्करणों को यह फिर चाहिए।",
-  "Open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.":
-    "System Settings खोलें, फिर Privacy & Security, फिर Screen & System Audio Recording, और Chausar को चालू करें। फिर Chausar को बंद करके फिर खोलें।",
+  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.":
+    "जिस Mac पर Chausar चल रहा है, उसकी System Settings में Privacy & Security खोलें और Accessibility में Chausar को चालू करें। अगर वह पहले से चालू है, तो उसे बंद करके फिर चालू करें: Chausar के नए संस्करणों को यह फिर चाहिए।",
+  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.":
+    "जिस Mac पर Chausar चल रहा है, उसकी System Settings में Privacy & Security खोलें और Screen & System Audio Recording में Chausar को चालू करें। फिर Chausar को बंद करके फिर खोलें।",
   "Open an app": "ऐप खोलें",
   "Open the permission settings": "अनुमति की सेटिंग खोलें",
   "Paying or publishing from apps on this computer is left to the owner.":
@@ -115,17 +142,11 @@ export const hi: Words = {
   "That point is not inside {name}.": "वह बिंदु {name} के अंदर नहीं है।",
   "That window no longer exists.": "वह विंडो अब नहीं है।",
   "The action may have reached the Windows app.": "हो सकता है कि Windows ऐप को निर्देश मिल गया हो।",
-  "Windows is locked or its desktop could not be verified.":
-    "Windows लॉक है या उसके डेस्कटॉप की पुष्टि नहीं हो सकी।",
   "Windows needs a fresh view of the app before another action.":
     "अगली कार्रवाई से पहले Windows ऐप की मौजूदा स्थिति फिर से देखनी होगी।",
   "The Windows command failed.": "Windows का कमांड नाकाम रहा।",
   "The app did not come to the front.": "ऐप आगे नहीं आया।",
   "The control has changed since this was asked for.": "यह माँगे जाने के बाद कंट्रोल बदल गया है।",
-  "The owner can allow it again from the computer control screen.":
-    "मालिक इसे कंप्यूटर नियंत्रण स्क्रीन से फिर चालू कर सकते हैं।",
-  "The owner has not allowed Chausar to use {name}.":
-    "मालिक ने Chausar को {name} इस्तेमाल करने की अनुमति नहीं दी है।",
   "The owner has not allowed that app.": "मालिक ने उस ऐप की अनुमति नहीं दी है।",
   "The owner has the computer now. Wait until they hand it back.":
     "कंप्यूटर अब मालिक के पास है। उनके वापस सौंपने तक इंतज़ार करें।",

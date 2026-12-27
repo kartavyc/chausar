@@ -88,9 +88,16 @@ export function WindowSharing() {
                       "A paired owner can ask for a picture of one allowed window. You choose the window and approve each picture here.",
                     )
                   : t(
-                      "The person at this computer chooses a window and approves each picture. You can only view it.",
+                      "The person at the computer running Chausar chooses a window and approves each picture.",
                     )}
             </p>
+            {!host && (
+              <p className="text-fg2">
+                {t(
+                  "To use computer controls, open Chausar on the computer you want to control. A server connection uses the server’s desktop, when it has one.",
+                )}
+              </p>
+            )}
             {problem && (!view || view.workspace_id === ws.id) && (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="status">{said(problem)}</p>

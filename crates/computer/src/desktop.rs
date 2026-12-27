@@ -16,9 +16,16 @@ pub(crate) struct Desktop {
     input: Arc<AsyncMutex<()>>,
 }
 
-pub(crate) fn locked() -> Error {
-    Error::new(Code::NotAllowedNow, "Windows is locked or its desktop could not be verified.")
-        .recovery("Unlock Windows and read the app again with computer.tree.")
+pub(crate) fn session_problem(session: Session) -> Error {
+    if session == Session::Locked {
+        Error::new(Code::NotAllowedNow, "The Windows display on the computer running Chausar is locked. Ask the person at that computer to unlock it.")
+            .recovery("Read the app again with computer.tree once the display is unlocked.")
+    } else {
+        Error::new(
+            Code::NotAllowedNow,
+            "Chausar cannot verify an unlocked Windows desktop on the machine running it. Check that Chausar is running in a signed-in desktop session.",
+        )
+    }
 }
 
 fn observe() -> Error {
@@ -68,7 +75,7 @@ impl Access {
         let desktop = c.k.ext::<Desktop>().ok_or_else(|| Error::internal("missing desktop"))?;
         if session != Session::Unlocked {
             invalidate(&c.k, &desktop);
-            return Err(locked());
+            return Err(session_problem(session));
         }
         let generation = desktop.generation.lock().unwrap_or_else(|p| p.into_inner()).clone();
         Ok(Self(Some((desktop, generation))))
@@ -175,12 +182,16 @@ impl Drop for Pending<'_> {
 
 /// Before asking for permission, including direct send, delete and launch calls.
 pub(crate) async fn ready(c: Ctx, v: Value) -> Result<()> {
+    let n = crate::ops::native(&c)?;
+    let access = Access::start(&c)?;
+    let p = blocking(move || Ok(n.0.permissions())).await?;
+    access.check(&c)?;
+    crate::capability::control(&p)?;
     if crate::task::current(&c)?.is_some() {
         let i = serde_json::from_value::<crate::ops::ActIn>(v.clone())?;
         crate::task::action(&c, crate::ops::do_of(&v), &i)?;
         crate::task::apps(&c, crate::ops::native(&c)?, Some(i.pid)).await?;
     }
-    let access = Access::start(&c)?;
     if access.0.is_none() {
         return Ok(());
     }

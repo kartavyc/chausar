@@ -7,6 +7,7 @@ import { Button, Dialog, ErrorNote, Field, IconButton, Load, Select, Textarea, u
 import { useComputerSessions } from "./session";
 import { useAccess, useOpenApps } from "./access";
 import { StopShortcut } from "./shortcut";
+import { controlPermissionIssue, screenPermissionIssue } from "./permissions";
 import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useStartChat } from "@/features/chat/send";
@@ -117,7 +118,8 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
         if (safe) void apps.refetch();
         throw new EngineError({
           code: "conflict",
-          message: t("Access changed. Check the app and try again."),
+          message:
+            controlPermissionIssue(now.permissions) ?? t("Access changed. Check the app and try again."),
         });
       }
       const selection = { pid: target.pid, instance: target.instance, revision: now.revision };
@@ -170,9 +172,8 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                     ? t("You have control. Hand it back or stop the task in Settings.")
                     : s.state === "agent"
                       ? t("An agent is already using this computer.")
-                      : !s.permissions.control
-                        ? t("Allow Chausar to control apps first. You can choose which apps it may use.")
-                        : null;
+                      : controlPermissionIssue(s.permissions);
+          const screenIssue = screenPermissionIssue(s.permissions);
           return (
             <div className="space-y-4">
               {issue ? (
@@ -266,11 +267,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                             <StopShortcut combo={s.stop_shortcut} platform={s.permissions.platform} />
                           </p>
                         )}
-                        {!s.permissions.screen && (
-                          <p className="text-sm text-fg2">
-                            {t("Screen capture is off. Chausar can still use readable app controls.")}
-                          </p>
-                        )}
+                        {screenIssue && <p className="text-sm text-fg2">{screenIssue}</p>}
                       </>
                     )
                   }

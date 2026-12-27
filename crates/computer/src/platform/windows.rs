@@ -143,8 +143,9 @@ impl Computer for Windows {
     }
     fn type_text(&self, pid: i32, text: &str) -> Result<()> {
         self.focus(pid)?;
-        if self.windows_session() != Some(Session::Unlocked) {
-            return Err(crate::desktop::locked());
+        let session = self.windows_session().unwrap_or(Session::Unknown);
+        if session != Session::Unlocked {
+            return Err(crate::desktop::session_problem(session));
         }
         let escaped: String = text
             .chars()

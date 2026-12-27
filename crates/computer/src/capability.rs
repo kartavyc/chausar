@@ -1,60 +1,133 @@
-//! A passive check of the engine's own desktop. Never list windows, request
-//! OS access or echo app paths, device names or adapter errors to a peer.
-use crate::platform::Permissions;
+//! Passive checks of the host. Never list windows, request OS access or echo
+//! app paths, device names or adapter errors to a peer.
+use crate::platform::{Capture, Computer, Guide, Permissions};
 use crate::{desktop, ops, sessions};
 use chausar_kernel::{Code, Ctx, Error, Result};
 
-fn picture(p: &Permissions) -> Option<Error> {
-    Some(match p.platform.as_str() {
-        "linux" | "windows" if !p.screen => {
-            Error::new(Code::NotAllowedNow, "This host cannot share window pictures on Windows or Linux.")
-        }
-        "macos" if !p.control => Error::new(
-            Code::NotAllowedNow,
-            "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility.",
+pub(crate) fn control(p: &Permissions) -> Result<()> {
+    if p.control {
+        return Ok(());
+    }
+    Err(match p.platform.as_str() {
+        "macos" => Error::missing(
+            "permission",
+            "Computer control needs Accessibility permission on the Mac running Chausar.",
+        )
+        .recovery("On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar."),
+        "linux" if p.guidance.iter().any(|g| g.permission == "wayland") => Error::unavailable(
+            "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.",
         ),
-        "macos" if !p.screen => Error::new(
-            Code::NotAllowedNow,
-            "On the Mac running Chausar, allow Screen & System Audio Recording in Privacy & Security, then reopen Chausar.",
+        "linux" => Error::unavailable(
+            "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
         ),
-        _ if !p.control || !p.screen => Error::new(
-            Code::NotAllowedNow,
-            "Check screen and app permissions on the computer running Chausar.",
-        ),
-        _ => return None,
+        _ => Error::unavailable("Computer control is unavailable on the machine running Chausar.")
+            .recovery("Check Settings, then Computer control, on the computer running Chausar."),
     })
 }
 
-pub(crate) fn issue(c: &Ctx, permissions: &Permissions) -> Result<Option<String>> {
-    let ws = c.workspace()?;
-    if desktop::Access::start(c).is_err() {
-        return Ok(Some(desktop::locked().message));
+pub(crate) fn screen(p: &Permissions) -> Result<()> {
+    if p.screen {
+        return Ok(());
     }
-    if let Some(guide) = picture(permissions) {
-        crate::view::discard(&c.k);
-        return Ok(Some(guide.message));
-    }
-    c.read(|db| {
-        if sessions::shared(c, db, ws)? {
-            return Ok(Some("Window sharing needs an idle computer and an unshared workspace.".into()));
+    Err(match p.platform.as_str() {
+        "macos" => Error::missing(
+            "permission",
+            "On the Mac running Chausar, open System Settings and allow Screen & System Audio Recording under Privacy & Security, then reopen Chausar.",
+        ),
+        "linux" | "windows" => {
+            Error::unavailable("This host cannot share window pictures on Windows or Linux.")
         }
-        if !crate::view::available(&c.k, db, ws)? {
-            return Ok(Some("Computer control is stopped or already in use.".into()));
-        }
-        if !db.prepare_cached("SELECT 1 FROM computer_apps WHERE workspace_id=? AND allowed=1")?.exists([ws])? {
-            return Ok(Some(Error::new(Code::NotAllowedNow, "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.").message));
-        }
-        Ok(None)
+        _ => Error::unavailable("Screen capture is unavailable on the machine running Chausar."),
     })
+}
+
+pub(crate) fn picture(p: &Permissions) -> Result<()> {
+    control(p)?;
+    screen(p)
+}
+
+/// Include the diagnosis even if the adapter had no settings link or guide.
+pub(crate) fn guidance(p: &mut Permissions) {
+    let kind = match p.platform.as_str() {
+        "macos" => "accessibility",
+        "linux" if p.guidance.iter().any(|g| g.permission == "wayland") => "wayland",
+        _ => "session",
+    };
+    if let Err(problem) = control(p)
+        && (kind != "accessibility" || !p.guidance.iter().any(|g| g.permission == kind))
+    {
+        p.guidance.retain(|g| g.permission != kind);
+        p.guidance.insert(0, Guide { permission: kind.into(), steps: problem.message, settings_url: None });
+    }
+    if let Err(problem) = screen(p)
+        && !p.guidance.iter().any(|g| matches!(g.permission.as_str(), "screen_recording" | "window"))
+    {
+        p.guidance.push(Guide {
+            permission: if p.platform == "macos" { "screen_recording" } else { "window" }.into(),
+            steps: problem.message,
+            settings_url: None,
+        });
+    }
+}
+
+pub(crate) fn sharing(c: &Ctx, db: &rusqlite::Connection, ws: &str) -> Result<()> {
+    if sessions::shared(c, db, ws)? {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "Window sharing needs an idle computer and an unshared workspace.",
+        ));
+    }
+    sessions::available_for_sharing(db, ws)?;
+    if !crate::view::available(&c.k, db, ws)? {
+        return Err(Error::new(Code::NotAllowedNow, "Window sharing is unavailable in this workspace."));
+    }
+    Ok(())
+}
+
+pub(crate) fn issue(c: &Ctx, permissions: &Permissions, session: &Result<()>) -> Result<Option<String>> {
+    if let Err(e) = session {
+        return if e.code == Code::NotAllowedNow { Ok(Some(e.message.clone())) } else { Err(e.clone()) };
+    }
+    if let Err(problem) = picture(permissions) {
+        crate::view::discard(&c.k);
+        // Status exposes one translated sentence. For missing Accessibility,
+        // the instruction names both the host and the exact settings.
+        return Ok(Some(if permissions.platform == "macos" && !permissions.control {
+            problem.recovery.unwrap_or(problem.message)
+        } else {
+            problem.message
+        }));
+    }
+    let ws = c.workspace()?;
+    match c.read(|db| {
+        sharing(c, db, ws)?;
+        if !db.prepare_cached("SELECT 1 FROM computer_apps WHERE workspace_id=? AND allowed=1")?.exists([ws])? {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.",
+        ));
+    }
+        Ok(())
+    }) {
+        Ok(()) => Ok(None),
+        Err(e) if e.code == Code::NotAllowedNow => Ok(Some(e.message)),
+        Err(e) => Err(e),
+    }
 }
 
 pub(crate) async fn require_picture(c: &Ctx) -> Result<()> {
     let n = c.k.ext::<ops::Native>().ok_or_else(|| Error::internal("missing computer"))?;
-    desktop::Access::start(c)?;
+    let access = desktop::Access::start(c)?;
     let p = ops::blocking(move || Ok(n.0.permissions())).await?;
-    if let Some(problem) = picture(&p) {
-        crate::view::discard(&c.k);
-        return Err(problem);
-    }
-    Ok(())
+    access.check(c)?;
+    picture(&p).inspect_err(|_| crate::view::discard(&c.k))
+}
+
+pub(crate) fn capture(computer: &dyn Computer, target: Capture<'_>) -> Result<Vec<u8>> {
+    computer.screenshot(target).or_else(|_| {
+        screen(&computer.permissions())?;
+        Err(Error::unavailable("Chausar could not capture a picture on the computer running it.").recovery(
+            "Ask the person at that computer to check that the display is awake and the window is open.",
+        ))
+    })
 }

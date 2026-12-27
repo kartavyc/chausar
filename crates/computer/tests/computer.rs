@@ -166,9 +166,10 @@ async fn controls_only_what_the_owner_allowed() {
         assert!(e.recovery.as_deref().unwrap().contains("Accessibility"));
         let e = agent.call("computer.press", json!({"pid": pid, "ref": "a.0.0"})).await.unwrap_err();
         assert_eq!(e.code, Code::Missing);
-        eprintln!(
-            "NOTE: Accessibility is not granted to this process; the fixture was listed and gated but not driven."
-        );
+        let status = owner.call("computer.status", json!({})).await.unwrap();
+        assert_eq!(status["state"], "idle", "missing permission never claims control");
+        k.shutdown().await;
+        return;
     }
     let st = owner.call("computer.status", json!({})).await.unwrap();
     assert_eq!(st["state"], "agent", "in control is visible");
