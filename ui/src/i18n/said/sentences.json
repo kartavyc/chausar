@@ -2529,6 +2529,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check one booking on its original calendar",
+      "crate": "connect"
+    },
+    {
       "text": "Check permission to use the website pictures and build again.",
       "crate": "content"
     },
@@ -3194,6 +3198,10 @@
     },
     {
       "text": "Choose two different people.",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose up to 100 calendar entries.",
       "crate": "connect"
     },
     {
@@ -8173,6 +8181,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can check a calendar booking.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can choose a connected tool for a message.",
       "crate": "agents"
     },
@@ -10967,6 +10979,10 @@
     {
       "text": "See people and unread direct messages",
       "crate": "server"
+    },
+    {
+      "text": "See saved booking checks",
+      "crate": "connect"
     },
     {
       "text": "See the comparison and the move under way",
@@ -15627,6 +15643,10 @@
     {
       "text": "This backup was made while a workspace was moving to another computer, so it cannot come back.",
       "crate": "cli"
+    },
+    {
+      "text": "This booking is already being checked.",
+      "crate": "connect"
     },
     {
       "text": "This browser choice changed. Reload it and choose again.",

@@ -195,6 +195,11 @@ async fn every_table_is_decided_and_routed() {
     if !stale.is_empty() {
         eprintln!("decided, but no such table here: {stale:?}");
     }
+    // A check is local even when the calendar itself travels.
+    assert!(plan.stays.iter().any(|(name, _)| name == "cal_booking_checks"));
+    for moving in [true, false] {
+        assert!(!plan.arriving(moving).any(|t| t.table == "cal_booking_checks"));
+    }
     // Owner-curated reply facts may be used only with the reviewed account on this engine.
     assert!(plan.stays.iter().any(|(name, _)| name == "inbox_reply_facts"));
     assert!(plan.stays.iter().any(|(name, _)| name == "inbox_reply_library"));
@@ -222,6 +227,19 @@ async fn a_filled_workspace_moves_there_and_back_unchanged() {
     let b = served(engine().await).await;
     let ws = testkit::first_workspace(&a.0);
     let me = testkit::owner(&a.0);
+    // Use a local event and a synthetic comparison. No connected calendar is needed.
+    let appointment=me.call(
+        "calendar.book",
+        json!({"title":"Check transfer","start_at":testkit::START+86400000,"duration_minutes":30,"key":"transfer-check"}),
+    ).await.unwrap();
+    me.write(|tx| {
+        tx.execute(
+            "INSERT INTO cal_booking_checks(event_id,version,observation) VALUES(?,'fixture','{}')",
+            [appointment["id"].as_str().unwrap()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
     mailbox(&a.0);
     let mut w = Writer { c: &me, failed: vec![] };
     let _ = person(&mut w).await;
@@ -275,6 +293,8 @@ async fn a_filled_workspace_moves_there_and_back_unchanged() {
         .unwrap();
     assert_eq!(moved["state"], "archived", "{moved}");
     assert!(a.0.is_held(&ws) && !b.0.is_held(&ws));
+    assert_eq!(count(&b.0, "SELECT count(*) FROM cal_events WHERE title='Check transfer'"), 1);
+    assert_eq!(count(&b.0, "SELECT count(*) FROM cal_booking_checks"), 0);
     let there = snapshot(&b.0, &ws, &skip);
     let d = differences(&before, &there);
     assert!(d.is_empty(), "A to B changed:\n{}", d.join("\n"));

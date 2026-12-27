@@ -1,4 +1,26 @@
 export const hi = {
+  "Couldn’t load this booking.": "बुकिंग नहीं खुली।",
+  "Checking…": "जाँच चल रही है…",
+  "Check booking": "बुकिंग जाँचें",
+  "Check the original account and refresh the calendar list.":
+    "जिस खाते में बुकिंग हुई थी, उसे जाँचें और कैलेंडर की सूची फिर से लाएँ।",
+  "Couldn’t verify this booking. Check the original calendar before trying again.":
+    "बुकिंग की पुष्टि नहीं हो पाई। दोबारा कोशिश करने से पहले मूल कैलेंडर जाँचें।",
+  "Last checked": "पिछली जाँच",
+  "The saved calendar entry differs from the confirmed interview.":
+    "कैलेंडर में सहेजी जानकारी तय हुए इंटरव्यू से अलग है।",
+  "Reads one event on the original calendar. Nothing changes.":
+    "मूल कैलेंडर में सिर्फ़ यह कार्यक्रम देखा जाएगा। कुछ बदलेगा नहीं।",
+  "Check with the organiser before changing plans. Nothing was updated.":
+    "योजना बदलने से पहले आयोजक से पूछें। कोई बदलाव नहीं हुआ।",
+  "Cancelled on the original calendar": "मूल कैलेंडर में रद्द हो गया है",
+  "Event unavailable. It may have moved or access may have changed.":
+    "कार्यक्रम नहीं मिला। हो सकता है उसे कहीं और ले जाया गया हो या उसे देखने की अनुमति बदल गई हो।",
+  "Time, guests and details matched at the last check.": "पिछली जाँच में समय, मेहमान और विवरण मेल खाते थे।",
+  "All-day event. Check the date on the original calendar.": "पूरे दिन का कार्यक्रम है। मूल कैलेंडर में तारीख़ जाँचें।",
+  "Calendar time · {start} to {end} ({zone})": "कैलेंडर का समय · {start} से {end} ({zone})",
+  "The guest list changed.": "मेहमानों की सूची बदली है।",
+  "Other event details changed.": "कार्यक्रम की दूसरी जानकारी बदली है।",
   "Book time": "समय तय करें",
   Week: "हफ़्ता",
   Agenda: "कार्यक्रम",

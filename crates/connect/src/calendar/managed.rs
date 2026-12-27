@@ -188,3 +188,7 @@ pub(super) async fn verify(ctx: &Ctx, row: &Connection, external: &str, change: 
     }
     Err(changed())
 }
+
+/// Returns the original confirmed time only for a still-linked reservation.
+pub type ReviewSource = fn(&rusqlite::Connection, &str, &Event, &DirectCalendar) -> Result<Event>;
+pub struct CalendarReview(pub ReviewSource);

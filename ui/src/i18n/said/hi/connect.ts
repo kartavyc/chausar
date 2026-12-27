@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check one booking on its original calendar": "जिस कैलेंडर पर बुकिंग की थी, वहाँ उसे जाँचें",
+  "Choose up to 100 calendar entries.": "कैलेंडर की ज़्यादा से ज़्यादा 100 प्रविष्टियाँ चुनें।",
+  "Only the owner can check a calendar booking.": "सिर्फ़ मालिक ही कैलेंडर की बुकिंग जाँच सकते हैं।",
+  "See saved booking checks": "बुकिंग की पिछली जाँच के नतीजे देखें",
+  "This booking is already being checked.": "इस बुकिंग की जाँच पहले से चल रही है।",
   "A Gmail check is already in progress. Try again shortly.":
     "Gmail की जाँच चल रही है। थोड़ी देर बाद फिर कोशिश करें।",
   "Check one Gmail inbox for new mail": "नए ईमेल के लिए एक Gmail इनबॉक्स जाँचें",

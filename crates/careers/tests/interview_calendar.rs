@@ -41,6 +41,15 @@ async fn create(State(r): State<Fake>, Json(mut input): Json<Value>) -> Json<Val
     r.events.push(input.clone());
     if r.missing_id { Json(json!({})) } else { Json(input) }
 }
+async fn lookup(State(r): State<Fake>, axum::extract::Path(id): axum::extract::Path<String>) -> Json<Value> {
+    let mut r = r.lock().unwrap();
+    r.reads += 1;
+    let mut event = r.events.iter().find(|e| e["id"] == id).unwrap().clone();
+    if event["status"].is_null() {
+        event["status"] = json!("confirmed");
+    }
+    Json(event)
+}
 async fn cancel(State(r): State<Fake>, axum::extract::Path(id): axum::extract::Path<String>) -> Json<Value> {
     let mut r = r.lock().unwrap();
     r.events.retain(|e| e["id"] != id);
@@ -54,7 +63,8 @@ async fn world() -> (World, Fake) {
     let router = Router::new()
         .route("/users/me/calendarList", get(calendars))
         .route("/calendars/team/events", get(events).post(create))
-        .route("/calendars/team/events/{id}", axum::routing::delete(cancel))
+        .route("/calendars/team/events/{id}", get(lookup).delete(cancel))
+        .route("/calendars/personal/events", get(|| async { Json(json!({"items":[]})) }))
         .with_state(remote.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let hub = Arc::new(Hub::new(vec![Arc::new(GoogleCalendar::new())]));
@@ -254,4 +264,52 @@ async fn early_confirmation_waits_for_the_old_removal() {
     assert_eq!(r.lock().unwrap().removed, ["event-1"]);
     approval(&w, "calendar.book", true).await;
     assert_eq!(r.lock().unwrap().posts.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn direct_checks_keep_comparing_with_the_confirmed_interview_after_sync() {
+    let (w, r) = world().await;
+    choose(&w).await;
+    let i = ready(&w).await;
+    confirm(&w, &i).await;
+    approval(&w, "calendar.book", true).await;
+    let id = w.one::<String>("SELECT calendar_event FROM careers_interviews");
+    let original = w.one::<i64>("SELECT starts_at FROM careers_interviews");
+    let approvals = w.waiting().len();
+    let observations = |w: &World| w.one::<i64>("SELECT COUNT(*) FROM cal_booking_checks");
+    for stage in ["matches", "changed", "cancelled"] {
+        {
+            let mut remote = r.lock().unwrap();
+            let entry = &mut remote.events[0];
+            match stage {
+                "changed" => {
+                    entry["start"] = json!({"dateTime":"2027-03-01T09:00:00Z"});
+                    entry["end"] = json!({"dateTime":"2027-03-01T09:30:00Z"});
+                    entry["attendees"] = json!([{"email":"added@example.test"}]);
+                }
+                "cancelled" => *entry = json!({"id":"event-1","status":"cancelled"}),
+                _ => {}
+            }
+        }
+        for _ in 0..2 {
+            w.ok("calendar.sync", json!({})).await;
+            let saved = w.ok("calendar.booking_status", json!({"ids":[id]})).await;
+            assert_eq!(saved[0]["saved_mismatch"], stage != "matches");
+            let checked =
+                w.ok("calendar.check_booking", json!({"id":id,"version":saved[0]["version"]})).await;
+            assert_eq!(checked["last"]["finding"], stage);
+            if stage == "changed" {
+                assert!(checked["last"]["moved_start"].is_number());
+                assert_eq!(checked["last"]["guests_changed"], true);
+                assert!(!checked.to_string().contains("added@example.test"));
+            }
+            assert_eq!(observations(&w), 1);
+        }
+    }
+    assert_eq!(w.one::<i64>("SELECT starts_at FROM careers_interviews"), original);
+    assert_eq!(w.one::<String>("SELECT state FROM careers_interviews"), "confirmed");
+    assert_eq!(w.waiting().len(), approvals);
+    let remote = r.lock().unwrap();
+    assert!(remote.removed.is_empty());
+    assert_eq!(remote.posts.len(), 1);
 }

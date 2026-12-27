@@ -354,6 +354,33 @@ fn to_graph(e: &RemoteEvent) -> Value {
     })
 }
 
+pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Result<RemoteEvent> {
+    use super::google::enc;
+    let url = format!("{}/me/calendars/{}/events/{}", c.base(), enc(calendar), enc(external));
+    let v = c
+        .bearer_json(|t| {
+            c.http().get(&url).header("Prefer", r#"outlook.timezone="UTC""#).bearer_auth(t.expose())
+        })
+        .await?;
+    let event = from_graph(&v);
+    if !event.cancelled
+        && (v["isCancelled"] != false
+            || !v["isAllDay"].is_boolean()
+            || !v["subject"].is_string()
+            || !v["showAs"].is_string()
+            || v["attendees"].as_array().is_none_or(|items| items.len() != event.attendees.len())
+            || ["start", "end"].iter().any(|k| {
+                v[k]["timeZone"] != "UTC"
+                    || v[k]["dateTime"].as_str().is_none_or(|s| {
+                        chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f").is_err()
+                    })
+            }))
+    {
+        return Err(crate::calendar::managed::changed());
+    }
+    Ok(event)
+}
+
 fn from_graph(v: &Value) -> RemoteEvent {
     // calendarView is asked for in UTC (Prefer header), so times carry no offset.
     let at = |k: &str| {

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod check;
 pub mod managed;
 use managed::Change;
 mod yes;
@@ -402,14 +403,16 @@ fn upsert(tx: &Tx, ws: &str, cal_id: &str, e: &RemoteEvent, tz: &str, origin: &s
     let tz = e.timezone.clone().unwrap_or_else(|| tz.to_string());
     match existing {
         Some(id) => {
-            tx.execute(
-                "UPDATE cal_events SET title=?, description=?, location=?, start_at=?, end_at=?, all_day=?, timezone=?, attendees=?, busy=? WHERE id=?",
-                params![e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, id],
-            )?;
-            if e.cancelled
-                && tx
-                    .query_row("SELECT state FROM cal_events WHERE id=?", [&id], |r| r.get::<_, String>(0))?
-                    == "scheduled"
+            // A cancellation may contain only an ID. Keep the prior time and
+            // description for the connected interview and its audit trail.
+            if !e.cancelled {
+                tx.execute(
+                    "UPDATE cal_events SET title=?, description=?, location=?, start_at=?, end_at=?, all_day=?, timezone=?, attendees=?, busy=? WHERE id=?",
+                    params![e.title, e.description, e.location, e.start_at, e.end_at, e.all_day, tz, serde_json::to_string(&e.attendees)?, e.busy, id],
+                )?;
+            } else if tx
+                .query_row("SELECT state FROM cal_events WHERE id=?", [&id], |r| r.get::<_, String>(0))?
+                == "scheduled"
             {
                 tx.advance::<CalendarEventMachine>(
                     &id,
@@ -430,6 +433,21 @@ fn upsert(tx: &Tx, ws: &str, cal_id: &str, e: &RemoteEvent, tz: &str, origin: &s
     }
 }
 
+fn verify_sync(db: &rusqlite::Connection, ws: &str, row: &crate::connection::Connection) -> Result<()> {
+    let current = crate::connection::get(db, ws, &row.id)?;
+    if current.state != crate::connection::ConnectionState::Ready
+        || current.updated_at != row.updated_at
+        || current.connector != row.connector
+        || current.config != row.config
+        || current.account.as_ref().map(|a| &a.id) != row.account.as_ref().map(|a| &a.id)
+        || current.orphaned
+        || current.belongs_to.is_some()
+    {
+        return Err(managed::changed());
+    }
+    Ok(())
+}
+
 /// Pull calendars and events from every connected calendar service.
 pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
     let ws = ctx.workspace()?.to_string();
@@ -440,19 +458,23 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
     let rows = ctx.read(|c| crate::connection::list(c, &ws, None))?;
     for row in rows.into_iter().filter(|r| r.state == crate::connection::ConnectionState::Ready) {
         let (_, m) = hub.connector(&row.connector)?;
-        if !m.verbs.iter().any(|v| v.name == "calendars") {
+        if row.orphaned || row.belongs_to.is_some() || !m.verbs.iter().any(|v| v.name == "calendars") {
             continue;
         }
         let cals: Vec<RemoteCalendar> = serde_json::from_value(
             crate::tools::run(ctx, &hub, row.clone(), "calendars", json!({})).await?["calendars"].take(),
         )
-        .unwrap_or_default();
+        .map_err(|_| managed::changed())?;
         for rc in cals {
+            if rc.external_id.trim().is_empty() {
+                return Err(managed::changed());
+            }
             let tz = rc
                 .timezone
                 .clone()
                 .unwrap_or_else(|| ctx.read(|c| Ok(crate::inbox::timezone(c, &ws))).unwrap_or_default());
             let cal_id = ctx.write(|tx| {
+                verify_sync(tx,&ws,&row)?;
                 tx.execute(
                     "INSERT INTO cal_calendars(id,workspace_id,connection_id,external_id,name,timezone,color,is_primary,writable,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10)
                      ON CONFLICT(workspace_id,connection_id,external_id) WHERE connection_id IS NOT NULL DO UPDATE SET name=?5, timezone=?6, color=?7, is_primary=?8, writable=?9, updated_at=?10",
@@ -461,22 +483,49 @@ pub async fn sync(ctx: &Ctx, i: SyncInput) -> Result<Vec<Calendar>> {
                 Ok(tx.query_row("SELECT id FROM cal_calendars WHERE workspace_id=? AND connection_id=? AND external_id=?", params![ws, row.id, rc.external_id], |r| r.get::<_, String>(0))?)
             })?;
             let mut cursor: Option<String> = None;
-            for _ in 0..20 {
+            let mut seen = std::collections::HashSet::new();
+            loop {
+                ctx.read(|db| verify_sync(db, &ws, &row))?;
                 let mut input = json!({ "calendar_id": rc.external_id, "from": from, "to": to });
                 if let Some(c) = &cursor {
                     input["cursor"] = json!(c);
                 }
                 let mut page = crate::tools::run(ctx, &hub, row.clone(), "events", input).await?;
                 let events: Vec<RemoteEvent> =
-                    serde_json::from_value(page["events"].take()).unwrap_or_default();
+                    serde_json::from_value(page["events"].take()).map_err(|_| managed::changed())?;
+                cursor = match page.get("next") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(next))
+                        if !next.trim().is_empty() && seen.len() < 19 && seen.insert(next.clone()) =>
+                    {
+                        Some(next.clone())
+                    }
+                    _ => return Err(managed::changed()),
+                };
                 ctx.write(|tx| {
+                    verify_sync(tx, &ws, &row)?;
+                    let current = calendar(tx, &ws, &cal_id)?;
+                    if current.connection_id.as_deref() != Some(&row.id)
+                        || managed::external(tx, &ws, &current)? != rc.external_id
+                    {
+                        return Err(managed::changed());
+                    }
                     for e in &events {
+                        if e.external_id.trim().is_empty()
+                            || (!e.cancelled && (e.start_at == 0 || e.end_at <= e.start_at))
+                        {
+                            return Err(managed::changed());
+                        }
                         upsert(tx, &ws, &cal_id, e, &tz, &format!("sync:{}", row.connector))?;
                     }
-                    tx.execute("UPDATE cal_calendars SET synced_at=? WHERE id=?", params![tx.now, cal_id])?;
+                    if cursor.is_none() {
+                        tx.execute(
+                            "UPDATE cal_calendars SET synced_at=? WHERE id=?",
+                            params![tx.now, cal_id],
+                        )?;
+                    }
                     Ok(())
                 })?;
-                cursor = page.get("next").and_then(Value::as_str).map(str::to_string);
                 if cursor.is_none() {
                     break;
                 }
@@ -855,6 +904,7 @@ async fn guest_facts(
 
 pub fn register(s: &mut Setup) {
     s.machine::<CalendarEventMachine>();
+    check::register(s);
     let o = &mut s.ops;
     o.add(Op::read("calendar.calendars", "List calendars"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?.to_string();

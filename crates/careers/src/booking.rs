@@ -218,7 +218,36 @@ fn retry(c: &Ctx, id: &str) -> Result<Interview> {
     })
 }
 
+fn confirmed_slot(
+    db: &Connection,
+    ws: &str,
+    event: &chausar_connect::calendar::Event,
+    dst: &DirectCalendar,
+) -> Result<chausar_connect::calendar::Event> {
+    let id = event.origin.strip_prefix("key:managed:careers:").ok_or_else(not_current)?;
+    let saved = pinned(db, ws, id)?.ok_or_else(not_current)?;
+    let i = interviews::get(db, id)?;
+    if i.calendar_event.as_deref() != Some(event.id.as_str())
+        || i.confirmed_at.is_none()
+        || saved.id != dst.id
+        || saved.fingerprint != dst.fingerprint
+    {
+        return Err(not_current());
+    }
+    let mut expected = event.clone();
+    expected.start_at = i.starts_at.ok_or_else(not_current)?;
+    expected.end_at = i.ends_at.ok_or_else(not_current)?;
+    expected.title = "Interview".into();
+    expected.description = None;
+    expected.location = None;
+    expected.attendees.clear();
+    expected.busy = true;
+    expected.all_day = false;
+    Ok(expected)
+}
+
 pub fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(managed::CalendarReview(confirmed_slot)));
     s.provide(std::sync::Arc::new(CalendarGuard(check)));
     s.ops.add(
         Op::read("careers.interview_calendar", "Check the interview calendar").ui_only(),

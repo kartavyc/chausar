@@ -1,3 +1,4 @@
+import { InterviewCheck } from "@/features/calendar/booking";
 import { useState } from "react";
 import type { Connection, DirectCalendar, Interview, InterviewCalendar } from "@/contracts";
 import { useAction, useOp, useWorkspace } from "@/engine";
@@ -159,10 +160,11 @@ export function CalendarStatus({ i }: { i: Interview }) {
   return (
     <div className="space-y-1 rounded-md border border-line p-3 text-sm wrap-anywhere">
       <p className="font-medium">
-        {pending || i.calendar_error
+        {pending || i.calendar_error || i.calendar_name
           ? t("Interview calendar · {name}", { name: calendar })
           : t("Booked on {calendar}", { calendar })}
       </p>
+      {owner && i.calendar_name && i.calendar_event && !removing && <InterviewCheck id={i.calendar_event} />}
       {i.calendar_error ? (
         <p role="alert">{said(i.calendar_error)}</p>
       ) : (

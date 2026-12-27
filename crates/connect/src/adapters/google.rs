@@ -475,6 +475,25 @@ fn to_google(e: &RemoteEvent) -> Value {
     })
 }
 
+/// A single owner-requested read. Never exposed as a generic provider tool.
+pub(crate) async fn single_event(c: &Conn, calendar: &str, external: &str) -> Result<RemoteEvent> {
+    let url = format!("{}/calendars/{}/events/{}", c.base(), enc(calendar), enc(external));
+    let v = c.bearer_json(|t| c.http().get(&url).bearer_auth(t.expose())).await?;
+    let event = from_google(&v);
+    if !event.cancelled
+        && (v["status"] != "confirmed"
+            || v.get("attendeesOmitted").is_some_and(|b| b != false)
+            || v.get("attendees")
+                .is_some_and(|a| a.as_array().is_none_or(|items| items.len() != event.attendees.len()))
+            || ["summary", "description", "location"]
+                .iter()
+                .any(|key| !v[key].is_null() && !v[key].is_string()))
+    {
+        return Err(crate::calendar::managed::changed());
+    }
+    Ok(event)
+}
+
 fn from_google(v: &Value) -> RemoteEvent {
     let at = |k: &str| {
         v.pointer(&format!("/{k}/dateTime")).and_then(Value::as_str).and_then(rfc3339).or_else(|| {

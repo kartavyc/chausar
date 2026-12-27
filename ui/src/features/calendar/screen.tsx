@@ -22,6 +22,7 @@ import {
 } from "@/kit";
 import { useMay } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
+import { BookingCheck, useBookingChecks } from "./booking";
 import { FreeTime, MoveEvent, local } from "./free";
 
 const DAY = 86_400_000;
@@ -142,6 +143,7 @@ function Week({ from, list }: { from: number; list: CalendarEvent[] }) {
 function EventChip({ e }: { e: CalendarEvent }) {
   const cancel = useAction("calendar.cancel");
   const mayMove = useMay("calendar.move");
+  const mayCancel = useMay("calendar.cancel");
   const [moving, setMoving] = useState(false);
   return (
     <li className="group/ev relative rounded-md bg-inner px-2 py-1.5 text-sm">
@@ -149,16 +151,20 @@ function EventChip({ e }: { e: CalendarEvent }) {
       <p className="nums text-xs text-mute">
         {e.all_day ? t("All day") : t("{start} to {end}", { start: hm(e.start_at), end: hm(e.end_at) })}
       </p>
-      <div className="absolute right-1 bottom-1 flex gap-2 rounded bg-inner px-1 text-xs opacity-0 group-hover/ev:opacity-100 group-focus-within/ev:opacity-100 touch:static touch:mt-1 touch:px-0 touch:opacity-100">
-        {mayMove && (
-          <button type="button" className="text-link" onClick={() => setMoving(true)}>
-            {t("Move")}
-          </button>
-        )}
-        <button type="button" className="text-link" onClick={() => cancel.mutate({ id: e.id })}>
-          {t("Cancel event")}
-        </button>
-      </div>
+      {!e.origin.startsWith("key:managed:") && (
+        <div className="absolute right-1 bottom-1 flex gap-2 rounded bg-inner px-1 text-xs opacity-0 group-hover/ev:opacity-100 group-focus-within/ev:opacity-100 touch:static touch:mt-1 touch:px-0 touch:opacity-100">
+          {mayMove && (
+            <button type="button" className="text-link" onClick={() => setMoving(true)}>
+              {t("Move")}
+            </button>
+          )}
+          {mayCancel && (
+            <button type="button" className="text-link" onClick={() => cancel.mutate({ id: e.id })}>
+              {t("Cancel event")}
+            </button>
+          )}
+        </div>
+      )}
       {moving && <MoveEvent e={e} onClose={() => setMoving(false)} />}
     </li>
   );
@@ -172,19 +178,29 @@ function Agenda({ list }: { list: CalendarEvent[] }) {
       {days.map(([day, items]) => (
         <Section key={day} title={day}>
           <List>
-            {items.map((e) => (
-              <Row
-                key={e.id}
-                title={e.title}
-                sub={[e.location, e.attendees.join(", ")].filter(Boolean).join(" · ")}
-                meta={e.all_day ? t("All day") : <Time at={e.start_at} clock />}
-              />
+            {Array.from({ length: Math.ceil(items.length / 100) }, (_, n) => (
+              <AgendaRows key={n} items={items.slice(n * 100, (n + 1) * 100)} />
             ))}
           </List>
         </Section>
       ))}
     </>
   );
+}
+
+function AgendaRows({ items }: { items: CalendarEvent[] }) {
+  const checks = useBookingChecks(items.filter((e) => e.external_id).map((e) => e.id));
+  return items.map((e) => (
+    <Row
+      key={e.id}
+      title={e.title}
+      stack
+      sub={[e.location, e.attendees.join(", ")].filter(Boolean).join(" · ")}
+      meta={e.all_day ? t("All day") : <Time at={e.start_at} clock />}
+    >
+      {e.external_id && <BookingCheck id={e.id} checks={checks} />}
+    </Row>
+  ));
 }
 
 function Book({ slot, onClose }: { slot?: Slot; onClose: () => void }) {

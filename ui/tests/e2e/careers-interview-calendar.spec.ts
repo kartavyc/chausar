@@ -155,6 +155,42 @@ test("a failed calendar write is actionable from Today and retries only on the o
       )
       .toBe(true);
     await expect(panel.getByText("Interview calendar · Team")).toBeVisible();
+
+    // Simulate the linked event from an earlier sync. The actual interview
+    // remains unchanged even if the source moves it or removes it.
+    db.prepare(
+      `INSERT INTO cal_events(id,workspace_id,calendar_id,external_id,title,start_at,end_at,all_day,timezone,attendees,busy,state,origin,created_at,updated_at)
+      VALUES('linked',?,?,'outside','Interview',?,?,0,'UTC','[]',1,'scheduled',?,?,?)`,
+    ).run(
+      ws,
+      "cal_" + ws + "Team",
+      start + 3600000,
+      slot.ends_at + 3600000,
+      "key:managed:careers:" + id,
+      start,
+      start,
+    );
+    db.prepare("UPDATE careers_interviews SET calendar_event='linked',calendar_error=NULL WHERE id=?").run(
+      id,
+    );
+    await app.open(page, `/careers?panel=job-interview:${person}~${id}`, ws);
+    await expect(panel.getByText(/The saved calendar entry differs/)).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Check booking" })).toBeVisible();
+    await expect(panel.getByText(/Booked on Team/)).toHaveCount(0);
+    const status = (await call("calendar.booking_status", { ids: ["linked"] })) as { version: string }[];
+    db.prepare("INSERT INTO cal_booking_checks(event_id,version,observation) VALUES('linked',?,?)").run(
+      status[0]!.version,
+      JSON.stringify({
+        checked_at: Date.now(),
+        finding: "cancelled",
+        all_day: false,
+        guests_changed: false,
+        details_changed: false,
+      }),
+    );
+    await page.reload();
+    await expect(panel.getByText("Cancelled on the original calendar")).toBeVisible();
+    await page.screenshot({ path: info.outputPath("interview-mismatch.png") });
   } finally {
     db.close();
   }

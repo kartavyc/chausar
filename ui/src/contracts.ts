@@ -1158,6 +1158,36 @@ export type Book = {
   key: string;
 };
 
+export type BookingFinding = "matches" | "changed" | "cancelled" | "unavailable";
+
+export type BookingIds = {
+  ids: string[];
+};
+
+export type BookingObservation = {
+  checked_at: number;
+  finding: BookingFinding;
+  all_day: boolean;
+  moved_start?: number | null;
+  moved_end?: number | null;
+  guests_changed: boolean;
+  details_changed: boolean;
+};
+
+export type BookingRequest = {
+  id: string;
+  /** The version shown to this owner by calendar.booking_status. */
+  version: string;
+};
+
+export type BookingStatus = {
+  id: string;
+  version?: string | null;
+  /** The synced copy already differs from the service's confirmed reservation. */
+  saved_mismatch: boolean;
+  last?: BookingObservation | null;
+};
+
 export type Brand = {
   id: string;
   version: number;
@@ -16184,10 +16214,14 @@ export interface Ops {
   "browser.watch": { input: WatchIn; output: unknown };
   /** Book time (write) */
   "calendar.book": { input: Book; output: CalendarEvent };
+  /** See saved booking checks (read) */
+  "calendar.booking_status": { input: BookingIds; output: BookingStatus[] };
   /** List calendars (read) */
   "calendar.calendars": { input: Empty; output: Calendar[] };
   /** Cancel an event (write) */
   "calendar.cancel": { input: ById; output: CalendarEvent };
+  /** Check one booking on its original calendar (fetch) */
+  "calendar.check_booking": { input: BookingRequest; output: BookingStatus };
   /** List events (read) */
   "calendar.events": { input: EventsQuery; output: CalendarEvent[] };
   /** Find free time (read) */
