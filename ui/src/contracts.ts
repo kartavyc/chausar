@@ -2217,6 +2217,18 @@ export type ChatFollowUpsQuery = {
   offset?: number;
 };
 
+export type ChatHandoff = {
+  tab: string;
+  request: string;
+  state: TabState;
+  live: boolean;
+  clear_checkout: boolean;
+};
+
+export type ChatHandoffsIn = {
+  conversation_id: string;
+};
+
 export type ChatJob = {
   id: string;
   title: string;
@@ -5073,6 +5085,8 @@ export type Finding4 = {
 export type FinishDepartingClientErasure = {
   /** The archived job search Desk record. */
   record: string;
+  /** The archive date from the owner's review, in Unix milliseconds. */
+  archived_at?: number | null;
 };
 
 export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply";
@@ -5771,6 +5785,8 @@ export type HandBackIn = {
   note?: string | null;
   /** Explicitly discard a verification page and its back navigation before releasing the tab. */
   clear_checkout?: boolean;
+  /** Require the same request the chat displayed. */
+  handoff?: HandoffExpected | null;
 };
 
 export type Handed = {
@@ -5798,6 +5814,11 @@ export type HandoffDetails = {
   follow_up_title?: string | null;
 };
 
+export type HandoffExpected = {
+  conversation_id: string;
+  request: string;
+};
+
 export type HandoffOptions = {
   revision: string;
   results: HandoffResult[];
@@ -5817,6 +5838,12 @@ export type HandoffResult = {
   at: number;
   excerpt: string;
   shortened: boolean;
+};
+
+export type HandoffTabIn = {
+  tab: string;
+  /** Require this exact current request in the originating chat. */
+  handoff?: HandoffExpected | null;
 };
 
 export type Health = {
@@ -6408,7 +6435,22 @@ export type IntegrationInventoryRow = {
 
 export type IntegrationKind = "app" | "tool_server";
 
-export type Intent = "interested" | "not_now" | "no" | "wrong_person";
+export type Intent = {
+  mode: "sign_in";
+  email: string;
+} | {
+  mode: "enroll";
+  account_id: string;
+  session: string;
+  label: string;
+} | {
+  mode: "remove";
+  account_id: string;
+  session: string;
+  id: string;
+};
+
+export type Intent2 = "interested" | "not_now" | "no" | "wrong_person";
 
 export type Interest = {
   candidate_id: string;
@@ -6766,6 +6808,21 @@ export type LeftOut = {
   why: string;
 };
 
+export type LegacyErasureList = {
+  /** Pass the previous page's next value to continue in the same workspace. */
+  before?: number | null;
+};
+
+export type LegacyErasurePage = {
+  records: LegacyErasureRecord[];
+  next?: number | null;
+};
+
+export type LegacyErasureRecord = {
+  record: string;
+  archived_at: number;
+};
+
 export type LessonHint = {
   message_id: string;
   used: string[];
@@ -7043,7 +7100,7 @@ export type Listing = {
   price?: Money | null;
   locality?: string;
   city?: string;
-  status?: Status5;
+  status?: Status6;
   /** Expected possession, `YYYY-MM`. */
   possession?: string | null;
   registration?: Registration2 | null;
@@ -8858,6 +8915,8 @@ export type Missing = {
   licence?: string | null;
 };
 
+export type Mode = "sign_in" | "enroll" | "remove";
+
 export type ModelInfo = {
   hosted?: LocalModel | null;
   id: string;
@@ -9256,6 +9315,11 @@ export type OnlyIf = "matches" | "changed" | "not_empty";
 export type OpenBrowser = {
   attempt: string;
   authorization: string;
+};
+
+export type OpenBrowser2 = {
+  attempt: string;
+  authorization?: string | null;
 };
 
 export type OpenIn = {
@@ -10073,6 +10137,21 @@ export type PartSignal = {
   message_id: string;
   index: number;
   part: Part;
+};
+
+export type PasskeyInfo = {
+  id: string;
+  label: string;
+  created_at: number;
+};
+
+export type PasskeySetup = {
+  account_id?: string | null;
+  session?: string | null;
+  keys: PasskeyInfo[];
+  email_proof: boolean;
+  can_sign_in: boolean;
+  limit: number;
 };
 
 /** One change at a JSON pointer, such as `/tracks/0/clips/2/speed`. */
@@ -13022,7 +13101,7 @@ export type ReplyKind = "bounce" | "auto" | "complaint" | "stop" | "reply";
 
 export type ReplyRead = {
   opportunity_id: string;
-  intent: Intent;
+  intent: Intent2;
 };
 
 export type ReplyReminder = {
@@ -14205,6 +14284,10 @@ export type Selection = {
 };
 
 export type Selection2 = {
+  attempt: string;
+};
+
+export type Selection3 = {
   calendar_id: string;
   event_id?: string | null;
 };
@@ -15590,6 +15673,19 @@ export type Status = {
 };
 
 export type Status2 = {
+  state: "waiting";
+} | {
+  state: "complete";
+  mode: Mode;
+} | {
+  state: "cancelled";
+} | {
+  state: "expired";
+} | {
+  state: "rejected";
+};
+
+export type Status3 = {
   enabled: boolean;
   cursor?: number | null;
   failures: number;
@@ -15597,14 +15693,14 @@ export type Status2 = {
   uncertain_receipt?: string | null;
 };
 
-export type Status3 = {
+export type Status4 = {
   chrome?: string | null;
   private_available?: boolean;
   running: string[];
   note: string;
 };
 
-export type Status4 = {
+export type Status5 = {
   permissions: Permissions;
   /** The engine host, which may differ from the device displaying the chat. */
   window_problem?: string | null;
@@ -15624,7 +15720,7 @@ export type Status4 = {
   allowed_apps?: Record<string, string> | null;
 };
 
-export type Status5 = "ready" | "under_construction" | "new_launch";
+export type Status6 = "ready" | "under_construction" | "new_launch";
 
 export type Step = {
   id: string;
@@ -18978,6 +19074,14 @@ export interface Ops {
   "account.organization_finish": { input: Selection; output: Status };
   /** Check organization sign-in setup (read) */
   "account.organization_status": { input: Empty; output: OrganizationStatus };
+  /** Start an account passkey request (admin) */
+  "account.passkey_begin": { input: Intent; output: OpenBrowser2 };
+  /** Cancel an account passkey request (admin) */
+  "account.passkey_cancel": { input: Selection2; output: Status2 };
+  /** Finish an account passkey request (admin) */
+  "account.passkey_finish": { input: Selection2; output: Status2 };
+  /** Check account passkeys on this computer (read) */
+  "account.passkey_status": { input: Empty; output: PasskeySetup };
   /** Email a sign-in code (send) */
   "account.request_code": { input: RequestEmailCode; output: EmailChallenge };
   /** Email a code to delete your account (send) */
@@ -19077,7 +19181,7 @@ export interface Ops {
   /** Turn on audit forwarding (admin) */
   "audit.forwarding_enable": { input: Enable; output: Done };
   /** Check audit forwarding (admin) */
-  "audit.forwarding_status": { input: Empty; output: Status2 };
+  "audit.forwarding_status": { input: Empty; output: Status3 };
   /** Check a backup (write) */
   "backups.check": { input: ABackup; output: BackupCopy };
   /** Backups (read) */
@@ -19148,6 +19252,8 @@ export interface Ops {
   "browser.back": { input: TabIn; output: Done2 };
   /** Say what an agent changed on a page is right (write) */
   "browser.changes_seen": { input: TabIn; output: unknown };
+  /** Browser requests in this chat (read) */
+  "browser.chat_handoffs": { input: ChatHandoffsIn; output: ChatHandoff[] };
   /** Download the Chrome side panel (read) */
   "browser.chrome_panel": { input: Empty; output: string };
   /** Click on the page (act) */
@@ -19243,7 +19349,7 @@ export interface Ops {
   /** Choose from a list (act) */
   "browser.select": { input: SelectIn; output: Done2 };
   /** Select a browser tab (act) */
-  "browser.select_tab": { input: TabIn; output: unknown };
+  "browser.select_tab": { input: HandoffTabIn; output: unknown };
   /** Send something on a web page (send) */
   "browser.send": { input: ConsequentialIn; output: Done2 };
   /** Set a site's permission (admin) */
@@ -19259,7 +19365,7 @@ export interface Ops {
   /** See the page (read) */
   "browser.snapshot": { input: SnapshotIn2; output: SnapshotOut };
   /** Browser status (read) */
-  "browser.status": { input: Empty2; output: Status3 };
+  "browser.status": { input: Empty2; output: Status4 };
   /** Steps taken in a tab (read) */
   "browser.steps": { input: TabIn; output: Step2[] };
   /** Stop the browser (write) */
@@ -19269,7 +19375,7 @@ export interface Ops {
   /** Browser tabs (read) */
   "browser.tabs": { input: Empty2; output: Tab[] };
   /** Take over a tab (write) */
-  "browser.take": { input: TabIn; output: Tab };
+  "browser.take": { input: HandoffTabIn; output: Tab };
   /** Turn a tab's steps into a workflow (read) */
   "browser.to_workflow": { input: ToWorkflowIn; output: unknown };
   /** Type into the page (act) */
@@ -19289,7 +19395,7 @@ export interface Ops {
   /** Choose which calendar meetings to attend (write) */
   "calendar.attendance_rule": { input: SetRule; output: Choices2 };
   /** See meeting attendance choices (read) */
-  "calendar.attendance_settings": { input: Selection2; output: AttendanceSettings };
+  "calendar.attendance_settings": { input: Selection3; output: AttendanceSettings };
   /** Book time (write) */
   "calendar.book": { input: Book; output: CalendarEvent };
   /** See saved booking checks (read) */
@@ -19695,7 +19801,7 @@ export interface Ops {
   /** Start a task in the selected app (write) */
   "computer.start_task": { input: ComputerTask; output: ComputerTaskStarted };
   /** Computer control status (read) */
-  "computer.status": { input: Empty3; output: Status4 };
+  "computer.status": { input: Empty3; output: Status5 };
   /** Stop computer control now (write) */
   "computer.stop": { input: Empty3; output: Done3 };
   /** Stop computer control in every workspace (write) */
@@ -20908,6 +21014,8 @@ export interface Ops {
   "playbooks.installation": { input: ById4; output: View3 };
   /** Installed playbooks (read) */
   "playbooks.installed": { input: unknown; output: unknown };
+  /** Review past candidate erasures (read) */
+  "playbooks.list_departing_client_erasures": { input: LegacyErasureList; output: LegacyErasurePage };
   /** Work out a playbook metric (read) */
   "playbooks.metric": { input: MetricInput; output: MetricOutput };
   /** Move a record after checking the playbook's rules (write) */

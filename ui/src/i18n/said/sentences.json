@@ -2205,6 +2205,10 @@
       "crate": "browser"
     },
     {
+      "text": "Browser requests in this chat",
+      "crate": "browser"
+    },
+    {
       "text": "Browser sign-ins and cookies stay on this computer.",
       "crate": "server"
     },
@@ -3721,6 +3725,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a recipient with an @mention.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a regular file matching the model's published size.",
       "crate": "content"
     },
@@ -4103,6 +4111,10 @@
     {
       "text": "Choose only the shared workspace and this member’s personal workspace.",
       "crate": "server"
+    },
+    {
+      "text": "Choose recipients automatically",
+      "crate": "agents"
     },
     {
       "text": "Choose someone from the waiting list",
@@ -10493,6 +10505,10 @@
       "crate": "market"
     },
     {
+      "text": "Only the workspace owner can review past candidate erasures.",
+      "crate": "market"
+    },
+    {
       "text": "Only this workspace's files and a folder for temporary files. Not the internet.",
       "crate": "files"
     },
@@ -12781,6 +12797,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review past candidate erasures",
+      "crate": "market"
+    },
+    {
       "text": "Review pending tool questions",
       "crate": "connect"
     },
@@ -12878,6 +12898,10 @@
     },
     {
       "text": "Routines are not available here.",
+      "crate": "agents"
+    },
+    {
+      "text": "Routing stopped because the request or team changed. Send a new message with an @mention.",
       "crate": "agents"
     },
     {
@@ -17521,7 +17545,19 @@
       "crate": "workflows"
     },
     {
+      "text": "The lead could not choose recipients. Send a new message with an @mention.",
+      "crate": "agents"
+    },
+    {
       "text": "The lead did not return usable recipients. Choose someone directly.",
+      "crate": "agents"
+    },
+    {
+      "text": "The lead is choosing who should answer.",
+      "crate": "agents"
+    },
+    {
+      "text": "The lead’s AI cannot choose recipients right now.",
       "crate": "agents"
     },
     {
@@ -18387,6 +18423,10 @@
     {
       "text": "The routine \"{r}\" runs it and will fail from now on",
       "crate": "workflows"
+    },
+    {
+      "text": "The routing decision is in the chat.",
+      "crate": "agents"
     },
     {
       "text": "The rules could not be evaluated: {problems}",
@@ -19518,6 +19558,10 @@
     },
     {
       "text": "This browser profile could not reach its company network.",
+      "crate": "browser"
+    },
+    {
+      "text": "This browser request is no longer current.",
       "crate": "browser"
     },
     {
@@ -21271,6 +21315,10 @@
     {
       "text": "Use a tool by name",
       "crate": "kernel"
+    },
+    {
+      "text": "Use a valid channel request ID.",
+      "crate": "agents"
     },
     {
       "text": "Use a version like 1.0.0.",
@@ -23467,6 +23515,10 @@
     {
       "text": "{name} was taken out of use while it was working on this.",
       "crate": "providers"
+    },
+    {
+      "text": "{name} will answer this request.",
+      "crate": "agents"
     },
     {
       "text": "{name} would unpack to {value}, which is more than there is room for.",
