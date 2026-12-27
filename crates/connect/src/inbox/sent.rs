@@ -218,6 +218,9 @@ impl chausar_kernel::Subscriber for OwnerDecision {
         let Some(ws) = e.workspace_id.as_deref() else {
             return Ok(());
         };
+        if e.kind == "state" && e.data["from"] == "sending" && e.data["to"] == "uncertain" {
+            return k.db().write_as("system:inbox", |tx| super::whatsapp::interrupted(tx, ws, &e.entity_id));
+        }
         if e.kind != "state" || e.actor != "owner" || e.data["from"] != "uncertain" {
             return Ok(());
         }
@@ -231,9 +234,11 @@ impl chausar_kernel::Subscriber for OwnerDecision {
                  JOIN inbox_messages m ON m.id=o.id AND m.workspace_id=o.workspace_id AND m.thread_id=o.thread_id
                  JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
                  WHERE r.workspace_id=? AND r.id=? AND r.state=? AND r.updated_at=?
-                 AND t.channel IN ('gmail','mail','outlook') AND r.tool=t.channel||'.send'
+                 AND ((t.channel IN ('gmail','mail','outlook') AND r.tool=t.channel||'.send'
                  AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
-                 AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id')
+                 AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id'))
+                 OR (t.channel='whatsapp_device' AND r.tool='inbox.whatsapp_reply'
+                 AND r.key=o.key AND json_extract(r.request,'$.message_id')=o.id))
                  AND o.state='uncertain' AND m.direction='out'",
                 params![ws, e.entity_id, state, e.at],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
@@ -247,7 +252,7 @@ impl chausar_kernel::Subscriber for OwnerDecision {
                 tx.execute("UPDATE inbox_outbox SET error=NULL WHERE id=?", [&id])?;
                 tx.advance::<super::OutboxMachine>(
                     &id, super::OutboxEvent::FoundNotSent,
-                    Some("The owner confirmed this email was not sent."),
+                    Some("The owner confirmed this message was not sent."),
                 )?;
                 super::timer::not_sent(tx, &id)
             }

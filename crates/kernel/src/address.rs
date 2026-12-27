@@ -296,6 +296,11 @@ impl Address {
                 email(&s)
             }
             Some(Family::Phone) => phone(&s, country),
+            // A linked phone must respect the same do-not-contact key as any
+            // other phone channel. Opaque WhatsApp IDs remain separate handles.
+            Some(Family::Other) if channel == Some("whatsapp_device") && s.starts_with('+') => {
+                phone(&s, country)
+            }
             Some(Family::Other) => {
                 let id: String = s.to_lowercase().nfc().collect();
                 if id.chars().any(|c| c.is_whitespace() || c.is_control()) || id.len() > 200 {
@@ -464,6 +469,13 @@ mod tests {
         ] {
             assert!(Address::parse(raw, Some("gmail")).is_err(), "{raw}");
         }
+    }
+
+    #[test]
+    fn linked_numbers_use_the_phone_suppression_key_but_lids_are_not_numbers() {
+        let linked = |s| Address::parse(s, Some("whatsapp_device")).unwrap().key();
+        assert_eq!(linked("+12025550102"), key("+1 202 555 0102"));
+        assert_ne!(linked("12025550102@lid"), linked("+12025550102"));
     }
 
     #[test]

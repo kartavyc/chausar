@@ -20,6 +20,19 @@ pub(super) fn accepted(
         "UPDATE inbox_messages SET external_id=?, sent_at=? WHERE id=?",
         params![answer["id"].as_str(), at, id],
     )?;
+    if t.channel == crate::adapters::whatsapp_device::ID
+        && let Some(external) = answer["id"].as_str()
+    {
+        let row = crate::connection::get(tx, &t.workspace_id, account)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO inbox_seen(workspace_id,source,external_id,message_id,at) VALUES(?,?,?,?,?)",
+            params![t.workspace_id,super::ingest::source(&row),external,id,tx.now],
+        )?;
+        tx.execute(
+            "UPDATE inbox_messages SET meta=json_set(meta,'$.whatsapp_stanza',?) WHERE id=?",
+            params![answer["whatsapp_stanza"].as_str(), id],
+        )?;
+    }
     let state: String = tx.query_row(
         "UPDATE inbox_outbox SET receipt_id=?, error=NULL WHERE id=? RETURNING state",
         params![receipt, id],
@@ -78,7 +91,11 @@ pub(crate) fn recover(tx: &Tx) -> Result<()> {
             tx.advance::<OutboxMachine>(&id, OutboxEvent::LoseTrack, None)?;
             continue;
         };
-        let key = format!("{}.send:inbox:{account}:{id}", t.channel);
+        let key = if t.channel == crate::adapters::whatsapp_device::ID {
+            tx.query_row("SELECT key FROM inbox_outbox WHERE id=?", [&id], |r| r.get(0))?
+        } else {
+            format!("{}.send:inbox:{account}:{id}", t.channel)
+        };
         let receipt_id: Option<String> = tx
             .query_row("SELECT id FROM receipts WHERE workspace_id=? AND key=?", params![ws, key], |r| {
                 r.get(0)

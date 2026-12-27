@@ -105,7 +105,7 @@ async fn fetch(
                 || m["hasMedia"] != false
                 || !m["media"].is_null()
                 || !m["participant"].is_null()
-                || m["isGroup"] == true
+                || (!m["isGroup"].is_null() && m["isGroup"] != false)
                 || sent_at <= linked
                 || sent_at > ctx.k.now()
                 || body.trim().is_empty()
@@ -170,11 +170,11 @@ async fn fetch(
     Ok((row, read?))
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     !id.trim().is_empty() && id.len() <= 512
 }
 
-fn external(chat: &str, id: &str) -> String {
+pub(super) fn external(chat: &str, id: &str) -> String {
     crate::content_hash(&json!([chat, id]))
 }
 
@@ -246,6 +246,8 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only(),
         |ctx: Ctx, i: WhatsAppImport| async move {
             let (row, items) = fetch(&ctx, &i.id, Some(&i)).await?;
+            // An accepted reply must be recorded before its echo can be filed as manual.
+            let _guard = crate::poll::hub(&ctx)?.sign_in_lock(&row.id).lock_owned().await;
             let (sent, incoming): (Vec<_>, Vec<_>) = items.into_iter().partition(|m| m.ours);
             ctx.write(|tx| {
                 still_linked(tx, &row)?;

@@ -229,3 +229,18 @@ async fn the_owners_own_country_overrides_the_workspace() {
     let on: Vec<bool> = v.as_array().unwrap().iter().map(|x| x["suppressed"].as_bool().unwrap()).collect();
     assert_eq!(on, [true, true, false], "{v:#}");
 }
+
+#[tokio::test]
+async fn linked_replies_respect_both_phone_and_earlier_linked_device_stops() {
+    let d = Desk::new().await;
+    let to = "+12025550102";
+    d.ok("suppression.add", json!({"value":to,"reason":"Asked us to stop"})).await;
+    let input = json!({"channel":"whatsapp_device","to":to,"purpose":"reply","text":"Your order is ready."});
+    assert!(codes(&d.ok("outreach.preflight", input.clone()).await).contains(&"suppressed".to_owned()));
+    d.k.db().write(|tx| {
+        tx.execute("UPDATE outreach_suppressions SET match_key='whatsapp_device:+12025550102' WHERE workspace_id=? AND match_key=?", [d.ws.as_str(), to])?;
+        Ok(())
+    }).unwrap();
+    assert!(codes(&d.ok("outreach.preflight", input).await).contains(&"suppressed".to_owned()));
+    d.k.shutdown().await;
+}

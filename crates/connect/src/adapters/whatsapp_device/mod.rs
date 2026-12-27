@@ -7,7 +7,7 @@ pub(crate) mod replies;
 
 use super::*;
 use crate::connection::{self, Connection, ConnectionState};
-use bridge::Bridge;
+pub(crate) use bridge::Bridge;
 use chausar_kernel::{Actor, Ctx, Setup};
 
 pub(crate) use pair::{begin, remove};
@@ -23,7 +23,7 @@ impl WhatsAppDevice {
             name: "WhatsApp linked device".into(),
             category: "messaging".into(),
             enables:
-                "Link your phone with a QR code and choose which direct chats to bring into Inbox. Read only."
+                "Import selected direct chats and review each text reply before sending from your linked phone."
                     .into(),
             sign_in: vec![key_sign_in(
                 SignInKind::ApiKey,
@@ -49,7 +49,7 @@ impl WhatsAppDevice {
             verification_note: Some("Checked with a local test bridge only.".into()),
             docs_url: "https://waha.devlike.pro/docs/how-to/sessions/".into(),
             base_url: "http://127.0.0.1:3000".into(),
-            // The Inbox is read-only for this service. There is no agent bridge tool.
+            // Only the dedicated owner review in Inbox can send. No generic bridge verb.
             verbs: vec![],
         })
     }
@@ -77,14 +77,14 @@ fn lookup(ctx: &Ctx, id: &str) -> Result<Connection> {
 }
 
 pub(crate) fn read_only() -> Error {
-    Error::invalid("This linked device is read only. Reply in WhatsApp on your phone.")
+    Error::invalid("Only the owner can review and send a direct text reply from Inbox.")
 }
 
 fn changed() -> Error {
     Error::conflict("This connection changed during the check. Review it again.")
 }
 
-fn expired() -> Error {
+pub(crate) fn expired() -> Error {
     Error::new(Code::AuthRequired, "The WhatsApp link expired. Unlink the device and start again.")
 }
 

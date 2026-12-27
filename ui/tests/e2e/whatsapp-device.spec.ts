@@ -9,6 +9,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
   const created: string[] = [];
   const deleted: string[] = [];
   const incomingOnly: boolean[] = [];
+  const sentTexts: unknown[] = [];
   let status = "SCAN_QR_CODE";
   let timestamp = 0;
   const bridge = createServer(async (req, res) => {
@@ -24,6 +25,20 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
       return json({ name: session.name, status: "STARTING" });
     }
     const name = created.at(-1);
+    if (req.method === "POST" && url.pathname === "/api/sendText") {
+      let body = "";
+      for await (const piece of req) body += piece;
+      const input = JSON.parse(body);
+      sentTexts.push(input);
+      return json({
+        id: "true_12025550102@c.us_fictional",
+        from: "12025550101@c.us",
+        to: "12025550102@c.us",
+        fromMe: true,
+        hasMedia: false,
+        body: input.text,
+      });
+    }
     if (url.pathname === `/api/sessions/${name}`) {
       if (req.method === "DELETE" && name) {
         deleted.push(name);
@@ -32,6 +47,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
       return json({
         name,
         engine: { engine: "GOWS" },
+        config: { ignore: { groups: true } },
         status,
         me: status === "WORKING" ? { id: "12025550101@c.us" } : null,
       });
@@ -124,9 +140,29 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
     await button("+12025550102").click();
     await expect(page.getByText("Sent from the linked account", { exact: true })).toBeVisible();
     await expect(page.locator("blockquote")).toContainText("Which order?");
-    await expect(
-      page.getByText("This linked device is read only. Reply in WhatsApp on your phone."),
-    ).toBeVisible();
+    const reply = page.getByRole("textbox", { name: "Reply", exact: true });
+    await reply.fill("They are ready.");
+    await button("Review WhatsApp reply").click();
+    const review = page.getByRole("region", { name: "Review WhatsApp reply" });
+    await expect(review).toContainText("+12025550101");
+    await expect(review).toContainText("+12025550102");
+    await expect(review).toContainText("They are ready.");
+    await button("Edit reply").click();
+    await reply.fill("They are ready for collection.");
+    await expect(button("Send this WhatsApp reply")).toHaveCount(0);
+    await button("Review WhatsApp reply").click();
+    await expect(review).toContainText("They are ready for collection.");
+    expect(sentTexts).toEqual([]);
+    await button("Send this WhatsApp reply").click();
+    await expect(button("View receipt")).toBeVisible();
+    expect(sentTexts).toEqual([
+      {
+        session: created.at(-1),
+        chatId: "12025550102@c.us",
+        text: "They are ready for collection.",
+        linkPreview: false,
+      },
+    ]);
     await page.goto(app.url + path);
     await button("Unlink").click();
     await expect.poll(() => deleted).toEqual(created);

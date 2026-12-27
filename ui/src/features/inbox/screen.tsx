@@ -29,6 +29,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { useVoice, VoiceButtons, VoiceLine } from "@/features/chat/talk";
 import { accountName, InboxFilters, type Filters } from "./filters";
 import { Suggest } from "./suggest";
+import { WhatsAppReply } from "./whatsapp-reply";
 import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
@@ -453,7 +454,9 @@ function Conversation({
             v.thread.state !== "closed" &&
             !v.person?.opted_out_at &&
             !v.person?.asked_forgotten &&
-            (v.reply_to && v.route ? (
+            (v.thread.channel === "whatsapp_device" ? (
+              <WhatsAppReply key={v.reply_revision} view={v} refresh={() => void view.refetch()} />
+            ) : v.reply_to && v.route ? (
               <Composer
                 key={v.route}
                 view={v}
@@ -472,11 +475,7 @@ function Conversation({
                 saved={v.messages.filter((m) => m.delivery === "draft")}
               />
             ) : (
-              <p role="status">
-                {v.thread.channel === "whatsapp_device"
-                  ? t("This linked device is read only. Reply in WhatsApp on your phone.")
-                  : t("Check the recipient and account before replying.")}
-              </p>
+              <p role="status">{t("Check the recipient and account before replying.")}</p>
             ))}
         </div>
       )}
@@ -504,7 +503,7 @@ function Bubble({
             <span className="font-medium">
               {meta?.reply_basis === "quoted"
                 ? t("Quoted message")
-                : t("Previous imported text from the linked account")}
+                : t("Previous text from the linked account")}
             </span>
             <p className="line-clamp-2 wrap-anywhere">{previous}</p>
           </blockquote>
@@ -519,12 +518,16 @@ function Bubble({
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
-        {linked && out && <span>{t("Sent from the linked account")}</span>}
+        {linked && out && m.author === "linked_device" && <span>{t("Sent from the linked account")}</span>}
         {out && m.delivery && <StateLabel state={m.delivery} />}
         {!sentCheck && m.error && <span className="text-fail">{said(m.error)}</span>}
         {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}
         {!sentCheck && m.delivery === "uncertain" && (
-          <span>{t("Check the sent folder before writing again.")}</span>
+          <span>
+            {linked
+              ? t("Check this reply in WhatsApp before writing again.")
+              : t("Check the sent folder before writing again.")}
+          </span>
         )}
         {m.receipt_id && canOpen("receipt") && (
           <Button size="sm" kind="ghost" onClick={() => openPanel("receipt", m.receipt_id!)}>

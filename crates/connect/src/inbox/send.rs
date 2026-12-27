@@ -694,7 +694,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
     // The thread's own account, or a clear error about it: never another one.
     let (_, man) = hub.connector(&t.channel)?;
     let row = crate::tools::pick(ctx, &man, t.connection_id.as_deref())?;
-    preflight(ctx, &t, &m, &to, &row.id).await.inspect_err(|e| {
+    preflight(ctx, &t, &m.text, m.subject.as_ref(), &m.meta, &to, &row.id).await.inspect_err(|e| {
         let _ = ctx.write(|tx| {
             tx.execute("UPDATE inbox_outbox SET error=? WHERE id=?", params![e.message, id])?;
             if state == OutboxState::Queued {
@@ -808,7 +808,15 @@ struct Preflight {
 }
 
 /// `outreach.preflight` for this recipient. Missing or failing checks refuse the send.
-async fn preflight(ctx: &Ctx, t: &Thread, m: &Message, to: &str, from: &str) -> Result<()> {
+pub(super) async fn preflight(
+    ctx: &Ctx,
+    t: &Thread,
+    text: &str,
+    subject: Option<&String>,
+    meta: &Value,
+    to: &str,
+    from: &str,
+) -> Result<()> {
     let ws = ctx.workspace()?;
     if ctx.k.ops().get("outreach.preflight").is_none() {
         return Err(Error::missing(
@@ -819,14 +827,14 @@ async fn preflight(ctx: &Ctx, t: &Thread, m: &Message, to: &str, from: &str) -> 
     }
     let sys = ctx.k.ctx(Actor::system("inbox"), Some(ws));
     let mut input = json!({
-        "channel": t.channel, "to": to, "text": m.text, "reply_to_thread": t.id,
+        "channel": t.channel, "to": to, "text": text, "reply_to_thread": t.id,
         "from": { "connection_id": from },
-        "purpose": m.meta.get("purpose").cloned().unwrap_or(Value::Null),
+        "purpose": meta.get("purpose").cloned().unwrap_or(Value::Null),
     });
-    if let Some(s) = m.subject.as_ref().or(t.subject.as_ref()) {
+    if let Some(s) = subject.or(t.subject.as_ref()) {
         input["subject"] = json!(s);
     }
-    if let Some(a) = m.meta.get("about").filter(|v| !v.is_null()) {
+    if let Some(a) = meta.get("about").filter(|v| !v.is_null()) {
         input["about"] = a.clone();
     }
     if input["purpose"].is_null() {

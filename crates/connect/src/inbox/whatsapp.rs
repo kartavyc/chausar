@@ -1,0 +1,350 @@
+//! A linked phone has no general send verb. The owner reviews a reply to an
+//! imported message, then submits that exact review. No queue or caller-supplied key.
+use super::*;
+use crate::{
+    adapters::whatsapp_device::{self as device, Bridge},
+    connection::{self, Connection, ConnectionState},
+    content_hash,
+};
+use chausar_kernel::{
+    Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, Tx, external, new_id, rusqlite::Connection as Db,
+    shown::Shown,
+};
+use serde_json::json;
+
+const SEND: &str = "inbox.whatsapp_reply";
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WhatsAppReply {
+    thread_id: String,
+    reply_revision: String,
+    text: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct WhatsAppReview {
+    thread_id: String,
+    reply_revision: String,
+    text: String,
+    from: String,
+    to: String,
+    review: String,
+}
+
+fn stale() -> Error {
+    Error::conflict("Check the latest WhatsApp conversation and linked number, then review the reply again.")
+}
+
+struct Target {
+    row: Connection,
+    from: String,
+    to: String,
+    incoming: String,
+    route: String,
+}
+
+fn target(db: &Db, t: &Thread) -> Result<Target> {
+    let ws = &t.workspace_id;
+    if t.channel != device::ID || t.group_chat || chausar_kernel::hold::is_held(db, ws)? {
+        return Err(stale());
+    }
+    let row = connection::get(db, ws, t.connection_id.as_deref().ok_or_else(stale)?)?;
+    if row.connector != device::ID || row.state != ConnectionState::Ready || row.orphaned {
+        return Err(device::expired());
+    }
+    let account = row.account.as_ref().ok_or_else(device::expired)?;
+    let linked = connection::cursor(db, &row.id)?.and_then(|c| c["linked_at"].as_i64()).ok_or_else(stale)?;
+    // An opaque LID cannot establish a phone number for suppression checks.
+    let number = t.external_thread.strip_suffix("@c.us").ok_or_else(stale)?;
+    let to = format!("+{number}");
+    let from = format!("+{}", account.id);
+    if !number.bytes().all(|b| b.is_ascii_digit())
+        || chausar_kernel::address::Address::parse(&to, None)?.text() != to
+        || from == to
+        || routing::recipient(db, t)? != to
+    {
+        return Err(stale());
+    }
+    let incoming: String = db.query_row(
+        "SELECT m.external_id FROM inbox_messages m
+         JOIN inbox_seen s ON s.workspace_id=m.workspace_id AND s.message_id=m.id AND s.external_id=m.external_id
+         JOIN inbox_threads t ON t.id=m.thread_id AND t.reply_identity=m.identity_id
+         WHERE m.workspace_id=? AND m.thread_id=? AND s.source=? AND m.direction='in'
+         AND m.sent_at=? AND m.sent_at>? ORDER BY m.rowid DESC LIMIT 1",
+        params![ws,t.id,ingest::source(&row),t.last_inbound_at,linked], |r| r.get(0),
+    ).optional()?.ok_or_else(stale)?;
+    let route = content_hash(&json!([
+        ws,
+        t.id,
+        t.person_id,
+        t.external_thread,
+        row.id,
+        row.account,
+        row.config,
+        row.belongs_to,
+        incoming
+    ]));
+    Ok(Target { row, from, to, incoming, route })
+}
+
+// Draft help may use this revision. It never becomes a general inbox.send route.
+pub(super) fn route(db: &Db, t: &Thread) -> Result<String> {
+    Ok(target(db, t)?.route)
+}
+
+fn review(db: &Db, t: &Thread, revision: &str, text: &str) -> Result<(WhatsAppReview, Target)> {
+    if text.trim().is_empty() || text.chars().count() > 4000 || text.contains('\0') {
+        return Err(Error::invalid("Write a WhatsApp reply of up to 4,000 characters."));
+    }
+    let dest = target(db, t)?;
+    let (current, block) = assist::review(db, t)?;
+    if block.is_some() || revision != current {
+        return Err(stale());
+    }
+    let review = content_hash(&json!([dest.route, revision, text]));
+    Ok((
+        WhatsAppReview {
+            thread_id: t.id.clone(),
+            reply_revision: current,
+            text: text.into(),
+            from: dest.from.clone(),
+            to: dest.to.clone(),
+            review,
+        },
+        dest,
+    ))
+}
+
+fn check(db: &Db, ws: &str, i: &WhatsAppReview, now: Ms) -> Result<(Thread, Target)> {
+    let t = thread(db, ws, &i.thread_id)?;
+    let (current, dest) = review(db, &t, &i.reply_revision, &i.text)?;
+    if current != *i {
+        return Err(stale());
+    }
+    quiet_hours(db, &t, now)?;
+    Ok((t, dest))
+}
+
+fn quiet_hours(db: &Db, t: &Thread, now: Ms) -> Result<()> {
+    let ws = &t.workspace_id;
+    let s = settings(db, ws)?;
+    if let Some((from, to)) = s.quiet_from.zip(s.quiet_to)
+        && (rules::Quiet { from, to }).contains(&timezone(db, ws), now)
+        && t.last_inbound_at.is_none_or(|at| now.saturating_sub(at) >= i64::from(s.active_minutes) * MINUTE)
+    {
+        return Err(Error::new(Code::NotAllowedNow, "Quiet hours are active. Review the reply again later."));
+    }
+    Ok(())
+}
+
+fn pending(db: &Db, ws: &str, scope: &str) -> Result<()> {
+    let receipt: Option<String> = db
+        .query_row(
+            "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND state IN ('sending','uncertain')
+          AND json_extract(request,'$.scope')=? LIMIT 1",
+            params![ws, SEND, scope],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = receipt {
+        return Err(external::uncertain(&external::get(db, &id)?));
+    }
+    Ok(())
+}
+
+fn claim(tx: &Tx, t: &Thread, key: &str, i: &WhatsAppReview) -> Result<String> {
+    let ws = &t.workspace_id;
+    let existing: Option<String> = tx
+        .query_row("SELECT id FROM inbox_outbox WHERE workspace_id=? AND key=?", params![ws, key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let id = if let Some(id) = existing {
+        let old = message(tx, ws, &id)?;
+        if old.thread_id != t.id || old.text != i.text || old.delivery != Some(OutboxState::Failed) {
+            return Err(stale());
+        }
+        id
+    } else {
+        let id = new_id("msg");
+        tx.execute(
+            "INSERT INTO inbox_messages(id,workspace_id,thread_id,direction,author,text,attachments,sent_at,received_at,meta)
+             VALUES(?,?,?,'out','owner',?,'[]',?,?,?)",
+            params![id,ws,t.id,i.text,tx.now,tx.now,json!({"purpose":"reply"}).to_string()],
+        )?;
+        tx.execute(
+            "INSERT INTO inbox_outbox(id,workspace_id,thread_id,state,key,created_at,updated_at) VALUES(?,?,?,'draft',?,?,?)",
+            params![id,ws,t.id,key,tx.now,tx.now],
+        )?;
+        id
+    };
+    tx.advance::<OutboxMachine>(&id, OutboxEvent::Send, None)?;
+    Ok(id)
+}
+
+// Dropping the request while waiting for WAHA leaves a durable receipt, but
+// the caller no longer runs the normal outbox completion below.
+pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
+    let id: Option<String> = tx
+        .query_row(
+            "SELECT o.id FROM receipts r JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.key=r.key
+         WHERE r.id=? AND r.workspace_id=? AND r.tool=? AND o.state='sending'
+         AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')",
+            params![receipt, ws, SEND],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        tx.execute("UPDATE inbox_outbox SET receipt_id=?,error=NULL WHERE id=?", params![receipt, id])?;
+        tx.advance::<OutboxMachine>(&id, OutboxEvent::LoseTrack, None)?;
+    }
+    Ok(())
+}
+
+async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
+    device::owner(&ctx)?;
+    let ws = ctx.workspace()?;
+    // A client can lose the answer even after the engine has a receipt. Report
+    // that same outcome on an exact replay, without requiring a working link.
+    let fingerprint = content_hash(&json!(i));
+    let previous: Option<String> = ctx.read(|db| {
+        let sql =
+            "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND json_extract(request,'$.review')=?
+                   AND state IN ('confirmed','uncertain','sending') LIMIT 1";
+        Ok(db.query_row(sql, params![ws, SEND, fingerprint], |r| r.get(0)).optional()?)
+    })?;
+    if let Some(receipt) = previous {
+        return ctx.read(|db| {
+            let r = external::get(db, &receipt)?;
+            if r.state != external::ReceiptState::Confirmed {
+                return Err(external::uncertain(&r));
+            }
+            message(db, ws, r.request["message_id"].as_str().ok_or_else(stale)?)
+        });
+    }
+    let (t, dest) = ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
+    let row = &dest.row;
+    // The review includes this link. The action survives replacing that link.
+    let scope = content_hash(&json!([ingest::source(row), t.external_thread]));
+    let key = format!("{SEND}:{}", content_hash(&json!([scope, dest.incoming, i.text])));
+    let hub = crate::poll::hub(&ctx)?;
+    let _chat = hub.refresh_lock(&format!("{SEND}:{ws}:{scope}")).lock_owned().await;
+    ctx.read(|db| pending(db, ws, &scope))?;
+    let bridge = Bridge::load(&ctx, row)?.ok_or_else(device::expired)?;
+    if let Err(e) = bridge.check_sender(row).await {
+        if e.code == Code::AuthRequired {
+            connection::mark_problem(&ctx, &row.id, &e.message, true);
+        }
+        return Err(e);
+    }
+    // Unlink may win while WAHA is answering. After the last check, hold its
+    // lock through dispatch and recording the provider id (also used by imports).
+    let _link = hub.sign_in_lock(&row.id).lock_owned().await;
+    ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
+    send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, &row.id).await?;
+    let id = ctx.write(|tx| {
+        check(tx, ws, &i, tx.now)?;
+        claim(tx, &t, &key, &i)
+    })?;
+    let phone = format!("{}@c.us", row.account.as_ref().ok_or_else(stale)?.id);
+    let result = ctx
+        .external(
+            SEND,
+            &key,
+            "Send one reviewed WhatsApp reply",
+            json!({"message_id":id,"scope":scope,"review":fingerprint,"from":i.from,"to":i.to}),
+            || async {
+                // Recheck after outreach and durable receipt preparation.
+                if let Err(e) = bridge.check_sender(row).await {
+                    return Dispatch::Rejected(e);
+                }
+                if let Err(e) = ctx.read(|db| {
+                    let latest = thread(db, ws, &t.id)?;
+                    assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
+                    quiet_hours(db, &latest, ctx.k.now())
+                }) {
+                    return Dispatch::Rejected(e);
+                }
+                let result = bridge.send_text(&phone, &t.external_thread, &i.text).await;
+                if let Dispatch::Confirmed(answer) = &result {
+                    let fresh = ctx.read(|db| Ok(db.query_row(
+                        "SELECT NOT EXISTS(SELECT 1 FROM inbox_seen WHERE workspace_id=? AND source=? AND external_id=?)",
+                        params![ws, ingest::source(row), answer["id"].as_str()], |r| r.get::<_, bool>(0),
+                    )?));
+                    if !matches!(fresh, Ok(true)) {
+                        return Dispatch::Unknown("Check this reply in WhatsApp before writing again.".into());
+                    }
+                }
+                result
+            },
+        )
+        .await;
+    ctx.write(|tx| {
+        match &result {
+            Ok(r) => completion::accepted(
+                tx,
+                &t,
+                &id,
+                &row.id,
+                Some(&r.id),
+                r.response.as_ref().unwrap_or(&Value::Null),
+                tx.now,
+            )?,
+            Err(e) => {
+                if e.code == Code::Uncertain && message(tx, ws, &id)?.delivery != Some(OutboxState::Sending) {
+                    return Ok(());
+                }
+                let receipt = e.data.as_ref().and_then(|d| d["receipt_id"].as_str());
+                tx.execute(
+                    "UPDATE inbox_outbox SET error=?,receipt_id=? WHERE id=?",
+                    params![e.message, receipt, id],
+                )?;
+                let event =
+                    if e.code == Code::Uncertain { OutboxEvent::LoseTrack } else { OutboxEvent::Fail };
+                tx.advance::<OutboxMachine>(&id, event, Some(&e.message))?;
+                if e.code == Code::AuthRequired {
+                    connection::record_problem(tx, row, &e.message, true)?;
+                }
+            }
+        }
+        Ok(())
+    })?;
+    result?;
+    ctx.read(|db| message(db, ws, &id))
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::read("inbox.whatsapp_review", "Review a direct WhatsApp reply").ui_only(),
+        |ctx: Ctx, i: WhatsAppReply| async move {
+            device::owner(&ctx)?;
+            let ws = ctx.workspace()?;
+            ctx.read(|db| {
+                let t = thread(db, ws, &i.thread_id)?;
+                Ok(review(db, &t, &i.reply_revision, &i.text)?.0)
+            })
+        },
+    );
+    s.ops.add(
+        Op::new(Effect::Send, SEND, "Send one reviewed WhatsApp reply")
+            .ui_only()
+            .facts(|v| Facts {
+                recipient: v["to"].as_str().map(str::to_owned),
+                account: v["from"].as_str().map(str::to_owned),
+                object_id: v["thread_id"].as_str().map(str::to_owned),
+                connector: Some(device::ID.into()),
+                content: Some(content_hash(&v["text"])),
+                ..Default::default()
+            })
+            .shows(|v| {
+                vec![
+                    Shown::new("To", v["to"].as_str().unwrap_or_default()),
+                    Shown::new("From", v["from"].as_str().unwrap_or_default()),
+                    Shown::new("Message", v["text"].as_str().unwrap_or_default()),
+                ]
+            }),
+        send,
+    );
+}

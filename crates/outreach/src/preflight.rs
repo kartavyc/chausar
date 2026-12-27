@@ -393,9 +393,20 @@ pub fn load(c: &Connection, ws: &str, now: Ms, q: &Asked) -> Result<World> {
                 version: None,
                 now,
             };
-            let suppressed = suppression::barred(c, ws, a).map_err(|e| {
-                tracing::error!(error = ?e, "the do-not-contact list could not be read");
-            });
+            // Linked numbers used to be stored as channel handles. A stop
+            // recorded before phone matching was added still applies.
+            let suppressed = suppression::barred(c, ws, a)
+                .and_then(|reason| {
+                    if reason.is_none() && m.channel == "whatsapp_device" && matches!(a, Address::Phone(_)) {
+                        let legacy = Address::Handle { channel: m.channel.clone(), id: a.text() };
+                        suppression::barred(c, ws, &legacy)
+                    } else {
+                        Ok(reason)
+                    }
+                })
+                .map_err(|e| {
+                    tracing::error!(error = ?e, "the do-not-contact list could not be read");
+                });
             (
                 suppressed,
                 consent::check(c, ws, Some(a), &q)?,

@@ -73,7 +73,8 @@ struct Snapshot {
 /// Order by arrival, not the clock the sender controls. Drafts and discarded content are
 /// intentionally outside the snapshot. A send still in progress holds off another reply.
 fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) -> Result<Snapshot> {
-    let route = routing::check(db, t, None).ok();
+    let linked = t.channel == crate::adapters::whatsapp_device::ID;
+    let route = if linked { whatsapp::route(db, t).ok() } else { routing::check(db, t, None).ok() };
     let connected = t
         .connection_id
         .as_deref()
@@ -91,13 +92,16 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         params![t.id, t.workspace_id,dispatching],
         |r| r.get(0),
     )?;
+    // Sent context can be imported later than the incoming message it preceded.
+    let order = if linked { "m.sent_at DESC," } else { "" };
     let mut q = db.prepare_cached(&format!(
         "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? AND
-         (m.direction='in' OR o.state IN ('sent','delivered','read'))
-         ORDER BY m.received_at DESC, m.rowid DESC LIMIT 12"
+         (m.direction='in' OR o.state IN ('sent','delivered','read') OR (?3 AND m.author='linked_device'))
+         ORDER BY {order} m.received_at DESC, m.rowid DESC LIMIT 12"
     ))?;
-    let messages =
-        q.query_map(params![t.id, t.workspace_id], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let messages = q
+        .query_map(params![t.id, t.workspace_id, linked], load_message)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let address = routing::recipient(db, t).ok().unwrap_or_default();
     let block = if t.state != ThreadState::Open {
         Some(DraftBlock::NotOpen)
@@ -155,7 +159,16 @@ pub(super) fn review(db: &rusqlite::Connection, t: &Thread) -> Result<(String, O
 }
 
 pub(super) fn check(db: &rusqlite::Connection, t: &Thread, expected: &str) -> Result<()> {
-    if snapshot(db, t, None)?.revision != expected {
+    check_revision(db, t, expected, None)
+}
+
+pub(super) fn check_revision(
+    db: &rusqlite::Connection,
+    t: &Thread,
+    expected: &str,
+    sending: Option<&str>,
+) -> Result<()> {
+    if snapshot(db, t, sending)?.revision != expected {
         return Err(changed());
     }
     Ok(())
@@ -165,6 +178,9 @@ fn context(c: &Ctx, i: &SuggestReply) -> Result<(Value, String)> {
     let ws = c.workspace()?;
     c.read(|db| {
         let t = thread(db, ws, &i.thread_id)?;
+        if t.channel == crate::adapters::whatsapp_device::ID {
+            crate::adapters::whatsapp_device::owner(c)?;
+        }
         let s = snapshot(db, &t, None)?;
         if i.reply_revision != s.revision || t.assigned_agent.as_ref().is_some_and(|id| id != &i.agent_id) {
             return Err(changed());
@@ -186,10 +202,8 @@ fn context(c: &Ctx, i: &SuggestReply) -> Result<(Value, String)> {
 
 /// A queued draft must not block itself when quiet hours end. Other sends still count.
 pub(super) fn guard_delivery(db: &rusqlite::Connection, t: &Thread, m: &Message) -> Result<()> {
-    if let Some(expected) = m.meta.get("reply_revision").and_then(Value::as_str)
-        && snapshot(db, t, Some(&m.id))?.revision != expected
-    {
-        return Err(changed());
+    if let Some(expected) = m.meta.get("reply_revision").and_then(Value::as_str) {
+        check_revision(db, t, expected, Some(&m.id))?;
     }
     Ok(())
 }

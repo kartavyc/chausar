@@ -2,6 +2,8 @@
 mod common;
 #[path = "whatsapp_device/replies.rs"]
 mod replies;
+#[path = "whatsapp_device/send.rs"]
+mod send;
 
 use axum::{
     Json, Router,
@@ -41,15 +43,19 @@ struct Mock {
     messages: Mutex<Vec<Value>>,
     expect_sent: AtomicBool,
     pause: AtomicBool,
+    pause_post: AtomicBool,
     entered: Notify,
     resume: Notify,
     fail_delete: AtomicBool,
+    posts: Mutex<Vec<Value>>,
+    response: Mutex<Option<Value>>,
+    linked: Mutex<Option<i64>>,
 }
 
 impl Mock {
     fn status(&self, value: &str, phone: Option<&str>) {
         *self.status.lock().unwrap() = json!({
-            "status":value, "engine":{"engine":"GOWS"},
+            "status":value, "engine":{"engine":"GOWS"}, "config":{"ignore":{"groups":true}},
             "me":phone.map(|id|json!({"id":id})),
         });
     }
@@ -105,7 +111,10 @@ async fn chats(
     } else {
         assert_eq!(q["filter.fromMe"], "false");
     }
-    assert_eq!(q["filter.timestamp.gte"], (testkit::START / SECOND + 1).to_string());
+    assert_eq!(
+        q["filter.timestamp.gte"],
+        (m.linked.lock().unwrap().unwrap_or(testkit::START) / SECOND + 1).to_string()
+    );
     // Deliberately ignore the filters. The client must also check the response.
     Json(json!(*m.messages.lock().unwrap()))
 }
@@ -123,6 +132,7 @@ async fn server() -> (Arc<Mock>, String) {
     let url = common::serve(
         Router::new()
             .route("/api/sessions", post(create))
+            .route("/api/sendText", post(send::send_text))
             .route("/api/sessions/{name}", get(status).delete(remove))
             .route("/api/{name}/auth/qr", get(qr))
             .route("/api/{name}/chats/{chat}/messages", get(chats))
@@ -147,6 +157,7 @@ async fn start(c: &Ctx, port: &str) -> String {
 }
 
 async fn link(c: &Ctx, m: &Mock, id: &str) {
+    *m.linked.lock().unwrap() = Some(c.k.now());
     m.status("SCAN_QR_CODE", None);
     assert_eq!(c.call(PAIR, json!({"id":id})).await.unwrap()["png"], PNG);
     m.status("WORKING", Some(PHONE));
@@ -375,7 +386,14 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
         }
     }
     link(&c, &m, &id).await;
+    let view = send::import(&c, &m, &id, "first").await;
+    let request = send::request(&view, "Fictional");
+    let checked = c.call(send::REVIEW, request.clone()).await.unwrap();
+    assert!(elsewhere.call(send::REVIEW, request.clone()).await.is_err());
+    assert!(elsewhere.call(send::SEND, checked.clone()).await.is_err());
     for actor in &denied {
+        assert!(actor.call(send::REVIEW, request.clone()).await.is_err());
+        assert!(actor.call(send::SEND, checked.clone()).await.is_err());
         assert!(actor.call(CHATS, input.clone()).await.is_err());
         assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT})).await.is_err());
         assert!(actor.call(IMPORT, json!({"id":id,"chat":CHAT,"include_sent":true})).await.is_err());
@@ -392,6 +410,7 @@ async fn the_key_qr_and_import_are_not_shared_with_other_callers_or_workspaces()
                 .is_err()
         );
     }
+    assert!(m.posts.lock().unwrap().is_empty());
     assert_eq!(c.call("approvals.list", json!({})).await.unwrap(), json!([]));
     elsewhere.call("connections.remove", json!({"id":other_id})).await.unwrap();
     assert_eq!(*m.deleted.lock().unwrap(), vec![names[1].clone()]);

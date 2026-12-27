@@ -6,7 +6,7 @@ use chausar_kernel::{Dispatch, Secret};
 use reqwest::{Client, Method, StatusCode, header::HeaderValue};
 use std::time::Duration;
 
-pub(super) struct Bridge {
+pub(crate) struct Bridge {
     client: Client,
     origin: String,
     name: String,
@@ -42,6 +42,7 @@ impl Bridge {
         headers.insert("X-Api-Key", auth);
         let client = Client::builder()
             .no_proxy()
+            .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .default_headers(headers)
             .timeout(Duration::from_secs(10))
@@ -56,7 +57,7 @@ impl Bridge {
         })
     }
 
-    pub(super) fn load(ctx: &Ctx, row: &Connection) -> Result<Option<Self>> {
+    pub(crate) fn load(ctx: &Ctx, row: &Connection) -> Result<Option<Self>> {
         let Some(secret) = ctx.k.vault().get(&key(row))? else { return Ok(None) };
         let port = row.config["port"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(expired)?;
         Self::new(row, port, &secret).map(Some)
@@ -67,7 +68,7 @@ impl Bridge {
     }
 
     async fn get(&self, url: String, limit: usize) -> Result<Value> {
-        let mut response = self
+        let response = self
             .client
             .get(url)
             .header("Accept", "application/json")
@@ -80,6 +81,10 @@ impl Bridge {
             StatusCode::OK => {}
             _ => return Err(unavailable()),
         }
+        Self::body(response, limit).await
+    }
+
+    async fn body(mut response: reqwest::Response, limit: usize) -> Result<Value> {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
             if body.len() + chunk.len() > limit {
@@ -144,6 +149,10 @@ impl Bridge {
     }
 
     pub(super) async fn status(&self) -> Result<Status> {
+        self.session_status(false).await
+    }
+
+    async fn session_status(&self, sending: bool) -> Result<Status> {
         let value = self.get(self.session(), 64 * 1024).await?;
         if value["name"] != self.name {
             return Err(expired());
@@ -163,6 +172,12 @@ impl Bridge {
                 if !(5..=15).contains(&number.len()) || !number.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(expired());
                 }
+                if sending && value["config"]["ignore"]["groups"] != true {
+                    return Err(Error::new(
+                        Code::NotAllowedNow,
+                        "This WhatsApp session cannot confirm that groups are disabled. Reply on your phone.",
+                    ));
+                }
                 Ok(Status::Working(Identity {
                     id: number.into(),
                     name: format!("+{number}"),
@@ -180,6 +195,58 @@ impl Bridge {
             Status::Starting => Err(unavailable()),
             _ => Err(expired()),
         }
+    }
+
+    pub(crate) async fn check_sender(&self, row: &Connection) -> Result<()> {
+        match self.session_status(true).await? {
+            Status::Working(who) if row.account.as_ref() == Some(&who) => Ok(()),
+            Status::Starting => Err(unavailable()),
+            _ => Err(expired()),
+        }
+    }
+
+    // Only a full, matching echo can prove acceptance. Never keep a raw bridge
+    // response, follow a redirect or try another endpoint after a POST.
+    pub(crate) async fn send_text(&self, from: &str, chat: &str, text: &str) -> Dispatch {
+        let unknown = || Dispatch::Unknown("Check this reply in WhatsApp before writing again.".into());
+        let response = self
+            .client
+            .post(format!("{}/sendText", self.origin))
+            .json(&json!({
+                "session":self.name, "chatId":chat, "text":text, "linkPreview":false
+            }))
+            .send()
+            .await;
+        let response = match response {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
+                return Dispatch::Rejected(refused());
+            }
+            Err(e) if e.is_connect() => return Dispatch::Rejected(unavailable()),
+            _ => return unknown(),
+        };
+        let Ok(m) = Self::body(response, 128 * 1024).await else { return unknown() };
+        let Some(id) = m["id"].as_str().filter(|id| inbox::valid_id(id)) else { return unknown() };
+        let Some(stanza) = id.strip_prefix(&format!("true_{chat}_")).filter(|id| inbox::valid_id(id)) else {
+            return unknown();
+        };
+        if m["fromMe"] != true
+            || m["from"] != from
+            || m["to"] != chat
+            || m["body"] != text
+            || m["hasMedia"] != false
+            || !m["media"].is_null()
+            || !m["participant"].is_null()
+            || (!m["isGroup"].is_null() && m["isGroup"] != false)
+            || (!m["chatId"].is_null() && m["chatId"] != chat)
+            || (!m["session"].is_null() && m["session"] != self.name)
+            || m["ack"].as_i64().is_some_and(|ack| ack < 0)
+        {
+            return unknown();
+        }
+        Dispatch::Confirmed(
+            json!({"id": inbox::external(chat,id), "whatsapp_stanza":inbox::external(chat,stanza)}),
+        )
     }
 
     pub(super) async fn qr(&self) -> Result<String> {

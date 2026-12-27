@@ -100,8 +100,16 @@ export const hi: Words = {
   "Could not check WhatsApp. Check that WAHA is running locally with GOWS.":
     "WhatsApp जाँच नहीं सके। देखें कि इस कंप्यूटर पर WAHA, GOWS के साथ चल रहा है।",
   "Enter the local WAHA port number.": "इस कंप्यूटर पर WAHA का पोर्ट नंबर डालें।",
-  "Link your phone with a QR code and choose which direct chats to bring into Inbox. Read only.":
-    "QR कोड से फ़ोन जोड़ें और इनबॉक्स में लाने के लिए निजी चैट चुनें। आप इन्हें सिर्फ़ पढ़ सकते हैं।",
+  "Import selected direct chats and review each text reply before sending from your linked phone.":
+    "चुनी हुई निजी चैट इनबॉक्स में लाएँ और जुड़े फ़ोन से भेजने से पहले हर टेक्स्ट जवाब जाँचें।",
+  "Review a direct WhatsApp reply": "निजी WhatsApp चैट का जवाब जाँचें",
+  "Send one reviewed WhatsApp reply": "WhatsApp पर एक जाँचा हुआ जवाब भेजें",
+  "Check the latest WhatsApp conversation and linked number, then review the reply again.":
+    "WhatsApp की ताज़ा बातचीत और जुड़ा हुआ नंबर देखें, फिर जवाब दोबारा जाँचें।",
+  "Write a WhatsApp reply of up to 4,000 characters.": "WhatsApp पर अधिकतम 4,000 अक्षरों का जवाब लिखें।",
+  "Quiet hours are active. Review the reply again later.": "अभी संदेश भेजने का समय नहीं है। बाद में जवाब फिर जाँचें।",
+  "This WhatsApp session cannot confirm that groups are disabled. Reply on your phone.":
+    "इस WhatsApp सत्र में ग्रुप बंद होने की पुष्टि नहीं हो सकी। अपने फ़ोन पर जवाब दें।",
   "List recent direct WhatsApp chats": "हाल की निजी WhatsApp चैट देखें",
   "Local access ended. Check Linked devices on your phone and remove this device from WhatsApp and WAHA.":
     "यहाँ पहुँच बंद हो गई। अपने फ़ोन पर लिंक किए गए डिवाइस जाँचें और इस डिवाइस को WhatsApp और WAHA से हटाएँ।",
@@ -113,8 +121,8 @@ export const hi: Words = {
   "Start WhatsApp device pairing": "WhatsApp डिवाइस जोड़ना शुरू करें",
   "The WhatsApp link expired. Unlink the device and start again.":
     "WhatsApp लिंक की मियाद खत्म हो गई। डिवाइस हटाकर फिर से शुरू करें।",
-  "This linked device is read only. Reply in WhatsApp on your phone.":
-    "इस डिवाइस पर आप सिर्फ़ पढ़ सकते हैं। जवाब अपने फ़ोन पर WhatsApp में दें।",
+  "Only the owner can review and send a direct text reply from Inbox.":
+    "केवल मालिक ही इनबॉक्स से निजी चैट का टेक्स्ट जवाब जाँचकर भेज सकते हैं।",
   "Unlink the WhatsApp device": "WhatsApp डिवाइस हटाएँ",
   "Unlink this device before linking a new one.": "नया डिवाइस जोड़ने से पहले इस डिवाइस को हटाएँ।",
   "WAHA refused access. Check your WAHA API key.": "WAHA ने पहुँच नहीं दी। अपनी WAHA API कुंजी जाँचें।",
@@ -156,7 +164,7 @@ export const hi: Words = {
     "मूल ईमेल खाता या रसीद उपलब्ध नहीं है। फिर से लिखने से पहले उसी खाते में भेजे गए ईमेल जाँचें।",
   "This email may already have been sent. Check Sent or review its receipt in Activity.":
     "यह ईमेल शायद पहले ही भेजा जा चुका है। भेजे गए ईमेल जाँचें या गतिविधि में इसकी रसीद देखें।",
-  "The owner confirmed this email was not sent.": "मालिक ने पुष्टि की है कि यह ईमेल नहीं भेजा गया।",
+  "The owner confirmed this message was not sent.": "मालिक ने पुष्टि की है कि यह संदेश नहीं भेजा गया।",
   "matched Message-ID in Sent": "भेजे गए ईमेल में वही Message-ID मिला",
   "Check the original Gmail Sent folder": "जिस Gmail खाते से भेजा था, उसके भेजे गए ईमेल जाँचें",
   "Could not check Gmail. Nothing was resent.": "Gmail जाँचा नहीं जा सका। कुछ भी दोबारा नहीं भेजा गया।",

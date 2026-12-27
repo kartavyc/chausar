@@ -22,6 +22,7 @@ mod sent;
 pub(crate) mod shown;
 mod timer;
 pub mod watch;
+mod whatsapp;
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
@@ -306,4 +307,5 @@ pub fn register(s: &mut Setup) {
     s.machine::<FollowUpMachine>();
     s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
+    whatsapp::register(s);
 }
