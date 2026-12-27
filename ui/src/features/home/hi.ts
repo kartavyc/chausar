@@ -1,4 +1,5 @@
 export const hi = {
+  "Checking who will receive this draft.": "जाँच रहे हैं कि यह मसौदा किसे भेजा जाएगा।",
   "Write a draft now. Connect an AI before sending.": "अभी मसौदा लिख सकते हैं। भेजने से पहले AI जोड़ें।",
   "Draft a request": "अनुरोध का मसौदा लिखें",
   "You’ll return to Home to review your draft. Connecting won’t send it.":

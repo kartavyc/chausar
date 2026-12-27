@@ -66,6 +66,7 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
             box.current = handle;
           }}
           draftKey="home"
+          checkingRecipient={home.checkingRecipient}
           placeholder={
             target ? t("Ask {name} to do something", { name: agentName(target) }) : t("Ask for something")
           }
@@ -76,6 +77,11 @@ export function Ask({ home, fresh }: { home: Primary; fresh: boolean }) {
           homeSource={<AttachedUpdate home={home} />}
           onSend={async (d) => start(...(await home.prepare(d)))}
         />
+      )}
+      {home.checkingRecipient && home.filled && !draftOnly && (
+        <p role="status" className="mt-1 text-sm text-fg2">
+          {t("Checking who will receive this draft.")}
+        </p>
       )}
       {choice && !target && (
         <p role="status" className="mt-1 text-sm text-fg2">

@@ -242,3 +242,53 @@ test("a separate voice draft stays with its original agent", async ({ page, app 
   await expect(recipient(page)).toContainText("Chausar");
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
 });
+
+for (const stay of [true, false]) {
+  test(`a delayed recipient check keeps the Home draft and ${stay ? "its selection" : "focus elsewhere"}`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Cedar Pottery");
+    const held: (() => void)[] = [];
+    let ready = false;
+    let sent = 0;
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const { op } = JSON.parse(String(raw));
+        if (op === "messages.send") sent++;
+        if (!ready && op === "briefings.primary") held.push(() => server.send(raw));
+        else server.send(raw);
+      });
+    });
+    await app.open(page, "/", ws);
+    const draft = box(page);
+    const text = "Check last week's estimates";
+    await draft.fill(text);
+    await draft.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(6, 17, "backward"));
+    const other = page.getByRole("button", { name: "Hide sidebar" });
+    if (!stay) await other.focus();
+    await expect.poll(() => held.length).toBeGreaterThan(0);
+    const action = page.getByRole("button", { name: "Send", exact: true });
+    await expect(action).toBeDisabled({ timeout: 2000 });
+    if (stay) await page.keyboard.press("Enter");
+    ready = true;
+    for (const send of held) send();
+    const ask = page.getByRole("textbox", { name: /Ask Chausar/ });
+    await expect(action).toBeEnabled();
+    await expect(ask).toHaveValue(text);
+    await expect(stay ? ask : other).toBeFocused();
+    if (stay) {
+      expect(
+        await ask.evaluate((el: HTMLTextAreaElement) => [
+          el.selectionStart,
+          el.selectionEnd,
+          el.selectionDirection,
+        ]),
+      ).toEqual([6, 17, "backward"]);
+      await page.keyboard.type("today's");
+      await expect(ask).toHaveValue("Check today's estimates");
+    }
+    expect(sent).toBe(0);
+  });
+}

@@ -89,6 +89,7 @@ export function Composer({
   messages,
   conversation,
   recipients,
+  checkingRecipient,
   ref,
 }: {
   draftKey: string;
@@ -98,6 +99,7 @@ export function Composer({
   messages?: Message[];
   conversation?: Conversation;
   recipients?: Agent[];
+  checkingRecipient?: boolean;
   placeholder: string;
   /** Who can be mentioned. */
   team: Agent[];
@@ -295,8 +297,10 @@ export function Composer({
   const empty = !text.trim() && !ready.length;
   const sideBlocked =
     side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
+  const waiting = !side && checkingRecipient;
   const send = async (other = false, computer?: { scope: string; id: string }) => {
     if (
+      waiting ||
       draftSource.get().home !== home ||
       draftSource.get().tab !== tab ||
       (computer && tab) ||
@@ -648,6 +652,7 @@ export function Composer({
               type="button"
               aria-label={t("Send")}
               aria-disabled={
+                waiting ||
                 empty ||
                 replyBlocked ||
                 suggest.blocked ||

@@ -157,8 +157,10 @@ test("a lost first-message receipt never erases the accepted message or repeats 
     });
   });
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Please check today's estimates");
-  await page.keyboard.press("Enter");
+  const input = page.getByRole("textbox", { name: /Ask Chausar/ });
+  await input.fill("Please check today's estimates");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await input.press("Enter");
   await expect(page.getByRole("article", { name: "You said" })).toContainText(
     "Please check today's estimates",
   );

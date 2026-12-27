@@ -149,10 +149,16 @@ export function usePrimary() {
     )
       throw conflict();
   }
+  // Keep typing and attachment review available while the first choice loads.
+  // Parking a draft to send it before then would immediately fail the recipient check.
+  const checkingRecipient =
+    me.isPending ||
+    (owner && (me.isFetching || query.isPending || (allowed && !choice && !settings.isError)));
   async function prepare(d: Draft): Promise<[Draft, string[]]> {
+    if (!me.isSuccess || checkingRecipient) throw conflict();
     if (!owner && !draft) return [d, []];
     const signal = session.current;
-    if (!signal || !online || !me.isSuccess || me.isFetching || (supported && !choice)) throw conflict();
+    if (!signal || !online || (supported && !choice)) throw conflict();
     if (draft?.update !== undefined) {
       if (!attached || d.to.some((a) => a !== draft?.agent)) throw conflict();
       const item = await check(draft.update, draft.agent);
@@ -170,6 +176,7 @@ export function usePrimary() {
   }
   return {
     settings,
+    checkingRecipient,
     asleep,
     choice,
     active,
