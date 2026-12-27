@@ -1,7 +1,9 @@
+import { memoryBudgetHi } from "./memory-budget-hi";
 import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
 export const hi = {
+  ...memoryBudgetHi,
   ...profileHi,
   ...computerHi,
   Default: "मूल",

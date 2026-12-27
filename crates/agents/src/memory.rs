@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod budget;
 mod ops;
 mod tidy;
 pub(crate) use ops::register;
@@ -231,12 +232,18 @@ pub struct Saver<'a> {
     pub run_id: Option<String>,
 }
 pub fn save(tx: &Tx, ws: &str, i: MemorySave, by: &Saver) -> Result<Memory> {
-    store(tx, ws, i, by, None)
+    store(tx, ws, i, by, Target::Automatic)
+}
+
+enum Target<'a> {
+    Automatic,
+    Private(&'a str),
+    Copy(&'a str, &'a str),
 }
 
 // A copy is always private to an existing agent and always presented as
 // outside information, even after the owner has reviewed and edited it.
-fn store(tx: &Tx, ws: &str, i: MemorySave, by: &Saver, copy: Option<(&str, &str)>) -> Result<Memory> {
+fn store(tx: &Tx, ws: &str, i: MemorySave, by: &Saver, target: Target<'_>) -> Result<Memory> {
     let text = needed(&i.text, "Say what to remember.")?;
     if text.chars().count() > 2000 {
         return Err(Error::invalid("That is too long to remember.")
@@ -246,7 +253,20 @@ fn store(tx: &Tx, ws: &str, i: MemorySave, by: &Saver, copy: Option<(&str, &str)
         return Err(Error::invalid("Passwords, codes and keys are not kept in memory.")
             .recovery("Connect the account in Settings, Connections."));
     }
-    let owned = if let Some((agent, label)) = copy {
+    let copy = match target {
+        Target::Copy(agent, label) => Some((agent, label)),
+        _ => None,
+    };
+    let owned = if let Target::Private(agent) = target {
+        crate::agent::in_workspace(tx, ws, agent)?;
+        if *by.actor != Actor::Owner {
+            return Err(Error::new(
+                chausar_kernel::Code::Denied,
+                "Only the owner can copy notes to an agent.",
+            ));
+        }
+        Some(agent.to_owned())
+    } else if let Some((agent, label)) = copy {
         crate::agent::in_workspace(tx, ws, agent)?;
         if *by.actor != Actor::Owner
             || label.trim().is_empty()
@@ -331,11 +351,17 @@ fn store(tx: &Tx, ws: &str, i: MemorySave, by: &Saver, copy: Option<(&str, &str)
         tx.emit(NewEvent::new(ws, "memories", "updated", &old.id, json!({})))?;
         return get(tx, ws, &old.id);
     }
+    // The author of a shared note also consumes a slot, including automatic learning
+    // and workflows that explicitly carry an agent author. Never infer it from text.
+    let author = by.actor.agent_id().or_else(|| by.actor.reach()?.author.as_deref()?.strip_prefix("agent:"));
+    if let Some(agent) = owned.as_deref().or(author) {
+        budget::room(tx, ws, agent)?;
+    }
     let id = new_id("mem");
     tx.execute(
-        "INSERT INTO memories(id,seq,workspace_id,agent_id,kind,text,subject,about,source,origin,confidence,state,expires_at,created_at,updated_at)
-         VALUES(?1,(SELECT coalesce(max(seq),0)+1 FROM memories),?2,?3,?4,?5,?6,?7,?8,?9,?10,'active',?11,?12,?12)",
-        params![id, ws, owned, enum_str(&i.kind.unwrap_or_default())?, text, subject, about, enum_str(&source)?, serde_json::to_string(&origin)?, confidence, i.expires_at, tx.now],
+        "INSERT INTO memories(id,seq,workspace_id,agent_id,kind,text,subject,about,source,origin,confidence,state,expires_at,created_at,updated_at,saved_by_agent)
+         VALUES(?1,(SELECT coalesce(max(seq),0)+1 FROM memories),?2,?3,?4,?5,?6,?7,?8,?9,?10,'active',?11,?12,?12,?13)",
+        params![id, ws, owned, enum_str(&i.kind.unwrap_or_default())?, text, subject, about, enum_str(&source)?, serde_json::to_string(&origin)?, confidence, i.expires_at, tx.now,author],
     )?;
     tx.execute("INSERT INTO memories_fts(rowid,text) SELECT seq, text||' '||coalesce(subject,'') FROM memories WHERE id=?", [&id])?;
     tx.emit(NewEvent::new(ws, "memories", "created", &id, json!({ "source": source })))?;

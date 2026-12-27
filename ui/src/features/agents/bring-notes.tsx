@@ -12,10 +12,12 @@ import { agentName } from "./names";
 import { noteSearch, noteResults, type Search } from "./outside-notes";
 
 export function BringNotes({
+  blockedBy,
   agent,
   known,
   refresh,
 }: {
+  blockedBy?: string;
   agent: Agent;
   known: Memory[];
   refresh: () => void;
@@ -26,7 +28,13 @@ export function BringNotes({
   if (!enabled) return null;
   return (
     <>
-      <Button icon={BookOpen} size="sm" onClick={() => setOpen(true)}>
+      <Button
+        icon={BookOpen}
+        size="sm"
+        disabled={!!blockedBy}
+        aria-describedby={blockedBy}
+        onClick={() => setOpen(true)}
+      >
         {t("Bring in notes")}
       </Button>
       {open && (

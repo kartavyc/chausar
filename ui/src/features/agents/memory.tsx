@@ -29,6 +29,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { BringNotes } from "./bring-notes";
+import { SavedNotes } from "./memory-budget";
 import { agentName } from "./names";
 import { useAgents } from "./use-agents";
 
@@ -85,23 +86,34 @@ export function Knows({ agent }: { agent: Agent }) {
     ) : null;
   return (
     <>
-      <div className="mb-4">
-        <BringNotes agent={agent} known={own.data ?? []} refresh={() => void own.refetch()} />
-      </div>
-      <Disputed agentId={agent.id} />
-      <Load
-        query={own}
-        empty={
-          <Empty
-            title={t("{name} has not noted anything of its own yet", { name: agentName(agent) })}
-            action={
-              <Button onClick={() => go(`/chat/new?with=${agent.id}`)}>{t("Tell it something")}</Button>
-            }
+      <SavedNotes
+        key={agent.id}
+        agent={agent}
+        importer={(blockedBy) => (
+          <BringNotes
+            blockedBy={blockedBy}
+            agent={agent}
+            known={own.data ?? []}
+            refresh={() => void own.refetch()}
           />
-        }
+        )}
+        review={(list) => <Memories list={list} />}
       >
-        {(list) => <Memories list={list} />}
-      </Load>
+        <Disputed agentId={agent.id} />
+        <Load
+          query={own}
+          empty={
+            <Empty
+              title={t("{name} has not noted anything of its own yet", { name: agentName(agent) })}
+              action={
+                <Button onClick={() => go(`/chat/new?with=${agent.id}`)}>{t("Tell it something")}</Button>
+              }
+            />
+          }
+        >
+          {(list) => <Memories list={list} />}
+        </Load>
+      </SavedNotes>
       <p className="mt-6 text-fg2">
         {t("What every agent here knows is in one place.")}{" "}
         <TextLink onClick={() => go("/agents/known")}>{t("See what they all know")}</TextLink>
@@ -167,7 +179,17 @@ function Memories({ list }: { list: Memory[] }) {
           <Row
             key={m.id}
             title={<span className="whitespace-normal font-normal">{m.text}</span>}
-            sub={`${saidBy(m)} · ${whoUses(m)}`}
+            sub={[
+              saidBy(m),
+              whoUses(m),
+              m.state === "disputed"
+                ? t("Needs review")
+                : m.state === "superseded"
+                  ? t("Older version")
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
             meta={<Time at={m.updated_at} />}
             stack
             onOpen={() => setOpen(m.id)}

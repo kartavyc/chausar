@@ -6822,6 +6822,21 @@ export type Memory = {
   updated_at: number;
 };
 
+export type MemoryAllowanceFor = {
+  agent_id: string;
+};
+
+export type MemoryBudget = {
+  limit?: number | null;
+  retained: number;
+  private: number;
+};
+
+export type MemoryBudgetPage = {
+  agent_id: string;
+  offset: number;
+};
+
 export type MemoryCopy = {
   agent_id: string;
   /** A label chosen by the owner. Never a verified claim about its source. */
@@ -6830,6 +6845,13 @@ export type MemoryCopy = {
 };
 
 export type MemoryKind = "fact" | "preference" | "decision" | "outcome" | "procedure" | "episode";
+
+export type MemoryLimitChange = {
+  agent_id: string;
+  /** None removes the limit. Zero stops additions. */
+  limit?: number | null;
+  previous?: number | null;
+};
 
 export type MemoryList = {
   kind?: MemoryKind | null;
@@ -9801,6 +9823,11 @@ export type PrivateFrame = {
   width: number;
   height: number;
   data: string;
+};
+
+export type PrivateMemoryDraft = {
+  agent_id: string;
+  text: string;
 };
 
 export type PrivateOpen = {
@@ -16944,6 +16971,12 @@ export interface Ops {
   "mcp.sign_out": { input: ById; output: Done };
   /** Start or check an MCP server (act) */
   "mcp.test": { input: ById; output: McpServer };
+  /** Add a private note for an agent (write) */
+  "memory.add_private": { input: PrivateMemoryDraft; output: Memory };
+  /** See an agent’s memory limit (read) */
+  "memory.budget": { input: MemoryAllowanceFor; output: MemoryBudget };
+  /** Review notes counted toward an agent’s limit (read) */
+  "memory.budget_notes": { input: MemoryBudgetPage; output: Memory[] };
   /** Keep a private copy of a note (write) */
   "memory.copy_private": { input: MemoryCopy; output: Memory };
   /** Forget something (delete) */
@@ -16954,6 +16987,8 @@ export interface Ops {
   "memory.save": { input: MemorySave; output: Memory };
   /** Search memory (read) */
   "memory.search": { input: MemorySearch; output: Memory[] };
+  /** Set an agent’s memory limit (admin) */
+  "memory.set_budget": { input: MemoryLimitChange; output: MemoryBudget };
   /** Correct a memory (write) */
   "memory.update": { input: MemoryUpdate; output: Memory };
   /** Why do you know that (read) */

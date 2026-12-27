@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Add a private note for an agent": "एजेंट के लिए निजी नोट जोड़ें",
+  "Ask the owner to review saved notes or raise the limit. Do not try to save this note again.":
+    "मालिक से सहेजे गए नोट देखने या सीमा बढ़ाने के लिए कहें। इस नोट को फिर से सहेजने की कोशिश न करें।",
+  "Choose a memory limit from zero to one million.": "मेमोरी की सीमा शून्य से दस लाख के बीच रखें।",
+  "Only the owner can manage an agent’s memory limit.": "सिर्फ़ मालिक एजेंट की मेमोरी की सीमा तय कर सकते हैं।",
+  "Review notes counted toward an agent’s limit": "एजेंट की सीमा में गिने गए नोट देखें",
+  "See an agent’s memory limit": "एजेंट की मेमोरी की सीमा देखें",
+  "Set an agent’s memory limit": "एजेंट की मेमोरी की सीमा तय करें",
+  "The memory limit changed. Reopen it before saving.": "मेमोरी की सीमा बदल गई। सहेजने से पहले इसे दोबारा खोलें।",
+  "This agent’s memory limit has been reached.": "इस एजेंट की मेमोरी की सीमा पूरी हो गई है।",
   "Check the tool chosen for a message": "संदेश के लिए चुना हुआ टूल जाँचें",
   "Choose a replacement tool for a waiting message": "कतार के संदेश के लिए दूसरा टूल चुनें",
   "Only the owner can choose a connected tool for a message.": "सिर्फ़ मालिक ही संदेश के लिए जुड़ा हुआ टूल चुन सकते हैं।",

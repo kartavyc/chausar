@@ -82,6 +82,7 @@ pub struct MemoryCopy {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::budget::register(s);
     s.machine::<MemoryMachine>();
     s.job("agents.memory_tidy", Tidy);
     let o = &mut s.ops;
@@ -98,7 +99,7 @@ pub(crate) fn register(s: &mut Setup) {
                     ws,
                     MemorySave { text: i.text, private: true, ..Default::default() },
                     &Saver { actor: &c.actor, conversation_id: None, run_id: None },
-                    Some((&i.agent_id, &i.label)),
+                    super::Target::Copy(&i.agent_id, &i.label),
                 )
             })
         },
