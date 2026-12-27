@@ -26,6 +26,17 @@ fn changed() -> Error {
     Error::conflict("The team or chat changed. Review it before posting.")
 }
 
+pub(super) fn can_post(team: &[chausar_server::devices::WorkspacePerson], actor: &Actor) -> bool {
+    team.iter().any(|p| {
+        p.role == Role::Member
+            && match actor {
+                Actor::Person { device_id, .. } => *device_id == p.device_id,
+                Actor::Owner => true,
+                _ => false,
+            }
+    })
+}
+
 fn post(c: Ctx, i: TeamPost) -> Result<Message> {
     let ws = c.workspace()?;
     let text = needed(&i.text, "A message needs some words.")?;
@@ -54,14 +65,7 @@ fn post(c: Ctx, i: TeamPost) -> Result<Message> {
         // A role change, new reader or invitation must be reviewed first.
         // Reordering agents leaves the audience alone.
         let team = chausar_server::devices::team_access(tx, ws, &c.actor, tx.now)?;
-        let can_post = team.readers.iter().any(|p| {
-            p.role == Role::Member
-                && match &c.actor {
-                    Actor::Person { device_id, .. } => *device_id == p.device_id,
-                    _ => true,
-                }
-        });
-        if team.revision != i.expected_access || !can_post {
+        if team.revision != i.expected_access || !can_post(&team.readers, &c.actor) {
             return Err(changed());
         }
         let sender = Sender::of(&c.actor);
@@ -72,13 +76,13 @@ fn post(c: Ctx, i: TeamPost) -> Result<Message> {
             if prior.workspace_id == ws
                 && prior.conversation_id == chat.id
                 && prior.sender == sender
-                && matches!(prior.parts.as_slice(), [Part::TeamPost { text: body }] if body == &text)
+                && matches!(prior.parts.as_slice(), [Part::TeamPost { text: body, attachments }] if body == &text && attachments.is_empty())
             {
                 return Ok(prior);
             }
             return Err(changed());
         }
-        let mut m = NewMessage::new(ws, &chat.id, &sender, vec![Part::TeamPost { text }]);
+        let mut m = NewMessage::new(ws, &chat.id, &sender, vec![Part::TeamPost { text, attachments: vec![] }]);
         m.id = Some(id);
         get(tx, &insert(tx, m)?)
     })

@@ -121,22 +121,18 @@ export const hi = {
   "Mark as read": "पढ़ा हुआ दिखाएँ",
   "Mark as unread": "बिना पढ़ा दिखाएँ",
   "Forward to channel": "चैनल में फ़ॉरवर्ड करें",
-  "Review the text and who can see it before posting in {name}.":
-    "{name} में पोस्ट करने से पहले संदेश देखें और जाँचें कि उसे कौन पढ़ सकता है।",
+  "Review the message, attachments and who can see them before posting in {name}.":
+    "{name} में पोस्ट करने से पहले संदेश और संलग्न फ़ाइलें देखें और जाँचें कि उन्हें कौन देख सकता है।",
   "Forward message": "संदेश फ़ॉरवर्ड करें",
   "Destination channel": "जिस चैनल में भेजना है",
   "There are no other open channels in this workspace.": "इस कार्यक्षेत्र में कोई दूसरा खुला चैनल नहीं है।",
+  Attachments: "संलग्न फ़ाइलें",
+  "Owners can read this post.": "मालिक यह पोस्ट पढ़ सकते हैं।",
   "Forward preview": "फ़ॉरवर्ड किए जाने वाले संदेश का पूर्वावलोकन",
   "Post to {name}": "{name} में पोस्ट करें",
   "Owners and the following devices can read this post.": "मालिक और इन डिवाइसों के उपयोगकर्ता यह पोस्ट पढ़ सकते हैं।",
-  "Only the text shown here will be posted. This won’t start an agent.":
-    "सिर्फ़ यहाँ दिख रहा संदेश पोस्ट होगा। इससे कोई एजेंट शुरू नहीं होगा।",
-  "The message changed. Open its menu again to review the new text.":
-    "संदेश बदल गया है। नया संदेश देखने के लिए उसका मेनू फिर से खोलें।",
-  "Forwarding needs an open channel and a current workspace team.":
-    "फ़ॉरवर्ड करने के लिए एक खुला चैनल और कार्यक्षेत्र की सक्रिय टीम चाहिए।",
-  "The channel or team changed. Review it again before forwarding.":
-    "चैनल या टीम बदल गई है। फ़ॉरवर्ड करने से पहले फिर से समीक्षा करें।",
+  "Forwarding keeps the existing file permissions and won’t start an agent.":
+    "फ़ॉरवर्ड करने से फ़ाइल की मौजूदा अनुमतियाँ बनी रहेंगी और कोई एजेंट शुरू नहीं होगा।",
   "The message, channel or access changed. Check them before forwarding.":
     "संदेश, चैनल या पहुँच बदल गई है। फ़ॉरवर्ड करने से पहले जाँचें।",
   "Forwarding could not be confirmed. Try again here to avoid a duplicate.":

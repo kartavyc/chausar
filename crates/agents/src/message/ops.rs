@@ -91,6 +91,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.machine::<MessageMachine>();
     super::side_result::register(s);
     super::team_post::register(s);
+    super::forward::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("messages.list", "Read a conversation").describe("Messages in a conversation, newest first. Page back with `before`."),

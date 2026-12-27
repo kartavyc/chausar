@@ -513,6 +513,10 @@
       "crate": "files"
     },
     {
+      "text": "A file changed or is unavailable to this channel. Check the attachments before forwarding.",
+      "crate": "agents"
+    },
+    {
       "text": "A file is in the way of that folder.",
       "crate": "files"
     },
@@ -5727,6 +5731,10 @@
     {
       "text": "Format",
       "crate": "dashboards"
+    },
+    {
+      "text": "Forward a reviewed message to a channel",
+      "crate": "agents"
     },
     {
       "text": "Found from the speech",
@@ -11757,6 +11765,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review a message before forwarding",
+      "crate": "agents"
+    },
+    {
       "text": "Review a project",
       "crate": "content"
     },
@@ -16379,6 +16391,14 @@
     {
       "text": "The message changed after it was agreed, so nothing was sent.",
       "crate": "connect"
+    },
+    {
+      "text": "The message changed. Open its menu again to review the new text.",
+      "crate": "agents"
+    },
+    {
+      "text": "The message, channel or access changed. Check them before forwarding.",
+      "crate": "agents"
     },
     {
       "text": "The model did not give a usable answer.",

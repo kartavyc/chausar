@@ -18,6 +18,9 @@ pub struct TeamAccess {
     pub revision: String,
     /// The same public attribution as people.list. Owners can always read.
     pub readers: Vec<super::WorkspacePerson>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub pending_invite: bool,
 }
 
 /// Compute under the same snapshot as the review or the delivery. Include
@@ -35,7 +38,7 @@ pub fn team_access(db: &Connection, ws: &str, actor: &Actor, now: Ms) -> Result<
         .map(|p| p.id)
         .collect();
     let revision = super::hash(&serde_json::to_string(&(ws, ids, grants, pending))?);
-    Ok(TeamAccess { revision, readers })
+    Ok(TeamAccess { revision, readers, pending_invite: !pending.is_empty() })
 }
 
 #[derive(Serialize, JsonSchema)]

@@ -47,6 +47,7 @@ import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
+import { forwardedAttachments } from "./forward-contract";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -166,12 +167,19 @@ function One({
   source?: import("../dashboards/pin").Source;
 }) {
   switch (p.type) {
-    case "team_post":
+    case "team_post": {
+      const files: FilePart[] = forwardedAttachments(p).map((file) => ({ ...file, type: "file" }));
       return (
-        <p data-find-text="" dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
-          {p.text}
-        </p>
+        <>
+          {p.text && (
+            <p data-find-text="" dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
+              {p.text}
+            </p>
+          )}
+          {files.length > 0 && <Files files={files} parts={files} />}
+        </>
       );
+    }
     case "imported_turn":
       return (
         <blockquote className="my-1 rounded-md border-l-2 border-line-strong bg-inner px-3 py-2">

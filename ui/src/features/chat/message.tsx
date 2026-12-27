@@ -64,7 +64,7 @@ import { useVoiceChoice } from "./voice-choices";
 import { useCan, useMay, useOwner } from "@/shell/role";
 import { replySource } from "./record";
 import { type useChatBackdrop, backdropImages } from "./backdrop";
-import { type useForwardMessage, forwardWords } from "./forward-message";
+import { type useForwardMessage, canForward } from "./forward-message";
 
 import { replyWords } from "@/features/content/reply-words";
 
@@ -552,7 +552,7 @@ function useMessageMenu(
       },
     canChat &&
       onForward &&
-      Boolean(forwardWords(m)) && {
+      canForward(m) && {
         label: t("Forward to channel"),
         icon: Forward,
         onSelect: () => onForward(m, menuButton.current),

@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod forward;
 pub(crate) mod image;
 mod ops;
 pub(crate) mod side_result;
@@ -59,6 +60,11 @@ pub struct Message {
 impl Message {
     pub(crate) fn for_model(mut self) -> Self {
         self.parts.retain(|p| !matches!(p, Part::File { excluded_at: Some(_), .. }));
+        for part in &mut self.parts {
+            if let Part::TeamPost { attachments, .. } = part {
+                attachments.clear();
+            }
+        }
         self
     }
 }
@@ -291,7 +297,7 @@ pub fn index(tx: &Tx, id: &str) -> Result<()> {
     // Search and the conversation list show human posts. Model history,
     // quoted requests and automatic summaries use plain(), which omits them.
     let text = match parts(tx, id)?.as_slice() {
-        [Part::TeamPost { text }] => text.clone(),
+        [Part::TeamPost { text, .. }] => text.clone(),
         parts => plain(parts),
     };
     let seq: i64 = tx.query_row("SELECT seq FROM messages WHERE id=?", [id], |r| r.get(0))?;

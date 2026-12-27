@@ -248,7 +248,11 @@ impl Store {
                 .optional()?)
             })?
             .ok_or_else(|| Error::new(Code::NotFound, format!("{} has no version {want}.", f.name)))?;
-        let path = self.blob_path(&sha)?;
+        self.version_blob(&f.id, &sha, size)
+    }
+
+    fn version_blob(&self, id: &str, sha: &str, size: u64) -> Result<PathBuf> {
+        let path = self.blob_path(sha)?;
         let bucket = path.parent().ok_or_else(|| Error::internal("blob without folder"))?;
         let meta = std::fs::symlink_metadata(&path)?;
         if !meta.is_file()
@@ -256,10 +260,47 @@ impl Store {
             || !std::fs::symlink_metadata(bucket)?.is_dir()
             || !std::fs::symlink_metadata(self.blob_dir()?)?.is_dir()
         {
-            return Err(Error::not_found("file", &f.id));
+            return Err(Error::not_found("file", id));
         }
         Ok(path)
     }
+
+    /// Recheck a chat forward inside the caller's snapshot, without syncing or granting access.
+    pub fn forwardable_revision(
+        &self,
+        db: &rusqlite::Connection,
+        ws: &str,
+        id: &str,
+        version: u32,
+        sha: &str,
+    ) -> Result<Option<File>> {
+        let Some(f) = workspace_revision(db, ws, id, version, sha)? else { return Ok(None) };
+        let recorded: Option<Ms> = db
+            .query_row(
+                "SELECT f.mtime FROM files f JOIN file_versions v ON v.file_id=f.id
+             WHERE f.id=?1 AND v.version=?2 AND v.sha256=?3 AND v.size=f.size",
+                params![id, version, sha],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let home = self.k.home().root();
+        let files = home.join("files");
+        let base = files.join(ws);
+        if !std::fs::symlink_metadata(&files).is_ok_and(|m| m.is_dir())
+            || !std::fs::symlink_metadata(&base).is_ok_and(|m| m.is_dir())
+        {
+            return Ok(None);
+        }
+        let path = Roots { files: base, linked: vec![] }.resolve(&RelPath::parse(&f.path)?)?.disk;
+        if recorded != Some(mtime_of(&path))
+            || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == f.size)
+            || self.version_blob(id, sha, f.size).is_err()
+        {
+            return Ok(None);
+        }
+        Ok(Some(f))
+    }
+
     pub fn read_bytes(&self, ws: &str, f: &File, version: Option<u32>, max: u64) -> Result<Vec<u8>> {
         let p = self.content_path(ws, f, version)?;
         let len = std::fs::metadata(&p)?.len();

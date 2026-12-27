@@ -92,8 +92,8 @@ async function selectChannel(page: Page, target: Conversation) {
   await page.getByRole("option", { name: target.title, exact: true }).click();
 }
 
-async function reviewForward(page: Page, chat: Conversation) {
-  await menu(page, "msg_reviewed").click();
+async function reviewForward(page: Page, chat: Conversation, id = "msg_reviewed") {
+  await menu(page, id).click();
   await page.getByRole("menuitem", { name: sendToChannel }).click();
   await selectChannel(page, chat);
   await dialog(page).getByRole("button", { name: "Review message" }).click();
@@ -126,7 +126,7 @@ async function source(app: Stage, ws: string) {
   return chat;
 }
 
-test("a member reviews the exact text and audience before forwarding to one internal channel", async ({
+test("a member reviews the exact text, file revisions and audience before forwarding to one internal channel", async ({
   fresh: app,
   page,
 }) => {
@@ -161,7 +161,14 @@ test("a member reviews the exact text and audience before forwarding to one inte
   await expect(preview).toContainText(target.title);
   await expect(preview).toContainText("Nia · Member");
   await expect(preview).toContainText("Dev · Viewer");
-  await expect(preview).not.toContainText(/Private/);
+  await expect(preview).not.toContainText(/Private (earlier note|reasoning|tool result|comment)/);
+  await expect(preview.getByRole("list", { name: "Attachments" })).toContainText("Private swatch.png");
+  await expect(preview.getByRole("list", { name: "Attachments" })).toContainText("Version 1");
+  await expect(preview.getByRole("img", { name: "Private swatch.png" })).toBeVisible();
+  const sourceFile = (await messages(app, original))
+    .find((m) => m.id === "msg_reviewed")!
+    .parts.find((p) => p.type === "file")!;
+  const { type: _type, ...attachment } = sourceFile;
   await expect(messages(app, target)).resolves.toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
@@ -173,7 +180,7 @@ test("a member reviews the exact text and audience before forwarding to one inte
   await expect(dialog(page)).toHaveCount(0);
   await expect(messages(app, target)).resolves.toMatchObject([
     {
-      parts: [{ type: "team_post", text: words }],
+      parts: [{ type: "team_post", text: words, attachments: [attachment] }],
       sender: { kind: "person", device_id: nia.id },
       run_id: null,
       reply_to: null,
@@ -184,7 +191,9 @@ test("a member reviews the exact text and audience before forwarding to one inte
   await expect(app.call("messages.queue", { conversation_id: target.id }, ws)).resolves.toEqual([]);
   expect(app.ai.asked).toEqual([]);
   await visit(app, page, target);
-  await expect(page.getByRole("article").filter({ hasText: words })).toBeVisible();
+  const posted = page.getByRole("article").filter({ hasText: words });
+  await expect(posted).toBeVisible();
+  await expect(posted.getByRole("img", { name: "Private swatch.png" })).toBeVisible();
 });
 
 test("a changed audience or revoked workspace grant invalidates a forward review", async ({
@@ -199,7 +208,7 @@ test("a changed audience or revoked workspace grant invalidates a forward review
   await reviewForward(page, target);
   await actor(app, ws, "Ravi", "viewer");
   await dialog(page).getByRole("button", { name: "Forward message" }).click();
-  await expect(dialog(page).getByRole("alert")).toContainText("The channel or team changed");
+  await expect(dialog(page).getByRole("alert")).toContainText("The message, channel or access changed");
   await expect(messages(app, target)).resolves.toEqual([]);
   await dialog(page).getByRole("button", { name: "Review message" }).click();
   await expect(dialog(page).getByRole("region", { name: "Forward preview" })).toContainText("Ravi");
@@ -216,6 +225,33 @@ test("a changed audience or revoked workspace grant invalidates a forward review
   await app.call("devices.set_workspaces", { id: mina.id, workspaces: [elsewhere] });
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByText(revised, { exact: true })).toHaveCount(0);
+  await expect(messages(app, target)).resolves.toEqual([]);
+});
+
+test("an attachment-only message stops forwarding when its file changes after review", async ({
+  fresh: app,
+  page,
+}) => {
+  const ws = await app.workspace("Fictional fabric workshop");
+  const nia = await actor(app, ws, "Nia");
+  const original = await room(app, ws, "Swatch channel");
+  const target = await room(app, ws, "Sewing channel");
+  const file = await photo(app, ws, "Wool swatch.png");
+  storeMessage(app, original, "msg_swatch", [file]);
+
+  await nia.open(page, original);
+  await reviewForward(page, target, "msg_swatch");
+  const preview = dialog(page).getByRole("region", { name: "Forward preview" });
+  await expect(preview.getByRole("list", { name: "Attachments" })).toContainText("Version 1");
+  await photo(app, ws, file.name, 120);
+  await dialog(page).getByRole("button", { name: "Forward message" }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("A file changed or is unavailable");
+  await expect(preview).toHaveCount(0);
+  await expect(messages(app, target)).resolves.toEqual([]);
+
+  await dialog(page).getByRole("button", { name: "Review message" }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("A file changed or is unavailable");
+  await expect(preview).toHaveCount(0);
   await expect(messages(app, target)).resolves.toEqual([]);
 });
 
@@ -244,6 +280,8 @@ test("Hindi backdrop settings stay on this device and in the chosen conversation
   await expect(hindi.getByRole("region", { name: "फ़ॉरवर्ड किए जाने वाले संदेश का पूर्वावलोकन" })).toContainText(
     words,
   );
+  await expect(hindi.getByText("संस्करण 1", { exact: false })).toBeVisible();
+  await expect(hindi.getByRole("img", { name: "Private swatch.png" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.keyboard.press("Escape");
   await expect(hindi).toHaveCount(0);

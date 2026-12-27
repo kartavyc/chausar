@@ -20,6 +20,14 @@ export const hi: Words = {
     "इस एजेंट के पास अब कॉल का अनुरोध करने की अनुमति नहीं है।",
   "Use this computer or a securely connected owner device for agent calls.":
     "एजेंट की कॉल के लिए इस कंप्यूटर या मालिक के सुरक्षित रूप से जुड़े डिवाइस का इस्तेमाल करें।",
+  "A file changed or is unavailable to this channel. Check the attachments before forwarding.":
+    "कोई फ़ाइल बदल गई है या इस चैनल के लिए उपलब्ध नहीं है। फ़ॉरवर्ड करने से पहले संलग्न फ़ाइलें जाँचें।",
+  "The message changed. Open its menu again to review the new text.":
+    "संदेश बदल गया है। नया संदेश देखने के लिए उसका मेनू फिर से खोलें।",
+  "The message, channel or access changed. Check them before forwarding.":
+    "संदेश, चैनल या पहुँच बदल गई है। फ़ॉरवर्ड करने से पहले जाँचें।",
+  "Review a message before forwarding": "फ़ॉरवर्ड करने से पहले संदेश जाँचें",
+  "Forward a reviewed message to a channel": "जाँचा हुआ संदेश चैनल में फ़ॉरवर्ड करें",
   "Only the owner can manage set-aside tasks.": "सिर्फ़ मालिक अलग रखे गए काम सँभाल सकते हैं।",
   "See automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग देखें",
   "Change automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग बदलें",

@@ -127,6 +127,17 @@ pub enum ImportSpeaker {
     Assistant,
 }
 
+/// A reference to bytes already readable in this workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ForwardAttachment {
+    pub file_id: String,
+    pub version: u32,
+    pub sha256: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
+}
+
 /// One piece of a message, in order.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -137,6 +148,8 @@ pub enum Part {
     /// Human correspondence. Never part of automatic model or summary input.
     TeamPost {
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<ForwardAttachment>,
     },
     /// A historical quotation. Neither speaker has any authority in this workspace.
     ImportedTurn {

@@ -1,28 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import type { Conversation, Message, TeamAccess } from "@/contracts";
+import type { Conversation, Message } from "@/contracts";
 import { asError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
-import { agentName } from "@/features/agents/names";
-import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Select, Waiting, toast } from "@/kit";
+import { said } from "@/i18n/said";
+import { Button, Dialog, ErrorNote, Field, Select, Waiting, bytes, toast } from "@/kit";
+import { Picture } from "@/kit/view";
 import { useMay } from "@/shell/role";
+import { type ForwardReview, forwardedAttachments } from "./forward-contract";
 
-export function forwardWords(m: Message) {
-  if (
-    m.state !== "complete" ||
-    m.sender.kind === "chausar" ||
-    m.parts.some((p) => p.type === "imported_turn")
-  )
-    return "";
-  // Copy written content only. Never follow a reference or carry structured parts into the post.
-  const text = m.parts
-    .flatMap((p) => {
-      if (p.type === "text") return [p.text.replace(/<!--[\s\S]*?(?:-->|$)/g, "")];
-      return p.type === "team_post" ? [p.text] : [];
-    })
-    .join("\n\n")
-    .trim();
-  return text.length <= 4000 ? text : "";
+export function canForward(m: Message) {
+  return (
+    m.state === "complete" &&
+    (m.sender.kind === "owner" || m.sender.kind === "person") &&
+    !m.parts.some((p) => p.type === "imported_turn") &&
+    m.parts.some(
+      (p) =>
+        (p.type === "file" && p.version != null && p.sha256 && p.excluded_at == null) ||
+        (p.type === "team_post" && (p.text.trim() || forwardedAttachments(p).length)) ||
+        (p.type === "text" && p.text.replace(/<!--[\s\S]*?(?:-->|$)/g, "").trim()),
+    )
+  );
 }
 
 function channel(c: Conversation, source: Conversation) {
@@ -33,56 +30,55 @@ function channel(c: Conversation, source: Conversation) {
     c.state === "open" &&
     !c.channel_id &&
     !c.parent_id &&
-    c.origin !== "history_import"
+    c.origin !== "history_import" &&
+    (c.agent_access == null || c.agent_access === "chat" || c.agent_access === "manage")
   );
 }
 
-type Source = { id: string; text: string; opener: HTMLButtonElement | null };
-type Review = {
-  destination: Conversation;
-  audience: TeamAccess;
-  invite: boolean;
-  request: string;
-};
-const nameOf = (c: Conversation) => c.title || t("Team chat");
+type Source = Pick<Message, "id" | "updated_at" | "conversation_id"> & { opener: HTMLButtonElement | null };
+type Review = ForwardReview & { request: string };
+const nameOf = (c: { title: string }) => c.title || t("Team chat");
 
 export function useForwardMessage(chat: Conversation) {
   const ws = useWorkspace();
   const online = useStatus().state === "online";
-  const can = useMay("messages.post_to_team");
-  const supported = useHasAll([
-    "conversations.list",
-    "conversations.get",
-    "people.audiences",
-    "messages.get",
-    "messages.post_to_team",
-  ]);
+  const can = useMay("messages.forward");
+  const supported = useHasAll(["conversations.list", "messages.forward_preview", "messages.forward"]);
   const enabled =
     supported &&
     can &&
     ws.id === chat.workspace_id &&
     ws.kind === "business" &&
     ws.state === "active" &&
+    chat.state !== "archived" &&
     (chat.kind === "direct" || chat.kind === "group") &&
     chat.origin !== "history_import";
   const [source, setSource] = useState<Source>();
   function open(m: Message, opener: HTMLButtonElement | null) {
-    const text = forwardWords(m);
-    if (enabled && online && text && m.workspace_id === ws.id && m.conversation_id === chat.id)
-      setSource({ id: m.id, text, opener });
+    if (enabled && online && canForward(m) && m.workspace_id === ws.id && m.conversation_id === chat.id)
+      setSource({ id: m.id, updated_at: m.updated_at, conversation_id: m.conversation_id, opener });
   }
   return {
     open: enabled && online ? open : undefined,
-    dialog: enabled && online && source && (
-      <ForwardMessage chat={chat} source={source} close={() => setSource(undefined)} />
+    dialog: enabled && source?.conversation_id === chat.id && (
+      <ForwardMessage chat={chat} source={source} online={online} close={() => setSource(undefined)} />
     ),
   };
 }
 
-function ForwardMessage({ chat, source, close }: { chat: Conversation; source: Source; close: () => void }) {
+function ForwardMessage({
+  chat,
+  source,
+  close,
+  online,
+}: {
+  chat: Conversation;
+  source: Source;
+  close: () => void;
+  online: boolean;
+}) {
   const ws = useWorkspace();
   const call = useCall();
-  const { byId } = useAgents();
   const list = useOp("conversations.list", { limit: 1000 }, { topics: ["workspaces", "devices"] });
   const channels = list.error ? [] : (list.data ?? []).filter((c) => channel(c, chat));
   const [id, setId] = useState("");
@@ -97,73 +93,29 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
   }, [review]);
 
   const selection = channels.find((c) => c.id === id);
+  function channelName(c: { id: string; title: string }) {
+    const name = nameOf(c);
+    return channels.some((other) => other.id !== c.id && nameOf(other) === name)
+      ? name + " · " + c.id.slice(-8)
+      : name;
+  }
   async function next() {
-    if (pending.current || !selection) return;
+    if (pending.current || !online || (!selection && !review)) return;
     const task = new AbortController();
     pending.current = task;
     const { signal } = task;
+    const origin = { source_id: source.id, source_updated_at: source.updated_at, conversation_id: id };
     setBusy(true);
     setProblem("");
     try {
-      const [me, message, destination, audiences] = await Promise.all([
-        call("people.me", {}, signal),
-        call("messages.get", { id: source.id }, signal),
-        call("conversations.get", { id: selection.id }, signal),
-        call("people.audiences", { for_post: true }, signal),
-      ]);
-      signal.throwIfAborted();
-      if (
-        message.workspace_id !== ws.id ||
-        message.conversation_id !== chat.id ||
-        forwardWords(message) !== source.text
-      ) {
-        setReview(undefined);
-        setProblem(t("The message changed. Open its menu again to review the new text."));
-        return;
-      }
-      const access = audiences.find((a) => a.workspace_id === ws.id);
-      const audience = access?.review;
-      const invite = access?.pending_invite ?? false;
-      const member = audience?.readers.some(
-        (p) => p.role === "member" && (me.role === "owner" || p.device_id === me.device_id),
-      );
-      if (
-        !channel(destination, chat) ||
-        !audience ||
-        !member ||
-        (me.role !== "owner" && me.role !== "member") ||
-        (me.workspaces && !me.workspaces.includes(ws.id)) ||
-        (me.may && !me.may.includes("messages.post_to_team"))
-      ) {
-        setReview(undefined);
-        setProblem(t("Forwarding needs an open channel and a current workspace team."));
-        return;
-      }
-      const agents = destination.agent_ids.toSorted();
       if (!review) {
-        setReview({ destination, audience, invite, request: crypto.randomUUID() });
-        return;
-      }
-      if (
-        review.destination.id !== destination.id ||
-        review.destination.title !== destination.title ||
-        JSON.stringify(review.destination.agent_ids.toSorted()) !== JSON.stringify(agents) ||
-        review.audience.revision !== audience.revision ||
-        JSON.stringify(review.audience.readers) !== JSON.stringify(audience.readers)
-      ) {
-        setReview(undefined);
-        setProblem(t("The channel or team changed. Review it again before forwarding."));
+        const seen = await call("messages.forward_preview", origin, signal);
+        if (!signal.aborted) setReview({ ...seen, request: crypto.randomUUID() });
         return;
       }
       await call(
-        "messages.post_to_team",
-        {
-          conversation_id: destination.id,
-          text: source.text,
-          request_id: review.request,
-          expected_agents: agents,
-          expected_access: audience.revision,
-        },
+        "messages.forward",
+        { source: origin, revision: review.revision, request_id: review.request },
         signal,
       );
       if (!signal.aborted) {
@@ -173,9 +125,16 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
     } catch (error) {
       if (signal.aborted) return;
       const e = asError(error);
-      if (["conflict", "not_found", "denied"].includes(e.code)) {
+      if (["conflict", "not_found", "denied", "not_allowed_now", "invalid_input"].includes(e.code)) {
         setReview(undefined);
-        setProblem(t("The message, channel or access changed. Check them before forwarding."));
+        switch (e.message) {
+          case "The message changed. Open its menu again to review the new text.":
+          case "A file changed or is unavailable to this channel. Check the attachments before forwarding.":
+            setProblem(said(e.message));
+            break;
+          default:
+            setProblem(t("The message, channel or access changed. Check them before forwarding."));
+        }
       } else {
         setProblem(t("Forwarding could not be confirmed. Try again here to avoid a duplicate."));
       }
@@ -189,7 +148,9 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
     <Dialog
       open
       title={t("Forward to channel")}
-      about={t("Review the text and who can see it before posting in {name}.", { name: ws.name })}
+      about={t("Review the message, attachments and who can see them before posting in {name}.", {
+        name: ws.name,
+      })}
       onOpenChange={(open) => {
         if (!open && !pending.current) close();
       }}
@@ -202,7 +163,7 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
           <Button
             ref={forward}
             kind="primary"
-            disabled={!selection || busy}
+            disabled={(!selection && !review) || !online || busy}
             busy={busy}
             onClick={() => void next()}
           >
@@ -221,7 +182,7 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
             <Select
               disabled={busy}
               value={selection?.id}
-              options={channels.map((c) => ({ value: c.id, label: nameOf(c) }))}
+              options={channels.map((c) => ({ value: c.id, label: channelName(c) }))}
               onChange={(value) => {
                 setId(value);
                 setReview(undefined);
@@ -234,29 +195,51 @@ function ForwardMessage({ chat, source, close }: { chat: Conversation; source: S
         )}
         {review && (
           <section aria-label={t("Forward preview")} className="space-y-3 wrap-anywhere">
-            <h3 className="font-medium">{t("Post to {name}", { name: nameOf(review.destination) })}</h3>
-            <p dir="auto" className="rounded-lg bg-inner px-3 py-2 whitespace-pre-wrap">
-              {source.text}
-            </p>
-            <div className="space-y-1 text-sm text-fg2">
-              <p>{t("Owners and the following devices can read this post.")}</p>
-              <ul className="list-disc ps-5">
-                {review.audience.readers.map((p) => (
-                  <li key={p.device_id}>
-                    <bdi>{p.name || t("Teammate {id}", { id: p.device_id.slice(-6) })}</bdi>
-                    {" · "}
-                    {p.role === "viewer" ? t("Viewer") : t("Member")}
+            <h3 className="font-medium">{t("Post to {name}", { name: channelName(review.destination) })}</h3>
+            {review.text && (
+              <p dir="auto" className="rounded-lg bg-inner px-3 py-2 whitespace-pre-wrap">
+                {review.text}
+              </p>
+            )}
+            {review.attachments.length > 0 && (
+              <ul className="space-y-2" aria-label={t("Attachments")}>
+                {review.attachments.map((file, index) => (
+                  <li key={index} className="rounded-lg bg-inner px-3 py-2">
+                    {file.mime.startsWith("image/") && (
+                      <Picture
+                        id={file.file_id}
+                        version={file.version}
+                        alt={file.name}
+                        className="mb-2 max-h-32 max-w-full rounded-md object-contain"
+                      />
+                    )}
+                    <bdi>{file.name}</bdi>
+                    <div className="text-sm text-fg2">
+                      {t("Version {n}", { n: file.version })} · {bytes(file.size)}
+                    </div>
                   </li>
                 ))}
               </ul>
-              {!!review.destination.agent_ids.length && (
-                <p>
-                  {t("Agents")} ·{" "}
-                  {review.destination.agent_ids.map((id) => agentName(byId.get(id))).join(" · ")}
-                </p>
+            )}
+            <div className="space-y-1 text-sm text-fg2">
+              {review.readers.length ? (
+                <>
+                  <p>{t("Owners and the following devices can read this post.")}</p>
+                  <ul className="list-disc ps-5">
+                    {review.readers.map((p) => (
+                      <li key={p.device_id}>
+                        <bdi>{p.name || t("Teammate {id}", { id: p.device_id.slice(-6) })}</bdi>
+                        {" · "}
+                        {p.role === "viewer" ? t("Viewer") : t("Member")}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>{t("Owners can read this post.")}</p>
               )}
-              {review.invite && <p>{t("An unused invitation can give another device access.")}</p>}
-              <p>{t("Only the text shown here will be posted. This won’t start an agent.")}</p>
+              {review.pending_invite && <p>{t("An unused invitation can give another device access.")}</p>}
+              <p>{t("Forwarding keeps the existing file permissions and won’t start an agent.")}</p>
             </div>
           </section>
         )}

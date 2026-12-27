@@ -119,6 +119,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("messages.send", Agents(Chat)),
         ("messages.start_with_skills", Agents(Chat)),
         ("messages.post_to_team", Agents(Chat)),
+        ("messages.forward_preview", Agents(View)),
+        ("messages.forward", Agents(View)),
         ("messages.answer", Agents(Chat)),
         ("messages.local_file_request", Agents(Chat)),
         ("messages.answer_local_file", Agents(Chat)),
@@ -225,7 +227,8 @@ impl Kernel {
             _ => Ok(None),
         }
     }
-    fn scope_in(&self, c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
+    /// Resolve the grant from the same snapshot as the records it protects.
+    pub fn scope_in(&self, c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
         self.db().agent_scope.map_or(Ok(None), |f| f(c, device, ws))
     }
     /// Whose `id` is. An error counts as an agent nobody was given.
