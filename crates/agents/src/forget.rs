@@ -50,7 +50,8 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     let names = providers(tx, ws)?;
     for c in strings(
         tx,
-        "SELECT DISTINCT s.conversation_id FROM agent_sessions s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=?",
+        "SELECT DISTINCT s.conversation_id FROM agent_session_history s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=?
+         UNION SELECT s.conversation_id FROM agent_sessions s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=?1",
         ws,
     )? {
         session::drop_all(tx, &c, None, None)?;
@@ -404,7 +405,7 @@ fn providers(tx: &Tx, ws: &str) -> Result<Vec<String>> {
     let ids = strings(
         tx,
         "SELECT DISTINCT provider FROM messages WHERE workspace_id=?1 AND provider IS NOT NULL
-         UNION SELECT s.provider_id FROM agent_sessions s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=?1",
+         UNION SELECT s.provider_id FROM agent_session_history s JOIN conversations c ON c.id=s.conversation_id WHERE c.workspace_id=?1",
         ws,
     )?;
     let name =

@@ -342,6 +342,15 @@ impl ProviderHub {
         }
         self.entry(id).map(|e| e.runtime).ok_or_else(|| Error::not_found("provider", id))
     }
+    /// Local removal needs the configured private home but does not need a sign-in.
+    pub fn history_runtime(&self, k: &Kernel, id: &str, session: &str) -> Result<Arc<dyn Runtime>> {
+        if let Some(e) = self.entry(id)
+            && e.runtime.removes_session_files(session)
+        {
+            return Ok(e.runtime);
+        }
+        self.runtime(k, id)
+    }
     /// One temporary, sessionless answer. Programs can keep local transcripts or have
     /// tools outside Chausar. Only the model API adapters can do this on a managed hub.
     /// Do not stream to a run or retry with a provider error that might quote the input.

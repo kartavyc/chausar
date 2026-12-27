@@ -256,7 +256,9 @@ export function ConversationMenu({
       onSelect: () =>
         void confirm({
           title: t("Delete this conversation?"),
-          about: t("Every message in it goes for good. Files and finished work stay."),
+          about: t(
+            "Every message in it goes for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
+          ),
           action: t("Delete"),
           danger: true,
         }).then((yes) => yes && remove.mutate({ id })),

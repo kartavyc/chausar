@@ -9,8 +9,8 @@ export const actionHi = {
   "Archive {name}?": "{name} को संग्रह में रखें?",
   "This stops current work. Chats and completed results stay.":
     "चल रहा काम रुक जाएगा। चैट और पूरे हो चुके नतीजे बने रहेंगे।",
-  "Direct chats, instructions and private memories will be deleted. The agent’s files stay.":
-    "सीधी चैट, निर्देश और निजी यादें मिट जाएँगी। एजेंट की फ़ाइलें बनी रहेंगी।",
+  "Direct chats, instructions and private memories will be deleted. The agent’s files stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.":
+    "सीधी चैट, निर्देश और निजी यादें मिट जाएँगी। एजेंट की फ़ाइलें बनी रहेंगी। Chausar एआई प्रदाताओं से चैट की कॉपियाँ मिटाने को कहता है। कुछ प्रदाता उन्हें संग्रह में रखते हैं या सहेजकर रखते हैं।",
   "New chat": "नई चैट",
   "Open in agent window": "एजेंट विंडो में खोलें",
   "Edit details": "विवरण बदलें",

@@ -11,6 +11,7 @@
 
 mod health;
 pub use health::SIGNED_OUT;
+mod history;
 mod start;
 mod stream;
 mod trouble;
@@ -523,16 +524,20 @@ impl Runtime for Claude {
 
     /// Claude Code has no command for this, so remove the file it keeps the conversation in.
     async fn forget(&self, session: &str) -> Result<bool> {
-        // One from the owner's own folder is still there, and they are told so.
-        if !ours(session) {
-            return Ok(false);
+        Ok(self.remove_session(session).await? == SessionRemoval::Deleted)
+    }
+
+    fn removes_session_files(&self, session: &str) -> bool {
+        ours(session) && history::valid_id(split(session).0)
+    }
+
+    async fn remove_session(&self, session: &str) -> Result<SessionRemoval> {
+        if !self.removes_session_files(session) {
+            return Ok(SessionRemoval::Retained);
         }
-        let (id, _) = split(session);
-        if let Some(t) = transcript(id, self.home()).await {
-            tokio::fs::remove_file(&t).await?;
-            let _ = tokio::fs::remove_dir_all(t.with_extension("")).await; // its helpers' conversations
-        }
-        Ok(true)
+        let id = split(session).0.to_owned();
+        let home = self.home().to_owned();
+        tokio::task::spawn_blocking(move || history::remove(&home, &id)).await?
     }
 }
 

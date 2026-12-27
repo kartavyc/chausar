@@ -314,6 +314,14 @@ impl Steering {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionRemoval {
+    Deleted,
+    Archived,
+    Retained,
+}
+
 #[async_trait]
 pub trait Runtime: Send + Sync {
     fn capabilities(&self) -> Capabilities;
@@ -365,7 +373,15 @@ pub trait Runtime: Send + Sync {
     /// The conversation was deleted: remove the runtime's own copy of it too, where it keeps one.
     /// `false` means it has one and no way to delete it.
     async fn forget(&self, _session: &str) -> Result<bool> {
-        Ok(true)
+        Ok(false)
+    }
+    /// Report what happened to the provider copy, including when it was only archived.
+    async fn remove_session(&self, session: &str) -> Result<SessionRemoval> {
+        Ok(if self.forget(session).await? { SessionRemoval::Deleted } else { SessionRemoval::Retained })
+    }
+    /// True only for idempotent removal of files under this runtime's own home.
+    fn removes_session_files(&self, _session: &str) -> bool {
+        false
     }
 }
 

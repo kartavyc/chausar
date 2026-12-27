@@ -75,7 +75,11 @@ function DeleteHistoryChat({
         </>
       }
     >
-      <p>{t("Every message in it goes for good. Files and finished work stay.")}</p>
+      <p>
+        {t(
+          "Every message in it goes for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
+        )}
+      </p>
       {(chat.active.length > 0 || chat.queued > 0) && (
         <p className="mt-2">{t("Current replies will stop and queued messages will be removed.")}</p>
       )}

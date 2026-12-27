@@ -655,6 +655,30 @@ async fn forgetting_removes_that_conversation_and_nothing_else() {
     assert!(p.work().exists(), "only real ids are looked for");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn forgetting_never_follows_a_project_or_transcript_symlink() {
+    use std::{fs, os::unix::fs::symlink};
+
+    let p = Place::new();
+    let projects = p.dir.path().join("home/projects");
+    let outside = p.dir.path().join("outside");
+    let safe_project = projects.join("real");
+    fs::create_dir_all(&safe_project).unwrap();
+    fs::create_dir_all(outside.join(SESSION)).unwrap();
+    let name = format!("{SESSION}.jsonl");
+    fs::write(outside.join(&name), "outside transcript").unwrap();
+    fs::write(outside.join(SESSION).join("kept"), "outside helper").unwrap();
+    symlink(&outside, projects.join("linked")).unwrap();
+    symlink(outside.join(&name), safe_project.join(&name)).unwrap();
+    symlink(outside.join(SESSION), safe_project.join(SESSION)).unwrap();
+
+    let claude = p.claude("works");
+    assert!(!claude.forget(&format!("{SESSION}@chausar#0.0.0.0")).await.unwrap());
+    assert!(outside.join(&name).is_file() && outside.join(SESSION).join("kept").is_file());
+    assert!(safe_project.join(&name).is_symlink() && safe_project.join(SESSION).is_symlink());
+}
+
 /// Claude Code always gets Chausar's folder, and the owner's Anthropic profiles stay out of reach.
 #[tokio::test]
 async fn its_folder_is_ours_whatever_it_was_given() {

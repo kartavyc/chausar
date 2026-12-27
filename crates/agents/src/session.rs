@@ -4,41 +4,98 @@
 use crate::message;
 use crate::run::Run;
 use crate::types::Part;
-use chausar_kernel::job::Job;
-use chausar_kernel::{
-    Code, DAY, Error, JobCtx, JobHandler, Kernel, NewJob, Outcome, Result, SECOND, Setup, Tx,
-};
+use chausar_kernel::{Code, Error, JobCtx, JobHandler, NewJob, Outcome, Result, SECOND, Setup, Tx};
 use chausar_providers::ProviderHub;
-use chausar_providers::runtime::Usage;
+use chausar_providers::runtime::{SessionRemoval, Usage};
 use rusqlite::{OptionalExtension, params};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 const JOB: &str = "agents.leave_session";
 
-/// Ask the runtime to delete its copy, however long that takes: it may be busy or signed out.
+/// Ask the runtime to delete its copy after the turn that used it has settled.
 /// Only for sessions given up on purpose. A session id that merely changed can be the same session.
 pub fn leave(tx: &Tx, ws: &str, provider: &str, session: &str, conversation: Option<&str>) -> Result<()> {
-    let what = json!({ "provider_id": provider, "session": session, "conversation_id": conversation });
-    tx.enqueue(NewJob::new(ws, JOB, what).dedupe(format!("leave:{provider}:{session}")))?;
+    enqueue(tx, ws, provider, session, conversation, &[])
+}
+
+fn key(session: &str) -> &str {
+    session.rsplit_once('#').map_or(session, |(id, _)| id)
+}
+
+fn lane(provider: &str, session: &str) -> Result<String> {
+    Ok(format!("leave:{}", serde_json::to_string(&(provider, key(session)))?))
+}
+
+fn enqueue(
+    tx: &Tx,
+    ws: &str,
+    provider: &str,
+    session: &str,
+    conversation: Option<&str>,
+    runs: &[String],
+) -> Result<()> {
+    let what = json!({
+        "provider_id": provider, "session": session, "conversation_id": conversation, "runs": runs
+    });
+    // Every release records its own settling turns. A running job may already have seen
+    // the binding we are taking away, so reusing that job could lose this release.
+    tx.enqueue(NewJob::new(ws, JOB, what).lane(lane(provider, session)?))?;
     Ok(())
 }
+
+pub(super) fn leave_from_turn(tx: &Tx, run: &Run, provider: &str, session: &str) -> Result<()> {
+    enqueue(
+        tx,
+        &run.workspace_id,
+        provider,
+        session,
+        Some(&run.conversation_id),
+        std::slice::from_ref(&run.id),
+    )
+}
+
 /// Give up the sessions of a conversation: all of them, or one agent's, or that with one provider.
 pub fn drop_all(tx: &Tx, conversation: &str, agent: Option<&str>, provider: Option<&str>) -> Result<()> {
+    let runs = open_turns(tx, conversation, agent)?;
+    release(tx, conversation, agent, provider, &runs)
+}
+
+pub(super) fn open_turns(tx: &Tx, conversation: &str, agent: Option<&str>) -> Result<Vec<String>> {
     let mut q = tx.prepare_cached(
-        "SELECT c.workspace_id, s.provider_id, s.session FROM agent_sessions s JOIN conversations c ON c.id=s.conversation_id
-         WHERE s.conversation_id=?1 AND s.session IS NOT NULL AND (?2 IS NULL OR s.agent_id=?2) AND (?3 IS NULL OR s.provider_id=?3)",
+        "SELECT id FROM runs WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2)
+         AND (turn_open=1 OR state='working')",
+    )?;
+    Ok(q.query_map(params![conversation, agent], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(super) fn release(
+    tx: &Tx,
+    conversation: &str,
+    agent: Option<&str>,
+    provider: Option<&str>,
+    runs: &[String],
+) -> Result<()> {
+    let mut q = tx.prepare_cached(
+        "SELECT c.workspace_id, s.provider_id, min(s.session) FROM agent_session_history s
+         JOIN conversations c ON c.id=s.conversation_id
+         WHERE s.conversation_id=?1 AND (?2 IS NULL OR s.agent_id=?2) AND (?3 IS NULL OR s.provider_id=?3)
+         GROUP BY c.workspace_id,s.provider_id,s.session_key",
     )?;
     let all: Vec<(String, String, String)> = q
         .query_map(params![conversation, agent, provider], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for (ws, provider, session) in all {
-        leave(tx, &ws, &provider, &session, Some(conversation))?;
-    }
     tx.execute(
         "DELETE FROM agent_sessions WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2) AND (?3 IS NULL OR provider_id=?3)",
         params![conversation, agent, provider],
     )?;
+    tx.execute(
+        "DELETE FROM agent_session_history WHERE conversation_id=?1 AND (?2 IS NULL OR agent_id=?2) AND (?3 IS NULL OR provider_id=?3)",
+        params![conversation, agent, provider],
+    )?;
+    for (ws, provider, session) in all {
+        enqueue(tx, &ws, &provider, &session, Some(conversation), runs)?;
+    }
     Ok(())
 }
 
@@ -53,16 +110,17 @@ pub fn save(
     usage: Option<&Usage>,
     had: bool,
 ) -> Result<()> {
-    let cut: bool =
-        tx.query_row("SELECT turn<>? FROM runs WHERE id=?", params![run.turn, run.id], |r| r.get(0))?;
+    let cut: bool = tx
+        .query_row("SELECT turn<>? FROM runs WHERE id=?", params![run.turn, run.id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(true);
     let there: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=?)",
         [&run.conversation_id, &run.agent_id, provider],
         |r| r.get(0),
     )?;
     if cut || had && !there {
-        return session
-            .map_or(Ok(()), |s| leave(tx, &run.workspace_id, provider, s, Some(&run.conversation_id)));
+        return session.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
     }
     tx.execute(
         "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?1,?2,?3,?4,?5,coalesce(?6,'{}'),?7)
@@ -77,13 +135,16 @@ struct Left {
     provider_id: String,
     session: String,
     conversation_id: Option<String>,
+    #[serde(default)]
+    runs: Vec<String>,
 }
-/// Deleting was promised, so the owner hears when it did not happen: in that conversation, or when
-/// it is gone itself, in the latest one with the lead agent.
-fn kept(tx: &Tx, ws: &str, l: &Left) -> Result<()> {
+fn tell(tx: &Tx, ws: &str, l: &Left, outcome: SessionRemoval) -> Result<()> {
+    if outcome == SessionRemoval::Deleted {
+        return Ok(());
+    }
     let to: Option<String> = tx
         .query_row(
-            "SELECT id FROM conversations WHERE id=?1 UNION ALL
+            "SELECT id FROM conversations WHERE id=?1 AND workspace_id=?2 UNION ALL
              SELECT * FROM (SELECT c.id FROM conversations c JOIN conversation_agents m ON m.conversation_id=c.id JOIN agents a ON a.id=m.agent_id
              WHERE c.workspace_id=?2 AND c.kind='direct' AND a.lead=1 ORDER BY c.last_at DESC LIMIT 1) LIMIT 1",
             params![l.conversation_id, ws],
@@ -95,10 +156,15 @@ fn kept(tx: &Tx, ws: &str, l: &Left) -> Result<()> {
         .optional()
         .unwrap_or_default()
         .unwrap_or_else(|| l.provider_id.clone());
-    let text = format!(
-        "{name} could not delete its own copy of a conversation that was cleared here. It is still on this computer. Delete it in {name} itself."
-    );
-    tracing::warn!(provider = %l.provider_id, "a provider kept its copy of a deleted conversation");
+    let text = match outcome {
+        SessionRemoval::Deleted => return Ok(()),
+        SessionRemoval::Archived => format!(
+            "{name} archived its own copy of a conversation that was cleared here. The archive still exists in {name}."
+        ),
+        SessionRemoval::Retained => format!(
+            "{name} could not delete its own copy of a conversation that was cleared here. A copy may still be available in {name}."
+        ),
+    };
     let Some(to) = to else { return Ok(()) };
     let said: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=? AND sender='chausar' AND text=?)",
@@ -110,48 +176,121 @@ fn kept(tx: &Tx, ws: &str, l: &Left) -> Result<()> {
     }
     Ok(())
 }
+
+fn blockers(job: &JobCtx, l: &Left, lane: &str) -> Result<(bool, bool)> {
+    job.read(|c| {
+        let shared = c
+            .prepare_cached("SELECT 1 FROM agent_session_history WHERE provider_id=? AND session_key=?")?
+            .exists(params![l.provider_id, key(&l.session)])?;
+        // Different chats can release the same session before their turns have all ended.
+        let mut q = c.prepare_cached(
+            "SELECT value FROM jobs, json_each(jobs.payload,'$.runs')
+             WHERE lane=? AND state IN ('queued','running','waiting')",
+        )?;
+        let siblings = q.query_map([lane], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+        let driving = job.k.ext::<crate::run::live::Live>().map(|live| live.driving()).unwrap_or_default();
+        let busy = l.runs.iter().chain(&siblings).any(|id| driving.contains(id));
+        Ok((shared, busy))
+    })
+}
+
+fn earlier_result(job: &JobCtx, lane: &str) -> Result<Option<Outcome>> {
+    job.read(|c| {
+        let result: Option<Option<String>> = c
+            .query_row(
+                "SELECT result FROM jobs WHERE lane=? AND id<>? AND updated_at>=?
+             AND (state='failed' OR (state='done' AND json_extract(result,'$.history')<>'shared'))
+             ORDER BY updated_at DESC LIMIT 1",
+                params![lane, job.job.id, job.job.created_at],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match result {
+            Some(Some(result)) => Ok(Some(Outcome::Done(serde_json::from_str(&result)?))),
+            Some(None) => Err(unconfirmed()),
+            None => Ok(None),
+        }
+    })
+}
+
+fn unconfirmed() -> Error {
+    Error::new(Code::Conflict, "Provider history may still be available.")
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Attempt {
+    Finished(SessionRemoval),
+    Failed,
+}
+
+async fn remove_once(
+    job: &JobCtx,
+    runtime: &dyn chausar_providers::runtime::Runtime,
+    session: &str,
+) -> Result<Attempt> {
+    job.step("provider_outcome", || async {
+        // If the worker dies after dispatch, its next run must not repeat the provider action.
+        let first = job.k.db().write(|tx| {
+            Ok(tx.execute(
+                "INSERT OR IGNORE INTO job_steps(job_id,name,output,at) VALUES(?,'provider_dispatched','null',?)",
+                params![job.job.id, tx.now],
+            )? == 1)
+        })?;
+        if !first {
+            return Ok(Attempt::Failed);
+        }
+        Ok(match runtime.remove_session(session).await {
+            Ok(result) => Attempt::Finished(result),
+            Err(_) => Attempt::Failed,
+        })
+    })
+    .await
+}
+
 struct Leave;
 #[async_trait::async_trait]
 impl JobHandler for Leave {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let l: Left = job.payload()?;
-        // Not under a turn that is still using it.
-        let busy: bool = job.read(|c| {
-            Ok(c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND turn_open=1 AND state='working')",
-                [&l.conversation_id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .unwrap_or(false))
-        })?;
+        let lane = lane(&l.provider_id, &l.session)?;
+        let (shared, busy) = blockers(&job, &l, &lane)?;
         if busy {
             return Ok(Outcome::Again { at: job.k.now() + 5 * SECOND });
         }
-        let Some(hub) = job.k.ext::<ProviderHub>() else { return Outcome::done() };
-        match hub.runtime(&job.k, &l.provider_id) {
-            Ok(r) => {
-                if !r.forget(&l.session).await? {
-                    job.k.db().write(|tx| kept(tx, job.workspace()?, &l))?;
-                }
-            }
-            // It can only be deleted once the provider is connected again.
-            Err(e) if matches!(e.code, Code::AuthRequired | Code::Missing) => {
-                return Ok(Outcome::Wait {
-                    key: format!("provider:{}", l.provider_id),
-                    until: Some(job.k.now() + DAY),
-                });
-            }
-            Err(e) if e.code == Code::NotFound => job.k.db().write(|tx| kept(tx, job.workspace()?, &l))?,
-            Err(e) => return Err(e),
+        if shared {
+            return Ok(Outcome::Done(json!({"history": "shared"})));
         }
-        Outcome::done()
-    }
-    async fn gave_up(&self, k: &Kernel, job: &Job, e: &Error) {
-        let told = serde_json::from_value(job.payload.clone()).map_err(Error::from).and_then(|l: Left| {
-            k.db().write(|tx| kept(tx, job.workspace_id.as_deref().unwrap_or_default(), &l))
-        });
-        tracing::warn!(error = ?e, ?told, "a deleted conversation may still be with a provider");
+        if let Some(earlier) = earlier_result(&job, &lane)? {
+            return Ok(earlier);
+        }
+        let runtime = job
+            .k
+            .ext::<ProviderHub>()
+            .and_then(|hub| hub.history_runtime(&job.k, &l.provider_id, &l.session).ok());
+        let attempt = match runtime {
+            None => Attempt::Finished(SessionRemoval::Retained),
+            Some(r) if r.removes_session_files(&l.session) => match r.remove_session(&l.session).await {
+                Ok(outcome) => Attempt::Finished(outcome),
+                Err(_) if job.job.attempts < job.job.max_attempts => {
+                    return Err(Error::new(
+                        Code::Unavailable,
+                        "The provider’s local history could not be removed.",
+                    ));
+                }
+                Err(_) => Attempt::Failed,
+            },
+            Some(r) => remove_once(&job, r.as_ref(), &l.session).await?,
+        };
+        let outcome = match attempt {
+            Attempt::Finished(outcome) => outcome,
+            Attempt::Failed => SessionRemoval::Retained,
+        };
+        job.k.db().write(|tx| tell(tx, job.workspace()?, &l, outcome))?;
+        if matches!(attempt, Attempt::Failed) {
+            return Err(unconfirmed());
+        }
+        Ok(Outcome::Done(json!({"history": outcome})))
     }
 }
 pub(crate) fn register(s: &mut Setup) {

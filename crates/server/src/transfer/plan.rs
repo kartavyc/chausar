@@ -53,6 +53,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("agent_call_preferences", THIS_COMPUTER),
     ("agent_calls", HISTORY),
     ("agent_portraits", Data),
+    ("agent_session_history", THIS_COMPUTER),
     (
         "agent_sessions",
         Stays {
@@ -660,7 +661,7 @@ impl Plan {
     /// A condition true for rows of `table` that belong to workspace `?1`.
     pub fn belongs(&self, table: &str) -> Option<String> {
         let t = self.get(table)?;
-        Some(match &t.route {
+        let belongs = match &t.route {
             Route::Own { col } => format!("\"{col}\"=?1"),
             Route::Child { col, parent, parent_col } => {
                 format!(
@@ -681,6 +682,10 @@ impl Plan {
             Route::Index { parent, rowid } => {
                 format!("rowid IN (SELECT \"{rowid}\" FROM \"{parent}\" WHERE {})", self.belongs(parent)?)
             }
+        };
+        Some(match table {
+            "jobs" => format!("{belongs} AND kind<>'agents.leave_session'"),
+            _ => belongs,
         })
     }
     /// What stays, in the owner's words, each reason once.

@@ -153,7 +153,7 @@ export function useAgentActions(detail = false) {
             void confirm({
               title: t("Delete {name}?", { name: agentName(a) }),
               about: t(
-                "Direct chats, instructions and private memories will be deleted. The agent’s files stay.",
+                "Direct chats, instructions and private memories will be deleted. The agent’s files stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
               ),
               action: t("Delete"),
               danger: true,

@@ -548,12 +548,18 @@ impl Turn<'_> {
     fn let_go(&self, session: Option<&str>, why: &str) -> Result<()> {
         self.writer.close(MessageEvent::Stop, Some(why))?;
         self.k.db().write(|tx| {
-            if let Some(s) = session.filter(|_| get(tx, &self.run.id).is_ok_and(|r| r.turn != self.run.turn))
-            {
-                let (ws, conv) = (&self.run.workspace_id, &self.run.conversation_id);
-                session::leave(tx, ws, &self.r.provider_id, s, Some(conv))?;
+            let run = match get(tx, &self.run.id) {
+                Ok(run) => Some(run),
+                Err(e) if e.code == Code::NotFound => None,
+                Err(e) => return Err(e),
+            };
+            if let Some(s) = session.filter(|_| run.as_ref().is_none_or(|r| r.turn != self.run.turn)) {
+                session::leave_from_turn(tx, &self.run, &self.r.provider_id, s)?;
             }
-            self.count(tx)
+            if run.is_some() {
+                self.count(tx)?;
+            }
+            Ok(())
         })
     }
     fn save_session(
@@ -566,9 +572,7 @@ impl Turn<'_> {
     ) -> Result<()> {
         let chat = &self.run.conversation_id;
         if conversation::history_changed_since(tx, chat, told.history_mark)? {
-            return id.map_or(Ok(()), |id| {
-                session::leave(tx, &self.run.workspace_id, &self.r.provider_id, id, Some(chat))
-            });
+            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
         session::save(tx, &self.run, &self.r.provider_id, id, seen, usage, self.had)
     }

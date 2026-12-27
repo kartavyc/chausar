@@ -3,10 +3,14 @@ mod common;
 use chausar_kernel::testkit::eventually;
 use chausar_kernel::{Code, Error};
 use chausar_providers::ProviderHub;
-use chausar_providers::runtime::{Capabilities, Ended, ModelInfo, Runtime, TurnEvent, TurnRequest};
+use chausar_providers::runtime::{
+    Capabilities, Ended, ModelInfo, Runtime, SessionRemoval, TurnEvent, TurnRequest,
+};
 use chausar_providers::testkit::{Scripted, answer, data};
 use common::*;
+use rusqlite::params;
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -131,6 +135,7 @@ async fn the_owner_hears_when_a_copy_could_not_be_deleted() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(gave_up(), "it is tried for a while and not for ever");
+    assert_eq!(cleaning(&d, "scripted_1"), ("failed".into(), 1));
     tokio::time::sleep(Duration::from_millis(200)).await;
     let said = d.said(&conv).await;
     let told: Vec<&String> = said.iter().filter(|m| m.contains("could not delete its own copy")).collect();
@@ -157,6 +162,260 @@ async fn the_owner_hears_at_once_when_a_provider_has_no_way_to_delete() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{said:#?}");
+}
+
+fn bind(d: &Desk, chat: &str, agent: &str, provider: &str, session: &str) {
+    d.k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at)
+             VALUES(?,?,?,?,0,'{}',?) ON CONFLICT DO UPDATE SET session=excluded.session",
+            params![chat, agent, provider, session, tx.now],
+        )?;
+        Ok(())
+    }).unwrap();
+}
+
+fn cleaning(d: &Desk, session: &str) -> (String, i64) {
+    use rusqlite::OptionalExtension;
+    d.k.db().read(|c| {
+        Ok(c.query_row(
+            "SELECT state,attempts FROM jobs WHERE kind='agents.leave_session' AND json_extract(payload,'$.session')=?",
+            [session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).optional()?.unwrap_or_default())
+    }).unwrap()
+}
+
+async fn in_chat(d: &Desk, agents: &[&str]) -> String {
+    id(&d.ok("conversations.create", json!({"agent_ids":agents})).await)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_an_agent_cleans_its_old_sessions_and_preserves_shared_and_unrelated_chats() {
+    let d = Desk::new(Scripted::echo()).await;
+    let doomed = d.agent("Mira").await;
+    let other = id(&d.lead().await);
+    let first = in_chat(&d, &[&doomed]).await;
+    let second = in_chat(&d, &[&doomed]).await;
+    let shared = in_chat(&d, &[&doomed, &other]).await;
+    let unrelated = in_chat(&d, &[&other]).await;
+    bind(&d, &first, &doomed, "scripted", "old");
+    bind(&d, &first, &doomed, "scripted", "first");
+    bind(&d, &second, &doomed, "scripted", "shared-id#old");
+    bind(&d, &second, &doomed, "scripted", "second");
+    bind(&d, &shared, &doomed, "scripted", "shared-id#new");
+    bind(&d, &shared, &other, "scripted", "teammate");
+    bind(&d, &unrelated, &other, "scripted", "unrelated");
+
+    d.ok("agents.remove", json!({"id":doomed})).await;
+    forgotten(&d, &["old", "first", "second"]).await;
+    eventually("shared session is skipped", || cleaning(&d, "shared-id#old").0 == "done").await;
+    for chat in [&first, &second] {
+        assert_eq!(d.call("conversations.get", json!({"id":chat})).await.unwrap_err().code, Code::NotFound);
+    }
+    for chat in [&shared, &unrelated] {
+        d.ok("conversations.get", json!({"id":chat})).await;
+    }
+    let mut removed = d.brain.forgotten();
+    removed.sort();
+    assert_eq!(removed, ["first", "old", "second"]);
+    assert_eq!(kept(&d), 3);
+
+    d.ok("conversations.remove", json!({"id":shared})).await;
+    forgotten(&d, &["shared-id#new", "teammate"]).await;
+    assert_eq!(kept(&d), 1);
+    assert!(!d.brain.forgotten().iter().any(|s| s == "unrelated"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_provider_session_requires_fresh_review_before_history_is_deleted() {
+    let d = Desk::new(Scripted::echo()).await;
+    let lead = id(&d.lead().await);
+    let chat = d.chat().await;
+    bind(&d, &chat, &lead, "scripted", "before-review");
+    let agent = chausar_kernel::testkit::agent(&d.k, &lead);
+    let ask = agent.call("conversations.remove", json!({"id":chat})).await.unwrap_err();
+    assert_eq!(ask.code, Code::ApprovalRequired);
+    let approval_id = ask.data.unwrap()["approval_id"].as_str().unwrap().to_owned();
+    let approval = d.ok("approvals.get", json!({"id":approval_id})).await;
+    bind(&d, &chat, &lead, "scripted", "after-review");
+    let answer = d
+        .call("approvals.answer", json!({"id":approval_id,"approve":true,"seen":approval["facts"]["bound"]}))
+        .await;
+    if answer.is_ok() {
+        eventually("approval to finish", || {
+            d.k.db()
+                .read(|c| {
+                    Ok(c.query_row(
+                        "SELECT state<>'approved' FROM approvals WHERE id=?",
+                        [&approval_id],
+                        |r| r.get::<_, bool>(0),
+                    )?)
+                })
+                .unwrap()
+        })
+        .await;
+    }
+    d.ok("conversations.get", json!({"id":chat})).await;
+    assert_eq!(kept(&d), 1);
+    assert_eq!(cleaning(&d, "before-review"), (String::new(), 0));
+    assert_eq!(cleaning(&d, "after-review"), (String::new(), 0));
+}
+
+struct LocalHistory {
+    brain: Arc<Scripted>,
+    files: PathBuf,
+}
+
+#[async_trait::async_trait]
+impl Runtime for LocalHistory {
+    fn capabilities(&self) -> Capabilities {
+        self.brain.capabilities()
+    }
+
+    async fn models(&self) -> chausar_kernel::Result<Vec<ModelInfo>> {
+        self.brain.models().await
+    }
+
+    async fn turn(
+        &self,
+        r: TurnRequest,
+        events: tokio::sync::mpsc::Sender<TurnEvent>,
+    ) -> chausar_kernel::Result<Ended> {
+        self.brain.turn(r, events).await
+    }
+
+    fn removes_session_files(&self, session: &str) -> bool {
+        matches!(session, "locked" | "still-locked" | "older")
+    }
+
+    async fn remove_session(&self, session: &str) -> chausar_kernel::Result<SessionRemoval> {
+        if !self.removes_session_files(session) {
+            return Ok(SessionRemoval::Archived);
+        }
+        match std::fs::remove_file(self.files.join(session)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(SessionRemoval::Deleted),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clearing_a_chat_reports_archive_and_retries_only_owned_files_across_restart() {
+    use std::fs;
+    let mut d = Desk::new(Scripted::echo()).await;
+    let other = d.chat().await;
+    let chat = d.chat().await;
+    let lead = id(&d.lead().await);
+    let files = d.home.root().join("fixture-history");
+    fs::create_dir_all(files.join("locked")).unwrap();
+    fs::create_dir_all(files.join("still-locked")).unwrap();
+    fs::write(files.join("older"), "older transcript").unwrap();
+    fs::write(files.join("unrelated"), "unrelated transcript").unwrap();
+    let runtime = Arc::new(LocalHistory { brain: d.brain.clone(), files: files.clone() });
+    d.k.ext::<ProviderHub>().unwrap().add("files", "Fixture files", runtime.clone());
+    bind(&d, &chat, &lead, "files", "older");
+    bind(&d, &chat, &lead, "files", "locked");
+    bind(&d, &chat, &lead, "files", "still-locked");
+    bind(&d, &chat, &lead, "files", "archive-only");
+    bind(&d, &other, &lead, "files", "unrelated");
+    d.ok("conversations.remove", json!({"id":chat})).await;
+    eventually("both file failures and archive outcome to be recorded", || {
+        cleaning(&d, "locked") == ("queued".into(), 1)
+            && cleaning(&d, "still-locked") == ("queued".into(), 1)
+            && cleaning(&d, "archive-only") == ("done".into(), 1)
+            && cleaning(&d, "older") == ("done".into(), 1)
+    })
+    .await;
+    assert!(!files.join("older").exists());
+    fs::remove_dir(files.join("locked")).unwrap();
+    fs::write(files.join("locked"), "unlocked transcript").unwrap();
+    d = d.restart().await;
+    d.k.ext::<ProviderHub>().unwrap().add("files", "Fixture files", runtime);
+    eventually("retry to finish and give up on the inaccessible file", || {
+        d.clock.advance(60 * 60_000);
+        cleaning(&d, "locked") == ("done".into(), 2) && cleaning(&d, "still-locked") == ("failed".into(), 5)
+    })
+    .await;
+    assert!(!files.join("locked").exists());
+    assert!(files.join("still-locked").is_dir() && files.join("unrelated").is_file());
+    assert_eq!(cleaning(&d, "archive-only"), ("done".into(), 1));
+    let said = d.said(&other).await;
+    assert!(
+        said.iter().any(|line| line.contains("archived its own copy") && line.contains("still exists")),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|line| line.contains("A copy may still be available")), "{said:?}");
+}
+
+struct Stopping {
+    brain: Arc<Scripted>,
+    stopped: tokio::sync::Notify,
+    finish: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl Runtime for Stopping {
+    fn capabilities(&self) -> Capabilities {
+        self.brain.capabilities()
+    }
+
+    async fn models(&self) -> chausar_kernel::Result<Vec<ModelInfo>> {
+        self.brain.models().await
+    }
+
+    async fn turn(
+        &self,
+        r: TurnRequest,
+        events: tokio::sync::mpsc::Sender<TurnEvent>,
+    ) -> chausar_kernel::Result<Ended> {
+        events.send(TurnEvent::Started { session: Some("in-use".into()), model: r.model }).await.unwrap();
+        r.cancel.cancelled().await;
+        self.stopped.notify_one();
+        self.finish.notified().await;
+        Ok(Ended { session: Some("arrived-after-delete".into()), ..Ended::default() })
+    }
+
+    async fn forget(&self, session: &str) -> chausar_kernel::Result<bool> {
+        self.brain.forget(session).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn clearing_history_stops_the_turn_before_touching_its_files_and_catches_a_late_session() {
+    let (brain, hub) = (Scripted::echo(), ProviderHub::empty());
+    let runtime = Arc::new(Stopping {
+        brain: brain.clone(),
+        stopped: tokio::sync::Notify::new(),
+        finish: tokio::sync::Notify::new(),
+    });
+    hub.add("stops", "Stops", runtime.clone());
+    let d = Desk::on(hub, brain).await;
+    let chat = d.chat().await;
+    d.say(&chat, "Continue the fictional project").await;
+    eventually("runtime session to bind", || kept(&d) == 1).await;
+    d.ok("conversations.remove", json!({"id": chat})).await;
+    tokio::time::timeout(Duration::from_secs(10), runtime.stopped.notified()).await.unwrap();
+    eventually("cleanup to wait for the old turn", || {
+        let (state, attempts) = cleaning(&d, "in-use");
+        state == "queued"
+            && attempts == 0
+            && d.k
+                .db()
+                .read(|c| {
+                    Ok(c.query_row(
+                        "SELECT run_at>created_at FROM jobs WHERE kind='agents.leave_session'",
+                        [],
+                        |r| r.get::<_, bool>(0),
+                    )?)
+                })
+                .unwrap()
+    })
+    .await;
+    assert!(d.brain.forgotten().is_empty());
+    runtime.finish.notify_one();
+    forgotten(&d, &["in-use", "arrived-after-delete"]).await;
+    assert_eq!(kept(&d), 0);
 }
 
 /// A question asked on its own leaves nothing with the program; a chat keeps its session.

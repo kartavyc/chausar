@@ -6,9 +6,12 @@
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::shown::{self, Item, Shown};
 use chausar_kernel::{Ctx, Error, Ms, Result};
+use sha2::{Digest, Sha256};
 
 /// The label the question and the hold share.
 pub const GONE: &str = "Gone for good";
+const PROVIDER_HISTORY: &str =
+    "Chausar asks the provider to delete its copy. Some providers archive it or keep a copy.";
 
 /// A moment in words, in UTC.
 fn day(ms: Ms) -> String {
@@ -31,13 +34,38 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
         [id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
+    let mut q = c.prepare_cached(
+        "SELECT h.provider_id,h.session_key,EXISTS(
+             SELECT 1 FROM agent_session_history other WHERE other.provider_id=h.provider_id
+             AND other.session_key=h.session_key AND other.conversation_id<>h.conversation_id
+         ) FROM agent_session_history h WHERE h.conversation_id=? ORDER BY h.provider_id,h.session_key",
+    )?;
+    let sessions = q
+        .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let history = hex::encode(Sha256::digest(serde_json::to_vec(&sessions)?));
     Ok(Item {
         id: id.into(),
-        version: format!("{n}:{}:{}{settings}", last.unwrap_or(0), upd.unwrap_or(0)),
+        version: format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0)),
         name: if title.trim().is_empty() { "A conversation without a title".into() } else { title },
         detail: format!("{n} messages, everything said in it"),
         ..Default::default()
     })
+}
+
+pub(super) fn agent_chats(c: &Connection, id: &str) -> Result<Vec<String>> {
+    all(
+        c,
+        "SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id
+         WHERE x.agent_id=?1 AND c.kind IN ('direct','side','work') AND c.channel_id IS NULL
+         AND NOT EXISTS(SELECT 1 FROM conversation_agents a WHERE a.conversation_id=c.id AND a.agent_id<>?1)
+         AND NOT EXISTS(SELECT 1 FROM json_each(c.agent_access_history) a WHERE a.value<>?1)
+         AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id<>?1)
+         AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.conversation_id=c.id AND r.agent_id<>?1)
+         AND NOT EXISTS(SELECT 1 FROM agent_session_history s WHERE s.conversation_id=c.id AND s.agent_id<>?1)
+         ORDER BY c.created_at, c.id",
+        id,
+    )
 }
 
 /// What deleting a conversation takes away.
@@ -48,12 +76,7 @@ pub fn conversation_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
 /// What deleting an agent takes away: its own conversations, and what only it remembered.
 pub fn agent_gone(c: &Connection, id: &str) -> Result<Vec<Item>> {
     let mut out = vec![];
-    for cid in all(
-        c,
-        "SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id
-         WHERE x.agent_id=? AND c.kind IN ('direct','side','work') ORDER BY c.created_at, c.id",
-        id,
-    )? {
+    for cid in agent_chats(c, id)? {
         out.push(conversation(c, &cid)?);
     }
     if let Some(version) =
@@ -126,6 +149,7 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
             out.push(Shown::new("Stops with it", format!("{runs} pieces of work going on in it")));
         }
         out.extend(shown::all_of(GONE, &conversation_gone(db, id)?, None)?);
+        out.push(Shown::new("Provider history", PROVIDER_HISTORY));
         Ok(out)
     })
 }
@@ -158,6 +182,7 @@ pub fn agent_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
             out.push(Shown::new("Stops with it", format!("{tasks} tasks given to it are left without anyone")));
         }
         out.extend(shown::all_of(GONE, &agent_gone(db, id)?, None)?);
+        out.push(Shown::new("Provider history", PROVIDER_HISTORY));
         out.push(Shown::new("Stays", "Its folder of files, and conversations it shares with people or other agents."));
         Ok(out)
     })

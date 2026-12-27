@@ -335,10 +335,13 @@ fn seat(tx: &Tx, id: &str, agents: &[String]) -> Result<()> {
 /// A provider can finish after a private session was discarded. Its late
 /// response must not restore that session or a summary for the new audience.
 pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> Result<bool> {
-    Ok(message::image::excluded_since(db, chat, mark)? || db.prepare_cached(
-        "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations' AND kind='updated'
-            AND json_extract(data,'$.audience_changed')=1"
-    )?.exists(params![mark,chat])?)
+    Ok(message::image::excluded_since(db, chat, mark)?
+        || db
+            .prepare_cached(
+                "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations'
+            AND (kind='deleted' OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
+            )?
+            .exists(params![mark, chat])?)
 }
 
 pub fn last_seq(c: &Connection, id: &str) -> Result<i64> {
@@ -459,8 +462,9 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
             remove(tx, &child)?;
         }
     }
+    let running = crate::session::open_turns(tx, id, None)?;
     crate::run::stop_conversation(tx, id, "The conversation was deleted.")?;
-    crate::session::drop_all(tx, id, None, None)?;
+    crate::session::release(tx, id, None, None, &running)?;
     tx.execute(
         "DELETE FROM messages_fts WHERE rowid IN (SELECT seq FROM messages WHERE conversation_id=?)",
         [id],

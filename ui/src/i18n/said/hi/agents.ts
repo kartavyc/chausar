@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Provider history": "प्रदाता के पास चैट का इतिहास",
+  "Chausar asks the provider to delete its copy. Some providers archive it or keep a copy.":
+    "Chausar प्रदाता से उसकी कॉपी मिटाने को कहता है। कुछ प्रदाता उसे संग्रह में रखते हैं या उसकी कॉपी सहेजकर रखते हैं।",
+  "The provider’s local history could not be removed.": "प्रदाता का स्थानीय इतिहास हटाया नहीं जा सका।",
+  "Provider history may still be available.": "प्रदाता के पास इतिहास अब भी उपलब्ध हो सकता है।",
+  "{name} archived its own copy of a conversation that was cleared here. The archive still exists in {name}.":
+    "यहाँ मिटाई गई बातचीत की अपनी कॉपी {name} ने संग्रह में रखी है। वह अब भी {name} में उपलब्ध है।",
+  "{name} could not delete its own copy of a conversation that was cleared here. A copy may still be available in {name}.":
+    "यहाँ मिटाई गई बातचीत की अपनी कॉपी {name} मिटा नहीं सका। उसकी एक कॉपी अब भी {name} में उपलब्ध हो सकती है।",
   "This request needs private input. Use the sign-in page or connection settings. Keep private information out of chat.":
     "इस अनुरोध के लिए निजी जानकारी चाहिए। साइन-इन पेज या कनेक्शन की सेटिंग इस्तेमाल करें। निजी जानकारी चैट में न डालें।",
   "Use a secure handoff for private input.": "निजी जानकारी देने के लिए सुरक्षित तरीके का इस्तेमाल करें।",

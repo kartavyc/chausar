@@ -636,8 +636,8 @@ export const hi = {
   "Continue separately from here": "यहाँ से अलग बातचीत चलाएँ",
   Pause: "रोकें",
   "Delete this conversation?": "यह बातचीत हटाएँ?",
-  "Every message in it goes for good. Files and finished work stay.":
-    "इसका हर संदेश हमेशा के लिए मिट जाएगा। फ़ाइलें और पूरा हुआ काम रहेगा।",
+  "Every message in it goes for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.":
+    "इसका हर संदेश हमेशा के लिए मिट जाएगा। फ़ाइलें और पूरा हुआ काम रहेगा। Chausar एआई प्रदाताओं से चैट की कॉपियाँ मिटाने को कहता है। कुछ प्रदाता उन्हें संग्रह में रखते हैं या सहेजकर रखते हैं।",
   "Rename conversation": "बातचीत का नाम बदलें",
   "You said": "आपने कहा",
   "{name} said": "{name} ने कहा",

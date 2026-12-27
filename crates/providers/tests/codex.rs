@@ -36,6 +36,13 @@ fn fixture() {
                     ok(io, json!({"thread":{"id":"other"},"activePermissionProfile":{"id":"chausar-read-only"}}))
                 }
                 "thread/resume" => ok(io, json!({ "thread": { "id": "t1" }, "model": "m1", "activePermissionProfile": { "id": "chausar" } })),
+                "thread/delete" if role == "archive_only" => {
+                    io.say(json!({"id": id, "error": {"code": -32601, "message": "Method not found"}}));
+                }
+                "thread/archive" if role == "archive_only" => {
+                    assert_eq!(p["threadId"], "fixture-thread");
+                    ok(io, json!({}));
+                }
                 "thread/delete" => ok(io, json!({})),
                 "thread/inject_items" => {
                     assert!(p["items"].to_string().contains("We open at 7."), "told our messages");
@@ -353,6 +360,13 @@ async fn a_conversation_from_the_old_folder_starts_anew_and_is_not_claimed_delet
     assert!(ours.starts_with("t1@chausar#"), "{ours}");
     assert!(!c.forget("019a-old#abc").await.unwrap(), "it is not ours to delete");
     assert!(c.forget(&ours).await.unwrap());
+}
+
+#[tokio::test]
+async fn an_archive_only_app_server_reports_that_the_copy_still_exists() {
+    let c = Codex::new(Some(program("archive_only")));
+    assert_eq!(c.remove_session("fixture-thread@chausar#test").await.unwrap(), SessionRemoval::Archived);
+    assert!(!c.forget("fixture-thread@chausar#test").await.unwrap());
 }
 
 /// Finding 28 of the fourth safety review: an extra folder inside a closed home, or holding it, is

@@ -2,8 +2,8 @@
 //! may change by itself.
 
 use super::{
-    Agent, AgentEvent, AgentMachine, Avatar, Notify, advance, create, dirs, free_name, get, in_workspace,
-    in_workspace_for, lead_for, list_for, read_key, update,
+    Agent, AgentEvent, AgentMachine, AgentState, Avatar, Notify, advance, create, dirs, free_name, get,
+    in_workspace, in_workspace_for, lead_for, list_for, read_key, update,
 };
 use crate::plan::free::Bar;
 use crate::types::*;
@@ -434,12 +434,13 @@ pub(crate) fn register(s: &mut Setup) {
                 }
                 // Exactly what the owner's yes named goes, or nothing.
                 chausar_kernel::shown::hold_to_all(agreed.as_ref(), crate::gone::GONE, &crate::gone::agent_gone(tx, &a.id)?)?;
-                crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
-                let mut q = tx.prepare("SELECT c.id FROM conversations c JOIN conversation_agents x ON x.conversation_id=c.id WHERE x.agent_id=? AND c.kind IN ('direct','side','work')")?;
-                let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                for id in ids {
+                if a.state == AgentState::Active {
+                    tx.advance::<AgentMachine>(&a.id, AgentEvent::Pause, None)?;
+                }
+                for id in crate::gone::agent_chats(tx, &a.id)? {
                     crate::conversation::remove(tx, &id)?;
                 }
+                crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
                 tx.execute("DELETE FROM conversation_agents WHERE agent_id=?", [&a.id])?;
                 let mut q = tx.prepare("SELECT id FROM memories WHERE agent_id=?")?;
                 let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

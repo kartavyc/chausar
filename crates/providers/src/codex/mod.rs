@@ -565,17 +565,31 @@ impl Runtime for Codex {
     }
 
     async fn forget(&self, session: &str) -> Result<bool> {
+        Ok(self.remove_session(session).await? == SessionRemoval::Deleted)
+    }
+
+    async fn remove_session(&self, session: &str) -> Result<SessionRemoval> {
         // Kept in the owner's own Codex folder, which Chausar no longer opens: say it is still there.
         if !ours(session) {
-            return Ok(false);
+            return Ok(SessionRemoval::Retained);
         }
         let s = self.server().await?;
-        match s.call("thread/delete", json!({ "threadId": split(session).0 })).await {
-            Ok(_) => Ok(true),
+        let thread = json!({ "threadId": split(session).0 });
+        match s.call("thread/delete", thread.clone()).await {
+            Ok(_) => Ok(SessionRemoval::Deleted),
+            Err(CallError::Refused(e)) if e.code == -32601 => match s.call("thread/archive", thread).await {
+                Ok(_) => Ok(SessionRemoval::Archived),
+                Err(CallError::Refused(e)) if e.message.contains("already archived") => {
+                    Ok(SessionRemoval::Archived)
+                }
+                Err(CallError::Refused(e)) if e.code == -32601 => Ok(SessionRemoval::Retained),
+                Err(e) => Err(failed(e, &s.peer)),
+            },
             Err(CallError::Refused(e))
                 if e.message.contains("not found") || e.message.contains("no rollout") =>
             {
-                Ok(true)
+                // This may also be a thread already archived on disk.
+                Ok(SessionRemoval::Retained)
             }
             Err(e) => Err(failed(e, &s.peer)),
         }
