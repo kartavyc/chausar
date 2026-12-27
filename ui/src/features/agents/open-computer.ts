@@ -24,7 +24,8 @@ function bookmark(place: Omit<Target, "path">, id: string) {
   const path = window.location.pathname;
   if (targets.size >= 64) targets.delete(targets.keys().next().value!);
   targets.set(id, { ...place, path });
-  const settingsServer = path === "/settings" || path.startsWith("/settings/") ? place.server.url : undefined;
+  const settingsServer =
+    path === "/settings" || path.startsWith("/settings/") ? settingsAddress(place.server) : undefined;
   window.history.replaceState({ ...window.history.state, computerVisit: id, settingsServer }, "");
 }
 
@@ -95,6 +96,15 @@ function visit(from: Place, server: Server, path: string, workspace?: string, me
   return true;
 }
 
+// Only a shell-owned connection may follow a desktop engine to a new port.
+// The history entry carries neither the login nor the path to its home.
+function settingsAddress(server: Server) {
+  const shell = window.__CHAUSAR__;
+  return shell?.platform === "desktop" && server.url === shell.url && server.token === shell.token
+    ? "desktop"
+    : server.url;
+}
+
 export function useSettingsComputer() {
   const place = usePlace();
   const server = useCurrentServer();
@@ -105,10 +115,12 @@ export function useSettingsComputer() {
   // After reload, only the desktop's own Settings can reopen automatically.
   const correct =
     !expected ||
-    (expected === server.url &&
+    (expected === settingsAddress(server) &&
       (target
-        ? target.server.token === server.token && target.path === place.path
-        : expected === desktop?.url));
+        ? target.server.url === server.url &&
+          target.server.token === server.token &&
+          target.path === place.path
+        : expected === "desktop"));
   useLayoutEffect(() => {
     if (!desktop || !correct || window.location.pathname !== place.path) return;
     const entry = window.history.state as VisitState | null;

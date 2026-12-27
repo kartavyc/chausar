@@ -131,6 +131,10 @@ export function Menu({
       <M.Portal>
         <M.Content
           aria-label={label}
+          onCloseAutoFocus={(event) => {
+            // Restoration runs after unmount. A new menu may already own keyboard focus.
+            if (document.activeElement?.closest('[role="menu"][data-state="open"]')) event.preventDefault();
+          }}
           align={align}
           side={side}
           sideOffset={4}

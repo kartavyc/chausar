@@ -142,8 +142,10 @@ test("desktop bindings drive chat, navigation, search and agent creation after r
   await expect(page).toHaveURL(app.url + "/chat/" + second.id);
   await page.keyboard.press("Control+Shift+k");
   await expect(page).toHaveURL(app.url + "/chat/" + first.id);
-  await page.keyboard.press("Shift+Escape");
   const message = page.locator("#main textarea[data-message]");
+  await expect(page.getByRole("heading", { name: "Morning", exact: true })).toBeVisible();
+  await expect(message).toBeVisible();
+  await page.keyboard.press("Shift+Escape");
   await expect(message).toBeFocused();
   await message.fill("Leave this here");
   await message.press("Control+Shift+j");
