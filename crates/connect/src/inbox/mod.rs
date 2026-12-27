@@ -13,6 +13,7 @@ mod facts;
 mod gmail;
 mod guard;
 pub mod ingest;
+mod lark;
 mod library;
 pub mod ops;
 pub(crate) mod outgoing;
@@ -305,6 +306,22 @@ pub fn timezone(c: &rusqlite::Connection, ws: &str) -> String {
         .unwrap_or_else(|_| "Asia/Kolkata".into())
 }
 
+fn reviewed_quiet_hours(db: &rusqlite::Connection, t: &Thread, now: Ms) -> Result<()> {
+    let ws = &t.workspace_id;
+    let s = settings(db, ws)?;
+    if let Some((from, to)) = s.quiet_from.zip(s.quiet_to)
+        && (rules::Quiet { from, to }).contains(&timezone(db, ws), now)
+        && t.last_inbound_at
+            .is_none_or(|at| now.saturating_sub(at) >= i64::from(s.active_minutes) * chausar_kernel::MINUTE)
+    {
+        return Err(Error::new(
+            chausar_kernel::Code::NotAllowedNow,
+            "Quiet hours are active. Review the reply again later.",
+        ));
+    }
+    Ok(())
+}
+
 pub fn register(s: &mut Setup) {
     s.machine::<ThreadMachine>();
     s.machine::<OutboxMachine>();
@@ -313,4 +330,5 @@ pub fn register(s: &mut Setup) {
     ops::register(s);
     whatsapp::register(s);
     teams::register(s);
+    lark::register(s);
 }

@@ -19,7 +19,7 @@ const groups: [string[], LucideIcon, string][] = [
   [["gmail", "outlook", "email"], Mail, "text-sales bg-sales-tint"],
   [["gcal", "outlook_calendar", "google_calendar"], CalendarDays, "text-mkt bg-mkt-tint"],
   [
-    ["whatsapp", "whatsapp_device", "slack", "discord", "telegram", "facebook_page"],
+    ["whatsapp", "whatsapp_device", "slack", "discord", "telegram", "facebook_page", "lark"],
     MessageCircle,
     "text-prod bg-prod-tint",
   ],

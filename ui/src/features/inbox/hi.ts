@@ -5,6 +5,11 @@ export const hi = {
   "The Teams conversation changed. Review the reply again.": "Teams की बातचीत बदल गई है। जवाब फिर से जाँचें।",
   "Send this Teams reply": "Teams पर यह जवाब भेजें",
   "Check this reply in Teams before writing again.": "फिर लिखने से पहले Teams में यह जवाब जाँचें।",
+  "Check this Feishu or Lark bot in Connections before replying.":
+    "जवाब देने से पहले कनेक्शन में इस Feishu या Lark बॉट को जाँचें।",
+  "Review Feishu or Lark reply": "Feishu या Lark का जवाब जाँचें",
+  "The conversation changed. Check it and review the reply again.": "बातचीत बदल गई है। उसे देखें और जवाब फिर जाँचें।",
+  "Send this reply": "यह जवाब भेजें",
   "Original email sent {time}": "मूल ईमेल भेजा गया {time}",
   "Watch for a reply": "जवाब पर नज़र रखें",
   "Watching for a reply": "जवाब पर नज़र है",

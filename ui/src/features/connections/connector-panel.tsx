@@ -4,7 +4,7 @@ import { OutlookFolders } from "./outlook-folders";
 import { TeamsSync } from "./teams-sync";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectorCard, Money, ConnectStep } from "@/contracts";
-import { asError, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import { asError, useAction, useCall, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
@@ -73,6 +73,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
   const duplicate =
     recall && c.connections.some((x) => x.label.trim().toLowerCase() === label.trim().toLowerCase());
   const device = c.id === "whatsapp_device";
+  const personalBot = c.id === "lark";
   const route = forConnector(c.id);
   const page = accountPages[c.id];
   const pending = c.connections.some((x) => x.state === "signing_in");
@@ -128,7 +129,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
           <Button onClick={() => openPanel("connector", "outlook")}>{t("Outlook")}</Button>
         </div>
       )}
-      {c.connections.length > 0 && (!device || owner) && (
+      {c.connections.length > 0 && (!(device || personalBot) || owner) && (
         <Section title={route ? t("Direct accounts") : t("Accounts")}>
           <List>
             {c.connections.map((x) => (
@@ -303,7 +304,8 @@ function Account({
               )
             }
           >
-            {x.state === "ready" && <Belongs x={x} />}
+            {x.state === "ready" && x.connector !== "lark" && <Belongs x={x} />}
+            {x.connector === "lark" && x.state === "ready" && <LarkCallback id={x.id} />}
             {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
               <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
             )}
@@ -363,6 +365,27 @@ function Account({
         </Dialog>
       )}
     </>
+  );
+}
+
+function LarkCallback({ id }: { id: string }) {
+  const server = useCurrentServer();
+  const path = `/hooks/connect/lark/${id}`;
+  const address = URL.canParse(server.url) ? new URL(path, server.url) : undefined;
+  const https = address?.protocol === "https:" ? address.href : undefined;
+  return (
+    <Field
+      label={t("Feishu or Lark callback")}
+      hint={
+        https
+          ? t("Paste this URL into the app's event settings, then send the bot a direct text.")
+          : t(
+              "Add this path to your public HTTPS relay address, then paste the full URL into the app's event settings.",
+            )
+      }
+    >
+      <Input readOnly value={https ?? path} onFocus={(event) => event.currentTarget.select()} />
+    </Field>
   );
 }
 
@@ -468,7 +491,7 @@ export function SignIn({
       if (next.step === "open_url") window.open(next.url, "_blank", "noopener,noreferrer");
     } catch (e) {
       if (!mounted.current) return;
-      if (c.id === "whatsapp_device") {
+      if (c.id === "whatsapp_device" || c.id === "lark") {
         setProblem(said(asError(e).message));
         return;
       }
@@ -617,6 +640,7 @@ export function SignIn({
                       shown.connection.label,
                   }))}
           </p>
+          {c.id === "lark" && shown.connection.state === "ready" && <LarkCallback id={shown.connection_id} />}
           {shown.ask_allowance && shown.connection.state === "ready" ? (
             <AllowanceForm id={shown.connection_id} onDone={onClose} />
           ) : (

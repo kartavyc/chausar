@@ -2,7 +2,7 @@
 
 mod native;
 mod yes;
-use crate::adapters::{teams, whatsapp_device};
+use crate::adapters::{lark, teams, whatsapp_device};
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
 use crate::hub::Hub;
 use crate::manifest::{Field, Manifest, SignIn, SignInKind};
@@ -122,6 +122,13 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
         }
         ctx.read(|db| crate::mcp::restrictions::require_personal(db, &ws))?;
     }
+    if m.id == lark::ID {
+        lark::owner(ctx)?;
+        if i.belongs_to.is_some() || i.config.as_ref().is_some_and(|config| config != &json!({})) {
+            return Err(Error::invalid("Set up a personal Feishu or Lark bot using its connection form."));
+        }
+        ctx.read(|db| crate::mcp::restrictions::require_personal(db, &ws))?;
+    }
     if i.belongs_to.is_some() {
         crate::belongs::require_person(ctx)?;
     }
@@ -209,6 +216,9 @@ async fn proceed(
     how: &SignIn,
     values: BTreeMap<String, String>,
 ) -> Result<Step> {
+    if c.connector == lark::ID {
+        lark::owner(ctx)?;
+    }
     let lock = hub.sign_in_lock(&c.id);
     let _attempt = lock.lock().await;
     let previous = &c;
@@ -234,10 +244,16 @@ async fn proceed(
             || (!f.secret && c.config.get(&f.name).and_then(Value::as_str).is_some_and(|v| !v.is_empty()))
     };
     if how.fields.iter().any(|f| f.required && !have(f)) {
+        let mut fields = how.fields.clone();
+        if c.connector == lark::ID {
+            for field in fields.iter_mut().filter(|f| !f.secret) {
+                field.default = c.config[&field.name].as_str().map(str::to_owned);
+            }
+        }
         return Ok(Step::Form {
             connection_id: c.id.clone(),
             title: how.title.clone(),
-            fields: how.fields.clone(),
+            fields,
             setup: m.setup.clone(),
             reuse: settings_key(ctx, &c)
                 .map(|_| format!("Use the {} key already saved in Settings, AI", m.name)),
@@ -253,6 +269,9 @@ async fn proceed(
     }
     if c.connector == whatsapp_device::ID {
         return whatsapp_device::begin(ctx, &c, &values).await;
+    }
+    if c.connector == lark::ID {
+        lark::check_form(&c, &values)?;
     }
     // Store what was given: secrets in the vault, the rest in config.
     let c = ctx.write(|tx| {
@@ -332,6 +351,13 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     if row.connector == teams::ID {
         teams::owner(ctx)?;
     }
+    let _bot = if row.connector == lark::ID {
+        lark::owner(ctx)?;
+        Some(hub.sign_in_lock(id).lock_owned().await)
+    } else {
+        None
+    };
+    let row = ctx.read(|db| connection::get(db, ws, id))?;
     if !matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         return Err(Error::new(
             chausar_kernel::Code::NotAllowedNow,
@@ -366,6 +392,9 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
             let guard = hub.sign_in_lock(id).lock_owned().await;
             hub.pending().retain(|_, p| p.connection_id != id);
             Some(guard)
+        } else if row.connector == lark::ID {
+            lark::owner(ctx)?;
+            Some(hub.sign_in_lock(id).lock_owned().await)
         } else {
             None
         };
@@ -411,9 +440,13 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     let _guard = if row.connector == teams::ID {
         teams::owner(ctx)?;
         Some(hub.sign_in_lock(id).lock_owned().await)
+    } else if row.connector == lark::ID {
+        lark::owner(ctx)?;
+        Some(hub.sign_in_lock(id).lock_owned().await)
     } else {
         None
     };
+    let row = ctx.read(|db| connection::get(db, ws, id))?;
     hub.pending().retain(|_, p| p.connection_id != row.id);
     if matches!(row.state, ConnectionState::Ready | ConnectionState::NeedsAttention) {
         let conn = hub.conn(ctx, row.clone())?;
@@ -445,6 +478,11 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
         }
         if c.connector == whatsapp_device::ID {
             return Err(Error::invalid("Unlink this device before linking a new one."));
+        }
+        if c.connector == lark::ID {
+            return Err(Error::invalid(
+                "Disconnect this bot before changing its service, app or personal account.",
+            ));
         }
         let secret = |k: &str| m.sign_in.iter().flat_map(|s| &s.fields).any(|f| f.secret && f.name == k);
         let mut config = c.config.clone();
@@ -534,6 +572,9 @@ pub fn register(s: &mut Setup) {
                 if v["connector"] == teams::ID {
                     teams::owner(&c)?;
                 }
+                if v["connector"] == lark::ID {
+                    lark::owner(&c)?;
+                }
                 // Nobody is asked to agree to what only a person may do.
                 if v.get("belongs_to").is_some_and(|b| !b.is_null()) {
                     crate::belongs::require_person(&c)?;
@@ -596,6 +637,14 @@ pub fn register(s: &mut Setup) {
     });
     o.add(
         Op::new(Effect::Fetch, "connections.test", "Check a connection")
+            .ready(|c: Ctx, v: Value| async move {
+                let ws = c.workspace()?;
+                let id = v["id"].as_str().unwrap_or_default();
+                if c.read(|db| connection::get(db, ws, id))?.connector == lark::ID {
+                    lark::owner(&c)?;
+                }
+                Ok(())
+            })
             .describe("Ask the provider whether the connection still works and who it belongs to."),
         |c: Ctx, i: ById| async move { test(&c, &i.id).await },
     );
@@ -612,6 +661,7 @@ pub fn register(s: &mut Setup) {
                 match c.read(|db| connection::get(db, ws, id))?.connector.as_str() {
                     whatsapp_device::ID => whatsapp_device::owner(&c)?,
                     teams::ID => teams::owner(&c)?,
+                    lark::ID => lark::owner(&c)?,
                     _ => {}
                 }
                 Ok(())

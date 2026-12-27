@@ -31,6 +31,7 @@ import { accountName, InboxFilters, type Filters } from "./filters";
 import { Suggest } from "./suggest";
 import { TeamsReply } from "./teams-reply";
 import { WhatsAppReply } from "./whatsapp-reply";
+import { LarkReply } from "./lark-reply";
 import { MovedList } from "@/features/connections/moved";
 import { useQueryValue } from "@/shell/router";
 import { Assign, CustomerName, PersonTools } from "./people";
@@ -287,7 +288,8 @@ export default function InboxScreen() {
 
 function channelName(channel: string) {
   if (channel === "teams") return t("Microsoft Teams");
-  return channel === "whatsapp_device" ? t("WhatsApp linked device") : channel;
+  if (channel === "whatsapp_device") return t("WhatsApp linked device");
+  return channel === "lark" ? "Feishu / Lark" : channel;
 }
 
 function Item({
@@ -459,6 +461,8 @@ function Conversation({
             mayWrite &&
             (v.thread.channel === "whatsapp_device" ? (
               <WhatsAppReply key={id} view={v} refresh={() => void view.refetch()} />
+            ) : v.thread.channel === "lark" ? (
+              <LarkReply key={id} view={v} refresh={() => void view.refetch()} />
             ) : (
               v.thread.state !== "closed" &&
               !v.person?.opted_out_at &&

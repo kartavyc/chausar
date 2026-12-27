@@ -230,6 +230,9 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
         if t.channel == crate::adapters::teams::ID {
             return Err(crate::adapters::teams::read_only());
         }
+        if t.channel == crate::adapters::lark::ID {
+            return Err(crate::adapters::lark::review_only());
+        }
         let (_, m) = hub.connector(&t.channel)?;
         crate::tools::pick(ctx, &m, t.connection_id.as_deref())?;
         return Ok(());
@@ -272,6 +275,9 @@ fn account(
     }
     if m.id == crate::adapters::teams::ID {
         return Err(crate::adapters::teams::read_only());
+    }
+    if m.id == crate::adapters::lark::ID {
+        return Err(crate::adapters::lark::review_only());
     }
     if let Some(f) = from {
         return crate::tools::pick(ctx, m, Some(&f.connection_id));

@@ -77,6 +77,7 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
     let route = match t.channel.as_str() {
         crate::adapters::whatsapp_device::ID => whatsapp::route(db, t),
         crate::adapters::teams::ID => teams::route(db, t),
+        crate::adapters::lark::ID => lark::route(db, t),
         _ => routing::check(db, t, None),
     }
     .ok();

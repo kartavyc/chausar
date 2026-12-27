@@ -31,6 +31,34 @@ export const hi: Words = {
   "Check which Microsoft account is connected.": "देखें कि कौन-सा Microsoft खाता जुड़ा है।",
   "Read new messages from your one-to-one chats.": "आपकी आमने-सामने की चैट के नए संदेश पढ़ें।",
   "Send a reviewed reply as you.": "आपके खाते से जाँचा हुआ जवाब भेजें।",
+  "Receive direct text from one Feishu or Lark account and review each bot reply in Inbox.":
+    "एक Feishu या Lark खाते से निजी चैट के संदेश पाएँ और बॉट का हर जवाब इनबॉक्स में जाँचें।",
+  "Uses your Feishu or Lark account.": "यह आपके Feishu या Lark खाते का इस्तेमाल करता है।",
+  "Only the owner can connect or reply on Feishu or Lark.":
+    "सिर्फ़ मालिक Feishu या Lark जोड़ सकते हैं या वहाँ जवाब दे सकते हैं।",
+  "Review and send a direct Feishu or Lark reply from Inbox.":
+    "Feishu या Lark की निजी चैट का जवाब इनबॉक्स में जाँचें और भेजें।",
+  "Feishu or Lark could not verify this bot connection.": "Feishu या Lark इस बॉट कनेक्शन की पुष्टि नहीं कर सका।",
+  "Check the app's credentials and permissions, then repair the connection.":
+    "ऐप के क्रेडेंशियल और अनुमतियाँ जाँचें, फिर कनेक्शन ठीक करें।",
+  "Check the service, App ID, Open ID and credentials for this bot.":
+    "इस बॉट की सेवा, App ID, Open ID और क्रेडेंशियल जाँचें।",
+  "Disconnect this bot before changing its service, app or personal account.":
+    "सेवा, ऐप या निजी खाता बदलने से पहले इस बॉट का कनेक्शन हटाएँ।",
+  "Feishu or Lark did not confirm the request.": "Feishu या Lark ने अनुरोध की पुष्टि नहीं की।",
+  "Feishu or Lark refused this reply. Check the bot's messaging permission.":
+    "Feishu या Lark ने यह जवाब भेजने से मना किया। बॉट की संदेश भेजने की अनुमति जाँचें।",
+  "Use your personal Open ID instead of the bot's Open ID.":
+    "बॉट की Open ID की जगह अपनी निजी Open ID इस्तेमाल करें।",
+  "Check the latest Feishu or Lark conversation and review the reply again.":
+    "Feishu या Lark की सबसे हाल की बातचीत देखें और जवाब फिर जाँचें।",
+  "Write a Feishu or Lark reply of up to 4,000 characters.":
+    "Feishu या Lark के लिए अधिकतम 4,000 अक्षरों का जवाब लिखें।",
+  "Send one reviewed Feishu or Lark reply": "जाँचा हुआ एक Feishu या Lark जवाब भेजें",
+  "Review a direct Feishu or Lark reply": "Feishu या Lark की निजी चैट का जवाब जाँचें",
+  "Set up a personal Feishu or Lark bot using its connection form.":
+    "निजी Feishu या Lark बॉट को उसके कनेक्शन फ़ॉर्म से जोड़ें।",
+  "This Feishu or Lark bot is linked to a personal account.": "यह Feishu या Lark बॉट एक निजी खाते से जुड़ा है।",
   "Choose whether to check an Outlook folder for new mail":
     "चुनें कि Outlook फ़ोल्डर में नए ईमेल की जाँच करनी है या नहीं",
   "List folders in one Outlook account": "एक Outlook खाते के फ़ोल्डर दिखाएँ",

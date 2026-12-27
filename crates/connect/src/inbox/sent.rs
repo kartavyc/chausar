@@ -1,6 +1,8 @@
 //! Repair a lost send response. A search hit alone is not proof, and no hit
 //! cannot distinguish a failed send from a mailbox still indexing the message.
-use super::{Direction, Message, OutboxState, Thread, completion, message, routing, thread};
+use super::{
+    Direction, Message, OutboxEvent, OutboxMachine, OutboxState, Thread, completion, message, routing, thread,
+};
 use crate::{
     adapters::{graph, mail},
     connection::{self, Connection, ConnectionState},
@@ -9,7 +11,7 @@ use crate::{
 use chausar_kernel::{
     Actor, Code, Ctx, Error, Ms, Result,
     external::{self, ReceiptState},
-    rusqlite::{Connection as Db, params},
+    rusqlite::{Connection as Db, OptionalExtension, params},
 };
 use serde_json::{Value, json};
 
@@ -214,7 +216,6 @@ pub(super) struct OwnerDecision;
 #[async_trait::async_trait]
 impl chausar_kernel::Subscriber for OwnerDecision {
     async fn on_event(&self, k: &chausar_kernel::Kernel, e: &chausar_kernel::Event) -> Result<()> {
-        use chausar_kernel::rusqlite::OptionalExtension;
         let Some(ws) = e.workspace_id.as_deref() else {
             return Ok(());
         };
@@ -238,7 +239,8 @@ impl chausar_kernel::Subscriber for OwnerDecision {
                  AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
                  AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id'))
                  OR (((t.channel='whatsapp_device' AND r.tool='inbox.whatsapp_reply')
-                       OR (t.channel='teams' AND r.tool='inbox.teams_reply'))
+                       OR (t.channel='teams' AND r.tool='inbox.teams_reply')
+                   OR (t.channel='lark' AND r.tool='inbox.lark_reply'))
                  AND r.key=o.key AND json_extract(r.request,'$.message_id')=o.id))
                  AND o.state='uncertain' AND m.direction='out'",
                 params![ws, e.entity_id, state, e.at],

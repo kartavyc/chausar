@@ -10,12 +10,12 @@ use crate::{
     content_hash,
 };
 use chausar_kernel::{
-    Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, external, rusqlite::Connection as Db, shown::Shown,
+    Code, Ctx, Dispatch, Effect, Facts, Op, external, rusqlite::Connection as Db, shown::Shown,
 };
 use file::{WhatsAppAttachment, WhatsAppFileRevision};
 use serde_json::json;
 
-const SEND: &str = "inbox.whatsapp_reply";
+pub(super) const SEND: &str = "inbox.whatsapp_reply";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -122,20 +122,8 @@ fn check(ctx: &Ctx, db: &Db, ws: &str, i: &WhatsAppReview) -> Result<(Thread, Ta
     if let Some(file) = &i.attachment {
         file.check(ctx, db, ws)?;
     }
-    quiet_hours(db, &t, ctx.k.now())?;
+    reviewed_quiet_hours(db, &t, ctx.k.now())?;
     Ok((t, dest))
-}
-
-fn quiet_hours(db: &Db, t: &Thread, now: Ms) -> Result<()> {
-    let ws = &t.workspace_id;
-    let s = settings(db, ws)?;
-    if let Some((from, to)) = s.quiet_from.zip(s.quiet_to)
-        && (rules::Quiet { from, to }).contains(&timezone(db, ws), now)
-        && t.last_inbound_at.is_none_or(|at| now.saturating_sub(at) >= i64::from(s.active_minutes) * MINUTE)
-    {
-        return Err(Error::new(Code::NotAllowedNow, "Quiet hours are active. Review the reply again later."));
-    }
-    Ok(())
 }
 
 fn pending(db: &Db, ws: &str, scope: &str) -> Result<()> {
@@ -278,7 +266,7 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
                 return Err(dispatch::stopped());
             }
             assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
-            quiet_hours(db, &latest, ctx.k.now())?;
+            reviewed_quiet_hours(db, &latest, ctx.k.now())?;
             guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)?;
             history.unchanged(db, row, &t.id, &dest.incoming)?;
             if let Some(history) = &latest_history {

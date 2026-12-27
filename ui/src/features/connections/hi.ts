@@ -27,6 +27,34 @@ export const hi = {
     "API permissions में Microsoft Graph की डेलीगेटेड अनुमतियाँ User.Read, Chat.Read और ChatMessage.Send जोड़ें। आपके संगठन में व्यवस्थापक की मंज़ूरी ज़रूरी हो सकती है।",
   "Paste the Application (client) ID, sign in, then switch on Teams inbox sync.":
     "एप्लिकेशन (क्लाइंट) आईडी पेस्ट करें, साइन इन करें और Teams इनबॉक्स सिंक चालू करें।",
+  "Feishu or Lark callback": "Feishu या Lark का कॉलबैक",
+  Service: "सेवा",
+  "App ID": "App ID",
+  "Verification token": "पुष्टि टोकन",
+  "Paste this URL into the app's event settings, then send the bot a direct text.":
+    "यह URL ऐप की इवेंट सेटिंग में डालें, फिर बॉट को निजी चैट में संदेश भेजें।",
+  "Add this path to your public HTTPS relay address, then paste the full URL into the app's event settings.":
+    "इस पाथ को अपने सार्वजनिक HTTPS रिले के पते से जोड़ें, फिर पूरा URL ऐप की इवेंट सेटिंग में डालें।",
+  "Enter feishu for China or lark for the international service.":
+    "चीन की सेवा के लिए feishu और अंतरराष्ट्रीय सेवा के लिए lark लिखें।",
+  "Copy the App ID from the custom app's credentials page.": "कस्टम ऐप के क्रेडेंशियल पेज से App ID कॉपी करें।",
+  "Copy the app secret from the same page.": "उसी पेज से ऐप का सीक्रेट कॉपी करें।",
+  "Copy the verification token from the app's event settings.": "ऐप की इवेंट सेटिंग से पुष्टि टोकन कॉपी करें।",
+  "Your app-scoped Open ID": "इस ऐप के लिए आपकी Open ID",
+  "Use your own ou_ ID for this app. Ask your workspace admin if you need help finding it.":
+    "इस ऐप के लिए अपनी ou_ ID इस्तेमाल करें। इसे ढूँढने में मदद चाहिए तो अपने कार्यस्थान के व्यवस्थापक से पूछें।",
+  "Create a custom app for your organization in the Feishu or Lark developer console and enable its bot.":
+    "Feishu या Lark के डेवलपर कंसोल में अपने संगठन के लिए कस्टम ऐप बनाएँ और उसका बॉट चालू करें।",
+  "Grant messaging permission to the bot.": "बॉट को संदेशों की अनुमति दें।",
+  "Under event delivery, select a webhook and leave the Encrypt Key empty. Keep the verification token private.":
+    "इवेंट भेजने के लिए वेबहुक चुनें और Encrypt Key ख़ाली छोड़ें। पुष्टि टोकन गोपनीय रखें।",
+  "After connecting here, paste the callback URL into the app's event settings. Add im.message.receive_v1, publish the app for your account only, and send the bot a direct text.":
+    "यहाँ जोड़ने के बाद कॉलबैक URL ऐप की इवेंट सेटिंग में डालें। im.message.receive_v1 जोड़ें, ऐप केवल अपने खाते के लिए प्रकाशित करें और बॉट को निजी चैट में संदेश भेजें।",
+  "To revoke access at the service, disable the bot or rotate its app secret and verification token in the developer console.":
+    "वहाँ पहुँच बंद करने के लिए डेवलपर कंसोल में बॉट बंद करें या ऐप का सीक्रेट और पुष्टि टोकन बदलें।",
+  "Receive direct text and send replies as the bot.": "निजी चैट के संदेश पाएँ और बॉट से जवाब भेजें।",
+  "Receive direct text": "निजी चैट के संदेश पाएँ",
+  "Review and send a direct text reply": "निजी चैट का जवाब जाँचें और भेजें",
   ...outlookHi,
   "Check the GitHub account and permissions before approving access for {name}.":
     "{name} के लिए अनुमति देने से पहले GitHub खाता और अनुमतियाँ जाँचें।",

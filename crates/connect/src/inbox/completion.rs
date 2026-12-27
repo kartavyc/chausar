@@ -46,7 +46,22 @@ pub(super) fn accepted(
     }
     // A reply that arrived after the send still needs reading after a restart.
     let current = super::thread(tx, &t.workspace_id, &t.id)?;
-    if current.last_inbound_at.is_none_or(|last| last <= at)
+    let still_answering = if t.channel == crate::adapters::lark::ID {
+        // Provider timestamps can tie. Keep a newly arrived message open even then.
+        tx.query_row(
+            "SELECT coalesce(json_extract(meta,'$.lark_reply_to')=(
+                SELECT external_id FROM inbox_messages
+                WHERE workspace_id=? AND thread_id=? AND direction='in'
+                ORDER BY received_at DESC, rowid DESC LIMIT 1
+             ),0) FROM inbox_messages WHERE id=?",
+            params![t.workspace_id, t.id, id],
+            |r| r.get::<_, bool>(0),
+        )?
+    } else {
+        true
+    };
+    if still_answering
+        && current.last_inbound_at.is_none_or(|last| last <= at)
         && current.last_inbound_at == t.last_inbound_at
         && current.state != super::ThreadState::Closed
         && (!recovered || current.last_message_at <= at)
@@ -121,7 +136,7 @@ pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
     let id: Option<String> = tx
         .query_row(
             "SELECT o.id FROM receipts r JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.key=r.key
-         WHERE r.id=? AND r.workspace_id=? AND r.tool IN ('inbox.whatsapp_reply','inbox.teams_reply') AND o.state='sending'
+         WHERE r.id=? AND r.workspace_id=? AND r.tool IN ('inbox.whatsapp_reply','inbox.teams_reply','inbox.lark_reply') AND o.state='sending'
          AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')",
             params![receipt, ws],
             |r| r.get(0),
@@ -152,7 +167,7 @@ pub(crate) fn recover(tx: &Tx) -> Result<()> {
         };
         let key = if matches!(
             t.channel.as_str(),
-            crate::adapters::whatsapp_device::ID | crate::adapters::teams::ID
+            crate::adapters::whatsapp_device::ID | crate::adapters::teams::ID | crate::adapters::lark::ID
         ) {
             tx.query_row("SELECT key FROM inbox_outbox WHERE id=?", [&id], |r| r.get(0))?
         } else {

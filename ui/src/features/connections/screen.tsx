@@ -36,6 +36,7 @@ export default function ConnectionsScreen() {
         "instagram",
         "facebook_page",
         "slack",
+        "lark",
       ],
     },
     { title: t("Research and AI"), ids: ["monid", "exa", "firecrawl", "openai", "gemini"] },

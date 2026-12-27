@@ -143,7 +143,9 @@ async fn lookup(ctx: &Ctx, id: &str) -> Result<Option<(String, String)>> {
 pub async fn set(ctx: &Ctx, id: &str, to: Option<&RecordRef>) -> Result<Connection> {
     require_person(ctx)?;
     let ws = ctx.workspace()?.to_string();
-    ctx.read(|db| connection::get(db, &ws, id))?;
+    if ctx.read(|db| connection::get(db, &ws, id))?.connector == crate::adapters::lark::ID {
+        return Err(Error::invalid("This Feishu or Lark bot is linked to a personal account."));
+    }
     let found = match to {
         Some(r) => {
             let (t, title) = lookup(ctx, &r.id).await?.ok_or_else(|| Error::not_found("record", &r.id))?;

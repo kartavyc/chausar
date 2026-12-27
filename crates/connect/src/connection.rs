@@ -160,6 +160,7 @@ fn changed_account(c: &Connection, who: &Identity) -> bool {
             | "discord"
             | "whatsapp"
             | "telegram"
+            | "lark"
             | "facebook_page"
             | "instagram"
     ) {
@@ -210,6 +211,9 @@ pub fn checked(ctx: &Ctx, c: &Connection, who: &Identity) -> Result<Connection> 
         tx.advance::<ConnectionMachine>(&c.id, ConnectionEvent::Expire, Some(problem))?;
         for field in ["access_token", "refresh_token", "token", "password"] {
             ctx.k.vault().remove_prefix(tx, &secret_name(&c.id, field))?;
+        }
+        if now.connector == crate::adapters::lark::ID {
+            ctx.k.vault().remove_prefix(tx, &format!("connection:{}:", c.id))?;
         }
         Ok(None)
     })?;
