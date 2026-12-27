@@ -54,8 +54,12 @@ async fn generic_single_and_bulk_approval_require_a_fresh_unambiguous_answer() {
     let many = w.ok("outreach.approve_many", json!({ "messages": [one] })).await;
     assert_eq!(many["approved"], 0, "{many}");
     let missing = json!({"sequence_id": s["id"], "step": 1, "fingerprint": s["steps"][0]["fingerprint"]});
-    assert_eq!(w.no("careers.approach_approve", missing).await.code, Code::Conflict);
+    assert_eq!(w.no("careers.approach_approve", missing.clone()).await.code, Code::Conflict);
     assert_eq!(w.no("careers.approach_approve", answer(&s, 1, &too_early, "Yes")).await.code, Code::Conflict);
+
+    let unverified = w.no("careers.approach_question", missing).await;
+    assert!(unverified.message.contains("cannot verify who sent"));
+    assert!(unverified.recovery.as_deref().unwrap().contains("whole reply with the code"));
 
     let asked = question(&w, &s, Some(1), true).await;
     assert!(asked["text"].as_str().unwrap().contains("क्या हम"));
@@ -122,6 +126,7 @@ async fn a_verified_scheduling_yes_in_the_same_thread_cannot_approve_an_employer
     let asked = question(&w, &s, Some(1), false).await;
     let heard = Post::direct_reply(&w.c, &asked, "asha@mail.example", "Yes");
     let replied = heard["message_id"].as_str().unwrap();
+    post.attest(&w.c, replied, "asha@mail.example");
     let original = format!("msg_{}", asked["id"].as_str().unwrap());
     let exact = format!("<{original}@desk.example>");
     let scheduling = "<msg_schedule@desk.example>";
@@ -170,10 +175,14 @@ async fn a_verified_scheduling_yes_in_the_same_thread_cannot_approve_an_employer
     }).unwrap();
     let heard = json!({"thread_id":heard["thread_id"],"message_id":"msg_real"});
     w.k.shutdown().await;
-    let w =
-        Make { post: Some(post), home: Some(w.k.home().clone()), at: Some(w.now()), ..Default::default() }
-            .go()
-            .await;
+    let w = Make {
+        post: Some(post.clone()),
+        home: Some(w.k.home().clone()),
+        at: Some(w.now()),
+        ..Default::default()
+    }
+    .go()
+    .await;
     let statement = w
         .ok(
             "careers.statement_add",
@@ -190,6 +199,10 @@ async fn a_verified_scheduling_yes_in_the_same_thread_cannot_approve_an_employer
     replay["question_id"] = later["id"].clone();
     replay["heard"] = input["heard"].clone();
     assert_eq!(w.no("careers.approach_approve", replay).await.code, Code::Conflict);
+    assert_eq!(w.no("careers.approach_approve", input.clone()).await.code, Code::Conflict);
+    post.attest(&w.c, "ext_real", "someone-else@mail.example");
+    assert_eq!(w.no("careers.approach_approve", input.clone()).await.code, Code::Conflict);
+    post.attest(&w.c, "ext_real", "asha@mail.example");
     assert_eq!(w.ok("careers.approach_approve", input).await["steps"][0]["state"], "approved");
 }
 
@@ -238,6 +251,24 @@ async fn dispatch_rechecks_the_exact_email_and_the_candidate_answer() {
         })
         .unwrap();
     assert_eq!(last(&email).unwrap_err().code, Code::NotAllowedNow);
+    // Earlier releases saved a bare digest for inbox replies without authenticating the sender.
+    w.c.write(|tx| {
+        tx.execute(
+            "UPDATE careers_approach_questions SET direct=0, answer_ref=? WHERE answer_statement IS NOT NULL",
+            [ "0".repeat(64) ],
+        )?;
+        tx.execute(
+            "UPDATE careers_statements SET text='Yes', used_for=json_object('employer_question',
+                (SELECT q.id FROM careers_approach_questions q WHERE q.answer_statement=careers_statements.id))
+             WHERE id IN (SELECT answer_statement FROM careers_approach_questions)",
+            [],
+        )?;
+        Ok(())
+    }).unwrap();
+    let e = last(&email).unwrap_err();
+    assert_eq!(e.code, Code::NotAllowedNow, "{e:?}");
+    assert!(e.message.contains("whole reply with the code"), "{e:?}");
+
     w.k.db()
         .write(|tx| {
             tx.execute(

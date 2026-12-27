@@ -218,9 +218,9 @@ pub(super) async fn read(
                 // A partial or ambiguous FETCH still belongs in the inbox, but
                 // only a complete body and the server's timestamp may clear a watch.
                 let reply = if validity != 0 && sizes[&uid] == Some(raw.len() as u64) {
-                    got.inbox_date(uid).map_or(email::ReplySource::None, email::ReplySource::ImapInbox)
+                    got.inbox_date(uid).map_or(email::ReminderSource::None, email::ReminderSource::ImapInbox)
                 } else {
-                    email::ReplySource::None
+                    email::ReminderSource::None
                 };
                 found.insert(uid, email::read_message(raw, id(uid), None, ours, reply));
             }

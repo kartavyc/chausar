@@ -442,8 +442,10 @@ export const hi: Words = {
     "उम्मीदवार ने इसके लिए हामी नहीं भरी है: {why}। किसी से पूछा नहीं गया।",
   "The candidate has not approved this exact application.": "उम्मीदवार ने ठीक यही आवेदन मंज़ूर नहीं किया है।",
   "The candidate has not approved this exact email.": "उम्मीदवार ने ठीक यही ईमेल मंज़ूर नहीं किया है।",
-  "Show the candidate the approval question for this version and record their direct reply.":
-    "उम्मीदवार को इस संस्करण की अनुमति का सवाल दिखाएँ और उनका सीधा जवाब दर्ज करें।",
+  "Ask the candidate directly using the approval question with a code. The owner can record the whole reply with the code and review the email in Outreach.":
+    "कोड वाला अनुमति का सवाल सीधे उम्मीदवार से पूछें। मालिक कोड के साथ पूरा जवाब दर्ज कर सकते हैं और आउटरीच में ईमेल की समीक्षा कर सकते हैं।",
+  "This inbox connection cannot verify who sent approval replies.":
+    "यह इनबॉक्स कनेक्शन पुष्टि नहीं कर सकता कि मंज़ूरी के जवाब किसने भेजे।",
   "Only the owner can record an employer approval from outside the inbox.":
     "इनबॉक्स के बाहर मिला नियोक्ता को ईमेल भेजने का अनुमोदन सिर्फ़ मालिक दर्ज कर सकते हैं।",
   "Prepare an employer email approval question": "नियोक्ता को ईमेल भेजने की अनुमति का सवाल तैयार करें",

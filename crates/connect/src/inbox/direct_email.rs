@@ -20,6 +20,13 @@ pub(super) fn mailbox_hash(row: &crate::connection::Connection) -> Option<String
     Some(crate::content_hash(&json!([row.connector, account.id, address, imap])))
 }
 
+type VerifySender = dyn Fn(&str, &str, &str, &str) -> Option<String> + Send + Sync;
+
+/// An independent sender lookup supplied by the mail provider. Arguments are the workspace,
+/// connector, receiving connection and provider message ID. The result is the authenticated
+/// sender mailbox for that exact message. The lookup must be local and must not read MIME headers.
+pub struct SenderAuthentication(pub Box<VerifySender>);
+
 pub struct DirectReply {
     pub original: Message,
     pub answer: Message,
@@ -33,9 +40,10 @@ fn subject(words: &str) -> &str {
     if lead.is_some_and(|s| s.eq_ignore_ascii_case("re:")) { words[3..].trim() } else { words }
 }
 
-/// The direct parent must be a confirmed outbound email to this address from this mailbox.
+/// The sender must be authenticated independently of MIME. The direct parent must be a confirmed outbound email to this address from this mailbox.
 /// IMAP can file the reply under a separate thread when the client omits References.
 pub fn reply(
+    authentication: &SenderAuthentication,
     db: &Connection,
     ws: &str,
     thread_id: &str,
@@ -63,10 +71,17 @@ pub fn reply(
         {
             return Ok(None);
         }
+        let Some(external_id) = answer.external_id.as_deref().filter(|id| !id.is_empty()) else {
+            return Ok(None);
+        };
+        let authenticated = (authentication.0)(ws, &incoming.channel, account, external_id);
+        if authenticated.as_deref().and_then(recipient_hash).as_ref() != Some(&to) {
+            return Ok(None);
+        }
+        // Mailbox receipt metadata constrains the reply's timing after the provider attests the sender.
         let received_at = match incoming.channel.as_str() {
             "gmail" if answer.meta["gmail_direct"] == true => Some(answer.sent_at),
             "mail" => answer.meta["imap_received_at"].as_i64(),
-            "outlook" => answer.meta["outlook_received_at"].as_i64(),
             _ => None,
         };
         let (Some(received_at), Some(written_at), Some(parent), Some(rfc_id)) = (
@@ -80,7 +95,6 @@ pub fn reply(
         if answer.meta["automatic"] == true
             || answer.meta["delivery_failure"] == true
             || !answer.attachments.is_empty()
-            || answer.external_id.as_deref().is_none_or(str::is_empty)
             || rfc_id.is_empty()
             || rfc_id == parent
             || answer.meta["references"]

@@ -212,6 +212,8 @@ async fn only_an_unambiguous_reply_matches_and_never_answers_a_permission() {
             .iter()
             .any(|m| m["external_id"] == "valid" && m["id"] == matched["matched_id"])
     );
+    // Even a plausible Gmail trace in the MIME only satisfies the reminder matcher.
+    common::assert_sender_unverified(&c.k, &v["thread"]["id"], &matched["matched_id"], "asha@example.test");
     assert_eq!(c.server.sends.load(Ordering::Relaxed), 1);
     assert!(c.outreach.named("consent.record").is_empty());
     let approvals: i64 =

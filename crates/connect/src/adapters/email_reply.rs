@@ -1,4 +1,4 @@
-//! Fail closed on ambiguous mail fetched from the connected inbox.
+//! Conservative reply matching for inbox reminders. MIME headers cannot authenticate the sender.
 use mail_parser::{AddressList, Message, PartKind};
 
 fn single(list: Option<AddressList<'_>>, address: &str) -> bool {
@@ -9,7 +9,7 @@ fn single(list: Option<AddressList<'_>>, address: &str) -> bool {
     })
 }
 
-fn authenticated(raw: &str, from: &str) -> bool {
+fn google_trace_matches(raw: &str, from: &str) -> bool {
     let Some((_, domain)) = from.rsplit_once('@') else { return false };
     let raw = raw.to_ascii_lowercase();
     let mut fields = raw.split(';').map(str::trim);
@@ -99,7 +99,7 @@ fn direct(m: &Message<'_>, from: &str, ours: &str) -> bool {
     true
 }
 
-pub(super) fn gmail(m: &Message<'_>, from: &str, ours: &str) -> bool {
+pub(super) fn gmail_reminder(m: &Message<'_>, from: &str, ours: &str) -> bool {
     if !direct(m, from, ours) {
         return false;
     }
@@ -123,7 +123,7 @@ pub(super) fn gmail(m: &Message<'_>, from: &str, ours: &str) -> bool {
                 }
                 ingress = true
             }
-            "authentication-results" if !auth && ingress && authenticated(raw, from) => auth = true,
+            "authentication-results" if !auth && ingress && google_trace_matches(raw, from) => auth = true,
             "authentication-results" => return false,
             _ => (),
         }
@@ -131,7 +131,7 @@ pub(super) fn gmail(m: &Message<'_>, from: &str, ours: &str) -> bool {
     delivered && auth
 }
 
-pub(super) fn imap(m: &Message<'_>, from: &str, ours: &str) -> bool {
+pub(super) fn imap_reminder(m: &Message<'_>, from: &str, ours: &str) -> bool {
     if !direct(m, from, ours)
         || super::email::mailbox(from).is_err()
         || !m.text_body().all(|p| {
@@ -145,8 +145,7 @@ pub(super) fn imap(m: &Message<'_>, from: &str, ours: &str) -> bool {
     {
         return false;
     }
-    // There is no provider-independent authentication header. Check the exact
-    // visible addresses and reject signs that the message took another route.
+    // Check the visible addresses and flag signs that the message took another route.
     let mut seen = std::collections::HashSet::new();
     for h in m.headers() {
         let name = h.raw_name().to_ascii_lowercase();

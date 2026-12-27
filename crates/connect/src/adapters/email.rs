@@ -242,14 +242,13 @@ fn mime(from: &str, from_name: Option<&str>, s: &Send, r: &Recipients, provider:
 
 /// Read a raw message into what the inbox files, with the headers reply matching needs.
 pub fn read(raw: &[u8], external_id: String, thread: Option<String>, ours: &str) -> Option<Inbound> {
-    read_message(raw, external_id, thread, ours, ReplySource::None)
+    read_message(raw, external_id, thread, ours, ReminderSource::None)
 }
 
-pub(super) enum ReplySource {
+pub(super) enum ReminderSource {
     None,
     GmailInbox,
     ImapInbox(i64),
-    OutlookInbox(i64),
 }
 
 // Check every occurrence. A benign first header must not mask a second one.
@@ -288,7 +287,7 @@ pub(super) fn read_message(
     external_id: String,
     thread: Option<String>,
     ours: &str,
-    reply: ReplySource,
+    reminder: ReminderSource,
 ) -> Option<Inbound> {
     let m = mail_parser::MessageParser::default().parse(raw)?;
     let from = m.from().and_then(|a| a.first());
@@ -339,22 +338,20 @@ pub(super) fn read_message(
         }),
         ..Default::default()
     };
-    let direct = match reply {
-        ReplySource::GmailInbox if super::email_reply::gmail(&m, &from_addr, ours) => {
+    let matches_reminder = match reminder {
+        ReminderSource::GmailInbox if super::email_reply::gmail_reminder(&m, &from_addr, ours) => {
             item.meta["gmail_direct"] = json!(true);
             true
         }
-        ReplySource::ImapInbox(at) if !automatic && super::email_reply::imap(&m, &from_addr, ours) => {
+        ReminderSource::ImapInbox(at)
+            if !automatic && super::email_reply::imap_reminder(&m, &from_addr, ours) =>
+        {
             item.meta["imap_received_at"] = json!(at);
-            true
-        }
-        ReplySource::OutlookInbox(at) if !automatic && super::email_reply::imap(&m, &from_addr, ours) => {
-            item.meta["outlook_received_at"] = json!(at);
             true
         }
         _ => false,
     };
-    if direct {
+    if matches_reminder {
         item.meta["written_at"] = json!(item.sent_at);
         item.meta["plain_only"] = json!(m.parts().len() == 1);
     }

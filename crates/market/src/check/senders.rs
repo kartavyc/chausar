@@ -5,10 +5,12 @@
 
 mod evidence;
 
+use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::{Actor, Code, Ctx, Dispatch, Error, Module, NewEvent, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -120,17 +122,25 @@ struct Said {
     meta: Value,
 }
 
+type AuthenticatedSenders = BTreeMap<(String, String, String), String>;
+
 /// The module. `connections` are the mailboxes the playbook's fixtures name.
 #[derive(Clone)]
 pub struct Senders {
     state: Arc<Mutex<State>>,
+    // The simulated provider attests who sent a delivery separately from the filed message.
+    authenticated: Arc<Mutex<AuthenticatedSenders>>,
     // Reuse the schema and privacy hooks without registering or starting any connector.
     storage: Arc<chausar_connect::Connect>,
 }
 
 impl Default for Senders {
     fn default() -> Self {
-        Self { state: Default::default(), storage: Arc::new(chausar_connect::Connect::with(vec![])) }
+        Self {
+            state: Default::default(),
+            authenticated: Default::default(),
+            storage: Arc::new(chausar_connect::Connect::with(vec![])),
+        }
     }
 }
 
@@ -573,6 +583,8 @@ impl Senders {
             mail,
             meta: Value::Null,
         };
+        // Never reuse a provider ID if filing this delivery fails after attestation.
+        b.issued = n + 1;
         c.write(|tx| {
             let mut data = json!({
                 "message_id": m.id, "channel": m.channel, "from": from, "subject": m.subject,
@@ -596,9 +608,15 @@ impl Senders {
                 data["references"] = json!(mail.references());
             }
             data["thread_id"] = json!(m.thread);
-            tx.emit(NewEvent::new(&ws, "inbox", "received", &m.thread, data))
+            tx.emit(NewEvent::new(&ws, "inbox", "received", &m.thread, data))?;
+            if let Some((mail, account)) = m.mail.as_ref().zip(m.connection.as_ref()) {
+                self.authenticated
+                    .lock()
+                    .map_err(Error::internal)?
+                    .insert((ws.clone(), account.clone(), mail.external_id.clone()), evidence::address(from));
+            }
+            Ok(())
         })?;
-        b.issued = n + 1;
         b.messages.push(m);
         Ok(id)
     }
@@ -626,6 +644,13 @@ impl Module for Senders {
         self.storage.forget(tx, subject)
     }
     fn register(&self, s: &mut Setup) {
+        let authenticated = self.authenticated.clone();
+        s.provide(Arc::new(SenderAuthentication(Box::new(move |ws, connector, account, id| {
+            if connector != "mail" {
+                return None;
+            }
+            authenticated.lock().ok()?.get(&(ws.into(), account.into(), id.into())).cloned()
+        }))));
         let o = &mut s.ops;
         if let Some(cat) = self.state.lock().ok().and_then(|b| b.catalogue.clone()) {
             o.add(

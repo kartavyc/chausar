@@ -118,6 +118,7 @@ async fn an_agent_passes_on_a_yes_and_only_a_person_lets_it_go() {
         .ok("careers.approach_question", json!({"sequence_id": s["id"], "step": 1, "fingerprint": print}))
         .await;
     let heard = Post::direct_reply(&w.c, &question, "deepa@mail.example", "Yes");
+    post.attest(&w.c, heard["message_id"].as_str().unwrap(), "deepa@mail.example");
     let yes = w
         .ok("careers.statement_add", json!({"candidate_id":p.id,"kind":"email","text":"Yes","heard":heard}))
         .await;

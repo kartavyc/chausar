@@ -28,6 +28,7 @@ struct Ms {
     entered: tokio::sync::Notify,
     release: tokio::sync::Notify,
     delta_calls: Mutex<u32>,
+    staged_reply: Mutex<Option<(String, String)>>,
     created: Mutex<Vec<Value>>,
     prefer: Mutex<Vec<String>>,
 }
@@ -122,6 +123,19 @@ async fn delta(State(m): S, h: HeaderMap, Query(q): Query<HashMap<String, String
             (_, Some(t)) if t == "d1" => {
                 json!({ "value": [item("new-1"), { "id": "old-3", "@removed": { "reason": "changed" } }], "@odata.deltaLink": link("$deltatoken", "d2") })
             }
+            (_, Some(t)) if t == "d2" => {
+                let staged = m.staged_reply.lock().unwrap();
+                let found = staged
+                    .as_ref()
+                    .map(|(_, date)| {
+                        let mut reply = item("threaded");
+                        reply["receivedDateTime"] = json!(date);
+                        reply
+                    })
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                json!({ "value": found, "@odata.deltaLink": link("$deltatoken", "d2") })
+            }
             _ => json!({ "value": [], "@odata.deltaLink": link("$deltatoken", "d2") }),
         }),
     )
@@ -130,6 +144,10 @@ async fn raw(State(m): S, h: HeaderMap, Path((id, v)): Path<(String, String)>) -
     assert_eq!(v, "$value");
     if !ok(&m, &h) {
         return refused().into_response();
+    }
+    if id == "threaded" {
+        let (message, _) = m.staged_reply.lock().unwrap().clone().unwrap();
+        return (StatusCode::OK, message).into_response();
     }
     let mime = format!(
         "From: Ravi <ravi@example.test>\r\nTo: asha@looms.example.test\r\nSubject: Bulk order\r\nMessage-ID: <{id}@example.test>\r\nDate: Mon, 05 Jan 2026 09:30:00 +0530\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nCan you do forty sarees by March?\r\n"
@@ -358,6 +376,43 @@ async fn outlook_mail_signs_in_with_a_code_files_only_new_mail_and_sends_mime() 
     let f = owner.call("outlook.find_sent", json!({ "message_id": "c-1@chausar.local" })).await;
     assert!(f.is_ok(), "{f:?}");
     assert_eq!(*m.refreshes.lock().unwrap(), 1);
+    let sent = owner
+        .call(
+            "inbox.send",
+            json!({
+                "channel": "outlook", "to": "ravi@example.test", "subject": "Quote", "text": "Please review",
+                "key": "threaded-reply",
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sent["state"], "sent");
+    let parent = sent["message"]["meta"]["message_id"].as_str().unwrap();
+    let at = chrono::DateTime::from_timestamp_millis(k.now() + 2000).unwrap();
+    let message = format!(
+        "Authentication-Results: protection.outlook.com; spf=pass smtp.mailfrom=ravi@example.test; dmarc=pass header.from=example.test\r\n\
+         From: Ravi <ravi@example.test>\r\nTo: asha@looms.example.test\r\nSubject: Re: Quote\r\n\
+         Message-ID: <threaded@example.test>\r\nIn-Reply-To: {parent}\r\nReferences: {parent}\r\nDate: {}\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nYes\r\n",
+        at.to_rfc2822(),
+    );
+    *m.staged_reply.lock().unwrap() = Some((message, at.to_rfc3339()));
+    k.clock().advance(10_000);
+    testkit::eventually("the threaded reply arrived", || inbox(&k).iter().any(|t| t.trim() == "Yes")).await;
+    let (thread, reply): (String, String) = owner
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT thread_id, id FROM inbox_messages WHERE external_id='threaded'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    let opened = owner.call("inbox.thread", json!({"id":thread})).await.unwrap();
+    let incoming = &opened["messages"][0];
+    assert_eq!(incoming["meta"]["in_reply_to"], parent);
+    assert!(incoming["meta"]["outlook_received_at"].is_null());
+    assert_sender_unverified(&k, &json!(thread), &json!(reply), "ravi@example.test");
     k.shutdown().await;
 }
 

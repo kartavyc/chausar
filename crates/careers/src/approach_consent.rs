@@ -4,6 +4,7 @@ use crate::approach::{ApproveStep, PURPOSE};
 use crate::db::opt;
 use crate::evidence::{self, StatementKind};
 use crate::{guard, heard, project, text};
+use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::address::Address;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Code, DAY, Error, Ms, Releasing, Result, Tx, Withheld, new_id};
@@ -14,6 +15,9 @@ use serde_json::{Value, json};
 const MISSING: &str = "The candidate has not approved this exact email.";
 const ATTACHMENTS: &str = "Employer emails with attachments cannot be approved. Prepare the emails without files and ask the candidate again.";
 const REPLY_BY: Ms = 7 * DAY;
+const DIRECT_RECOVERY: &str = "Ask the candidate directly using the approval question with a code. The owner can record the whole reply with the code and review the email in Outreach.";
+// Earlier inbox bindings had only a hash of the reply ID and did not establish sender identity.
+const AUTHENTICATED_REPLY: &str = "authenticated:";
 
 #[derive(Deserialize)]
 pub(crate) struct Reviewed {
@@ -211,11 +215,22 @@ fn affirmative(answer: &str, code: Option<&str>) -> bool {
 }
 
 fn refuse() -> Error {
-    Error::conflict(MISSING)
-        .recovery("Show the candidate the approval question for this version and record their direct reply.")
+    Error::conflict(MISSING).recovery(DIRECT_RECOVERY)
 }
 
-pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, reviewed: &Reviewed) -> Result<()> {
+pub(crate) fn unverified_inbox() -> Error {
+    Error::conflict("This inbox connection cannot verify who sent approval replies.")
+        .recovery(DIRECT_RECOVERY)
+}
+
+pub(crate) fn bind(
+    tx: &Tx,
+    ws: &str,
+    candidate: &str,
+    i: &ApproveStep,
+    reviewed: &Reviewed,
+    authentication: Option<&SenderAuthentication>,
+) -> Result<()> {
     let (Some(question), Some(id), Some(quote)) = (&i.question_id, &i.statement_id, &i.quote) else {
         return Err(refuse());
     };
@@ -246,7 +261,8 @@ pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, reviewed
             None
         }
         (Some(h), false) if proof.as_deref() == Some(h.message_id.as_str()) => {
-            let reply = heard::employer_reply(tx, ws, candidate, h)?.ok_or_else(refuse)?;
+            let authentication = authentication.ok_or_else(unverified_inbox)?;
+            let reply = heard::employer_reply(authentication, tx, ws, candidate, h)?.ok_or_else(refuse)?;
             if reply.original.sent_at < asked_at
                 || reply.received_at <= asked_at
                 || reply.answer.text.trim() != quote.trim()
@@ -258,7 +274,7 @@ pub(crate) fn bind(tx: &Tx, ws: &str, candidate: &str, i: &ApproveStep, reviewed
             {
                 return Err(refuse());
             }
-            Some(text::sha(&reply.rfc_id.to_ascii_lowercase()))
+            Some(format!("{AUTHENTICATED_REPLY}{}", text::sha(&reply.rfc_id.to_ascii_lowercase())))
         }
         _ => return Err(refuse()),
     };
@@ -357,17 +373,30 @@ pub(crate) fn withheld(c: &Connection, ws: &str, m: &Releasing<'_>) -> Result<Op
         }
         return Err(e);
     }
-    let answer = opt(c,
-        "SELECT s.text, q.id, q.direct FROM careers_approach_questions q
+    let mut q = c.prepare_cached(
+        "SELECT s.text, q.id, q.direct, q.answer_ref FROM careers_approach_questions q
          JOIN careers_statements s ON s.id=q.answer_statement AND s.workspace_id=q.workspace_id AND s.candidate_id=q.candidate_id
          WHERE q.workspace_id=? AND q.candidate_id=? AND q.sequence_id=? AND q.asked_at>=?
            AND s.used_for=json_object('employer_question', q.id)
-           AND EXISTS(SELECT 1 FROM json_each(q.versions) v WHERE v.value=?) LIMIT 1",
-        params![ws, candidate, draft.sequence, draft.revised_at, draft.version],
-        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))?;
-    if answer.is_some_and(|(words, id, direct)| affirmative(&words, direct.then(|| answer_code(&id)))) {
-        Ok(None)
-    } else {
-        missing()
+           AND EXISTS(SELECT 1 FROM json_each(q.versions) v WHERE v.value=?)",
+    )?;
+    let mut answers = q.query(params![ws, candidate, draft.sequence, draft.revised_at, draft.version])?;
+    let mut unverified = false;
+    while let Some(answer) = answers.next()? {
+        let words: String = answer.get(0)?;
+        let id: String = answer.get(1)?;
+        let direct: bool = answer.get(2)?;
+        let reference: Option<String> = answer.get(3)?;
+        let authenticated = reference.as_deref().is_some_and(|r| r.starts_with(AUTHENTICATED_REPLY));
+        if (direct && reference.is_none() || !direct && authenticated)
+            && affirmative(&words, direct.then(|| answer_code(&id)))
+        {
+            return Ok(None);
+        }
+        unverified |= !direct && !authenticated;
     }
+    if unverified {
+        return Ok(Some(Withheld::NotYet(DIRECT_RECOVERY.into())));
+    }
+    missing()
 }

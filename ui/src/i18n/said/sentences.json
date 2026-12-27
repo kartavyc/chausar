@@ -633,6 +633,10 @@
       "crate": "outreach"
     },
     {
+      "text": "A newer read of this source has already finished.",
+      "crate": "careers"
+    },
+    {
       "text": "A newer version of this layout is used now, so this file is not accepted with the old one.",
       "crate": "business"
     },
@@ -1695,6 +1699,10 @@
     {
       "text": "Ask the agent to create its own table.",
       "crate": "business"
+    },
+    {
+      "text": "Ask the candidate directly using the approval question with a code. The owner can record the whole reply with the code and review the email in Outreach.",
+      "crate": "careers"
     },
     {
       "text": "Ask the lead's AI to choose recipients",
@@ -11725,6 +11733,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review the current posting and prepare the application again.",
+      "crate": "careers"
+    },
+    {
       "text": "Review this agent before copying check-ins.",
       "crate": "agents"
     },
@@ -13091,10 +13103,6 @@
     {
       "text": "Show the answers to the owner (a person's step in the workflow) and store them from there.",
       "crate": "market"
-    },
-    {
-      "text": "Show the candidate the approval question for this version and record their direct reply.",
-      "crate": "careers"
     },
     {
       "text": "Show the default AI provider",
@@ -16049,6 +16057,10 @@
       "crate": "market"
     },
     {
+      "text": "The job posting changed after this application was prepared.",
+      "crate": "careers"
+    },
+    {
       "text": "The key file can be read by other people on this computer.",
       "crate": "cli"
     },
@@ -18209,6 +18221,10 @@
       "crate": "computer"
     },
     {
+      "text": "This inbox connection cannot verify who sent approval replies.",
+      "crate": "careers"
+    },
+    {
       "text": "This insight has no suggested step.",
       "crate": "business"
     },
@@ -18267,6 +18283,10 @@
     {
       "text": "This is outside the WhatsApp reply window. Choose an earlier time or set a reminder.",
       "crate": "connect"
+    },
+    {
+      "text": "This job is no longer open for applications.",
+      "crate": "careers"
     },
     {
       "text": "This key already belongs to a request that cannot be matched.",
@@ -18499,6 +18519,14 @@
     {
       "text": "This post is {value}, so it cannot be changed.",
       "crate": "social"
+    },
+    {
+      "text": "This posting is already linked to a different employer.",
+      "crate": "careers"
+    },
+    {
+      "text": "This posting link points to two different jobs.",
+      "crate": "careers"
     },
     {
       "text": "This provider cannot use a voice selection.",

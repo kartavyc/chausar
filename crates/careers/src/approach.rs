@@ -269,6 +269,9 @@ async fn question(c: &Ctx, i: crate::approach_consent::Ask) -> Result<crate::app
         ));
     }
     let o = check_review(c, &i.sequence_id, "careers.approach_question")?;
+    if !i.direct && c.k.ext::<chausar_connect::inbox::direct_email::SenderAuthentication>().is_none() {
+        return Err(crate::approach_consent::unverified_inbox());
+    }
     let value =
         out::call_as(c, &o.candidate_id, "outreach.get", "Outreach", json!({ "id": i.sequence_id })).await?;
     let review = crate::approach_consent::review(value, i.step, &i.fingerprint)?;
@@ -281,7 +284,10 @@ async fn approve(c: &Ctx, i: ApproveStep) -> Result<Value> {
     let value =
         out::call_as(c, &o.candidate_id, "outreach.get", "Outreach", json!({ "id": i.sequence_id })).await?;
     let review = crate::approach_consent::review(value, i.step, &i.fingerprint)?;
-    c.write(|tx| crate::approach_consent::bind(tx, &ws, &o.candidate_id, &i, &review))?;
+    let authentication = c.k.ext::<chausar_connect::inbox::direct_email::SenderAuthentication>();
+    c.write(|tx| {
+        crate::approach_consent::bind(tx, &ws, &o.candidate_id, &i, &review, authentication.as_deref())
+    })?;
     if !matches!(c.actor, Actor::Owner | Actor::Person { .. }) {
         // Outreach lets only a person release a message. The candidate's yes is kept and put in
         // front of the owner; it is not used to get around that.

@@ -1,6 +1,7 @@
 //! An inbox as the real outreach module sees it: it asks `outreach.preflight` before anything goes,
 //! keeps a receipt for each send, and can lose track. Nothing leaves the process.
 
+use chausar_connect::inbox::direct_email::SenderAuthentication;
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::testkit;
 use chausar_kernel::{
@@ -9,6 +10,7 @@ use chausar_kernel::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
@@ -37,8 +39,10 @@ pub struct Room {
     direct_mail: bool,
     hold_accounts: Option<(usize, oneshot::Receiver<()>)>,
 }
+type AuthenticatedSenders = BTreeMap<(String, String), String>;
+
 #[derive(Clone, Default)]
-pub struct Post(pub Arc<Mutex<Room>>);
+pub struct Post(pub Arc<Mutex<Room>>, Arc<Mutex<AuthenticatedSenders>>);
 
 #[derive(Deserialize, JsonSchema)]
 struct Any(Value);
@@ -47,10 +51,17 @@ struct Out(Value);
 
 impl Post {
     pub fn with_direct_mail() -> Self {
-        Self(Arc::new(Mutex::new(Room { direct_mail: true, ..Room::default() })))
+        let post = Self::default();
+        post.0.lock().unwrap().direct_mail = true;
+        post
     }
 
-    /// File the records the real Inbox and authenticated mail parser would have kept.
+    /// The fixture attests the sender separately from the records read by the inbox.
+    pub fn attest(&self, c: &Ctx, external_id: &str, address: &str) {
+        self.1.lock().unwrap().insert((c.workspace().unwrap().into(), external_id.into()), address.into());
+    }
+
+    /// File an ordinary delivery. The caller controls which mailbox the provider attests.
     pub fn direct_reply(c: &Ctx, question: &Value, address: &str, quote: &str) -> Value {
         let id = question["id"].as_str().unwrap();
         let thread = format!("thr_{id}");
@@ -258,6 +269,15 @@ impl Module for Post {
         }
     }
     fn register(&self, s: &mut Setup) {
+        if self.0.lock().unwrap().direct_mail {
+            let authenticated = self.1.clone();
+            s.provide(Arc::new(SenderAuthentication(Box::new(move |ws, connector, account, id| {
+                if connector != "mail" || account != "con_desk" {
+                    return None;
+                }
+                authenticated.lock().ok()?.get(&(ws.into(), id.into())).cloned()
+            }))));
+        }
         let p = self.clone();
         s.ops.add(Op::new(Effect::Send, "inbox.send", "Send a message"), move |c: Ctx, i: Any| {
             let p = p.clone();

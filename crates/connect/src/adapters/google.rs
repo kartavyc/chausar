@@ -221,14 +221,15 @@ async fn gmail_message(c: &Conn, id: &str, me: &str) -> Result<Option<Inbound>> 
     let labels: Vec<&str> =
         v["labelIds"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let ms = v["internalDate"].as_str().and_then(|s| s.parse().ok());
-    let direct = v["id"] == id
+    let inbox_delivery = v["id"] == id
         && v["threadId"].is_string()
         && ms.is_some()
         && labels.contains(&"INBOX")
         && !labels.iter().any(|l| matches!(*l, "SENT" | "DRAFT" | "SPAM" | "TRASH"));
-    let reply = if direct { email::ReplySource::GmailInbox } else { email::ReplySource::None };
+    let reminder =
+        if inbox_delivery { email::ReminderSource::GmailInbox } else { email::ReminderSource::None };
     let mut m =
-        email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, reply);
+        email::read_message(&raw, id.to_string(), v["threadId"].as_str().map(str::to_string), me, reminder);
     if let Some(m) = &mut m {
         m.ours = m.ours || labels.contains(&"SENT");
         // The history query is scoped to Inbox, but labels can change before the fetch.

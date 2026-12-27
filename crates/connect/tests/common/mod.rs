@@ -162,3 +162,28 @@ pub fn in_db(k: &chausar_kernel::Kernel, needle: &str) -> bool {
         })
         .unwrap()
 }
+
+/// Check the same evidence path that Careers uses, with an independent sender
+/// lookup that has no attestation for this provider delivery.
+pub fn assert_sender_unverified(k: &Kernel, thread: &Value, message: &Value, address: &str) {
+    use chausar_connect::inbox::direct_email::{self, SenderAuthentication};
+
+    assert!(k.ext::<SenderAuthentication>().is_none());
+    let lookup = SenderAuthentication(Box::new(|_, _, _, _| None));
+    let ws = testkit::first_workspace(k);
+    let result = k
+        .db()
+        .read(|db| {
+            direct_email::reply(
+                &lookup,
+                db,
+                &ws,
+                thread.as_str().unwrap(),
+                message.as_str().unwrap(),
+                address,
+                k.now(),
+            )
+        })
+        .unwrap();
+    assert!(result.is_none());
+}

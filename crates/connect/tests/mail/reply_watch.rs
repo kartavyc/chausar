@@ -180,7 +180,11 @@ async fn approval_requires_the_exact_imap_reply_and_never_grants_permission() {
     office.poll(&k).await;
     assert_eq!(view(&ctx, &sent).await["reply_watches"][0]["state"], "watching");
 
-    let uid = office.stage(raw(parent, "decisive", at, "मंज़ूर है।"), dated);
+    let apparent_reply = raw(parent, "decisive", at, "मंज़ूर है।");
+    let uid = office.stage(
+        format!("Authentication-Results: mailbox.example.test; spf=pass smtp.mailfrom=meera@example.test; dmarc=pass header.from=example.test\r\n{apparent_reply}"),
+        dated,
+    );
     office.poll(&k).await;
     let matched = view(&ctx, &sent).await;
     assert_eq!(matched["reply_watches"][0]["state"], "matched", "{matched}");
@@ -188,6 +192,12 @@ async fn approval_requires_the_exact_imap_reply_and_never_grants_permission() {
     assert!(matched["messages"].as_array().unwrap().iter().any(|m| {
         m["external_id"] == format!("7:{uid}") && m["id"] == matched["reply_watches"][0]["matched_id"]
     }));
+    crate::common::assert_sender_unverified(
+        &k,
+        &sent["thread_id"],
+        &matched["reply_watches"][0]["matched_id"],
+        "meera@example.test",
+    );
     assert_eq!(office.server.sent.lock().unwrap().len(), 1);
     assert!(outreach.named("consent.record").is_empty());
     let approvals: i64 =

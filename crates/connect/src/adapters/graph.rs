@@ -143,13 +143,7 @@ impl Outlook {
     }
 }
 
-async fn mime(
-    c: &Conn,
-    id: &str,
-    me: &str,
-    conv: Option<String>,
-    source: email::ReplySource,
-) -> Result<Option<Inbound>> {
+async fn mime(c: &Conn, id: &str, me: &str, conv: Option<String>) -> Result<Option<Inbound>> {
     let url = format!("{}/me/messages/{id}/$value", c.base());
     let token = c.bearer().await?;
     let r = c
@@ -163,7 +157,7 @@ async fn mime(
         return Err(crate::http::status("Outlook", "outlook", code, &body, None));
     }
     let raw = r.bytes().await.map_err(|e| crate::http::transport("Outlook", e))?;
-    Ok(email::read_message(&raw, id.to_string(), conv, me, source))
+    Ok(email::read(&raw, id.to_string(), conv, me))
 }
 
 /// Never search by subject or recipient when Exchange rewrites an ID. Ask
@@ -261,7 +255,6 @@ impl Connector for Outlook {
                         m["id"].as_str().unwrap_or_default(),
                         &addr,
                         m["conversationId"].as_str().map(str::to_string),
-                        email::ReplySource::None,
                     )
                     .await?
                     {
@@ -284,7 +277,7 @@ impl Connector for Outlook {
         let primed_before = cursor.as_ref().is_some_and(|v| v["primed"].as_bool() == Some(true));
         let url = cursor.as_ref().and_then(|v| v["link"].as_str().map(str::to_string)).unwrap_or_else(|| {
             format!(
-                "{}/me/mailFolders/inbox/messages/delta?$select=id,conversationId,receivedDateTime,parentFolderId",
+                "{}/me/mailFolders/inbox/messages/delta?$select=id,conversationId,parentFolderId",
                 c.base()
             )
         });
@@ -295,12 +288,6 @@ impl Connector for Outlook {
                 if m.get("@removed").is_some() {
                     continue;
                 }
-                let source = m["receivedDateTime"]
-                    .as_str()
-                    .and_then(|stamp| chrono::DateTime::parse_from_rfc3339(stamp).ok())
-                    .map_or(email::ReplySource::None, |stamp| {
-                        email::ReplySource::OutlookInbox(stamp.timestamp_millis())
-                    });
                 if let Some(mut x) = mime(
                     c,
                     m["id"].as_str().unwrap_or_default(),
