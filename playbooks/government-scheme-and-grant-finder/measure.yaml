@@ -1,0 +1,50 @@
+metrics:
+  - id: reviewed_cases
+    title: Reviewed cases
+    definition: Number of cases with an owner-reviewed report on file.
+    query: {type: gs_case, where: [{field: valid_until, op: gt, value: 0}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: handoffs
+    title: Client handoffs
+    definition: Cases where the owner recorded what the applicant received.
+    query: {type: gs_case, where: [{field: state, op: eq, value: handed_off}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: verify_first
+    title: Rounds held for verification
+    definition: Total rounds flagged for clarification in the latest saved reviews.
+    query: {type: gs_case, measures: [{field: verify_count, fn: sum, as: sum}]}
+    unit: count
+    good: down
+  - id: duplicate_rows
+    title: Repeated observations set aside
+    definition: Number of repeated evidence observations collapsed in the latest saved reviews.
+    query: {type: gs_case, measures: [{field: duplicate_count, fn: sum, as: sum}]}
+    unit: count
+    good: down
+dashboards:
+  - id: projects
+    title: Scheme review desk
+    pages:
+      - id: progress
+        title: Progress and open work
+        widgets:
+          - {id: reviewed, kind: stat, title: Reviewed, metric: reviewed_cases, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: handed, kind: stat, title: Handed off, metric: handoffs, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: unknown, kind: stat, title: To verify, metric: verify_first, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: copies, kind: stat, title: Repeated evidence, metric: duplicate_rows, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: active, kind: queue, title: Project work in progress, query: {type: gs_case, where: [{field: state, op: eq, value: active}]}, layout: {x: 0, y: 2, w: 12, h: 4}}
+improvement:
+  - id: clarification-audit
+    cadence: monthly
+    reads: [verify_first, duplicate_rows]
+    question: Which source paths yielded repeat copies and which uncertainties needed an issuer's answer?
+    who: owner
+    may_change: [The primary source search order and the intake questions.]
+  - id: pilot-cost
+    cadence: monthly
+    reads: [reviewed_cases, handoffs]
+    question: How much research and owner review time did each delivered case take, and which changes lengthened the work?
+    who: owner
+    may_change: [The economics estimates and future case quotes.]

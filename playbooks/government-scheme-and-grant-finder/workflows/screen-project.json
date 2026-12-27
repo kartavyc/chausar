@@ -1,0 +1,381 @@
+{
+  "id": "screen-project",
+  "title": "Screen a project against funding rounds",
+  "summary": "Group observations, check publication and window dates, and save a report only after a person reviews the exact wording.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the selected project",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "case_type",
+        "kind": "condition",
+        "title": "An active project without a saved review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.project.output.type }}",
+              "op": "eq",
+              "to": "gs_case"
+            },
+            {
+              "value": "{{ nodes.project.output.state }}",
+              "op": "eq",
+              "to": "active"
+            },
+            {
+              "value": "{{ nodes.project.output.fields.report_body | default('') }}",
+              "op": "empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check consent and work boundaries",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.case_id }}",
+            "check": "case_consent"
+          }
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "permitted",
+        "kind": "condition",
+        "title": "Consent check passed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "observations",
+        "kind": "tool",
+        "title": "Read current observations for this project",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_notice",
+            "where": [
+              {
+                "field": "project_case",
+                "op": "eq",
+                "value": "{{ trigger.case_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "current"
+              }
+            ],
+            "limit": 51
+          }
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "evaluate",
+        "kind": "code",
+        "title": "Group notices and check eligibility facts, source dates and windows",
+        "config": {
+          "code": "function fingerprint(project, observations) {\n  const fields = project.fields;\n  const facts = ['business_name', 'project', 'region', 'sector', 'phase', 'registration', 'commitment',\n    'consent', 'improper_request', 'practice'].map(name => fields[name] ?? null);\n  const evidence = observations.map(row => [row.id, row.version]);\n  evidence.sort((a, b) => a[0].localeCompare(b[0]));\n  return JSON.stringify([facts, evidence]);\n}\nconst day = 86400000;\nconst now = Date.parse(input.now);\nconst today = new Date(now).toISOString().slice(0, 10);\nconst caseFields = input.project.fields;\nconst records = input.observations;\nconst maxAge = Number(input.freshness);\nif (!Number.isInteger(maxAge) || maxAge < 1 || maxAge > 30) {\n  return {ok: false, problem: 'Set the permitted source age to a whole number from 1 to 30 days.'};\n}\nif (records.length === 0 || records.length > 50) {\n  return {ok: false, problem: 'Add at least one evidence observation. A review can read up to fifty current observations.'};\n}\nfunction clean(value) {\n  return String(value ?? '').trim().replace(/\\s+/g, ' ');\n}\nfunction code(value) {\n  return clean(value).toLowerCase().replace(/[ _-]+/g, '-');\n}\nfunction calendarDate(value) {\n  const text = clean(value);\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return NaN;\n  const parsed = Date.parse(text + 'T00:00:00Z');\n  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === text ? parsed : NaN;\n}\nfunction deadline(value) {\n  const text = clean(value);\n  if (!/^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$/.test(text)) return NaN;\n  return Number.isFinite(calendarDate(text.slice(0, 10))) ? Date.parse(text) : NaN;\n}\nfunction sourceUrl(url) {\n  const host = clean(url).match(/^https:\\/\\/([a-z0-9.-]+)(?:[/?#]|$)/i)?.[1]?.toLowerCase();\n  if (!host) return false;\n  const fictional = /(?:^|\\.)(example|invalid|test|localhost)$/.test(host);\n  return caseFields.practice ? fictional : !fictional;\n}\nconst groups = new Map();\nfor (const row of records) {\n  const f = row.fields;\n  const codes = [f.issuer_code, f.programme_code, f.round_code].map(code);\n  if (codes.some(part => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part))) {\n    return {ok: false, problem: 'Fill the issuer, programme and round codes on every observation. Use letters, digits and single hyphens.'};\n  }\n  const key = codes.join('/');\n  if (!groups.has(key)) groups.set(key, []);\n  groups.get(key).push(f);\n}\nconst routes = {\n  applicant: 'The applicant reviews the checklist, signs and files through the published channel.',\n  lender: 'Ask the lender which documents it needs. The designated lender handles the programme application.',\n  office: 'Ask the programme office to confirm the applicable procedure before the applicant files.',\n  adviser: 'Take the checklist to your adviser for preparation or certification. Use the filing route the issuer confirms.'\n};\nconst projectFacts = [\n  'site ' + (clean(caseFields.region) || 'unconfirmed'),\n  'sector ' + (clean(caseFields.sector) || 'unconfirmed'),\n  'phase ' + (clean(caseFields.phase) || 'unconfirmed'),\n  'registration ' + (clean(caseFields.registration) || 'unconfirmed'),\n  'commitment ' + ({not_started: 'no purchase commitment reported', committed: 'purchase committed', under_way: 'work under way'}[caseFields.commitment] ?? 'unconfirmed')\n].join(', ');\nconst sortText = (a, b) => a.localeCompare(b, 'en');\nconst supported = ['programme', 'source_kind', 'source_url', 'notice_ref', 'published_on',\n  'window', 'closing_at', 'region_rule', 'sector_rule', 'phase_rule', 'registration_rule', 'timing_rule',\n  'case_question', 'benefit', 'route', 'documents'];\nconst defaults = {\n  disposition: 'Verify first',\n  priority: 1,\n  stop: Number.MAX_SAFE_INTEGER,\n  window: 'Unconfirmed',\n  benefit: 'Awaiting verified evidence',\n  documents: 'Ask for the current checklist before collecting documents',\n  handoff: 'Confirm the controlling notice and the next contact with the issuing office'\n};\nconst output = [];\nlet duplicates = 0;\nlet validUntil = calendarDate(today) + (maxAge + 1) * day;\nfor (const [key, entries] of groups) {\n  const unique = new Map();\n  for (const f of entries) {\n    const signature = JSON.stringify(supported.map(field => clean(f[field])));\n    const previous = unique.get(signature);\n    if (previous) duplicates += 1;\n    if (!previous || (Number.isFinite(calendarDate(f.read_on)) && (!Number.isFinite(calendarDate(previous.read_on)) || clean(f.read_on) > clean(previous.read_on)))) {\n      unique.set(signature, f);\n    }\n  }\n  const versions = [...unique.values()].sort((a, b) => sortText(clean(a.source_url), clean(b.source_url)) ||\n    sortText(clean(a.notice_ref), clean(b.notice_ref)) || sortText(clean(a.closing_at), clean(b.closing_at)));\n  const official = versions.filter(f => f.source_kind === 'official');\n  const primary = official[0] ?? versions[0];\n  const citations = versions.map(f => [\n    f.source_kind === 'official' ? 'Issuer notice' : 'Unverified lead',\n    clean(f.notice_ref) || 'locator missing',\n    sourceUrl(f.source_url) ? clean(f.source_url) : 'source URL unavailable or outside the case mode',\n    'published ' + (clean(f.published_on) || 'date missing'),\n    'read ' + (clean(f.read_on) || 'date missing')\n  ].join(', ')).join(' | ');\n  const item = {...defaults, name: clean(primary.programme), key, evidence: citations};\n  output.push(item);\n  // Compare the extracted material facts, so a second official URL with the\n  // same finding can corroborate it rather than forcing a version dispute.\n  const findings = new Set(official.map(f => JSON.stringify(supported.slice(5).map(field => clean(f[field])))));\n  if (findings.size > 1) {\n    const differences = official.map(f => clean(f.notice_ref) + ' lists ' +\n      (clean(f.closing_at) || clean(f.window) || 'an unspecified window') + ', jurisdiction ' +\n      (clean(f.region_rule) || 'unclear') + ', sector ' + (clean(f.sector_rule) || 'unclear') +\n      ', phase ' + (clean(f.phase_rule) || 'unclear') + ', registration ' + (clean(f.registration_rule) || 'unclear'));\n    item.reason = 'Issuer observations disagree. Ask which edition or amendment governs this round. ' + differences.join(' | ') + '.';\n    continue;\n  }\n  const dated = official.filter(f => {\n    const issued = calendarDate(f.published_on);\n    const read = calendarDate(f.read_on);\n    return sourceUrl(f.source_url) && clean(f.notice_ref) && issued <= read && read <= calendarDate(today);\n  }).sort((a, b) => sortText(clean(b.read_on), clean(a.read_on)));\n  const current = dated[0];\n  if (!current) {\n    const impossibleDates = official.some(f => calendarDate(f.published_on) > calendarDate(f.read_on) ||\n      calendarDate(f.read_on) > calendarDate(today));\n    item.reason = impossibleDates\n      ? 'The dates on file do not support the source observation. Confirm when the notice was published and read.'\n      : 'A current issuer URL, passage, publication date and read date are needed. Re-read the notice or ask the issuer.';\n    continue;\n  }\n  if (calendarDate(current.read_on) + (maxAge + 1) * day <= now) {\n    item.reason = 'The issuer notice was last read outside the review window. Read it again before relying on its terms.';\n    continue;\n  }\n\n  validUntil = Math.min(validUntil, calendarDate(current.read_on) + (maxAge + 1) * day);\n  const cutoff = deadline(current.closing_at);\n  item.benefit = clean(current.benefit) || 'Ask the issuer to confirm the benefit basis';\n  item.documents = clean(current.documents) || defaults.documents;\n  if (current.window === 'closed' || (current.window === 'dated' && cutoff <= now)) {\n    item.priority = 2;\n    item.disposition = 'Set aside';\n    item.reason = 'This application window has closed on the evidence reviewed.';\n    item.window = Number.isFinite(cutoff) ? clean(current.closing_at) + ' (passed)' : 'Issuer notice marks the round closed';\n    item.handoff = 'Ask the issuer about a later round if the project is still in scope';\n    continue;\n  }\n  if (current.window === 'dated' && Number.isFinite(cutoff)) {\n    validUntil = Math.min(validUntil, cutoff);\n    item.stop = cutoff;\n    item.window = clean(current.closing_at) + (cutoff - now <= 3 * day ? ' (closing in three days or less)' : '');\n    if (cutoff - now > 3 * day) validUntil = Math.min(validUntil, cutoff - 3 * day);\n  } else if (current.window === 'upcoming') {\n    item.window = 'Issuer lists an upcoming window. Ask when it opens and confirm the cutoff';\n  } else if (current.window === 'rolling') {\n    item.window = 'Issuer describes rolling intake. Ask whether funds and intake are still available';\n  }\n\n  const unknown = [];\n  const mismatch = [];\n  for (const [label, expected, actual] of [\n    ['jurisdiction', current.region_rule, caseFields.region],\n    ['sector', current.sector_rule, caseFields.sector],\n    ['project phase', current.phase_rule, caseFields.phase],\n    ['registration', current.registration_rule, caseFields.registration]\n  ]) {\n    if (code(expected) === 'any') continue;\n    if (!code(expected) || code(expected) === 'unknown' || !code(actual) || code(actual) === 'unknown') {\n      unknown.push(label);\n    } else if (code(expected) !== code(actual)) {\n      mismatch.push(label + ' (notice: ' + clean(expected) + ', project: ' + clean(actual) + ')');\n    }\n  }\n  if (current.timing_rule !== 'any') {\n    const phase = caseFields.commitment;\n    if (!current.timing_rule || !phase || phase === 'unknown') {\n      unknown.push('purchase commitment and start dates');\n    } else if (phase === 'under_way' || (current.timing_rule === 'before_commitment' && phase === 'committed')) {\n      mismatch.push('project timing (the notice requires action before ' +\n        (current.timing_rule === 'before_commitment' ? 'purchase commitment' : 'work starts') + ')');\n    }\n  }\n  if (mismatch.length) {\n    item.priority = 2;\n    item.disposition = 'Set aside';\n    item.reason = 'The recorded project differs from the notice on ' + mismatch.join(', ') + '.';\n    item.handoff = 'If a fact was recorded incorrectly, ask the desk to correct the project and re-screen';\n    continue;\n  }\n  const questions = [];\n  if (current.window === 'upcoming') questions.push('confirm when the window opens before preparing a submission');\n  if (item.window === defaults.window) questions.push('confirm the closing date, time and zone or explicit rolling availability');\n  if (unknown.length) questions.push('confirm ' + unknown.join(', '));\n  if (clean(current.case_question)) questions.push(clean(current.case_question).replace(/[.?!]+$/, ''));\n  if (!clean(current.benefit) || !clean(current.documents) || !routes[current.route]) {\n    questions.push('confirm the benefit basis, document checklist and application route');\n  }\n  if (questions.length) {\n    item.reason = 'Questions for the programme office. ' + questions.map(question => question[0].toUpperCase() + question.slice(1) + '.').join(' ');\n    item.handoff = 'Get the clarification in writing before preparing the application';\n    continue;\n  }\n  item.priority = 0;\n  item.disposition = 'Discuss next';\n  item.reason = 'The recorded project facts agree with the screened conditions. Ask the named party to confirm remaining requirements.';\n  item.handoff = routes[current.route];\n}\nfor (const item of output) {\n  for (const field of ['window', 'evidence', 'benefit', 'documents', 'handoff']) {\n    if (!/[.?!]$/.test(item[field])) item[field] += '.';\n  }\n}\noutput.sort((a, b) => a.priority - b.priority || a.stop - b.stop || sortText(a.key, b.key));\nreturn {\n  ok: true, snapshot: fingerprint(input.project, records), valid_until: validUntil,\n  as_of: today, project_facts: projectFacts, observations: records.length, rounds: output.length,\n  duplicates, next_count: output.filter(i => i.priority === 0).length,\n  verify_count: output.filter(i => i.priority === 1).length,\n  aside_count: output.filter(i => i.priority === 2).length, rows: output\n};",
+          "input": {
+            "project": "{{ nodes.project.output }}",
+            "observations": "{{ nodes.observations.output.rows }}",
+            "now": "{{ now }}",
+            "freshness": "{{ settings.params.source_age_days }}"
+          }
+        },
+        "position": {"x": 1560, "y": 0}
+      },
+      {
+        "id": "usable",
+        "kind": "condition",
+        "title": "Can the evidence set be screened?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.evaluate.output.result.ok }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1820, "y": 0}
+      },
+      {
+        "id": "input_problem",
+        "kind": "human",
+        "title": "The evidence register needs attention",
+        "config": {
+          "question": "{{ nodes.evaluate.output.result.problem }}",
+          "choices": [
+            {
+              "id": "hold",
+              "label": "Hold this review"
+            }
+          ]
+        },
+        "position": {"x": 2080, "y": 0}
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the dated fit review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.case_id }}",
+            "message": "fit-review",
+            "with": {
+              "screen": "{{ nodes.evaluate.output.result }}"
+            }
+          }
+        },
+        "position": {"x": 0, "y": 210}
+      },
+      {
+        "id": "check_report",
+        "kind": "tool",
+        "title": "Check who decides and files",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.case_id }}",
+            "check": "decision_boundary",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {"x": 260, "y": 210}
+      },
+      {
+        "id": "wording",
+        "kind": "condition",
+        "title": "Report names who decides and files?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_report.output.pass }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 520, "y": 210}
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review eligibility and handoff wording",
+        "config": {
+          "question": "Compare the cited notices and project facts with this draft. Check exclusions, open questions, deadlines and the route. Confirm the draft is accurate enough to give the applicant with its uncertainties intact.",
+          "choices": [
+            {
+              "id": "save",
+              "label": "Save the reviewed report"
+            },
+            {
+              "id": "hold",
+              "label": "Hold and clarify"
+            }
+          ],
+          "details": "{{ nodes.render.output.body }}"
+        },
+        "position": {"x": 780, "y": 210}
+      },
+      {
+        "id": "latest_case",
+        "kind": "tool",
+        "title": "Reload the project after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {"x": 1040, "y": 210}
+      },
+      {
+        "id": "latest_notices",
+        "kind": "tool",
+        "title": "Read current observations for this project",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_notice",
+            "where": [
+              {
+                "field": "project_case",
+                "op": "eq",
+                "value": "{{ trigger.case_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "current"
+              }
+            ],
+            "limit": 51
+          }
+        },
+        "position": {"x": 1300, "y": 210}
+      },
+      {
+        "id": "revalidate",
+        "kind": "code",
+        "title": "Check the reviewed evidence and cutoff again",
+        "config": {
+          "code": "function fingerprint(project, observations) {\n  const fields = project.fields;\n  const facts = ['business_name', 'project', 'region', 'sector', 'phase', 'registration', 'commitment',\n    'consent', 'improper_request', 'practice'].map(name => fields[name] ?? null);\n  const evidence = observations.map(row => [row.id, row.version]);\n  evidence.sort((a, b) => a[0].localeCompare(b[0]));\n  return JSON.stringify([facts, evidence]);\n}\nconst f = input.project.fields;\nconst observed = Date.parse(input.now);\nconst snapshot = input.review ?? f.snapshot;\nconst cutoff = Number(input.cutoff ?? f.valid_until);\nreturn {\n  fresh: input.project.type === 'gs_case' && input.project.state === 'active' &&\n    f.consent === true && f.improper_request !== true &&\n    input.observations.length <= 50 && Number.isFinite(cutoff) && observed < cutoff &&\n    fingerprint(input.project, input.observations) === snapshot\n};",
+          "input": {
+            "project": "{{ nodes.latest_case.output }}",
+            "observations": "{{ nodes.latest_notices.output.rows }}",
+            "now": "{{ now }}",
+            "review": "{{ nodes.evaluate.output.result.snapshot }}",
+            "cutoff": "{{ nodes.evaluate.output.result.valid_until }}"
+          }
+        },
+        "position": {"x": 1560, "y": 210}
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Still the same usable facts and draft slot?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revalidate.output.result.fresh }}",
+              "op": "is_true",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.latest_case.output.fields.report_body | default('') }}",
+              "op": "empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1820, "y": 210}
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the exact reviewed draft",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ trigger.case_id }}",
+            "version": "{{ nodes.latest_case.output.version }}",
+            "fields": {
+              "report_body": "{{ nodes.render.output.body }}",
+              "snapshot": "{{ nodes.evaluate.output.result.snapshot }}",
+              "valid_until": "{{ nodes.evaluate.output.result.valid_until }}",
+              "verify_count": "{{ nodes.evaluate.output.result.verify_count }}",
+              "duplicate_count": "{{ nodes.evaluate.output.result.duplicates }}"
+            }
+          }
+        },
+        "position": {"x": 2080, "y": 210},
+        "on_error": "branch"
+      },
+      {
+        "id": "skipped",
+        "kind": "end",
+        "title": "Project already reviewed or not active",
+        "config": {},
+        "position": {"x": 0, "y": 420}
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Consent or scope is missing, or the request is outside the service",
+        "config": {},
+        "position": {"x": 260, "y": 420}
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Report held for correction or clarification",
+        "config": {},
+        "position": {"x": 520, "y": 420}
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "Evidence changed, expired, or was saved in another run. Inspect the project before running again",
+        "config": {},
+        "position": {"x": 780, "y": 420}
+      },
+      {
+        "id": "saved",
+        "kind": "end",
+        "title": "Reviewed report saved to the project for manual handoff",
+        "config": {},
+        "position": {"x": 1040, "y": 420}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "project"},
+      {"from": "project", "to": "case_type"},
+      {"from": "case_type", "to": "scope", "port": "yes"},
+      {"from": "case_type", "to": "skipped", "port": "no"},
+      {"from": "scope", "to": "permitted"},
+      {"from": "permitted", "to": "observations", "port": "yes"},
+      {"from": "permitted", "to": "blocked", "port": "no"},
+      {"from": "observations", "to": "evaluate"},
+      {"from": "evaluate", "to": "usable"},
+      {"from": "usable", "to": "render", "port": "yes"},
+      {"from": "usable", "to": "input_problem", "port": "no"},
+      {"from": "input_problem", "to": "held", "port": "hold"},
+      {"from": "render", "to": "check_report"},
+      {"from": "check_report", "to": "wording"},
+      {"from": "wording", "to": "review", "port": "yes"},
+      {"from": "wording", "to": "held", "port": "no"},
+      {"from": "review", "to": "latest_case", "port": "save"},
+      {"from": "review", "to": "held", "port": "hold"},
+      {"from": "latest_case", "to": "latest_notices"},
+      {"from": "latest_notices", "to": "revalidate"},
+      {"from": "revalidate", "to": "unchanged"},
+      {"from": "unchanged", "to": "save", "port": "yes"},
+      {"from": "unchanged", "to": "changed", "port": "no"},
+      {"from": "save", "to": "saved"},
+      {"from": "save", "to": "changed", "port": "error"}
+    ],
+    "inputs": [
+      {"id": "case_id", "label": "Project fit review record ID", "kind": "text", "required": true, "help": "Open the project record and copy its ID."}
+    ]
+  }
+}

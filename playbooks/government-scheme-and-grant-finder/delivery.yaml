@@ -1,0 +1,101 @@
+steps:
+  - id: scope
+    title: Agree the scope and applicant facts
+    owner: owner
+    consumes: [the client's project description and permission]
+    produces: [gs_case.project, gs_case.region, gs_case.sector, gs_case.phase, gs_case.registration, gs_case.commitment, gs_case.consent, gs_case.improper_request, gs_case.practice, gs_case.customer]
+    how: Use the intake note to identify the site, sector, new or existing activity and whether the applicant can show registration. Ask which facts they can substantiate and get consent to compare those facts with notices. Confirm the agreed fee and record the organisation for billing.
+    if_fails: If consent or baseline facts are absent, keep the project waiting for intake. Decline requests for falsification or submission on the applicant's behalf.
+  - id: source_read
+    title: Read and capture primary evidence
+    owner: owner
+    consumes: [issuer notice, amendments, application instructions, and observed portal status]
+    produces: [gs_notice.programme, gs_notice.project_case, gs_notice.issuer_code, gs_notice.programme_code, gs_notice.round_code, gs_notice.source_kind, gs_notice.source_url, gs_notice.notice_ref, gs_notice.published_on, gs_notice.read_on, gs_notice.window, gs_notice.closing_at, gs_notice.region_rule, gs_notice.sector_rule, gs_notice.phase_rule, gs_notice.registration_rule, gs_notice.timing_rule, gs_notice.case_question, gs_notice.benefit, gs_notice.route, gs_notice.documents]
+    how: Match the issuer's register to the notice and any amendments. Enter the publication date, the UTC date read and a passage locator. Use a new evidence observation when you need to preserve both versions. Record a missing timezone as an open question.
+    if_fails: Record discovery or inaccessible evidence with the publication address if known, and bring the gap to the responsible office. Leave unresolved or conflicting primary evidence current until an authoritative clarification identifies what supersedes it.
+  - id: screen
+    title: Screen and sort distinct funding rounds
+    owner: owner
+    workflow: screen-project#evaluate
+    consumes: [gs_case, gs_notice]
+    produces: [data for the fit review]
+    checks: [case_consent]
+    how: Run Screen project for the selected case. Inspect the grouped issuer, programme and round keys, the source dates and the reason each item was classified. Compare names against the original IDs so aliases land on the same round.
+    if_fails: Fix invalid round identifiers or split a case with more than fifty current observations by agreed scope before running it again. The run refuses to screen partial evidence.
+  - id: eligibility_review
+    title: Make the human eligibility and route review
+    owner: owner
+    workflow: screen-project#review
+    consumes: [the exact draft, applicant fact summary and all cited observations]
+    produces: [gs_case.report_body, gs_case.snapshot, gs_case.valid_until, gs_case.verify_count, gs_case.duplicate_count]
+    checks: [human_fit, decision_boundary]
+    approval: true
+    how: Check document applicability, excluded project costs, cumulative assistance, and every ambiguous clause against the actual notice and the applicant's facts. Decide whether the draft is accurate enough to hand to the client, including unresolved rows that are explicitly held.
+    if_fails: Hold the draft, correct the records or request confirmation, and re-run the screen. If a record or cutoff changes during review, reload the evidence and approve the new draft.
+  - id: handoff
+    title: Walk the client through the checklist
+    owner: owner
+    workflow: confirm-handoff#confirm
+    consumes: [the reviewed report and the client's acknowledgement]
+    produces: [gs_case.handoff_ref]
+    approval: true
+    how: Before sharing, re-read the notice for the selected route and run Confirm handoff to see whether the latest saved draft is still current. Leave it open while you share the verified report and walk through the next step. Record the date and what the client received before marking it handed off.
+    if_fails: If facts or evidence changed, a source is stale, a deadline moved or the client has not received the report, hold the handoff. Re-screen with the updated evidence and let the client know which instruction changed.
+checks:
+  - id: case_consent
+    title: Scope is consented and the request can proceed
+    applies_to: gs_case
+    kind: rule
+    rule: "state == 'active' and fields.consent and not (fields.improper_request == true) and not empty(fields.project)"
+    severity: block
+    fail: Confirm permission and project scope, or decline the improper request.
+  - id: decision_boundary
+    title: The report identifies the deciding and filing parties
+    applies_to: message
+    kind: rule
+    rule: "contains(text, 'The issuer or lender decides eligibility and funding.') and contains(text, 'The applicant or designated lender files') and not contains(lower(text), 'guaranteed approval')"
+    severity: block
+    fail: Mark the deciding and filing parties and remove any suggestion of an assured result.
+  - id: human_fit
+    title: Eligibility wording is supported and useful
+    applies_to: message
+    kind: judge
+    rubric:
+      - Compare each cited passage with the correct edition and project facts. Flag an applicant statement where documentary evidence is still needed.
+      - Check exclusions and funding interactions, and leave a specific question wherever the source or applicant facts do not settle an issue.
+      - Verify that benefit language distinguishes the funding mechanism from money expected or received and that the correct person follows the route.
+    severity: warn
+    fail: The owner holds the report and corrects the cited row before handing it over.
+evidence:
+  - {id: provenance, what: URL and dated publication observation with a passage locator, proves: Which edition and clause supports the case-level finding, kind: record, required_for: [source_read, screen]}
+  - {id: snapshot, what: Reviewed report with a version list and validity cutoff, proves: What the owner reviewed and when the client must get a recheck, kind: record, required_for: [eligibility_review, handoff]}
+  - {id: delivery, what: Date and acknowledgment of the checklist handoff, proves: Receipt of the desk's work, kind: record, required_for: [handoff]}
+exceptions:
+  - id: no-permission
+    when: Applicant does not permit use of the facts or withdraws permission.
+    handled_by: owner
+    action: Hold the review and make contact only as already permitted. Close the case when the applicant withdraws. Follow the desk's agreed retention and deletion process.
+  - id: unclear-round
+    when: The notice and amendment disagree or the only publication is stale, undated or inaccessible.
+    handled_by: owner
+    action: Keep the observations visible and ask the issuer which edition and clause apply. Record the response and only then mark the displaced observation superseded.
+  - id: approaching-cutoff
+    when: A current notice closes soon or the notice gives a date without a time zone.
+    handled_by: owner
+    action: Check the current portal and correct time with the issuer. Ask the client whether the mandatory documents are ready, and route the client away from a window they cannot meet.
+  - id: improper-request
+    when: The applicant asks for a fabricated expense, declaration or application in their name.
+    handled_by: owner
+    action: Record the request flag without copying sensitive details, decline the work and keep the case out of billing.
+    detect: {type: gs_case, if: "fields.improper_request == true and state != 'declined'"}
+    raise_after_hours: 1
+  - id: changed-after-review
+    when: A publication or applicant fact changes after the owner reviewed the report.
+    handled_by: owner
+    action: Correct the record, clear the saved draft, run the screen again and tell the client which item changed if they already received it.
+first_delivery:
+  - Confirm fee, tax treatment and source freshness window. Run the example locally before using a client case.
+  - Record one scoped project and ask the client to confirm the facts and permission.
+  - Read a primary notice, its current updates and its route. Record ambiguous or conflicting sources in the same round.
+  - Run the screen, make the eligibility judgement yourself and share the reviewed report and the checklist with the applicant.
+  - Record what the applicant received and check the draft invoice against that evidence before issuing it in Money.

@@ -1,0 +1,17 @@
+note: "Fictional businesses, people, funding rounds, notices and application paths."
+records:
+  - ref: billable
+    type: gs_case
+    state: active
+    fields:
+      business_name: "Meadow Pump Studio"
+      project: "Fit out a new drying room"
+      region: "alder"
+      sector: "food"
+      phase: "new"
+      registration: "registered"
+      commitment: "not_started"
+      consent: true
+      practice: false
+      report_body: "Fictional completed billing fixture"
+      handoff_ref: "December 2026 receipt recorded for the billing fixture"

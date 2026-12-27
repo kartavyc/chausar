@@ -1,0 +1,38 @@
+id: "normal"
+title: "Opt-in introduction and a human-reviewed project handoff"
+kind: "normal"
+today: "2026-12-16"
+fixtures: ["fixtures/normal.yaml"]
+steps:
+  - {"workflow": {"id": "review-referrals", "expect": {}, "choices": {"write": "prepare"}}}
+  - {"approve": {"expect": 1}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "requested@example.invalid", "contains": "introduced us with your permission"}, "expect": {"output": {"count": 1}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "unrequested@example.invalid"}, "expect": {"output": {"count": 0}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "business_name", "op": "eq", "value": "Willow Frame Works"}]}, "expect": {"output": {"total": 1}}}}
+  - {"economics": {"expect": {"labour_cost": 2400, "delivery_cost": 2480, "contribution": 1720}}}
+  - {"check": {"id": "case_consent", "record": "forge", "expect": "pass"}}
+  - {"render": {"message": "proposal", "record": "forge", "expect": {"contains": ["completed review and checklist", "issuer or lender decides"]}}}
+  - {"render": {"message": "intake", "record": "forge", "expect": {"contains": ["whether you can show current registration", "confirm that we may use these facts"]}}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:forge"}, "choices": {"review": "hold"}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "Scheme fit review"}]}, "expect": {"output": {"total": 0}}}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:forge"}, "choices": {"review": "save"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:forge"}, "expect": {"output": {"state": "active", "fields": {"verify_count": 0, "duplicate_count": 0}}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "2 to discuss next, 0 to verify first and 2 to set aside"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "published 2026-12-10, read 2026-12-15"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "2026-12-16T08:00:00+05:30 (passed)"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "The designated lender handles the programme application"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:forge"}, {"field": "report_body", "op": "contains", "value": "notice: textiles, project: food"}]}, "expect": {"output": {"total": 1}}}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:forge"}}}
+  - {"next_day": {"days": 1}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:forge"}}}
+  - {"workflow": {"id": "review-referrals", "expect": {}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 1}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:forge", "fields": {"handoff_ref": "17 Dec 2026, applicant acknowledged receipt of the report and checklist in the practice walkthrough"}}, "expect": {}}}
+  - {"workflow": {"id": "confirm-handoff", "expect": {}, "input": {"case_id": "$fixture:forge"}, "choices": {"confirm": "received"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:forge"}, "expect": {"output": {"state": "handed_off"}}}}
+  - {"render": {"message": "invoice-note", "record": "forge", "expect": {"contains": ["invoice issued separately in Money"]}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:forge"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 0}}}}
+  - {"sent": {"expect": 1}}

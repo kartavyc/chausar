@@ -1,0 +1,60 @@
+customer:
+  who: Owners of small manufacturing and service firms planning a defined investment, and first-time founders evaluating a new unit.
+  size: One project, one applicant, and the jurisdictions where the project would operate.
+  where: India, starting with regions the desk can research from the issuing authorities' current publications.
+  buyer: The owner who decides whether to commit to the project or prepare an application.
+  signals:
+    - A planned machinery order, expansion or new unit has a decision date and a rough scope.
+    - The owner or their lender found a promising listing but cannot reconcile the current notice, closing date or applicant route.
+  not_for:
+    - Anyone asking for inflated quotations, false declarations, an official's favour, or a particular funding result.
+    - Anyone asking the desk to arrange a loan, certify eligibility, or submit using the applicant's account.
+problem:
+  statement: Discovering a scheme is easy. Working out which notice is current and which evidence applies to a particular project can take several rounds with the issuer or lender.
+  cost: Owners spend time assembling the wrong documents or preparing for a window that has closed. Time lost varies by project and is measured during the pilot.
+  alternatives:
+    - Start with a public discovery directory and follow its links to the issuing authority.
+    - Ask the programme office, lender or the applicant's adviser about a specific notice.
+    - Request a written scope and fixed fee from a subsidy consultant before comparing offers.
+outcome:
+  statement: One traceable shortlist and document checklist with unresolved questions assigned to a named role and a clear next step.
+  measured_by: [reviewed_cases, handoffs, verify_first, duplicate_rows]
+offer:
+  name: Scheme fit review and handoff
+  summary: Review one project against documented funding rounds and hand the owner an evidence-backed decision aid.
+  deliverables:
+    - {what: "A ranked, dated fit report tracing each round to the evidence read and showing open questions.", by: [screen-project]}
+    - {what: "A document checklist and applicant, lender, programme office or adviser handoff per round.", by: [handoff]}
+  includes:
+    - {what: "One fixed-fee review, with a source correction if the client flags a material change after delivery.", by: [source_read, handoff]}
+  excludes:
+    - Signing, filing, brokering, handling application fees, preparing certified documents and assurances of funding.
+  cycle: One agreed review for one project. Recheck the selected route before handoff and agree a new review for a changed project.
+  pilot: Start with one project and record time spent finding evidence, checking it and walking the client through the report.
+pricing:
+  model: Fixed fee per completed and handed-off review, independent of the number of applications or any funding.
+  components:
+    - {id: review_fee, label: Scheme fit review and checklist, kind: fixed, price: review_fee}
+  guidance:
+    - Agree the fee up front. Timebox discovery to the agreed project and geography. Quote separately for another project or a scheduled refresh.
+economics:
+  assumptions:
+    - {id: research_hours, label: Research time per case, value: 2, unit: hours, source: estimate, note: Log time locating current notices and recording updates across the first five cases.}
+    - {id: review_hours, label: Owner review time per case, value: 1, unit: hours, source: estimate, note: Log time comparing applicant facts with the criteria and holding the handoff call.}
+    - {id: labour_hour, label: Labour cost per hour, value: 800, unit: INR, source: estimate, note: Divide actual owner and operator labour cost by their productive hours.}
+    - {id: tooling_case, label: Tool costs per case, value: 80, unit: INR, source: estimate, note: Record billed research and generation charges against each pilot case.}
+  formulas:
+    - {id: labour_cost, label: Labour per case, expr: "(a.research_hours + a.review_hours) * a.labour_hour", unit: INR}
+    - {id: delivery_cost, label: Total cost per case, expr: "f.labour_cost + a.tooling_case", unit: INR}
+    - {id: contribution, label: Contribution per completed review before overhead, expr: "params.review_fee - f.delivery_cost", unit: INR}
+  sensitivity:
+    - A second jurisdiction and conflicting notices raise research and review time. Price expanded scope separately after measuring the pilot.
+    - Distinguish a factual correction within the original scope from a new review after the client changes the project.
+check_before_relying:
+  - The input research recorded a blocked myScheme fetch and secondary summaries of eligibility and caps. Use discovery links to locate the current notice. Confirm rules, caps, exclusions, effective dates and submission route in primary evidence for each live project.
+  - The research noted inconsistent figures and lender routes. Verify the exact programme round and its amendments with the issuer or lender before giving instructions.
+  - The research relied on a secondary privacy summary and unverified consultant fees. Confirm current requirements and retention with your adviser and use your own measured fee. The trial amounts are scenario inputs.
+limits:
+  - {id: decision, kind: professional, rule: "The desk produces a fit review. The issuer or lender determines eligibility and funding.", handling: "A named owner reviews the precise evidence and asks the client to contact the responsible office or lender. The report states who decides and who files.", sources: [directory, issuer], enforced_by: [decision_boundary, human_fit]}
+  - {id: honest-intake, kind: ethics, rule: "Use accurate applicant facts and published routes. Decline falsification or requests to deal on an applicant's behalf.", handling: "Block an improper request before screening. Keep source and applicant evidence separate and refer certifications to the applicant's adviser.", sources: [issuer, directory], enforced_by: [case_consent, decision_boundary]}
+  - {id: minimal-data, kind: privacy, rule: Minimise application data and keep credentials with the applicant., handling: "Record eligibility descriptors and local evidence references. Collect no document identifiers or account details in the desk workflow.", sources: [privacy-research], enforced_by: [human_fit]}

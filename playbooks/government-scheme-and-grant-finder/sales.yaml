@@ -1,0 +1,55 @@
+channels:
+  - id: adviser-referrals
+    title: Opt-in introductions from accountants and lenders
+    why: An adviser may already know which project or loan discussion prompted the scheme question.
+    steps:
+      - Ask an existing adviser contact to offer a fictional sample to owners who bring a project question.
+      - Enter only the referrals whose applicants authorised an introduction. Check the referral queue and approve the specific note.
+    limits:
+      - One first note for a consented referral. Check prior introductions to the firm and stop on any opt-out.
+    needs: [mail]
+    messages: [intro]
+  - id: workshops
+    title: Workshop requests from local trade groups
+    why: Owners can bring a concrete project after seeing how to compare two versions of a notice.
+    steps:
+      - Run a fictional example when invited by the group and offer a private scoping call.
+      - Enter contact facts only for owners who ask for an introduction or continue after the call.
+    limits:
+      - No group membership lists or unrequested follow-ups.
+    messages: [intro, proposal]
+research:
+  - {id: verify-intro, step: Capture the name of the introducer and confirm that a first email was agreed., source: The written opt-in from the owner or introducer., fills: [gs_referral.business_name, gs_referral.email, gs_referral.contact_name, gs_referral.referred_by, gs_referral.contact_ok], rule: Use the address the applicant supplied for that introduction.}
+  - {id: investment, step: Identify the planned investment and its location before quoting., source: The applicant's description at the scope call., fills: [gs_case.project, gs_case.region, gs_case.sector, gs_case.phase], rule: Distinguish where the business is registered from where the investment will operate.}
+  - {id: terms, step: Confirm the applicant can substantiate the key descriptors and wants research support., source: The applicant's scoped intake answers., fills: [gs_case.registration, gs_case.consent, gs_case.improper_request], rule: Record only the claim and its status. Leave the underlying documents and credentials with the applicant.}
+qualification:
+  type: gs_case
+  rules:
+    - {id: project, when: "not empty(fields.project)", points: 3, reason: There is a defined investment to compare with programme rules.}
+    - {id: location, when: "not empty(fields.region)", points: 2, reason: A project location makes the right issuing jurisdiction identifiable.}
+    - {id: sector, when: "not empty(fields.sector)", points: 1, reason: The scope can include sector-specific programmes.}
+  disqualify:
+    - {id: improper, when: "fields.improper_request == true", reason: The requested conduct falls outside the review service.}
+  tiers:
+    - {id: scope, min: 5, action: Send the agreed scope and fixed-fee proposal.}
+    - {id: clarify, min: 0, action: Ask for the project and jurisdiction before quoting.}
+process:
+  - {id: first, state: gs_case.referred, goal: Agree a project to screen under one scope., actions: ["Check the origin of the introduction and ask what decision is pending."], owner: owner, messages: [proposal], wait_days: 7, exit: Share the written scope and move to proposed.}
+  - {id: quote, state: gs_case.proposed, goal: Receive a clear decision on the offer., actions: ["Read the buyer's reply and record whether they accept the scope."], owner: owner, messages: [proposal], wait_days: 7, exit: Accept into onboarding or decline the case.}
+  - {id: intake, state: gs_case.onboarding, goal: Get permission and project facts., actions: ["Collect only the facts that change screening. Confirm whether pre-application spending has started."], owner: owner, messages: [intake], wait_days: 7, exit: Start research after consent and a defined project or close the request.}
+onboarding:
+  type: gs_case
+  message: intake
+  form:
+    - {field: project, label: What purchase or new activity is the review about?, sample: Add a packaging line, missing: Give the project in one sentence.}
+    - {field: region, label: In which jurisdiction will the project operate?, sample: alder, missing: Give the site jurisdiction.}
+    - {field: sector, label: What will the project make or do?, sample: food, missing: Give the project sector.}
+    - {field: phase, label: Is this a new unit or an upgrade?, sample: new, missing: Give the stage or say unknown.}
+    - {field: commitment, label: Has spending been committed or has work started?, sample: not_started, missing: Mark the timing unknown if you need to check.}
+    - {field: registration, label: What registration status can you substantiate?, sample: registered, missing: Mark this unknown if you need to check.}
+  required:
+    - {id: permission, what: Permission to use intake facts for a single agreed review., why: Applicant facts shape the comparison., how: Record the applicant's verbal or written permission on the case., until: Wait to screen the case.}
+retention:
+  - {id: follow-up, type: gs_case, when: "state == 'handed_off'", every: month, action: Ask once at the agreed follow-up whether the issuer clarified any open question and record a source correction for the reviewed scope.}
+upsell:
+  - {id: new-cycle, type: gs_case, when: "state == 'handed_off'", every: once, action: Offer a separate refresh when the applicant changes location or a new programme round matters to their project.}

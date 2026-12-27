@@ -1,0 +1,6 @@
+routines:
+  - id: consented-introductions
+    title: Check for introductions the applicant requested
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: review-referrals}
+    why: Prompt the owner about forms and referrals already supplied with permission, in a small reviewable batch.

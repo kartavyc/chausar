@@ -1,0 +1,17 @@
+due_days: payment_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: case-review
+    title: Completed scheme fit review
+    every: once
+    for: {type: gs_case, bill_to: customer, if: "state == 'handed_off' and not fields.practice"}
+    components: [review_fee]
+    message: invoice-note
+terms: The agreed fixed research fee is payable after handoff by the due date on the invoice.
+late:
+  - Check the Money ledger and ask the customer once about the outstanding invoice.
+disputes: Compare the agreed scope, handoff record and invoice. Correct any amount in Money with the appropriate document after owner review.
+tax: The owner checks the treatment with their adviser before issuing the invoice in Money.

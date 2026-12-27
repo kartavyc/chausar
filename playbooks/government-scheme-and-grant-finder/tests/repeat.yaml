@@ -1,0 +1,18 @@
+id: "repeat"
+title: "Collapse exact copies, preserve conflicts and reject a changed evidence snapshot"
+kind: "duplicate"
+today: "2026-12-18"
+fixtures: ["fixtures/repeat.yaml"]
+steps:
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:repeat"}, "choices": {"review": "save"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:repeat"}, "expect": {"output": {"state": "active", "fields": {"verify_count": 1, "duplicate_count": 1}}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:repeat"}, {"field": "report_body", "op": "contains", "value": "Evidence rows reviewed: 4. Distinct rounds: 2. Repeated copies set aside: 1."}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:repeat"}, {"field": "report_body", "op": "contains", "value": "Issuer observations disagree"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:repeat"}, {"field": "report_body", "op": "contains", "value": "Amendment B, opening paragraph lists 2026-12-27T16:00:00+05:30"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:repeat"}, {"field": "report_body", "op": "contains", "value": "alder-office/process/winter-02"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:repeat", "fields": {"handoff_ref": "18 Dec 2026, applicant saw a prior draft"}}, "expect": {}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:contradiction", "fields": {"notice_ref": "Amendment B, updated clause 2"}}, "expect": {}}}
+  - {"workflow": {"id": "confirm-handoff", "expect": {}, "input": {"case_id": "$fixture:repeat"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:repeat"}, "expect": {"output": {"state": "active"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

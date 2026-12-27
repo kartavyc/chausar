@@ -1,0 +1,29 @@
+id: "missing"
+title: "Incomplete intake and uncertain authority evidence stay visible"
+kind: "missing_information"
+today: "2026-12-18"
+fixtures: ["fixtures/missing.yaml"]
+steps:
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:blocked", "fields": {"consent": false}}, "expect": {}}}
+  - {"call": {"op": "playbooks.run_check", "input": {"installation": "$installation", "record": "$fixture:blocked", "check": "case_consent"}, "expect": {"output": {"pass": false}}}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:blocked"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:blocked"}, "expect": {"output": {"state": "active"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:blocked", "fields": {"consent": true}}, "expect": {}}}
+  - {"workflow": {"id": "screen-project", "expect": {}, "input": {"case_id": "$fixture:blocked"}, "choices": {"review": "save"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:blocked"}, "expect": {"output": {"state": "active", "fields": {"verify_count": 5, "duplicate_count": 0}}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Confirm registration, purchase commitment and start dates"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Does installation at a second site qualify"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Issuer lists an upcoming window"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "A current issuer URL, passage, publication date and read date are needed"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "2026-12-20, read 2026-12-18"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "The dates on file do not support the source observation"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "The issuer notice was last read outside the review window"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Unverified lead"}]}, "expect": {"output": {"total": 1}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Special future cash allowance"}]}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Outdated equipment allowance"}]}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "objects.query", "input": {"type": "gs_case", "where": [{"field": "id", "op": "eq", "value": "$fixture:blocked"}, {"field": "report_body", "op": "contains", "value": "Unsupported listing promise"}]}, "expect": {"output": {"total": 0}}}}
+  - {"transition": {"record": "blocked", "event": "acknowledge", "expect": "refused"}}
+  - {"workflow": {"id": "confirm-handoff", "expect": {}, "input": {"case_id": "$fixture:blocked"}, "choices": {"confirm": "received"}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:blocked"}, "expect": {"output": {"state": "active"}}}}
+  - {"approve": {"expect": 0}}
+  - {"sent": {"expect": 0}}

@@ -1,0 +1,290 @@
+{
+  "id": "review-referrals",
+  "title": "Review consented applicant introductions",
+  "summary": "Find new opted-in referrals among the locally entered records and prepare at most five first notes for owner approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "mailbox",
+        "kind": "condition",
+        "title": "The owner's mailbox is configured?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ settings.params.desk_mailbox | default('') }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "referrals",
+        "kind": "tool",
+        "title": "Read the referral register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_referral",
+            "limit": 1000
+          }
+        },
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "batch",
+        "kind": "code",
+        "title": "Find new recipients who opted in",
+        "config": {
+          "code": "\nif (input.rows.length >= 1000) return {limited: true, items: []};\nconst address = row => String(row.fields.email ?? '').trim().toLowerCase();\nconst blocked = new Set(input.rows.filter(row => ['preparing', 'queued', 'dropped'].includes(row.state)).map(address));\nconst eligible = input.rows.filter(row => row.state === 'received' && row.fields.contact_ok === true &&\n  address(row) && row.fields.contact_name?.trim() && row.fields.referred_by?.trim());\neligible.sort((a, b) => a.id.localeCompare(b.id));\nconst items = [];\nfor (const row of eligible) {\n  if (blocked.has(address(row))) continue;\n  blocked.add(address(row));\n  items.push(row);\n  if (items.length === 5) break;\n}\nreturn {limited: false, items};\n",
+          "input": {
+            "rows": "{{ nodes.referrals.output.rows }}"
+          }
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "bounded",
+        "kind": "condition",
+        "title": "Referral register fits within one query?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.result.limited }}",
+              "op": "is_false",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "For each consented applicant",
+        "config": {
+          "items": "{{ nodes.batch.output.result.items }}"
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the introductory note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "message": "intro"
+          }
+        },
+        "position": {"x": 1560, "y": 0}
+      },
+      {
+        "id": "write",
+        "kind": "human",
+        "title": "Review the first note",
+        "config": {
+          "question": "Does the applicant's recorded introduction authorise this note to this address?",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare for approval"
+            },
+            {
+              "id": "hold",
+              "label": "Leave this introduction waiting"
+            }
+          ],
+          "details": "{{ nodes.note.output.body }}"
+        },
+        "position": {"x": 1820, "y": 0}
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Take this introduction for preparation",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "take"
+          }
+        },
+        "position": {"x": 2080, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare the first note for separate approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "name": "{{ item.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "gs_referral",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "contact_ok",
+                    "is": true,
+                    "words": "The applicant still permits this introductory email"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The address is still the one the applicant supplied"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {"x": 0, "y": 210}
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Find the project case already opened from this introduction",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_case",
+            "where": [
+              {
+                "field": "referral",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        "position": {"x": 260, "y": 210}
+      },
+      {
+        "id": "new_case",
+        "kind": "condition",
+        "title": "No case for this introduction?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.rows | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {"x": 520, "y": 210}
+      },
+      {
+        "id": "open_case",
+        "kind": "tool",
+        "title": "Record the prospective project",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "gs_case",
+            "fields": {
+              "business_name": "{{ item.fields.business_name }}",
+              "referral": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {"x": 780, "y": 210}
+      },
+      {
+        "id": "queued",
+        "kind": "tool",
+        "title": "Record that the note was prepared",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "queue_note"
+          }
+        },
+        "position": {"x": 1040, "y": 210}
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Introduction waiting for owner review",
+        "config": {},
+        "position": {"x": 1300, "y": 210}
+      },
+      {
+        "id": "full",
+        "kind": "end",
+        "title": "Referral register at the query limit. Archive inactive referrals after reviewing consent records",
+        "config": {},
+        "position": {"x": 1560, "y": 210}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "New opt-in notes are waiting for separate approval",
+        "config": {},
+        "position": {"x": 1820, "y": 210}
+      },
+      {
+        "id": "offline",
+        "kind": "end",
+        "title": "No mailbox configured. Handle consented introductions in person",
+        "config": {},
+        "position": {"x": 2080, "y": 210}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "mailbox"},
+      {"from": "mailbox", "to": "referrals", "port": "yes"},
+      {"from": "mailbox", "to": "offline", "port": "no"},
+      {"from": "referrals", "to": "batch"},
+      {"from": "batch", "to": "bounded"},
+      {"from": "bounded", "to": "each", "port": "yes"},
+      {"from": "bounded", "to": "full", "port": "no"},
+      {"from": "each", "to": "note", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "note", "to": "write"},
+      {"from": "write", "to": "claim", "port": "prepare"},
+      {"from": "write", "to": "held", "port": "hold"},
+      {"from": "claim", "to": "prepare"},
+      {"from": "claim", "to": "held", "port": "error"},
+      {"from": "prepare", "to": "known"},
+      {"from": "known", "to": "new_case"},
+      {"from": "new_case", "to": "open_case", "port": "yes"},
+      {"from": "new_case", "to": "queued", "port": "no"},
+      {"from": "open_case", "to": "queued"}
+    ]
+  }
+}

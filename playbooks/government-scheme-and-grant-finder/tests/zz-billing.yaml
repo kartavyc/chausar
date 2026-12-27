@@ -1,0 +1,17 @@
+id: "zz-billing"
+title: "Draft one research fee after a completed billable handoff"
+kind: "edge"
+today: "2026-12-19"
+fixtures: ["fixtures/zz-billing.yaml"]
+steps:
+  - {"call": {"op": "objects.create", "input": {"type": "organisation", "fields": {"name": "Meadow Pump Studio", "address": "2 Fictional Lane", "region": "Maharashtra"}}, "expect": {"output": {"title": "Meadow Pump Studio"}}}}
+  - {"call": {"op": "objects.update", "input": {"id": "$fixture:billable", "fields": {"customer": "$record:organisation:Meadow Pump Studio"}}, "expect": {}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice"}, "expect": {"output": {"total": 0}}}}
+  - {"call": {"op": "playbooks.move", "input": {"installation": "$installation", "record": "$fixture:billable", "event": "acknowledge"}, "expect": {"output": {"state": "handed_off"}}}}
+  - {"next_day": {"days": 16}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12", "dry_run": true}, "expect": {"output": {"installations": [{"drafts": [{"rule": "case-review", "period": "once", "would_draft": {"lines": [{"unit_minor": 420000, "qty": 1}]}}]}]}}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12"}, "expect": {}}}
+  - {"call": {"op": "playbooks.bill", "input": {"installation": "$installation", "record": "$fixture:billable", "period": "2026-12"}, "expect": {}}}
+  - {"call": {"op": "objects.query", "input": {"type": "invoice", "where": [{"field": "state", "op": "eq", "value": "draft"}]}, "expect": {"output": {"total": 1}}}}
+  - {"sent": {"expect": 0}}

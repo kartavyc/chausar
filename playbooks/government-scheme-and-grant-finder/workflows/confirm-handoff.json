@@ -1,0 +1,241 @@
+{
+  "id": "confirm-handoff",
+  "title": "Confirm receipt of a current fit review",
+  "summary": "Check the saved review against current facts and the clock. Show the finished report and record only a handoff the owner confirms.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start by hand",
+        "config": {
+          "on": "manual"
+        },
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "project",
+        "kind": "tool",
+        "title": "Read the selected project's reviewed draft",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "observations",
+        "kind": "tool",
+        "title": "Read current observations for this project",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_notice",
+            "where": [
+              {
+                "field": "project_case",
+                "op": "eq",
+                "value": "{{ trigger.case_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "current"
+              }
+            ],
+            "limit": 51
+          }
+        },
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "revalidate",
+        "kind": "code",
+        "title": "Check the saved evidence and the cutoff",
+        "config": {
+          "code": "function fingerprint(project, observations) {\n  const fields = project.fields;\n  const facts = ['business_name', 'project', 'region', 'sector', 'phase', 'registration', 'commitment',\n    'consent', 'improper_request', 'practice'].map(name => fields[name] ?? null);\n  const evidence = observations.map(row => [row.id, row.version]);\n  evidence.sort((a, b) => a[0].localeCompare(b[0]));\n  return JSON.stringify([facts, evidence]);\n}\nconst f = input.project.fields;\nconst observed = Date.parse(input.now);\nconst snapshot = input.review ?? f.snapshot;\nconst cutoff = Number(input.cutoff ?? f.valid_until);\nreturn {\n  fresh: input.project.type === 'gs_case' && input.project.state === 'active' &&\n    f.consent === true && f.improper_request !== true &&\n    input.observations.length <= 50 && Number.isFinite(cutoff) && observed < cutoff &&\n    fingerprint(input.project, input.observations) === snapshot\n};",
+          "input": {
+            "project": "{{ nodes.project.output }}",
+            "observations": "{{ nodes.observations.output.rows }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "A reviewed report still fits the recorded facts?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revalidate.output.result.fresh }}",
+              "op": "is_true",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.project.output.fields.report_body | default('') }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Has the applicant received this review?",
+        "config": {
+          "question": "Re-read the selected route with the issuer before sharing. If the facts or notice change, choose Hold. After you give the applicant this exact report and checklist, add a dated receipt note on the project and confirm.",
+          "choices": [
+            {
+              "id": "received",
+              "label": "Confirm receipt recorded"
+            },
+            {
+              "id": "hold",
+              "label": "Hold handoff"
+            }
+          ],
+          "details": "{{ nodes.project.output.fields.report_body }}"
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "latest_case",
+        "kind": "tool",
+        "title": "Reload the project and receipt note",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {"x": 1560, "y": 0}
+      },
+      {
+        "id": "latest_notices",
+        "kind": "tool",
+        "title": "Read current observations for this project",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "gs_notice",
+            "where": [
+              {
+                "field": "project_case",
+                "op": "eq",
+                "value": "{{ trigger.case_id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "current"
+              }
+            ],
+            "limit": 51
+          }
+        },
+        "position": {"x": 1820, "y": 0}
+      },
+      {
+        "id": "final_check",
+        "kind": "code",
+        "title": "Recheck the reviewed snapshot before recording handoff",
+        "config": {
+          "code": "function fingerprint(project, observations) {\n  const fields = project.fields;\n  const facts = ['business_name', 'project', 'region', 'sector', 'phase', 'registration', 'commitment',\n    'consent', 'improper_request', 'practice'].map(name => fields[name] ?? null);\n  const evidence = observations.map(row => [row.id, row.version]);\n  evidence.sort((a, b) => a[0].localeCompare(b[0]));\n  return JSON.stringify([facts, evidence]);\n}\nconst f = input.project.fields;\nconst observed = Date.parse(input.now);\nconst snapshot = input.review ?? f.snapshot;\nconst cutoff = Number(input.cutoff ?? f.valid_until);\nreturn {\n  fresh: input.project.type === 'gs_case' && input.project.state === 'active' &&\n    f.consent === true && f.improper_request !== true &&\n    input.observations.length <= 50 && Number.isFinite(cutoff) && observed < cutoff &&\n    fingerprint(input.project, input.observations) === snapshot\n};",
+          "input": {
+            "project": "{{ nodes.latest_case.output }}",
+            "observations": "{{ nodes.latest_notices.output.rows }}",
+            "now": "{{ now }}",
+            "review": "{{ nodes.project.output.fields.snapshot }}",
+            "cutoff": "{{ nodes.project.output.fields.valid_until }}"
+          }
+        },
+        "position": {"x": 2080, "y": 0}
+      },
+      {
+        "id": "receipt",
+        "kind": "condition",
+        "title": "Same review and receipt on file?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.final_check.output.result.fresh }}",
+              "op": "is_true",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.latest_case.output.fields.report_body }}",
+              "op": "eq",
+              "to": "{{ nodes.project.output.fields.report_body }}"
+            },
+            {
+              "value": "{{ nodes.latest_case.output.fields.handoff_ref | default('') }}",
+              "op": "not_empty",
+              "to": null
+            }
+          ]
+        },
+        "position": {"x": 0, "y": 210}
+      },
+      {
+        "id": "acknowledge",
+        "kind": "tool",
+        "title": "Record confirmed handoff",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.case_id }}",
+            "event": "acknowledge"
+          }
+        },
+        "position": {"x": 260, "y": 210}
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Handoff kept open",
+        "config": {},
+        "position": {"x": 520, "y": 210}
+      },
+      {
+        "id": "recheck",
+        "kind": "end",
+        "title": "Refresh the review, or record the dated receipt before you confirm",
+        "config": {},
+        "position": {"x": 780, "y": 210}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Client receipt recorded",
+        "config": {},
+        "position": {"x": 1040, "y": 210}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "project"},
+      {"from": "project", "to": "observations"},
+      {"from": "observations", "to": "revalidate"},
+      {"from": "revalidate", "to": "ready"},
+      {"from": "ready", "to": "confirm", "port": "yes"},
+      {"from": "ready", "to": "recheck", "port": "no"},
+      {"from": "confirm", "to": "latest_case", "port": "received"},
+      {"from": "confirm", "to": "held", "port": "hold"},
+      {"from": "latest_case", "to": "latest_notices"},
+      {"from": "latest_notices", "to": "final_check"},
+      {"from": "final_check", "to": "receipt"},
+      {"from": "receipt", "to": "acknowledge", "port": "yes"},
+      {"from": "receipt", "to": "recheck", "port": "no"},
+      {"from": "acknowledge", "to": "done"}
+    ],
+    "inputs": [
+      {"id": "case_id", "label": "Project fit review record ID", "kind": "text", "required": true, "help": "Open the project record and copy its ID."}
+    ]
+  }
+}

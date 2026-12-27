@@ -1,0 +1,63 @@
+note: "Fictional businesses, people, funding rounds, notices and application paths."
+records:
+  - ref: request
+    type: gs_case
+    state: active
+    fields:
+      business_name: "Fern Lathe Works"
+      project: "Fit out a new drying room"
+      region: "alder"
+      sector: "food"
+      phase: "new"
+      registration: "registered"
+      commitment: "not_started"
+      consent: true
+      practice: true
+  - ref: deadline
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "request"
+      programme: "Alder Tool Circular"
+      issuer_code: "alder-office"
+      programme_code: "tools"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/tools"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-17"
+      window: "dated"
+      closing_at: "2026-12-17T11:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: prior-contract
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "request"
+      programme: "Alder Early Purchase Round"
+      issuer_code: "alder-office"
+      programme_code: "purchase"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/purchase"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "rolling"
+      closing_at: ""
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"

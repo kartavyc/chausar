@@ -1,0 +1,44 @@
+format: 1
+id: government-scheme-and-grant-finder
+version: 0.1.0
+title: Government scheme and grant finder
+summary: Compare current funding notices against one small-business project and prepare a source-backed fit review and checklist for the client to act on.
+category: research
+tags: [grants, schemes, project-planning, source-verification]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, kind: text, question: What name do you use for your scheme research desk?, sample: Lantern Projects, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which of your own mailboxes sends approved referral introductions?, sample: con_lantern, required: false, shareable: false}
+  - {id: review_fee, kind: money, question: What fixed fee do you agree for one completed review?, sample: "4200"}
+  - {id: payment_days, kind: integer, question: How many days after invoice issue is payment due?, default: 14}
+  - {id: source_age_days, kind: integer, question: How many UTC calendar days can a source observation be used before re-reading?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which tax treatment should your adviser confirm for billing?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate did your adviser confirm for this service?, sample: "18", required: false}
+  - {id: service_code, kind: text, question: What service code did your adviser confirm?, sample: "998399", required: false}
+  - {id: reverse_charge, kind: boolean, question: Did your adviser confirm reverse charge applies?, default: false}
+permissions:
+  - id: no-direct-email
+    title: Agents cannot send mail directly
+    why: The consented introductory note is limited to the applicant's address and goes to the owner for review.
+    rule: deny
+    tools: [inbox.send]
+    agents: [source-reader, handoff-editor]
+  - id: no-portal-session
+    title: Agents cannot open an interactive portal session
+    why: The applicant retains their login and opens, signs and submits their own application by the published route.
+    rule: deny
+    tools: [browser.open]
+    agents: [source-reader, handoff-editor]
+sources:
+  - {id: directory, title: myScheme discovery directory, publisher: myScheme, url: "https://www.myscheme.gov.in/", review_by: "2027-12-31", supports: "The December 2026 research note identified this as a discovery starting point and recorded a blocked fetch. Verify the issuing authority's specific publication independently."}
+  - {id: issuer, title: Publishing body for an example of a lender-mediated scheme, publisher: CGTMSE, url: "https://www.cgtmse.in/", review_by: "2027-12-31", supports: "The December 2026 research identified the issuer site and the distinction between a lender route and an applicant route. Check current scheme documents before relying on any particulars."}
+  - {id: subsidy-listings, title: Subsidy-consulting listings, publisher: IndiaMART, url: "https://m.indiamart.com/impcat/subsidy-consultation.html", review_by: "2027-12-31", supports: "The research recorded search summaries of vendor listings. Scope and fees were unverified, so obtain written quotes before using them as a benchmark."}
+  - {id: privacy-research, title: Secondary privacy research lead, publisher: Taxmann, url: "https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules", review_by: "2027-12-31", supports: "The input note cited this secondary summary. Confirm current privacy requirements separately. The desk minimises data collection as an operating choice."}
+changes:
+  - "0.1.0: Added the case register, dated evidence screen and applicant handoff."

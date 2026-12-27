@@ -1,0 +1,136 @@
+note: "Fictional businesses, people, funding rounds, notices and application paths."
+records:
+  - ref: blocked
+    type: gs_case
+    state: active
+    fields:
+      business_name: "Stillwater Fabrication"
+      project: "Upgrade a test bench"
+      region: "alder"
+      sector: "food"
+      phase: "upgrading"
+      registration: "unknown"
+      commitment: "unknown"
+      consent: true
+      practice: true
+  - ref: unclear
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "blocked"
+      programme: "Alder Workshop Renewal Round"
+      issuer_code: "alder-office"
+      programme_code: "renew"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/renew"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: ""
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "upgrading"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "office"
+      documents: "Project description and equipment quotation"
+      case_question: "Does installation at a second site qualify"
+  - ref: stale
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "blocked"
+      programme: "Alder Test Equipment Round"
+      issuer_code: "alder-office"
+      programme_code: "testing"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/testing"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-11-15"
+      read_on: "2026-11-16"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "upgrading"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Outdated equipment allowance"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: future
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "blocked"
+      programme: "Alder Future Works Round"
+      issuer_code: "alder-office"
+      programme_code: "future"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/future"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-20"
+      read_on: "2026-12-18"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "upgrading"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Special future cash allowance"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: upcoming
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "blocked"
+      programme: "Alder Next Equipment Round"
+      issuer_code: "alder-office"
+      programme_code: "next-round"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/next-round"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-16"
+      read_on: "2026-12-17"
+      window: "upcoming"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "upgrading"
+      registration_rule: "any"
+      timing_rule: "any"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: no-source
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "blocked"
+      programme: "Alder Listing Lead"
+      issuer_code: "alder-office"
+      programme_code: "lead"
+      round_code: "winter-01"
+      source_kind: "discovery"
+      source_url: "https://listings.example/lead"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-17"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Unsupported listing promise"
+      route: "applicant"
+      documents: "Project description and equipment quotation"

@@ -1,0 +1,100 @@
+types:
+  - name: gs_referral
+    title: Referral permission
+    plural: Referral permissions
+    description: One introduction from a customer, adviser or association where the applicant expressly agreed to a first note.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: contact_name, title: Applicant contact, kind: text, sensitive: true}
+      - {name: email, title: Address supplied for this introduction, kind: email, sensitive: true}
+      - {name: referred_by, title: Who introduced the applicant, kind: text}
+      - {name: contact_ok, title: Applicant agreed to one introductory email, kind: boolean}
+    states:
+      states:
+        - {name: received, explain: The introduction is waiting for an owner review.}
+        - {name: preparing, explain: One run is preparing the introductory note.}
+        - {name: queued, explain: The introductory note was prepared for approval.}
+        - {name: dropped, explain: The introduction was declined., final: true}
+      transitions:
+        - {from: received, event: take, to: preparing, guard: "fields.contact_ok and not empty(fields.email)", by: [system]}
+        - {from: preparing, event: retry, to: received, by: [owner]}
+        - {from: preparing, event: discard, to: dropped, guard: "not fields.contact_ok", by: [owner]}
+        - {from: preparing, event: queue_note, to: queued, guard: "fields.contact_ok and not empty(fields.email)", by: [system]}
+        - {from: queued, event: discard, to: dropped, guard: "not fields.contact_ok", by: [owner]}
+        - {from: received, event: discard, to: dropped, by: [owner]}
+  - name: gs_case
+    title: Project fit review
+    plural: Project fit reviews
+    description: One project and applicant with recorded consent, case facts and the latest owner-reviewed evidence snapshot.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Business name, kind: text, required: true}
+      - {name: referral, title: Originating consented referral, kind: relation, to: gs_referral}
+      - {name: customer, title: Bill to, kind: relation, to: organisation}
+      - {name: project, title: Investment or project in view, kind: text}
+      - {name: region, title: Project jurisdiction code, kind: text}
+      - {name: sector, title: Project sector code, kind: text}
+      - {name: phase, title: Project phase, kind: select, options: [new, upgrading, unknown]}
+      - {name: registration, title: Registration status confirmed by the applicant, kind: select, options: [registered, unregistered, unknown]}
+      - {name: commitment, title: Spending or work status, kind: select, options: [not_started, committed, under_way, unknown]}
+      - {name: consent, title: Permission to screen this project, kind: boolean}
+      - {name: improper_request, title: Asked for falsification or submission in their name, kind: boolean}
+      - {name: practice, title: Fictional training case, kind: boolean}
+      - {name: report_body, title: Reviewed fit report, kind: long_text, sensitive: true}
+      - {name: snapshot, title: Evidence versions reviewed, kind: long_text, sensitive: true}
+      - {name: valid_until, title: Recheck cutoff in epoch milliseconds, kind: number}
+      - {name: verify_count, title: Rounds requiring clarification, kind: integer}
+      - {name: duplicate_count, title: Repeated copies set aside, kind: integer}
+      - {name: handoff_ref, title: Date and record of what client received, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: referred, explain: A possible buyer was recorded.}
+        - {name: proposed, explain: The owner shared the scope and fee.}
+        - {name: onboarding, explain: The buyer agreed to the scope and is supplying project facts.}
+        - {name: active, explain: The project is in scope and research can begin.}
+        - {name: handed_off, explain: The client received the review and checklist.}
+        - {name: declined, explain: The desk closed the request without continuing., final: true}
+      transitions:
+        - {from: referred, event: quote, to: proposed, by: [owner]}
+        - {from: proposed, event: accept, to: onboarding, by: [owner]}
+        - {from: onboarding, event: start, to: active, guard: "fields.consent and not (fields.improper_request == true) and not empty(fields.project)", by: [owner]}
+        - {from: referred, event: decline, to: declined, by: [owner]}
+        - {from: proposed, event: decline, to: declined, by: [owner]}
+        - {from: onboarding, event: decline, to: declined, by: [owner]}
+        - {from: active, event: decline, to: declined, by: [owner]}
+        - {from: active, event: acknowledge, to: handed_off, guard: "fields.consent and not (fields.improper_request == true) and not empty(fields.report_body) and not empty(fields.handoff_ref)", by: [system]}
+        - {from: handed_off, event: reopen, to: active, guard: "empty(fields.report_body) and empty(fields.handoff_ref)", by: [owner]}
+  - name: gs_notice
+    title: Programme round evidence
+    plural: Programme round evidence
+    description: One captured publication or discovery lead for a round in a specific case. Multiple observations may refer to one round.
+    title_field: programme
+    fields:
+      - {name: programme, title: Programme name as published, kind: text, required: true}
+      - {name: project_case, title: Project fit review, kind: relation, to: gs_case, required: true}
+      - {name: issuer_code, title: Canonical issuing body code, kind: text, required: true}
+      - {name: programme_code, title: Programme or notice series code, kind: text, required: true}
+      - {name: round_code, title: Funding round code, kind: text, required: true}
+      - {name: source_kind, title: Evidence type checked by the owner, kind: select, options: [official, discovery, inaccessible], required: true}
+      - {name: source_url, title: Publication or lead URL, kind: url}
+      - {name: notice_ref, title: Edition and page or clause locator, kind: text}
+      - {name: published_on, title: Publication date YYYY-MM-DD, kind: text}
+      - {name: read_on, title: Last date observed YYYY-MM-DD, kind: text}
+      - {name: window, title: Published window type, kind: select, options: [dated, rolling, upcoming, closed, unknown], help: Use dated or rolling only when the notice says intake is open.}
+      - {name: closing_at, title: Published cutoff RFC3339 with offset, kind: text, help: Leave blank if the notice omits the time or time zone.}
+      - {name: region_rule, title: Required jurisdiction code or any, kind: text}
+      - {name: sector_rule, title: Required sector code or any, kind: text}
+      - {name: phase_rule, title: Required phase, kind: select, options: [new, upgrading, any]}
+      - {name: registration_rule, title: Required registration, kind: select, options: [registered, unregistered, any]}
+      - {name: timing_rule, title: Required commitment or start status, kind: select, options: [before_commitment, before_start, any]}
+      - {name: case_question, title: Unresolved clause and what needs confirming, kind: text}
+      - {name: benefit, title: Published benefit and basis, kind: text}
+      - {name: route, title: Who applies or assists, kind: select, options: [applicant, lender, office, adviser]}
+      - {name: documents, title: Document checklist as short labels, kind: text}
+    states:
+      states:
+        - {name: current, explain: Evidence included in screening and presented for human review.}
+        - {name: superseded, explain: Evidence retained for audit after the issuer confirmed what replaced it., final: true}
+      transitions:
+        - {from: current, event: supersede, to: superseded, by: [owner]}

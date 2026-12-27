@@ -1,0 +1,129 @@
+note: "Fictional businesses, people, funding rounds, notices and application paths."
+records:
+  - ref: requested
+    type: gs_referral
+    state: received
+    fields:
+      business_name: "Willow Frame Works"
+      contact_name: "Mira Fen"
+      email: "requested@example.invalid"
+      referred_by: "Willow Works Association"
+      contact_ok: true
+  - ref: unrequested
+    type: gs_referral
+    state: received
+    fields:
+      business_name: "Hearth Coil"
+      contact_name: "Mira Fen"
+      email: "unrequested@example.invalid"
+      referred_by: "Willow Works Association"
+      contact_ok: false
+  - ref: forge
+    type: gs_case
+    state: active
+    fields:
+      business_name: "Juniper Kiln Foods"
+      project: "Fit out a new drying room"
+      region: "alder"
+      sector: "food"
+      phase: "new"
+      registration: "registered"
+      commitment: "not_started"
+      consent: true
+      practice: true
+  - ref: drying
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "forge"
+      programme: "Alder Drying Equipment Round"
+      issuer_code: "alder-office"
+      programme_code: "drying"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/drying"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-20T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Partial reimbursement for eligible drying equipment after proof of purchase"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: guarantee
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "forge"
+      programme: "Alder Workshop Credit Backing"
+      issuer_code: "alder-office"
+      programme_code: "credit"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/credit"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "rolling"
+      closing_at: ""
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Lender credit backing for eligible equipment finance"
+      route: "lender"
+      documents: "Project budget and equipment quotation"
+  - ref: shuttered
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "forge"
+      programme: "Alder Winter Premises Round"
+      issuer_code: "alder-office"
+      programme_code: "premises"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/premises"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-16T08:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: wrong-sector
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "forge"
+      programme: "Alder Textile Modernisation Round"
+      issuer_code: "alder-office"
+      programme_code: "textile"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/textile"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "textiles"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "office"
+      documents: "Project description and equipment quotation"

@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Owner's introduction mailbox
+    why: Used only to prepare the first consented note. Outreach holds each note pending approval.
+    tools: []
+    optional: true
+    manual: If offline or disconnected, discuss the scope at the applicant's requested referral meeting and record their decision. Use the workflow for local research and handoff.

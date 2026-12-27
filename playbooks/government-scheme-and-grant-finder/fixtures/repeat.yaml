@@ -1,0 +1,111 @@
+note: "Fictional businesses, people, funding rounds, notices and application paths."
+records:
+  - ref: repeat
+    type: gs_case
+    state: active
+    fields:
+      business_name: "Pondglass Workshop"
+      project: "Fit out a new drying room"
+      region: "alder"
+      sector: "food"
+      phase: "new"
+      registration: "registered"
+      commitment: "not_started"
+      consent: true
+      practice: true
+  - ref: duplicate-a
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "repeat"
+      programme: "Alder Process Renewal"
+      issuer_code: "alder-office"
+      programme_code: "process"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/process"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: duplicate-b
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "repeat"
+      programme: "Alder Process Renewal"
+      issuer_code: "Alder Office"
+      programme_code: "PROCESS"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/process"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-26T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: contradiction
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "repeat"
+      programme: "Alder Process Renewal"
+      issuer_code: "alder-office"
+      programme_code: "process"
+      round_code: "winter-01"
+      source_kind: "official"
+      source_url: "https://alder.example/amended/process"
+      notice_ref: "Amendment B, opening paragraph"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "dated"
+      closing_at: "2026-12-27T16:00:00+05:30"
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
+  - ref: separate
+    type: gs_notice
+    state: current
+    fields:
+      project_case: "repeat"
+      programme: "Alder Process Renewal"
+      issuer_code: "alder-office"
+      programme_code: "process"
+      round_code: "winter-02"
+      source_kind: "official"
+      source_url: "https://alder.example/notices/process"
+      notice_ref: "Edition A, clause 4"
+      published_on: "2026-12-10"
+      read_on: "2026-12-15"
+      window: "rolling"
+      closing_at: ""
+      region_rule: "alder"
+      sector_rule: "food"
+      phase_rule: "new"
+      registration_rule: "registered"
+      timing_rule: "before_commitment"
+      benefit: "Equipment reimbursement against eligible receipts"
+      route: "applicant"
+      documents: "Project description and equipment quotation"
