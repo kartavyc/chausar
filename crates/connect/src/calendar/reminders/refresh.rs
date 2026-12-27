@@ -1,4 +1,4 @@
-use super::{Issue, RECENT, Source, Target, sources, target};
+use super::{RECENT, Source, Target, sources, target};
 use crate::calendar::{RemoteEvent, hub, ingest::Pages, managed, verify_sync};
 use crate::content_hash;
 use chausar_kernel::{

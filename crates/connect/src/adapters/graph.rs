@@ -325,7 +325,7 @@ pub struct OutlookCalendar(Manifest);
 
 impl OutlookCalendar {
     pub fn new() -> Self {
-        use super::google::{EventDelete, EventWrite, Events, NoInput};
+        use super::google::{EventDelete, EventWrite, Events};
         let mut m = manifest(
             "outlook_calendar",
             "Outlook calendar",

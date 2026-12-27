@@ -5,7 +5,7 @@ use super::{calendar, managed};
 use crate::{connection, content_hash};
 use chausar_kernel::{
     Actor, Code, Ctx, Effect, Empty, Error, MINUTE, Migration, Ms, Op, Result, Setup, hold, new_id,
-    rusqlite::{Connection as Db, OptionalExtension, params},
+    rusqlite::{Connection as Db, params},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

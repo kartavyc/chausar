@@ -116,7 +116,7 @@ async fn fetch(
             {
                 continue;
             }
-            if let Some(message) = text_message(m, phone, peer, ours, mid, body, sent_at) {
+            if let Some(message) = text_message(m, &phone, peer, ours, mid, body, sent_at) {
                 items.push(message);
             }
         }
