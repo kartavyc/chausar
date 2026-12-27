@@ -1,11 +1,13 @@
 //! Consent belongs to this engine, workspace and chat. A fresh revision on
 //! every opt-in prevents an off/on cycle from reviving old work.
-use super::{SuggestNext, current, owner, suggest};
+use super::{SuggestNext, current_in, owner, suggest};
 use crate::{
     background_review,
     conversation::{self, ConversationKind, ConversationState},
     forget,
+    message::{self, NewMessage},
     run::{Run, RunKind},
+    types::{Part, Sender},
 };
 use chausar_kernel::{
     Actor, Ctx, DONE, Effect, Error, JobCtx, JobHandler, MINUTE, Ms, NewEvent, NewJob, Op, Outcome, Result,
@@ -32,6 +34,14 @@ fn key(ws: &str, chat: &str) -> String {
 
 fn revision(db: &Connection, ws: &str, chat: &str) -> Result<Option<String>> {
     Ok(base::setting(db, &key(ws, chat))?.and_then(|v| v.as_str().map(str::to_owned)))
+}
+
+pub(crate) fn invalidate_chat(tx: &Tx, ws: &str, chat: &str) -> Result<()> {
+    if revision(tx, ws, chat)?.is_some() {
+        base::set_setting(tx, &key(ws, chat), &json!(new_id("suggest")))?;
+        tx.emit(NewEvent::new(ws, "chat_suggestions", "changed", chat, json!({})))?;
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -63,14 +73,14 @@ impl Request {
         Ok(Self { input, revision: None, mark: c.read(forget::mark)?, review: None, client: None })
     }
 
-    pub(super) fn valid(&self, db: &Connection, ws: &str) -> Result<bool> {
+    pub(super) fn valid(&self, db: &Connection, ws: &str, posted: Option<&str>) -> Result<bool> {
         Ok((self.revision.is_none() || revision(db, ws, &self.input.conversation_id)? == self.revision)
             && !forget::since(db, ws, self.mark)?
             // Deleting an intervening message must not revive an earlier offer.
             && !db.prepare_cached(
                 "SELECT 1 FROM events WHERE workspace_id=? AND seq>? AND topic='messages'
-                 AND kind='created' AND json_extract(data,'$.conversation_id')=?",
-            )?.exists(rusqlite::params![ws, self.mark, self.input.conversation_id])?)
+                 AND kind='created' AND json_extract(data,'$.conversation_id')=? AND entity_id IS NOT ?",
+            )?.exists(rusqlite::params![ws, self.mark, self.input.conversation_id, posted])?)
     }
 }
 
@@ -125,15 +135,16 @@ pub(crate) fn consider(tx: &Tx, run: &Run, client: &Resolved) -> Result<()> {
     Ok(())
 }
 
-// Only the latest offer per chat, bounded across the engine. No text is
-// written to disk, broadcast to teammates or replayed after a restart.
+// Only the latest offer per chat, bounded across the engine. Only separately
+// authorized chat messages survive a restart.
 #[derive(Default, Clone)]
 struct Offers(Arc<Mutex<VecDeque<Offer>>>);
 
 #[derive(Clone)]
 struct Offer {
     request: Request,
-    text: String,
+    text: Option<String>,
+    posted: Option<String>,
     at: Ms,
     notified: bool,
 }
@@ -160,10 +171,10 @@ impl Offers {
                 .iter()
                 .find(|o| o.request.input == i)
                 .cloned();
-            if let Some(Offer { request, text, .. }) = offer
-                && let Ok(Some(pair)) = current(c, &request)
+            if let Some(Offer { request, text: Some(text), .. }) = offer
                 && let Some(review) = &request.review
                 && c.read(|db| {
+                    let Some(pair) = current_in(db, c, &request, None)? else { return Ok(false) };
                     background_review::allowed(db, c, ws, &pair.agent, &i.conversation_id, review, false)
                 })?
             {
@@ -188,11 +199,15 @@ impl Offers {
             .cloned();
         let Some(offer) = offer else { return Ok(false) };
         let request = &offer.request;
-        let (Some(review), Some(pair)) = (&request.review, current(c, request)?) else { return Ok(false) };
+        let Some(review) = &request.review else { return Ok(false) };
         c.write(|tx| {
-            if !request.valid(tx, ws)?
-                || !background_review::allowed(tx, c, ws, &pair.agent, &i.conversation_id, review, true)?
+            if let Some(id) = &offer.posted
+                && !tx.prepare_cached("SELECT 1 FROM messages WHERE id=?")?.exists([id])?
             {
+                return Ok(false);
+            }
+            let Some(pair) = current_in(tx, c, request, offer.posted.as_deref())? else { return Ok(false) };
+            if !background_review::allowed(tx, c, ws, &pair.agent, &i.conversation_id, review, true)? {
                 return Ok(false);
             }
             let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -210,34 +225,58 @@ impl Offers {
 impl JobHandler for Offers {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let request = job.payload::<Request>()?;
-        if request.review.is_none()
-            || request.client.is_none()
-            || request.revision.is_none()
-            || job.job.attempts > 1
-        {
+        let Some(review) = &request.review else { return Outcome::done() };
+        if request.client.is_none() || request.revision.is_none() || job.job.attempts > 1 {
             return Outcome::done();
         }
         let ws = job.workspace()?;
         let chat = &request.input.conversation_id;
         job.step("sample", || async {
-            if let Ok(Ok(Some(text))) =
+            if let Ok(Ok(Some(suggestion))) =
                 tokio::time::timeout(Duration::from_secs(60), suggest(&job, &request)).await
             {
-                {
-                    let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
-                    offers.retain(|o| o.request.input.conversation_id != *chat);
-                    offers.push_front(Offer {
-                        request: request.clone(),
-                        text,
-                        at: job.k.now(),
-                        notified: false,
-                    });
-                    offers.truncate(128);
-                }
-                job.write(|tx| {
-                    tx.emit(NewEvent::new(ws, "chat_suggestions", "ready", chat, json!({})))?;
-                    Ok(())
+                let offer = job.write(|tx| {
+                    if job.cancel.is_cancelled() {
+                        return Ok(None);
+                    }
+                    let Some(pair) = current_in(tx, &job, &request, None)? else { return Ok(None) };
+                    let Some(post) =
+                        background_review::suggestion_delivery(tx, &job, ws, &pair.agent, chat, review)?
+                    else {
+                        return Ok(None);
+                    };
+                    let (posted, text) = if post {
+                        // The reader-only part carries no tool, action or approval, and
+                        // its created event cannot trigger a workflow.
+                        let sender = Sender::Agent { agent_id: pair.agent };
+                        let mut message = NewMessage::new(
+                            ws,
+                            chat,
+                            &sender,
+                            vec![Part::AutomatedUpdate {
+                                sender_name: "Follow-up suggestion".into(),
+                                text: suggestion.text,
+                            }],
+                        );
+                        message.provenance = suggestion.by;
+                        (Some(message::insert(tx, message)?), None)
+                    } else {
+                        (None, Some(suggestion.text))
+                    };
+                    Ok(Some(Offer { request: request.clone(), text, posted, at: tx.now, notified: false }))
                 })?;
+                if let Some(offer) = offer {
+                    {
+                        let mut offers = self.0.lock().unwrap_or_else(|e| e.into_inner());
+                        offers.retain(|o| o.request.input.conversation_id != *chat);
+                        offers.push_front(offer);
+                        offers.truncate(128);
+                    }
+                    job.write(|tx| {
+                        tx.emit(NewEvent::new(ws, "chat_suggestions", "ready", chat, json!({})))?;
+                        Ok(())
+                    })?;
+                }
             }
             Ok(())
         })

@@ -95,6 +95,10 @@ export const textOf = (parts: Part[]): string =>
     )
     .join("\n\n");
 
+export function isReviewSuggestion(part: Part) {
+  return part.type === "automated_update" && part.sender_name === "Follow-up suggestion";
+}
+
 /** Markdown as one plain line, for lists. */
 export const plain = (text: string): string =>
   text
@@ -122,10 +126,17 @@ export function Parts({
       return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
     }
     if (part?.type === "automated_update") {
+      const suggestion = visual && isReviewSuggestion(part);
       return (
         <div key={i} className="space-y-1">
           <p className="text-xs font-medium text-fg2">
-            {t("Automated update")} · <bdi>{part.sender_name}</bdi>
+            {suggestion ? (
+              t("Follow-up suggestion")
+            ) : (
+              <>
+                {t("Automated update")} · <bdi>{part.sender_name}</bdi>
+              </>
+            )}
           </p>
           <p data-find-text="" dir="auto" className="text-read whitespace-pre-wrap wrap-anywhere">
             {part.text}

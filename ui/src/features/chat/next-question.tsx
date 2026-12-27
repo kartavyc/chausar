@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Lightbulb, X } from "lucide-react";
 import { type RefObject, useEffect, useState } from "react";
-import type { Conversation, Message } from "@/contracts";
+import type { Conversation, Message, ReviewStatus } from "@/contracts";
 import {
   asError,
   opQuery,
@@ -19,6 +19,7 @@ import { goToSetting } from "@/features/settings/target";
 import { t } from "@/i18n";
 import { Button, Checkbox, IconButton, Spinner, store, useStore } from "@/kit";
 import type { DraftStore } from "./drafts";
+import { isReviewSuggestion } from "./parts";
 
 // A previous local opt-in never authorises paid work with the app closed.
 // Remember dismissals on this device, never the words of an offer.
@@ -36,8 +37,11 @@ type Props = {
 export function NextQuestion(props: Props) {
   const { chat, messages, identity } = props;
   const available = useHas("conversations.suggest");
-  const reply = messages.at(-1);
-  const question = messages.at(-2);
+  const last = messages.at(-1);
+  const posted =
+    !!last && last.sender.kind === "agent" && !last.run_id && last.parts.some(isReviewSuggestion);
+  const reply = messages.at(posted ? -2 : -1);
+  const question = messages.at(posted ? -3 : -2);
   if (
     !available ||
     chat.kind !== "direct" ||
@@ -72,7 +76,7 @@ export function NextQuestion(props: Props) {
     reply.updated_at,
     question.updated_at,
   ]);
-  return <Offer key={key} {...props} question={question} reply={reply} />;
+  return <Offer key={key} {...props} question={question} reply={reply} posted={posted} />;
 }
 
 function Offer({
@@ -82,7 +86,8 @@ function Offer({
   input,
   question,
   reply,
-}: Props & { question: Message; reply: Message }) {
+  posted,
+}: Props & { question: Message; reply: Message; posted: boolean }) {
   const call = useCall();
   const pref = useStore(preferences, (s) => s[identity]);
   const automatic = useHas("conversations.suggestion");
@@ -97,7 +102,7 @@ function Offer({
   );
   const agentId = chat.agent_ids[0]!;
   const profile = useAgents().byId.get(agentId);
-  const review = reviews.data;
+  const review: (ReviewStatus & { suggest_in_chat?: boolean }) | undefined = reviews.data;
   const reviewAllowed =
     review?.agent_id === agentId && !!review.selection && !review.needs_consent && !!profile;
   const sameAI =
@@ -130,9 +135,10 @@ function Offer({
   const [problem, report] = useState<string>();
   const [busy, pending] = useState(false);
   const hide = pref?.last === reply.id;
-  const suggestion = hide
-    ? undefined
-    : (manual ?? (!offer.error && !change.isPending && enabled ? offer.data?.text : undefined));
+  const suggestion =
+    hide || posted
+      ? undefined
+      : (manual ?? (!offer.error && !change.isPending && enabled ? offer.data?.text : undefined));
   const close = () => {
     preferences.set((s) => ({ ...s, [identity]: { last: reply.id } }));
     set(undefined);
@@ -183,12 +189,12 @@ function Offer({
     el.addEventListener("keydown", key);
     return () => el.removeEventListener("keydown", key);
   });
-  if ((hide && !enabled) || (automatic && offer.isPending)) return null;
+  if ((!posted && hide && !enabled) || (automatic && offer.isPending)) return null;
   const display = !!(suggestion || problem || busy);
   return (
     <div
       className={
-        display || enabled
+        display || enabled || posted
           ? "flex basis-full flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1 text-sm text-mute"
           : "ml-auto"
       }
@@ -210,6 +216,7 @@ function Offer({
         <span role="status">{problem}</span>
       ) : (
         !hide &&
+        !posted &&
         (!enabled || reviewBlocked) && (
           <Button kind="ghost" size="sm" className="px-1.5! @min-[34rem]:px-2.5!" onClick={ask}>
             <Lightbulb size={14} aria-hidden className="hidden @min-[34rem]:inline" />
@@ -218,7 +225,7 @@ function Offer({
         )
       )}
       {display && <IconButton size="sm" icon={X} label={t("Dismiss suggestion")} onClick={close} />}
-      {!busy && automatic && (display || enabled || pref?.enabled) && (
+      {!busy && automatic && (display || enabled || pref?.enabled || posted) && (
         <div className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           {(canEnable || enabled) && (
             <Checkbox
@@ -233,7 +240,11 @@ function Offer({
           )}
           {canEnable ? (
             <span>
-              {t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
+              {review?.suggest_in_chat
+                ? t(
+                    "Uses one extra AI request even when this chat is closed. Suggestions appear here as agent messages.",
+                  )
+                : t("Uses one extra AI request even when this chat is closed. Nothing sends automatically.")}
             </span>
           ) : reviews.isSuccess && !reviewAllowed ? (
             <Button kind="ghost" size="sm" onClick={() => goToSetting("experiments")}>

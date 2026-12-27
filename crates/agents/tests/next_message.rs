@@ -1,5 +1,7 @@
 //! Automatic samples are engine work. No screen, timer or polling request starts one.
 mod common;
+#[path = "next_message/plan_reserve.rs"]
+mod plan_reserve;
 use chausar_kernel::{Actor, MINUTE, Result, Role, testkit};
 use chausar_providers::{
     ProviderHub,
@@ -17,10 +19,29 @@ const ASK: &str = "conversations.suggest";
 const OFFER: &str = "Which package weighs less?";
 const QUESTION: &str = "Compare the two boxes.";
 const REPLY: &str = "The small box costs less.";
+const REVIEWS: &str = "agents.background_reviews";
+const CONFIGURE: &str = "agents.set_background_reviews";
 
 async fn ready(d: &Desk, cents: u32, proactive: bool) {
     let agent = d.review_agent().await;
     d.allow_reviews(&agent, cents, proactive).await;
+}
+
+async fn preferences(d: &Desk, reserve: u8, cents: u32, chat: bool, notice: bool) -> Value {
+    let agent = d.review_agent().await;
+    let settings = d.ok(REVIEWS, json!({"agent_id":agent})).await;
+    json!({
+        "previous":settings["revision"],
+        "enable":{
+            "agent_id":agent,
+            "seen":settings["selection"]["seen"],
+            "daily_limit":{"minor":cents,"currency":"USD"},
+            "allow_reviews":true,
+            "proactive_messages":notice,
+            "reserve_percent":reserve,
+            "suggest_in_chat":chat
+        }
+    })
 }
 
 async fn set(d: &Desk, chat: &str, enabled: bool) {
@@ -184,13 +205,18 @@ impl Runtime for Held {
 }
 
 async fn pending_with_budget(cents: u32) -> (Desk, Arc<Notify>, String, Value) {
+    pending_with_delivery(cents, false).await
+}
+
+async fn pending_with_delivery(cents: u32, in_chat: bool) -> (Desk, Arc<Notify>, String, Value) {
     let brain = Scripted::new([answer(REPLY)]);
     brain.then([answer(OFFER)]);
     let hub = ProviderHub::empty();
     let release = Arc::new(Notify::new());
     hub.add("held", "Held", Arc::new(Held(brain.clone(), release.clone())));
     let d = Desk::on(hub, brain).await;
-    ready(&d, cents, false).await;
+    let input = preferences(&d, 0, cents, in_chat, false).await;
+    d.ok(CONFIGURE, input).await;
     let chat = d.chat().await;
     set(&d, &chat, true).await;
     let pair = turn(&d, &chat, QUESTION).await;
@@ -276,13 +302,34 @@ async fn switching_off_before_the_job_starts_avoids_the_charge() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_switch_while_away_invalidates_the_sample_without_using_the_new_model() {
-    let (d, release, chat, pair) = pending_with_budget(10).await;
-    d.ok("conversations.choose_ai", json!({"id":chat,"choice":{"provider_id":"held","model":"another"}}))
-        .await;
+    let (d, release, chat, pair) = pending_with_delivery(10, true).await;
+    let other = json!({"provider_id":"held","model":"another"});
+    d.ok("conversations.choose_ai", json!({"id":chat,"choice":other})).await;
+    d.ok("conversations.choose_ai", json!({"id":chat,"previous":other})).await;
     release.notify_one();
     finished(&d, 1).await;
     assert!(d.ok(GET, pair).await["text"].is_null());
     assert_eq!(d.brain.seen().len(), 2);
+    assert_eq!(d.said(&chat).await.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changing_the_primary_model_invalidates_queued_and_running_messages() {
+    let (d, release, first, _) = pending_with_delivery(10, true).await;
+    let second = d.chat().await;
+    d.brain.then([answer(REPLY)]);
+    set(&d, &second, true).await;
+    turn(&d, &second, QUESTION).await;
+    assert_eq!(jobs(&d, "queued"), 1);
+    let agent = id(&d.lead().await);
+    d.ok("agents.update", json!({"id":agent,"model":"another"})).await;
+    d.ok("agents.update", json!({"id":agent,"model":MODEL})).await;
+    release.notify_one();
+    finished(&d, 2).await;
+    assert_eq!(d.brain.seen().len(), 3);
+    assert_eq!(d.said(&first).await.len(), 2);
+    assert_eq!(d.said(&second).await.len(), 2);
+    assert_eq!(d.ok(REVIEWS, json!({})).await["needs_consent"], true);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -348,7 +395,7 @@ async fn simultaneous_learning_and_follow_up_share_one_reservation() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn replacing_a_client_under_the_same_provider_id_requires_new_consent() {
-    let (d, release, chat, pair) = pending_with_budget(10).await;
+    let (d, release, chat, pair) = pending_with_delivery(10, true).await;
     let next = Scripted::replying(|_| vec![answer(REPLY)]);
     next.can(d.brain.capabilities());
     let hub = d.k.ext::<ProviderHub>().unwrap();
@@ -357,6 +404,7 @@ async fn replacing_a_client_under_the_same_provider_id_requires_new_consent() {
     release.notify_one();
     finished(&d, 1).await;
     assert!(d.ok(GET, pair).await["text"].is_null());
+    assert_eq!(d.said(&chat).await.len(), 2);
 
     let new_pair = turn(&d, &chat, QUESTION).await;
     finished(&d, 2).await;
@@ -367,4 +415,62 @@ async fn replacing_a_client_under_the_same_provider_id_requires_new_consent() {
     turn(&d, &chat, QUESTION).await;
     finished(&d, 3).await;
     assert_eq!(next.seen().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_delivery_needs_both_consents_and_creates_one_reader_only_message() {
+    let brain = Scripted::new([answer(REPLY)]);
+    brain.then([answer(REPLY)]).then([answer(OFFER)]).then([answer(REPLY)]);
+    let d = Desk::new(brain).await;
+    let input = preferences(&d, 0, 10, true, false).await;
+    assert_eq!(d.ok(CONFIGURE, input).await["suggest_in_chat"], true);
+    let chat = d.chat().await;
+    turn(&d, &chat, QUESTION).await;
+    assert_eq!(d.said(&chat).await.len(), 2);
+    assert_eq!(d.brain.seen().len(), 1);
+
+    set(&d, &chat, true).await;
+    let pair = turn(&d, &chat, QUESTION).await;
+    finished(&d, 1).await;
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
+    let posted = &messages[0];
+    assert_eq!(posted["sender"]["kind"], "agent");
+    assert_eq!(posted["provenance"]["model"], MODEL);
+    assert_eq!(posted["parts"][0]["type"], "automated_update");
+    assert_eq!(posted["parts"][0]["text"], OFFER);
+    assert!(posted["run_id"].is_null());
+    assert!(d.ok(GET, pair.clone()).await["text"].is_null());
+    assert!(d.ok(ASK, pair).await.is_null());
+    assert_eq!(d.ok("agents.background_review_notice", json!({"conversation_id":chat})).await, false);
+    assert_eq!(d.brain.seen().len(), 3);
+
+    d.k.db().read(|db| {
+        assert!(db.prepare_cached(
+            "SELECT 1 FROM events WHERE entity_id=? AND topic='messages' AND kind='created' AND data->>'$.reader_update'=1",
+        )?.exists([id(posted)])?);
+        Ok(())
+    }).unwrap();
+    let d = d.restart().await;
+    assert_eq!(d.said(&chat).await.iter().filter(|s| s.contains(OFFER)).count(), 1);
+    set(&d, &chat, false).await;
+    turn(&d, &chat, "Compare the box sizes.").await;
+    let latest = d.brain.last().unwrap();
+    assert!(!latest.text().contains(OFFER) && latest.history.iter().all(|line| !line.text.contains(OFFER)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_posted_suggestion_can_also_have_an_independently_enabled_notice() {
+    let brain = Scripted::new([answer(REPLY)]);
+    brain.then([answer(OFFER)]);
+    let d = Desk::new(brain).await;
+    let input = preferences(&d, 0, 10, true, true).await;
+    d.ok(CONFIGURE, input).await;
+    let chat = d.chat().await;
+    set(&d, &chat, true).await;
+    turn(&d, &chat, QUESTION).await;
+    finished(&d, 1).await;
+    let notice = json!({"conversation_id":chat});
+    assert_eq!(d.ok("agents.background_review_notice", notice.clone()).await, true);
+    assert_eq!(d.ok("agents.background_review_notice", notice).await, false);
+    assert_eq!(d.said(&chat).await.len(), 3);
 }

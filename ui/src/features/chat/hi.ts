@@ -304,6 +304,9 @@ export const hi = {
   "Uses one extra AI request even when this chat is closed. Nothing sends automatically.":
     "चैट बंद होने पर भी एआई से एक और अनुरोध होता है। कोई संदेश अपने आप नहीं जाता।",
   "Set up background reviews for automatic suggestions": "अपने आप सुझाव पाने के लिए बैकग्राउंड समीक्षा सेट करें",
+  "Follow-up suggestion": "आगे के सवाल का सुझाव",
+  "Uses one extra AI request even when this chat is closed. Suggestions appear here as agent messages.":
+    "यह चैट बंद होने पर भी AI से एक अतिरिक्त अनुरोध करता है। सुझाव यहाँ एजेंट के संदेश के रूप में दिखते हैं।",
   "Automatic suggestions use the same AI as background reviews.":
     "अपने आप मिलने वाले सुझावों के लिए वही एआई इस्तेमाल होता है जो बैकग्राउंड समीक्षा में होता है।",
   ...providerHelpHi,

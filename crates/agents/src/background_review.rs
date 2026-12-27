@@ -17,6 +17,10 @@ struct Consent {
     identity: String,
     daily_limit: Money,
     proactive_messages: bool,
+    #[serde(default)]
+    reserve_percent: u8,
+    #[serde(default)]
+    suggest_in_chat: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -53,6 +57,12 @@ struct EnableReviews {
     daily_limit: Money,
     allow_reviews: bool,
     proactive_messages: bool,
+    /// Keep this percentage of each reported plan window for other work. Zero disables the reserve.
+    #[serde(default)]
+    reserve_percent: u8,
+    /// Separate consent to post suggestions into opted-in chats.
+    #[serde(default)]
+    suggest_in_chat: bool,
 }
 
 #[derive(Clone, Serialize, JsonSchema)]
@@ -60,6 +70,7 @@ struct ReviewSelection {
     provider: String,
     model: String,
     seen: String,
+    remaining_percent: Option<u8>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -70,6 +81,8 @@ struct ReviewStatus {
     /// Reported cost plus the maximum for calls with unsettled or unknown usage.
     counted_micros: u64,
     proactive_messages: bool,
+    reserve_percent: u8,
+    suggest_in_chat: bool,
     needs_consent: bool,
     selection: Option<ReviewSelection>,
 }
@@ -137,24 +150,49 @@ pub(crate) fn source_key(r: &Resolved, conversation: &str) -> String {
     hex::encode(Sha256::digest(format!("{}:{conversation}", identity(r))))
 }
 
-fn selection(db: &Connection, hub: &ProviderHub, ws: &str, id: &str, now: Ms) -> Option<ReviewSelection> {
-    let r = chosen(db, hub, ws, id, now)?;
-    let seen = identity(&r);
-    Some(ReviewSelection { provider: r.provider_name, model: r.model?, seen })
+fn consent_identity(db: &Connection, hub: &ProviderHub, r: &Resolved) -> Result<String> {
+    let client = identity(r);
+    Ok(match hub.review_account_revision(db, r)? {
+        Some(change) => hex::encode(Sha256::digest(format!("{client}:{change}"))),
+        None => client,
+    })
+}
+
+fn selection(
+    db: &Connection,
+    hub: &ProviderHub,
+    ws: &str,
+    id: &str,
+    now: Ms,
+) -> Result<Option<ReviewSelection>> {
+    let Some(r) = chosen(db, hub, ws, id, now) else { return Ok(None) };
+    let seen = consent_identity(db, hub, &r)?;
+    let remaining_percent = hub.review_plan_remaining(db, &r, now)?;
+    Ok(r.model.map(|model| ReviewSelection { provider: r.provider_name, model, seen, remaining_percent }))
 }
 
 fn status(db: &Connection, c: &Ctx, ws: &str, id: Option<&str>, now: Ms) -> Result<ReviewStatus> {
     let Settings { revision, consent } = read(db, ws)?;
     let hub = c.k.ext::<ProviderHub>();
-    let saved =
-        consent.as_ref().and_then(|p| hub.as_ref().and_then(|hub| selection(db, hub, ws, &p.agent_id, now)));
-    let candidate =
-        id.map_or_else(|| saved.clone(), |id| hub.as_ref().and_then(|hub| selection(db, hub, ws, id, now)));
+    let select = |id: &str| match &hub {
+        Some(hub) => selection(db, hub, ws, id, now),
+        None => Ok(None),
+    };
+    let saved = match &consent {
+        Some(p) => select(&p.agent_id)?,
+        None => None,
+    };
+    let candidate = match id {
+        Some(id) => select(id)?,
+        None => saved.clone(),
+    };
     let needs_consent = consent.as_ref().is_some_and(|p| saved.as_ref().is_none_or(|s| s.seen != p.identity));
     Ok(ReviewStatus {
         revision,
         counted_micros: day(db, ws, now)?.micros,
         proactive_messages: consent.as_ref().is_some_and(|p| p.proactive_messages) && !needs_consent,
+        reserve_percent: consent.as_ref().map_or(0, |p| p.reserve_percent),
+        suggest_in_chat: consent.as_ref().is_some_and(|p| p.suggest_in_chat) && !needs_consent,
         agent_id: consent.as_ref().map(|p| p.agent_id.clone()),
         daily_limit: consent.map(|p| p.daily_limit),
         needs_consent,
@@ -167,6 +205,7 @@ pub(crate) fn invalidate(tx: &Tx, ws: &str, agent_id: Option<&str>) -> Result<()
     if let Some(p) = settings.consent.as_mut().filter(|p| agent_id.is_none_or(|id| p.agent_id == id)) {
         p.identity.clear();
         p.proactive_messages = false;
+        p.suggest_in_chat = false;
         settings.revision = new_id("review");
         save(tx, ws, &settings)?;
     }
@@ -204,7 +243,8 @@ fn current(
     }
     let Some(p) = read(db, ws)?.consent else { return Ok(None) };
     let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
-    Ok(chosen(db, &hub, ws, agent, now).filter(|r| identity(r) == p.identity).map(|r| (p, r)))
+    let Some(r) = chosen(db, &hub, ws, agent, now) else { return Ok(None) };
+    Ok((consent_identity(db, &hub, &r)? == p.identity).then_some((p, r)))
 }
 
 pub(crate) fn allowed(
@@ -218,6 +258,17 @@ pub(crate) fn allowed(
 ) -> Result<bool> {
     Ok(current(db, c, ws, agent, work, expected, c.k.now())?
         .is_some_and(|(p, _)| !proactive || p.proactive_messages))
+}
+
+pub(crate) fn suggestion_delivery(
+    db: &Connection,
+    c: &Ctx,
+    ws: &str,
+    agent: &str,
+    chat: &str,
+    expected: &str,
+) -> Result<Option<bool>> {
+    Ok(current(db, c, ws, agent, chat, expected, c.k.now())?.map(|(p, _)| p.suggest_in_chat))
 }
 
 /// Authorize the exact pinned client and reserve its maximum price in one write
@@ -259,6 +310,11 @@ pub(crate) async fn sample(
         if !hub.review_available(tx, &r, tx.now)? {
             return Ok(None);
         }
+        if p.reserve_percent > 0
+            && hub.review_plan_remaining(tx, &r, tx.now)?.is_none_or(|left| left <= p.reserve_percent)
+        {
+            return Ok(None);
+        }
         let mut usage = day(tx, ws, tx.now)?;
         if usage.micros.saturating_add(reserved) > limit * 10_000 {
             return Ok(None);
@@ -271,7 +327,7 @@ pub(crate) async fn sample(
         return Ok(None);
     };
 
-    let (answer, cost) = brain::background(c, thought, r).await?;
+    let (answer, cost) = brain::background(c, thought, r.clone()).await?;
     if let Some(cost) = cost {
         c.write(|tx| {
             let mut usage = day(tx, ws, tx.now)?;
@@ -282,7 +338,12 @@ pub(crate) async fn sample(
             Ok(())
         })?;
     }
-    Ok(Some(answer))
+    Ok((answer.by.provider.as_deref() == Some(&r.provider_id)
+        && r.model
+            .as_deref()
+            .zip(answer.by.model.as_deref())
+            .is_some_and(|(selected, answered)| r.runtime.review_model_matches(selected, answered)))
+    .then_some(answer))
 }
 
 pub(crate) fn register(s: &mut Setup) {
@@ -313,8 +374,14 @@ pub(crate) fn register(s: &mut Setup) {
                             "Agree to background reviews and set a daily limit in US dollars.",
                         ));
                     }
-                    let selected =
-                        c.k.ext::<ProviderHub>().and_then(|hub| selection(tx, &hub, ws, &p.agent_id, tx.now));
+                    if p.reserve_percent > 100 {
+                        return Err(Error::invalid("Check the current choice and try again.")
+                            .detail("reserve_percent must be between 0 and 100"));
+                    }
+                    let selected = match c.k.ext::<ProviderHub>() {
+                        Some(hub) => selection(tx, &hub, ws, &p.agent_id, tx.now)?,
+                        None => None,
+                    };
                     let Some(selected) = selected.filter(|s| s.seen == p.seen) else {
                         return Err(Error::conflict(
                             "The agent or its AI changed. Review the current choice and agree again.",
@@ -325,6 +392,8 @@ pub(crate) fn register(s: &mut Setup) {
                         identity: selected.seen,
                         daily_limit: p.daily_limit,
                         proactive_messages: p.proactive_messages,
+                        reserve_percent: p.reserve_percent,
+                        suggest_in_chat: p.suggest_in_chat,
                     })
                 } else {
                     None

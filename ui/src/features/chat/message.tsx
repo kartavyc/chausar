@@ -116,7 +116,9 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const items = useMessageMenu(p, menuButton, () => setEditing(true), composePost);
   const teamPost = parts.some((p) => p.type === "team_post");
-  const replies = useMay("messages.send") && !teamPost && !parts.some(isSideResult) && !!p.onReply;
+  const readerUpdate = parts.some((p) => p.type === "automated_update");
+  const replies =
+    useMay("messages.send") && !teamPost && !readerUpdate && !parts.some(isSideResult) && !!p.onReply;
   const mine = p.mine;
   const imported = parts.some((part) => part.type === "imported_turn");
   const name = imported ? t("Imported conversation") : agent ? agentName(agent) : (from ?? "Chausar");
@@ -557,7 +559,7 @@ function useMessageMenu(
       m.state === "complete" &&
       m.sender.kind !== "chausar" &&
       (m.sender.kind !== "agent" || (agent?.state === "active" && !agent.hidden)) &&
-      !m.parts.some((p) => p.type === "imported_turn") && {
+      !m.parts.some((p) => p.type === "imported_turn" || p.type === "automated_update") && {
         label: t("Send to teammate"),
         icon: SendHorizontal,
         onSelect: () => onShare(text().slice(0, 240)),

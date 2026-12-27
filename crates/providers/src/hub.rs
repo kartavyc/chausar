@@ -189,6 +189,51 @@ impl ProviderHub {
             && !p.limits.iter().any(|l| l.used_percent >= 100.0 && l.resets_at.is_none_or(|end| end > now)))
     }
 
+    /// Use only current plan windows reported for the selected client. An expired,
+    /// incomplete or missing reading cannot establish headroom for background work.
+    pub fn review_plan_remaining(
+        &self,
+        db: &Connection,
+        r: &Resolved,
+        now: chausar_kernel::Ms,
+    ) -> Result<Option<u8>> {
+        if !self.managed {
+            return Ok(None);
+        }
+        let p = store::get(db, &r.provider_id)?;
+        if !p.connected
+            || p.state != ProviderState::Ready
+            || p.reach.client_id != r.client_id
+            || !store::review_plan_checked(db, &r.provider_id)?
+                .and_then(|at| now.checked_sub(at))
+                .is_some_and(|age| (0..chausar_kernel::HOUR).contains(&age))
+        {
+            return Ok(None);
+        }
+        let mut remaining = None;
+        for window in &p.limits {
+            if !(0.0..=100.0).contains(&window.used_percent) || !window.resets_at.is_some_and(|end| end > now)
+            {
+                return Ok(None);
+            }
+            let left = (100.0 - window.used_percent).floor() as u8;
+            remaining = Some(remaining.map_or(left, |n: u8| n.min(left)));
+        }
+        Ok(remaining)
+    }
+
+    /// An account change seen by the same client also retires prior review consent.
+    pub fn review_account_revision(&self, db: &Connection, r: &Resolved) -> Result<Option<i64>> {
+        if !self.managed {
+            return Ok(None);
+        }
+        Ok(db.query_row(
+            "SELECT max(seq) FROM events WHERE topic='providers' AND kind='review_account_changed' AND entity_id=?",
+            [&r.provider_id],
+            |row| row.get(0),
+        )?)
+    }
+
     fn resolve_from(&self, db: &Connection, workspace: &str, want: &Choice) -> Result<Resolved> {
         let mut want = want.clone();
         if self.managed {

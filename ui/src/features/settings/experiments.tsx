@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
-import type { ReviewStatus } from "@/contracts";
+import type { EnableReviews, ReviewSelection, ReviewStatus } from "@/contracts";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { locale, t } from "@/i18n";
@@ -25,6 +25,10 @@ export function Experiments() {
 
 const topics = ["background_reviews", "providers", "agents", "workspaces"];
 
+// Optional fields keep this desktop compatible with older engines.
+type ReviewPreferences = { reserve_percent?: number; suggest_in_chat?: boolean };
+type ReviewAccount = ReviewSelection & { remaining_percent?: number | null };
+
 export function BackgroundReviewSettings() {
   const ws = useWorkspace();
   const state = useOp("agents.background_reviews", {}, { topics, every: 30_000 });
@@ -41,19 +45,32 @@ function cents(value: string) {
   return Number(dollars) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }) {
+function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; refresh: () => void }) {
   const ws = useWorkspace();
   const { team } = useAgents();
   const active = team.filter((a) => a.workspace_id === ws.id && a.state === "active" && !a.hidden);
   const [id, pick] = useState(saved.agent_id ?? "");
   const [amount, setAmount] = useState(saved.daily_limit ? (saved.daily_limit.minor / 100).toFixed(2) : "");
+  const [reserve, setReserve] = useState(String(saved.reserve_percent ?? 0));
   const [agreed, agree] = useState<string>();
-  const [proactive, setProactive] = useState(saved.proactive_messages);
+  const [delivery, setDelivery] = useState({
+    seen: saved.needs_consent ? undefined : saved.selection?.seen,
+    notice: saved.proactive_messages,
+    chat: saved.suggest_in_chat === true,
+  });
   const viewed = useOp("agents.background_reviews", { agent_id: id }, { enabled: !!id, topics });
-  const choice = viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
+  const choice: ReviewAccount | null | undefined =
+    viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
   const accepted = !!choice && agreed === choice.seen;
+  const notice = !!choice && delivery.seen === choice.seen && delivery.notice;
+  const inChat = !!choice && delivery.seen === choice.seen && delivery.chat;
   const save = useAction("agents.set_background_reviews");
   const limit = cents(amount);
+  const percentage = /^\d{1,3}$/.test(reserve.trim()) ? Number(reserve) : NaN;
+  const validReserve = percentage >= 0 && percentage <= 100;
+  const remaining = choice?.remaining_percent;
+  const supportsReserve = saved.reserve_percent !== undefined;
+  const supportsChat = saved.suggest_in_chat !== undefined;
   const held = new Intl.NumberFormat(locale(), {
     style: "currency",
     currency: "USD",
@@ -78,7 +95,7 @@ function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }
         onChange={(value) => {
           pick(value);
           agree(undefined);
-          setProactive(false);
+          setDelivery({ seen: undefined, notice: false, chat: false });
         }}
         options={[
           { value: "", label: t("Choose an agent") },
@@ -109,37 +126,80 @@ function Editor({ saved, refresh }: { saved: ReviewStatus; refresh: () => void }
       <p className="text-fg2">
         {t("{amount} used or reserved today. The cap resets at midnight UTC.", { amount: held })}
       </p>
+      {supportsReserve && (
+        <>
+          <Field label={t("Plan capacity to keep free (%)")}>
+            <Input
+              value={reserve}
+              inputMode="numeric"
+              onChange={(e) => {
+                setReserve(e.target.value);
+                agree(undefined);
+              }}
+            />
+          </Field>
+          <p className="text-fg2">
+            {t(
+              "Enter a whole number from 0 to 100. With a reserve above 0, reviews are skipped if current plan usage is unavailable or capacity is at or below the reserve.",
+            )}
+          </p>
+          {choice && (
+            <p className="text-fg2">
+              {remaining == null
+                ? t("Current plan usage is unavailable for this account.")
+                : t("{percent} remaining in the tightest reported plan window.", {
+                    percent: new Intl.NumberFormat(locale(), { style: "percent" }).format(remaining / 100),
+                  })}
+            </p>
+          )}
+        </>
+      )}
       <Checkbox
         checked={accepted}
         disabled={!choice}
         onChange={(on) => agree(on ? choice?.seen : undefined)}
-        label={t("I allow background reviews with this account, model and spending cap.")}
+        label={
+          supportsReserve
+            ? t("I allow background reviews with this account, model and budget.")
+            : t("I allow background reviews with this account, model and spending cap.")
+        }
       />
       <Checkbox
-        checked={proactive}
-        onChange={setProactive}
+        checked={notice}
+        disabled={!choice}
+        onChange={(on) => setDelivery({ seen: choice?.seen, notice: on, chat: inChat })}
         label={t("Send me an in-app notice when a follow-up suggestion is ready.")}
       />
+      {supportsChat && (
+        <>
+          <Checkbox
+            checked={inChat}
+            disabled={!choice}
+            onChange={(on) => setDelivery({ seen: choice?.seen, notice, chat: on })}
+            label={t(
+              "Post review suggestions as agent messages in chats where automatic suggestions are on.",
+            )}
+          />
+          <p className="text-fg2">{t("People who can read the chat can see these messages.")}</p>
+        </>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           kind="primary"
           busy={save.isPending}
-          disabled={!accepted || limit < 1 || limit > 100_000}
+          disabled={!accepted || limit < 1 || limit > 100_000 || (supportsReserve && !validReserve)}
           onClick={() => {
             if (!choice || !accepted) return;
-            save.mutate(
-              {
-                previous: saved.revision,
-                enable: {
-                  agent_id: id,
-                  seen: choice.seen,
-                  daily_limit: { minor: limit, currency: "USD" },
-                  allow_reviews: accepted,
-                  proactive_messages: proactive,
-                },
-              },
-              { onSettled: refresh },
-            );
+            const enable: EnableReviews & ReviewPreferences = {
+              agent_id: id,
+              seen: choice.seen,
+              daily_limit: { minor: limit, currency: "USD" },
+              allow_reviews: accepted,
+              proactive_messages: notice,
+              ...(supportsReserve && { reserve_percent: percentage }),
+              ...(supportsChat && { suggest_in_chat: inChat }),
+            };
+            save.mutate({ previous: saved.revision, enable }, { onSettled: refresh });
           }}
         >
           {t("Allow background reviews")}

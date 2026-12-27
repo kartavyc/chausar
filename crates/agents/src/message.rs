@@ -156,6 +156,8 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
          AND m.updated_at=?4 AND m.state='complete' AND m.sender IN ('owner','person','agent')
          AND c.state IN ('open','paused') AND c.kind IN ('direct','group')
          AND c.origin<>'history_import'
+         AND NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0
+             AND p.body->>'$.type'='automated_update')
          AND NOT EXISTS (SELECT 1 FROM conversation_agents ca LEFT JOIN agents a
               ON a.id=ca.agent_id AND a.workspace_id=?1
               WHERE ca.conversation_id=coalesce(c.channel_id,c.id) AND (a.id IS NULL OR a.hidden OR a.state<>'active'))
@@ -357,10 +359,12 @@ pub fn note(tx: &Tx, ws: &str, conversation: &str, parts: Vec<Part>) -> Result<S
     insert(tx, NewMessage::new(ws, conversation, &Sender::Chausar, parts))
 }
 
-// Cards that look up related originals belong to their original chat.
+// Cards that look up originals and opted-in review messages belong to their original chat.
 pub(crate) const COPY_HISTORY: &str = "state<>'writing' AND NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND (p.body->>'$.type'='room_digest' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
+    AND (p.body->>'$.type'='room_digest'
+         OR (p.body->>'$.type'='automated_update' AND messages.sender='agent')
+         OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 /// Copy finished messages up to `upto` into another conversation.
 pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {

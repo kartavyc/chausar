@@ -1,22 +1,23 @@
-//! Optional, one-shot writing help after an owner reply. Never queue a turn or add a message.
+//! Optional, one-shot writing help after an owner reply. Never starts an agent turn.
 use crate::{
     agent, background_review,
     brain::{self, Think},
     conversation::{self, ConversationKind, ConversationState},
     message::{self, MessageState},
     run::{self, RunKind, RunState},
-    types::{Part, Sender},
+    types::{Part, Provenance, Sender},
     untrusted,
 };
 use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Op, Result, Setup, base, hold};
 use chausar_providers::{Choice, ProviderHub};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod background;
 use background::Request;
-pub(crate) use background::consider;
+pub(crate) use background::{consider, invalidate_chat};
 
 const SUGGESTION_TURN: u32 = 400_000;
 
@@ -36,6 +37,17 @@ struct Pair {
     source: Choice,
     question: String,
     answer: String,
+}
+
+struct Suggestion {
+    text: String,
+    by: Provenance,
+}
+
+impl Suggestion {
+    fn from_thought(t: brain::Thought) -> Option<Self> {
+        Some(Self { text: clean(&t.text)?, by: t.by })
+    }
 }
 
 fn usable(s: &str) -> bool {
@@ -61,108 +73,116 @@ fn usable(s: &str) -> bool {
 }
 
 fn current(c: &Ctx, request: &Request) -> Result<Option<Pair>> {
+    c.read(|db| current_in(db, c, request, None))
+}
+
+fn current_in(db: &Connection, c: &Ctx, request: &Request, posted: Option<&str>) -> Result<Option<Pair>> {
     let i = &request.input;
     let ws = c.workspace()?;
-    let pair = c.read(|db| {
-        let chat = conversation::in_workspace(db, ws, &i.conversation_id)?;
-        if !request.valid(db, ws)?
-            || base::workspace(db, ws)?.state != base::WorkspaceState::Active
-            || hold::is_held(db, ws)?
-            || chat.kind != ConversationKind::Direct
-            || chat.origin == "history_import"
-            || chat.state != ConversationState::Open
-            || !chat.active.is_empty()
-            || chat.queued != 0
-            || chat.agent_ids.len() != 1
-        {
-            return Ok(None);
-        }
-        let mut q =
-            db.prepare_cached("SELECT id FROM messages WHERE conversation_id=? ORDER BY seq DESC LIMIT 2")?;
-        let ids =
-            q.query_map([&chat.id], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        if ids != [i.reply_id.as_str(), i.question_id.as_str()] {
-            return Ok(None);
-        }
-        let ask = message::get(db, &i.question_id)?;
-        let reply = message::get(db, &i.reply_id)?;
-        let (Sender::Owner, Sender::Agent { agent_id }) = (&ask.sender, &reply.sender) else {
-            return Ok(None);
-        };
-        if ask.workspace_id != ws
-            || reply.workspace_id != ws
-            || ask.state != MessageState::Complete
-            || reply.state != MessageState::Complete
-            || ask.edited_at.is_some()
-            || reply.edited_at.is_some()
-            || ask.reply_to.is_some()
-            || agent_id != &chat.agent_ids[0]
-        {
-            return Ok(None);
-        }
-        let [Part::Text { text: question }] = ask.parts.as_slice() else { return Ok(None) };
-        let answer = reply
-            .parts
-            .iter()
-            .filter_map(|p| match p {
-                Part::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        if question.trim().is_empty()
-            || answer.trim().is_empty()
-            || question.len() + answer.len() > 12_000
-            || !usable(question)
-            || !usable(&answer)
-        {
-            return Ok(None);
-        }
-        let (Some(id), Some(by)) = (reply.run_id.as_deref(), reply.provenance) else { return Ok(None) };
-        let r = run::in_workspace(db, ws, id)?;
-        if r.kind != RunKind::Chat
-            || r.state != RunState::Done
-            || r.agent_id != *agent_id
-            || r.conversation_id != chat.id
-            || r.parent_run_id.is_some()
-            || r.task_id.is_some()
-            || run::flow::over_limit(db, &r)?.is_some()
-            || !db.prepare_cached(
+    let chat = conversation::in_workspace(db, ws, &i.conversation_id)?;
+    if !request.valid(db, ws, posted)?
+        || base::workspace(db, ws)?.state != base::WorkspaceState::Active
+        || hold::is_held(db, ws)?
+        || chat.kind != ConversationKind::Direct
+        || chat.origin == "history_import"
+        || crate::queue::openai::private_chat(db, &chat.id)?
+        || chat.state != ConversationState::Open
+        || !chat.active.is_empty()
+        || chat.queued != 0
+        || chat.agent_ids.len() != 1
+    {
+        return Ok(None);
+    }
+    let mut q = db.prepare_cached(
+        "SELECT id FROM messages WHERE conversation_id=? AND id IS NOT ? ORDER BY seq DESC LIMIT 2",
+    )?;
+    let ids = q
+        .query_map(rusqlite::params![chat.id, posted], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if ids != [i.reply_id.as_str(), i.question_id.as_str()] {
+        return Ok(None);
+    }
+    let ask = message::get(db, &i.question_id)?;
+    let reply = message::get(db, &i.reply_id)?;
+    let (Sender::Owner, Sender::Agent { agent_id }) = (&ask.sender, &reply.sender) else {
+        return Ok(None);
+    };
+    if ask.workspace_id != ws
+        || reply.workspace_id != ws
+        || ask.state != MessageState::Complete
+        || reply.state != MessageState::Complete
+        || ask.edited_at.is_some()
+        || reply.edited_at.is_some()
+        || ask.reply_to.is_some()
+        || agent_id != &chat.agent_ids[0]
+    {
+        return Ok(None);
+    }
+    let [Part::Text { text: question }] = ask.parts.as_slice() else { return Ok(None) };
+    let answer = reply
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if question.trim().is_empty()
+        || answer.trim().is_empty()
+        || question.len() + answer.len() > 12_000
+        || !usable(question)
+        || !usable(&answer)
+    {
+        return Ok(None);
+    }
+    let (Some(id), Some(by)) = (reply.run_id.as_deref(), reply.provenance) else { return Ok(None) };
+    let r = run::in_workspace(db, ws, id)?;
+    if r.kind != RunKind::Chat
+        || r.state != RunState::Done
+        || r.agent_id != *agent_id
+        || r.conversation_id != chat.id
+        || r.parent_run_id.is_some()
+        || r.task_id.is_some()
+        || run::flow::over_limit(db, &r)?.is_some()
+        || !db
+            .prepare_cached(
                 "SELECT 1 FROM run_inputs WHERE run_id=? AND kind='message' AND ref=? AND turn IS NOT NULL",
-            )?.exists([&r.id, &i.question_id])?
-            || !r.tried.is_empty()
-            || !matches!(r.actor, Actor::Owner)
-            || by.provider.is_none()
-        {
-            return Ok(None);
-        }
-        let a = agent::in_workspace(db, ws, agent_id)?;
-        if a.hidden || a.state != agent::AgentState::Active {
-            return Ok(None);
-        }
-        let profile = a.profile;
-        let choice = chat.choice.unwrap_or(Choice {
-            provider_id: profile.provider_id,
-            model: profile.model,
-            effort: profile.effort,
-        });
-        if choice != r.choice {
-            return Ok(None);
-        }
-        Ok(Some((
-            Pair {
-                agent: agent_id.clone(),
-                run: r.id,
-                source: choice.clone(),
-                choice,
-                question: question.clone(),
-                answer,
-            },
-            by,
-        )))
-    })?;
-    let (Some((mut pair, by)), Some(hub)) = (pair, c.k.ext::<ProviderHub>()) else { return Ok(None) };
-    let resolved = hub.resolve(&c.k, ws, &pair.choice)?;
+            )?
+            .exists([&r.id, &i.question_id])?
+        || !r.tried.is_empty()
+        || !matches!(r.actor, Actor::Owner)
+        || by.provider.is_none()
+    {
+        return Ok(None);
+    }
+    let a = agent::in_workspace(db, ws, agent_id)?;
+    if a.hidden || a.state != agent::AgentState::Active {
+        return Ok(None);
+    }
+    let profile = a.profile;
+    let choice = chat.choice.unwrap_or(Choice {
+        provider_id: profile.provider_id,
+        model: profile.model,
+        effort: profile.effort,
+    });
+    if choice != r.choice {
+        return Ok(None);
+    }
+    let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
+    let resolved = match hub.resolve_in(db, ws, &choice) {
+        Ok(r) => r,
+        Err(e) if e.code == Code::Internal => return Err(e),
+        Err(_) => return Ok(None),
+    };
+    let mut pair = Pair {
+        agent: agent_id.clone(),
+        run: r.id,
+        source: choice.clone(),
+        choice,
+        question: question.clone(),
+        answer,
+    };
     if by.provider.as_deref() != Some(&resolved.provider_id)
         || resolved.model.as_deref().is_some_and(|m| {
             !by.model.as_deref().is_some_and(|answered| resolved.runtime.review_model_matches(m, answered))
@@ -223,7 +243,7 @@ fn thought(pair: &Pair) -> Think {
 /// Manual and automatic requests share a receipt, including when a worker
 /// dies after dispatch but before the provider can report usage. Never put
 /// either excerpt or the model's words into a receipt or job result.
-async fn suggest(c: &Ctx, request: &Request) -> Result<Option<String>> {
+async fn suggest(c: &Ctx, request: &Request) -> Result<Option<Suggestion>> {
     let Some(pair) = current(c, request)? else { return Ok(None) };
     let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
     if hub.has_usage(&c.k, c.workspace()?, &pair.run, SUGGESTION_TURN)? {
@@ -247,35 +267,14 @@ async fn suggest(c: &Ctx, request: &Request) -> Result<Option<String>> {
                         thought(&pair),
                         review,
                         &request.input.conversation_id,
-                        |tx| {
-                            let ws = c.workspace()?;
-                            let chat = conversation::in_workspace(tx, ws, &request.input.conversation_id)?;
-                            let a = agent::in_workspace(tx, ws, &pair.agent)?;
-                            let choice = chat.choice.unwrap_or(Choice {
-                                provider_id: a.profile.provider_id,
-                                model: a.profile.model,
-                                effort: a.profile.effort,
-                            });
-                            Ok(request.valid(tx, ws)?
-                                && chat.state == ConversationState::Open
-                                && chat.active.is_empty()
-                                && chat.queued == 0
-                                && choice == pair.source
-                                && hub.resolve_in(tx, ws, &pair.source).is_ok_and(|r| {
-                                    request.client.as_deref()
-                                        == Some(&background_review::source_key(
-                                            &r,
-                                            &request.input.conversation_id,
-                                        ))
-                                }))
-                        },
+                        |tx| Ok(current_in(tx, c, request, None)?.as_ref() == Some(&pair)),
                     )
                     .await
                     .map(|r| {
                         sampled = r.is_some();
-                        r.and_then(|t| clean(&t.text))
+                        r.and_then(Suggestion::from_thought)
                     }),
-                    None => brain::text_only(c, thought(&pair)).await.map(|t| clean(&t.text)),
+                    None => brain::text_only(c, thought(&pair)).await.map(Suggestion::from_thought),
                 };
                 match &answer {
                     Ok(None) if request.review.is_some() && !sampled => Dispatch::Rejected(Error::new(
@@ -302,7 +301,7 @@ async fn suggest(c: &Ctx, request: &Request) -> Result<Option<String>> {
 }
 
 fn owner(c: &Ctx) -> Result<&str> {
-    if c.actor != Actor::Owner {
+    if c.actor != Actor::Owner || c.approval().is_some() {
         return Err(Error::new(Code::Denied, "Only the owner can use follow-up suggestions."));
     }
     c.workspace()
@@ -315,7 +314,7 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: SuggestNext| async move {
             owner(&c)?;
             let request = Request::manual(&c, i)?;
-            suggest(&c, &request).await
+            Ok(suggest(&c, &request).await?.map(|s| s.text))
         },
     );
 }

@@ -80,6 +80,12 @@ impl Runtime for Account {
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         self.brain.turn(req, events).await
     }
+    fn review_cost_bound(&self, model: &str, bytes: usize, now: chausar_kernel::Ms) -> Option<u64> {
+        self.brain.review_cost_bound(model, bytes, now)
+    }
+    async fn review_turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.brain.review_turn(req, events).await
+    }
     async fn turn_tracked(
         &self,
         req: TurnRequest,

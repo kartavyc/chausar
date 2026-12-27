@@ -256,6 +256,31 @@ fn told(tx: &Tx, id: &str) -> Result<()> {
     })?;
     Ok(())
 }
+fn review_account_changed(tx: &Tx, id: &str) -> Result<()> {
+    tx.emit(NewEvent {
+        workspace_id: None,
+        topic: "providers".into(),
+        kind: "review_account_changed".into(),
+        entity_id: id.into(),
+        data: json!({}),
+    })?;
+    Ok(())
+}
+
+fn review_plan_key(id: &str) -> String {
+    format!("account:review-plan:{id}")
+}
+
+pub(crate) fn review_plan_checked(db: &Connection, id: &str) -> Result<Option<Ms>> {
+    Ok(db
+        .query_row("SELECT updated_at FROM settings WHERE key=?", [review_plan_key(id)], |r| r.get(0))
+        .optional()?)
+}
+
+fn clear_review_plan(tx: &Tx, id: &str) -> Result<()> {
+    tx.execute("DELETE FROM settings WHERE key=?", [review_plan_key(id)])?;
+    Ok(())
+}
 /// Whoever waits for this provider can go on. `default` is what runs wait for when nothing was chosen.
 fn wake(tx: &Tx, p: &Provider) -> Result<()> {
     if p.state == ProviderState::Ready && p.connected {
@@ -284,6 +309,11 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     super::sign_in_expiry::observe(tx, &before, h, how)?;
     let now_as = h.account.as_deref().map(mark);
     let other = now_as.is_some() && before.known_as.is_some() && now_as != before.known_as;
+    if (now_as.is_some() && now_as != before.known_as)
+        || (h.found == Found::NeedsSignIn && before.state != ProviderState::NeedsSignIn)
+    {
+        review_account_changed(tx, id)?;
+    }
     // Signed out, and it never says who it is: whoever signs in next may be someone else.
     let anyone =
         h.found == Found::NeedsSignIn && before.kind == ProviderKind::Program && before.known_as.is_none();
@@ -325,7 +355,19 @@ pub fn apply(tx: &Tx, id: &str, h: &Health, how: Look) -> Result<Provider> {
     let keep =
         |new: &Option<String>, old: &Option<String>| new.clone().or_else(|| old.clone().filter(|_| !gone));
     let models = if h.models.is_empty() && !gone { &before.models } else { &h.models };
-    let limits = if h.limits.is_empty() && h.found == Found::Unproven { &before.limits } else { &h.limits };
+    let keep_limits = h.limits.is_empty() && h.found == Found::Unproven;
+    let limits = if keep_limits { &before.limits } else { &h.limits };
+    // Keep the existing limits for ordinary provider health. A full check
+    // without plan usage cannot refresh that evidence for background reviews.
+    if how == Look::Check && h.found == Found::Proven && !h.limits.is_empty() {
+        tx.execute(
+            "INSERT INTO settings(key,value,updated_at) VALUES(?1,'true',?2)
+             ON CONFLICT(key) DO UPDATE SET updated_at=?2",
+            params![review_plan_key(id), tx.now],
+        )?;
+    } else if how == Look::Check || !keep_limits || (now_as.is_some() && now_as != before.known_as) {
+        clear_review_plan(tx, id)?;
+    }
     let version = h.version.clone().or(before.version.clone().filter(|_| to != ProviderState::NotInstalled));
     tx.execute(
         "UPDATE providers SET version=?, account=?, reason=?, fix=?, models=?, limits=?, capabilities=COALESCE(?,capabilities),
@@ -417,6 +459,7 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
 /// Another key or address: nothing known about the old one counts.
 pub fn start_over(tx: &Tx, id: &str) -> Result<()> {
     super::sign_in_expiry::forget(tx, id)?;
+    clear_review_plan(tx, id)?;
     tx.execute(
         "UPDATE providers SET answered_at=NULL, known_as=NULL, spent=0, reason=NULL, fix=NULL WHERE id=?",
         [id],
@@ -441,6 +484,10 @@ pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
 /// The owner says it may not be used any more.
 pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
     let p = get(tx, id)?;
+    clear_review_plan(tx, id)?;
+    if p.connected {
+        review_account_changed(tx, id)?;
+    }
     super::sign_in_expiry::forget(tx, id)?;
     if p.reach.key_id.is_some() || p.reach.replaces.is_some() {
         set_reach(tx, id, &Reach { key_id: None, replaces: None, ..p.reach.clone() })?;

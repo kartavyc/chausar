@@ -125,9 +125,20 @@ export const hi = {
   "Daily spending cap in US dollars": "अमेरिकी डॉलर में रोज़ के खर्च की सीमा",
   "{amount} used or reserved today. The cap resets at midnight UTC.":
     "आज {amount} खर्च हुए हैं या अलग रखे गए हैं। सीमा हर दिन आधी रात UTC पर फिर से शुरू होती है।",
+  "Plan capacity to keep free (%)": "प्लान की क्षमता जो खाली रखनी है (%)",
+  "Enter a whole number from 0 to 100. With a reserve above 0, reviews are skipped if current plan usage is unavailable or capacity is at or below the reserve.":
+    "0 से 100 तक की पूरी संख्या डालें। अगर आपने 0 से ज़्यादा क्षमता अलग रखी है, तो प्लान का मौजूदा इस्तेमाल पता न होने या बची क्षमता तय सीमा के बराबर या उससे कम होने पर समीक्षा नहीं होगी।",
+  "Current plan usage is unavailable for this account.": "इस खाते के प्लान का मौजूदा इस्तेमाल उपलब्ध नहीं है।",
+  "{percent} remaining in the tightest reported plan window.":
+    "रिपोर्ट की गई प्लान अवधियों में सबसे कम बची क्षमता {percent} है।",
+  "I allow background reviews with this account, model and budget.":
+    "मैं इस खाते, मॉडल और बजट के साथ बैकग्राउंड में समीक्षा की अनुमति देता हूँ।",
   "I allow background reviews with this account, model and spending cap.":
     "मैं इस खाते, मॉडल और खर्च की सीमा के साथ बैकग्राउंड में समीक्षा करने की अनुमति देता हूँ।",
   "Send me an in-app notice when a follow-up suggestion is ready.": "आगे का सवाल सुझाया जाए तो मुझे ऐप में सूचना दें।",
+  "Post review suggestions as agent messages in chats where automatic suggestions are on.":
+    "जिन चैट में अपने आप सुझाव चालू हैं, उनमें समीक्षा के सुझाव एजेंट के संदेश के रूप में दिखाएँ।",
+  "People who can read the chat can see these messages.": "जिन लोगों को चैट पढ़ने की अनुमति है, वे ये संदेश देख सकते हैं।",
   "Allow background reviews": "बैकग्राउंड में समीक्षा की अनुमति दें",
   "Turn off background reviews": "बैकग्राउंड में समीक्षा बंद करें",
   "Company directories": "कंपनी की डायरेक्टरियाँ",

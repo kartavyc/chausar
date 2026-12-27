@@ -50,6 +50,9 @@ pub(crate) fn selected(
 
 /// Only switch a session between requests. A provider can keep its previous model when resumed.
 fn apply(tx: &Tx, chat: &Conversation, choice: Option<Choice>, backups: Option<Vec<Choice>>) -> Result<()> {
+    if chat.choice != choice {
+        crate::next_message::invalidate_chat(tx, &chat.workspace_id, &chat.id)?;
+    }
     let saved = match backups {
         Some(backups) => Some(Selection::Local { choice, backups }),
         None => choice.map(Selection::Inherited),
