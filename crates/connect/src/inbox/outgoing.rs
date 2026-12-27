@@ -41,6 +41,8 @@ pub(crate) struct Loaded {
     pub text: String,
     /// Attachments and workspace files, as the connector will receive them.
     pub files: Vec<OutFile>,
+    /// The workspace identity and contents of the loaded files, in connector order.
+    pub attachment_proofs: Vec<Option<crate::attach::Attached>>,
     /// What the conversation lists as having gone with it: name, type and size of every file.
     pub listed: Vec<crate::connector::Attachment>,
     pub hash: String,
@@ -127,6 +129,7 @@ impl Parts {
         let sha = |b: &[u8]| hex::encode(sha2::Sha256::digest(b));
         let mut files = Vec::new();
         let mut attached = Vec::new();
+        let mut attachment_proofs = vec![None; self.attachments.len()];
         for a in &self.attachments {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&a.base64)
@@ -157,6 +160,7 @@ impl Parts {
             let b64 = v.get("base64").and_then(Value::as_str).ok_or_else(|| unreadable(&what))?;
             let bytes =
                 base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| unreadable(&what))?;
+            let digest = sha(&bytes);
             let name = v.pointer("/file/name").and_then(Value::as_str).unwrap_or(id).to_string();
             let mime = v
                 .pointer("/file/mime")
@@ -209,7 +213,7 @@ impl Parts {
                     )
                     .recovery("Read it again, then approve it again."));
                 }
-                if e.sha256 != sha(&bytes) {
+                if e.sha256 != digest {
                     return Err(Error::new(
                         Code::Conflict,
                         format!(
@@ -230,7 +234,22 @@ impl Parts {
                     .recovery("Read it again, then approve it again."));
                 }
             }
-            let mut proof = json!({ "id": id, "name": name, "mime": mime, "sha256": sha(&bytes) });
+            let path = v.pointer("/file/path").and_then(Value::as_str);
+            // Take the identity from the read and the size and digest from the bytes we send.
+            attachment_proofs.push(
+                path.filter(|p| {
+                    !p.is_empty() && v.pointer("/file/id").and_then(Value::as_str) == Some(id.as_str())
+                })
+                .map(|path| crate::attach::Attached {
+                    id: id.clone(),
+                    name: name.clone(),
+                    path: path.to_string(),
+                    mime: mime.clone(),
+                    size: bytes.len() as u64,
+                    sha256: digest.clone(),
+                }),
+            );
+            let mut proof = json!({ "id": id, "name": name, "mime": mime, "sha256": digest });
             if let Some(n) = version {
                 proof["version"] = json!(n);
                 proof["path"] = v["file"]["path"].clone();
@@ -271,7 +290,7 @@ impl Parts {
             "attachments": attached,
             "files": from_workspace,
         }));
-        Ok(Loaded { text, files, listed, hash })
+        Ok(Loaded { text, files, attachment_proofs, listed, hash })
     }
 }
 

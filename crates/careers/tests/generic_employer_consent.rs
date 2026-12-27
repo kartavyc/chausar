@@ -2,7 +2,10 @@
 
 mod common;
 
-use chausar_connect::inbox::{EmailSend, SendGuard};
+use chausar_connect::{
+    attach::Attached,
+    inbox::{EmailSend, SendGuard},
+};
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::{Code, HOUR, Result, testkit::START};
 use common::{Make, World, post::Post};
@@ -90,11 +93,12 @@ async fn generic_outreach_and_a_fresh_inbox_thread_require_the_candidates_yes() 
         about: Some(("opportunity", OPPORTUNITY)),
         subject: SUBJECT,
         text: TEXT,
-        has_files: false,
+        attachments: &[],
     };
     let e = last_look(&w, EMPLOYER, &email).unwrap_err();
     assert_eq!(e.data.unwrap()["block"], "yes_missing");
-    email.has_files = true;
+    let inline = [None];
+    email.attachments = &inline;
     let e = last_look(&w, EMPLOYER, &email).unwrap_err();
     assert_eq!(e.data.unwrap()["block"], "cannot_go");
     assert!(e.message.contains("attachments"));
@@ -148,6 +152,8 @@ async fn an_approved_file_can_go_to_the_candidate_but_not_a_known_employer_conta
         })
         .unwrap();
     let key = format!("outreach:{id}:0");
+    let approved_file: Attached = serde_json::from_value(step["files"][0].clone()).unwrap();
+    let attachments = [Some(approved_file.clone())];
     let mut email = EmailSend {
         key: &key,
         from: "con_one",
@@ -155,15 +161,21 @@ async fn an_approved_file_can_go_to_the_candidate_but_not_a_known_employer_conta
         about: Some(("candidate", &candidate)),
         subject: step["subject"].as_str().unwrap(),
         text: step["text"].as_str().unwrap(),
-        has_files: true,
+        attachments: &attachments,
     };
     last_look(&w, CANDIDATE, &email).unwrap();
-    email.has_files = false;
+    email.attachments = &[];
+    assert_eq!(last_look(&w, CANDIDATE, &email).unwrap_err().code, Code::NotAllowedNow);
+    let inline = [None];
+    email.attachments = &inline;
+    assert_eq!(last_look(&w, CANDIDATE, &email).unwrap_err().code, Code::NotAllowedNow);
+    let changed = [Some(Attached { sha256: chausar_careers::text::sha("Fake notes"), ..approved_file })];
+    email.attachments = &changed;
     assert_eq!(last_look(&w, CANDIDATE, &email).unwrap_err().code, Code::NotAllowedNow);
 
     // Even an apparent self-address is no exemption when it belongs to the known hiring contact.
     hiring_opportunity(&w, &candidate, CANDIDATE);
-    email.has_files = true;
+    email.attachments = &attachments;
     let e = last_look(&w, CANDIDATE, &email).unwrap_err();
     assert_eq!(e.data.unwrap()["block"], "cannot_go");
     assert!(e.message.contains("attachments"));

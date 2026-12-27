@@ -111,16 +111,17 @@ async fn dispatch_rechecks_the_exact_email_and_the_candidate_answer() {
         about: Some(("candidate", s["about"]["id"].as_str().unwrap())),
         subject: st["subject"].as_str().unwrap(),
         text: st["text"].as_str().unwrap(),
-        has_files: false,
+        attachments: &[],
     };
     let guard = w.k.ext::<SendGuard>().unwrap();
     let last = |email: &EmailSend<'_>| {
         w.k.db().read(|db| (guard.0)(&w.c, db, "gmail", TO, Some("job_application"), Some(email)))
     };
     last(&email).unwrap();
-    email.has_files = true;
+    let inline = [None];
+    email.attachments = &inline;
     assert_eq!(last(&email).unwrap_err().code, Code::NotAllowedNow);
-    email.has_files = false;
+    email.attachments = &[];
     email.subject = "Other words";
     assert_eq!(last(&email).unwrap_err().code, Code::NotAllowedNow);
     email.subject = st["subject"].as_str().unwrap();

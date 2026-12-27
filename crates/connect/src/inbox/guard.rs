@@ -12,7 +12,8 @@ pub struct EmailSend<'a> {
     pub about: Option<(&'a str, &'a str)>,
     pub subject: &'a str,
     pub text: &'a str,
-    pub has_files: bool,
+    /// One entry per attachment being sent. `None` means no workspace file could be verified.
+    pub attachments: &'a [Option<crate::attach::Attached>],
 }
 
 /// An error means nothing is sent.

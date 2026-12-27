@@ -780,7 +780,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         about: m.meta["about"]["type"].as_str().zip(m.meta["about"]["id"].as_str()),
         subject: m.subject.as_deref().or(t.subject.as_deref()).unwrap_or_default(),
         text: &loaded.text,
-        has_files: !loaded.files.is_empty(),
+        attachments: &loaded.attachment_proofs,
     });
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {

@@ -100,7 +100,6 @@ pub fn at_dispatch(
                 .find(|st| st.id == step)
                 .ok_or_else(|| Error::not_found("message", step))?;
             let version = store::fingerprint(&s, &st, s.sender.as_deref());
-            let has_files = !st.files.is_empty();
             if st.state != super::StepState::Sending
                 || st.send_key() != email.key
                 || st.text != email.text
@@ -111,7 +110,7 @@ pub fn at_dispatch(
                 || s.about.as_ref().map(about) != email.about
                 || st.subject.as_deref().unwrap_or_default() != email.subject
                 || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
-                || email.has_files != has_files
+                || !email.attachments.iter().map(Option::as_ref).eq(st.files.iter().map(Some))
                 || st.approved_fingerprint.as_deref() != Some(version.as_str())
             {
                 return Ok(Some(Withheld::Never(
@@ -128,7 +127,7 @@ pub fn at_dispatch(
         to,
         email.about,
         if employer_thread { "job_application" } else { purpose },
-        email.has_files,
+        !email.attachments.is_empty(),
     )
 }
 /// Refuse to write what no yes could ever let go. A yes that is only missing is no reason: nobody
