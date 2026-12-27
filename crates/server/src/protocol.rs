@@ -4,6 +4,7 @@ use chausar_kernel::{Code, Error, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+const REASON: &str = "protocol";
 const MIN: u32 = 1;
 const MAX: u32 = 2;
 
@@ -25,7 +26,7 @@ pub(super) fn select(offer: Option<Value>, seq: i64) -> Result<Agreement> {
     let Some(value) = offer else { return Ok(Agreement { hello, probe: false }) };
     let incompatible = || {
         Error::new(Code::Conflict, "These versions of Chausar cannot connect. Update the app and server.")
-            .data(json!({"reason":"protocol","min":MIN,"max":MAX}))
+            .data(json!({"reason": REASON, "min": MIN, "max": MAX}))
     };
     let offer: Offer = serde_json::from_value(value).map_err(|_| incompatible())?;
     let revision = MAX.min(offer.max);

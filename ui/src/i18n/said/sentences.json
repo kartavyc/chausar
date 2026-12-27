@@ -1201,6 +1201,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Allow location on this device and try again.",
+      "crate": "browser"
+    },
+    {
       "text": "Allow or forbid an app",
       "crate": "computer"
     },
@@ -1385,6 +1389,10 @@
       "crate": "agents"
     },
     {
+      "text": "Answer a page’s location request",
+      "crate": "browser"
+    },
+    {
       "text": "Answer a question",
       "crate": "workflows"
     },
@@ -1403,6 +1411,10 @@
     {
       "text": "Answer an agent's question",
       "crate": "agents"
+    },
+    {
+      "text": "Answer location requests in the live tab on your device.",
+      "crate": "browser"
     },
     {
       "text": "Answer messages and mentions in your Slack workspace, and post updates.",
@@ -2573,6 +2585,10 @@
       "crate": "cli"
     },
     {
+      "text": "Check a billing review page",
+      "crate": "billing"
+    },
+    {
       "text": "Check a connection",
       "crate": "connect"
     },
@@ -2591,6 +2607,10 @@
     {
       "text": "Check a message before sending",
       "crate": "outreach"
+    },
+    {
+      "text": "Check a page’s location request",
+      "crate": "browser"
     },
     {
       "text": "Check a playbook",
@@ -2661,6 +2681,10 @@
       "crate": "content"
     },
     {
+      "text": "Check plans, usage and credits",
+      "crate": "billing"
+    },
+    {
       "text": "Check recent phone calls",
       "crate": "connect"
     },
@@ -2725,6 +2749,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the account and server with your provider.",
+      "crate": "billing"
+    },
+    {
       "text": "Check the address and that you are online.",
       "crate": "market"
     },
@@ -2743,6 +2771,14 @@
     {
       "text": "Check the app password, then repair the connection.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the billing connection",
+      "crate": "billing"
+    },
+    {
+      "text": "Check the connection and refresh billing.",
+      "crate": "billing"
     },
     {
       "text": "Check the connection, then move it again; it goes on from where it stopped.",
@@ -3737,6 +3773,14 @@
       "crate": "connect"
     },
     {
+      "text": "Connect a billing provider",
+      "crate": "billing"
+    },
+    {
+      "text": "Connect a local billing provider on this computer.",
+      "crate": "billing"
+    },
+    {
       "text": "Connect an AI",
       "crate": "market"
     },
@@ -4269,6 +4313,14 @@
       "crate": "connect"
     },
     {
+      "text": "Disconnect billing and connect with a current read-only token.",
+      "crate": "billing"
+    },
+    {
+      "text": "Disconnect billing on this server",
+      "crate": "billing"
+    },
+    {
       "text": "Disconnect the current phone line first.",
       "crate": "connect"
     },
@@ -4609,6 +4661,10 @@
       "crate": "plans"
     },
     {
+      "text": "Enter a separate read-only billing token.",
+      "crate": "billing"
+    },
+    {
       "text": "Enter a short app name to search the public directory.",
       "crate": "connect"
     },
@@ -4659,6 +4715,10 @@
     {
       "text": "Enter the model name for this provider and media type.",
       "crate": "content"
+    },
+    {
+      "text": "Enter the provider’s HTTPS origin without a path, password or query.",
+      "crate": "billing"
     },
     {
       "text": "Erase a candidate's personal data",
@@ -8869,12 +8929,20 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can use billing.",
+      "crate": "billing"
+    },
+    {
       "text": "Only the owner can use follow-up suggestions.",
       "crate": "agents"
     },
     {
       "text": "Only the owner can use phone calls.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can use this live view.",
+      "crate": "browser"
     },
     {
       "text": "Only the owner can use this.",
@@ -8887,6 +8955,10 @@
     {
       "text": "Only the owner decides commercial terms.",
       "crate": "careers"
+    },
+    {
+      "text": "Only the owner on a secure connection can share location.",
+      "crate": "browser"
     },
     {
       "text": "Only the owner on the computer hosting Chausar can use private tabs.",
@@ -9015,6 +9087,10 @@
     {
       "text": "Open a library item",
       "crate": "content"
+    },
+    {
+      "text": "Open a local billing page on the server itself.",
+      "crate": "billing"
     },
     {
       "text": "Open a new one.",
@@ -10439,6 +10515,10 @@
     {
       "text": "Recurring revenue",
       "crate": "business"
+    },
+    {
+      "text": "Refresh billing and review the current details.",
+      "crate": "billing"
     },
     {
       "text": "Refresh connected calendars",
@@ -14441,6 +14521,18 @@
       "crate": "files"
     },
     {
+      "text": "The billing account or its details have changed.",
+      "crate": "billing"
+    },
+    {
+      "text": "The billing provider could not be reached.",
+      "crate": "billing"
+    },
+    {
+      "text": "The billing provider sent details Chausar could not verify.",
+      "crate": "billing"
+    },
+    {
       "text": "The brand kit changed. Review the slides before saving again.",
       "crate": "content"
     },
@@ -15301,6 +15393,10 @@
       "crate": "browser"
     },
     {
+      "text": "The page or location request changed or expired. Check the tab again.",
+      "crate": "browser"
+    },
+    {
       "text": "The page says",
       "crate": "browser"
     },
@@ -15499,6 +15595,10 @@
     {
       "text": "The provider is busy or the account hit its limit.",
       "crate": "content"
+    },
+    {
+      "text": "The provider refused billing access.",
+      "crate": "billing"
     },
     {
       "text": "The provider refused the saved key.",
@@ -16297,6 +16397,10 @@
       "crate": "agents"
     },
     {
+      "text": "These versions of Chausar cannot connect. Update the app and server.",
+      "crate": "server"
+    },
+    {
       "text": "They",
       "crate": "outreach"
     },
@@ -16677,6 +16781,10 @@
       "crate": "connect"
     },
     {
+      "text": "This connection does not support a separate connection check.",
+      "crate": "server"
+    },
+    {
       "text": "This connection is not waiting for a sign-in.",
       "crate": "connect"
     },
@@ -16979,6 +17087,10 @@
     {
       "text": "This linked device is read only. Reply in WhatsApp on your phone.",
       "crate": "connect"
+    },
+    {
+      "text": "This live view no longer has control. Check the tab again.",
+      "crate": "browser"
     },
     {
       "text": "This mail server cannot move emails safely.",
@@ -18009,6 +18121,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use a tab while it is open",
+      "crate": "browser"
+    },
+    {
       "text": "Use a template this WhatsApp number holds as approved, by its exact name and language, or write ordinary words if they wrote to you in the last 24 hours.",
       "crate": "connect"
     },
@@ -18101,6 +18217,10 @@
       "crate": "net"
     },
     {
+      "text": "Use letters, numbers, hyphens or underscores.",
+      "crate": "billing"
+    },
+    {
       "text": "Use lower case letters, digits and underscores, and avoid id, title, state and version.",
       "crate": "business"
     },
@@ -18159,6 +18279,10 @@
     {
       "text": "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Use the account and server IDs from your billing provider.",
+      "crate": "billing"
     },
     {
       "text": "Use the address your network administrator gave you. A local proxy on this computer can also use HTTP.",
