@@ -33,6 +33,11 @@ function message(reason: unknown) {
 }
 
 export function OrganizationSignIn({ refresh }: { refresh: () => void }) {
+  if (typeof window === "undefined") return null;
+  return <DesktopSignIn refresh={refresh} />;
+}
+
+function DesktopSignIn({ refresh }: { refresh: () => void }) {
   const server = useCurrentServer();
   const local = window.__CHAUSAR__;
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;

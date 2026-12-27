@@ -61,7 +61,7 @@ test("the owner reviews the main channel before clearing and can see provider co
     db.exec("PRAGMA busy_timeout = 4000");
     // A provider with no configured runtime cannot delete a copy or contact an account.
     db.prepare(
-      "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,updated_at) VALUES(?,?,?,?,0,?)",
+      "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?,?,?,?,0,'{}',?)",
     ).run(id, lead, "fixture-history", "fixture-session-canary", Date.now());
   } finally {
     db.close();

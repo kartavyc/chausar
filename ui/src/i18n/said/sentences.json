@@ -1765,6 +1765,10 @@
       "crate": "agents"
     },
     {
+      "text": "Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript.",
+      "crate": "agents"
+    },
+    {
       "text": "Ask the agent to create its own table.",
       "crate": "business"
     },
@@ -3522,6 +3526,14 @@
     },
     {
       "text": "Choose a connected Gmail account in this workspace.",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose a connected IMAP account in this workspace.",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose a connected Outlook account in this workspace.",
       "crate": "connect"
     },
     {
@@ -9105,6 +9117,10 @@
       "crate": "agents"
     },
     {
+      "text": "New chat started.",
+      "crate": "agents"
+    },
+    {
       "text": "New file",
       "crate": "agents"
     },
@@ -10050,6 +10066,14 @@
     },
     {
       "text": "Only the owner can check a calendar booking.",
+      "crate": "connect"
+    },
+    {
+      "text": "Only the owner can choose IMAP folders.",
+      "crate": "connect"
+    },
+    {
+      "text": "Only the owner can choose Outlook folders.",
       "crate": "connect"
     },
     {
@@ -14677,6 +14701,10 @@
       "crate": "agents"
     },
     {
+      "text": "Start fresh with the agent and keep all earlier messages in this conversation.",
+      "crate": "agents"
+    },
+    {
       "text": "Start from a template",
       "crate": "dashboards"
     },
@@ -14726,6 +14754,10 @@
     },
     {
       "text": "Starting a development sandbox needs the owner's approval.",
+      "crate": "computer"
+    },
+    {
+      "text": "Starting a remote computer can use paid compute.",
       "crate": "computer"
     },
     {

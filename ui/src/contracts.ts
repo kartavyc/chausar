@@ -287,6 +287,10 @@ export type Agent = {
   brief_plan?: boolean;
   /** Flag possible gaps after a tool reply. Local checks only, with no retries. */
   finish_check?: boolean;
+  /** The owner's choice waiting for work already in progress to finish. */
+  next_ai?: Choice | null;
+  /** The effective backup while the primary is out of quota. Shown to the owner. */
+  fallback_ai?: Choice | null;
   /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
   copy_revision?: string | null;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
@@ -430,6 +434,10 @@ export type AgentUpdate = {
   model?: string | null;
   effort?: Effort | null;
   fallbacks?: Choice[] | null;
+  /** Replace the agent's complete AI choice, including its optional thinking level. */
+  ai?: Choice | null;
+  /** The agent choice seen when opening the picker. */
+  expected_ai?: Choice | null;
   wait_for_ai?: boolean | null;
   autonomy?: Autonomy | null;
   tools?: string[] | null;
@@ -7108,6 +7116,8 @@ export type LocationAnswer = {
   request?: string | null;
   grant?: string | null;
   position?: DevicePosition | null;
+  /** Apply remember, reuse or revoke to this exact origin and owning agent on this device. */
+  across_tabs?: boolean | null;
 };
 
 export type LocationChoice = "once" | "remember" | "reuse" | "deny" | "revoke";
@@ -7116,6 +7126,8 @@ export type LocationStatus = {
   origin?: string | null;
   request?: string | null;
   grant?: string | null;
+  /** Present only on a live page with an owning agent. */
+  origin_scope?: OriginLocationStatus | null;
 };
 
 export type LogsIn = {
@@ -9433,6 +9445,10 @@ export type OrganizationStatus = {
 };
 
 export type Origin = "imported" | "generated" | "rendered" | "recorded";
+
+export type OriginLocationStatus = {
+  grant?: string | null;
+};
 
 export type Otherwise = "off" | "prepare" | "void" | "as_shown";
 

@@ -3,7 +3,17 @@ import type { Page } from "@playwright/test";
 import type { RoutineRow, WorkflowSchedule, WorkflowView } from "../../src/contracts";
 import type { TimezoneReview } from "../../src/engine/ops";
 
-test.use({ timezoneId: "Europe/Paris" });
+// A context override would own the device clock and prevent a later timezone change.
+test.use({
+  timezoneId: async ({}, use) => {
+    await use(undefined);
+  },
+});
+test.beforeEach(async ({ page }) => {
+  await (
+    await watchDeviceClock(page)
+  )("Europe/Paris");
+});
 
 const doRead = { op: "objects.query", input: { type: "customer" } };
 const calendar = "/routines?show=week";
@@ -31,12 +41,17 @@ function weekRequests(page: Page, workspace: string) {
   return calls;
 }
 
+const deviceClocks = new WeakMap<Page, (zone: string) => Promise<void>>();
 async function watchDeviceClock(page: Page) {
+  const active = deviceClocks.get(page);
+  if (active) return active;
   const session = await page.context().newCDPSession(page);
-  return async (timezoneId: string) => {
+  const change = async (timezoneId: string) => {
     await session.send("Emulation.setTimezoneOverride", { timezoneId });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   };
+  deviceClocks.set(page, change);
+  return change;
 }
 
 function nextSpringSunday() {

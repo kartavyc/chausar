@@ -13,7 +13,7 @@ export const hi: Words = {
     "यह निशान पुराने संदेशों को मौजूदा चैट के संदर्भ से बाहर रखता है।",
   "Shorten a conversation now": "बातचीत का संदर्भ अभी संक्षिप्त करें",
   "Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript.":
-    "किसी एक एजेंट वाली चैट में काम न चल रहा हो तो एआई से पुराने संदेशों का सारांश माँगें। पूरी बातचीत सहेजकर रखें।",
+    "किसी एक एजेंट वाली चैट में काम न चल रहा हो तो AI से पुराने संदेशों का सारांश माँगें। पूरी बातचीत सहेजकर रखें।",
   "Choose a one-to-one conversation to shorten.": "संक्षिप्त करने के लिए किसी एक एजेंट वाली बातचीत को चुनें।",
   "Wait for replies and queued messages before shortening this chat.":
     "इस चैट का संदर्भ संक्षिप्त करने से पहले जवाबों और कतार में लगे संदेशों का इंतज़ार करें।",

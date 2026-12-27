@@ -1,4 +1,6 @@
 export const workspaceRulesHi = {
+  "The workspace instruction file changed. Reload it to review the latest version.":
+    "कार्यस्थान की निर्देश फ़ाइल बदल गई है। नया संस्करण देखने के लिए उसे फिर से खोलें।",
   "Workspace instruction file": "कार्यस्थान की निर्देश फ़ाइल",
   "Workspace instructions applied": "कार्यस्थान के निर्देश लागू हो गए",
   "Save standing rules in the agent’s workspace. Use Review and apply when you want these words to guide future replies.":
