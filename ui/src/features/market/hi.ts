@@ -1,7 +1,9 @@
+import { appHi } from "./app-hi";
 import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
   ...fileSkillHi,
+  ...appHi,
   "The set or agent changed. Reopen the set to check access and versions. Your message was not sent.":
     "समूह या एजेंट बदल गया है। पहुँच और संस्करण जाँचने के लिए समूह फिर खोलें। आपका संदेश नहीं भेजा गया।",
   "Use set in chat": "समूह के साथ चैट करें",

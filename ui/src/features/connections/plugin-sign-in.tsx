@@ -21,7 +21,7 @@ function destination(reply: unknown) {
   }
 }
 
-function mayStart(s: McpServer | undefined, plan: PluginPlan, ws: string): s is McpServer {
+export function mayStart(s: McpServer | undefined, plan: PluginPlan, ws: string): s is McpServer {
   return (
     !!s &&
     s.workspace_id === ws &&

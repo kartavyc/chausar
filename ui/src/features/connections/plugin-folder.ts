@@ -9,14 +9,17 @@ export type Scan = Folder | "large" | "empty";
 // Use the same comparison as the engine's duplicate check. Preserve the exact
 // path in the preview and the submitted plan. A different path is a new tool.
 const address = (url: string) => url.replace(/\/+$/, "");
+export function sameAddress(a: string, b: string) {
+  try {
+    return address(new URL(a).href) === address(new URL(b).href);
+  } catch {
+    return false;
+  }
+}
 export function previous(servers: McpServer[], plan: PluginPlan) {
   return servers.find((s) => {
     if (s.state === "removed" || s.account_of || s.transport.kind !== "http") return false;
-    try {
-      return address(new URL(s.transport.url).href) === address(plan.url);
-    } catch {
-      return false;
-    }
+    return sameAddress(s.transport.url, plan.url);
   });
 }
 

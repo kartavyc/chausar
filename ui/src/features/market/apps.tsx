@@ -8,6 +8,8 @@ import { useOwner } from "@/shell/role";
 import { AppOption, Directory } from "@/features/connections/directory";
 import { Add } from "@/features/connections/servers";
 import { matchingServers, type Destination } from "@/features/connections/catalog";
+import { Link } from "@/shell/router";
+import { guides, matchesApp, type AppGuide } from "./app-catalog";
 import type { Listing } from "./words";
 
 // Directory shortcuts and installed packages are different objects. Only
@@ -20,23 +22,33 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
   const owner = useOwner();
   const can = useHasAll(["mcp.list", "mcp.add", "mcp.test", "mcp.sign_in"]);
   const show = allowed && owner === true && can;
-  const list =
-    query.trim() && show
-      ? matchingServers(query).filter(
-          (d) =>
-            !packages.some(
-              (p) => p.kind === "mcp" && p.identity.kind === "built_in" && p.id === builtInServers[d.url],
-            ),
-        )
-      : [];
+  const list: Choice[] = [];
+  if (query.trim() && show) {
+    const local = guides();
+    const covered = (url: string) =>
+      packages.some(
+        (p) => p.kind === "mcp" && p.identity.kind === "built_in" && p.id === builtInServers[url],
+      );
+    for (const d of matchingServers(query)) {
+      if (!covered(d.url)) list.push({ ...d, guide: local.find((g) => g.url === d.url), quick: true });
+    }
+    for (const guide of local) {
+      if (!covered(guide.url) && matchesApp(guide, query) && !list.some((item) => item.url === guide.url)) {
+        list.push({ name: guide.name, url: guide.url, guide });
+      }
+    }
+  }
   return { show, list };
 }
 
-export function AppChoices({ list, query }: { list: Destination[]; query: string }) {
+type Choice = Destination & { guide?: AppGuide; quick?: boolean };
+
+export function AppChoices({ list, query }: { list: Choice[]; query: string }) {
   const ws = useWorkspace();
   return <Choices key={ws.id} list={list} query={query} />;
 }
-function Choices({ list, query }: { list: Destination[]; query: string }) {
+function Choices({ list, query }: { list: Choice[]; query: string }) {
+  const [expanded, expand] = useState<string>();
   const [directory, open] = useState(false);
   const [add, setAdd] = useState<Destination>();
   const servers = useOp("mcp.list", {}, { topics: ["mcp_servers"], enabled: directory || list.length > 0 });
@@ -64,22 +76,40 @@ function Choices({ list, query }: { list: Destination[]; query: string }) {
             <ErrorNote error={servers.error} onRetry={() => void servers.refetch()} />
           ) : servers.data ? (
             <div className="mt-3 grid gap-3 md:grid-cols-2">
-              {list.slice(0, 6).map((d) => (
-                <AppOption
-                  card
-                  key={d.url}
-                  destination={d}
-                  servers={servers.data ?? []}
-                  onChoose={choose}
-                  onClose={() => open(false)}
-                />
+              {list.slice(0, expanded === query ? undefined : 6).map((d) => (
+                <div key={d.url} className="min-w-0 space-y-1">
+                  {d.quick && (
+                    <AppOption
+                      card
+                      destination={d}
+                      servers={servers.data ?? []}
+                      onChoose={choose}
+                      onClose={() => open(false)}
+                    />
+                  )}
+                  {d.guide && (
+                    <Link
+                      to={"/market?view=apps&app=" + d.guide.id}
+                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm text-accent-text hover:bg-hover"
+                    >
+                      <span className="min-w-0 wrap-anywhere">
+                        <strong>{d.name}</strong> · {d.guide.task}
+                        {!d.quick && <span className="block break-all text-fg2">{d.url}</span>}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center">
+                        {t("Review setup")}
+                        <ChevronRight size={14} aria-hidden />
+                      </span>
+                    </Link>
+                  )}
+                </div>
               ))}
             </div>
           ) : (
             <Waiting />
           )}
-          {list.length > 6 && (
-            <Button size="sm" kind="ghost" onClick={() => open(true)}>
+          {list.length > 6 && expanded !== query && (
+            <Button size="sm" kind="ghost" onClick={() => expand(query)}>
               {t("See all {n} matching apps", { n: list.length })}
             </Button>
           )}

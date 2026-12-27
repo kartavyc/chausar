@@ -2,7 +2,7 @@ import { CreativeStarts } from "./creative-starts";
 import { FileSkills, ImportSkill, useFileSkills } from "./import-skill";
 import { ArrowUpRight, BookOpen, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useEffect } from "react";
-import { useOp } from "@/engine";
+import { useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
+import { AppDirectory } from "./app-directory";
 import { AppChoices, useAppChoices } from "./apps";
 import { SkillSets, setNames } from "./skill-sets";
 import { Gallery } from "./gallery";
@@ -46,7 +47,7 @@ export const around = [
   "content",
 ];
 
-type View = "find" | "installed" | "sources" | "shared";
+type View = "find" | "apps" | "installed" | "sources" | "shared";
 const order: Kind[] = ["agent", "workflow", "skill", "dashboard", "connection", "mcp", "creative"];
 
 export default function MarketScreen() {
@@ -55,14 +56,17 @@ export default function MarketScreen() {
   const [kind] = useQueryValue("kind");
   const owner = useOwner();
   const can = useCan();
+  const apps = useHasAll(["mcp.list", "mcp.add", "mcp.test", "mcp.sign_in"]) && owner;
   const shown =
-    view === "shared"
-      ? "shared"
-      : view === "sources" && owner
-        ? "sources"
-        : view === "installed"
-          ? "installed"
-          : "find";
+    view === "apps" && apps
+      ? "apps"
+      : view === "shared"
+        ? "shared"
+        : view === "sources" && owner
+          ? "sources"
+          : view === "installed"
+            ? "installed"
+            : "find";
   const legacy = kind === "playbook" && shown === "find" && !q;
   // Keep previously shared links, including the open package and install dialog.
   useEffect(() => {
@@ -85,12 +89,13 @@ export default function MarketScreen() {
             onChange={(v) => go(v === "find" ? "/market" : "/market?view=" + v)}
             options={[
               { value: "find", label: t("Discover") },
+              ...(apps ? [{ value: "apps" as const, label: t("Apps") }] : []),
               { value: "installed", label: t("Installed") },
               { value: "shared", label: t("Shared") },
               ...(owner && can("market.sources") ? [{ value: "sources" as const, label: t("Sources") }] : []),
             ]}
           />
-          {shown !== "shared" && shown !== "sources" && (
+          {(shown === "find" || shown === "installed") && (
             <SearchField
               aria-label={t("Search the marketplace")}
               className="min-w-0 flex-1 basis-48 narrow:order-last narrow:basis-full"
@@ -104,7 +109,9 @@ export default function MarketScreen() {
         </div>
       }
     >
-      {shown === "shared" ? (
+      {shown === "apps" ? (
+        <AppDirectory />
+      ) : shown === "shared" ? (
         <Sharing />
       ) : shown === "sources" ? (
         <Sources />

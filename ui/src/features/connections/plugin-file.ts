@@ -15,7 +15,7 @@ function only(v: Dict, allowed: string[]) {
 
 // Never echo a rejected address in errors. URL alone normalises dot segments,
 // credentials, escaped characters and shorthand numeric IP addresses.
-function publicAddress(raw: unknown): URL | undefined {
+export function publicAddress(raw: unknown): URL | undefined {
   if (
     typeof raw !== "string" ||
     raw.length > 256 ||
