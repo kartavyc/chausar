@@ -94,4 +94,29 @@ export const meetingHi = {
   "Only part of this transcript is available here.": "यहाँ बातचीत का सिर्फ़ एक हिस्सा उपलब्ध है।",
   "No speech was transcribed.": "कोई बातचीत दर्ज नहीं हुई।",
   "Download transcript": "लिखी हुई बातचीत डाउनलोड करें",
+  "Review AI and cost": "AI और खर्च जाँचें",
+  "AI for this draft": "इस मसौदे के लिए AI",
+  "Send these meeting words to this AI and approve its charge for one draft.":
+    "बैठक के ये शब्द इस AI को भेजें और एक मसौदे का इसका शुल्क मंज़ूर करें।",
+  "Estimated AI cost: {cost}": "AI का अनुमानित खर्च: {cost}",
+  "The AI did not report a cost.": "AI ने खर्च नहीं बताया।",
+  "Answer a participant": "किसी प्रतिभागी को जवाब दें",
+  "Questions that name Chausar": "चौसर का नाम लेकर पूछे गए सवाल",
+  "No line in this transcript names Chausar.": "इस लिखी हुई बातचीत की किसी पंक्ति में चौसर का नाम नहीं है।",
+  "Review the transcript to find questions that name Chausar.":
+    "चौसर का नाम लेकर पूछे गए सवाल ढूँढने के लिए लिखी हुई बातचीत देखें।",
+  "Or paste a question": "या कोई सवाल चिपकाएँ",
+  "Chausar does not read the meeting chat. Copy a chat question here.":
+    "चौसर बैठक की चैट नहीं पढ़ता। चैट का सवाल कॉपी करके यहाँ डालें।",
+  "Draft an answer": "जवाब का मसौदा बनाएँ",
+  "AI draft. Check the facts before using it.": "AI का मसौदा। इस्तेमाल से पहले तथ्य जाँचें।",
+  "Put in reply box": "जवाब के खाने में डालें",
+  "This summary covers only part of the meeting.": "यह सारांश बैठक के सिर्फ़ एक हिस्से का है।",
+  "AI summary draft": "AI के बनाए सारांश का मसौदा",
+  "Summary draft": "सारांश का मसौदा",
+  "Draft a summary": "सारांश का मसौदा बनाएँ",
+  "No summary was added. Your notes are unchanged, and you can still mark excerpts.":
+    "कोई सारांश नहीं जोड़ा गया। आपके नोट्स जैसे थे वैसे हैं, और आप अब भी अंश चुन सकते हैं।",
+  "Added. Save your private notes to keep it.": "जोड़ दिया। इसे रखने के लिए निजी नोट्स सहेजें।",
+  "Add to private notes": "निजी नोट्स में जोड़ें",
 };

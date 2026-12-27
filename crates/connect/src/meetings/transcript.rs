@@ -1,9 +1,11 @@
-//! Outside words are returned only to the owner's explicit review, never persisted or sent to a model.
+//! Outside words are never persisted. They reach a model only through the owner's explicit
+//! draft request in `assist`.
 use super::recall::Api;
+use crate::content_hash;
 use chausar_kernel::{Code, Error, Result};
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -48,24 +50,35 @@ pub(super) fn captions(bot: &Value, finished: bool) -> MeetingCaptions {
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct MeetingLine {
-    recording: usize,
-    participant_id: i64,
-    name: Option<String>,
+    pub recording: usize,
+    pub participant_id: i64,
+    pub name: Option<String>,
     seconds: Option<u64>,
-    text: String,
+    pub text: String,
+    /// Set when this line names Chausar. It identifies the line within this visit only.
+    pub ask: Option<String>,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct MeetingTranscript {
-    lines: Vec<MeetingLine>,
-    incomplete: bool,
+    pub lines: Vec<MeetingLine>,
+    pub incomplete: bool,
+}
+
+// Code decides who is addressed: the name as a whole word, in either script.
+fn addressed(speaker: Option<&str>, text: &str) -> bool {
+    !speaker.is_some_and(|name| name.starts_with("Chausar ("))
+        && text
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| word == "chausar" || word == "चौसर")
 }
 
 fn unreadable() -> Error {
     Error::unavailable("Recall.ai returned a transcript that could not be read.")
 }
 
-pub(super) async fn fetch(api: &Api, bot: &Value) -> Result<MeetingTranscript> {
+pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<MeetingTranscript> {
     let records = recordings(bot);
     let links: Vec<_> = records.iter().enumerate().filter_map(|(i, r)| link(r).map(|u| (i, u))).collect();
     if links.is_empty() {
@@ -93,17 +106,32 @@ pub(super) async fn fetch(api: &Api, bot: &Value) -> Result<MeetingTranscript> {
                 return Ok(MeetingTranscript { lines, incomplete: true });
             }
             remaining -= bytes;
-            lines.push(MeetingLine {
-                recording: index + 1,
-                participant_id: speaker["id"].as_i64().ok_or_else(unreadable)?,
-                name,
-                seconds: words[0]["start_timestamp"]["relative"]
-                    .as_f64()
-                    .filter(|s| *s >= 0.0 && *s < 86400.0)
-                    .map(|s| s as u64),
-                text,
-            });
+            let participant_id = speaker["id"].as_i64().ok_or_else(unreadable)?;
+            let seconds = words[0]["start_timestamp"]["relative"]
+                .as_f64()
+                .filter(|s| *s >= 0.0 && *s < 86400.0)
+                .map(|s| s as u64);
+            let ask = addressed(name.as_deref(), &text)
+                .then(|| content_hash(&json!([visit, index, participant_id, seconds, text])));
+            lines.push(MeetingLine { recording: index + 1, participant_id, name, seconds, text, ask });
         }
     }
     Ok(MeetingTranscript { lines, incomplete })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::addressed;
+
+    #[test]
+    fn only_the_name_as_a_word_addresses_chausar() {
+        for text in ["Chausar, when do they arrive?", "और चौसर?", "What about CHAUSAR's notes"] {
+            assert!(addressed(Some("Ira"), text), "{text}");
+        }
+        for text in ["When do they arrive?", "Chausarland opens today", "चौसरिया जी आए हैं"]
+        {
+            assert!(!addressed(None, text), "{text}");
+        }
+        assert!(!addressed(Some("Chausar (taking notes)"), "Chausar here"));
+    }
 }

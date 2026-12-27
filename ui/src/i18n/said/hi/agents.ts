@@ -653,4 +653,14 @@ export const hi: Words = {
     "यह काम उसी नियमित काम का हिस्सा है, इसलिए उसका इंतज़ार नहीं कर सकता।",
   "This work may not read what routines report.": "इस काम को नियमित कामों की रिपोर्ट पढ़ने की अनुमति नहीं है।",
   "That routine no longer exists.": "वह नियमित काम अब नहीं है।",
+  "Only the owner can ask for a temporary draft.": "अस्थायी मसौदा सिर्फ़ मालिक माँग सकता है।",
+  "Choose a model API as the usual AI in Settings, AI.": "सेटिंग्स, AI में किसी मॉडल API को अपना सामान्य AI चुनें।",
+  "This business is paused.": "यह कारोबार रुका हुआ है।",
+  "The AI or its settings changed. Review it again.": "AI या उसकी सेटिंग बदल गई है। फिर से जाँचें।",
+  "Use less text for one draft.": "एक मसौदे के लिए कम पाठ दें।",
+  "The AI could not write a draft. Try again later.": "AI मसौदा नहीं बना सका। बाद में फिर कोशिश करें।",
+  "Nothing was changed. A failed request may still be charged.":
+    "कुछ नहीं बदला। अनुरोध विफल होने पर भी शुल्क लग सकता है।",
+  "Review which AI writes a temporary draft": "जाँचें कि अस्थायी मसौदा कौन-सा AI लिखेगा",
+  "Write a temporary draft from outside text": "बाहरी पाठ से अस्थायी मसौदा लिखें",
 };

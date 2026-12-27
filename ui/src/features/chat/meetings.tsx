@@ -31,6 +31,9 @@ function useOnlineMeetings() {
     "meetings.transcript",
     "meetings.review_reply",
     "meetings.reply",
+    "meetings.review_ai",
+    "meetings.draft_answer",
+    "meetings.summarize",
   ]);
 }
 

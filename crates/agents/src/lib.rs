@@ -41,6 +41,7 @@ pub mod skill_md;
 pub mod sources;
 mod specialists;
 pub mod task;
+mod temporary;
 pub mod toolbox;
 pub mod types;
 pub mod view;
@@ -160,6 +161,7 @@ impl Module for Agents {
         run::register(s);
         session::register(s);
         side_question::register(s);
+        temporary::register(s);
         skill::register(s);
         sources::register(s);
         specialists::register(s);

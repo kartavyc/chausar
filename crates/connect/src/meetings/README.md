@@ -24,6 +24,35 @@ to an hour and each wait to five minutes. These limits do not quote or cap the b
   only on request. A signed link never receives a Recall key. Save a text copy explicitly
   before captions expire. Local microphone recordings remain separate.
 
+## Drafts from the captions
+
+Both drafts are optional, owner only, and use the usual AI from **Settings, AI**. It must be a
+model API: a program with its own tools or sessions is refused. **Review AI and cost** names it.
+Each yes pays for one request. Tokens and any reported cost go to AI usage, and a failed request
+is counted with unknown figures.
+
+- **Answer a participant.** While Chausar is in the call, choose a caption line that says
+  “Chausar” or “चौसर”, or paste a question. The model gets that line with up to six before and
+  three after from the same recording, or only the pasted text. **Put in reply box** copies the
+  draft. The reply above still needs approval of the exact text.
+- **Summary draft.** After Chausar has left, review the transcript and ask for a summary. It reads
+  up to 48 KB of captions and says when that is not all. **Add to private notes** appends it below
+  what is there. Nothing is saved until **Save private notes**. A failure changes neither.
+
+The model call is `agents.temporary_draft`, which keeps no run or prompt.
+`meetings.draft_answer` and `meetings.summarize` fetch the captions themselves, so a line from one
+visit cannot be used in another. The meeting and AI are checked again after the model answers.
+Captions go to the model inside outside-text marks, without tools, saved notes or chat.
+
+Limits:
+
+- Spoken questions appear only once Recall offers a caption download. That this happens while a
+  call is still running is not verified against the live service. If it does not, paste the
+  question.
+- Chausar does not read the meeting chat, so a chat mention has to be pasted.
+- Captions can misspell the name. A line is found only when it is spelled as above.
+- The model knows nothing about the business, so check or replace its facts.
+
 ## Recovering a missing participant ID
 
 If the join response was lost, open **Recent online meetings** and select the unconfirmed
@@ -54,7 +83,7 @@ approve charges again. Concurrent requests for that visit share the same receipt
 
 The most recent 100 visits come from workspace receipts. The receipt retains a room hash,
 account binding, visit reference, confirmed participant ID and verified end where available.
-It omits the invite, passcode, key, reply text, signed URLs and transcript. There is no
+It omits the invite, passcode, key, reply text, signed URLs, transcript and drafts. There is no
 automatic join, response, model call or forwarding.
 
 The operation tests and browser tests use fictional credentials and a scripted loopback

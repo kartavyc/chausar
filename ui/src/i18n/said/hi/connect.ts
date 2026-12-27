@@ -871,4 +871,17 @@ export const hi: Words = {
   "Timers to send messages to you later": "आपको बाद में संदेश भेजने के टाइमर",
   "What the business wrote in the description of calendar entries you are on":
     "जिन कैलेंडर प्रविष्टियों में आप हैं, उनके विवरण में कारोबार ने जो लिखा",
+  "Approve the AI charges for this draft.": "इस मसौदे के लिए AI का शुल्क मंज़ूर करें।",
+  "Chausar can draft a reply only while it is in the call.": "चौसर बैठक में रहते हुए ही जवाब का मसौदा बना सकता है।",
+  "Choose one question, up to 2,000 characters.": "एक सवाल चुनें, ज़्यादा से ज़्यादा 2,000 अक्षरों का।",
+  "Draft a private meeting summary": "बैठक का निजी सारांश तैयार करें",
+  "Draft an answer to a participant’s question": "प्रतिभागी के सवाल के जवाब का मसौदा बनाएँ",
+  "Review which AI would draft from this meeting": "जाँचें कि इस बैठक से कौन-सा AI मसौदा बनाएगा",
+  "Summarize after Chausar has left the meeting.": "चौसर के बैठक छोड़ने के बाद सारांश बनाएँ।",
+  "That question is not in this meeting’s captions. Refresh the transcript.":
+    "यह सवाल इस बैठक के कैप्शन में नहीं है। लिखी हुई बातचीत फिर लाएँ।",
+  "The AI did not return a usable draft.": "AI ने काम का मसौदा नहीं दिया।",
+  "The AI or meeting account changed. Review it again.": "AI या बैठक का खाता बदल गया है। फिर से जाँचें।",
+  "The meeting changed. The draft was discarded.": "बैठक बदल गई है। मसौदा हटा दिया गया।",
+  "There is no speech to summarize.": "सारांश के लिए कोई बातचीत नहीं है।",
 };

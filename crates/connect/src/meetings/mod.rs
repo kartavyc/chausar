@@ -1,5 +1,6 @@
 //! A participant belongs to its join receipt. The provider owns the live state, read on
 //! demand. Closing a window never creates a new bot or loses the reference to the old one.
+mod assist;
 mod join;
 mod link;
 mod participant;
@@ -303,8 +304,22 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             let s = session(&c, &i.id)?;
             let data = s.read(&c, &i.id).await?;
-            transcript::fetch(&s.api, &data).await
+            transcript::fetch(&s.api, &data, &s.review).await
         },
+    );
+    s.ops.add(
+        Op::read("meetings.review_ai", "Review which AI would draft from this meeting").ui_only(),
+        |c: Ctx, i: ById| async move { assist::review(&c, &i.id).await },
+    );
+    s.ops.add(
+        Op::write("meetings.draft_answer", "Draft an answer to a participant’s question")
+            .ui_only()
+            .timeout(120),
+        |c: Ctx, i: assist::MeetingAnswerRequest| async move { assist::answer(&c, i).await },
+    );
+    s.ops.add(
+        Op::write("meetings.summarize", "Draft a private meeting summary").ui_only().timeout(120),
+        |c: Ctx, i: assist::MeetingSummaryRequest| async move { assist::summarize(&c, i).await },
     );
     s.ops.add(
         Op::read("meetings.review_reply", "Review one reply to the meeting").ui_only(),

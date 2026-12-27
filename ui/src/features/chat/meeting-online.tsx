@@ -1,36 +1,15 @@
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { Connection, MeetingReview, MeetingStatus, MeetingTranscript, MeetingVisit } from "@/contracts";
-import { asError, type EngineError, useCall, useOp } from "@/engine";
+import { useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Input, Load, Select } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { AnswerDraft } from "./meeting-ai";
 import { reference, VisitHistory } from "./meeting-history";
 import { PrivateNotes } from "./meeting-excerpts";
 import { RecoverParticipant } from "./meeting-reconcile";
-
-// Call directly. Expiring links, transcripts and drafts have no place in a query or mutation cache.
-function useRequest(onError?: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, problem] = useState<EngineError>();
-  const running = useRef(false);
-  async function run(work: () => Promise<void>) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    problem(undefined);
-    try {
-      await work();
-    } catch (e) {
-      onError?.();
-      problem(asError(e));
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
-  return { busy, error, run };
-}
+import { useRequest } from "./meeting-request";
 
 export type MeetingUpdate = MeetingStatus["phase"] | "leaving";
 type Report = (phase: MeetingUpdate) => void;
@@ -414,6 +393,16 @@ function Participant({
           )}
           {token && !requested && (
             <section className="flex flex-col gap-3 border-t border-line pt-3">
+              <AnswerDraft
+                id={id}
+                participant={token}
+                transcript={transcript}
+                use={(message) => {
+                  write(message);
+                  approve(undefined);
+                  setOutcome(undefined);
+                }}
+              />
               <Field
                 label={t("Reply in meeting chat")}
                 hint={t("Everyone in this meeting can read it. Chat must be enabled.")}

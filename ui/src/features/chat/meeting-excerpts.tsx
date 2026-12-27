@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { MeetingTranscript, MeetingVisit } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Field, Textarea } from "@/kit";
+import { SummaryDraft } from "./meeting-ai";
 import { reference } from "./meeting-history";
 import { type Meeting, savedMeeting, saveMeeting } from "./meeting-store";
 
@@ -64,15 +65,13 @@ export function PrivateNotes({
   }
   if (!transcript && !visit.terminal && !saved) return null;
   const canEdit = !busy && saved !== undefined && !error;
+  const append = canEdit
+    ? (more: string) => edit((old) => [old, more].filter(Boolean).join("\n\n"))
+    : undefined;
   return (
     <>
-      {transcript && (
-        <Speakers
-          transcript={transcript}
-          visit={visit}
-          mark={canEdit ? (excerpt) => edit((old) => [old, excerpt].filter(Boolean).join("\n\n")) : undefined}
-        />
-      )}
+      {transcript && <Speakers transcript={transcript} visit={visit} mark={append} />}
+      {visit.terminal && !!transcript?.lines.length && <SummaryDraft id={visit.id} add={append} />}
       <section className="flex flex-col gap-2 border-t border-line pt-3">
         <Field
           label={t("Private summary and excerpts")}
