@@ -168,3 +168,72 @@ async fn only_a_fully_stopped_draft_without_an_attempt_can_be_replaced() {
     let blocked = w.no("careers.approach_start", start(&role, TO)).await;
     assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
 }
+
+#[tokio::test]
+async fn leaving_out_the_only_draft_allows_a_replacement() {
+    let post = Post::default();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let role = opportunity(&w, "Asha Nair", "+447700900157").await;
+    w.bind_mailbox(&role, "con_one");
+    let input = start(&role, TO);
+    let original = w.ok("careers.approach_start", input.clone()).await;
+
+    let skipped = w.ok("outreach.skip", json!({"id": original["id"]})).await;
+    assert_eq!(skipped["state"], "finished");
+    assert_eq!(skipped["steps"][0]["state"], "skipped");
+
+    let replacement = w.ok("careers.approach_start", input).await;
+    assert_ne!(original["id"], replacement["id"]);
+    assert_eq!(replacement["steps"][0]["state"], "draft");
+    assert!(post.left(TO).is_empty());
+}
+
+#[tokio::test]
+async fn leaving_out_a_follow_up_after_a_send_keeps_the_contact_claimed() {
+    let post = Post::default();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let role = opportunity(&w, "Asha Nair", "+447700900158").await;
+    w.bind_mailbox(&role, "con_one");
+    let mut input = start(&role, TO);
+    input["emails"].as_array_mut().unwrap().push(json!({
+        "subject": "Product Manager role", "text": "Hello, I am following up about the Product Manager role."
+    }));
+    let original = w.ok("careers.approach_start", input).await;
+    w.approve_email(&original["id"], 1).await;
+    w.later(HOUR).await;
+
+    let skipped = w.ok("outreach.skip", json!({"id": original["id"], "step": "2"})).await;
+    assert_eq!(skipped["state"], "finished");
+    assert_eq!(skipped["steps"][0]["state"], "sent");
+    assert_eq!(skipped["steps"][1]["state"], "skipped");
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+    assert_eq!(post.left(TO).len(), 1);
+}
+
+#[tokio::test]
+async fn leaving_out_an_ambiguous_send_settled_as_unsent_keeps_the_contact_claimed() {
+    let post = Post::default();
+    let w = Make { post: Some(post.clone()), ..Default::default() }.go().await;
+    let role = opportunity(&w, "Asha Nair", "+447700900159").await;
+    w.bind_mailbox(&role, "con_one");
+    let original = w.ok("careers.approach_start", start(&role, TO)).await;
+    let id = &original["id"];
+    let step = &original["steps"][0]["id"];
+    post.loses(true);
+    w.approve_email(id, 1).await;
+    w.later(HOUR).await;
+
+    let uncertain = w.ok("outreach.get", json!({"id": id})).await;
+    assert_eq!(uncertain["steps"][0]["state"], "uncertain");
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+
+    w.ok("outreach.settle", json!({"id": id, "step": step, "sent": false})).await;
+    let skipped = w.ok("outreach.skip", json!({"id": id, "step": step})).await;
+    assert_eq!(skipped["state"], "finished");
+    assert_eq!(skipped["steps"][0]["state"], "skipped");
+    let blocked = w.no("careers.approach_start", start(&role, TO)).await;
+    assert_eq!(blocked.data.unwrap()["block"], "already_contacted");
+    assert_eq!(post.left(TO).len(), 1);
+}

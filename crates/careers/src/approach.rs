@@ -53,7 +53,7 @@ fn blocks(
     )?;
     let mut contacted = previous.iter().any(matches);
     for (sequence, recipient) in claims {
-        if matches(&recipient) && !stopped_without_contact(c, ws, &sequence)? {
+        if matches(&recipient) && !discarded_without_attempt(c, ws, &sequence)? {
             contacted = true;
             break;
         }
@@ -72,9 +72,9 @@ fn blocks(
     Ok(out)
 }
 
-/// The Careers stop flag can be set before Outreach cancels the sequence. Check the actual
-/// terminal state and the durable evidence of an attempt, including a send later settled as unsent.
-fn stopped_without_contact(c: &Connection, ws: &str, sequence: &str) -> Result<bool> {
+/// Leaving out every step finishes a sequence. A Careers stop request can precede cancellation.
+/// Check Outreach's steps and durable evidence of attempts, including sends later settled as unsent.
+fn discarded_without_attempt(c: &Connection, ws: &str, sequence: &str) -> Result<bool> {
     if opt(c, "SELECT 1 FROM sqlite_schema WHERE name='outreach_sequences' AND type='table'", [], |_| Ok(()))?
         .is_none()
     {
@@ -83,13 +83,16 @@ fn stopped_without_contact(c: &Connection, ws: &str, sequence: &str) -> Result<b
     Ok(c.query_row(
         "SELECT EXISTS(
            SELECT 1 FROM outreach_sequences q
-           WHERE q.id=?2 AND q.workspace_id=?1 AND q.state='stopped' AND q.ended_by IN ('by_hand','rule')
+           WHERE q.id=?2 AND q.workspace_id=?1
+             AND ((q.state='stopped' AND q.ended_by IN ('by_hand','rule'))
+               OR (q.state='finished' AND q.ended_by IS NULL))
              AND q.job_id IS NULL AND q.next_at IS NULL AND q.thread_id IS NULL
              AND EXISTS (SELECT 1 FROM outreach_steps s WHERE s.sequence_id=q.id)
              AND NOT EXISTS (SELECT 1 FROM outreach_firsts f WHERE f.workspace_id=?1 AND f.sequence_id=q.id)
              AND NOT EXISTS (
                SELECT 1 FROM outreach_steps s WHERE s.sequence_id=q.id AND (
-                 s.workspace_id<>?1 OR s.state NOT IN ('cancelled','skipped') OR s.attempt<>0
+                 s.workspace_id<>?1 OR s.state NOT IN ('cancelled','skipped')
+                   OR (q.state='finished' AND s.state<>'skipped') OR s.attempt<>0
                    OR s.sending_at IS NOT NULL OR s.sent_at IS NOT NULL OR s.message_id IS NOT NULL
                    OR s.external_id IS NOT NULL OR s.rfc_message_id IS NOT NULL OR s.receipt_id IS NOT NULL
                    OR EXISTS (SELECT 1 FROM inbox_outbox m WHERE m.workspace_id=?1 AND m.key='outreach:'||s.id||':0')
