@@ -209,7 +209,7 @@ test("mention from Browse beside chat and fail safely when the fresh profile che
   expect(sent).toEqual([]);
   stale = true;
   await button("Send").click();
-  await expect(page.getByText(/Couldn’t confirm this tab and agent/)).toBeVisible();
+  await expect(page.getByText(/^Couldn’t confirm this tab and agent/)).toBeVisible();
   await expect(box).toHaveValue(question);
   await expect(button("Remove tab mention")).toBeVisible();
   expect(sent).toEqual([]);
@@ -253,7 +253,7 @@ test("switching away while tab access is checked cancels that send and restores 
   await page.getByRole("link", { name: "Home", exact: true }).first().click();
   await expect.poll(() => new URL(page.url()).pathname).not.toBe("/chat/" + chat.id);
   resume!();
-  await expect(page.getByText(/Couldn’t confirm this tab and agent/)).toBeVisible();
+  await expect(page.getByText(/^Couldn’t confirm this tab and agent/)).toBeVisible();
   await app.open(page, "/chat/" + chat.id, ws);
   await expect(box).toHaveValue(question);
   await expect(button("Remove tab mention")).toBeVisible();
