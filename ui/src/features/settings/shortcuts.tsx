@@ -20,16 +20,20 @@ export function Shortcuts() {
     setProblem(null);
   };
   const save = (c: Binding, value: string | null) => {
+    // Clearing a command with no default, or picking its own default, returns it to unchanged.
+    const next = value === "" && !c.defaultShortcut ? null : value === c.defaultShortcut ? null : value;
     // Reset can conflict too, if somebody reused the old keys.
-    const combo = value ?? c.defaultShortcut;
+    const combo = next ?? c.defaultShortcut;
     if (combo) {
       const other = commands.find((x) => x.id !== c.id && x.shortcut === combo);
       const owner = screenOn && combo === screenShortcutKeys ? "Ask about screen from any app" : other?.title;
       if (owner) return setProblem({ id: c.id, text: t("Already used by “{name}”.", { name: t(owner) }) });
     }
     prefs.set((p) => {
-      const { [c.id]: _, ...rest } = p.shortcuts ?? {};
-      return { ...p, shortcuts: value === null ? rest : { ...rest, [c.id]: value } };
+      const existing =
+        p.shortcuts && typeof p.shortcuts === "object" && !Array.isArray(p.shortcuts) ? p.shortcuts : {};
+      const { [c.id]: _, ...rest } = existing;
+      return { ...p, shortcuts: next === null ? rest : { ...rest, [c.id]: next } };
     });
     cancel();
     document.getElementById("shortcut-" + c.id)?.focus();
@@ -156,6 +160,7 @@ export function Shortcuts() {
             />
           ))}
         <Row title={t("Stop")} meta={<Keys combo="mod+." />} />
+        {window.__CHAUSAR__ && <Row title={t("Agent dock")} meta={<Keys combo="mod+shift+space" />} />}
         {window.__CHAUSAR__ && (
           <Row title={t("Switch computer")} meta={<Keys combo={computerPrefix(isMac) + "1–9"} />} />
         )}

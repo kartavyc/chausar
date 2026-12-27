@@ -64,12 +64,15 @@ test("the Mac menu follows this window, protects zoom and Settings, and checks o
     .toMatchObject({
       desk: true,
       new_chat: true,
+      stop_agents: true,
       back: false,
       forward: false,
       larger: true,
       smaller: true,
       reset: true,
     });
+  await click(page, "mac-stop-agents");
+  await expect(page.getByText("Nothing is running")).toBeVisible();
   await click(page, "mac-chat");
   await expect(page).toHaveURL(/\/chat\/new$/);
   const message = page.locator("textarea[data-message]").first();
@@ -94,6 +97,8 @@ test("the Mac menu follows this window, protects zoom and Settings, and checks o
   const change = page.getByRole("button", { name: "Change the shortcut for Search", exact: true });
   await change.click();
   await expect.poll(() => state(page)).toMatchObject({ larger: false, smaller: false, reset: false });
+  await click(page, "mac-stop-agents");
+  await expect(change).toHaveAttribute("aria-pressed", "true");
   await change.press("Meta+-");
   await expect(page.getByRole("alert")).toContainText("Zoom");
   await change.press("Escape");
@@ -129,10 +134,12 @@ test("a view-only login cannot create chats and a manual release never checks", 
   const { ok } = (await paired.json()) as { ok: { token: string } };
   await shell(page, false);
   await page.goto(app.url + "/#token=" + ok.token);
-  await expect.poll(() => state(page)).toMatchObject({ desk: true, new_chat: false });
+  await expect.poll(() => state(page)).toMatchObject({ desk: true, new_chat: false, stop_agents: false });
   await click(page, "mac-chat");
+  await click(page, "mac-stop-agents");
   await click(page, "https://other.example/");
   await expect(page).toHaveURL(app.url + "/");
+  await expect(page.getByText("Nothing is running")).toHaveCount(0);
   await click(page, "mac-updates");
   await expect(page.getByText("This build uses manual updates.")).toBeInViewport();
   expect(await checks(page)).toBeNull();

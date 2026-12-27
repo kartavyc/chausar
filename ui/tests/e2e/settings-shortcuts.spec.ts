@@ -167,3 +167,56 @@ test("Hindi recording feedback names the conflicting action", async ({ app, page
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { name: "तय शॉर्टकट" })).toBeVisible();
 });
+
+test("clearing a defaultless binding, recovering corrupt prefs and launching dialogs from the command menu keep focus and fixed keys intact", async ({
+  app,
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("chausar.prefs")) {
+      localStorage.setItem(
+        "chausar.prefs",
+        JSON.stringify({
+          shortcuts: {
+            settings: "",
+            "agents.stop_all": "f2",
+            search: "mod+,",
+            light: "",
+          },
+        }),
+      );
+    }
+  });
+  await desktop(app, page);
+  await expect(change(page, "Search")).toHaveText("Ctrl+K");
+  await expect(page.getByRole("button", { name: "Reset all shortcuts" })).toBeDisabled();
+  await expect(page.getByText("Agent dock", { exact: true })).toBeVisible();
+
+  await bind(page, "Light appearance", "F10");
+  await expect(page.getByRole("button", { name: "Reset all shortcuts" })).toBeEnabled();
+  await page.getByRole("button", { name: "No shortcut for Light appearance", exact: true }).click();
+  await expect(change(page, "Light appearance")).toBeFocused();
+  await expect(change(page, "Light appearance")).toHaveText("Set");
+  await expect(page.getByRole("button", { name: "Reset the shortcut for Light appearance" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset all shortcuts" })).toBeDisabled();
+
+  // Command menu shows updated bindings and hands focus cleanly to a dialog command.
+  await bind(page, "Keyboard shortcuts", "F6");
+  await page.reload();
+  await change(page, "Search").focus();
+  await page.keyboard.press("Control+Shift+p");
+  const palette = page.getByRole("combobox");
+  await expect(palette).toBeVisible();
+  await palette.fill(">Keyboard shortcuts");
+  const item = page.getByRole("option", { name: /Keyboard shortcuts/ });
+  await expect(item).toContainText(/f6/i);
+  await item.click();
+  const keysDialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(keysDialog).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')))
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(keysDialog).toHaveCount(0);
+  await expect(change(page, "Search")).toBeFocused();
+});

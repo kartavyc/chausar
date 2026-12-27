@@ -86,6 +86,7 @@ export function useDesktopMenu(commands: Command[]) {
   const back = index > 0;
   const forward = index < length;
   const chat = commands.some((c) => c.id === "chat.new");
+  const stopAgents = commands.some((c) => c.id === "agents.stop_all");
   const host = useLocalMacOwner();
   const workspace = useWorkspace().id;
   const context = useRef(0);
@@ -129,6 +130,7 @@ export function useDesktopMenu(commands: Command[]) {
     };
     if (action === "mac-settings") run("settings");
     if (action === "mac-chat") run("chat.new");
+    if (action === "mac-stop-agents") run("agents.stop_all");
     if (action === "mac-back" && back) run("back");
     if (action === "mac-forward" && forward) run("forward");
     if (action === "mac-keys") run("keys");
@@ -159,6 +161,7 @@ export function useDesktopMenu(commands: Command[]) {
           available: {
             desk: false,
             new_chat: false,
+            stop_agents: false,
             back: false,
             forward: false,
             hindi: false,
@@ -175,6 +178,7 @@ export function useDesktopMenu(commands: Command[]) {
       const available = {
         desk: true,
         new_chat: chat,
+        stop_agents: stopAgents,
         back,
         forward,
         hindi,
@@ -187,5 +191,5 @@ export function useDesktopMenu(commands: Command[]) {
     refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [back, forward, chat, hindi, capturing]);
+  }, [back, forward, chat, stopAgents, hindi, capturing]);
 }

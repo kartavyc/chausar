@@ -1,46 +1,63 @@
 /** One place to stop everything agents are doing, saying first what that is. */
 import { Square } from "lucide-react";
-import { useEffect, useRef } from "react";
-import { asError, type Run, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { type Agent, asError, type Run, useAction, useCall, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, confirm, toast, toastError } from "@/kit";
 import { useMay } from "@/shell/role";
-import { useQueryValue } from "@/shell/router";
 import { agentName } from "./names";
-import { useAgents } from "./use-agents";
 
-/** What is going on now, and the dialog that stops it. `ask` is empty when there is nothing to stop. */
-export function useStopAll() {
+const stopAllEvent = "chausar:stop-all";
+let asking = false;
+
+/** Ask the focused window's mounted host to review and confirm stopping all running agents. */
+export function requestStopAll() {
+  window.dispatchEvent(new Event(stopAllEvent));
+}
+
+function useStopAllAsk() {
   const may = useMay("runs.stop");
+  const mayRef = useRef(may);
   const call = useCall();
   const ws = useWorkspace();
-  const showing = useRef(false);
   const mounted = useRef(false);
+  useEffect(() => {
+    mayRef.current = may;
+  }, [may]);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
-  }, [call]);
-  const runs = useOp("runs.list", { open: true, limit: 500 }, { topics: ["messages", "tasks"] });
-  const { byId } = useAgents();
+  }, [call, ws.id]);
   const stop = useAction("runs.stop", {
     onSuccess: (r) => toast(tn(r.stopped, "Stopped 1 piece of work", "Stopped {n} pieces of work")),
   });
-  const open = runs.data ?? [];
   const ask = async () => {
     // Look again at the moment of asking: the list in the dialog is what really gets stopped.
-    if (showing.current || !may || stop.isPending) return;
-    showing.current = true;
+    if (asking || !mayRef.current || stop.isPending) return;
+    asking = true;
     try {
+      const agentsRequest = call("agents.list", { include_archived: true }).catch(() => [] as Agent[]);
       const now: Run[] = [];
       for (;;) {
         const batch = await call("runs.list", { open: true, limit: 500, before_id: now.at(-1)?.id });
-        if (!mounted.current) return;
+        if (!mounted.current || !mayRef.current) return;
         now.push(...batch);
         if (batch.length < 500) break;
       }
       if (!now.length) return toast(t("Nothing is running"));
+      const agents = await agentsRequest;
+      if (
+        !mounted.current ||
+        !mayRef.current ||
+        document.hidden ||
+        document.querySelector(
+          '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"], [data-chat-recording], [data-shortcut-recording]',
+        )
+      )
+        return;
+      const byId = new Map(agents.map((a) => [a.id, a]));
       const who = [...new Set(now.map((r) => agentName(byId.get(r.agent_id))))];
       const count = (s: string) => now.filter((r) => r.state === s).length;
       const parts = [
@@ -77,14 +94,22 @@ export function useStopAll() {
         action: t("Stop everything"),
         danger: true,
       });
-      if (yes && mounted.current) stop.mutate({ all: true, expected_run_ids: now.map((run) => run.id) });
+      if (yes && mounted.current && mayRef.current)
+        stop.mutate({ all: true, expected_run_ids: now.map((run) => run.id) });
     } catch (error) {
       toastError(asError(error));
     } finally {
-      showing.current = false;
+      asking = false;
     }
   };
-  return { may, count: open.length, ask, busy: stop.isPending };
+  return { may, ask, busy: stop.isPending };
+}
+
+/** What is going on now, and the dialog that stops it. `ask` is empty when there is nothing to stop. */
+export function useStopAll() {
+  const s = useStopAllAsk();
+  const runs = useOp("runs.list", { open: true, limit: 500 }, { topics: ["messages", "tasks"] });
+  return { ...s, count: (runs.data ?? []).length };
 }
 
 export function StopAllButton() {
@@ -97,18 +122,21 @@ export function StopAllButton() {
   );
 }
 
-/** `?stop=1` is how the command palette gets here: ask once, then clear the address. */
-export function StopFromAddress() {
-  const [stop, setStop] = useQueryValue("stop");
-  const s = useStopAll();
-  const done = useRef(false);
-  useEffect(() => {
-    if (!stop) done.current = false;
-    if (stop && !done.current && s.may) {
-      done.current = true;
-      setStop(null);
-      void s.ask();
-    }
+/** Mounted across the desk so the fixed shortcut, command menu and app menu confirm in place. */
+export function StopAllHost() {
+  const s = useStopAllAsk();
+  const trigger = useEffectEvent(() => {
+    if (
+      !s.may ||
+      document.hidden ||
+      document.querySelector('[role="alertdialog"], [data-chat-recording], [data-shortcut-recording]')
+    )
+      return;
+    void s.ask();
   });
+  useEffect(() => {
+    window.addEventListener(stopAllEvent, trigger);
+    return () => window.removeEventListener(stopAllEvent, trigger);
+  }, []);
   return null;
 }

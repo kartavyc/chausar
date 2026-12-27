@@ -6,6 +6,8 @@
 pub struct Available {
     desk: bool,
     new_chat: bool,
+    #[serde(default)]
+    stop_agents: bool,
     back: bool,
     forward: bool,
     larger: bool,
@@ -86,6 +88,7 @@ pub mod mac {
         smaller: Item,
         reset: Item,
         new_chat: Item,
+        stop_agents: Item,
         back: Item,
         forward: Item,
         home: Item,
@@ -130,6 +133,12 @@ pub mod mac {
             };
             for (item, enabled, en, hindi) in [
                 (&self.new_chat, a.new_chat, "New conversation", "नई बातचीत"),
+                (
+                    &self.stop_agents,
+                    a.stop_agents,
+                    "Stop everything agents are doing…",
+                    "एजेंटों के सभी काम रोकें…",
+                ),
                 (&self.back, a.back, "Back", "पीछे"),
                 (&self.forward, a.forward, "Forward", "आगे"),
                 (&self.home, true, "Home", "होम"),
@@ -181,8 +190,8 @@ pub mod mac {
                     "mac-open" => show_main(app),
                     "mac-window" => new_window(app, WebviewUrl::default()),
                     "mac-larger" | "mac-smaller" | "mac-reset" => app.state::<Items>().zoom(app, id),
-                    "mac-home" | "mac-chat" | "mac-back" | "mac-forward" | "mac-settings" | "mac-updates"
-                    | "mac-keys" => {
+                    "mac-home" | "mac-chat" | "mac-stop-agents" | "mac-back" | "mac-forward"
+                    | "mac-settings" | "mac-updates" | "mac-keys" => {
                         if let Some(current) = focused(app) {
                             let _ = app.emit_to(current.label(), "app-menu", id);
                         }
@@ -234,6 +243,7 @@ pub mod mac {
             smaller: item("mac-smaller", "Zoom out")?,
             reset: item("mac-reset", "Actual size")?,
             new_chat: item("mac-chat", "New conversation")?,
+            stop_agents: item("mac-stop-agents", "Stop everything agents are doing…")?,
             home: item("mac-home", "Home")?,
             back: item("mac-back", "Back")?,
             forward: item("mac-forward", "Forward")?,
@@ -275,6 +285,7 @@ pub mod mac {
                         &sep()?,
                         &items.settings,
                         &sep()?,
+                        &items.stop_agents,
                         &item("mac-stop", "Stop computer control and window sharing in all workspaces")?,
                         &sep()?,
                         &Native::services(app, None)?,
@@ -346,6 +357,23 @@ pub mod mac {
             assert_eq!(step(80, "mac-smaller"), None);
             assert_eq!(step(175, "mac-larger"), None);
             assert_eq!(step(100, "mac-stop"), None);
+            assert_eq!(step(100, "mac-stop-agents"), None);
+            let parsed: Available = serde_json::from_str(
+                r#"{"desk":true,"new_chat":true,"stop_agents":true,"back":false,"forward":false,"larger":true,"smaller":true,"reset":true,"hindi":false}"#,
+            )
+            .unwrap();
+            assert!(parsed.stop_agents);
+            let compat: Available = serde_json::from_str(
+                r#"{"desk":true,"new_chat":false,"back":false,"forward":false,"larger":true,"smaller":true,"reset":true,"hindi":false}"#,
+            )
+            .unwrap();
+            assert!(!compat.stop_agents);
+            assert!(
+                serde_json::from_str::<Available>(
+                    r#"{"desk":true,"new_chat":false,"back":false,"forward":false,"larger":true,"smaller":true,"reset":true,"hindi":false,"extra":true}"#,
+                )
+                .is_err()
+            );
             let dir = std::env::temp_dir().join(format!("chausar-zoom-{}", std::process::id()));
             fs::create_dir(&dir).unwrap();
             assert_eq!(read(&dir), 100);

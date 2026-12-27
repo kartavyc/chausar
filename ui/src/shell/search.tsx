@@ -33,6 +33,10 @@ export function SearchDialog() {
           <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
           <D.Content
             aria-describedby={undefined}
+            onCloseAutoFocus={(e) => {
+              if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
+                e.preventDefault();
+            }}
             className={cx(
               panelLook,
               "anim-sheet fixed left-1/2 top-[14vh] z-40 w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden [--sheet-x:0] [--sheet-y:8px] narrow:top-3",

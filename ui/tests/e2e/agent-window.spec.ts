@@ -170,6 +170,49 @@ test("stop shortcut confirms the workspace and refuses a changed list", async ({
   await expect.poll(count).toBe(0);
 });
 
+test("stop all works in place from chat via shortcut and command menu without losing drafts or accepting URL triggers", async ({
+  fresh,
+  page,
+}) => {
+  await fresh.call("providers.connect", { id: "openai", key: "good-test-key" });
+  const ws = await fresh.workspace("Maple studio");
+  const dev = await agent(fresh, ws, "Dev");
+  const c = await chat(fresh, ws, dev, "Active brief");
+  await fresh.open(page, "/chat/" + c, ws);
+  await fresh.call("messages.send", { conversation_id: c, text: "Draft the brief" }, ws);
+  await fresh.ai.stop();
+  const count = async () => ((await fresh.call("runs.list", { open: true }, ws)) as unknown[]).length;
+  await expect.poll(count).toBe(1);
+
+  await editor(page).fill("Keep this unsaved note");
+  const filter = page.getByRole("button", { name: "Filter conversations" });
+  await filter.focus();
+  await page.keyboard.press("Alt+Shift+s");
+  const ask = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+  await expect(ask.getByText("Maple studio")).toBeVisible();
+  await expect(ask.getByText(/This stops 1 piece of work by Dev/)).toBeVisible();
+  await expect(page).toHaveURL(fresh.url + "/chat/" + c);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(filter).toBeFocused();
+  await expect(editor(page)).toHaveValue("Keep this unsaved note");
+
+  // Command menu triggers the same in-place confirmation without navigating away.
+  await page.keyboard.press("ControlOrMeta+Shift+p");
+  await page.getByRole("combobox").fill(">Stop everything agents are doing");
+  await page.getByRole("option", { name: /Stop everything agents are doing/ }).click();
+  await expect(ask.getByText(/This stops 1 piece of work by Dev/)).toBeVisible();
+  await expect(page).toHaveURL(fresh.url + "/chat/" + c);
+  await ask.getByRole("button", { name: "Stop everything" }).click();
+  await expect.poll(count).toBe(0);
+  await expect(editor(page)).toHaveValue("Keep this unsaved note");
+
+  // Navigating to a legacy ?stop=1 URL never opens the stop confirmation.
+  await fresh.open(page, "/agents?stop=1", ws);
+  await expect(page.getByRole("heading", { level: 1, name: "Agents" })).toBeVisible();
+  await expect(ask).toHaveCount(0);
+});
+
 test("an in-flight message cannot be transferred or submitted twice", async ({ app, page }) => {
   const ws = await app.workspace("Amber studio");
   const a = await agent(app, ws, "Anu");

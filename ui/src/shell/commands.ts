@@ -115,7 +115,7 @@ export function CommandKey({ command }: { command: ReturnType<typeof useCommands
       // A dialog owns its keystrokes, including sign-in, voice mode and shortcut recording.
       if (
         document.querySelector(
-          '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"], [role="menu"][data-state="open"]',
+          '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"], [role="menu"][data-state="open"], [data-shortcut-recording]',
         ) &&
         !(command.id === "search" && ui.get().search !== false)
       )

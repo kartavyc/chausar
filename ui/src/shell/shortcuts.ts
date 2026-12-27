@@ -23,6 +23,7 @@ export function shortcutProblem(id: string, combo: string, { mac, desktop }: Pla
   if (combo === "alt+shift+s") return "Stop everything agents are doing";
   if (combo === "mod+.") return "Stop";
   if (combo === "mod+ctrl+alt+.") return "Stop computer control in every workspace";
+  if (combo === "mod+shift+space") return desktop ? "Agent dock" : "reserved";
   if (/^(mod|ctrl)\+s$/.test(combo)) return "Set aside";
   if (combo.endsWith("+enter")) return "Send";
   if (/^mod\+(shift\+)?[=0+-]$/.test(combo)) return "Zoom";
@@ -56,28 +57,37 @@ export function bindCommands(commands: Command[], saved: unknown, platform: Plat
   const custom =
     saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
   const overrides = new Map<string, string>();
-  const taken = new Set<string>();
-  for (const { id } of commands) {
+  const owner = new Map<string, string>();
+  for (const { id, shortcut } of commands) {
     const combo = custom[id];
     if (fixedCommand(id) || typeof combo !== "string") continue;
+    // Ignore redundant entries matching the command's own default (including
+    // clearing a command that has no default), while keeping its default claimed.
+    if (combo === (shortcut ?? "")) {
+      if (combo && !owner.has(combo)) owner.set(combo, id);
+      continue;
+    }
     // An empty string explicitly unbinds a command. Ignore stale, unsafe
     // or duplicate entries without hiding any other default.
-    if (combo && (shortcutProblem(id, combo, platform) || taken.has(combo))) continue;
+    if (combo && (shortcutProblem(id, combo, platform) || owner.has(combo))) continue;
     overrides.set(id, combo);
-    if (combo) taken.add(combo);
+    if (combo) owner.set(combo, id);
   }
   return commands.map((command) => {
     const { id, shortcut } = command;
     const changed = overrides.has(id);
+    const displaced = Boolean(shortcut && owner.has(shortcut) && owner.get(shortcut) !== id);
     return {
       ...command,
       defaultShortcut: shortcut,
       changed,
-      shortcut: changed
-        ? overrides.get(id) || undefined
-        : shortcut && taken.has(shortcut)
-          ? undefined
-          : shortcut,
+      shortcut: fixedCommand(id)
+        ? shortcut
+        : changed
+          ? overrides.get(id) || undefined
+          : displaced
+            ? undefined
+            : shortcut,
     };
   });
 }

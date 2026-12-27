@@ -195,8 +195,9 @@ function Desk() {
   const commands = useCommands();
   useDesktopMenu(commands);
   const areas = useAreas();
-  useShortcut("j", () => stepRow(1));
-  useShortcut("k", () => stepRow(-1));
+  const listKey = () => !document.hidden && !document.querySelector("[data-shortcut-recording]");
+  useShortcut("j", () => stepRow(1), true, listKey);
+  useShortcut("k", () => stepRow(-1), true, listKey);
   const { path } = usePlace();
   useEffect(() => ui.set((v) => ({ ...v, nav: false })), [path]);
   return (

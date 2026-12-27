@@ -34,7 +34,7 @@ import { useCorrectComputer } from "./open-computer";
 import { useComputers } from "./computers";
 import { Transfer } from "./transfer";
 import { NewAgent } from "./new-agent";
-import { StopAllButton, StopFromAddress } from "./stop-all";
+import { StopAllButton } from "./stop-all";
 import { Face, useAgents } from "./use-agents";
 import { about } from "./words";
 import { agentName } from "./names";
@@ -168,7 +168,6 @@ function CurrentTeam() {
         </Section>
       )}
       {controls.panels}
-      <StopFromAddress />
       {isNew && owner && <NewAgent onClose={() => setNew(null)} />}
     </Page>
   );

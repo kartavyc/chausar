@@ -1,12 +1,18 @@
+import { Fragment, createElement } from "react";
 import { ComputerKeys } from "./computer-keys";
 import { Bot, UserPlus } from "lucide-react";
 import { typing } from "@/kit/keys";
 import { t } from "@/i18n";
 import { defineFeature, finder } from "@/shell/feature";
+import { StopAllHost, requestStopAll } from "./stop-all";
+
+function AgentsAlways() {
+  return createElement(Fragment, null, createElement(ComputerKeys), createElement(StopAllHost));
+}
 
 export default defineFeature({
   id: "agents",
-  Always: ComputerKeys,
+  Always: AgentsAlways,
   title: "Agents",
   icon: Bot,
   group: "setup",
@@ -38,8 +44,9 @@ export default defineFeature({
       keywords: ["halt", "cancel", "emergency", "kill", "all"],
       needs: ["runs.stop", "runs.list"],
       shortcut: "alt+shift+s",
+      available: () => !document.querySelector("[data-chat-recording]"),
       acceptsKey: (e) => !typing(e.target) && !document.querySelector("[data-chat-recording]"),
-      run: ({ go }) => go("/agents?stop=1"),
+      run: () => requestStopAll(),
     },
   ],
   find: [

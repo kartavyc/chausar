@@ -41,7 +41,25 @@ describe("shortcut preferences", () => {
     });
   });
 
+  it("ignores redundant default or defaultless entries without letting duplicates steal them", () => {
+    const extra = [...commands, { id: "light", title: "Light appearance", run() {} }];
+    const withDefault = bindCommands(extra, { search: "mod+k", keys: "mod+k", light: "" }, desktop);
+    expect(withDefault.find((c) => c.id === "search")).toMatchObject({ shortcut: "mod+k", changed: false });
+    expect(withDefault.find((c) => c.id === "keys")).toMatchObject({ shortcut: "mod+/", changed: false });
+    expect(withDefault.find((c) => c.id === "light")).toMatchObject({ shortcut: undefined, changed: false });
+
+    const kept = bindCommands(
+      [...commands, { id: "chat.screen", shortcut: "mod+shift+s", title: "Ask about screen", run() {} }],
+      { keys: "mod+shift+s" },
+      mac,
+    );
+    expect(kept.find((c) => c.id === "keys")).toMatchObject({ shortcut: "mod+shift+s", changed: true });
+    expect(kept.find((c) => c.id === "chat.screen")).toMatchObject({ shortcut: undefined, changed: false });
+  });
+
   it("reserves platform, emergency, zoom and browser keys", () => {
+    expect(shortcutProblem("search", "mod+shift+space", mac)).toBe("Agent dock");
+    expect(shortcutProblem("search", "mod+shift+space", web)).toBe("reserved");
     for (const key of [
       "mod+q",
       "mod+shift+z",
