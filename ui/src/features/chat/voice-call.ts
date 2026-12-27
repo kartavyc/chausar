@@ -1,7 +1,7 @@
 /** A call belongs to one visible studio and one chat, never to the route behind it. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Agent, Choice, Message, VoiceStatus } from "@/contracts";
-import { asError, useCall, useOp, useStatus } from "@/engine";
+import { asError, EngineError, useCall, useOp, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import type { DraftStore } from "./drafts";
 import { useStartChat } from "./send";
@@ -23,6 +23,7 @@ import {
 } from "./voice";
 
 export type VoiceTarget = {
+  home?: { agent: string };
   conversationId?: string;
   recipients: Agent[];
   choice?: Choice | null;
@@ -171,6 +172,22 @@ export function useVoiceCall(target: VoiceTarget, live: boolean) {
     startTime.current = endedAt;
     const id = roomRef.current;
     try {
+      if (target.home && !id) {
+        const { agent } = target.home;
+        const active = await call("agents.get", { id: agent }, ctl.signal);
+        ctl.signal.throwIfAborted();
+        if (
+          active.id !== agent ||
+          active.state !== "active" ||
+          active.hidden ||
+          target.recipients.length !== 1 ||
+          target.recipients[0]?.id !== agent
+        )
+          throw new EngineError({
+            code: "conflict",
+            message: t("This agent is unavailable. Close Voice mode and choose another agent."),
+          });
+      }
       if (id) {
         await call("messages.send", { conversation_id: id, text: words });
       } else {

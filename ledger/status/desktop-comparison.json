@@ -2144,8 +2144,8 @@
         "area": "Voice",
         "name": "Voice conversation with interruptions",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-reader.spec.ts",
-        "note": "Voice mode supports text and spoken turns, local reading controls and interruption. Real input devices, vendor audio and telephone calls are unverified.",
+        "file": "ui/tests/e2e/voice-keyboard.spec.ts",
+        "note": "Voice mode supports spoken and typed turns, read-aloud and interruptions. A new Home default cannot redirect an open owner call or its unsent draft. Tests simulate voice input. Real microphones, live providers and telephone calls remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/live-voice-bridge.ts"
         ]

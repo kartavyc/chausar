@@ -33,6 +33,7 @@ Use this map for the changed desktop paths. Each row names the minimum number of
 | Content → Resume checks | Stop checks while a provider might still charge. Reload, change account and try to resume. No payment or new order should follow. | content-resume | 1 | paused-job.png changed-account.png |
 | Content → Walkthrough | Delay a save and review only its saved version. Open the exported page and follow a room link. Recover unsaved edits after a conflict in another window. | content | 9 | walkthrough-spot.png walkthrough-page.png walkthrough-conflict-narrow.png |
 | Home → Daily updates | Set a daily limit and keep the existing draft with its original agent. Test snoozing, loss of owner access, a removed source and the daily limit after a restart. | home-primary | 6 | choose.png draft.png hindi-phone.png hindi-settings.png |
+| Home → Voice mode | Change the primary agent from another window. The current voice session and saved follow-up stay with the original agent. If that agent disappears before the first turn, nothing goes to the lead. | voice-keyboard | 6 | voice-home-target.png |
 
 ## Repeat locally
 

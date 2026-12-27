@@ -165,7 +165,7 @@ export function TypedTurn({
   send: (words: string) => Promise<void>;
   online: boolean;
 }) {
-  const { source } = target;
+  const { source, home } = target;
   const may = useMay("messages.send");
   const [text, set] = useState("");
   const words = useRef("");
@@ -180,7 +180,7 @@ export function TypedTurn({
       const text = words.current;
       words.current = "";
       if (!text.trim()) return;
-      source.set((d) => ({ ...d, saved: [{ text, id: crypto.randomUUID(), files: [] }, ...d.saved] }));
+      source.set((d) => ({ ...d, saved: [{ text, id: crypto.randomUUID(), files: [], home }, ...d.saved] }));
     };
     const hidden = (e: PageTransitionEvent) => {
       if (!e.persisted) leave();
@@ -190,7 +190,7 @@ export function TypedTurn({
       window.removeEventListener("pagehide", hidden);
       leave();
     };
-  }, [source]);
+  }, [source, home]);
   const submit = async () => {
     const text = words.current.trim();
     if (!may || !online || !text || lock.current || document.hidden) return;
@@ -201,7 +201,7 @@ export function TypedTurn({
     // Park independently until acknowledged, including when the dialog is
     // closed during a send. Never silently retry an uncertain delivery.
     const id = crypto.randomUUID();
-    source.set((d) => ({ ...d, saved: [{ id, text, files: [], uncertain: true }, ...d.saved] }));
+    source.set((d) => ({ ...d, saved: [{ id, text, files: [], home, uncertain: true }, ...d.saved] }));
     try {
       await send(text);
       removeSaved(source, id);

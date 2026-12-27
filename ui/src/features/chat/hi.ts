@@ -132,6 +132,8 @@ export const hi = {
   "Local attachment": "इस डिवाइस की फ़ाइल",
   "Access not confirmed": "पहुँच की पुष्टि नहीं हुई",
   "Open invitation": "निमंत्रण बाकी है",
+  "This agent is unavailable. Close Voice mode and choose another agent.":
+    "यह एजेंट उपलब्ध नहीं है। वॉइस मोड बंद करके कोई दूसरा एजेंट चुनें।",
   "Owner devices only": "सिर्फ़ मालिक के डिवाइस",
   "You and the owner": "आप और मालिक",
   "Shared workspace": "साझा वर्कस्पेस",

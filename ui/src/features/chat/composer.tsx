@@ -555,6 +555,7 @@ export function Composer({
           {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (
             <VoiceMode
               key={"talk-" + draftKey}
+              home={areaKey === "home" && owner && target ? { agent: target.id } : undefined}
               onVisible={setTalking}
               conversationId={conversationId}
               choice={owner ? choice : undefined}

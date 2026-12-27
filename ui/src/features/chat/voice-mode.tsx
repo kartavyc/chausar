@@ -61,7 +61,11 @@ export function VoiceMode({
   );
 }
 
-function Studio({ target, close }: { target: VoiceTarget; close: () => void }) {
+function Studio({ target: current, close }: { target: VoiceTarget; close: () => void }) {
+  // Changing the Home default in another window is for the next call.
+  // Keep this call's header, typed drafts and audio bound to the same person.
+  const [start] = useState(current);
+  const target = start.home ? start : current;
   const [live, setLive] = useState(false);
   const v = useVoiceCall(target, live);
   const [checking, setChecking] = useState(false);
@@ -78,6 +82,9 @@ function Studio({ target, close }: { target: VoiceTarget; close: () => void }) {
   const onDevice = useOp("voice.local_status", {});
   const normal = useOp("voice.status", {});
   const owner = useOwner();
+  useLayoutEffect(() => {
+    if (start.home && !owner) close();
+  }, [start, owner, close]);
   const options = useOp("voice.live_status", {}, { enabled: owner === true, topics: ["connections"] });
   const [useSettings, chooseSettings] = useState(false);
   const [consented, lock] = useState<{ personal: boolean; settings: NonNullable<typeof normal.data> }>();
