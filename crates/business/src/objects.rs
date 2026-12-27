@@ -688,7 +688,7 @@ pub fn move_state(
             },
         )
     })?;
-    c.k.check_record_stage(
+    let updates = c.k.check_record_stage(
         tx,
         ws,
         &chausar_kernel::RecordStage {
@@ -696,9 +696,15 @@ pub fn move_state(
             type_: &o.type_,
             fields: &o.fields,
             event: Some(event),
+            reason,
             to,
         },
     )?;
+    let o = if updates.is_empty() {
+        o
+    } else {
+        patch(tx, ws, id, updates, Some(o.version), &Source::default(), Managed::No)?
+    };
     set_state(tx, ws, &o, &t, &from, event, to, reason)
 }
 

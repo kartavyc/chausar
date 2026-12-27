@@ -147,9 +147,12 @@ pub fn register(s: &mut Setup) {
                 };
                 let record = objects::create(tx, &ws, n, &Source { source: i.source }, Managed::No)?;
                 if let Some(to) = &record.state {
-                    c.k.check_record_stage(tx, &ws, &RecordStage {
-                        actor: &c.actor, type_: &record.type_, fields: &record.fields, event: None, to,
+                    let updates = c.k.check_record_stage(tx, &ws, &RecordStage {
+                        actor: &c.actor, type_: &record.type_, fields: &record.fields, event: None, reason: None, to,
                     })?;
+                    if !updates.is_empty() {
+                        return objects::patch(tx, &ws, &record.id, updates, Some(record.version), &Source::default(), Managed::No);
+                    }
                 }
                 Ok(record)
             })

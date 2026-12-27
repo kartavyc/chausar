@@ -327,6 +327,7 @@ pub struct RecordStage<'a> {
     pub fields: &'a serde_json::Map<String, Value>,
     /// Absent when the record is being created in this stage.
     pub event: Option<&'a str>,
+    pub reason: Option<&'a str>,
     pub to: &'a str,
 }
 
@@ -411,7 +412,7 @@ pub trait Module: Send + Sync {
 type DefaultAutonomy = Arc<dyn Fn(&Kernel, &Actor, &str) -> Result<Autonomy> + Send + Sync>;
 type Hands = Arc<dyn Fn(&Connection, &Actor) -> Result<Vec<String>> + Send + Sync>;
 type Gate = Arc<dyn Fn(&Connection, &Actor) -> Result<Option<Error>> + Send + Sync>;
-type StageCheck = fn(&Connection, &str, &RecordStage<'_>) -> Result<()>;
+type StageCheck = fn(&Connection, &str, &RecordStage<'_>) -> Result<serde_json::Map<String, Value>>;
 
 #[derive(Default)]
 pub struct Setup {
@@ -460,7 +461,7 @@ impl Setup {
     pub fn gate(&mut self, f: impl Fn(&Connection, &Actor) -> Result<Option<Error>> + Send + Sync + 'static) {
         self.gate = Some(Arc::new(f));
     }
-    /// Register a module's rules for record stages backed by its own data.
+    /// Register a module's rules and authoritative field updates for a record stage.
     pub fn record_stage(&mut self, check: StageCheck) {
         self.stage_checks.push(check);
     }
@@ -623,11 +624,17 @@ impl Kernel {
         Ok(None)
     }
 
-    pub fn check_record_stage(&self, tx: &crate::Tx, ws: &str, stage: &RecordStage<'_>) -> Result<()> {
+    pub fn check_record_stage(
+        &self,
+        tx: &crate::Tx,
+        ws: &str,
+        stage: &RecordStage<'_>,
+    ) -> Result<serde_json::Map<String, Value>> {
+        let mut fields = serde_json::Map::new();
         for check in &self.0.setup.stage_checks {
-            check(tx, ws, stage)?;
+            fields.extend(check(tx, ws, stage)?);
         }
-        Ok(())
+        Ok(fields)
     }
 
     /// Recover interrupted work, then start subscribers, modules and the job runner.

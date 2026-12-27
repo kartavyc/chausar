@@ -202,11 +202,11 @@
     "kind": "tool",
     "title": "Mark the email answered",
     "config": {
-     "tool": "playbooks.move",
+     "tool": "objects.move",
      "input": {
-      "installation": "{{ settings.playbook }}",
-      "record": "{{ nodes.emails.output.rows.0.id }}",
-      "event": "answer"
+      "id": "{{ nodes.emails.output.rows.0.id }}",
+      "event": "answer",
+      "reason": "{{ trigger.data.message_id }}"
      }
     },
     "position": {
@@ -222,7 +222,7 @@
     "config": {
      "tool": "careers.reply_read",
      "input": {
-      "opportunity_id": "{{ nodes.emails.output.rows.0.fields.job }}",
+      "opportunity_id": "{{ nodes.answered.output.fields.job }}",
       "intent": "not_now"
      }
     },
@@ -238,7 +238,7 @@
     "config": {
      "tool": "careers.reply_read",
      "input": {
-      "opportunity_id": "{{ nodes.emails.output.rows.0.fields.job }}",
+      "opportunity_id": "{{ nodes.answered.output.fields.job }}",
       "intent": "no"
      }
     },
@@ -254,7 +254,7 @@
     "config": {
      "tool": "careers.reply_read",
      "input": {
-      "opportunity_id": "{{ nodes.emails.output.rows.0.fields.job }}",
+      "opportunity_id": "{{ nodes.answered.output.fields.job }}",
       "intent": "wrong_person"
      }
     },
@@ -270,7 +270,7 @@
     "config": {
      "tool": "careers.reply_read",
      "input": {
-      "opportunity_id": "{{ nodes.emails.output.rows.0.fields.job }}",
+      "opportunity_id": "{{ nodes.answered.output.fields.job }}",
       "intent": "interested"
      }
     },
@@ -313,7 +313,7 @@
     "config": {
      "tool": "objects.get",
      "input": {
-      "id": "{{ nodes.emails.output.rows.0.fields.client.id | default(nodes.emails.output.rows.0.fields.client) }}"
+      "id": "{{ nodes.answered.output.fields.client }}"
      }
     },
     "position": {
@@ -524,7 +524,7 @@
    },
    {
     "from": "answered",
-    "to": "means",
+    "to": "done",
     "port": "error"
    },
    {

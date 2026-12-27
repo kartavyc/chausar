@@ -2,7 +2,7 @@
 
 use super::{modules, playbook, shown};
 use chausar_connect::inbox::direct_email::SenderAuthentication;
-use chausar_kernel::{Actor, Clock, Code, Ctx, HOUR, Migration, Module, Setup, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, HOUR, Migration, Module, NewEvent, Setup, testkit};
 use chausar_market::check::{self, senders::Senders, standins};
 use chausar_market::format::DEFAULT_TODAY;
 use serde_json::{Value, json};
@@ -46,6 +46,23 @@ async fn with_state(c: &Ctx, id: &Value, state: &str) -> Value {
     })
     .await
     .unwrap_or_else(|_| panic!("{id} never reached {state}"))
+}
+
+async fn wait_for_reply_runs(c: &Ctx, workflow: &Value, count: usize) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let runs = call(c, "workflows.runs", json!({"workflow_id": workflow})).await;
+            let runs = runs["runs"].as_array().unwrap();
+            assert!(runs.len() <= count, "{runs:#?}");
+            assert!(runs.iter().all(|run| run["state"] != "failed"), "{runs:#?}");
+            if runs.len() == count && runs.iter().all(|run| run["state"] == "done") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the employer reply workflow finished");
 }
 
 fn assembly(mail: impl Module + 'static) -> Vec<Box<dyn Module>> {
@@ -102,7 +119,7 @@ async fn run_employer(c: &Ctx, workflow: &str, input: Value, draft: Option<Value
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() {
+async fn the_owner_can_confirm_an_edited_draft_and_its_reply_updates_the_linked_job_once() {
     let mail = Senders::default();
     let home = testkit::temp_home();
     let day = chausar_market::show::day(DEFAULT_TODAY).unwrap();
@@ -264,7 +281,33 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
 
     let mut direct = target.clone();
     direct["direct"] = true.into();
+    let old_question = call(&c, "careers.approach_question", direct.clone()).await;
+    let revised_subject = "Product Manager, Payments: following up on my application";
+    let revised_text = fields["text"]
+        .as_str()
+        .unwrap()
+        .replace("Would a short conversation make sense?", "Would you have time for a brief conversation?");
+    assert_ne!(fields["text"], revised_text);
+    k.clock().advance(1);
+    let revised = call(
+        &c,
+        "outreach.revise",
+        json!({"id": draft["id"], "step": step["id"], "subject": revised_subject, "text": revised_text}),
+    )
+    .await;
+    assert_eq!(c.call("careers.approach_question", direct.clone()).await.unwrap_err().code, Code::Conflict);
+    let release =
+        json!({"id": draft["id"], "step": step["id"], "fingerprint": revised["steps"][0]["fingerprint"]});
+    assert_eq!(c.call("outreach.approve", release).await.unwrap_err().code, Code::NotAllowedNow);
+    let mut target = target;
+    target["fingerprint"] =
+        if fields["step"].is_null() { &revised["fingerprint"] } else { &revised["steps"][0]["fingerprint"] }
+            .clone();
+    assert_ne!(target["fingerprint"], fields["fingerprint"]);
+    direct["fingerprint"] = target["fingerprint"].clone();
     let question = call(&c, "careers.approach_question", direct).await;
+    assert_ne!(question["id"], old_question["id"]);
+    assert!(question["text"].as_str().unwrap().contains(&revised_text));
     let quote = format!("Yes {}", question["code"].as_str().unwrap());
     k.clock().advance(1);
     let client = fields["client"].as_str().map_or(&fields["client"]["id"], |_| &fields["client"]);
@@ -278,12 +321,16 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
         }),
     )
     .await;
-    let mut approved = target;
+    let mut approved = target.clone();
     approved["question_id"] = question["id"].clone();
     approved["statement_id"] = words["id"].clone();
     approved["quote"] = quote.into();
     let approved = call(&c, "careers.approach_approve", approved).await;
-    with_state(&c, &email["id"], "agreed").await;
+    let agreed = with_state(&c, &email["id"], "agreed").await;
+    assert_eq!(agreed["fields"]["subject"], revised_subject);
+    assert_eq!(agreed["fields"]["text"], revised_text);
+    assert_eq!(agreed["fields"]["fingerprint"], target["fingerprint"]);
+    assert_eq!(agreed["fields"]["question"], question["id"]);
 
     // Move the manual clock to the time Outreach chose, if the email is waiting for that time.
     if let Some(due) = approved["steps"][0]["due_at"].as_i64().filter(|at| *at > k.now()) {
@@ -292,9 +339,11 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let out = call(&c, "sandbox.outbox", json!({"to": RECIPIENT})).await;
-            if out["count"] == 1 {
+            let sequence = call(&c, "outreach.get", json!({"id": draft["id"]})).await;
+            if out["count"] == 1 && sequence["steps"][0]["state"] == "sent" {
                 assert_eq!(out["messages"][0]["meta"]["from"], "con_nisha");
-                assert_eq!(out["messages"][0]["text"], fields["text"]);
+                assert_eq!(out["messages"][0]["subject"], revised_subject);
+                assert_eq!(out["messages"][0]["text"], revised_text);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -303,6 +352,34 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
     .await
     .expect("the reviewed email left the candidate's sandbox mailbox");
 
+    let other_job = c
+        .write(|tx| {
+            Ok(tx.query_row(
+                "UPDATE careers_opportunities SET state='working'
+                 WHERE candidate_id=? AND company='Meridian Foods' RETURNING id",
+                [client["fields"]["candidate"].as_str().unwrap()],
+                |r| r.get::<_, String>(0),
+            )?)
+        })
+        .unwrap();
+    assert_ne!(fields["job"], other_job);
+    call(
+        &c,
+        "objects.update",
+        json!({"id": email["id"], "fields": {
+            "job": other_job, "subject": fields["subject"], "text": fields["text"],
+            "fingerprint": fields["fingerprint"]
+        }}),
+    )
+    .await;
+    let reply_title = "Read an employer's answer";
+    let workflows = call(&c, "workflows.list", json!({"search": reply_title})).await;
+    let reply_workflow = &workflows["workflows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["title"] == reply_title)
+        .expect("the installed employer reply workflow")["id"];
     let model = k.ext::<standins::Model>().unwrap();
     model.set(serde_json::from_value(json!([
         {"when": "- not_now:", "data": {"intent": "not_now", "summary": "They can talk next month.", "asks_to_stop": false}}
@@ -316,13 +393,40 @@ async fn the_owner_can_confirm_the_saved_draft_and_its_reply_reaches_the_desk() 
     )
     .await;
     let record = with_state(&c, &email["id"], "answered").await;
+    wait_for_reply_runs(&c, reply_workflow, 1).await;
     assert_eq!(record["fields"]["sequence"], draft["id"]);
-    assert!(k.db().events_after(0, 100_000).unwrap().iter().any(|e| {
-        e.topic == "outreach"
-            && e.kind == "heard"
-            && e.data["message_id"] == reply["message_id"]
-            && e.data["sequence_id"] == draft["id"]
-    }));
+    assert_eq!(record["fields"]["job"], fields["job"]);
+    assert_eq!(record["fields"]["text"], revised_text);
+    assert_eq!(record["fields"]["fingerprint"], target["fingerprint"]);
+    let linked = call(&c, "careers.opportunity", json!({"id": fields["job"]})).await;
+    let other = call(&c, "careers.opportunity", json!({"id": other_job})).await;
+    assert_eq!(linked["state"], "resting");
+    assert_eq!(other["state"], "working");
+
+    let heard = k
+        .db()
+        .events_after(0, 100_000)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.topic == "outreach" && e.kind == "heard" && e.data["message_id"] == reply["message_id"])
+        .expect("Outreach matched the received message");
+    assert_eq!(heard.data["sequence_id"], draft["id"]);
+    // Re-deliver the same reply as a new workflow event with the Desk job mislinked again.
+    call(&c, "objects.update", json!({"id": email["id"], "fields": {"job": other_job}})).await;
+    k.db()
+        .write_as(&heard.actor, |tx| {
+            tx.emit(NewEvent::new(
+                c.workspace().unwrap(),
+                &heard.topic,
+                &heard.kind,
+                &heard.entity_id,
+                heard.data,
+            ))
+        })
+        .unwrap();
+    wait_for_reply_runs(&c, reply_workflow, 2).await;
+    assert_eq!(call(&c, "careers.opportunity", json!({"id": other_job})).await, other);
+    assert_eq!(call(&c, "careers.opportunity", json!({"id": fields["job"]})).await, linked);
 
     k.shutdown().await;
     std::fs::remove_dir_all(k.home().root()).unwrap();
