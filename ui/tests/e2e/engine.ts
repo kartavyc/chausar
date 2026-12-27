@@ -24,7 +24,7 @@ export type World = {
   token: string;
   home: string;
   call: ReturnType<typeof caller>;
-  restart(): Promise<void>;
+  restart(port?: number): Promise<void>;
   kill(): Promise<void>;
   stop(): void;
 };
@@ -69,7 +69,7 @@ export async function startEngine(
           const selected = Number(/^127\.0\.0\.1:(\d+)$/.exec(info.addr)?.[1]);
           if (!selected || selected > 65535 || (port && port !== selected))
             throw new Error("Unexpected test engine address");
-          // Reuse the port on restart so pages can reconnect.
+          // Reuse the selected port unless a restart explicitly requests another.
           port = selected;
           url = "http://127.0.0.1:" + port;
         }
@@ -108,12 +108,15 @@ export async function startEngine(
     throw e;
   }
   return {
-    url,
+    get url() {
+      return url;
+    },
     token,
     home,
-    call: caller(url, token),
+    call: (...args) => caller(url, token)(...args),
     kill,
-    async restart() {
+    async restart(nextPort = port) {
+      port = nextPort;
       await start();
       // Confirm this is the same fixture, not just a server on the right port.
       const workspaces = await caller(url, token)("workspaces.list");

@@ -72,6 +72,9 @@ async function stage(slot: number, reviews = false): Promise<Stage> {
   }
   return {
     ...world,
+    get url() {
+      return world.url;
+    },
     stop,
     ai,
     async workspace(name, with_) {

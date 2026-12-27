@@ -47,14 +47,22 @@ fn engine(state: tauri::State<'_, Arc<Engine>>) -> Result<Conn, String> {
     state.conn().ok_or_else(|| "Chausar's engine is starting. Try again in a moment.".into())
 }
 
+fn desktop_link(engine: &Engine, conn: Conn) -> Value {
+    // Bind chat-site trust to the shell's home even if a copy shares its owner token.
+    // The UI uses these bytes as input to its trust-scope digest.
+    let home = engine.home.canonicalize().ok();
+    json!({
+        "url": conn.url, "token": conn.token, "name": "This computer", "platform": "desktop",
+        "chatTrustHome": home.as_ref().map(|path| path.as_os_str().as_encoded_bytes()),
+    })
+}
+
 /// Runs before any page script in the app's own pages: hands the UI its engine. Pages from
 /// anywhere else (the webview never should show one) get nothing. After an engine change the
 /// shell stores the new link for the session and reloads.
 fn init_script(app: &AppHandle) -> String {
-    let link = app
-        .state::<Arc<Engine>>()
-        .conn()
-        .map(|c| json!({ "url": c.url, "token": c.token, "name": "This computer", "platform": "desktop" }));
+    let engine = app.state::<Arc<Engine>>();
+    let link = engine.conn().map(|c| desktop_link(&engine, c));
     permissions::local_script(&format!(
         "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};",
         link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
@@ -168,8 +176,9 @@ fn hand_over(c: &mut std::process::Command) {
 }
 /// After the engine moved (restart on another port, new version): every window gets the new link.
 fn relink(app: &AppHandle) {
-    let Some(c) = app.state::<Arc<Engine>>().conn() else { return };
-    let link = json!({ "url": c.url, "token": c.token, "name": "This computer", "platform": "desktop" });
+    let engine = app.state::<Arc<Engine>>();
+    let Some(c) = engine.conn() else { return };
+    let link = desktop_link(&engine, c);
     let script = permissions::local_script(&format!(
         "sessionStorage.setItem('chausar.link',{});location.reload();",
         serde_json::to_string(&link.to_string()).unwrap_or_default()

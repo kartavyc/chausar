@@ -13,7 +13,13 @@ export type Server = { id: string; name: string; url: string; token: string };
 type Saved = { servers: Server[]; current: string | null };
 declare global {
   interface Window {
-    __CHAUSAR__?: { url: string; token: string; name?: string; platform?: string };
+    __CHAUSAR__?: {
+      url: string;
+      token: string;
+      name?: string;
+      platform?: string;
+      chatTrustHome?: readonly number[] | null;
+    };
   }
 }
 

@@ -1,27 +1,52 @@
 import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCurrentServer, useWorkspace } from "@/engine";
+import type { Server } from "@/engine/servers";
 import { chatLinkDestination } from "./link-destination";
 
 const changes = new EventTarget();
 
 // Some owner logins are indistinguishable in people.me. Partition by the current
 // credential without putting that credential in a preference or a query key.
+export async function chatLinkScope(
+  { url, token }: Pick<Server, "url" | "token">,
+  workspace: string,
+  shell?: Window["__CHAUSAR__"],
+) {
+  const desktopLoopback =
+    shell?.platform === "desktop" && /^http:\/\/127\.0\.0\.1(?::[1-9]\d{0,4})?$/.test(url);
+  // Only the shell's own IPv4 HTTP endpoint, with its own login, can move ports.
+  const desktopOwner =
+    desktopLoopback &&
+    shell.chatTrustHome !== undefined &&
+    token === shell.token &&
+    URL.canParse(shell.url) &&
+    new URL(shell.url).origin === url;
+  const home = desktopOwner ? shell.chatTrustHome : null;
+  if (!token || !globalThis.crypto?.subtle || (desktopOwner && !home?.length)) return null;
+  const input = new TextEncoder().encode(
+    desktopOwner
+      ? "chausar.chat-link-desktop.v2\0" + JSON.stringify([home, token])
+      : "chausar.chat-link-login.v1\0" + token,
+  );
+  const hash = await crypto.subtle.digest("SHA-256", input);
+  const login = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  // The old desktop loopback keys cannot tell a shell-managed home from a
+  // saved connection to that address. Never reopen a link using those grants.
+  const prefix = desktopLoopback ? "chausar.chat-link-trust.v2." : "chausar.chat-link-trust.v1.";
+  return prefix + JSON.stringify([desktopOwner ? "desktop" : url, workspace, login]) + ".";
+}
+
 export function useChatLinkScope() {
-  const { url, token } = useCurrentServer();
+  const server = useCurrentServer();
   const workspace = useWorkspace().id;
-  const login = useQuery({
-    queryKey: ["chat-link-login"],
-    queryFn: async () => {
-      if (!token || !globalThis.crypto?.subtle) return null;
-      const input = new TextEncoder().encode("chausar.chat-link-login.v1\0" + token);
-      const hash = await crypto.subtle.digest("SHA-256", input);
-      return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    },
-  });
-  return login.data
-    ? "chausar.chat-link-trust.v1." + JSON.stringify([url, workspace, login.data]) + "."
-    : null;
+  // The connection provider owns a separate query client for each server/login.
+  return (
+    useQuery({
+      queryKey: ["chat-link-scope", workspace],
+      queryFn: () => chatLinkScope(server, workspace, window.__CHAUSAR__),
+    }).data ?? null
+  );
 }
 
 function eligible(origin: string) {

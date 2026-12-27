@@ -1,7 +1,11 @@
+import { realpathSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BrowserContext, Page } from "@playwright/test";
 import type { Agent, Conversation, Pairing } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
+import { listenLocal } from "./loopback";
 
 const site = "https://notes.example";
 const otherSite = "https://other.example";
@@ -16,11 +20,12 @@ declare global {
   }
 }
 
-async function interceptLinks(context: BrowserContext, engine: string) {
+async function interceptLinks(context: BrowserContext, engine: string | string[]) {
   const external: string[] = [];
+  const origins = typeof engine === "string" ? [engine] : engine;
   await context.route("**/*", async (route) => {
     const url = route.request().url();
-    if (new URL(url).origin === engine) await route.continue();
+    if (origins.includes(new URL(url).origin)) await route.continue();
     else {
       external.push(url);
       await route.abort();
@@ -173,6 +178,90 @@ test("trust stays with the same workspace and login, even in one browser profile
     "No trusted chat sites.",
   );
   await page.goto(app.url + chat);
+  await link(page, "Brief", site).click();
+  await expect(review(page)).toBeVisible();
+  expect(await opens(page)).toEqual([]);
+  expect(external).toEqual([]);
+});
+
+test("the desktop can remove a trusted site after its engine restarts on a fallback port", async ({
+  fresh: app,
+  page,
+  context,
+}) => {
+  const workspace = await app.workspace("Restart reading");
+  const chat = await chatWithLinks(app, workspace, `[Brief](${brief})`);
+  const desktop = "http://tauri.localhost";
+  const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
+  const original = app.url;
+  const allowed = [desktop, original];
+  const external = await interceptLinks(context, allowed);
+  await context.route(`${desktop}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    await route.fulfill({ path: join(ui, /\.\w+$/.test(path) ? path : "index.html") });
+  });
+  await context.grantPermissions(["local-network-access"], { origin: desktop });
+  const local = {
+    url: original,
+    token: app.token,
+    platform: "desktop",
+    chatTrustHome: [...Buffer.from(realpathSync(app.home))],
+  };
+  // The installed page stays at the same origin. The shell replaces only its engine connection.
+  await context.addInitScript(
+    ({ local, workspace }) => {
+      if (location.origin !== "http://tauri.localhost") return;
+      const moved = sessionStorage.getItem("chausar.link");
+      const host: typeof local = moved ? JSON.parse(moved) : local;
+      window.__CHAUSAR__ = host;
+      sessionStorage.setItem("chausar.window-workspace." + new URL(host.url).host, workspace);
+    },
+    { local, workspace },
+  );
+  const prefs = await context.newPage();
+  const list = prefs.getByRole("region", { name: "Trusted chat sites" });
+  await page.goto(desktop + chat);
+  await link(page, "Brief", site).click();
+  await review(page).getByRole("button", { name: "Trust and open" }).click();
+  await prefs.goto(desktop + settings);
+  const remove = list.getByRole("button", { name: "Remove trust for " + site });
+  await expect(remove).toBeVisible();
+
+  await app.kill();
+  const firstPort = Number(new URL(original).port);
+  const blocker = createServer((_, response) => response.writeHead(503).end());
+  await listenLocal(blocker, firstPort);
+  const move = async () => {
+    for (const tab of [page, prefs]) {
+      await tab.evaluate((connection) => sessionStorage.setItem("chausar.link", JSON.stringify(connection)), {
+        ...local,
+        url: app.url,
+      });
+      await tab.reload();
+    }
+  };
+  try {
+    await app.restart(0);
+    expect(app.url).not.toBe(original);
+    allowed.push(app.url);
+    await move();
+    await expect(remove).toBeVisible();
+    await link(page, "Brief", site).click();
+    expect(await opens(page)).toEqual([opening(brief)]);
+
+    await remove.click();
+    await expect(list).toContainText("No trusted chat sites.");
+    await link(page, "Brief", site).click();
+    await expect(review(page)).toBeVisible();
+    expect(await opens(page)).toEqual([opening(brief)]);
+  } finally {
+    await new Promise<void>((done) => blocker.close(() => done()));
+  }
+
+  await app.kill();
+  await app.restart(firstPort);
+  await move();
+  await expect(list).toContainText("No trusted chat sites.");
   await link(page, "Brief", site).click();
   await expect(review(page)).toBeVisible();
   expect(await opens(page)).toEqual([]);
