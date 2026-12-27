@@ -185,6 +185,13 @@ pub const FATES: &[(&str, Fate)] = &[
         Stays { why: "Which apps on this computer agents may use is decided on each computer.", shown: true },
     ),
     ("computer_control", Stays { why: "Control of this computer's apps.", shown: false }),
+    (
+        "computer_sandboxes",
+        Stays {
+            why: "Disposable development sandboxes are managed on the Linux engine that created them.",
+            shown: true,
+        },
+    ),
     ("computer_views", ENGINE),
     (
         "connections",

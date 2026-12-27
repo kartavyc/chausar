@@ -17,6 +17,7 @@ pub mod ops;
 pub mod pictures;
 pub mod platform;
 pub mod safety;
+mod sandbox;
 mod sessions;
 mod task;
 pub mod verdict;
@@ -50,6 +51,7 @@ impl Module for ComputerModule {
             Migration { module: "computer", version: 1, sql: include_str!("schema.sql") },
             Migration { module: "computer", version: 2, sql: include_str!("control.sql") },
             Migration { module: "computer", version: 3, sql: include_str!("view.sql") },
+            Migration { module: "computer", version: 4, sql: include_str!("sandbox.sql") },
         ]
     }
     fn forget(
@@ -74,10 +76,12 @@ impl Module for ComputerModule {
         task::register(s);
         view::register(s);
         activity::register(s);
+        sandbox::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         sessions::restart(k)?;
         desktop::restart(k)?;
+        sandbox::start(k)?;
         sessions::watch(k.clone());
         // Registration also runs for schema generation. Neither that nor a
         // manual-clock fixture should listen to a person's real keyboard.

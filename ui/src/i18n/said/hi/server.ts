@@ -460,4 +460,6 @@ export const hi: Words = {
   "Whether this data was put back from an older copy": "क्या यह डेटा किसी पुरानी कॉपी से वापस रखा गया था",
   "What a browser on this computer held back belongs to that browser.":
     "इस कंप्यूटर के ब्राउज़र ने जो रोक रखा है, वह उसी ब्राउज़र का है।",
+  "Disposable development sandboxes are managed on the Linux engine that created them.":
+    "अस्थायी डेवलपमेंट सैंडबॉक्स उसी Linux इंजन पर संभाले जाते हैं जिसने उन्हें बनाया है।",
 };
