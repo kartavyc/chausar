@@ -22,7 +22,7 @@ pub fn withheld(
 ) -> Result<Option<Withheld>> {
     let to = Address::parse(&s.address, Some(&s.channel))?;
     // Generic mail can still need consent. Only versioned drafts can carry an answer to it.
-    let version = store::versioned(s).then(|| store::fingerprint(s, st, sender));
+    let version = store::checks_draft(s).then(|| store::fingerprint(s, st, sender));
     k.withheld(
         c,
         &s.workspace_id,
@@ -33,6 +33,7 @@ pub fn withheld(
             files: !st.files.is_empty(),
             prepared: version.as_deref().map(|version| Drafted {
                 sequence: &s.id,
+                step: &st.id,
                 connection_id: &s.connection_id,
                 version,
                 revised_at: st.revised_at,
@@ -95,30 +96,32 @@ pub fn at_dispatch(
             .optional()?
     {
         let s = store::get_in(c, ws, &sequence)?;
-        if store::versioned(&s) {
+        if store::checks_draft(&s) {
             let st = store::steps(c, &s.id)?
                 .into_iter()
                 .find(|st| st.id == step)
                 .ok_or_else(|| Error::not_found("message", step))?;
-            let version = store::fingerprint(&s, &st, s.sender.as_deref());
-            if st.state != super::StepState::Sending
-                || st.send_key() != email.key
-                || st.text != email.text
-                || s.channel != channel
-                || s.address != to.text()
-                || s.purpose != purpose
-                || s.connection_id != email.from
-                || s.about.as_ref().map(about) != email.about
-                || st.subject.as_deref().unwrap_or_default() != email.subject
-                || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
-                || !email.attachments.iter().map(Option::as_ref).eq(st.files.iter().map(Some))
-                || st.approved_fingerprint.as_deref() != Some(version.as_str())
-            {
-                return Ok(Some(Withheld::Never(
-                    "This changed after you read it, so it was not approved.".into(),
-                )));
+            if store::checks_step(&s, &st.only_while) {
+                let version = store::fingerprint(&s, &st, s.sender.as_deref());
+                if st.state != super::StepState::Sending
+                    || st.send_key() != email.key
+                    || st.text != email.text
+                    || s.channel != channel
+                    || s.address != to.text()
+                    || s.purpose != purpose
+                    || s.connection_id != email.from
+                    || s.about.as_ref().map(about) != email.about
+                    || st.subject.as_deref().unwrap_or_default() != email.subject
+                    || s.thread_id.as_deref().is_some_and(|id| id != email.thread)
+                    || !email.attachments.iter().map(Option::as_ref).eq(st.files.iter().map(Some))
+                    || st.approved_fingerprint.as_deref() != Some(version.as_str())
+                {
+                    return Ok(Some(Withheld::Never(
+                        "This changed after you read it, so it was not approved.".into(),
+                    )));
+                }
+                return withheld(k, c, &s, &st, s.sender.as_deref());
             }
-            return withheld(k, c, &s, &st, s.sender.as_deref());
         }
     }
     direct(

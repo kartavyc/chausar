@@ -327,8 +327,10 @@ pub fn in_flight(c: &Connection, ws: &str, text: &str) -> Result<Vec<InFlight>> 
     rows.map(|r| {
         let (seq, step, attempt, timed, only_while) = r?;
         let s = get(c, &seq)?;
+        let only_while: Vec<crate::condition::Condition> =
+            only_while.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Ok(InFlight {
-            versioned: versioned(&s),
+            versioned: checks_step(&s, &only_while),
             sequence: seq,
             send_key: format!("outreach:{step}:{attempt}"),
             step,
@@ -339,7 +341,7 @@ pub fn in_flight(c: &Connection, ws: &str, text: &str) -> Result<Vec<InFlight>> 
             evidence: s.evidence,
             timezone: s.timezone,
             timed,
-            only_while: only_while.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
+            only_while,
         })
     })
     .collect()
@@ -364,6 +366,22 @@ pub fn versioned(s: &Seq) -> bool {
     s.purpose == "job_application"
         || (crate::address::family(&s.channel) == crate::address::Family::Email
             && s.about.as_ref().is_some_and(|a| a.kind == "candidate"))
+}
+
+/// Give the delivery guard the exact step for job-search service emails, including older drafts.
+pub fn checks_draft(s: &Seq) -> bool {
+    versioned(s)
+        || (crate::address::family(&s.channel) == crate::address::Family::Email
+            && s.about.as_ref().is_some_and(|a| a.kind == "js_client"))
+}
+
+/// Keep unrelated service email on its usual dispatch path.
+pub fn checks_step(s: &Seq, conditions: &[crate::condition::Condition]) -> bool {
+    versioned(s)
+        || (checks_draft(s)
+            && conditions
+                .iter()
+                .any(|c| c.field == "asked" && matches!(c.is.as_str(), Some("profile" | "papers"))))
 }
 
 fn content_fingerprint(s: &Seq, st: &Step, sender: Option<&str>) -> String {

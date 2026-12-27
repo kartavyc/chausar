@@ -754,6 +754,21 @@
     }
    },
    {
+    "id": "profile_client",
+    "kind": "tool",
+    "title": "Read the saved answers",
+    "config": {
+     "tool": "objects.get",
+     "input": {
+      "id": "{{ nodes.client.output.id }}"
+     }
+    },
+    "position": {
+     "x": 1680,
+     "y": 560
+    }
+   },
+   {
     "id": "profile_text",
     "kind": "tool",
     "title": "Write the letter: their profile",
@@ -778,96 +793,22 @@
     "kind": "tool",
     "title": "Prepare it for your approval",
     "config": {
-     "tool": "outreach.start",
+     "tool": "careers.review_email_prepare",
      "input": {
-      "recipient": {
-       "address": "{{ nodes.client.output.fields.email }}",
-       "name": "{{ nodes.client.output.fields.name }}",
-       "channel": "email"
-      },
-      "from": {
-       "connection_id": "{{ settings.params.desk_mailbox }}"
-      },
-      "about": {
-       "type": "js_client",
-       "id": "{{ nodes.client.output.id }}"
-      },
-      "purpose": "reply",
-      "steps": [
-       {
-        "subject": "{{ nodes.profile_text.output.subject }}",
-        "text": "{{ nodes.profile_text.output.body }}",
-        "only_while": [
-         {
-          "id": "{{ nodes.client.output.id }}",
-          "field": "asked",
-          "is": "profile"
-         },
-         {
-          "id": "{{ nodes.client.output.id }}",
-          "field": "asked_about",
-          "is": "{{ nodes.card.output.id }}"
-         },
-         {
-          "id": "{{ nodes.client.output.id }}",
-          "field": "asked_version",
-          "is": "{{ nodes.card.output.id }}"
-         }
-        ]
-       }
-      ],
-      "approval": "each",
-      "basis": {
-       "type": "message",
-       "id": "{{ trigger.data.message_id }}"
-      }
+      "client_id": "{{ nodes.client.output.id }}",
+      "client_version": "{{ nodes.profile_client.output.version }}",
+      "kind": "profile",
+      "review_id": "{{ nodes.card.output.id }}",
+      "review_version": "{{ nodes.card.output.id }}",
+      "connection_id": "{{ settings.params.desk_mailbox }}",
+      "subject": "{{ nodes.profile_text.output.subject }}",
+      "text": "{{ nodes.profile_text.output.body }}",
+      "asked_on": "{{ now | date('%Y-%m-%d') }}",
+      "message_id": "{{ trigger.data.message_id }}"
      }
     },
     "position": {
      "x": 360,
-     "y": 640
-    }
-   },
-   {
-    "id": "profile_asked",
-    "kind": "tool",
-    "title": "Note the version to be shown",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.client.output.id }}",
-      "fields": {
-       "asked": "profile",
-       "asked_on": "{{ now | date('%Y-%m-%d') }}",
-       "asked_about": "{{ nodes.card.output.id }}",
-       "asked_version": "{{ nodes.card.output.id }}",
-       "asked_sequence": "",
-       "asked_message_version": ""
-      }
-     }
-    },
-    "position": {
-     "x": 240,
-     "y": 640
-    }
-   },
-   {
-    "id": "profile_bound",
-    "kind": "tool",
-    "title": "Save the exact question email",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.client.output.id }}",
-      "fields": {
-       "asked_sequence": "{{ nodes.profile_send.output.id if not nodes.profile_send.output.existing else '' }}",
-       "asked_message_version": "{{ nodes.profile_send.output.steps.0.fingerprint if not nodes.profile_send.output.existing else '' }}"
-      },
-      "version": "{{ nodes.profile_asked.output.version }}"
-     }
-    },
-    "position": {
-     "x": 480,
      "y": 640
     }
    },
@@ -2387,7 +2328,7 @@
    },
    {
     "from": "profile_text",
-    "to": "profile_asked"
+    "to": "profile_send"
    },
    {
     "from": "complete",
@@ -2450,14 +2391,14 @@
    },
    {
     "from": "card",
+    "to": "profile_client"
+   },
+   {
+    "from": "profile_client",
     "to": "profile_text"
    },
    {
     "from": "profile_send",
-    "to": "profile_bound"
-   },
-   {
-    "from": "profile_bound",
     "to": "done"
    },
    {
@@ -2945,10 +2886,6 @@
     "from": "papers_in",
     "to": "done",
     "port": "error"
-   },
-   {
-    "from": "profile_asked",
-    "to": "profile_send"
    }
   ]
  }

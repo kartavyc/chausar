@@ -8,6 +8,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// How many a message may have.
 pub const MOST: usize = 5;
 
@@ -25,6 +29,10 @@ pub struct Condition {
     /// 17 December". Shown beside the exact condition, never instead of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<String>,
+    /// The condition can become true after the draft is written. It must hold before approval and
+    /// sending, just like any other condition.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub after_draft: bool,
 }
 
 struct Seen {
@@ -126,7 +134,7 @@ pub fn broken(c: &Connection, ws: &str, all: &[Condition]) -> Result<Option<Stri
 }
 
 /// When a condition is written: every record has to exist, be in use, and hold that value now. A
-/// condition nobody could meet, or one about another workspace's record, is refused.
+/// record in another workspace is refused, even for a condition that can become true after drafting.
 pub fn check_write(c: &Connection, ws: &str, all: &[Condition]) -> Result<()> {
     if all.len() > MOST {
         return Err(Error::invalid(format!("A message may depend on at most {MOST} things.")));
@@ -148,7 +156,7 @@ pub fn check_write(c: &Connection, ws: &str, all: &[Condition]) -> Result<()> {
         if let Some(how) = seen.gone {
             return Err(Error::invalid(format!("\"{}\" {how}, so nothing can depend on it.", seen.title)));
         }
-        if !same(&value(&seen, &k.field), &k.is) {
+        if !k.after_draft && !same(&value(&seen, &k.field), &k.is) {
             return Err(Error::invalid(format!(
                 "\"{}\" does not hold that value for {} now. Write the value it holds, as it is.",
                 seen.title, k.field

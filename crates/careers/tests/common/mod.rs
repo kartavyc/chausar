@@ -334,6 +334,7 @@ impl Module for Stand {
             let sha = o.made.lock().unwrap().get(id).cloned();
             Ok(json!({"file":{"id":id,"sha256":sha},"base64":bytes}))
         });
+        op(s, "files.near", |_, _, _| Ok(json!({"running": []})));
         op(s, "files.get", |o, _, i| {
             let sha = o.made.lock().unwrap().get(i["id"].as_str().unwrap_or_default()).cloned();
             Ok(json!({"id": i["id"], "path": format!("CVs/{}", i["id"]), "sha256": sha}))

@@ -75,6 +75,12 @@ export const SCOPED = [
   },
   { file: "connect/src/inbox/sent.rs", calls: { Some: [0] }, lets: [] },
   { file: "careers/src/payments.rs", calls: {}, lets: [], constants: ["PAYMENT_PENDING", "PAYMENT_CONFIRMED"] },
+  {
+    file: "careers/src/review_email.rs",
+    calls: {},
+    lets: [],
+    constants: ["STALE", "UNBOUND", "DIFFERENT"],
+  },
   { file: "careers/src/booking_review.rs", calls: {}, lets: [], constants: ["CHECK"] },
   { file: "agents/src/run/deliverables.rs", calls: {}, lets: [], constants: ["DELIVERY_WARNING"] },
   { file: "agents/src/run/turn.rs", calls: {}, lets: [], constants: ["TEAMMATE_FILES_RECEIPT"] },

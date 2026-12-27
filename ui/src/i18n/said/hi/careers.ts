@@ -730,4 +730,10 @@ export const hi: Words = {
     "वापस जा रहे हैं। आगे: यहाँ से निकाले गए भेजे ईमेल, जवाब और रोक पुरानी सेवा में डालें।",
   "Back on the old system.": "पुरानी सेवा फिर से काम कर रही है।",
   "The 30 days are over. Going back is no longer possible.": "30 दिन पूरे हो गए। अब वापस नहीं जाया जा सकता।",
+  "This review email is out of date. Prepare it again.":
+    "यह समीक्षा ईमेल पुराना हो गया है। इसे फिर से तैयार करें।",
+  "The review email is still being prepared.": "समीक्षा ईमेल अभी तैयार हो रहा है।",
+  "A different email is already open for this review.":
+    "इस समीक्षा के लिए एक अलग ईमेल पहले से खुला है।",
+  "Prepare a candidate's review email": "उम्मीदवार के लिए समीक्षा ईमेल तैयार करें",
 };

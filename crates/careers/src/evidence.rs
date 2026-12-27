@@ -366,13 +366,15 @@ pub fn card(tx: &Tx, ws: &str, candidate: &str) -> Result<ProfileCard> {
     }
     let body = serde_json::to_string(&lines)?;
     let print = text::sha(&body);
-    let id = match opt(
+    let existing = opt(
         tx,
-        "SELECT id FROM careers_profile_cards WHERE candidate_id=? AND fingerprint=? AND confirmed_at IS NULL",
-        [candidate, &print],
-        |r| r.get::<_, String>(0),
-    )? {
-        Some(id) => id,
+        "SELECT id, fingerprint, confirmed_at IS NULL FROM careers_profile_cards
+         WHERE workspace_id=? AND candidate_id=? ORDER BY shown_at DESC, id DESC LIMIT 1",
+        [ws, candidate],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)),
+    )?;
+    let id = match existing.filter(|(_, fingerprint, open)| *open && fingerprint == &print) {
+        Some((id, _, _)) => id,
         None => {
             let id = new_id("card");
             tx.execute("INSERT INTO careers_profile_cards(id,workspace_id,candidate_id,lines,fingerprint,shown_at) VALUES(?,?,?,?,?,?)", params![id, ws, candidate, body, print, tx.now])?;
@@ -437,6 +439,22 @@ fn latest_card(db: &Connection, candidate: &str) -> Result<Option<String>> {
         [candidate],
         |r| r.get(0),
     )
+}
+
+/// The immutable card ID selects a fingerprint, and only the current unanswered card can be shown.
+pub(crate) fn card_for_review(db: &Connection, ws: &str, candidate: &str, id: &str) -> Result<bool> {
+    if latest_card(db, candidate)?.as_deref() != Some(id) {
+        return Ok(false);
+    }
+    let fingerprint: Option<String> = opt(
+        db,
+        "SELECT fingerprint FROM careers_profile_cards
+         WHERE workspace_id=? AND candidate_id=? AND id=? AND confirmed_at IS NULL",
+        [ws, candidate, id],
+        |r| r.get(0),
+    )?;
+    let live = serde_json::to_string(&card_lines(db, candidate)?)?;
+    Ok(fingerprint.is_some_and(|fp| fp == text::sha(&live)))
 }
 
 pub fn answer_card(

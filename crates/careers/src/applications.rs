@@ -135,6 +135,55 @@ pub fn of(c: &Connection, candidate: &str) -> Result<Vec<Application>> {
     .collect()
 }
 
+/// A review copy can go out only while this pack still needs the candidate's answer and its
+/// documents, version and vacancy are current.
+pub(crate) fn pack_for_review(
+    db: &Connection,
+    ws: &str,
+    candidate: &str,
+    id: &str,
+    fingerprint: &str,
+) -> Result<Option<Vec<(String, String)>>> {
+    let Some(a) = opt(
+        db,
+        "SELECT * FROM careers_applications WHERE workspace_id=? AND candidate_id=? AND id=? AND state='ready' AND fingerprint=?",
+        [ws, candidate, id, fingerprint],
+        row,
+    )?
+    else {
+        return Ok(None);
+    };
+    let a = vacancy::inspect(db, a)?;
+    if a.vacancy_problem.is_some() || a.pack.cv.is_none() {
+        return Ok(None);
+    }
+    let mut files = Vec::new();
+    for (attached, kind) in [(&a.pack.cv, DocKind::Cv), (&a.pack.letter, DocKind::CoverLetter)] {
+        let Some(attached) = attached else { continue };
+        let d = match documents::get(db, &attached.document_id) {
+            Ok(d) => d,
+            Err(e) if e.code == Code::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if d.candidate_id != candidate
+            || d.opportunity_id.as_deref() != Some(&a.opportunity_id)
+            || d.kind != kind
+            || !matches!(d.state, DocumentState::Ready | DocumentState::Approved)
+            || d.version != attached.version
+            || d.fingerprint != attached.fingerprint
+            || d.file_id != attached.file_id
+            || d.file_sha != attached.file_sha
+        {
+            return Ok(None);
+        }
+        let (Some(file), Some(sha)) = (&attached.file_id, &attached.file_sha) else {
+            return Ok(None);
+        };
+        files.push((file.clone(), sha.clone()));
+    }
+    Ok(Some(files))
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct Prepare {
     pub opportunity_id: String,

@@ -1367,100 +1367,21 @@
     "kind": "tool",
     "title": "Prepare it for your approval",
     "config": {
-     "tool": "outreach.start",
+     "tool": "careers.review_email_prepare",
      "input": {
-      "recipient": {
-       "address": "{{ nodes.file.output.rows.0.fields.email }}",
-       "name": "{{ nodes.file.output.rows.0.fields.name }}",
-       "channel": "email"
-      },
-      "from": {
-       "connection_id": "{{ settings.params.desk_mailbox }}"
-      },
-      "about": {
-       "type": "js_client",
-       "id": "{{ nodes.file.output.rows.0.id }}"
-      },
-      "purpose": "service",
-      "steps": [
-       {
-        "subject": "{{ nodes.papers_text.output.subject }}",
-        "text": "{{ nodes.papers_text.output.body }}",
-        "files": [
-         "{{ nodes.ready_app.output.pack.cv.file_id }}",
-         "{{ nodes.ready_app.output.pack.letter.file_id }}"
-        ],
-        "only_while": [
-         {
-          "id": "{{ nodes.file.output.rows.0.id }}",
-          "field": "asked",
-          "is": "papers"
-         },
-         {
-          "id": "{{ nodes.file.output.rows.0.id }}",
-          "field": "asked_about",
-          "is": "{{ nodes.ready_app.output.id }}"
-         },
-         {
-          "id": "{{ nodes.file.output.rows.0.id }}",
-          "field": "asked_version",
-          "is": "{{ nodes.ready_app.output.fingerprint }}"
-         }
-        ]
-       }
-      ],
-      "approval": "each",
-      "basis": {
-       "type": "js_client",
-       "id": "{{ nodes.file.output.rows.0.id }}"
-      }
+      "client_id": "{{ nodes.file.output.rows.0.id }}",
+      "client_version": "{{ nodes.file.output.rows.0.version }}",
+      "kind": "papers",
+      "review_id": "{{ nodes.ready_app.output.id }}",
+      "review_version": "{{ nodes.ready_app.output.fingerprint }}",
+      "connection_id": "{{ settings.params.desk_mailbox }}",
+      "subject": "{{ nodes.papers_text.output.subject }}",
+      "text": "{{ nodes.papers_text.output.body }}",
+      "asked_on": "{{ now | date('%Y-%m-%d') }}"
      }
     },
     "position": {
      "x": 1320,
-     "y": 1280
-    }
-   },
-   {
-    "id": "papers_asked",
-    "kind": "tool",
-    "title": "Note the version to be shown",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.file.output.rows.0.id }}",
-      "fields": {
-       "asked": "papers",
-       "asked_on": "{{ now | date('%Y-%m-%d') }}",
-       "asked_about": "{{ nodes.ready_app.output.id }}",
-       "asked_version": "{{ nodes.ready_app.output.fingerprint }}",
-       "asked_sequence": "",
-       "asked_message_version": ""
-      }
-     }
-    },
-    "position": {
-     "x": 1200,
-     "y": 1280
-    }
-   },
-   {
-    "id": "papers_bound",
-    "kind": "tool",
-    "title": "Save the exact question email",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.file.output.rows.0.id }}",
-      "fields": {
-       "asked_sequence": "{{ nodes.papers_send.output.id if not nodes.papers_send.output.existing else '' }}",
-       "asked_message_version": "{{ nodes.papers_send.output.steps.0.fingerprint if not nodes.papers_send.output.existing else '' }}"
-      },
-      "version": "{{ nodes.papers_asked.output.version }}"
-     }
-    },
-    "position": {
-     "x": 1440,
      "y": 1280
     }
    },
@@ -1919,7 +1840,7 @@
    },
    {
     "from": "papers_text",
-    "to": "papers_asked"
+    "to": "papers_send"
    },
    {
     "from": "ready_app",
@@ -1927,10 +1848,6 @@
    },
    {
     "from": "papers_send",
-    "to": "papers_bound"
-   },
-   {
-    "from": "papers_bound",
     "to": "papers_done"
    },
    {
@@ -2002,10 +1919,6 @@
     "from": "notes",
     "to": "not_now",
     "port": "error"
-   },
-   {
-    "from": "papers_asked",
-    "to": "papers_send"
    }
   ],
   "settings": {

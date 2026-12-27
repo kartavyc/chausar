@@ -297,6 +297,7 @@ pub struct Releasing<'a> {
 /// A message prepared in a sequence, as it is now.
 pub struct Drafted<'a> {
     pub sequence: &'a str,
+    pub step: &'a str,
     pub connection_id: &'a str,
     /// Names these exact words, recipient, account and time in this revision. Changing any of it, or
     /// changing it and back again, gives another.
