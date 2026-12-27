@@ -201,7 +201,7 @@ fn remember_error(job: &JobCtx, item: &Record) -> Result<()> {
     job.write(|tx| {
         tx.execute(
             "UPDATE computer_machines SET error=?,provider_active=NULL WHERE id=? AND generation=?",
-            params![unavailable().message, item.id, item.generation],
+            params![unavailable().message, item.id, item.sql_generation()?],
         )?;
         Ok(())
     })
@@ -348,7 +348,9 @@ async fn prepare_layout(job: &JobCtx, backend: &super::Backend, item: &Record) -
              ORDER BY a.agent_id LIMIT 8",
         )?;
         Ok(query
-            .query_map(params![item.workspace_id, item.id, item.generation], |r| r.get::<_, String>(0))?
+            .query_map(params![item.workspace_id, item.id, item.sql_generation()?], |r| {
+                r.get::<_, String>(0)
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
     let mut unavailable_layout = false;
@@ -396,7 +398,7 @@ async fn prepare_layout(job: &JobCtx, backend: &super::Backend, item: &Record) -
             tx.execute(
                 "UPDATE computer_machine_assignments SET layout_generation=? WHERE workspace_id=? AND machine_id=? AND agent_id=?
                  AND EXISTS(SELECT 1 FROM computer_machines WHERE id=? AND generation=? AND state='running')",
-                params![item.generation,item.workspace_id,item.id,agent_id,item.id,item.generation],
+                params![item.sql_generation()?,item.workspace_id,item.id,agent_id,item.id,item.sql_generation()?],
             )?;
             Ok(())
         })?;

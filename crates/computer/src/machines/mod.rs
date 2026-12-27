@@ -76,6 +76,11 @@ pub struct Record {
 }
 
 impl Record {
+    // Only a generation loaded from a nonnegative SQLite integer can own this lease.
+    fn sql_generation(&self) -> rusqlite::Result<i64> {
+        i64::try_from(self.generation).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+    }
+
     pub fn target(&self) -> Target {
         Target {
             id: self.id.clone(),
@@ -93,7 +98,13 @@ pub(super) fn row(r: &rusqlite::Row) -> rusqlite::Result<Record> {
         scope: chausar_kernel::enum_col(r, "scope")?,
         agent_id: r.get("agent_id")?,
         backend_id: r.get("backend_id")?,
-        generation: r.get("generation")?,
+        generation: u64::try_from(r.get::<_, i64>("generation")?).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(
+                r.as_ref().column_index("generation").unwrap_or_default(),
+                rusqlite::types::Type::Integer,
+                Box::new(e),
+            )
+        })?,
         state: chausar_kernel::enum_col(r, "state")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,

@@ -52,7 +52,7 @@ fn access(db: &Connection, c: &Ctx, id: &str) -> Result<Record> {
         || !db.prepare_cached(
             "SELECT 1 FROM computer_machine_assignments WHERE workspace_id=? AND machine_id=? AND agent_id=?
              AND layout_generation=?",
-        )?.exists(params![ws, record.id, id, record.generation])?
+        )?.exists(params![ws, record.id, id, record.sql_generation()?])?
     {
         return Err(Error::new(Code::NotAllowedNow, "Wait for the assigned remote computer to be ready."));
     }
