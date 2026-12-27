@@ -685,6 +685,10 @@
       "crate": "social"
     },
     {
+      "text": "A previous workspace instruction version is still in the recovery folder.",
+      "crate": "providers"
+    },
+    {
       "text": "A price cannot be below zero.",
       "crate": "business"
     },
@@ -791,6 +795,10 @@
     {
       "text": "A teammate ({id})",
       "crate": "files"
+    },
+    {
+      "text": "A teammate shared files for this reply.",
+      "crate": "agents"
     },
     {
       "text": "A template is for WhatsApp.",
@@ -1517,6 +1525,10 @@
       "crate": "careers"
     },
     {
+      "text": "Apply workspace instructions to an agent",
+      "crate": "agents"
+    },
+    {
       "text": "Approve",
       "crate": "workflows"
     },
@@ -1622,7 +1634,7 @@
     },
     {
       "text": "Ask again, and the owner will see it as it is now.",
-      "crate": "kernel"
+      "crate": "connect"
     },
     {
       "text": "Ask again, so the owner can read what is there now.",
@@ -1683,6 +1695,10 @@
     {
       "text": "Ask the agent to create its own table.",
       "crate": "business"
+    },
+    {
+      "text": "Ask the lead's AI to choose recipients",
+      "crate": "agents"
     },
     {
       "text": "Ask the operator to check the connection.",
@@ -1895,6 +1911,10 @@
     {
       "text": "Attach another file, or leave it out.",
       "crate": "connect"
+    },
+    {
+      "text": "Attach each file only once.",
+      "crate": "agents"
     },
     {
       "text": "Attach fewer or smaller files, or send a link instead.",
@@ -2342,6 +2362,10 @@
     },
     {
       "text": "Change automatic follow-up suggestions",
+      "crate": "agents"
+    },
+    {
+      "text": "Change automatic task set-aside settings",
       "crate": "agents"
     },
     {
@@ -3401,6 +3425,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a text file up to 64 KB.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a time from now to 90 days ahead.",
       "crate": "agents"
     },
@@ -3509,12 +3537,20 @@
       "crate": "plans"
     },
     {
+      "text": "Choose an available lead for this team chat.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an email account and a folder or label, or remove the folder filter.",
       "crate": "workflows"
     },
     {
       "text": "Choose an existing mail folder other than Inbox.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose an image file.",
+      "crate": "agents"
     },
     {
       "text": "Choose an older or a newer backup.",
@@ -3730,6 +3766,10 @@
     },
     {
       "text": "Choose the project folder itself.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose the teammate message to react to.",
       "crate": "agents"
     },
     {
@@ -3991,6 +4031,10 @@
     {
       "text": "Compare that one.",
       "crate": "careers"
+    },
+    {
+      "text": "Compare the file with the previous version in the hidden .chausar-rules folder beside it.",
+      "crate": "providers"
     },
     {
       "text": "Compare today's records with the old service",
@@ -7657,6 +7701,10 @@
       "crate": "computer"
     },
     {
+      "text": "Local MCP program",
+      "crate": "connect"
+    },
+    {
       "text": "Local access ended. Check Linked devices on your phone and remove this device from WhatsApp and WAHA.",
       "crate": "connect"
     },
@@ -9225,6 +9273,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can ask the lead to choose recipients.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can bring a workspace in.",
       "crate": "server"
     },
@@ -9397,12 +9449,20 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner can manage set-aside tasks.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can manage shared agent instructions and style.",
       "crate": "agents"
     },
     {
       "text": "Only the owner can manage website links.",
       "crate": "content"
+    },
+    {
+      "text": "Only the owner can manage workspace instruction files.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner can move a workspace.",
@@ -9875,6 +9935,10 @@
     {
       "text": "Open the task",
       "crate": "business"
+    },
+    {
+      "text": "Open this instruction file from the agent’s settings.",
+      "crate": "files"
     },
     {
       "text": "OpenAI could not be reached.",
@@ -10857,6 +10921,10 @@
       "crate": "files"
     },
     {
+      "text": "Read workspace instructions",
+      "crate": "agents"
+    },
+    {
       "text": "Read your Notion pages and databases, and add rows and pages.",
       "crate": "connect"
     },
@@ -11437,6 +11505,10 @@
       "crate": "files"
     },
     {
+      "text": "Restore a task to the Work board",
+      "crate": "agents"
+    },
+    {
       "text": "Restore an earlier dashboard version",
       "crate": "dashboards"
     },
@@ -11458,6 +11530,10 @@
     },
     {
       "text": "Restore the team chat and discussion before writing.",
+      "crate": "agents"
+    },
+    {
+      "text": "Restore this agent before editing its workspace instructions.",
       "crate": "agents"
     },
     {
@@ -11907,6 +11983,10 @@
     {
       "text": "Save the type with managed_by set to the module that owns these records.",
       "crate": "business"
+    },
+    {
+      "text": "Save workspace instructions",
+      "crate": "agents"
     },
     {
       "text": "Saved pages, storage and cache: {mb} MB",
@@ -12425,6 +12505,10 @@
       "crate": "agents"
     },
     {
+      "text": "See automatic task set-aside settings",
+      "crate": "agents"
+    },
+    {
       "text": "See background review settings",
       "crate": "agents"
     },
@@ -12717,6 +12801,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Send to the reviewed recipients",
+      "crate": "agents"
+    },
+    {
       "text": "Send your answer as a new message if it still matters.",
       "crate": "agents"
     },
@@ -12823,6 +12911,10 @@
     {
       "text": "Set places to leave alone for a customer",
       "crate": "outreach"
+    },
+    {
+      "text": "Set the file permissions to 600 and open workspace instructions again.",
+      "crate": "providers"
     },
     {
       "text": "Set the file space limit",
@@ -13579,6 +13671,10 @@
     {
       "text": "Stop the browser",
       "crate": "browser"
+    },
+    {
+      "text": "Stop the replies before changing this request.",
+      "crate": "agents"
     },
     {
       "text": "Stop watching",
@@ -15693,6 +15789,10 @@
       "crate": "browser"
     },
     {
+      "text": "The draft, team or lead changed. Review the recipients again.",
+      "crate": "agents"
+    },
+    {
       "text": "The email address {m}.",
       "crate": "market"
     },
@@ -15949,6 +16049,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The lead did not return usable recipients. Choose someone directly.",
+      "crate": "agents"
+    },
+    {
       "text": "The library",
       "crate": "content"
     },
@@ -15978,6 +16082,14 @@
     },
     {
       "text": "The list of chosen tools changed in another window.",
+      "crate": "connect"
+    },
+    {
+      "text": "The local MCP program changed.",
+      "crate": "connect"
+    },
+    {
+      "text": "The local MCP program could not be checked.",
       "crate": "connect"
     },
     {
@@ -16999,6 +17111,14 @@
     {
       "text": "The workflow changed before it could start.",
       "crate": "workflows"
+    },
+    {
+      "text": "The workspace instruction file changed. Reload it to review the latest version.",
+      "crate": "agents"
+    },
+    {
+      "text": "The workspace instruction file must be private to its owner.",
+      "crate": "providers"
     },
     {
       "text": "The zip cannot be opened.",
@@ -18681,6 +18801,10 @@
       "crate": "computer"
     },
     {
+      "text": "This work cannot message another agent.",
+      "crate": "agents"
+    },
+    {
       "text": "This work has been passed on as many times as allowed.",
       "crate": "agents"
     },
@@ -18791,6 +18915,10 @@
     {
       "text": "This {title} reaches its {title2} within two weeks.",
       "crate": "business"
+    },
+    {
+      "text": "Those agents cannot share files in this conversation.",
+      "crate": "agents"
     },
     {
       "text": "Those copies have not been brought in.",
@@ -19219,6 +19347,10 @@
     {
       "text": "Use a Recall region such as us-west-2, us-east-1, eu-central-1 or ap-northeast-1.",
       "crate": "connect"
+    },
+    {
+      "text": "Use a UTF-8 text file.",
+      "crate": "providers"
     },
     {
       "text": "Use a chat title of up to 120 characters on one line.",
@@ -20309,6 +20441,14 @@
       "crate": "content"
     },
     {
+      "text": "Workspace instruction files need a Mac or Linux host.",
+      "crate": "providers"
+    },
+    {
+      "text": "Workspace instructions need owned folders and regular files without links.",
+      "crate": "providers"
+    },
+    {
       "text": "Write a WhatsApp reply of up to 4,000 characters.",
       "crate": "connect"
     },
@@ -20359,6 +20499,10 @@
     {
       "text": "Write a short message saying what changed.",
       "crate": "files"
+    },
+    {
+      "text": "Write a shorter request before asking the lead to choose.",
+      "crate": "agents"
     },
     {
       "text": "Write a temporary draft from outside text",
@@ -21135,6 +21279,10 @@
     {
       "text": "{name} cannot send messages.",
       "crate": "connect"
+    },
+    {
+      "text": "{name} chose these recipients.",
+      "crate": "agents"
     },
     {
       "text": "{name} comes with Chausar.",
@@ -22743,6 +22891,11 @@
     {
       "text": "{value} ({due_days} days)",
       "crate": "business",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{value} [{number}]",
+      "crate": "connect",
       "why": "too little fixed text"
     },
     {

@@ -2147,6 +2147,22 @@ stateDiagram-v2
 | failed |  | It did not work out. |
 | cancelled |  | Not needed any more. |
 
+## task_placement
+
+Stored in `task_set_aside`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> on_board
+    on_board --> set_aside: set_aside
+    set_aside --> on_board: restore
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| on_board |  | This task is on the Work board. |
+| set_aside |  | This task was set aside. |
+
 ## terminal
 
 Stored in `terminals`.

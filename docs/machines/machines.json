@@ -6673,6 +6673,38 @@
     ]
   },
   {
+    "name": "task_placement",
+    "table": "task_set_aside",
+    "states": [
+      {
+        "name": "on_board",
+        "terminal": false,
+        "explain": "This task is on the Work board."
+      },
+      {
+        "name": "set_aside",
+        "terminal": false,
+        "explain": "This task was set aside."
+      }
+    ],
+    "events": [
+      "set_aside",
+      "restore"
+    ],
+    "transitions": [
+      [
+        "on_board",
+        "set_aside",
+        "set_aside"
+      ],
+      [
+        "set_aside",
+        "restore",
+        "on_board"
+      ]
+    ]
+  },
+  {
     "name": "terminal",
     "table": "terminals",
     "states": [

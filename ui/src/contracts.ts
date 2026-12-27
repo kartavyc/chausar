@@ -384,9 +384,17 @@ export type AgentLevel = "none" | "view" | "chat" | "manage";
 export type AgentMessage = {
   /** Teammate's name or id. */
   to: string;
-  text: string;
+  text?: string;
   /** You need their reply to go on. */
   wait?: boolean;
+  /** Id of the teammate message that started this work. */
+  reply_to?: string | null;
+  /** Add one emoji to reply_to. A reaction alone does not ask for another turn. */
+  reaction?: string | null;
+  /** Workspace file ids with the exact version and sha256 from Files. */
+  files?: AttachmentRevision[];
+  /** Exact workspace image revisions, shown inline when supported. */
+  images?: AttachmentRevision[];
 };
 
 export type AgentState = "active" | "paused" | "archived";
@@ -598,7 +606,7 @@ export type Answer2 = {
 };
 
 export type Answer3 = {
-  request: Request;
+  request: Request2;
   /** Omit to decline the request. */
   file?: Selected | null;
 };
@@ -701,6 +709,14 @@ export type ApplyAgentDefaults = {
   plan_first: boolean;
   steer: boolean;
   notify: boolean;
+};
+
+export type ApplyRules = {
+  id: string;
+  /** The exact disk revision shown to the owner. */
+  expected: string;
+  /** The profile text shown alongside it, including an empty text. */
+  expected_instructions: string;
 };
 
 export type Approval = {
@@ -1539,6 +1555,7 @@ export type BrowserElement = {
   label: string;
   /** Left, top, width and height as fractions of the live viewport. */
   rect: number[];
+  excerpt?: ElementExcerpt | null;
 };
 
 export type BrowserElements = {
@@ -2628,6 +2645,12 @@ export type ConfigureEmail = {
 
 /** How far a terminal's commands can reach. */
 export type Confinement = "none" | "confined" | "widened";
+
+export type Confirm = {
+  draft: Draft;
+  id: string;
+  picks: Pick2[];
+};
 
 export type ConfirmIn = {
   id: string;
@@ -3855,6 +3878,14 @@ export type DownloadIn = {
 };
 
 export type Draft = {
+  conversation_id: string;
+  expected_agents: string[];
+  text: string;
+  files?: string[];
+  expect_files?: AttachmentRevision[] | null;
+};
+
+export type Draft2 = {
   candidate_id: string;
   /** The role it is for. Leave out for a general CV. */
   opportunity_id?: string | null;
@@ -3993,6 +4024,11 @@ export type EditedRequest = {
 export type Effect = "read" | "fetch" | "write" | "act" | "delete" | "send" | "publish" | "spend" | "admin";
 
 export type Effort = "minimal" | "low" | "medium" | "high" | "max";
+
+export type ElementExcerpt = {
+  text: string;
+  nearby: string;
+};
 
 export type EmailAccountStatus = {
   can_configure: boolean;
@@ -9684,8 +9720,19 @@ export type Pick = {
 };
 
 export type Pick2 = {
+  agent_id: string;
+  reason: string;
+};
+
+export type Pick3 = {
   id: string;
   is_test?: boolean;
+};
+
+export type PickIn = {
+  tab: string;
+  /** Return excerpts only for the refs the owner has chosen to review or send. */
+  preview?: string[];
 };
 
 export type PictureCopy = {
@@ -11729,6 +11776,10 @@ export type ReadReviews = {
   agent_id?: string | null;
 };
 
+export type ReadRules = {
+  id: string;
+};
+
 export type ReaderBlock = {
   /** Heading level 1 to 6, or zero for body text. */
   level: number;
@@ -12258,12 +12309,17 @@ export type ReportSave = {
 };
 
 export type Request = {
+  /** The full task, with any context needed to answer it. Only this text is sent to the AI. */
+  text: string;
+};
+
+export type Request2 = {
   id: string;
   conversation_id: string;
   message_id: string;
 };
 
-export type Request2 = {
+export type Request3 = {
   id: string;
 };
 
@@ -12381,6 +12437,17 @@ export type Review = {
 };
 
 export type Review2 = {
+  kind: "addressed";
+} | {
+  kind: "no_match";
+} | {
+  kind: "ready";
+  id: string;
+  lead: string;
+  picks: Pick2[];
+};
+
+export type Review3 = {
   id: string;
   action: ReviewAction;
   /** Bind this decision to the exact document and review state on screen. */
@@ -12828,6 +12895,13 @@ export type RuleTrial = {
   ordinary_stopped: number;
 };
 
+export type RulesFile = {
+  name: string;
+  exists: boolean;
+  text: string;
+  revision: string;
+};
+
 export type Run = {
   id: string;
   workspace_id: string;
@@ -13036,6 +13110,12 @@ export type SaveReplyFacts = {
   thread_id: string;
   expected: string;
   facts: string[];
+};
+
+export type SaveRules = {
+  id: string;
+  expected: string;
+  text: string;
 };
 
 export type Saved = {
@@ -13523,6 +13603,10 @@ export type SetAgents = {
   workspace_id: string;
   /** The agents it may use there and how far. One left out is hidden from it. Without a list the choice is taken back, and its role alone decides again. */
   agents?: Record<string, AgentLevel> | null;
+};
+
+export type SetAsideSetting = {
+  enabled: boolean;
 };
 
 export type SetBrowserDefault = {
@@ -14436,6 +14520,11 @@ export type StartSideWork = {
   text: string;
 };
 
+export type Started = {
+  conversation_id: string;
+  run_id: string;
+};
+
 /** A live workflow that a file's records would start, once for the file. */
 export type StartedByFile = {
   workflow_id: string;
@@ -14980,6 +15069,8 @@ export type Task = {
   created_at: number;
   ended_at?: number | null;
   updated_at: number;
+  /** When the task was set aside on the Work board. */
+  set_aside_at?: number | null;
 };
 
 export type TaskBoard = {
@@ -14988,6 +15079,8 @@ export type TaskBoard = {
   agent_id?: string | null;
   conversation_id?: string | null;
   offset?: number;
+  /** Search tasks that were set aside, instead of the regular Work board. */
+  set_aside?: boolean;
 };
 
 export type TaskCreate = {
@@ -15190,6 +15283,11 @@ export type TeamRoom = {
   name: string;
   /** Supplied only after an owner explicitly selects this existing workspace for recovery. */
   existing_id?: string | null;
+};
+
+export type TeammateReceipt = {
+  text: string;
+  message_id?: string | null;
 };
 
 export type Template = {
@@ -17734,6 +17832,8 @@ export interface Ops {
   "activity.states": { input: ById; output: Transition[] };
   /** Apply defaults to selected agents (admin) */
   "agents.apply_defaults": { input: ApplyAgentDefaults; output: number };
+  /** Apply workspace instructions to an agent (admin) */
+  "agents.apply_workspace_rules": { input: ApplyRules; output: Agent };
   /** Archive an agent (write) */
   "agents.archive": { input: ById; output: Agent };
   /** Arrange agents (write) */
@@ -17765,7 +17865,7 @@ export interface Ops {
   /** List agents (read) */
   "agents.list": { input: AgentsList; output: Agent[] };
   /** Message a teammate (write) */
-  "agents.message": { input: AgentMessage; output: Told };
+  "agents.message": { input: AgentMessage; output: TeammateReceipt };
   /** Pause an agent (write) */
   "agents.pause": { input: ById; output: Agent };
   /** See an agent’s picture (read) */
@@ -17776,6 +17876,8 @@ export interface Ops {
   "agents.restore": { input: ById; output: Agent };
   /** Resume an agent (admin) */
   "agents.resume": { input: ById; output: Agent };
+  /** Save workspace instructions (admin) */
+  "agents.save_workspace_rules": { input: SaveRules; output: RulesFile };
   /** Change background review settings (admin) */
   "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
   /** Set defaults for new agents (admin) */
@@ -17794,6 +17896,8 @@ export interface Ops {
   "agents.temporary_draft": { input: TemporaryDraft; output: TemporaryText };
   /** Change an agent (write) */
   "agents.update": { input: AgentUpdate; output: Agent };
+  /** Read workspace instructions (read) */
+  "agents.workspace_rules": { input: ReadRules; output: RulesFile };
   /** Answer a request (admin) */
   "approvals.answer": { input: Answer; output: Approval };
   /** Look at one request (read) */
@@ -17865,7 +17969,7 @@ export interface Ops {
   /** Notes on a tab (read) */
   "browser.annotations": { input: TabIn; output: Annotation[] };
   /** View a private browser approval picture (read) */
-  "browser.approval_picture": { input: Request2; output: ApprovalPicture | null };
+  "browser.approval_picture": { input: Request3; output: ApprovalPicture | null };
   /** Ask the owner to take over (act) */
   "browser.ask_person": { input: AskIn; output: Tab };
   /** Go back (act) */
@@ -17885,7 +17989,7 @@ export interface Ops {
   /** Drag on the page (act) */
   "browser.drag": { input: DragIn; output: Done2 };
   /** Pick a page element (read) */
-  "browser.elements": { input: TabIn; output: BrowserElements };
+  "browser.elements": { input: PickIn; output: BrowserElements };
   /** Use a tab while it is open (act) */
   "browser.foreground": { input: ForegroundInput; output: ForegroundView };
   /** Go forward (act) */
@@ -18125,7 +18229,7 @@ export interface Ops {
   /** Record that a candidate approved a document (write) */
   "careers.document_approve": { input: DocApprove; output: Document };
   /** Write or check a tailored CV or cover letter (write) */
-  "careers.document_draft": { input: Draft; output: Document };
+  "careers.document_draft": { input: Draft2; output: Document };
   /** Make the file for a tailored document (write) */
   "careers.document_file": { input: DocFile; output: Document };
   /** List a candidate's tailored documents (read) */
@@ -18193,7 +18297,7 @@ export interface Ops {
   /** Allow a flagged sign-up after looking at it (write) */
   "careers.lead_clear": { input: ById; output: Lead };
   /** Choose someone from the waiting list (write) */
-  "careers.lead_pick": { input: Pick2; output: Candidate };
+  "careers.lead_pick": { input: Pick3; output: Candidate };
   /** Score new sign-ups (write) */
   "careers.lead_score": { input: Empty; output: unknown };
   /** Receive a waiting-list form (write) */
@@ -18561,7 +18665,7 @@ export interface Ops {
   /** List a project's renders (read) */
   "content.renders": { input: ById; output: Render[] };
   /** Review a project (write) */
-  "content.review": { input: Review2; output: ContentProject };
+  "content.review": { input: Review3; output: ContentProject };
   /** Check rights for a use (read) */
   "content.rights_check": { input: RightsCheck; output: Problem[] };
   /** Review generation costs (read) */
@@ -19121,7 +19225,7 @@ export interface Ops {
   /** Read a conversation (read) */
   "messages.list": { input: MessagesList; output: Message[] };
   /** Review a local file request (read) */
-  "messages.local_file_request": { input: Request; output: Review };
+  "messages.local_file_request": { input: Request2; output: Review };
   /** Pin a message (write) */
   "messages.pin": { input: MessagePin; output: Message };
   /** Post to the team without asking an agent (write) */
@@ -19154,10 +19258,16 @@ export interface Ops {
   "messages.react": { input: MessageReact; output: Message };
   /** Delete a message (delete) */
   "messages.remove": { input: ById; output: Done };
+  /** Start background side work (spend) */
+  "messages.request_side_work": { input: Request; output: Started };
+  /** Ask the lead's AI to choose recipients (spend) */
+  "messages.review_channel_route": { input: Draft; output: Review2 };
   /** Search conversations (read) */
   "messages.search": { input: MessagesSearch; output: MessageHit[] };
   /** Send a message (write) */
   "messages.send": { input: MessageSend; output: MessageSent };
+  /** Send to the reviewed recipients (write) */
+  "messages.send_channel_route": { input: Confirm; output: MessageSent };
   /** Read a finished side result (read) */
   "messages.side_result": { input: ById; output: SideResult | null };
   /** What an answer rests on (read) */
@@ -19818,6 +19928,12 @@ export interface Ops {
   "tasks.list": { input: TasksList; output: Task[] };
   /** Who can take responsibility for work here (read) */
   "tasks.people": { input: Empty; output: TaskPerson[] };
+  /** Restore a task to the Work board (write) */
+  "tasks.restore_set_aside": { input: ById; output: Done };
+  /** Change automatic task set-aside settings (admin) */
+  "tasks.set_aside_configure": { input: SetAsideSetting; output: SetAsideSetting };
+  /** See automatic task set-aside settings (read) */
+  "tasks.set_aside_setting": { input: Empty; output: SetAsideSetting };
   /** Suggest someone for this task (write) */
   "tasks.suggest": { input: TaskSuggestionRequest; output: TaskSuggestion };
   /** Track a teammate follow-up (write) */
