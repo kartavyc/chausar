@@ -12,6 +12,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → Review files | Change the last file before approval, then reject one midway through another attempt. Never continue past a changed version. | approval-batch | 3 | review.png |
 | Inbox → More → Allow for one hour | Choose the hour on two pending requests with a fast desktop clock. Both use one deadline and at most ten further writes. Test the eleventh. | approval-window | 2 | hour.png |
 | Chat → Deliver a file | Verify the exact revision and prior versions. Cancel a reply before it can deliver its file. | chat-deliverable | 3 | handover.png history.png original.png |
+| Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
+| Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
+| Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 2 | |
 | Chat → Pinned messages | Open the oldest of 101 pins, unpin it and reload. Keep other chats separate. | find-here | 2 | oldest-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
@@ -70,6 +73,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Voice → Interrupt | Simulate streaming speech, interrupt the reply and check that only the final transcript went to the agent. | voice-live | 1 | live-settings.png live-ready.png |
 | Connections → Sign in | Reopen a known site without adding a second account. Inspect an unfamiliar address before opening it. | plugin-sign-in | 6 | waiting.png confirm.png |
 | Workflows → Check before running | Review permissions, find a missing tool and verify the check leaves the workflow unchanged. | workflow-preflight | 2 | permissions.png fix.png |
+| Routines → Run history | Follow a child question back to its scheduled occurrence. Recover from failure and check that the original request and owner are preserved. | routine-history | 2 | |
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
 | Connections → Named accounts | Inspect tools under separate logins to the same local service. Remove one and confirm the other remains. | mcp-accounts | 1 | named-tools.png |
@@ -83,7 +87,12 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
 | Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
 | Chat → Model | Change models while other messages wait. Preserve existing work and the original model on its replies. | chat-model | 7 | pick.png next-model.png |
+| Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. | browser-elements | 4 | picker.png phone-hi.png |
+| Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
+| Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
+| Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Answer an incoming call and verify a stale approval cannot call the speaker back. | phone | 2 | |
+| Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. | customer-brief | 2 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
