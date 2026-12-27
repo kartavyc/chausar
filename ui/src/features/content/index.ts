@@ -23,6 +23,12 @@ export default defineFeature({
     "sitemap",
     "Search Console",
     "internal links",
+    "AI search",
+    "AI answers",
+    "answer visibility",
+    "citations",
+    "competitors",
+    "AEO",
     "generate",
   ],
   needs: ["content.assets", "content.projects", "content.generations"],
@@ -30,6 +36,7 @@ export default defineFeature({
   routes: {
     "/content": () => import("./screen"),
     "/content/links": () => import("./link-review"),
+    "/content/visibility": () => import("./answer-visibility"),
     "/content/projects/:id": () => import("./project"),
   },
 });

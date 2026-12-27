@@ -4,6 +4,8 @@ import { captionHi } from "./caption-hi";
 import { pauseCutHi } from "./pause-cut-hi";
 import { linkReviewHi } from "./link-review-hi";
 import { linkAnalysisHi } from "./link-analysis-hi";
+import { answerVisibilityHi } from "./answer-visibility-hi";
+import { answerAnalysisHi } from "./answer-analysis-hi";
 import { wordCutHi } from "./word-cut-hi";
 import { carouselHi } from "./carousel-hi";
 import { postHi } from "./post-hi";
@@ -64,6 +66,8 @@ export const hi = {
   "Remove note {n}": "नोट {n} हटाएँ",
   ...linkReviewHi,
   ...linkAnalysisHi,
+  ...answerVisibilityHi,
+  ...answerAnalysisHi,
   ...wordCutHi,
   ...carouselHi,
   "Edit in Content": "कंटेंट में संपादित करें",

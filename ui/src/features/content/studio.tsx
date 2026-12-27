@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Link2,
   Scissors,
+  SearchCheck,
   Camera,
   Clapperboard,
   Megaphone,
@@ -126,6 +127,9 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
         )}
         <Button kind="ghost" icon={Link2} onClick={() => go("/content/links")}>
           {t("SEO link review")}
+        </Button>
+        <Button kind="ghost" icon={SearchCheck} onClick={() => go("/content/visibility")}>
+          {t("AI answer visibility")}
         </Button>
         {video && (
           <Button kind="ghost" icon={Clapperboard} onClick={() => set("video")}>

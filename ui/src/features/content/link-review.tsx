@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { Download, FileText } from "lucide-react";
+import { Download, FileText, SearchCheck } from "lucide-react";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Field, Input, Page, Waiting, count, cx } from "@/kit";
 import { csv } from "@/kit/view/cells";
+import { go } from "@/shell/router";
 import { useDraftId } from "./draft";
 import { opportunities, type SearchPage } from "./link-analysis";
 import { ImportFiles, type Report } from "./link-files";
@@ -10,7 +11,16 @@ import { ImportFiles, type Report } from "./link-files";
 export default function LinkReview() {
   const key = useDraftId("link-review");
   return (
-    <Page title={t("SEO link review")} up={{ to: "/content", label: t("Content") }} width="wide">
+    <Page
+      title={t("SEO link review")}
+      up={{ to: "/content", label: t("Content") }}
+      width="wide"
+      actions={
+        <Button size="sm" kind="ghost" icon={SearchCheck} onClick={() => go("/content/visibility")}>
+          {t("AI answer visibility")}
+        </Button>
+      }
+    >
       {key ? <WorkspaceReview key={key} /> : <Waiting />}
     </Page>
   );
