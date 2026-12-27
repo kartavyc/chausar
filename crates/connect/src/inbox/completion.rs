@@ -152,13 +152,18 @@ pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
 pub(crate) fn recover(tx: &Tx) -> Result<()> {
     let rows = {
         let mut q = tx.prepare(
-            "SELECT id, workspace_id, thread_id FROM inbox_outbox
+            "SELECT id, workspace_id, thread_id, receipt_id IS NOT NULL FROM inbox_outbox
              WHERE state='sending' AND workspace_id NOT IN (SELECT workspace_id FROM holds)",
         )?;
-        q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
+        q.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    for (id, ws, thread) in rows {
+    for (id, ws, thread, has_receipt_link) in rows {
+        if has_receipt_link && super::imported::needs_review(tx, &ws, &message(tx, &ws, &id)?)? {
+            continue;
+        }
         let t = super::thread(tx, &ws, &thread)?;
         let Some(account) = t.connection_id.as_deref() else {
             // Without the original account we cannot establish which receipt to trust.

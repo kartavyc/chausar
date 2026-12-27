@@ -1278,6 +1278,22 @@ async fn a_workspace_file_leaves_uncertain_replies_for_owner_review() {
     assert!(!target.is_held(&ws));
     assert_eq!(count(&target, "SELECT count(*) FROM receipts"), 0);
     assert_eq!(count(&target, "SELECT count(*) FROM jobs WHERE kind='inbox.dispatch'"), 0);
+
+    // A later attempt on the receiving engine cannot use the import review even when its
+    // outbox row has an orphaned pointer. Both attempts use the same manual clock time.
+    use chausar_connect::inbox::{OutboxEvent, OutboxMachine};
+    target
+        .db()
+        .write(|tx| {
+            tx.advance::<OutboxMachine>(&unsent.1, OutboxEvent::Send, None)?;
+            tx.execute("UPDATE inbox_outbox SET receipt_id=? WHERE id=?", [&unsent.2, &unsent.1])?;
+            tx.advance::<OutboxMachine>(&unsent.1, OutboxEvent::LoseTrack, None)?;
+            Ok(())
+        })
+        .unwrap();
+    let error = owner.call("inbox.settle_imported_reply", decision(&unsent.1, false)).await.unwrap_err();
+    assert_eq!(error.code, Code::Conflict);
+
     assert_eq!(count(&source, "SELECT count(*) FROM inbox_outbox WHERE receipt_id IS NOT NULL"), 2);
     assert_eq!(count(&source, "SELECT count(*) FROM inbox_outbox WHERE state='sending'"), 1);
     target.shutdown().await;

@@ -379,6 +379,9 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             "{MESSAGE_SELECT} WHERE m.thread_id=? AND m.workspace_id=? ORDER BY m.sent_at, m.received_at"
         ))?;
         let mut msgs = q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for m in &mut msgs {
+            super::imported::show_review(c, &ws, m)?;
+        }
         if t.channel == crate::adapters::whatsapp_device::ID && !t.group_chat {
             crate::adapters::whatsapp_device::replies::link(&mut msgs);
         }

@@ -81,11 +81,12 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         _ => routing::check(db, t, None),
     }
     .ok();
-    let connected = t
+    let connection = t
         .connection_id
         .as_deref()
         .and_then(|id| connection::get(db, &t.workspace_id, id).ok())
-        .is_some_and(|c| c.state == ConnectionState::Ready && c.connector == t.channel);
+        .filter(|c| c.state == ConnectionState::Ready && c.connector == t.channel);
+    let connected = connection.is_some();
     let can_contact = t
         .person_id
         .as_deref()
@@ -98,6 +99,11 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         params![t.id, t.workspace_id,dispatching],
         |r| r.get(0),
     )?;
+    let pending = pending
+        || match &connection {
+            Some(account) if route.is_some() => imported::chat_pending(db, t, account)?,
+            _ => false,
+        };
     // Sent context can be imported later than the incoming message it preceded.
     let order = if linked || t.channel == crate::adapters::teams::ID { "m.sent_at DESC," } else { "" };
     let mut q = db.prepare_cached(&format!(
