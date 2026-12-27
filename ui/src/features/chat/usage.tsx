@@ -1,14 +1,14 @@
 import { FoldVertical } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ContextUse } from "@/contracts";
-import { type Conversation, useAction, useOp } from "@/engine";
+import { type Conversation, type OpName, useAction, useHas, useOp } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
 import { Plan } from "@/features/ai/provider-row";
 import { t } from "@/i18n";
 import { Button, Dialog, Load } from "@/kit";
-import { useMay, useOwner } from "@/shell/role";
+import { useConversationAccess, useMay, useOwner } from "@/shell/role";
 
 function Reading({ row }: { row: ContextUse }) {
   const used = row.used_tokens.toLocaleString();
@@ -48,8 +48,17 @@ export function ChatUsage({
   const allowed = owner && mayList;
   const providers = useOp("providers.list", {}, { enabled: !!allowed, topics: ["providers"] });
   const mayRequest = useMay("conversations.compact");
-  const q = useOp("conversations.context", { id }, { topics: ["messages", "runs", "workspaces"] });
+  const compactNow = "conversations.compact_now" as OpName;
+  const hasCompactNow = useHas(compactNow);
+  const mayCompactNow = useMay(compactNow);
+  const access = useConversationAccess(chat);
+  const q = useOp(
+    "conversations.context",
+    { id },
+    { topics: ["conversations", "messages", "runs", "workspaces"] },
+  );
   const ask = useAction("conversations.compact");
+  const shorten = useAction(compactNow, { onSuccess: () => void q.refetch() });
   return (
     <Dialog
       open
@@ -132,6 +141,29 @@ export function ChatUsage({
                 </details>
               )}
               {data.policy && <ChatSummarySettings current={data.policy} />}
+              {hasCompactNow &&
+                mayCompactNow &&
+                access("chat") &&
+                (data as typeof data & { can_compact_now?: boolean }).can_compact_now && (
+                  <div className="grid gap-2">
+                    <p className="text-xs text-mute">
+                      {t("Summarize earlier messages now. This can use AI credits.")}
+                    </p>
+                    <Button
+                      icon={FoldVertical}
+                      busy={shorten.isPending}
+                      disabled={ask.isPending}
+                      onClick={() => shorten.mutate({ id })}
+                    >
+                      {t("Compact now")}
+                    </Button>
+                  </div>
+                )}
+              {shorten.isSuccess && (
+                <p role="status" className="text-sm text-fg2">
+                  {t("History shortened. Your messages stay here.")}
+                </p>
+              )}
               {mayRequest && data.can_compact && (
                 <div className="grid gap-2">
                   <p className="text-xs text-mute">
@@ -142,6 +174,7 @@ export function ChatUsage({
                   <Button
                     icon={FoldVertical}
                     busy={ask.isPending || (ask.isSuccess && q.isFetching)}
+                    disabled={shorten.isPending}
                     onClick={() =>
                       ask.mutate(
                         { id },

@@ -370,13 +370,14 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let first_new = asked.iter().map(|m| m.seq).min().unwrap_or(last + 1);
     // A remembered session starts after what it saw. Otherwise the past is everything before the
     // first new message.
-    let cut = if s.id.is_some() { s.seen_upto.min(last) } else { first_new - 1 };
+    let floor = message::context_floor(c, &conv.id)?;
+    let cut = if s.id.is_some() { s.seen_upto.min(last) } else { first_new - 1 }.max(floor);
 
     let (summary, upto): (Option<String>, i64) =
         c.query_row("SELECT summary, summary_upto FROM conversations WHERE id=?", [&conv.id], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;
-    let (summary, upto) = if upto > last { (None, 0) } else { (summary, upto) };
+    let (summary, upto) = if upto < floor || upto > last { (None, floor) } else { (summary, upto) };
     let mut history = vec![];
     let mut room = HISTORY_TOKENS;
     // Look one further back. Otherwise a chat with hundreds of small messages silently
@@ -407,10 +408,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
             .query_row(
                 &format!(
                     "SELECT id, seq FROM messages WHERE conversation_id=? AND sender IN ('owner','person')
-                AND seq<=? AND {} ORDER BY seq LIMIT 1",
+                AND seq>? AND seq<=? AND {} ORDER BY seq LIMIT 1",
                     message::AGENT_HISTORY
                 ),
-                params![conv.id, cut],
+                params![conv.id, floor, cut],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;

@@ -107,6 +107,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("conversations.create", Agents(Chat)),
         ("conversations.update", Agents(Chat)),
         ("conversations.branch", Agents(Chat)),
+        ("conversations.reset_context", Agents(Chat)),
+        ("conversations.compact_now", Agents(Chat)),
         ("conversations.discuss", Agents(Chat)),
         ("conversations.side_question", Agents(Chat)),
         ("conversations.pause", Agents(Manage)),

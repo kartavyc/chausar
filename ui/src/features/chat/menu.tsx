@@ -72,6 +72,9 @@ export function ConversationMenu({
   const review = useMayReview(c);
   const memoryService = useHas("memory.service_review");
   const clearHistory = useHas("conversations.clear");
+  const resetContext = "conversations.reset_context";
+  const hasReset = useHas(resetContext);
+  const reset = useAction(resetContext);
   const [memoryFor, setMemoryFor] = useState<string>();
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
@@ -213,6 +216,21 @@ export function ConversationMenu({
       hint: t("See how it goes here. Its schedule stays as it is."),
       onSelect: () => setWaitFor(id),
     },
+    hasReset &&
+      can(resetContext) &&
+      chats &&
+      c.kind === "direct" &&
+      !c.channel_id &&
+      !c.routine_run_id && {
+        label: t("New chat"),
+        icon: MessageSquarePlus,
+        onSelect: () =>
+          void confirm({
+            title: t("Start fresh in this chat?"),
+            about: t("Earlier messages stay visible. The agent starts with fresh context."),
+            action: t("New chat"),
+          }).then((yes) => yes && reset.mutate({ id })),
+      },
     side.enabled && {
       label: t("Ask something on the side"),
       icon: MessageSquareDashed,

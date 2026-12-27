@@ -62,6 +62,12 @@ pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.schema = None;
     run(c, t, false, 2, None, Mode::Ordinary).await
 }
+/// A text turn on the already selected client, including session-based programs.
+pub(crate) async fn text_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+    t.tools = None;
+    t.schema = None;
+    run(c, t, false, 1, Some(client), Mode::Ordinary).await
+}
 /// One harness turn for a structured answer, without inherited terminal or tools.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;

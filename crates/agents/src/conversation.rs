@@ -345,13 +345,56 @@ pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> R
         || db
             .prepare_cached(
                 "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations'
-            AND (kind IN ('cleared','deleted') OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
+            AND (kind IN ('cleared','deleted','context_reset') OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
             )?
             .exists(params![mark, chat])?)
 }
 
 pub fn last_seq(c: &Connection, id: &str) -> Result<i64> {
     Ok(c.query_row("SELECT coalesce(max(seq),0) FROM messages WHERE conversation_id=?", [id], |r| r.get(0))?)
+}
+
+pub(crate) fn context_busy(db: &Connection, chat: &Conversation) -> Result<bool> {
+    Ok(!chat.active.is_empty()
+        || chat.queued > 0
+        || !crate::session::open_turns(db, &chat.id, None)?.is_empty())
+}
+
+pub(crate) fn direct_context(db: &Connection, chat: &Conversation) -> Result<bool> {
+    Ok(chat.kind == ConversationKind::Direct
+        && chat.channel_id.is_none()
+        && chat.routine_run_id.is_none()
+        && !crate::queue::openai::private_chat(db, &chat.id)?)
+}
+
+fn reset_context(c: &Ctx, id: &str) -> Result<()> {
+    let ws = c.workspace()?;
+    c.write(|tx| {
+        let chat = in_workspace(tx, ws, id)?;
+        crate::access::check_chat(tx, ws, &crate::access::caller(tx), id)?;
+        if !direct_context(tx, &chat)? {
+            return Err(Error::invalid("Choose a one-to-one conversation to start fresh."));
+        }
+        if context_busy(tx, &chat)? {
+            return Err(Error::conflict("Wait for replies and queued messages before starting fresh."));
+        }
+        if last_seq(tx, id)? == message::context_floor(tx, id)? {
+            return Ok(());
+        }
+        // An earlier failed turn could otherwise resume with its saved inputs and tool results.
+        let retryable =
+            crate::run::many(tx, "conversation_id=? AND state IN ('failed','over_budget')", [id])?;
+        crate::run::flow::stop_all(tx, retryable, "New chat started.", false)?;
+        message::note(tx, ws, id, vec![Part::ContextReset])?;
+        // Keep earlier provider copies on record so a subsequent deletion can remove them.
+        tx.execute("DELETE FROM agent_sessions WHERE conversation_id=?", [id])?;
+        tx.execute(
+            "UPDATE conversations SET summary=NULL,summary_upto=?2 WHERE id=?1",
+            params![id, last_seq(tx, id)?],
+        )?;
+        tx.emit(NewEvent::new(ws, "conversations", "context_reset", id, json!({})))?;
+        Ok(())
+    })
 }
 
 pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> {
@@ -725,6 +768,16 @@ pub(crate) fn register(s: &mut Setup) {
     ] {
         o.add(Op::write(name, title), move |c: Ctx, i: ById| async move { set(&c, &i.id, event) });
     }
+    o.add(
+        Op::write("conversations.reset_context", "Start fresh in a conversation")
+            .ui_only()
+            .for_team()
+            .describe("Start fresh with the agent and keep all earlier messages in this conversation."),
+        |c: Ctx, i: ById| async move {
+            reset_context(&c, &i.id)?;
+            Ok(DONE)
+        },
+    );
     o.add(
         Op::new(Effect::Delete, "conversations.clear", "Clear a conversation")
             .ui_only()

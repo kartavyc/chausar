@@ -9,11 +9,12 @@ use crate::mark;
 use crate::message;
 use crate::run::Run;
 use crate::types::*;
-use chausar_kernel::{ById, Ctx, Op, Result, Setup};
-use chausar_providers::{Choice, Resolved};
+use chausar_kernel::{ById, Ctx, DONE, Error, NewEvent, Op, Result, Setup, Tx, new_id};
+use chausar_providers::{Choice, ProviderHub, Resolved};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 pub(crate) mod background;
 mod experiments;
@@ -188,14 +189,15 @@ fn prepare(
         })?;
     // Even an oversized request must remain intact. Keep every input still
     // being worked on, including an earlier one in a multi-message request.
+    let floor = message::context_floor(db, conversation)?;
     let protected: Option<i64> = db.query_row(
         &format!("SELECT min(seq) FROM (
-             SELECT max(seq) AS seq FROM messages WHERE conversation_id=?1 AND sender IN ('owner','person') AND {}
+             SELECT max(seq) AS seq FROM messages WHERE conversation_id=?1 AND seq>?2 AND sender IN ('owner','person') AND {}
              UNION ALL
              SELECT m.seq FROM runs r JOIN run_inputs i ON r.id=i.run_id JOIN messages m ON m.id=i.ref
              WHERE r.conversation_id=?1 AND m.conversation_id=?1 AND i.kind='message'
              AND r.state NOT IN ('done','stopped','failed'))", message::AGENT_HISTORY),
-        [conversation],
+        params![conversation, floor],
         |r| r.get(0),
     )?;
     let mut keep = KEEP;
@@ -223,6 +225,7 @@ fn prepare(
         return Ok(None);
     }
     let before = old
+        .filter(|_| upto >= floor)
         .filter(|s| !s.is_empty())
         .map(|s| format!("The summary so far:\n{}\n\n", mark::note("you", &s)))
         .unwrap_or_default();
@@ -252,6 +255,60 @@ pub async fn summarise(
     c.write(|tx| plan.save(tx, ws, conversation, &summary))
 }
 
+fn idle_direct_chat(c: &Ctx, tx: &Tx, id: &str) -> Result<conversation::Conversation> {
+    let ws = c.workspace()?;
+    let chat = conversation::in_workspace(tx, ws, id)?;
+    crate::access::check_chat(tx, ws, &crate::access::caller(tx), id)?;
+    if !conversation::direct_context(tx, &chat)? {
+        return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
+    }
+    if conversation::context_busy(tx, &chat)? {
+        return Err(Error::conflict("Wait for replies and queued messages before shortening this chat."));
+    }
+    Ok(chat)
+}
+
+async fn compact_now(c: &Ctx, id: &str) -> Result<()> {
+    let ws = c.workspace()?;
+    let hub =
+        c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
+    let (a, choice, plan, last, client) = c.write(|tx| {
+        let chat = idle_direct_chat(c, tx, id)?;
+        let [a] = chat.agent_ids.as_slice() else {
+            return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
+        };
+        let a = agent::in_workspace(tx, ws, a)?;
+        let choice = chat.choice.unwrap_or_else(|| Choice {
+            provider_id: a.profile.provider_id,
+            model: a.profile.model,
+            effort: a.profile.effort,
+        });
+        let plan =
+            prepare(tx, id, None)?.ok_or_else(|| Error::conflict("There is no more history to shorten."))?;
+        let client = hub.resolve_in(tx, ws, &choice)?;
+        Ok((a.id, choice, plan, conversation::last_seq(tx, id)?, client))
+    })?;
+    // Use an isolated request. A message arriving meanwhile can keep working with its original session.
+    let thought = brain::text_on(c, plan.request(&choice, Some(&a), &new_id("summary")), client).await?;
+    let summary = needed(&thought.text, "The summary is empty.")?;
+    c.write(|tx| {
+        idle_direct_chat(c, tx, id)?;
+        let messages_changed = tx
+            .prepare_cached(
+                "SELECT 1 FROM events WHERE seq>? AND workspace_id=? AND topic='messages'
+             AND kind IN ('created','updated','deleted') AND json_extract(data,'$.conversation_id')=?",
+            )?
+            .exists(params![plan.mark, ws, id])?;
+        if messages_changed || conversation::last_seq(tx, id)? != last || !plan.save(tx, ws, id, &summary)? {
+            return Err(Error::conflict("The chat changed while it was being shortened. Try again."));
+        }
+        // The next turn uses the saved summary. Keep the earlier provider copy eligible for deletion.
+        tx.execute("DELETE FROM agent_sessions WHERE conversation_id=?", [id])?;
+        tx.emit(NewEvent::new(ws, "conversations", "context_compacted", id, json!({})))?;
+        Ok(())
+    })
+}
+
 /// How full an agent's memory of a conversation is.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ContextUse {
@@ -273,6 +330,7 @@ pub struct ConversationContext {
     pub agents: Vec<ContextUse>,
     pub policy: policy::ContextPolicy,
     pub can_compact: bool,
+    pub can_compact_now: bool,
     /// Earlier messages, folded into a summary.
     pub summary: Option<String>,
     pub messages_summarised: u32,
@@ -321,6 +379,8 @@ fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             }
         }
         let can_compact = agents.iter().any(|a| !a.compact_next && (a.session || guess > KEEP as u64));
+        let can_compact_now = guess > KEEP as u64 && conversation::direct_context(db, &conv)?
+            && !conversation::context_busy(db, &conv)?;
         for a in conv.agent_ids {
             if agents.iter().all(|x| x.agent_id != a) {
                 agents.push(ContextUse {
@@ -330,12 +390,13 @@ fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                 });
             }
         }
+        let floor = message::context_floor(db, id)?;
         let (summary, n) = db.query_row(
-            "SELECT summary, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq<=c.summary_upto) FROM conversations c WHERE id=?",
-            [id],
+            "SELECT CASE WHEN summary_upto>=?2 THEN summary END, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>?2 AND m.seq<=c.summary_upto) FROM conversations c WHERE id=?1",
+            params![id, floor],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        Ok(ConversationContext { agents, policy: policy::read(db, &ws)?, can_compact, summary, messages_summarised: n })
+        Ok(ConversationContext { agents, policy: policy::read(db, &ws)?, can_compact, can_compact_now, summary, messages_summarised: n })
     })
 }
 
@@ -348,6 +409,15 @@ pub(crate) fn register(s: &mut Setup) {
             "How much of each agent's memory this conversation uses, and the summary of earlier parts.",
         ),
         |c: Ctx, i: ById| async move { usage(&c, &i.id) },
+    );
+    s.ops.add(
+        Op::write("conversations.compact_now", "Shorten a conversation now")
+            .ui_only().for_team()
+            .describe("Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript."),
+        |c: Ctx, i: ById| async move {
+            compact_now(&c, &i.id).await?;
+            Ok(DONE)
+        },
     );
     s.ops.add(
         Op::write("conversations.compact", "Make room in a long conversation").describe("Fold earlier messages into a summary, so agents keep the thread without rereading everything. Nothing is deleted.").ui_only().for_team(),

@@ -236,6 +236,8 @@ pub enum Part {
     Note {
         text: String,
     },
+    /// Earlier messages remain in the transcript but are outside active context.
+    ContextReset,
     /// From Chausar itself: a paid order that outlived the work, still open or how it ended.
     PaidMedia {
         media: chausar_kernel::paid_media::PaidMedia,
@@ -271,6 +273,7 @@ impl Part {
             Part::TeamPost { .. }
             | Part::AutomatedUpdate { .. }
             | Part::RoomDigest { .. }
+            | Part::ContextReset
             | Part::Thinking { .. }
             | Part::Tool { .. }
             | Part::Plan { .. }

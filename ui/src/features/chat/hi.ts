@@ -285,6 +285,14 @@ export const hi = {
   ...providerHelpHi,
   ...workingHi,
   "New chat": "नई चैट",
+  "Start fresh in this chat?": "इस चैट में नए सिरे से शुरू करें?",
+  "Earlier messages stay visible. The agent starts with fresh context.":
+    "पहले के संदेश दिखते रहेंगे। एजेंट नए संदर्भ के साथ शुरू करेगा।",
+  "New chat started here": "नई चैट यहाँ से शुरू हुई",
+  "Compact now": "अभी संक्षिप्त करें",
+  "Summarize earlier messages now. This can use AI credits.":
+    "पहले के संदेशों का सारांश अभी बनाएँ। इसमें एआई क्रेडिट लग सकते हैं।",
+  "History shortened. Your messages stay here.": "चैट का संदर्भ संक्षिप्त हो गया है। आपके संदेश यहीं हैं।",
   "Start a new chat": "नई चैट शुरू करें",
   "Agent dock": "एजेंट डॉक",
   "Keep a small chat above other windows": "बाकी विंडो के ऊपर एक छोटी चैट रखें",

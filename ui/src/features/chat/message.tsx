@@ -137,6 +137,18 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   // What it did before it was cut off stays in sight. Only the words that were said again are folded.
   const last = parts.at(-1);
   const firstTry = again && last?.type === "text" ? last : undefined;
+  if (parts.some(({ type }) => String(type) === "context_reset")) {
+    return (
+      <p
+        id={m.id}
+        className="mx-auto my-5 flex w-full max-w-[47rem] items-center gap-3 px-6 text-xs text-fg2"
+      >
+        <span aria-hidden className="h-px flex-1 bg-line" />
+        {t("New chat started here")}
+        <span aria-hidden className="h-px flex-1 bg-line" />
+      </p>
+    );
+  }
   const body =
     editing && mine && p.canChat ? (
       <EditMessage message={m} onClose={() => setEditing(false)} />

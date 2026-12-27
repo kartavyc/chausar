@@ -261,6 +261,11 @@ pub(crate) fn register(s: &mut Setup) {
                 if m.state == MessageState::Writing {
                     return Err(Error::conflict("That message is still being written. Stop it first."));
                 }
+                if matches!(m.parts.as_slice(), [Part::ContextReset]) {
+                    return Err(Error::conflict(
+                        "The marker keeps earlier messages outside the active chat.",
+                    ));
+                }
                 let roots = crate::queue::channel_routing::active_roots(tx, &m)?;
                 for root in &roots {
                     crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;

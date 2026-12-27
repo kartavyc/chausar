@@ -170,8 +170,18 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
 /// cap on consecutive agent turns. Branches give messages fresh ids.
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND (p.item='channel-routing' OR p.body->>'$.type' IN ('team_post','automated_update','room_digest')
+    AND (p.item='channel-routing' OR p.body->>'$.type' IN ('team_post','automated_update','room_digest','context_reset')
          OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
+
+pub(crate) fn context_floor(db: &Connection, id: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT coalesce((SELECT m.seq FROM messages m JOIN message_parts p ON p.message_id=m.id AND p.idx=0
+         WHERE m.conversation_id=? AND m.sender='chausar' AND p.body->>'$.type'='context_reset'
+         ORDER BY m.seq DESC LIMIT 1),0)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
 
 /// Model history between two positions, oldest first.
 pub fn range(
@@ -196,7 +206,8 @@ pub fn range(
          FROM messages WHERE conversation_id=? AND seq>? AND seq<=?
          AND {AGENT_HISTORY} ORDER BY seq DESC LIMIT ?"
     ))?;
-    let mut rows = q.query(params![conversation, after, upto, limit as i64])?;
+    let mut rows =
+        q.query(params![conversation, after.max(context_floor(c, conversation)?), upto, limit as i64])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
         let mut m = load(c, r)?.for_model();

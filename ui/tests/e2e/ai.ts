@@ -11,12 +11,15 @@ type Tool = { name: string; input: Record<string, unknown> };
 export type Answer = { text?: string; tool?: Tool; slow?: boolean };
 /** What it does when the person's newest message has these words: one step for each request, each with
  * what the tools of the steps before gave back. */
-export type Turn = { when: string; steps: ((out: unknown[]) => Answer | Promise<Answer>)[] };
+export type Turn = {
+  when: string;
+  steps: ((out: unknown[], disconnected: AbortSignal) => Answer | Promise<Answer>)[];
+};
 type Body = { model: string; input: unknown; tools?: { name?: string }[] };
 
 const LIST = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the list you asked for.`).join(" ");
 /** The step of a longer turn that comes next, when one was written for the newest message. */
-function step(body: Body, turns: Turn[]): Answer | Promise<Answer> | undefined {
+function step(body: Body, turns: Turn[], disconnected: AbortSignal): Answer | Promise<Answer> | undefined {
   const items = Array.isArray(body.input) ? (body.input as Record<string, unknown>[]) : [];
   const text = (i: number) => JSON.stringify(items[i]).normalize();
   for (const turn of turns.toReversed()) {
@@ -33,7 +36,7 @@ function step(body: Body, turns: Turn[]): Answer | Promise<Answer> | undefined {
       }
     });
     const next = turn.steps[out.length];
-    if (next) return next(given);
+    if (next) return next(given, disconnected);
   }
   return undefined;
 }
@@ -363,7 +366,11 @@ export class StandInAi {
 
   private async stream(body: Body, r: ServerResponse) {
     this.asked?.push(body);
-    const answer = (await step(body, this.turns)) ?? reply(body);
+    const disconnected = new AbortController();
+    r.once("close", () => {
+      if (!r.writableFinished) disconnected.abort();
+    });
+    const answer = (await step(body, this.turns, disconnected.signal)) ?? reply(body);
     if (r.destroyed) return;
     r.writeHead(200, { "content-type": "text/event-stream" });
     const send = (type: string, more: object) =>
