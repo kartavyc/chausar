@@ -1,6 +1,7 @@
-import { FileJson, Globe2, LockKeyhole, Upload } from "lucide-react";
+import { FileJson, FolderOpen, Globe2, LockKeyhole, Upload } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { McpServer } from "@/contracts";
+import { previous, scanPlugins, type Scan } from "./plugin-folder";
+import { PluginBrowser } from "./plugin-browser";
 import { useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Segmented, Waiting } from "@/kit";
@@ -53,8 +54,36 @@ function Picker({ close }: { close: () => void }) {
   const [reading, setReading] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const scan = useRef<AbortController | undefined>(undefined);
+  const [result, setResult] = useState<Scan>();
+  useLayoutEffect(
+    () => () => {
+      generation.current++;
+      scan.current?.abort();
+    },
+    [],
+  );
+  async function folder(files: FileList | null) {
+    if (!files?.length) return;
+    const current = ++generation.current;
+    scan.current?.abort();
+    const next = new AbortController();
+    scan.current = next;
+    setReading(true);
+    setPreview(undefined);
+    setResult(undefined);
+    // Snapshot before clearing the native file input, without retaining other files.
+    const found = await scanPlugins(files, next.signal);
+    if (current === generation.current) {
+      setResult(found);
+      setReading(false);
+    }
+  }
   async function read(files: FileList | null) {
     if (!files || !files.length) return;
+    scan.current?.abort();
+    setResult(undefined);
     const file = files[0];
     const current = ++generation.current;
     setReading(false);
@@ -70,15 +99,32 @@ function Picker({ close }: { close: () => void }) {
     }
   }
   const previewing = typeof preview === "object";
+  const library = typeof result === "object" ? result : undefined;
+  const lastTool = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (!previewing && library) lastTool.current?.focus();
+  }, [previewing, library]);
   return (
     <Dialog
       open
       onOpenChange={(value) => !value && close()}
-      title={previewing ? t("Review web tool") : t("Import plugin")}
+      title={previewing ? t("Review web tool") : library ? t("Tools in this folder") : t("Import plugin")}
     >
+      {library && (
+        <div hidden={previewing}>
+          <PluginBrowser
+            folder={library}
+            choose={(plan, button) => {
+              lastTool.current = button;
+              setPreview(plan);
+            }}
+            reset={() => setResult(undefined)}
+          />
+        </div>
+      )}
       {previewing ? (
-        <Review plan={preview} close={close} reset={() => setPreview(undefined)} />
-      ) : (
+        <Review fromFolder={!!library} plan={preview} close={close} reset={() => setPreview(undefined)} />
+      ) : library ? null : (
         <div className="space-y-4">
           <div
             onDragOver={(e) => e.preventDefault()}
@@ -106,6 +152,40 @@ function Picker({ close }: { close: () => void }) {
               {t("Choose plugin file")}
             </Button>
           </div>
+          {"webkitdirectory" in HTMLInputElement.prototype && (
+            <div className="flex flex-col items-start gap-2">
+              <input
+                aria-label={t("Plugin folder")}
+                type="file"
+                hidden
+                multiple
+                ref={folderInput}
+                {...{ webkitdirectory: "" }}
+                onChange={(e) => {
+                  void folder(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <Button icon={FolderOpen} disabled={reading} onClick={() => folderInput.current?.click()}>
+                {t("Browse a folder")}
+              </Button>
+              <p className="text-sm text-mute">
+                {t(
+                  "Choose a plugins folder to search up to 512 plugin.json files on this device. Nothing is added until you choose a tool.",
+                )}
+              </p>
+            </div>
+          )}
+          {result === "large" && (
+            <p role="alert">
+              {t(
+                "Choose a smaller folder with at most 4,096 files and 512 plugin.json files totalling 8 MB or less.",
+              )}
+            </p>
+          )}
+          {result === "empty" && (
+            <p role="alert">{t("No plugin.json files found. Choose a plugins folder.")}</p>
+          )}
           {preview && (
             <p role="alert" className="text-fail">
               {problem(preview)}
@@ -122,18 +202,17 @@ function Picker({ close }: { close: () => void }) {
   );
 }
 
-function previous(servers: McpServer[], plan: PluginPlan) {
-  return servers.find((s) => {
-    if (s.state === "removed" || s.account_of || s.transport.kind !== "http") return false;
-    try {
-      return new URL(s.transport.url).href.replace(/\/+$/, "") === plan.url.replace(/\/+$/, "");
-    } catch {
-      return false;
-    }
-  });
-}
-
-function Review({ plan, close, reset }: { plan: PluginPlan; close: () => void; reset: () => void }) {
+function Review({
+  plan,
+  close,
+  reset,
+  fromFolder,
+}: {
+  fromFolder: boolean;
+  plan: PluginPlan;
+  close: () => void;
+  reset: () => void;
+}) {
   const ws = useWorkspace();
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
   const call = useCall();
@@ -143,9 +222,11 @@ function Review({ plan, close, reset }: { plan: PluginPlan; close: () => void; r
   const [invalid, setInvalid] = useState(false);
   const live = useRef(false);
   const submitting = useRef(false);
+  const address = useRef<HTMLParagraphElement>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   useLayoutEffect(() => {
     live.current = true;
+    address.current?.focus();
     return () => {
       live.current = false;
     };
@@ -220,7 +301,7 @@ function Review({ plan, close, reset }: { plan: PluginPlan; close: () => void; r
           <Globe2 aria-hidden size={22} />
         </span>
         <div className="min-w-0">
-          <p className="break-all text-base font-semibold" dir="ltr">
+          <p tabIndex={-1} ref={address} className="break-all text-base font-semibold" dir="ltr">
             {plan.host}
           </p>
           <p className="mt-1 break-all text-sm text-fg2" dir="ltr">
@@ -310,7 +391,7 @@ function Review({ plan, close, reset }: { plan: PluginPlan; close: () => void; r
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button disabled={busy} onClick={reset}>
-          {t("Choose another file")}
+          {fromFolder ? t("Back to tools") : t("Choose another file")}
         </Button>
         {!existing && (
           <Button kind="primary" disabled={!list.data || !!list.error} busy={busy} onClick={() => void add()}>

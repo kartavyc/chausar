@@ -12,7 +12,7 @@ const entry = {
 async function review(page: Page, server: object = entry) {
   await page.getByRole("button", { name: "Import plugin", exact: true }).click();
   const picker = page.getByRole("dialog");
-  await picker.locator("input[type=file]").setInputFiles({
+  await picker.getByLabel("Plugin file", { exact: true }).setInputFiles({
     name: "plugin.json",
     mimeType: "application/json",
     buffer: Buffer.from(
