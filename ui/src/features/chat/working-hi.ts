@@ -1,4 +1,6 @@
 export const workingHi = {
+  "Waiting for {team}": "{team} का इंतज़ार है",
+  "{name} ({task})": "{name} ({task})",
   "Working together": "साथ मिलकर काम",
   "Previous groups": "पिछले समूह",
   "Next groups": "अगले समूह",

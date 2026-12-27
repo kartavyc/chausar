@@ -1,11 +1,11 @@
 /** Chausar agents working together, using one small snapshot per group of conversations. */
 import { ArrowUpRight, ChevronRight, Square } from "lucide-react";
 import { useState } from "react";
-import type { HelperJob, HelperScope } from "@/contracts";
+import type { Agent, HelperJob, HelperScope, Wait } from "@/contracts";
 import { type Conversation, type Run, useOp, useAction } from "@/engine";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { agentName, cleanText } from "@/features/agents/names";
-import { t, tn } from "@/i18n";
+import { locale, t, tn } from "@/i18n";
 import { Button, Dialog, Elapsed, ErrorNote, Load, StateLabel, Textarea, Time, cx } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
@@ -16,6 +16,47 @@ const topics = ["tasks", "messages", "agents", "conversations"];
 const active = (j: HelperJob) => ["working", "queued", "checking", "waiting", "blocked"].includes(j.state);
 const needs = (j: HelperJob) => ["failed", "blocked", "over_budget"].includes(j.state);
 const status = (j: HelperJob) => cleanText(j.step || j.preview);
+
+export function useHelperGroups(scope: HelperScope, enabled = true) {
+  const may = useMay("runs.helpers");
+  const results = useOp("runs.helpers", scope, { enabled: may && enabled, topics });
+  return may && enabled ? results : null;
+}
+
+// A task can change hands. Its title and old attempts cannot identify who owes a reply.
+export function waitingFor(
+  parent: string,
+  waits: Wait[],
+  jobs: HelperJob[],
+  agents: ReadonlyMap<string, Agent>,
+) {
+  const children = new Map<string, HelperJob>();
+  for (const job of jobs) {
+    if (job.parent_run_id !== parent || !active(job)) continue;
+    children.set(`run:${job.id}`, job);
+    if (job.task_id) children.set(`task:${job.task_id}`, job);
+  }
+  const team: string[] = [];
+  const reasons: string[] = [];
+  for (const wait of waits) {
+    const child = wait.kind === "task" && children.get(wait.key);
+    const agent = child && agents.get(child.agent_id);
+    if (child && agent) {
+      const name = agentName(agent);
+      // Direct messages already include a name in their wait title.
+      team.push(
+        child.task_id || child.title === wait.title
+          ? t("{name} ({task})", { name, task: cleanText(wait.title) })
+          : name,
+      );
+    } else {
+      reasons.push(cleanText(wait.title));
+    }
+  }
+  if (team.length)
+    reasons.push(t("Waiting for {team}", { team: new Intl.ListFormat(locale()).format(team) }));
+  return reasons.filter(Boolean).join(" · ");
+}
 
 export function ChatHelpers({ conversation }: { conversation: Conversation }) {
   return <Groups scope={{ scope: "chat", id: conversation.id }} />;
@@ -32,9 +73,8 @@ export function WorkHelpers() {
 
 function Groups({ scope, move }: { scope: HelperScope; move?: (n: number) => void }) {
   const [focus, show] = useState<string>();
-  const may = useMay("runs.helpers");
-  const results = useOp("runs.helpers", scope, { enabled: may, topics });
-  if (!may) return null;
+  const results = useHelperGroups(scope);
+  if (!results) return null;
   const groups = results.data?.groups ?? [];
   const offset = scope.scope === "active" ? scope.offset : 0;
   const compact = scope.scope === "chat";
@@ -207,7 +247,7 @@ function Details({
   const name = agentName(agent);
   const step = useRunStep(active(job) ? job.conversation_id : "").get(job.id)?.step;
   const outcome = job.state === "done" ? r?.result : undefined;
-  const waiting = r?.waiting.map((w) => w.title).join(" · ");
+  const waiting = r && waitingFor(job.id, r.waiting, jobs, byId);
   const notice = cleanText(r?.stuck || r?.error?.message || waiting || step || job.step);
   const link = (path: string) => {
     close();

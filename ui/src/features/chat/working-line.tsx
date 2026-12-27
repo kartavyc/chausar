@@ -7,8 +7,9 @@ import { go } from "@/shell/router";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import type { useRunStep } from "./live";
-import { agentName } from "@/features/agents/names";
+import { agentName, cleanText } from "@/features/agents/names";
 import { ownerConnects, useMayConnectAI } from "@/features/ai/where";
+import { useHelperGroups, waitingFor } from "./helpers";
 import { busy, progress } from "./progress";
 
 export function WorkingLine({
@@ -24,20 +25,30 @@ export function WorkingLine({
   const mayConnect = useMayConnectAI();
   const { state, run } = progress(conversation, asleep, byId);
   const whole = useOp("runs.get", { id: run?.id ?? "" }, { enabled: Boolean(run) });
+  const held = state === "waiting" ? (whole.data?.waiting ?? []) : [];
+  const family = useHelperGroups(
+    { scope: "chat", id: conversation.id },
+    held.some((w) => w.kind === "task"),
+  );
   // Standing already has the explanation and Resume button for a paused chat.
   if (!run || state === "paused") return null;
   const others = conversation.active.filter((r) => r !== run && busy(r)).length;
   const name = agentName(byId.get(run.agent_id));
   const step = steps.get(run.id)?.step ?? whole.data?.plan.find((s) => s.state === "active")?.text;
-  const held = state === "waiting" ? (whole.data?.waiting ?? []) : [];
   const ai = held.find((w) => w.kind === "provider");
   const aiNeedsYou = Boolean(ai && !ai.until);
   const forYou =
     aiNeedsYou || held.some((w) => w.kind === "approval" || w.kind === "owner" || w.kind === "connection");
   const line = () => {
     switch (state) {
-      case "waiting":
-        return ai?.title ?? (forYou ? t("Waiting for you") : (run.waiting_for[0] ?? t("Waiting")));
+      case "waiting": {
+        if (!held.length) return run.waiting_for.map(cleanText).join(" · ") || t("Waiting");
+        const visible = held.filter((w) => w.kind === "task" || w.kind === "time" || w.kind === "provider");
+        const summary = waitingFor(run.id, visible, family?.data?.groups.flat() ?? [], byId);
+        return (
+          [forYou && !aiNeedsYou && t("Waiting for you"), summary].filter(Boolean).join(" · ") || t("Waiting")
+        );
+      }
       case "asleep":
         return t("{name} starts when this business is switched on", { name });
       case "agentPaused":
@@ -68,7 +79,14 @@ export function WorkingLine({
       ) : (
         <Working size={17} />
       )}
-      <span className={cx("min-w-0 flex-1", !ai && state !== "blocked" && "truncate")}>
+      <span
+        className={cx(
+          "min-w-0 flex-1",
+          state === "waiting"
+            ? "max-h-[16dvh] overflow-y-auto wrap-anywhere"
+            : state !== "blocked" && "truncate",
+        )}
+      >
         {line()}
         {!asleep && others > 0 && <span className="text-mute"> {t("and {n} more", { n: others })}</span>}
       </span>
