@@ -201,6 +201,7 @@ test("said words land in the box, to correct before sending", async ({ page, fre
   await page.getByRole("button", { name: "Dictate" }).click();
 
   await expect(page.getByRole("status").filter({ hasText: "Listening" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Stop( listening)?$/ })).toHaveCount(1);
   await picture(page, "dictating");
   await expect(box).toHaveValue(
     realSpeech ? /^please send the long list[.!]?$/i : "Please send the long list.",

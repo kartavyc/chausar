@@ -88,7 +88,6 @@ export function useVoice({ draftKey, add }: { draftKey: string; add: (text: stri
     stage: inflight ? "writing" : mode ? stage : "off",
     level,
     problem,
-    end,
     dictate: () => (mode ? end() : void begin()),
   } as const;
 }
@@ -191,11 +190,6 @@ export function VoiceLine({ v }: { v: ReturnType<typeof useVoice> }) {
           t("Listening")
         )}
       </span>
-      {v.mode && (
-        <Button size="sm" kind="ghost" onClick={v.end} className="touch:h-9">
-          <StopIcon size={10} fill="currentColor" aria-hidden /> {t("Stop")}
-        </Button>
-      )}
     </div>
   );
 }

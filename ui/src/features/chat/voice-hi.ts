@@ -46,6 +46,7 @@ export const voiceHi = {
   "Speak for up to one minute. Stop to review your words.": "एक मिनट तक बोलें। जाँचने के लिए रिकॉर्डिंग रोकें।",
   "Talk key": "बोलने की कुंजी",
   "Dictation language": "बोलने की भाषा",
+  "Dictate in English": "अंग्रेज़ी में बोलकर लिखें",
   "Use app language": "ऐप की भाषा",
   "This speech model supports English only. Choose English or a multilingual model.":
     "इस मॉडल से सिर्फ़ अंग्रेज़ी लिख सकते हैं। अंग्रेज़ी या कई भाषाओं वाला मॉडल चुनें।",

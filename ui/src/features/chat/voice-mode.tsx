@@ -257,7 +257,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
                   {!settings && <DictationLanguage value={v.language} choose={v.setLanguage} />}
                 </div>
               ) : !settings ? (
-                <VoiceSetup inCall />
+                <VoiceSetup call={v} />
               ) : null
             ) : (
               !settings && (

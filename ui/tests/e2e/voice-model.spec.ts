@@ -112,7 +112,7 @@ async function setup(
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: hindi ? "वॉइस मोड" : "Voice mode" });
   const picker = button(page, hindi ? "मौजूदा मॉडल चुनें" : "Choose existing model");
-  await expect(dialog.getByRole("button", { name: /148 MB/ })).toBeVisible();
+  if (!hindi) await expect(dialog.getByRole("button", { name: /148 MB/ })).toBeVisible();
   return {
     dialog,
     picker,
@@ -211,17 +211,21 @@ test("Hindi setup can choose English on the device without enabling paid speech"
   const ws = await app.workspace("Studio");
   await page.setViewportSize({ width: 390, height: 760 });
   const { dialog, picker, picked, select, forbidden } = await setup(page, app, ws, true, true);
-  await expect(picker).toBeInViewport({ ratio: 1 });
   await expect(dialog).toContainText("अभी डिवाइस पर Chausar सिर्फ़ अंग्रेज़ी समझता है।");
+  await expect(picker).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /148 MB/ })).toHaveCount(0);
+  await expect(dialog.getByRole("radio", { name: "OpenAI" })).toHaveAttribute("aria-checked", "false");
+  expect(forbidden).toEqual([]);
+  await page.screenshot({ path: info.outputPath("language-hi.png"), animations: "disabled" });
+  await button(page, "अंग्रेज़ी में बोलकर लिखें").press("Enter");
+  await expect(picker).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("button", { name: /148 MB/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("model-hi.png"), animations: "disabled" });
   select(async () => 14);
   await picker.press("Enter");
-  const input = dialog.getByRole("combobox", { name: "बोलने की भाषा" });
-  await expect(input).toBeVisible();
-  await expect(button(page, "बात शुरू करें")).toHaveCount(0);
-  await input.selectOption("en");
   await expect(button(page, "बात शुरू करें")).toBeVisible();
   await expect(dialog.getByText("इसी डिवाइस पर आवाज़ से टेक्स्ट")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", /^hi/);
   expect(picked).toEqual([{ server: app.url, workspace: ws, hindi: true }]);
   expect(await page.evaluate(() => sessionStorage.getItem("microphone"))).toBeNull();
   expect(forbidden).toEqual([]);

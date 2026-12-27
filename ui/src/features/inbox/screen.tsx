@@ -657,7 +657,7 @@ function Composer({
             }
           />
         )}
-        {maySpeak && !busy && <VoiceButtons v={voice} />}
+        {maySpeak && (!busy || voice.mode) && <VoiceButtons v={voice} />}
         {before && (
           <Button
             size="sm"

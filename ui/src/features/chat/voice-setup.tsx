@@ -4,12 +4,17 @@ import { useAction, useOp, useCurrentServer } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Segmented, Spinner, Switch, confirm, useStore } from "@/kit";
 import { useMay } from "@/shell/role";
-import { canHear, speechLanguage } from "./voice";
+import { listenIn, speechLanguage, type SpeechLanguage } from "./voice";
 import { VoiceModel } from "./voice-model";
 import { DictationLanguage } from "./speech-language";
 
-export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
-  const language = useStore(speechLanguage).value;
+export function VoiceSetup({
+  call,
+}: {
+  call?: { language: SpeechLanguage; setLanguage: (language: SpeechLanguage) => void };
+}) {
+  const saved = useStore(speechLanguage).value;
+  const language = call?.language ?? saved;
   const server = useCurrentServer();
   const host = new URL(server.url).hostname;
   const local =
@@ -32,13 +37,13 @@ export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
   return (
     <div
       className={
-        inCall
+        call
           ? "flex w-full max-w-md flex-col gap-3 text-sm"
           : "flex w-80 max-w-full flex-col gap-3 p-1 text-sm"
       }
     >
-      {!inCall && <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>}
-      {!inCall && <DictationLanguage value={language} />}
+      {!call && <h2 className="font-semibold">{t("Speaking to Chausar")}</h2>}
+      <DictationLanguage value={language} choose={call?.setLanguage} />
       {!local && <p className="text-fg2">{t("Audio goes to {host} for transcription.", { host })}</p>}
       <Segmented
         label={t("Where speech is written down")}
@@ -77,15 +82,28 @@ export function VoiceSetup({ inCall = false }: { inCall?: boolean }) {
       ) : (
         <>
           {s.leaves && <p className="text-fg2">{t(s.leaves)}</p>}
-          {s.ready ? (
+          {!s.hindi && listenIn(language) === "hi" ? (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-fg2">
+                {t("For now, Chausar’s on-device transcription supports English only.")}
+              </p>
+              <Button
+                size="sm"
+                onClick={() => {
+                  speechLanguage.set({ value: "en" });
+                  call?.setLanguage("en");
+                }}
+              >
+                {t("Dictate in English")}
+              </Button>
+            </div>
+          ) : s.ready ? (
             <p className="text-fg2">
-              {canHear(s, language)
-                ? t(
-                    s.hindi
-                      ? "Ready. Press the microphone and speak."
-                      : "Ready. Press the microphone and speak English.",
-                  )
-                : t("For now, Chausar’s on-device transcription supports English only.")}
+              {t(
+                s.hindi
+                  ? "Ready. Press the microphone and speak."
+                  : "Ready. Press the microphone and speak English.",
+              )}
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
