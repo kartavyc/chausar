@@ -2556,6 +2556,1880 @@
         "upstream": [
           "packages/adapters/src/approvals/approval-effect.ts"
         ]
+      },
+      {
+        "id": "RZ-045",
+        "area": "Desktop",
+        "name": "Choose and probe a server on first launch",
+        "status": "partial",
+        "file": "ui/tests/e2e/invitation.spec.ts",
+        "note": "A fresh desktop can accept an invitation to another engine and retain its local login. The initial cloud, local or existing server chooser with a separate connection check is different.",
+        "upstream": [
+          "apps/desktop/src/main/setup/setup-config.ts",
+          "apps/desktop/src/main/setup/probe-server.ts"
+        ]
+      },
+      {
+        "id": "RZ-046",
+        "area": "Desktop",
+        "name": "Keep multiple servers open and focus an existing window",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-computers.spec.ts",
+        "note": "Switch saved computers in one window without losing its drafts. Reusing the window for a server already open elsewhere still needs a native check.",
+        "upstream": [
+          "apps/desktop/src/main/windows/server-windows.ts",
+          "apps/desktop/src/main/windows/server-switch.ts"
+        ]
+      },
+      {
+        "id": "RZ-047",
+        "area": "Desktop",
+        "name": "Start a private server on this computer",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/engine.rs",
+        "note": "The desktop starts or attaches to a bundled engine and supervises it. Provisioning Docker or a local VM for bot computers is outside that setup.",
+        "upstream": [
+          "apps/desktop/src/main/this-computer/local-stack.ts",
+          "apps/desktop/src/main/this-computer/native-stack.ts"
+        ]
+      },
+      {
+        "id": "RZ-048",
+        "area": "Desktop",
+        "name": "Quit while leaving work running or stop the local server",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "Quit offers to leave work running, stop everything or cancel. Shutdown with busy jobs and subsequent relaunch on each OS remain unverified.",
+        "upstream": [
+          "apps/desktop/src/main/this-computer/stop-local-stack.ts",
+          "apps/desktop/src/main/windows/app-menu.ts"
+        ]
+      },
+      {
+        "id": "RZ-049",
+        "area": "Desktop",
+        "name": "Make the local server reachable from a phone",
+        "status": "partial",
+        "file": "crates/server/tests/devices.rs",
+        "note": "Pairing issues a single-use code and supports revocation. A desktop switch that selects a LAN interface or HTTPS origin and configures reachability is missing.",
+        "upstream": [
+          "apps/desktop/src/main/this-computer/phone-access.ts"
+        ]
+      },
+      {
+        "id": "RZ-050",
+        "area": "Desktop",
+        "name": "Open a deep link on a second launch",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "The shell handles open and pairing routes on another launch. Choosing a running server by origin and routing an installed page app need separate handling.",
+        "upstream": [
+          "apps/desktop/src/main/windows/deep-link.ts",
+          "apps/desktop/src/main/windows/second-instance.ts"
+        ]
+      },
+      {
+        "id": "RZ-051",
+        "area": "Desktop",
+        "name": "Sign in to the desktop through an organization’s browser login",
+        "status": "missing",
+        "file": "ui/tests/e2e/account-access.spec.ts",
+        "note": "The nearby flow signs out a paired login and manages local access. No desktop SSO code exchange that restores an organization session was found.",
+        "upstream": [
+          "apps/desktop/src/main/auth/sso-browser.ts",
+          "apps/desktop/src/main/windows/sso-browser-support.ts"
+        ]
+      },
+      {
+        "id": "RZ-052",
+        "area": "Desktop",
+        "name": "Limit native permission requests to the intended window",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/permissions.rs",
+        "note": "Microphone access is restricted to installed app windows. The shell treats remote engines as data, so Electron’s server-origin rules for capture and notifications do not map directly.",
+        "upstream": [
+          "apps/desktop/src/main/auth/session-permissions.ts"
+        ]
+      },
+      {
+        "id": "RZ-053",
+        "area": "Desktop",
+        "name": "Recover when a server goes offline",
+        "status": "partial",
+        "file": "ui/src/shell/connection.tsx",
+        "note": "The connection screen explains outages and offers immediate retry. Recovery from a failed initial document load with a bounded native retry count remains unverified.",
+        "upstream": [
+          "apps/desktop/src/main/windows/offline-recovery.ts"
+        ]
+      },
+      {
+        "id": "RZ-054",
+        "area": "Desktop",
+        "name": "Recover a window after repeated renderer crashes",
+        "status": "partial",
+        "file": "ui/tests/e2e/broken.spec.ts",
+        "note": "Startup and rendering exceptions have a recovery screen. That needs a running webview. A native reload budget and prompt after process death are missing from this evidence.",
+        "upstream": [
+          "apps/desktop/src/main/windows/renderer-recovery.ts"
+        ]
+      },
+      {
+        "id": "RZ-055",
+        "area": "Desktop",
+        "name": "Ask from the tray and reopen recent bots",
+        "status": "partial",
+        "file": "ui/tests/e2e/dock.spec.ts",
+        "note": "The compact dock can pin an agent and return to its chat. A tray list of recently active bots with focus returned to the right composer remains a separate workflow.",
+        "upstream": [
+          "apps/desktop/src/main/system/tray-quick-ask.ts"
+        ]
+      },
+      {
+        "id": "RZ-056",
+        "area": "Desktop",
+        "name": "Aggregate unread chats in the dock badge",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/lib.rs",
+        "note": "The native badge counts items needing attention. It does not establish a sum of unread conversations across open server windows.",
+        "upstream": [
+          "apps/desktop/src/main/system/badge.ts",
+          "apps/desktop/src/main/system/tray-quick-ask.ts"
+        ]
+      },
+      {
+        "id": "RZ-057",
+        "area": "Desktop",
+        "name": "Open the target chat from a desktop push",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/notify.rs",
+        "note": "Local Mac notices handle clicks and recheck access. APNs registration, cold launch into a server-specific chat and equivalent clicks on other systems are unverified.",
+        "upstream": [
+          "apps/desktop/src/main/system/desktop-push.ts",
+          "apps/desktop/src/main/windows/server-windows.ts"
+        ]
+      },
+      {
+        "id": "RZ-058",
+        "area": "Desktop",
+        "name": "Route application menu shortcuts to the focused window",
+        "status": "partial",
+        "file": "ui/tests/e2e/mac-menu.spec.ts",
+        "note": "The Mac menu follows the focused window and respects custom bindings. The simulated bridge does not establish native key handling on every platform or the same command set.",
+        "upstream": [
+          "apps/desktop/src/main/windows/app-menu.ts",
+          "apps/web/src/pages/shell/shell-shortcuts.ts"
+        ]
+      },
+      {
+        "id": "RZ-059",
+        "area": "Desktop",
+        "name": "Download an update in the background and restart",
+        "status": "partial",
+        "file": "apps/desktop/src-tauri/src/updates.rs",
+        "note": "A configured release supports explicit checks and guards restart against active work. Automatic launch checks and background downloads are outside the manual check flow.",
+        "upstream": [
+          "apps/desktop/src/main/updates/auto-update.ts",
+          "apps/desktop/src/main/windows/app-menu.ts"
+        ]
+      },
+      {
+        "id": "RZ-060",
+        "area": "Desktop",
+        "name": "Dictate locally without a voice provider",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-model.spec.ts",
+        "note": "An owner can supply a local speech model and recover from a bad selection. The Mac system recognizer and automatic restart at pauses are different paths.",
+        "upstream": [
+          "apps/desktop/src/main/system/system-speech.ts",
+          "apps/desktop/src/main/point-ask/local-speech.ts"
+        ]
+      },
+      {
+        "id": "RZ-061",
+        "area": "Computer",
+        "name": "Ask about a region selected outside the app",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-screen.spec.ts",
+        "note": "An opt-in Mac shortcut opens a private draft with a selection that can be covered before Send. The simulated capture does not prove overlay placement on multiple displays or other systems.",
+        "upstream": [
+          "apps/desktop/src/main/point-ask/point-trigger.ts",
+          "apps/desktop/src/main/point-ask/point-capture.ts"
+        ]
+      },
+      {
+        "id": "RZ-062",
+        "area": "Computer",
+        "name": "Pick a UI element with its role and surrounding text",
+        "status": "missing",
+        "file": "apps/desktop/src-tauri/src/screen.rs",
+        "note": "The selection picker takes pixels. No equivalent chat picker was found for a native element and its context that refuses protected elements and private surfaces before attachment.",
+        "upstream": [
+          "apps/desktop/src/main/point-ask/point-target.ts",
+          "apps/desktop/src/main/point-ask/point-session.ts"
+        ]
+      },
+      {
+        "id": "RZ-063",
+        "area": "Computer",
+        "name": "Grant live access to just the window being discussed",
+        "status": "partial",
+        "file": "crates/computer/tests/computer.rs",
+        "note": "The owner can allow and revoke control of selected apps. A temporary grant issued by the active question panel and bound to one picked window is missing.",
+        "upstream": [
+          "apps/desktop/src/main/point-ask/point-controller.ts",
+          "apps/desktop/src/main/this-computer/host-screen.ts"
+        ]
+      },
+      {
+        "id": "RZ-064",
+        "area": "Computer",
+        "name": "Offer a paired desktop as an extra computer to a remote bot",
+        "status": "partial",
+        "file": "ui/tests/e2e/computer-home.spec.ts",
+        "note": "Host permissions, activity and stopping a session are visible locally. Pairing a client does not establish a second execution host available to a remote bot alongside its own sandbox.",
+        "upstream": [
+          "apps/desktop/src/main/this-computer/computer-access.ts",
+          "apps/desktop/src/main/this-computer/host-computer.ts"
+        ]
+      },
+      {
+        "id": "RZ-065",
+        "area": "Computer",
+        "name": "Relay selected browser destinations through a paired desktop",
+        "status": "partial",
+        "file": "crates/browser/src/network.rs",
+        "note": "A new browser profile can use one fixed proxy. There is no matching per-hostname paired-device relay or choice of cloud routing when the device starts offline.",
+        "upstream": [
+          "packages/adapters/src/devices/transport/browser-egress-relay.ts",
+          "packages/adapters/src/computers/host/browser-egress-destination.ts"
+        ]
+      },
+      {
+        "id": "RZ-066",
+        "area": "Computer",
+        "name": "Opt individual signed-in Chrome sites into sync",
+        "status": "missing",
+        "file": "ui/tests/e2e/chrome-panel.spec.ts",
+        "note": "The side panel pairs to a workspace and can be revoked. It does not offer selected-site cookie and storage synchronization, manual resync or a pending disconnect queue for that data.",
+        "upstream": [
+          "apps/chrome/popup.html",
+          "apps/chrome/worker.js"
+        ]
+      },
+      {
+        "id": "RZ-067",
+        "area": "Connections",
+        "name": "Connect a custom server directly from a chat",
+        "status": "partial",
+        "file": "ui/tests/e2e/tool-access.spec.ts",
+        "note": "Chat can start setup with credentials kept apart from the address. Assigning access to just the requesting bot from the same card still needs comparison.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-server-tool.ts",
+          "apps/api/src/integrations/assign-mcp-server.ts"
+        ]
+      },
+      {
+        "id": "RZ-068",
+        "area": "Connections",
+        "name": "Continue the original work after connecting an account",
+        "status": "partial",
+        "file": "crates/agents/tests/connection_wait.rs",
+        "note": "The waiting run checks the requested workspace and account, including early sign-in and cancellation. A separate follow-up task with a new run after connection has different semantics.",
+        "upstream": [
+          "apps/api/src/integrations/connection-follow-up.ts"
+        ]
+      },
+      {
+        "id": "RZ-069",
+        "area": "Connections",
+        "name": "Register an OAuth client or supply an existing one",
+        "status": "partial",
+        "file": "crates/connect/tests/mcp_oauth.rs",
+        "note": "The local authorization fixture covers registration and owner-supplied clients. Replacing an incompatible registration after the callback address changes is unverified.",
+        "upstream": [
+          "packages/adapters/src/mcp/oauth/mcp-oauth-dcr.ts",
+          "packages/adapters/src/mcp/mcp-server-health.ts"
+        ]
+      },
+      {
+        "id": "RZ-070",
+        "area": "Connections",
+        "name": "Return from MCP sign-in to the desktop",
+        "status": "partial",
+        "file": "ui/tests/e2e/plugin-sign-in.spec.ts",
+        "note": "The UI checks the sign-in site and drops late results. Dispatch from a system browser back to the correct native window with two active servers remains unverified.",
+        "upstream": [
+          "apps/desktop/src/main/auth/mcp-browser-auth.ts",
+          "apps/desktop/src/main/auth/oauth-callback.ts"
+        ]
+      },
+      {
+        "id": "RZ-071",
+        "area": "Connections",
+        "name": "Authorize the GitHub MCP preset with a device code",
+        "status": "missing",
+        "file": "crates/connect/src/mcp_oauth.rs",
+        "note": "The MCP sign-in path opens a browser and listens for a loopback return. No GitHub MCP device-code prompt and polling flow was found there.",
+        "upstream": [
+          "packages/core/src/integrations/mcp-source-presets.ts",
+          "apps/api/src/integrations/mcp-device-flow.ts"
+        ]
+      },
+      {
+        "id": "RZ-072",
+        "area": "Connections",
+        "name": "Offer a reconnect card after a tool loses authorization",
+        "status": "partial",
+        "file": "ui/tests/e2e/requested-account.spec.ts",
+        "note": "A request can direct the owner back to the intended account without substituting a mailbox. Deduplicating repeated MCP failures and offering a fresh card after a second outage remain unverified.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-reconnect-card.ts"
+        ]
+      },
+      {
+        "id": "RZ-073",
+        "area": "Connections",
+        "name": "Choose default, allow, ask or block for a tool",
+        "status": "partial",
+        "file": "ui/src/features/connections/access.tsx",
+        "note": "Rules can target one agent or all agents and workflows. An allowance is tied to the reviewed definition. The effect of a separate organization restriction on those choices is unverified.",
+        "upstream": [
+          "apps/web/src/pages/plugins/tool-permissions.tsx",
+          "packages/adapters/src/mcp/mcp-tool-permissions.ts"
+        ]
+      },
+      {
+        "id": "RZ-074",
+        "area": "Connections",
+        "name": "Restrict a shared server to an organization’s selected tools",
+        "status": "missing",
+        "file": "crates/connect/tests/mcp_import.rs",
+        "note": "Local permissions follow unchanged definitions. No organization-wide list was found that keeps new tools blocked and retains selections through an incomplete discovery response.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-tool-permissions.ts",
+          "apps/web/src/pages/plugins/tool-permissions.tsx"
+        ]
+      },
+      {
+        "id": "RZ-075",
+        "area": "Connections",
+        "name": "Offer one shared MCP installation in selected or future spaces",
+        "status": "missing",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "Servers are looked up by workspace. There is no corresponding organization switch covering existing and future spaces or management after removing the last space.",
+        "upstream": [
+          "apps/api/src/integrations/organization-server-spaces.ts"
+        ]
+      },
+      {
+        "id": "RZ-076",
+        "area": "Connections",
+        "name": "Hide app-only tools from model discovery and calls",
+        "status": "partial",
+        "file": "crates/connect/src/mcp/catalog.rs",
+        "note": "Local discovery, classification and calls exclude app-only tools. A malformed non-array visibility value hides a tool locally, while the pinned Rakazo predicate treats it as visible.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-app.ts"
+        ]
+      },
+      {
+        "id": "RZ-077",
+        "area": "Connections",
+        "name": "Dismiss outstanding decisions when a tool server is removed",
+        "status": "partial",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "Removal cancels sign-in, clears saved secrets and stops the client. Dismissing previously posted approval cards across every member’s chat remains unverified.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-server-removal.ts"
+        ]
+      },
+      {
+        "id": "RZ-078",
+        "area": "Connections",
+        "name": "Connect to a legacy HTTP plus SSE endpoint",
+        "status": "missing",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "The available transports are stdio and Streamable HTTP. No legacy SSE transport selection or fallback after a failed Streamable HTTP connection was found.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-transport.ts"
+        ]
+      },
+      {
+        "id": "RZ-079",
+        "area": "Connections",
+        "name": "Keep tool sessions for the right run and account",
+        "status": "partial",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "The client pool is keyed by server ID. Rakazo separates anonymous and token sessions by run and lets runs share an OAuth session. Matching run-end cleanup is unverified.",
+        "upstream": [
+          "packages/adapters/src/integrations/installed-connectors.ts",
+          "packages/adapters/src/mcp/remote-mcp.ts",
+          "packages/adapters/src/mcp/sessions/mcp-sessions.ts",
+          "docs/integrations.md"
+        ]
+      },
+      {
+        "id": "RZ-080",
+        "area": "Connections",
+        "name": "Keep long tool calls alive while progress arrives",
+        "status": "partial",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "The client bounds a tool call at 120 seconds. The reviewed path lacks the six-minute idle timer renewed by progress with a separate absolute ceiling.",
+        "upstream": [
+          "packages/adapters/src/mcp/remote-mcp.ts",
+          "packages/adapters/src/mcp/mcp-elicitation.ts"
+        ]
+      },
+      {
+        "id": "RZ-081",
+        "area": "Connections",
+        "name": "Send schema-declared tool arguments as routing headers",
+        "status": "missing",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "Configured HTTP headers come from saved values. No per-call mapping from x-mcp-header annotations to typed mcp-param headers was found.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-param-headers.ts"
+        ]
+      },
+      {
+        "id": "RZ-082",
+        "area": "Connections",
+        "name": "Validate structured results against the advertised output schema",
+        "status": "unverified",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "The wrapper stores an input schema and returns structuredContent. Whether the underlying client validates outputs against refreshed schemas and references needs a protocol fixture.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-output-schema.ts"
+        ]
+      },
+      {
+        "id": "RZ-083",
+        "area": "Connections",
+        "name": "Handle image parts and oversized MCP results",
+        "status": "unverified",
+        "file": "crates/connect/src/mcp.rs",
+        "note": "The wrapper forwards untrusted content and extracted text. Still-image checks, attachment rendering and omission of encoded images from truncated previews need comparison with a synthetic result.",
+        "upstream": [
+          "packages/adapters/src/mcp/mcp-result-images.ts",
+          "packages/adapters/src/mcp/mcp-result-limit.ts"
+        ]
+      },
+      {
+        "id": "RZ-084",
+        "area": "Connections",
+        "name": "Discover and poll MCP event types for routines",
+        "status": "missing",
+        "file": "crates/workflows/src/trigger.rs",
+        "note": "Local triggers consume engine events. No discovery of server event schemas, event cursor or polling of the MCP events extension was found.",
+        "upstream": [
+          "packages/adapters/src/mcp/events/event-client.ts",
+          "packages/adapters/src/mcp/events/event-protocol.ts"
+        ]
+      },
+      {
+        "id": "RZ-085",
+        "area": "Connections",
+        "name": "Review outgoing messages inferred from a tool schema",
+        "status": "partial",
+        "file": "crates/connect/src/mcp/email.rs",
+        "note": "The specialized review recognizes one Gmail action, including a single-action Composio envelope. Inferring editable mail and chat fields across other servers is missing.",
+        "upstream": [
+          "packages/adapters/src/integrations/mcp-outgoing-draft.ts"
+        ]
+      },
+      {
+        "id": "RZ-086",
+        "area": "Connections",
+        "name": "Inspect nested actions before approving a tool batch",
+        "status": "partial",
+        "file": "crates/connect/src/mcp/email.rs",
+        "note": "More complex batches retain generic input review. Per-action descriptions, edits and permission checks inside arbitrary provider batches remain unverified.",
+        "upstream": [
+          "packages/adapters/src/providers/integration/composio/composio-batch.ts",
+          "packages/adapters/src/mcp/mcp-action-approval.ts"
+        ]
+      },
+      {
+        "id": "RZ-087",
+        "area": "Connections",
+        "name": "Use Executor’s action descriptions in a decision",
+        "status": "partial",
+        "file": "ui/src/features/connections/catalog.ts",
+        "note": "Executor is a connection preset. Resolving its operation paths through describe and resuming a paused step after approval are not established by that preset.",
+        "upstream": [
+          "packages/adapters/src/providers/integration/executor/executor-approval.ts"
+        ]
+      },
+      {
+        "id": "RZ-088",
+        "area": "Connections",
+        "name": "Follow a coding task in a connected T3 Code environment",
+        "status": "partial",
+        "file": "ui/src/features/connections/servers.tsx",
+        "note": "Setup accepts a T3 Code MCP address and private token. A dedicated task card with provider-specific polling, status and follow-ups on the original environment remains unverified.",
+        "upstream": [
+          "packages/adapters/src/providers/cloud-agent/t3code/t3code-cloud-agent.ts",
+          "packages/adapters/src/cloud-agents/cloud-agent-service.ts"
+        ]
+      },
+      {
+        "id": "RZ-089",
+        "area": "Apps",
+        "name": "Preview a repository plugin and select its parts",
+        "status": "partial",
+        "file": "ui/src/features/connections/plugin-file.ts",
+        "note": "Local review extracts a restricted web connection. It does not fetch a repository revision or subfolder and combine selected skills and servers in one installation.",
+        "upstream": [
+          "packages/adapters/src/integrations/plugin-source.ts",
+          "packages/adapters/src/integrations/plugin-connectors.ts",
+          "apps/web/src/pages/plugins/github-import.tsx"
+        ]
+      },
+      {
+        "id": "RZ-090",
+        "area": "Apps",
+        "name": "Keep skill resources with their owning plugin",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-import-skill.spec.ts",
+        "note": "Import can select and repair a skill from a local pack with its references. Resolving resource ownership through a remote plugin update is unverified.",
+        "upstream": [
+          "packages/adapters/src/integrations/plugin-skill-resources.ts",
+          "apps/api/src/integrations/plugin-installs.ts"
+        ]
+      },
+      {
+        "id": "RZ-091",
+        "area": "Apps",
+        "name": "Moderate plugin submissions for a shared directory",
+        "status": "missing",
+        "file": "ui/src/features/market/sharing.tsx",
+        "note": "Local package sharing is the nearest workflow. No public repository submission inbox with operator review and confirmation notices was found.",
+        "upstream": [
+          "apps/api/src/integrations/plugin-submissions.ts",
+          "apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx"
+        ]
+      },
+      {
+        "id": "RZ-092",
+        "area": "Administration",
+        "name": "Authorize external MCP clients to run and follow bot tasks",
+        "status": "missing",
+        "file": "crates/agents/src/mcp.rs",
+        "note": "The runtime endpoint uses a turn-scoped token and toolbox. It does not provide persistent client grants for listing bots, creating tasks, waiting for replies and sending follow-ups.",
+        "upstream": [
+          "apps/api/src/bot-access/mcp-route.ts",
+          "packages/auth/src/mcp-oauth.ts"
+        ]
+      },
+      {
+        "id": "RZ-093",
+        "area": "Administration",
+        "name": "Count personal and shared integrations across an organization",
+        "status": "missing",
+        "file": "ui/src/features/connections/screen.tsx",
+        "note": "Connections shows workspace configuration. No organization inventory with distinct member counts, shared totals and grouped private providers was found.",
+        "upstream": [
+          "apps/api/src/routes/organizations.ts",
+          "packages/db/src/spaces/integration-inventory.ts"
+        ]
+      },
+      {
+        "id": "RZ-094",
+        "area": "Autonomy",
+        "name": "Review a routine proposed in chat before activation",
+        "status": "partial",
+        "file": "ui/tests/e2e/event-routine.spec.ts",
+        "note": "A direct chat can prepare an event routine for explicit review without revealing a secret. Which edits to an existing schedule can proceed without review differs by policy.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-triggers.ts",
+          "apps/web/src/components/messages/RoutineApprovalDetail.tsx"
+        ]
+      },
+      {
+        "id": "RZ-095",
+        "area": "Autonomy",
+        "name": "Combine several recurring times in one routine",
+        "status": "partial",
+        "file": "crates/workflows/src/schedule.rs",
+        "note": "One schedule accepts a cron expression, interval or one-off time with a timezone. Several independent cron expressions on the same routine are missing from that type.",
+        "upstream": [
+          "packages/core/src/routines/schedule.ts",
+          "apps/web/src/pages/routines/RoutineSchedule.tsx"
+        ]
+      },
+      {
+        "id": "RZ-096",
+        "area": "Autonomy",
+        "name": "Pin the model and thinking level on a routine",
+        "status": "missing",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "The scheduled agent action chooses a prompt, agent and conversation. It has no independent provider, model or effort override.",
+        "upstream": [
+          "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
+          "apps/api/src/routines/routines.ts"
+        ]
+      },
+      {
+        "id": "RZ-097",
+        "area": "Autonomy",
+        "name": "Copy scheduled replies to the linked messaging app",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "A routine can target a conversation and signal that there is nothing new. Forwarding just the final reply through a linked account needs a separate delivery step.",
+        "upstream": [
+          "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
+          "docs/routines.md"
+        ]
+      },
+      {
+        "id": "RZ-098",
+        "area": "Autonomy",
+        "name": "Compare tracked fields before waking a model",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "Checks compare a result fingerprint or match a filter. They do not provide the same per-item baseline that ignores removed items and advances past nonmatching changes.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-watch-reading.ts"
+        ]
+      },
+      {
+        "id": "RZ-099",
+        "area": "Autonomy",
+        "name": "Watch files or folders on the bot’s computer",
+        "status": "partial",
+        "file": "crates/files/src/watch.rs",
+        "note": "Local linked folders are scanned and changes recorded. A recurring watch with a path list scoped to a remote bot’s folder and an explicit missing-path result remains unverified.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-watch.ts"
+        ]
+      },
+      {
+        "id": "RZ-100",
+        "area": "Autonomy",
+        "name": "Recalculate relative dates in saved watch arguments",
+        "status": "missing",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "Routine checks store operation inputs. No date substitution for nested tool arguments such as today plus two days in the routine timezone was found.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-watch-args.ts"
+        ]
+      },
+      {
+        "id": "RZ-101",
+        "area": "Autonomy",
+        "name": "Watch a product variant for a return to stock",
+        "status": "missing",
+        "file": "crates/workflows/src/routines/mod.rs",
+        "note": "Generic read checks can look for a change. There is no dedicated public product-page reader and variant availability comparison in the routine definition.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-restock-watch.ts",
+          "packages/adapters/src/routines/routine-restock-page.ts"
+        ]
+      },
+      {
+        "id": "RZ-102",
+        "area": "Autonomy",
+        "name": "Start a routine from a signed webhook",
+        "status": "partial",
+        "file": "crates/workflows/src/hooks.rs",
+        "note": "The listener recognizes several signature formats and delivery IDs. Accepting webhook-id for deduplication does not implement the Standard Webhooks three-header verification flow.",
+        "upstream": [
+          "apps/api/src/webhooks/webhook-signature.ts",
+          "apps/api/src/webhooks/webhook-inbound.ts"
+        ]
+      },
+      {
+        "id": "RZ-103",
+        "area": "Autonomy",
+        "name": "Filter Git events by repository, branch and CI result",
+        "status": "partial",
+        "file": "crates/workflows/src/hooks.rs",
+        "note": "The hook accepts signed GitHub bodies and can filter deliveries. Normalizing pull request and workflow fields for the same trigger conditions remains unverified.",
+        "upstream": [
+          "apps/api/src/webhooks/github-webhook.ts",
+          "packages/adapters/src/webhooks/github-payload.ts",
+          "packages/core/src/routines/inbound-routine.ts"
+        ]
+      },
+      {
+        "id": "RZ-104",
+        "area": "Autonomy",
+        "name": "Start work from mail addressed to a particular bot",
+        "status": "partial",
+        "file": "crates/workflows/tests/inbox_filters.rs",
+        "note": "Inbox filters can match a selected mailbox, exact sender or domain, subject and files. A permanent inbound address per bot with sender authentication and BCC handling is missing.",
+        "upstream": [
+          "apps/api/src/email/email-inbound.ts",
+          "packages/core/src/routines/inbound-routine.ts"
+        ]
+      },
+      {
+        "id": "RZ-105",
+        "area": "Autonomy",
+        "name": "Skip overlapping timers and explain missed work",
+        "status": "partial",
+        "file": "crates/workflows/tests/schedule_start.rs",
+        "note": "A workflow schedule can skip a tick while waiting and still fire later. Collapsing older pending ticks of the same routine and reporting lateness after an outage need separate checks.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-coalescing.ts",
+          "packages/adapters/src/routines/routine-lateness.ts"
+        ]
+      },
+      {
+        "id": "RZ-106",
+        "area": "Autonomy",
+        "name": "Press Run now twice while a routine is active",
+        "status": "partial",
+        "file": "crates/workflows/src/routines/tick.rs",
+        "note": "A second start can return an already-running conflict. Rakazo can return the existing run and distinguish edits to the instructions or model.",
+        "upstream": [
+          "apps/api/src/routines/routines.ts"
+        ]
+      },
+      {
+        "id": "RZ-107",
+        "area": "Autonomy",
+        "name": "Back off after account trouble and pause persistent failures",
+        "status": "partial",
+        "file": "crates/workflows/tests/routines.rs",
+        "note": "The local fixture expects one warning followed by slower retries. Provider reset times and automatic pausing after a qualifying streak of failures remain gaps.",
+        "upstream": [
+          "packages/adapters/src/routines/routine-backoff.ts",
+          "packages/adapters/src/routines/routine-failure-pause.ts"
+        ]
+      },
+      {
+        "id": "RZ-108",
+        "area": "Autonomy",
+        "name": "Open the original reply from routine history",
+        "status": "partial",
+        "file": "ui/src/features/routines/routine-panel.tsx",
+        "note": "The panel links history to workflow runs and offers a conversation link. Jumping to the first visible message for that run, including after a change of audience, remains unverified.",
+        "upstream": [
+          "apps/api/src/routines/routine-runs.ts",
+          "apps/web/src/pages/routines/RoutineRunHistory.tsx"
+        ]
+      },
+      {
+        "id": "RZ-109",
+        "area": "Autonomy",
+        "name": "Check stale open work daily with a limited set of tools",
+        "status": "partial",
+        "file": "ui/tests/e2e/check-ins.spec.ts",
+        "note": "An agent can have a scheduled check-in with local-time preview and pause. Automatic selection of stale scratchpad work with a special tool list and suppression while busy is unverified.",
+        "upstream": [
+          "packages/adapters/src/routines/strategic-initiative.ts"
+        ]
+      },
+      {
+        "id": "RZ-110",
+        "area": "Autonomy",
+        "name": "Set aside untouched work while preserving scheduled follow-ups",
+        "status": "missing",
+        "file": "crates/agents/src/task.rs",
+        "note": "Tasks can wait, get stuck or be reopened. No process was found that parks untouched notes after two weeks while exempting items covered by pending follow-ups.",
+        "upstream": [
+          "packages/adapters/src/routines/strategic-initiative.ts"
+        ]
+      },
+      {
+        "id": "RZ-111",
+        "area": "Approvals",
+        "name": "Set account approval defaults and override them by space",
+        "status": "partial",
+        "file": "crates/kernel/src/policy.rs",
+        "note": "Local rules and autonomy apply to workspaces and agents. There is no matching account layer that a space can follow, customize and rejoin.",
+        "upstream": [
+          "packages/db/src/bots/approval-settings.ts",
+          "docs/approvals.md"
+        ]
+      },
+      {
+        "id": "RZ-112",
+        "area": "Approvals",
+        "name": "Resolve a conflict between ask, allow and block rules",
+        "status": "partial",
+        "file": "crates/kernel/src/policy.rs",
+        "note": "Deny wins in both. Chausar considers specificity and owner priority. Rakazo checks stale connection grants, then prefers ask among the most specific matching rules. Equal-scope conflicts need a direct comparison.",
+        "upstream": [
+          "packages/core/src/runs/action-approval.ts",
+          "docs/approvals.md"
+        ]
+      },
+      {
+        "id": "RZ-113",
+        "area": "Approvals",
+        "name": "Use a review model with ordered backups for automatic decisions",
+        "status": "missing",
+        "file": "crates/kernel/src/policy.rs",
+        "note": "The kernel decides from effects, rules and autonomy. It has no equivalent chain of model reviewers that advances on unavailability and stops at a request for human review.",
+        "upstream": [
+          "packages/adapters/src/approvals/auto-review.ts",
+          "packages/adapters/src/approvals/auto-review-backups.ts"
+        ]
+      },
+      {
+        "id": "RZ-114",
+        "area": "Approvals",
+        "name": "Review a bot’s proposed change to a standing rule",
+        "status": "partial",
+        "file": "crates/kernel/src/base.rs",
+        "note": "An agent can propose a permission through an Admin operation that shows its scope. A single chat card comparing the existing and suggested tool or site rule in every mode remains unverified.",
+        "upstream": [
+          "packages/adapters/src/runs/tools/run-tools-approval-rules.ts"
+        ]
+      },
+      {
+        "id": "RZ-115",
+        "area": "Approvals",
+        "name": "Expire unattended approvals and resume the waiting run",
+        "status": "partial",
+        "file": "crates/kernel/src/approval.rs",
+        "note": "New local requests receive a seven-day deadline. Rakazo keeps watched requests open and defaults to 30 minutes for unattended ones. Resuming after expiry needs a separate check.",
+        "upstream": [
+          "packages/adapters/src/approvals/approval-expiry.ts",
+          "packages/core/src/runs/action-approval.ts",
+          "docs/approvals.md"
+        ]
+      },
+      {
+        "id": "RZ-116",
+        "area": "Approvals",
+        "name": "Apply a spending ceiling across bots and spaces",
+        "status": "partial",
+        "file": "crates/kernel/src/policy.rs",
+        "note": "Standing rules support per-action, rolling daily and 30-day amounts. A single account balance against calendar resets covering both browser checkout and wallets is missing.",
+        "upstream": [
+          "apps/api/src/routes/spending-limit.ts",
+          "packages/db/src/billing/spending.ts",
+          "docs/approvals.md"
+        ]
+      },
+      {
+        "id": "RZ-117",
+        "area": "Approvals",
+        "name": "Recheck a checkout total before committing a purchase",
+        "status": "partial",
+        "file": "crates/browser/tests/price_changes.rs",
+        "note": "The local shop fixture ties a decision to basket contents and prices. Currency handling and reservation of the charge against a shared wallet limit remain unverified.",
+        "upstream": [
+          "packages/adapters/src/payments/purchase-gate.ts",
+          "docs/approvals.md"
+        ]
+      },
+      {
+        "id": "RZ-118",
+        "area": "Agent work",
+        "name": "Separate a member’s private memories from shared space notes",
+        "status": "partial",
+        "file": "crates/agents/tests/memory_privacy.rs",
+        "note": "Private notes are scoped to the agent and owner and withheld from limited turns. A member-specific memory index inside a shared bot’s private conversation remains unverified.",
+        "upstream": [
+          "packages/adapters/src/memory/memory-context.ts"
+        ]
+      },
+      {
+        "id": "RZ-119",
+        "area": "Agent work",
+        "name": "Limit retained notes independently of recall context",
+        "status": "partial",
+        "file": "crates/agents/src/memory/budget.rs",
+        "note": "The owner can cap a count of retained records per agent. A character limit per memory document and a separate ranked excerpt budget use different units.",
+        "upstream": [
+          "packages/core/src/node/bot-memory-limit.ts",
+          "docs/memory.md"
+        ]
+      },
+      {
+        "id": "RZ-120",
+        "area": "Agent work",
+        "name": "Recall a past arrangement from an archive of ended notes",
+        "status": "partial",
+        "file": "crates/agents/src/memory.rs",
+        "note": "Memory records can be disputed or superseded. A separate keyword lookup over archived entries without returning them to everyday prompts was not established.",
+        "upstream": [
+          "packages/adapters/src/memory/memory-tools.ts"
+        ]
+      },
+      {
+        "id": "RZ-121",
+        "area": "Agent work",
+        "name": "Choose a memory provider and its recall scope",
+        "status": "partial",
+        "file": "crates/connect/src/mcp/memory.rs",
+        "note": "An owner can explicitly search a classified memory tool with a bank or user ID. This does not configure continuous per-bot recall, shared banks or writes to an external provider.",
+        "upstream": [
+          "packages/adapters/src/memory/memory-provider-factory.ts",
+          "packages/adapters/src/memory/memory-query.ts"
+        ]
+      },
+      {
+        "id": "RZ-122",
+        "area": "Agent work",
+        "name": "Deliver selected conversation turns to a memory service and purge them on clear",
+        "status": "missing",
+        "file": "crates/connect/src/mcp/memory.rs",
+        "note": "The local lookup sends no chat. No matching opt-in turn delivery, retry queue or provider cleanup tied to the original conversation was found.",
+        "upstream": [
+          "packages/adapters/src/memory/conversation-submission.ts",
+          "packages/adapters/src/memory/conversation-memory-cleanup.ts",
+          "apps/api/src/threads/thread-memory.ts"
+        ]
+      },
+      {
+        "id": "RZ-123",
+        "area": "Apps",
+        "name": "Install a page as a standalone desktop launcher",
+        "status": "missing",
+        "file": "ui/src/features/market/launch.tsx",
+        "note": "Installed dashboards open inside Chausar. No packaged desktop flow was found to create a separate app bundle, shortcut or desktop entry for one page.",
+        "upstream": [
+          "apps/desktop/src/main/page-apps/page-app-installer.ts",
+          "apps/desktop/src/main/page-apps/launchers.ts",
+          "apps/desktop/src/main/page-apps/page-apps-support.ts"
+        ]
+      },
+      {
+        "id": "RZ-124",
+        "area": "Apps",
+        "name": "Revoke one installed page without deleting the page",
+        "status": "missing",
+        "file": "crates/dashboards/src/sharing.rs",
+        "note": "Dashboard sharing records cover links. A registry of installed copies with a separate revocable credential for each copy is missing.",
+        "upstream": [
+          "apps/api/src/content/page-apps.ts",
+          "apps/desktop/src/main/page-apps/registry.ts"
+        ]
+      },
+      {
+        "id": "RZ-125",
+        "area": "Apps",
+        "name": "Ask separately for each new ability of an installed page",
+        "status": "missing",
+        "file": "ui/src/features/dashboards/report-view.tsx",
+        "note": "Reports display server-rendered documents in a sandbox. No per-installation approval for asking a bot or showing a notification, with deferral until reopen, was found.",
+        "upstream": [
+          "apps/desktop/src/main/page-apps/app/page-app-controller.ts",
+          "apps/desktop/src/main/page-apps/app/frame-requests.ts"
+        ]
+      },
+      {
+        "id": "RZ-126",
+        "area": "Apps",
+        "name": "Create reusable lists from a chat and display them in an app",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-tables.spec.ts",
+        "note": "An agent can create a shared table and the owner can add it to a dashboard. Bindings across several lists with separate field and action declarations remain unverified.",
+        "upstream": [
+          "apps/api/src/content/page-collections.ts",
+          "apps/web/src/pages/space/Collections.tsx"
+        ]
+      },
+      {
+        "id": "RZ-127",
+        "area": "Apps",
+        "name": "Change a list record by moving a card on a board",
+        "status": "partial",
+        "file": "ui/src/features/dashboards/record-action.tsx",
+        "note": "A configured dashboard cell can change a visible boolean or choice after review. Moving a card between columns and undoing a deletion in the page are missing from that editor.",
+        "upstream": [
+          "apps/web/src/components/views/board-view.tsx",
+          "apps/api/src/content/page-collections.ts"
+        ]
+      },
+      {
+        "id": "RZ-128",
+        "area": "Apps",
+        "name": "Start an owner’s routine from the page that belongs to its chat",
+        "status": "partial",
+        "file": "ui/src/features/routines/routine-panel.tsx",
+        "note": "Run now is available from routine details. A page button bound to a reviewed page version, bot and original private chat with replay of the same start is missing.",
+        "upstream": [
+          "apps/api/src/content/page-routine-action.ts",
+          "apps/web/src/components/pages/use-page-routine-action.tsx"
+        ]
+      },
+      {
+        "id": "RZ-129",
+        "area": "Pages & media",
+        "name": "Read live sources using each viewer’s own connection",
+        "status": "partial",
+        "file": "crates/dashboards/tests/live_records.rs",
+        "note": "Live tables check the reader’s record access and exclude rows from exports. A declared third-party read on each viewer’s own account with a snapshot fallback is unverified.",
+        "upstream": [
+          "apps/api/src/content/page-source.ts",
+          "docs/pages.md"
+        ]
+      },
+      {
+        "id": "RZ-130",
+        "area": "Pages & media",
+        "name": "Ask the creating bot a question from an open page",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-present.spec.ts",
+        "note": "A question can include the displayed figures without the underlying rows. Routing the answer back to the original private or group thread and page author remains unverified.",
+        "upstream": [
+          "apps/api/src/content/page-ask.ts"
+        ]
+      },
+      {
+        "id": "RZ-131",
+        "area": "Pages & media",
+        "name": "Sync personal checkmarks and notes on a shared page",
+        "status": "missing",
+        "file": "ui/src/features/dashboards/notes.tsx",
+        "note": "Dashboard comments belong to the shared discussion. No separate per-reader page state for private notes and checks across devices was found.",
+        "upstream": [
+          "apps/api/src/content/page-collaboration.ts",
+          "apps/desktop/src/main/page-apps/app/page-app-controller.ts"
+        ]
+      },
+      {
+        "id": "RZ-132",
+        "area": "Pages & media",
+        "name": "Keep a public link on the latest page revision",
+        "status": "partial",
+        "file": "ui/src/features/dashboards/share-dialog.tsx",
+        "note": "Publication previews a snapshot with its own protection. Later edits leave the published copy unchanged. The live view requires separate access.",
+        "upstream": [
+          "apps/api/src/content/pages.ts"
+        ]
+      },
+      {
+        "id": "RZ-133",
+        "area": "Pages & media",
+        "name": "Grant named reviewers access from a particular revision onward",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-live.spec.ts",
+        "note": "A paired viewer can lose access when disconnected or removed from the workspace. Verified-email grants with a starting revision for one page are missing.",
+        "upstream": [
+          "apps/api/src/content/page-collaboration.ts",
+          "apps/web/src/components/pages/PagePeople.tsx"
+        ]
+      },
+      {
+        "id": "RZ-134",
+        "area": "Pages & media",
+        "name": "Give a page recipient edit rights on the owner’s lists",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-live.spec.ts",
+        "note": "Workspace permissions constrain who may update a reviewed field. Per-recipient list editing through a page grant outside the workspace remains unverified.",
+        "upstream": [
+          "apps/api/src/content/page-collection-sharing.ts",
+          "apps/web/src/components/pages/SharePopover.tsx"
+        ]
+      },
+      {
+        "id": "RZ-135",
+        "area": "Pages & media",
+        "name": "Resolve or reopen a comment on the exact section reviewed",
+        "status": "partial",
+        "file": "ui/src/features/dashboards/notes.tsx",
+        "note": "Comments can target a widget and versions can be restored. The comment form lacks a revision-bound discussion with author or owner resolution and reopening.",
+        "upstream": [
+          "apps/api/src/content/page-collaboration.ts",
+          "apps/web/src/components/pages/PageReviewComments.tsx"
+        ]
+      },
+      {
+        "id": "RZ-136",
+        "area": "Pages & media",
+        "name": "Turn one open comment into a draft revision for publication",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-review.spec.ts",
+        "note": "Selected details can go for review and individual suggestions can be applied. A revision request tied to the latest open comment with a separate publish step remains missing.",
+        "upstream": [
+          "apps/api/src/content/page-revisions.ts",
+          "apps/web/src/components/pages/PageReviewHost.tsx"
+        ]
+      },
+      {
+        "id": "RZ-137",
+        "area": "Pages & media",
+        "name": "Print a page to PDF from its viewer",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-present.spec.ts",
+        "note": "Presentation and standalone download are available. A page-specific print action and pagination of long charts and tables in a PDF remain unverified.",
+        "upstream": [
+          "apps/web/src/components/pages/DownloadPdfButton.tsx"
+        ]
+      },
+      {
+        "id": "RZ-138",
+        "area": "Agent work",
+        "name": "Start a bot from a template with skills and a paused routine",
+        "status": "partial",
+        "file": "ui/tests/e2e/market.spec.ts",
+        "note": "The marketplace fixture installs multiple kinds of packages. Reusing an existing bot on a repeated template install and prompting for its missing apps together need comparison.",
+        "upstream": [
+          "apps/api/src/bots/bot-templates.ts",
+          "docs/bots-and-chats.md"
+        ]
+      },
+      {
+        "id": "RZ-139",
+        "area": "Agent work",
+        "name": "Submit a bot template for server review and withdraw a release",
+        "status": "partial",
+        "file": "ui/tests/e2e/market-sharing.spec.ts",
+        "note": "Host review, requested changes and withdrawal are covered for a skill. A bot release containing only its instructions, safe routines and referenced skills needs a separate fixture.",
+        "upstream": [
+          "apps/api/src/bots/bot-template-shares.ts",
+          "docs/bots-and-chats.md"
+        ]
+      },
+      {
+        "id": "RZ-140",
+        "area": "Agent work",
+        "name": "Export a bot setup and preview it for import elsewhere",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-transfer.spec.ts",
+        "note": "Import previews instructions locally and adds a restricted agent. A round trip of Rakazo archives with groups, app requirements and name conflicts remains unverified.",
+        "upstream": [
+          "apps/api/src/bots/bot-export.ts",
+          "apps/api/src/bots/agent-import.ts",
+          "packages/core/src/agent-import/rakazo-export.ts"
+        ]
+      },
+      {
+        "id": "RZ-141",
+        "area": "Agent work",
+        "name": "Delegate management of other bots",
+        "status": "partial",
+        "file": "crates/agents/tests/what_it_may_do.rs",
+        "note": "An agent’s proposed changes to another agent expose new powers and instructions for review. A fleet switch with separate eligibility for user, webhook and helper runs differs from local authority checks.",
+        "upstream": [
+          "packages/adapters/src/bots/child-bot-settings.ts",
+          "packages/adapters/src/bots/child-bots.ts",
+          "docs/fleet-management.md"
+        ]
+      },
+      {
+        "id": "RZ-142",
+        "area": "Agent work",
+        "name": "Restore an earlier instruction version from bot settings",
+        "status": "partial",
+        "file": "ui/tests/e2e/agent-profile-edit.spec.ts",
+        "note": "Profile saves compare against the exact reviewed version. That prevents stale edits but does not provide a browser of older instructions with one-click restore.",
+        "upstream": [
+          "apps/web/src/pages/shell/bots/instruction-settings.tsx"
+        ]
+      },
+      {
+        "id": "RZ-143",
+        "area": "Conversation",
+        "name": "Organize pinned bots into named sidebar sections",
+        "status": "partial",
+        "file": "ui/src/features/chat/conversation-list.tsx",
+        "note": "Chats can be searched, pinned and archived. Dragging bots and groups into custom roster sections is outside the conversation list.",
+        "upstream": [
+          "packages/core/src/bots/bot-sections.ts",
+          "packages/core/src/bots/roster-drop.ts"
+        ]
+      },
+      {
+        "id": "RZ-144",
+        "area": "Conversation",
+        "name": "Mark a thread unread or snooze just that thread",
+        "status": "partial",
+        "file": "ui/src/features/chat/mark-chat.ts",
+        "note": "A reader can change the read position for one chat without consuming a later reply. Timed snooze and mute on the same reader and thread remain unverified.",
+        "upstream": [
+          "apps/api/src/threads/thread-read-state.ts"
+        ]
+      },
+      {
+        "id": "RZ-145",
+        "area": "Conversation",
+        "name": "Reopen a private side conversation from its parent message",
+        "status": "partial",
+        "file": "ui/tests/e2e/side-chat.spec.ts",
+        "note": "A keyboard flow opens and closes a side chat. Reopening multiple independent branches at the originating messages and clearing them with the parent remain unverified.",
+        "upstream": [
+          "apps/web/src/pages/shell/side-chat/use-side-chats.tsx",
+          "apps/web/src/pages/shell/side-chat/side-chat-panel.tsx",
+          "docs/bots-and-chats.md"
+        ]
+      },
+      {
+        "id": "RZ-146",
+        "area": "Conversation",
+        "name": "Mention a group, routine or app in a message",
+        "status": "partial",
+        "file": "ui/src/features/chat/suggest.tsx",
+        "note": "The composer offers teammates, skills and specific tool choices. A single mention picker resolving groups, saved routines and app connections is incomplete.",
+        "upstream": [
+          "packages/core/src/composer/composer-mention-picker.ts",
+          "docs/bots-and-chats.md"
+        ]
+      },
+      {
+        "id": "RZ-147",
+        "area": "Conversation",
+        "name": "Quote multiple verified passages in one reply",
+        "status": "partial",
+        "file": "crates/agents/tests/quoted_context.rs",
+        "note": "Quoted text retains its boundaries and cannot direct the run. Checking every selected passage against its original message and keeping individual comments after an edit remains unverified.",
+        "upstream": [
+          "apps/api/src/threads/reply-quotes.ts",
+          "packages/core/src/messages/message-quote.ts"
+        ]
+      },
+      {
+        "id": "RZ-148",
+        "area": "Conversation",
+        "name": "Pin and revisit a bounded list of messages",
+        "status": "partial",
+        "file": "crates/agents/src/message/ops.rs",
+        "note": "A workspace message can be pinned or unpinned. The local write does not enforce the upstream maximum of twenty pins per thread.",
+        "upstream": [
+          "apps/api/src/threads/thread-pins.ts",
+          "apps/web/src/pages/shell/chat/message-pins.tsx"
+        ]
+      },
+      {
+        "id": "RZ-149",
+        "area": "Conversation",
+        "name": "React to a question or a takeover request",
+        "status": "partial",
+        "file": "crates/agents/src/message/ops.rs",
+        "note": "Emoji can be added and withdrawn. The local reaction operation records an update without interpreting a thumb as an answer or handing back computer control.",
+        "upstream": [
+          "apps/api/src/threads/thread-reactions.ts"
+        ]
+      },
+      {
+        "id": "RZ-150",
+        "area": "Conversation",
+        "name": "Exclude a previously sent image from future model turns",
+        "status": "missing",
+        "file": "crates/agents/src/context.rs",
+        "note": "An image attachment can become model input. No author control was found to exclude just that image from future context while retaining it in the transcript.",
+        "upstream": [
+          "apps/api/src/threads/thread-images.ts"
+        ]
+      },
+      {
+        "id": "RZ-151",
+        "area": "Conversation",
+        "name": "Download a chat as Markdown",
+        "status": "partial",
+        "file": "ui/src/features/chat/record.ts",
+        "note": "The export reads older pages and omits internal reasoning, raw tool data and interactive cards. Representation of every question state and group author needs a side-by-side fixture.",
+        "upstream": [
+          "apps/api/src/threads/chat-export.ts"
+        ]
+      },
+      {
+        "id": "RZ-152",
+        "area": "Conversation",
+        "name": "Compare product cards and collect a cart inside a thread",
+        "status": "missing",
+        "file": "ui/src/features/chat/visual-reply.tsx",
+        "note": "Charts and interactive replies do not include a dedicated product carousel, per-reader web-photo choice or a cart tied to items in messages.",
+        "upstream": [
+          "apps/web/src/pages/shell/chat/products-block.tsx",
+          "apps/api/src/threads/thread-cart.ts"
+        ]
+      },
+      {
+        "id": "RZ-153",
+        "area": "Conversation",
+        "name": "Find an agent’s failed or waiting runs by status and date",
+        "status": "partial",
+        "file": "ui/src/features/activity/screen.tsx",
+        "note": "Activity separates outside actions and uncertain receipts from the event list. Combining bot name, run status and date in this screen remains a gap.",
+        "upstream": [
+          "apps/web/src/pages/space/ActivityList.tsx",
+          "apps/web/src/lib/activity-list-filters.ts"
+        ]
+      },
+      {
+        "id": "RZ-154",
+        "area": "Conversation",
+        "name": "Search a space-wide list of bot artifacts by date",
+        "status": "partial",
+        "file": "ui/src/features/chat/results-picker.tsx",
+        "note": "The chat results picker searches earlier messages and filters result kinds in a conversation. A date-filtered index of bot-made files across chats is missing from this flow.",
+        "upstream": [
+          "apps/web/src/pages/space/Artifacts.tsx"
+        ]
+      },
+      {
+        "id": "RZ-155",
+        "area": "Messaging",
+        "name": "Link a messaging identity to a bot with a short-lived code",
+        "status": "partial",
+        "file": "ui/tests/e2e/inbox-routing.spec.ts",
+        "note": "An owner can assign an inbox conversation to an agent. Redeeming a code from the external sender and moving that identity between bots while retaining its groups is missing.",
+        "upstream": [
+          "apps/api/src/messaging/messaging-owner-commands.ts",
+          "apps/api/src/routes/messaging.ts"
+        ]
+      },
+      {
+        "id": "RZ-156",
+        "area": "Messaging",
+        "name": "Choose a Slack bot per channel and control when it listens",
+        "status": "partial",
+        "file": "crates/connect/src/inbox/rules.rs",
+        "note": "Group routing supports all messages, mentions or off. Channel-specific guidance and inheritance when the default Slack bot changes remain unverified.",
+        "upstream": [
+          "apps/web/src/pages/settings/ExternalConversationSettings.tsx",
+          "packages/core/src/bots/room-settings.ts",
+          "docs/messaging-apps.md"
+        ]
+      },
+      {
+        "id": "RZ-157",
+        "area": "Messaging",
+        "name": "Group automated sender updates into a room digest",
+        "status": "missing",
+        "file": "crates/connect/src/inbox/rules.rs",
+        "note": "Group addressing and quiet hours are available. No per-sender choice of ignore, periodic digest, immediate action or ordinary participant was found.",
+        "upstream": [
+          "packages/core/src/bots/room-settings.ts",
+          "apps/web/src/pages/settings/ExternalConversationSettings.tsx"
+        ]
+      },
+      {
+        "id": "RZ-158",
+        "area": "Messaging",
+        "name": "Let a matching routine answer a team message first",
+        "status": "partial",
+        "file": "ui/tests/e2e/workflow-inbox.spec.ts",
+        "note": "Inbox filters can start a workflow once. A single claim shared between a Slack routine and the ordinary answering bot, with fallback after interrupted routing, is unverified.",
+        "upstream": [
+          "apps/api/src/messaging/team-chat-inbound.ts",
+          "apps/api/src/messaging/messaging-routine-wakes.ts"
+        ]
+      },
+      {
+        "id": "RZ-159",
+        "area": "Messaging",
+        "name": "Approve, decline or leave a Telegram group per member",
+        "status": "partial",
+        "file": "crates/connect/tests/telegram_inbox.rs",
+        "note": "The Telegram fixture covers delivery, replies and opt-outs. Separate invitations for each linked member and personal bot routing in one group are missing from this flow.",
+        "upstream": [
+          "apps/api/src/routes/messaging.ts",
+          "packages/adapters/src/providers/messaging/telegram/telegram-messaging.ts",
+          "docs/messaging-apps.md"
+        ]
+      },
+      {
+        "id": "RZ-160",
+        "area": "Messaging",
+        "name": "Connect a personal Linq number to a chosen bot",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/whatsapp.rs",
+        "note": "The local WhatsApp Business connector handles webhooks, service windows and templates. A personal Linq number flow for iMessage, RCS or SMS is missing.",
+        "upstream": [
+          "apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx",
+          "packages/adapters/src/messaging/personal-linq-installations.ts",
+          "packages/adapters/src/providers/messaging/linq/linq-messaging.ts",
+          "docs/linq-messaging.md"
+        ]
+      },
+      {
+        "id": "RZ-161",
+        "area": "Messaging",
+        "name": "Link direct messages from Microsoft Teams or Feishu/Lark",
+        "status": "missing",
+        "file": "crates/connect/src/adapters/mod.rs",
+        "note": "The built-in connector registry has no matching personal chat adapters for these services. Calendar access and a generic tool connection do not establish inbound bot messaging.",
+        "upstream": [
+          "packages/adapters/src/providers/messaging/teams/teams-messaging.ts",
+          "packages/adapters/src/providers/messaging/lark/lark-messaging.ts"
+        ]
+      },
+      {
+        "id": "RZ-162",
+        "area": "Messaging",
+        "name": "Transcribe incoming voice notes with a file fallback",
+        "status": "partial",
+        "file": "crates/connect/src/adapters/telegram.rs",
+        "note": "The Telegram adapter handles text. Routing inbound audio through the voice provider with a time budget and retaining the original attachment on failure remains a gap.",
+        "upstream": [
+          "apps/api/src/messaging/inbound-attachments.ts",
+          "docs/messaging-apps.md"
+        ]
+      },
+      {
+        "id": "RZ-163",
+        "area": "Messaging",
+        "name": "Hold outbound messages after too many unanswered sends",
+        "status": "partial",
+        "file": "crates/outreach/src/limits.rs",
+        "note": "Outreach counts daily, recipient and domain sends and has a circuit breaker. A consecutive direct-message limit that resets on the next inbound reply is a different control.",
+        "upstream": [
+          "packages/adapters/src/messaging/messaging-outbound-queue.ts"
+        ]
+      },
+      {
+        "id": "RZ-164",
+        "area": "Voice",
+        "name": "Recover a device recording and retry transcription later",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-meeting.spec.ts",
+        "note": "Local recovery, download, manual transcription and a reviewed follow-up have a fixture. Catching up only the missing transcript chunks while recording continues offline remains unverified.",
+        "upstream": [
+          "apps/web/src/pages/shell/meetings/in-person-meeting.tsx",
+          "docs/meetings.md"
+        ]
+      },
+      {
+        "id": "RZ-165",
+        "area": "Voice",
+        "name": "Manage local recordings after access to the chat ends",
+        "status": "partial",
+        "file": "ui/src/features/settings/privacy.tsx",
+        "note": "Privacy settings show the number of local recordings and send the reader to Chat for review. Exporting or deleting recordings after losing chat access remains unverified.",
+        "upstream": [
+          "apps/web/src/pages/shell/meetings/recording-device.ts",
+          "docs/meetings.md"
+        ]
+      },
+      {
+        "id": "RZ-166",
+        "area": "Voice",
+        "name": "Select meetings for automatic attendance with series exceptions",
+        "status": "missing",
+        "file": "crates/connect/src/calendar/check.rs",
+        "note": "Booking checks observe events. No bot attendance selector with event, series and calendar priority or explicit skips was found.",
+        "upstream": [
+          "packages/adapters/src/meetings/calendar/calendar-rules.ts",
+          "apps/web/src/pages/shell/meetings/meeting-calendar.tsx"
+        ]
+      },
+      {
+        "id": "RZ-167",
+        "area": "Voice",
+        "name": "Answer an incoming in-app bot call on just one device",
+        "status": "missing",
+        "file": "ui/src/features/chat/voice-call.ts",
+        "note": "Voice mode belongs to a visible chat. It has no corresponding inbound ring, accept or decline race shared between devices.",
+        "upstream": [
+          "packages/adapters/src/calls/call-request.ts"
+        ]
+      },
+      {
+        "id": "RZ-168",
+        "area": "Voice",
+        "name": "Delegate an utterance to background work during a live call",
+        "status": "partial",
+        "file": "ui/tests/e2e/voice-live.spec.ts",
+        "note": "Streaming, final transcript delivery and interruption have a local fixture. Repeated model requests delegating the same utterance to a bot at most once are unverified.",
+        "upstream": [
+          "packages/adapters/src/calls/live-voice-delegations.ts"
+        ]
+      },
+      {
+        "id": "RZ-169",
+        "area": "Computer",
+        "name": "Create and clean up disposable development sandboxes",
+        "status": "missing",
+        "file": "crates/confine/src/lib.rs",
+        "note": "Confinement limits an individual process on supported hosts. It does not provision disposable Linux machines with a space quota and remote cleanup.",
+        "upstream": [
+          "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-service.ts",
+          "packages/adapters/src/computers/dev-sandboxes/dev-sandbox-cleanup.ts"
+        ]
+      },
+      {
+        "id": "RZ-170",
+        "area": "Computer",
+        "name": "Repair a bot computer or restore its last saved disk",
+        "status": "missing",
+        "file": "crates/cli/src/restore.rs",
+        "note": "The owner can restore an engine backup. There is no matching repair of one bot computer that preserves the chat and other machines.",
+        "upstream": [
+          "packages/adapters/src/computers/computer-recovery.ts",
+          "apps/api/src/computers/computer-force-restart.ts",
+          "docs/computer.md"
+        ]
+      },
+      {
+        "id": "RZ-171",
+        "area": "Computer",
+        "name": "Cap passive uptime of a metered computer",
+        "status": "missing",
+        "file": "ui/src/features/settings/awake.tsx",
+        "note": "The Mac can stay awake according to its power source. This is separate from enforcing an idle cutoff for a billed computer with viewers, active work and explicit holds.",
+        "upstream": [
+          "packages/adapters/src/computers/computer-idle-policy.ts",
+          "packages/adapters/src/computers/computer-idle-schedule.ts"
+        ]
+      },
+      {
+        "id": "RZ-172",
+        "area": "Models",
+        "name": "Order fallback models and decide when to switch",
+        "status": "partial",
+        "file": "crates/agents/tests/backups.rs",
+        "note": "Scripted providers exercise rate limits, a pinned agent and interruption after a tool call. Selection across multiple accounts serving the same model still needs comparison.",
+        "upstream": [
+          "packages/adapters/src/runs/assembly/run-model-fallbacks.ts",
+          "docs/models.md"
+        ]
+      },
+      {
+        "id": "RZ-173",
+        "area": "Models",
+        "name": "Choose the wire protocol for a custom model endpoint",
+        "status": "partial",
+        "file": "crates/providers/src/models/mod.rs",
+        "note": "The compatible provider selects Chat Completions. Responses and Anthropic Messages use distinct provider types. Switching a single compatible endpoint among all three protocols is missing.",
+        "upstream": [
+          "apps/web/src/pages/model-settings/compatible-model-fields.tsx",
+          "docs/models.md"
+        ]
+      },
+      {
+        "id": "RZ-174",
+        "area": "Models",
+        "name": "Refresh subscription allowances and show reset times",
+        "status": "partial",
+        "file": "ui/src/features/ai/provider-row.tsx",
+        "note": "The account row refreshes reported limits and distinguishes a passed reset. Which ChatGPT and Claude account types provide current windows is unverified.",
+        "upstream": [
+          "apps/web/src/pages/settings/UsageSettingsPanel.tsx",
+          "docs/models.md"
+        ]
+      },
+      {
+        "id": "RZ-175",
+        "area": "Models",
+        "name": "Warn active users before a model sign-in expires",
+        "status": "missing",
+        "file": "ui/src/features/ai/provider-row.tsx",
+        "note": "An account can report limits and connection status. No scheduled warning once per expiring subscription sign-in for people relying on active routines was found.",
+        "upstream": [
+          "packages/adapters/src/models/model-sign-in-expiry-notice.ts"
+        ]
+      },
+      {
+        "id": "RZ-176",
+        "area": "Models",
+        "name": "Review which AI providers can receive work",
+        "status": "partial",
+        "file": "ui/src/features/ai/backups.tsx",
+        "note": "Owners can select backups and see blocked accounts. Recording consent separately for each recipient, including a routine’s own model and optional providers, remains a gap.",
+        "upstream": [
+          "apps/api/src/account/ai-consent.ts",
+          "packages/adapters/src/models/model-ai-recipient.ts"
+        ]
+      },
+      {
+        "id": "RZ-177",
+        "area": "Administration",
+        "name": "Enroll and sign in with an account passkey",
+        "status": "missing",
+        "file": "crates/server/tests/devices.rs",
+        "note": "Device pairing and revocation are present. No account passkey enrollment or authentication through a desktop relying party was found.",
+        "upstream": [
+          "apps/web/src/components/account/PasskeySettings.tsx",
+          "apps/web/src/components/account/PasskeySignIn.tsx",
+          "apps/desktop/src/main/auth/passkeys.ts"
+        ]
+      },
+      {
+        "id": "RZ-178",
+        "area": "Administration",
+        "name": "Switch between signed-in accounts on one server",
+        "status": "partial",
+        "file": "ui/src/engine/servers.ts",
+        "note": "Saved links are keyed by host. Adding a link for the same host replaces its token, so the server chooser cannot switch between several simultaneous accounts there.",
+        "upstream": [
+          "apps/web/src/lib/auth/account-switching.ts",
+          "docs/account.md"
+        ]
+      },
+      {
+        "id": "RZ-179",
+        "area": "Administration",
+        "name": "Invite organization members and assign administrator roles",
+        "status": "partial",
+        "file": "crates/server/src/teammates.rs",
+        "note": "The owner grants paired devices a role and selected or future workspaces. Organization invitations by email and changing administrator roles are separate flows.",
+        "upstream": [
+          "apps/api/src/routes/organizations.ts",
+          "apps/web/src/pages/settings/OrganizationSettingsPanel.tsx"
+        ]
+      },
+      {
+        "id": "RZ-180",
+        "area": "Administration",
+        "name": "Assign an organization’s saved website login to selected bots",
+        "status": "missing",
+        "file": "crates/kernel/src/vault.rs",
+        "note": "The vault stores secrets for adapters. No organization login list with captured sessions and explicit bot grants by site was found.",
+        "upstream": [
+          "apps/api/src/routes/organization-vault.ts",
+          "apps/web/src/pages/settings/OrganizationVaultSettings.tsx"
+        ]
+      },
+      {
+        "id": "RZ-181",
+        "area": "Administration",
+        "name": "Import account data while preserving private chat ownership",
+        "status": "partial",
+        "file": "crates/server/src/transfer/plan.rs",
+        "note": "Transfer decides what travels for one workspace and holds permissions on arrival. Restoring a whole account’s private member histories across shared spaces requires a different mapping.",
+        "upstream": [
+          "apps/api/src/account/account-export.ts",
+          "apps/api/src/account/account-import-chat-privacy.ts",
+          "docs/account.md"
+        ]
+      },
+      {
+        "id": "RZ-182",
+        "area": "Administration",
+        "name": "Issue and revoke a named API key restricted to bots",
+        "status": "partial",
+        "file": "crates/server/src/devices.rs",
+        "note": "Pairing can grant and revoke role-scoped device access. A bot-only API credential with per-key rate limits and a separate account key cap is missing.",
+        "upstream": [
+          "apps/api/src/bot-access/api-key-routes.ts",
+          "docs/bot-api.md"
+        ]
+      },
+      {
+        "id": "RZ-183",
+        "area": "Administration",
+        "name": "Expose bots as models to an OpenAI-compatible client",
+        "status": "missing",
+        "file": "crates/server/src/lib.rs",
+        "note": "The server exposes operations and a WebSocket. No inbound model list and chat completions interface that maps the last user message into a bot’s existing chat was found.",
+        "upstream": [
+          "apps/api/src/bot-access/openai-compat.ts",
+          "apps/api/src/bot-access/public-api-routes.ts"
+        ]
+      },
+      {
+        "id": "RZ-184",
+        "area": "Administration",
+        "name": "Follow a public task stream and answer its question",
+        "status": "partial",
+        "file": "crates/server/src/lib.rs",
+        "note": "Clients can call operations and subscribe to events. A public per-task event stream and follow-up endpoint that returns a new task ID after completion are missing.",
+        "upstream": [
+          "apps/api/src/bot-access/public-api-routes.ts",
+          "packages/adapters/src/tasks/public-task.ts",
+          "docs/bot-api.md"
+        ]
+      },
+      {
+        "id": "RZ-185",
+        "area": "Administration",
+        "name": "Notify a callback when a task settles or needs input",
+        "status": "partial",
+        "file": "crates/workflows/src/http.rs",
+        "note": "A workflow can make an outbound request. There is no corresponding automatic task callback contract with a stable delivery ID, bounded output and retry handling.",
+        "upstream": [
+          "packages/adapters/src/tasks/task-callbacks.ts",
+          "docs/bot-api.md"
+        ]
+      },
+      {
+        "id": "RZ-186",
+        "area": "Administration",
+        "name": "Download an audit log filtered by the reader’s role",
+        "status": "partial",
+        "file": "crates/kernel/src/event.rs",
+        "note": "The event log stores actor, workspace and sequence. A JSON Lines organization export with member-only visibility and records of the export itself remains unverified.",
+        "upstream": [
+          "apps/api/src/account/audit-export.ts",
+          "packages/db/src/account/audit-events.ts"
+        ]
+      },
+      {
+        "id": "RZ-187",
+        "area": "Administration",
+        "name": "Forward audit events to a monitoring service",
+        "status": "missing",
+        "file": "crates/cli/src/logging.rs",
+        "note": "The CLI redacts and rotates local logs. No dedicated forwarding destination with a saved audit cursor and delayed delivery for late commits was found.",
+        "upstream": [
+          "packages/adapters/src/webhooks/audit-forwarding.ts",
+          "docs/self-host-audit-log.md"
+        ]
+      },
+      {
+        "id": "RZ-188",
+        "area": "Administration",
+        "name": "Pause a space and report the fate of inbound work",
+        "status": "partial",
+        "file": "crates/kernel/src/hold.rs",
+        "note": "Transfer holds prevent automatic work and retain events for wake. The operator pause in Rakazo stops runs and drops new chat, email and webhook deliveries while paused.",
+        "upstream": [
+          "apps/api/src/cli/admin/space-pause.ts",
+          "packages/db/src/spaces/space-pause.ts"
+        ]
+      },
+      {
+        "id": "RZ-189",
+        "area": "Administration",
+        "name": "Verify and move a team space between installations",
+        "status": "partial",
+        "file": "crates/server/src/moving.rs",
+        "note": "Owner engines can resume a transfer, compare the imported data and review wake-up. Preserving remote computers, member accounts and live provider credentials across deployments is unverified.",
+        "upstream": [
+          "apps/api/src/cli/space-transfer/transfer-verify.ts",
+          "apps/api/src/cli/space-transfer/transfer-import.ts",
+          "docs/self-host-space-transfer.md"
+        ]
+      },
+      {
+        "id": "RZ-190",
+        "area": "Administration",
+        "name": "Back up and restore files held in object storage",
+        "status": "partial",
+        "file": "crates/cli/src/backup.rs",
+        "note": "A local backup pairs a database copy with a manifest and file digests. A separate inventory and recovery of files in a remote object store has no verified counterpart.",
+        "upstream": [
+          "apps/api/src/cli/backup-objects.ts",
+          "packages/adapters/src/storage/backup-objects.ts"
+        ]
+      },
+      {
+        "id": "RZ-191",
+        "area": "Administration",
+        "name": "Collect a redacted support report for a failed deployment",
+        "status": "partial",
+        "file": "crates/cli/src/admin.rs",
+        "note": "The diagnostics bundle includes local health checks, status, versions and redacted logs. Grouping recent run failures, worker queues and MCP health across a deployment still needs comparison.",
+        "upstream": [
+          "apps/api/src/cli/diagnostics.ts",
+          "apps/api/src/telemetry/diagnostics.ts"
+        ]
+      },
+      {
+        "id": "RZ-192",
+        "area": "Administration",
+        "name": "Restrict personal integrations across an organization",
+        "status": "missing",
+        "file": "ui/src/features/agents/powers.tsx",
+        "note": "The owner can narrow an individual agent’s tools. No organization policy was found to disable personal servers, plugins and custom APIs for every space while retaining their saved configuration.",
+        "upstream": [
+          "packages/db/src/spaces/organization-policy.ts",
+          "docs/integrations.md"
+        ]
+      },
+      {
+        "id": "RZ-193",
+        "area": "Administration",
+        "name": "Require the same model for every bot in a space",
+        "status": "partial",
+        "file": "crates/agents/src/agent/defaults.rs",
+        "note": "New-agent defaults set planning, steering and notice preferences. They do not enforce one common model on both existing and future agents.",
+        "upstream": [
+          "apps/api/src/spaces/space-policy.ts",
+          "apps/web/src/pages/settings/SpacePolicySettings.tsx"
+        ]
+      },
+      {
+        "id": "RZ-194",
+        "area": "Desktop",
+        "name": "Find bots, pages and actions from the command menu",
+        "status": "partial",
+        "file": "ui/tests/e2e/shell.spec.ts",
+        "note": "The shell fixture covers keyboard actions and search across agents and conversations. Ranking by bot description and preview alongside paginated page results remains unverified.",
+        "upstream": [
+          "apps/web/src/pages/shell/command-palette.tsx",
+          "apps/web/src/pages/shell/use-palette-actions.ts"
+        ]
+      },
+      {
+        "id": "RZ-195",
+        "area": "Desktop",
+        "name": "Find a specific setting by its keywords",
+        "status": "partial",
+        "file": "ui/tests/e2e/settings-links.spec.ts",
+        "note": "Keyboard search can focus a setting, and links are scoped to the viewer’s access. Dynamic results for deployment administrators, labs and platform-only options still need comparison.",
+        "upstream": [
+          "apps/web/src/pages/settings/settings-search.ts"
+        ]
+      },
+      {
+        "id": "RZ-196",
+        "area": "Desktop",
+        "name": "Navigate history with native gestures and browser keys",
+        "status": "partial",
+        "file": "ui/tests/e2e/shell.spec.ts",
+        "note": "Back and forward have button and keyboard coverage. A Mac trackpad swipe, mouse side buttons and stopping at an origin boundary need native checks.",
+        "upstream": [
+          "apps/desktop/src/main/windows/history-navigation.ts"
+        ]
+      },
+      {
+        "id": "RZ-197",
+        "area": "Desktop",
+        "name": "Keep appearance preferences separate by server",
+        "status": "partial",
+        "file": "ui/src/kit/prefs.ts",
+        "note": "Light, dark and system choices are device preferences. The local store has no per-server theme map or matching rule for native frames when multiple origins are open.",
+        "upstream": [
+          "apps/desktop/src/main/system/appearance.ts"
+        ]
+      },
+      {
+        "id": "RZ-198",
+        "area": "Desktop",
+        "name": "Localize desktop dialogs and menus",
+        "status": "partial",
+        "file": "ui/src/i18n/index.ts",
+        "note": "The React interface uses English keys and a Hindi pack. This does not cover the broader native locale catalog or prove localization of system dialogs.",
+        "upstream": [
+          "apps/desktop/src/main/locale-catalogs.ts",
+          "apps/desktop/src/main/i18n.ts"
+        ]
+      },
+      {
+        "id": "RZ-199",
+        "area": "Desktop",
+        "name": "Remember trusted sites for links opened from chat",
+        "status": "missing",
+        "file": "ui/src/kit/markdown.tsx",
+        "note": "External links open through an anchor with opener and referrer protection. No per-site confirmation, saved trust choice and removal list was found in the chat link flow.",
+        "upstream": [
+          "apps/web/src/components/messages/markdown-link-prompt.tsx",
+          "apps/web/src/lib/integrations/trusted-link-sites.ts"
+        ]
+      },
+      {
+        "id": "RZ-200",
+        "area": "Conversation",
+        "name": "Inspect repeated tool activity from a reply",
+        "status": "partial",
+        "file": "ui/tests/e2e/chat-tool-names.spec.ts",
+        "note": "The owner can identify repeated tools and filter the run without opening arguments. Collapsing live activity into the last six steps and then a duration summary remains unverified.",
+        "upstream": [
+          "apps/web/src/lib/chat/tool-activity-view.ts",
+          "docs/tool-activity.md"
+        ]
+      },
+      {
+        "id": "RZ-201",
+        "area": "Conversation",
+        "name": "Read the remainder of a long tool result without rerunning it",
+        "status": "partial",
+        "file": "crates/agents/src/toolbox.rs",
+        "note": "The agent can request another slice by call ID and character offset when allowed. Matching byte budgets per attempt and boundaries inside escaped JSON strings is unverified.",
+        "upstream": [
+          "packages/adapters/src/runtime/context/tool-result-recovery.ts"
+        ]
+      },
+      {
+        "id": "RZ-202",
+        "area": "Models",
+        "name": "Check that a newly connected model actually answers",
+        "status": "partial",
+        "file": "ui/tests/e2e/first-start.spec.ts",
+        "note": "The first-start fixture distinguishes a wrong key, exhausted credit and a working answer. Failure classification and timeout behavior across custom endpoints need comparison.",
+        "upstream": [
+          "packages/adapters/src/models/model-connect-check.ts"
+        ]
       }
     ]
   }
