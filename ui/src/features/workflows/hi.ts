@@ -460,10 +460,16 @@ export const hi = {
   "The way Stripe does": "जैसे Stripe करता है",
   "Signs the content": "सामग्री पर हस्ताक्षर करके",
   "The way GitHub and many others do": "जैसे GitHub और कई और करते हैं",
-  "Give these to the other service": "ये दूसरी सेवा को दें",
   Secret: "गुप्त कोड",
-  "Make a new secret": "नया गुप्त कोड बनाएँ",
-  "Show the address and secret": "पता और गुप्त कोड दिखाएँ",
+  "Confirm replacement": "गुप्त कोड बदलने की पुष्टि करें",
+  "Update the server to manage webhook secrets safely.":
+    "वेबहुक के गुप्त कोड सुरक्षित ढंग से सँभालने के लिए सर्वर अपडेट करें।",
+  "Copy this secret now. It disappears in one minute or when you leave this window.":
+    "गुप्त कोड अभी कॉपी कर लें। एक मिनट बाद या इस विंडो से बाहर जाते ही यह छिप जाएगा।",
+  "This secret can’t be shown again. If you lost it, replace it.":
+    "यह गुप्त कोड दोबारा नहीं दिखाया जा सकता। खो गया है तो इसे बदलें।",
+  "You’ll see the secret only once. Be ready to copy it.":
+    "गुप्त कोड सिर्फ़ एक बार दिखेगा। इसे कॉपी करने के लिए तैयार रहें।",
   "It starts listening when the workflow goes live.": "वर्कफ़्लो चालू होते ही यह सुनने लगता है।",
   "Copy {name}": "{name} कॉपी करें",
 

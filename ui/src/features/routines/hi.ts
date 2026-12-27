@@ -141,7 +141,6 @@ export const hi = {
   "Send JSON with POST. Use the same Idempotency-Key for every retry of one event.":
     "POST में JSON भेजें। उसी घटना को दोबारा भेजते समय वही Idempotency-Key इस्तेमाल करें।",
   "Send events here": "घटना की जानकारी यहाँ भेजें",
-  "Show secret": "गुप्त कोड दिखाएँ",
   "Sign the Unix time in seconds, a dot and the exact body with HMAC-SHA256. Use the hex result within five minutes.":
     "सेकंड में Unix समय, एक बिंदु और मूल सामग्री को जोड़कर HMAC-SHA256 से हस्ताक्षर करें। पाँच मिनट के अंदर हेक्स नतीजा इस्तेमाल करें।",
   "Sign the exact body with HMAC-SHA256 and use the hex result.":

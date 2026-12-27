@@ -4,7 +4,7 @@ mod common;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
-use chausar_kernel::{DAY, HOUR, testkit};
+use chausar_kernel::{Actor, Autonomy, Code, DAY, HOUR, Role, Secret, testkit};
 use chausar_server::Routes;
 use common::*;
 use hmac::{Hmac, KeyInit, Mac};
@@ -37,10 +37,18 @@ async fn the_same_web_call_twice_starts_one_run() {
     let bearer = ("authorization", format!("Bearer {secret}"));
     assert_eq!(post(&app, &path, std::slice::from_ref(&bearer), "{}").await.0, 404, "not live yet");
     b.op("workflows.publish", json!({"id": w["id"]})).await;
+    let hooks = b.op("workflows.hooks", json!({"workflow_id": w["id"]})).await;
+    assert_eq!(hooks[0]["path"], path, "publishing keeps the address");
+    assert_eq!(hooks[0]["configured"], true);
+    assert!(!hooks.to_string().contains(&secret));
     assert_eq!(
-        b.op("workflows.hook_secret", json!({"workflow_id": w["id"], "node_id": "hook"})).await,
-        hook,
-        "publishing keeps the address"
+        b.owner()
+            .call("workflows.hook_secret", json!({"workflow_id": w["id"], "node_id": "hook"}))
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::Conflict
     );
     assert_eq!(post(&app, &path, &[], "{}").await.0, 401);
     let call = [bearer.clone(), ("idempotency-key", "order-7".into())];
@@ -83,6 +91,149 @@ async fn a_signed_call_cannot_be_replayed() {
     assert_eq!(post(&app, path, &[good], r#"{"a":1}"#).await.0, 401, "other words, old signature");
     assert_eq!(post(&app, path, &[sign(now - 3600, "{}")], "{}").await.0, 401, "an old recording");
     assert_eq!(runs(&b).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_one_owner_setup_or_reviewed_replacement_can_win() {
+    let b = Bench::new().await;
+    let id = b.live(json!({"nodes":[node("in","trigger",json!({"on":"webhook"})),node("end","end",json!({}))],"edges":lines("in>end")})).await;
+    let op = "workflows.hook_secret";
+    let setup = json!({"workflow_id":id,"node_id":"in"});
+    let owner = b.owner();
+    let workflow = b.owner().with_actor(Actor::Workflow {
+        workflow_id: id.clone(),
+        run_id: "run_test".into(),
+        step: None,
+        reach: None,
+    });
+    let agent = testkit::agent(&b.k, "agt_x");
+    for level in [Autonomy::Suggest, Autonomy::Prepare, Autonomy::WithinLimits, Autonomy::Autonomous] {
+        b.w.levels.lock().unwrap().insert("agt_x".into(), level);
+        for caller in [&agent, &workflow] {
+            assert_eq!(caller.call(op, setup.clone()).await.err().unwrap().code, Code::Denied);
+            assert_eq!(
+                caller.call("tools.call", json!({"name":op,"input":setup})).await.err().unwrap().code,
+                Code::Denied
+            );
+        }
+    }
+    for role in [Role::Viewer, Role::Member] {
+        let person = b.owner().with_actor(Actor::Person { role, device_id: "phone".into() });
+        assert_eq!(person.call(op, setup.clone()).await.err().unwrap().code, Code::Denied);
+    }
+    let system = b.owner().with_actor(Actor::System { name: "test".into() });
+    assert_eq!(system.call(op, setup.clone()).await.err().unwrap().code, Code::Denied);
+    let race = async |input: Value| {
+        let (a, b) = tokio::join!(owner.call(op, input.clone()), owner.call(op, input));
+        match (a, b) {
+            (Ok(reply), Err(e)) | (Err(e), Ok(reply)) if e.code == Code::Conflict => reply,
+            _ => panic!("exactly one request should succeed"),
+        }
+    };
+    let first = race(setup.clone()).await;
+    let original = first["secret"].as_str().unwrap();
+    let mut replacement = setup.clone();
+    replacement["renew"] = json!(true);
+    assert_eq!(owner.call(op, replacement.clone()).await.err().unwrap().code, Code::Conflict);
+    let mut implicit = setup.clone();
+    implicit["secret"] = json!(uuid::Uuid::new_v4().simple().to_string());
+    assert!(b.k.ops().get(op).unwrap().shown(&owner, &implicit).await.is_empty());
+    assert_eq!(owner.call(op, implicit).await.err().unwrap().code, Code::Conflict);
+    let before = b.op("workflows.get", json!({"id":id})).await;
+    replacement["revision"] = before["revision"].clone();
+    b.op("workflows.save", json!({"id":id,"title":"Renamed","revision":before["revision"]})).await;
+    assert_eq!(owner.call(op, replacement.clone()).await.err().unwrap().code, Code::Conflict);
+    let app = chausar_workflows::Hooks.routes(&b.k);
+    let path = first["path"].as_str().unwrap();
+    let headers = [("x-chausar-secret", original.into())];
+    assert_eq!(post(&app, path, &headers, "{}").await.0, 202);
+    replacement["revision"] = b.op("workflows.get", json!({"id":id})).await["revision"].clone();
+    assert_eq!(agent.call(op, replacement.clone()).await.err().unwrap().code, Code::Denied);
+    let second = race(replacement).await;
+    let next = second["secret"].as_str().unwrap();
+    assert!(original != next);
+    assert_eq!(second["path"], path);
+    assert_eq!(post(&app, path, &headers, "{}").await.0, 401);
+    assert_eq!(post(&app, path, &[("x-chausar-secret", next.into())], "{}").await.0, 202);
+    let err = owner.call(op, setup).await.err().unwrap();
+    assert_eq!(err.code, Code::Conflict);
+    for result in [
+        format!("{err:?}"),
+        agent.call("workflows.get", json!({"id":id})).await.unwrap().to_string(),
+        agent.call("workflows.hooks", json!({})).await.unwrap().to_string(),
+        b.op("activity.list", json!({})).await.to_string(),
+        runs(&b).join(""),
+    ] {
+        assert!(!result.contains(original) && !result.contains(next));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn existing_vault_keys_keep_verifying_and_supplied_replacements_are_never_echoed() {
+    let b = Bench::new().await;
+    let id = b.live(json!({"nodes":[node("in","trigger",json!({"on":"webhook","check":"body_signature"})),node("end","end",json!({}))],"edges":lines("in>end")})).await;
+    let hook = &b.op("workflows.hooks", json!({"workflow_id":id})).await[0];
+    let path = hook["path"].as_str().unwrap();
+    let old = Secret::new(uuid::Uuid::new_v4().simple().to_string());
+    let name = format!("hook:{}:secret", hook["id"].as_str().unwrap());
+    b.k.db().write(|tx| b.k.vault().put(tx, &name, &old)).unwrap();
+    let view = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(view["hooks"][0]["configured"], true);
+    let op = "workflows.hook_secret";
+    let setup = json!({"workflow_id":id,"node_id":"in"});
+    assert_eq!(b.owner().call(op, setup.clone()).await.err().unwrap().code, Code::Conflict);
+    let app = chausar_workflows::Hooks.routes(&b.k);
+    let sign = |key: &Secret| {
+        let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key.expose().as_bytes()).unwrap();
+        mac.update(b"{}");
+        [("x-hub-signature-256", format!("sha256={}", hex::encode(mac.finalize().into_bytes())))]
+    };
+    assert_eq!(post(&app, path, &sign(&old), "{}").await.0, 202);
+    let new = Secret::new(uuid::Uuid::new_v4().simple().to_string());
+    let response = b
+        .owner()
+        .call(
+            op,
+            json!({
+                "workflow_id": id, "node_id": "in", "renew": true,
+                "revision": view["revision"], "secret": new.expose()
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(response.get("secret").is_none());
+    assert_eq!(post(&app, path, &sign(&old), "{}").await.0, 401);
+    assert_eq!(post(&app, path, &sign(&new), "{}").await.0, 202);
+    assert!(b.owner().call(op, setup).await.is_err());
+    let activity = b.op("activity.list", json!({})).await.to_string();
+    assert!(!activity.contains(new.expose()) && !activity.contains(old.expose()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_draft_can_be_set_up_without_replacing_the_live_schedule() {
+    let b = Bench::new().await;
+    let definition = |config| {
+        json!({
+            "nodes": [node("start", "trigger", config), node("done", "end", json!({}))],
+            "edges": lines("start>done")
+        })
+    };
+    let id = b.live(definition(json!({"on":"schedule","schedule":{"every":"1h"}}))).await;
+    let before = b.op("workflows.get", json!({"id":id})).await;
+    assert!(before["next_at"].is_number());
+    b.op("workflows.save", json!({"id":id,"definition":definition(json!({"on":"webhook"}))})).await;
+    let reply = b.op("workflows.hook_secret", json!({"workflow_id":id,"node_id":"start"})).await;
+    let view = b.op("workflows.get", json!({"id":id})).await;
+    assert_eq!(view["next_at"], before["next_at"]);
+    assert_eq!(view["hooks"][0]["path"], reply["path"]);
+    assert_eq!(view["hooks"][0]["configured"], true);
+    assert_eq!(view["hooks"][0]["enabled"], false);
+    let app = chausar_workflows::Hooks.routes(&b.k);
+    let path = reply["path"].as_str().unwrap();
+    let headers = [("x-chausar-secret", reply["secret"].as_str().unwrap().into())];
+    assert_eq!(post(&app, path, &headers, "{}").await.0, 404);
+    b.op("workflows.publish", json!({"id":id})).await;
+    assert_eq!(post(&app, path, &headers, "{}").await.0, 202);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -196,7 +347,20 @@ async fn unmatched_calls_neither_start_work_nor_spend_the_delivery_id() {
     assert_eq!(post(&app, path, &headers, body).await.1["duplicate"], true);
     assert_eq!(runs(&b).len(), 1);
     assert!(!runs(&b)[0].contains("not-for-the-run"));
-    b.op("workflows.hook_secret", json!({"workflow_id":id,"node_id":"inbound","renew":true})).await;
+    let view = b.op("workflows.get", json!({"id": id})).await;
+    let rotated = b
+        .op(
+            "workflows.hook_secret",
+            json!({"workflow_id":id,"node_id":"inbound","renew":true, "revision":view["revision"]}),
+        )
+        .await;
+    assert_eq!(rotated["path"], path);
+    let new_headers = [
+        ("x-chausar-secret", rotated["secret"].as_str().unwrap().into()),
+        ("webhook-id", "charge-31".into()),
+    ];
+    assert_eq!(post(&app, path, &new_headers, body).await.1["duplicate"], true);
+    assert_eq!(runs(&b).len(), 1);
     assert_eq!(post(&app, path, &headers, body).await.0, 401);
 }
 

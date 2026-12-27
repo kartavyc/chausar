@@ -218,7 +218,12 @@ export const hi: Words = {
   "Say which workflow to run.": "बताएँ कि कौन सा वर्कफ़्लो चलाना है।",
   "Say which workflow, or give a definition.": "बताएँ कि कौन सा वर्कफ़्लो, या कोई परिभाषा दें।",
   "Set it to start from a web address first.": "पहले इसे वेब पते से शुरू होने वाला बनाएँ।",
-  "Show the address and secret of a start": "किसी शुरुआत का पता और गुप्त कोड दिखाएँ",
+  "Set up or replace a webhook secret": "वेबहुक का गुप्त कोड बनाएँ या बदलें",
+  "Only the owner can set up a webhook secret.": "सिर्फ़ मालिक ही वेबहुक का गुप्त कोड बना सकते हैं।",
+  "Open the latest workflow before changing its secret.": "गुप्त कोड बदलने से पहले वर्कफ़्लो का सबसे नया संस्करण खोलें।",
+  "This secret was already shown.": "यह गुप्त कोड पहले ही दिखाया जा चुका है।",
+  "If you lost it, replace it and update the sending app.":
+    "अगर गुप्त कोड खो गया है तो इसे बदलें और भेजने वाले ऐप में नया कोड डालें।",
   "Show what runs by itself on a calendar": "कैलेंडर पर दिखाएँ कि क्या अपने आप चलता है",
   "Something may be setting it off again and again. Pause it, check its Start step, then clear the runs in line.":
     "हो सकता है कुछ इसे बार-बार शुरू कर रहा हो। इसे रोकें, इसका शुरुआती कदम जाँचें, फिर कतार के रन साफ़ करें।",

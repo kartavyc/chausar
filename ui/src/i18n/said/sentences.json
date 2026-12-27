@@ -6045,6 +6045,10 @@
       "crate": "workflows"
     },
     {
+      "text": "If you lost it, replace it and update the sending app.",
+      "crate": "workflows"
+    },
+    {
       "text": "Ignore a bank line",
       "crate": "business"
     },
@@ -9013,6 +9017,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can set up a webhook secret.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only the owner can settle an interrupted step.",
       "crate": "business"
     },
@@ -9375,6 +9383,10 @@
     {
       "text": "Open the latest version of this table before changing its fields.",
       "crate": "business"
+    },
+    {
+      "text": "Open the latest workflow before changing its secret.",
+      "crate": "workflows"
     },
     {
       "text": "Open the list to post by hand.",
@@ -12257,6 +12269,10 @@
       "crate": "server"
     },
     {
+      "text": "Set up or replace a webhook secret",
+      "crate": "workflows"
+    },
+    {
       "text": "Set up the incoming greeting in Twilio first.",
       "crate": "connect"
     },
@@ -12351,10 +12367,6 @@
     {
       "text": "Show an asset's preview picture",
       "crate": "content"
-    },
-    {
-      "text": "Show the address and secret of a start",
-      "crate": "workflows"
     },
     {
       "text": "Show the answers to the owner (a person's step in the workflow) and store them from there.",
@@ -17583,6 +17595,10 @@
     {
       "text": "This run is working for a different candidate, so it cannot see this one.",
       "crate": "careers"
+    },
+    {
+      "text": "This secret was already shown.",
+      "crate": "workflows"
     },
     {
       "text": "This sequence has ended.",

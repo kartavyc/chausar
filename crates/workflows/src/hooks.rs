@@ -3,7 +3,7 @@
 //! A call is checked, its keys and its run are saved in one transaction, and only then is it
 //! acknowledged. The work itself happens afterwards.
 
-use crate::def::{HookCheck, HookFilter, TriggerConfig};
+use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
 use crate::engine::store::Source;
 use crate::library;
 use crate::trigger::{self, Trigger};
@@ -38,6 +38,7 @@ pub struct Hook {
     /// Put this after the address Chausar is reached at.
     pub path: String,
     pub check: HookCheck,
+    pub configured: bool,
     /// Off until the workflow is live.
     pub enabled: bool,
     pub last_at: Option<Ms>,
@@ -48,19 +49,37 @@ pub fn list(c: &Connection, ws: &str, workflow_id: Option<&str>) -> Result<Vec<H
         if workflow_id.is_some_and(|id| id != w.id) {
             continue;
         }
+        let mut draft = None;
         for t in trigger::of_workflow(c, &w.id)? {
-            if let TriggerConfig::Webhook { check, .. } = t.config {
-                out.push(Hook {
-                    path: format!("/hooks/{}", t.id),
-                    id: t.id,
-                    workflow_id: w.id.clone(),
-                    node_id: t.node_id,
-                    title: w.title.clone(),
-                    check,
-                    enabled: t.enabled,
-                    last_at: t.last_at,
-                });
-            }
+            let (check, enabled, last_at) = match t.config {
+                TriggerConfig::Webhook { check, .. } => (check, t.enabled, t.last_at),
+                // A draft can reuse the id of a live schedule. Show its address without
+                // changing what runs or counting schedule ticks as webhook deliveries.
+                _ if w.live_version != Some(w.version) => {
+                    if draft.is_none() {
+                        draft = Some(library::definition(c, &w.id, w.version)?);
+                    }
+                    let start = draft
+                        .as_ref()
+                        .and_then(|d| d.node(&t.node_id))
+                        .filter(|n| n.kind == Kind::Trigger)
+                        .and_then(|n| n.config().ok());
+                    let Some(TriggerConfig::Webhook { check, .. }) = start else { continue };
+                    (check, false, None)
+                }
+                _ => continue,
+            };
+            out.push(Hook {
+                path: format!("/hooks/{}", t.id),
+                configured: configured(c, &t.id)?,
+                id: t.id,
+                workflow_id: w.id.clone(),
+                node_id: t.node_id,
+                title: w.title.clone(),
+                check,
+                enabled,
+                last_at,
+            });
         }
     }
     Ok(out)
@@ -68,16 +87,13 @@ pub fn list(c: &Connection, ws: &str, workflow_id: Option<&str>) -> Result<Vec<H
 pub(crate) fn vault_name(id: &str) -> String {
     format!("hook:{id}:secret")
 }
-/// The secret of a hook, made the first time someone asks for it.
-pub fn secret(k: &Kernel, tx: &Tx, id: &str) -> Result<Secret> {
-    if let Some(s) = k.vault().get_in(tx, &vault_name(id))? {
-        return Ok(s);
-    }
-    rotate(k, tx, id, None)
+/// A settings view needs only the presence of the vault entry, never its contents.
+pub(crate) fn configured(c: &Connection, id: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT EXISTS (SELECT 1 FROM secrets WHERE name=?)", [vault_name(id)], |r| r.get(0))?)
 }
-/// A new secret, or one the other service gave you. The old one stops working at once.
-pub fn rotate(k: &Kernel, tx: &Tx, id: &str, given: Option<&str>) -> Result<Secret> {
-    let s = match given.map(str::trim).filter(|s| !s.is_empty()) {
+/// Only a freshly generated value may leave the vault in the setup response.
+pub(crate) fn rotate(k: &Kernel, tx: &Tx, id: &str, given: Option<&str>) -> Result<Option<Secret>> {
+    let s = match given.map(str::trim) {
         Some(s) if s.len() < 16 => {
             return Err(Error::invalid("That secret is too short.").recovery("Use at least 16 characters."));
         }
@@ -87,7 +103,7 @@ pub fn rotate(k: &Kernel, tx: &Tx, id: &str, given: Option<&str>) -> Result<Secr
         }
     };
     k.vault().put(tx, &vault_name(id), &s)?;
-    Ok(s)
+    Ok(given.is_none().then_some(s))
 }
 
 #[derive(Debug, PartialEq)]

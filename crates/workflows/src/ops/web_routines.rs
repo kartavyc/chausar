@@ -98,10 +98,6 @@ fn one(c: &Connection, w: &Workflow) -> Result<Option<WebRoutine>> {
         return Ok(None);
     };
     let Some(draft) = WebRoutineDraft::read(c, w)? else { return Ok(None) };
-    let configured =
-        c.query_row("SELECT EXISTS (SELECT 1 FROM secrets WHERE name=?)", [hooks::vault_name(&t.id)], |r| {
-            r.get(0)
-        })?;
     Ok(Some(WebRoutine {
         draft,
         id: w.id.clone(),
@@ -112,7 +108,7 @@ fn one(c: &Connection, w: &Workflow) -> Result<Option<WebRoutine>> {
         path: format!("/hooks/{}", t.id),
         last_at: t.last_at,
         enabled: t.enabled,
-        configured,
+        configured: hooks::configured(c, &t.id)?,
     }))
 }
 

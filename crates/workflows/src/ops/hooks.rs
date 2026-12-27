@@ -3,8 +3,10 @@
 use crate::def::{Kind, TriggerConfig};
 use crate::hooks::{self, Hook};
 use crate::http::{self, WebCall, WebSecret, WebSecretSave};
-use crate::{library, trigger};
-use chausar_kernel::{Ctx, DONE, Effect, Empty, Error, Op, Result, Setup, rusqlite::OptionalExtension};
+use crate::{hands, library, trigger};
+use chausar_kernel::{
+    Code, Ctx, DONE, Effect, Empty, Error, NewEvent, Op, Result, Setup, rusqlite::OptionalExtension,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -13,11 +15,15 @@ use serde::{Deserialize, Serialize};
 pub struct HooksQuery {
     pub workflow_id: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HookOf {
     pub workflow_id: String,
     /// The Start step.
     pub node_id: String,
+    /// The workflow revision reviewed by the owner. Required when replacing a secret.
+    #[serde(default)]
+    pub revision: Option<u32>,
     /// Make a new secret. The old one stops working at once.
     #[serde(default)]
     pub renew: bool,
@@ -25,24 +31,31 @@ pub struct HookOf {
     #[serde(default)]
     pub secret: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Serialize, JsonSchema)]
 pub struct HookSecret {
     pub id: String,
     pub path: String,
-    /// Shown to the owner only.
-    pub secret: String,
+    /// Present once, only when Chausar generated the secret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ByName {
     pub name: String,
 }
 
-/// The address and secret of a Start step. Made on first use, so it can be given to the other
-/// service before the workflow is live.
-fn show(ctx: &Ctx, i: HookOf) -> Result<HookSecret> {
+/// Setup and replacement share the writer with edits, publication and incoming deliveries.
+fn setup(ctx: &Ctx, i: HookOf) -> Result<HookSecret> {
+    if !hands::is_owner(&ctx.actor) {
+        return Err(Error::new(Code::Denied, "Only the owner can set up a webhook secret."));
+    }
     let ws = ctx.workspace()?.to_string();
     ctx.write(|tx| {
         let w = library::get(tx, &ws, &i.workflow_id)?;
+        let changed = || Error::conflict("Open the latest workflow before changing its secret.");
+        if i.revision.is_some_and(|r| r != w.revision) || (i.renew && i.revision.is_none()) {
+            return Err(changed());
+        }
         let def = library::definition(tx, &w.id, w.version)?;
         let node = def
             .node(&i.node_id)
@@ -66,12 +79,26 @@ fn show(ctx: &Ctx, i: HookOf) -> Result<HookSecret> {
             Some(id) => id,
             None => trigger::put(tx, &w, &i.node_id, &config)?,
         };
-        let secret = if i.renew || i.secret.is_some() {
-            hooks::rotate(&ctx.k, tx, &id, i.secret.as_deref())?
-        } else {
-            hooks::secret(&ctx.k, tx, &id)?
-        };
-        Ok(HookSecret { path: format!("/hooks/{id}"), id, secret: secret.expose().to_string() })
+        match (hooks::configured(tx, &id)?, i.renew) {
+            (true, false) => {
+                return Err(Error::conflict("This secret was already shown.")
+                    .recovery("If you lost it, replace it and update the sending app."));
+            }
+            (false, true) => return Err(changed()),
+            _ => {}
+        }
+        let secret = hooks::rotate(&ctx.k, tx, &id, i.secret.as_deref())?;
+        // Two confirmations of the same revision must never invalidate each other's result,
+        // even if they arrive in the same millisecond. Only metadata crosses the event feed.
+        tx.execute("UPDATE workflows SET revision=revision+1 WHERE id=?", [&w.id])?;
+        tx.emit(NewEvent::new(
+            &ws,
+            "workflows",
+            "updated",
+            &w.id,
+            serde_json::json!({"version": w.version}),
+        ))?;
+        Ok(HookSecret { path: format!("/hooks/{id}"), id, secret: secret.map(|s| s.expose().to_string()) })
     })
 }
 
@@ -85,10 +112,11 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(
-        Op::new(Effect::Admin, "workflows.hook_secret", "Show the address and secret of a start")
-            .describe("The web address of a Start step and the secret the other service needs.")
-            .ui_only(),
-        |c: Ctx, i: HookOf| async move { show(&c, i) },
+        Op::new(Effect::Admin, "workflows.hook_secret", "Set up or replace a webhook secret")
+            .describe("Owner only. A generated secret is returned once. To replace it, send renew and the reviewed workflow revision.")
+            .ui_only()
+            .shows(|_| vec![]),
+        |c: Ctx, i: HookOf| async move { setup(&c, i) },
     );
     o.add(
         Op::new(Effect::Fetch, "workflows.http", "Call a web address").describe("One HTTP call. Reading an address that Chausar has seen is free. An address that was made up and can carry data, headers or content of your own, and POST, PUT, PATCH and DELETE send something out and need permission. Addresses on the owner's own network are refused. Give `key` to make a repeat harmless.").facts_in(crate::address::facts).shows_or(super::yes::web).timeout(90),

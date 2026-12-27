@@ -1,8 +1,9 @@
 import { ArrowRight, ChevronRight, Webhook } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { HookFilter, HookCheck, WebRoutine, WebRoutineDraft } from "@/contracts";
-import { asError, useCurrentServer, useOp, useAction, useCall } from "@/engine";
+import { useCurrentServer, useOp, useAction } from "@/engine";
 import { HookFilters } from "@/features/workflows/hook-filters";
+import { HookSecret, HookValue } from "@/features/workflows/hook-secret";
 import { useNames } from "@/features/workflows/names";
 import { t } from "@/i18n";
 import {
@@ -19,7 +20,6 @@ import {
   Status,
   Textarea,
   Time,
-  toastError,
 } from "@/kit";
 import { go, useQueryValue } from "@/shell/router";
 import { useOwner } from "@/shell/role";
@@ -139,18 +139,6 @@ function Edit({
   );
 }
 
-function Copy({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center gap-2 rounded-lg border border-line bg-inner py-2 pl-3 pr-1">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm text-mute">{label}</span>
-        <code className="block select-all break-all text-sm">{value}</code>
-      </span>
-      <CopyButton label={t("Copy {name}", { name: label.toLowerCase() })} text={value} />
-    </div>
-  );
-}
-
 function Setup({
   row,
   onClose,
@@ -165,45 +153,14 @@ function Setup({
   const names = useNames();
   const server = useCurrentServer();
   const owner = useOwner();
-  const call = useCall();
   const publish = useAction("workflows.publish");
   const pause = useAction("workflows.pause");
-  const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
-  const [rotate, setRotate] = useState(false);
   const url = new URL(row.path, server.url || window.location.origin);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   const changing = busy || publish.isPending || pause.isPending;
-  useEffect(() => {
-    if (!secret) return;
-    const hide = () => setSecret("");
-    const timer = window.setTimeout(hide, 60000);
-    window.addEventListener("blur", hide);
-    return () => {
-      window.removeEventListener("blur", hide);
-      window.clearTimeout(timer);
-    };
-  }, [secret]);
   const { draft: d } = row;
   const available = Boolean(names.team.some((a) => a.id === d.agent_id));
-  const reveal = async (renew: boolean) => {
-    if (changing) return;
-    setBusy(true);
-    try {
-      const r = await call("workflows.hook_secret", {
-        workflow_id: row.id,
-        node_id: "incoming_event",
-        renew,
-      });
-      if (document.visibilityState === "visible") setSecret(r.secret);
-      setRotate(false);
-      refresh();
-    } catch (e) {
-      toastError(asError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   const auth =
     d.check === "signature"
       ? "X-Chausar-Signature: t=…,v1=…"
@@ -244,7 +201,7 @@ function Setup({
               why={
                 !available
                   ? t("Choose an agent.")
-                  : !row.configured && !secret
+                  : !row.configured
                     ? t("Get the secret for the sending app first.")
                     : undefined
               }
@@ -294,45 +251,24 @@ function Setup({
           </p>
         </div>
         <div className="flex flex-col gap-2">
-          <Copy label={t("Send events here")} value={url.href} />
+          <HookValue label={t("Send events here")} value={url.href} />
           {local && (
             <p className="text-sm text-mute">
               {t("Only apps on this computer can reach this address. Keep Chausar running.")}
             </p>
           )}
           <code className="break-all text-sm">{auth}</code>
-          {owner &&
-            (rotate ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line p-3">
-                <p className="text-sm">
-                  {t("The existing secret will stop working immediately. Update the sending app too.")}
-                </p>
-                <Button size="sm" onClick={() => setRotate(false)}>
-                  {t("Cancel")}
-                </Button>
-                <Button size="sm" busy={busy} onClick={() => void reveal(true)}>
-                  {t("Replace secret")}
-                </Button>
-              </div>
-            ) : secret ? (
-              <>
-                <Copy label={t("Secret")} value={secret} />
-                <Button size="sm" className="self-start" onClick={() => setSecret("")}>
-                  {t("Hide secret")}
-                </Button>
-              </>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" busy={busy} onClick={() => void reveal(false)}>
-                  {row.configured ? t("Show secret") : t("Get secret")}
-                </Button>
-                {row.configured && (
-                  <Button size="sm" disabled={busy} onClick={() => setRotate(true)}>
-                    {t("Replace secret")}
-                  </Button>
-                )}
-              </div>
-            ))}
+          {owner && d.revision != null && (
+            <HookSecret
+              workflow={row.id}
+              node="incoming_event"
+              revision={d.revision}
+              configured={row.configured}
+              disabled={publish.isPending || pause.isPending}
+              onBusy={setBusy}
+              refresh={refresh}
+            />
+          )}
         </div>
         <details className="text-sm">
           <summary className="cursor-pointer">{t("Example request")}</summary>
@@ -427,7 +363,7 @@ export function WebRoutines() {
       ) : (
         item && (
           <Setup
-            key={item.id + ":" + item.draft.revision}
+            key={item.id + ":" + item.version}
             row={item}
             onClose={() => setSelected(null)}
             edit={() => setEditing(item)}

@@ -1,5 +1,9 @@
 import type { Agent, Conversation, WebRoutine } from "../../src/contracts";
 import { test, expect } from "./fixtures";
+
+// A trace would capture the one-time response, including on a failed assertion.
+test.use({ trace: "off" });
+
 test("an event starts one run only after review, through the right filters and current secret", async ({
   app,
   page,
@@ -39,15 +43,21 @@ test("an event starts one run only after review, through the right filters and c
   expect(first).toMatchObject({ enabled: false, configured: false });
   await button("Get secret").click();
   await expect(button("Hide secret")).toBeVisible();
-  const key = async () =>
-    (
-      (await app.call(
-        "workflows.hook_secret",
-        { workflow_id: first!.id, node_id: "incoming_event" },
-        ws,
-      )) as { secret: string }
-    ).secret;
+  const key = () =>
+    dialog
+      .locator("code")
+      .filter({ hasText: /^whsec_/ })
+      .innerText();
   const original = await key();
+  const setup = { workflow_id: first!.id, node_id: "incoming_event" };
+  const refused = async (input: object) =>
+    app.call("workflows.hook_secret", input, ws).then(
+      () => false,
+      () => true,
+    );
+  expect(await refused(setup)).toBe(true);
+  await expect(button("Copy secret")).toBeVisible();
+  await expect(dialog.getByText(/Copy this secret now/)).toBeVisible();
   const post = async (secret: string, type = "lead.created", city = "Pune") =>
     fetch(app.url + first!.path, {
       method: "POST",
@@ -60,7 +70,17 @@ test("an event starts one run only after review, through the right filters and c
     });
   expect((await post(original)).status).toBe(404);
   await button("Hide secret").click();
-  expect(await page.locator("body").textContent()).not.toContain(original);
+  await expect(button("Replace secret")).toBeVisible();
+  await page.reload();
+  await expect(button("Replace secret")).toBeVisible();
+  await expect(button("Show secret")).toHaveCount(0);
+  await expect(button("Get secret")).toHaveCount(0);
+  await expect(dialog.getByText(/If you lost it, replace it/)).toBeVisible();
+  expect((await page.content()).includes(original)).toBe(false);
+  await button("Replace secret").click();
+  await expect(dialog.getByText(/will stop working immediately/)).toBeVisible();
+  await button("Cancel").click();
+  await expect(button("Confirm replacement")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: info.outputPath("review.png"), animations: "disabled" });
   await button("Switch on").click();
@@ -68,13 +88,18 @@ test("an event starts one run only after review, through the right filters and c
   expect((await post("unrecognised")).status).toBe(401);
   expect(await (await post(original, "order.created")).json()).toMatchObject({ filtered: true });
   expect(await (await post(original, "lead.created", "pune")).json()).toMatchObject({ filtered: true });
+  const reviewed = (await routines())[0]!.draft.revision;
   await button("Replace secret").click();
-  await button("Replace secret").click();
+  await button("Confirm replacement").click();
   await expect(button("Hide secret")).toBeVisible();
   const next = await key();
-  expect(next).not.toBe(original);
+  expect(next !== original).toBe(true);
+  expect(await refused({ ...setup, renew: true, revision: reviewed })).toBe(true);
+  expect(await refused(setup)).toBe(true);
   expect((await post(original)).status).toBe(401);
-  await button("Hide secret").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(button("Replace secret")).toBeVisible();
+  expect((await page.content()).includes(next)).toBe(false);
   expect((await post(next)).status).toBe(202);
   expect(await (await post(next)).json()).toMatchObject({ duplicate: true });
   await button("Edit").click();
@@ -87,11 +112,22 @@ test("an event starts one run only after review, through the right filters and c
   await button("Publish changes").click();
   await expect(dialog.getByText("Listening", { exact: true })).toBeVisible();
   expect(await (await post(next)).json()).toMatchObject({ filtered: true });
-  expect(await key()).toBe(next);
+  await expect(button("Replace secret")).toBeVisible();
+  expect(await refused(setup)).toBe(true);
+  expect((await page.content()).includes(next)).toBe(false);
   await button("Pause").click();
   await expect(button("Switch on")).toBeVisible();
   expect((await post(next, "lead.created", "Mysuru")).status).toBe(404);
-  expect(JSON.stringify(await routines())).not.toContain(next);
+  for (const read of [
+    await routines(),
+    await app.call("workflows.get", { id: first!.id }, ws),
+    await app.call("workflows.hooks", {}, ws),
+    await app.call("activity.list", {}, ws),
+    app.ai.seen,
+  ]) {
+    const text = JSON.stringify(read);
+    expect(text.includes(original) || text.includes(next)).toBe(false);
+  }
 });
 
 test("a direct chat can draft a routine with a review button but never sees a secret or turns it on", async ({
@@ -122,4 +158,55 @@ test("a direct chat can draft a routine with a review button but never sees a se
   await page.getByRole("button", { name: "Review event routine" }).click();
   await expect(page.getByRole("dialog")).toContainText(input.title);
   expect(await app.call("routines.webhooks", {}, ws)).toMatchObject([{ enabled: false, configured: false }]);
+});
+
+test("the workflow editor retains only the address and discards stale confirmations", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("New orders");
+  const { id } = (await app.call(
+    "workflows.save",
+    {
+      title: "Orders",
+      definition: {
+        nodes: [
+          { id: "start", title: "Order received", kind: "trigger", config: { on: "webhook" } },
+          { id: "done", kind: "end", config: {} },
+        ],
+        edges: [{ from: "start", to: "done" }],
+      },
+    },
+    ws,
+  )) as { id: string };
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const open = () => page.getByRole("group", { name: /^Order received/ }).click();
+  await app.open(page, "/workflows/" + id, ws);
+  await open();
+  await button("Get secret").click();
+  await expect(button("Hide secret")).toBeVisible();
+  const shown = page.locator("code").filter({ hasText: /^whsec_/ });
+  const original = await shown.innerText();
+  await expect(button("Copy address")).toBeVisible();
+  await page.reload();
+  await open();
+  await expect(button("Copy address")).toBeVisible();
+  await expect(button("Get secret")).toHaveCount(0);
+  expect((await page.content()).includes(original)).toBe(false);
+  await button("Replace secret").click();
+  await expect(button("Confirm replacement")).toBeVisible();
+  await app.call("workflows.save", { id, title: "New orders" }, ws);
+  await expect(button("Replace secret")).toBeVisible();
+  await expect(button("Confirm replacement")).toHaveCount(0);
+  await button("Replace secret").click();
+  await button("Confirm replacement").click();
+  await expect(button("Hide secret")).toBeVisible();
+  const next = await shown.innerText();
+  expect(next !== original).toBe(true);
+  await page.reload();
+  await open();
+  await expect(button("Replace secret")).toBeVisible();
+  await expect(shown).toHaveCount(0);
+  const content = await page.content();
+  expect(content.includes(original) || content.includes(next)).toBe(false);
 });

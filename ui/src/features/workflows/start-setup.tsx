@@ -1,9 +1,10 @@
 import { HookFilters } from "./hook-filters";
-import { useState } from "react";
+import { HookSecret, HookValue } from "./hook-secret";
+import { useOwner } from "@/shell/role";
 import type { HookFilter, FieldMatch, WorkflowSchedule } from "@/contracts";
-import { useAction, useCurrentServer, useOp } from "@/engine";
+import { useCurrentServer, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, Choices, CopyButton, Field, Select } from "@/kit";
+import { Checkbox, Choices, Field, Select } from "@/kit";
 import { MessageStart } from "./message-start";
 import type { Config, Step } from "./model";
 import { FieldsEditor, Part, Rules } from "./rows";
@@ -163,11 +164,10 @@ function ObjectStart({ config: c, set, error }: { config: Config; set: SetupProp
 function HookSetup({ step, workflow, set }: { step: Step; workflow: string; set: SetupProps["set"] }) {
   const c = step.config as Config;
   const server = useCurrentServer();
-  const open = useAction("workflows.hook_secret");
-  const [secret, setSecret] = useState<{ path: string; secret: string } | null>(null);
-  const address = secret && new URL(secret.path, server.url || window.location.origin).toString();
-  const show = (renew = false) =>
-    open.mutate({ workflow_id: workflow, node_id: step.id, renew }, { onSuccess: setSecret });
+  const owner = useOwner();
+  const view = useOp("workflows.get", { id: workflow });
+  const hook = view.data?.hooks.find((h) => h.node_id === step.id);
+  const address = hook && new URL(hook.path, server.url || window.location.origin).href;
   return (
     <>
       <Field label={t("How the caller proves who it is")}>
@@ -189,31 +189,17 @@ function HookSetup({ step, workflow, set }: { step: Step; workflow: string; set:
         rules={(c.only as HookFilter[]) ?? []}
         change={(only) => set({ only: only.length ? only : undefined }, "only")}
       />
-      {secret && address ? (
-        <Part title={t("Give these to the other service")}>
-          <Shown label={t("Address")} value={address} />
-          <Shown label={t("Secret")} value={secret.secret} />
-          <Button size="sm" className="self-start" busy={open.isPending} onClick={() => show(true)}>
-            {t("Make a new secret")}
-          </Button>
-        </Part>
-      ) : (
-        <Button className="self-start" busy={open.isPending} onClick={() => show()}>
-          {t("Show the address and secret")}
-        </Button>
+      {address && <HookValue label={t("Address")} value={address} />}
+      {owner && view.data && (
+        <HookSecret
+          workflow={workflow}
+          node={step.id}
+          revision={view.data.revision}
+          configured={!!hook && "configured" in hook && hook.configured === true}
+          refresh={() => void view.refetch()}
+        />
       )}
       <p className="text-sm text-mute">{t("It starts listening when the workflow goes live.")}</p>
     </>
   );
 }
-const Shown = ({ label, value }: { label: string; value: string }) => (
-  <div className="flex items-center gap-1 rounded-md border border-line bg-inner py-1 pl-2.5 pr-1">
-    <span className="min-w-0 flex-1">
-      <span className="block text-sm text-mute">{label}</span>
-      <span className="block truncate font-mono text-sm" title={value}>
-        {value}
-      </span>
-    </span>
-    <CopyButton text={value} label={t("Copy {name}", { name: label.toLowerCase() })} />
-  </div>
-);
