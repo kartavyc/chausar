@@ -30,6 +30,7 @@ import { ConnectDialog, agreeTo, asksFor } from "./connect";
 import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
+import { removeWords, stopWords } from "./stopping";
 
 const states: StateWords = {
   ready: ["done", "Ready"],
@@ -166,10 +167,7 @@ export function ProviderRow({
       onSelect: async () => {
         const yes = await confirm({
           title: t("Stop using {name}?", { name: p.name }),
-          about:
-            p.kind === "program"
-              ? t("Agents that use it will wait until you choose another.")
-              : t("Its key is deleted. Agents that use it will wait until you choose another."),
+          about: stopWords(p),
           action: t("Stop using it"),
           danger: true,
         });
@@ -183,7 +181,7 @@ export function ProviderRow({
         if (
           await confirm({
             title: t("Remove {name}?", { name: p.name }),
-            about: t("All workspaces lose this connection. Agents using it will need another AI."),
+            about: removeWords(),
             action: t("Remove it"),
             danger: true,
           })

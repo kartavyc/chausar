@@ -286,3 +286,37 @@ async fn reconnecting_after_a_restart_does_not_erase_the_original_limit() {
     assert_eq!(s.count(), 1);
     k.shutdown().await;
 }
+
+/// A named key goes for good, or only loses this workspace, while its answer is still on the way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_named_account_taken_away_mid_answer_hands_over_only_to_a_listed_backup() {
+    let held = Server::start(Some(Arc::default())).await;
+    let (k, c) = start().await;
+    let spare = c
+        .call(
+            "providers.add",
+            json!({"name":"Spare","base_url":held.url,"key":"test-ok","manual_model":"small"}),
+        )
+        .await
+        .unwrap()["id"]
+        .clone();
+    let (gone, shut) = (held.add(&c, "Studio").await, held.add(&c, "Office").await);
+
+    // Nobody listed a backup: it stays with the account that was picked, and waits.
+    let kept = ask(&c, &shut, "Count the open orders.").await;
+    eventually("the first answer to be on its way", || held.count() == 1).await;
+    c.call("providers.allow_work", json!({"id":shut,"allowed":false})).await.unwrap();
+    let r = until(&c, &kept, "waiting").await;
+    assert_eq!(r["waiting"][0]["key"], format!("provider:{shut}"));
+    assert_eq!(held.count(), 1);
+
+    let lone = ask(&c, &gone, "Count the late orders.").await;
+    eventually("the second answer to be on its way", || held.count() == 2).await;
+    c.call("providers.set_fallback", json!({"providers":[{"id":spare}]})).await.unwrap();
+    c.call("providers.remove", json!({"id":gone})).await.unwrap();
+    let r = until(&c, &lone, "done").await;
+    assert_eq!((&r["result"], &r["choice"]["provider_id"]), (&json!("ready"), &spare));
+    assert_eq!(held.count(), 3, "asked once of each account");
+    assert_eq!(run(&c, &kept).await["state"], "waiting");
+    k.shutdown().await;
+}

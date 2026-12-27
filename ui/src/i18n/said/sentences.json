@@ -3397,6 +3397,14 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.",
+      "crate": "providers"
+    },
+    {
+      "text": "Choose another AI, then start this work again.",
+      "crate": "providers"
+    },
+    {
       "text": "Choose another agent.",
       "crate": "workflows"
     },
@@ -3610,6 +3618,10 @@
     },
     {
       "text": "Choose when to review chats for learning",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose which AI continues this work.",
       "crate": "agents"
     },
     {
@@ -3907,6 +3919,10 @@
     {
       "text": "Connect an email account in Connections, then take this step again.",
       "crate": "business"
+    },
+    {
+      "text": "Connect it again or choose another AI in Settings, AI. Start this work again if it does not continue by itself.",
+      "crate": "providers"
     },
     {
       "text": "Connect one first.",
@@ -14605,6 +14621,10 @@
       "crate": "agents"
     },
     {
+      "text": "The AI account this work was using has been removed.",
+      "crate": "providers"
+    },
+    {
       "text": "The AI account, model or thinking level for this check-in is unavailable.",
       "crate": "agents"
     },
@@ -14687,6 +14707,10 @@
     {
       "text": "The Windows command failed.",
       "crate": "computer"
+    },
+    {
+      "text": "The account it was using is out of use. Open Settings, AI and choose the usual one.",
+      "crate": "agents"
     },
     {
       "text": "The account or its reply facts changed. Review them again.",
@@ -20571,6 +20595,10 @@
     {
       "text": "{name} was deleted for good.",
       "crate": "files"
+    },
+    {
+      "text": "{name} was taken out of use while it was working on this.",
+      "crate": "providers"
     },
     {
       "text": "{name} would unpack to {value}, which is more than there is room for.",

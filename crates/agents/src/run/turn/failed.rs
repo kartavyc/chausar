@@ -5,7 +5,7 @@ use crate::agent::Agent;
 use crate::message;
 use crate::run::check_in::{self, Mode, Saved};
 use crate::run::waits::{self, WaitKind};
-use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get, live, reopen};
+use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get, live, removed, reopen};
 use crate::session;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Kernel, Ms, Result};
@@ -23,6 +23,7 @@ pub(super) fn failed(
     e: Error,
     provider_activity: bool,
 ) -> Result<()> {
+    let taken = ProviderHub::is_removal(&e);
     // Never let a transport error of unknown outcome invite fallback, a
     // timer or a fresh agent step. A confirmed limit keeps its normal wait.
     let e = if run.reopen.is_some() && client.is_none() {
@@ -39,6 +40,7 @@ pub(super) fn failed(
     } else {
         e
     };
+    let removal = ProviderHub::is_removal(&e);
     let provider =
         client.map(|r| r.provider_id.as_str()).or(run.choice.provider_id.as_deref()).unwrap_or("default");
     tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
@@ -46,6 +48,8 @@ pub(super) fn failed(
     if !tried.iter().any(|t| t == provider) {
         tried.push(provider.to_string());
     }
+    // Work that follows the usual AI goes on when the owner chooses the next one.
+    let waits_for = if removal && run.choice.provider_id.is_none() { "default" } else { provider };
     let switchable = ProviderHub::worth_falling_back(&e);
     let pinned = run.check_in == Some(Mode::Selected) || run.limited.is_some();
     let other = if !pinned && switchable && !provider_activity && !a.profile.wait_for_ai {
@@ -61,10 +65,17 @@ pub(super) fn failed(
         }
         if now.turn_open && e.code == Code::Uncertain && reopen::routine(run) {
             crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
+            if taken {
+                removed::note(tx, &now, provider, provider_activity)?;
+            }
             return drive::fail(tx, &now, &e);
         }
         if now.turn_open {
-            drive::interrupted(tx, &now, "The model was cut off.")?;
+            let why = if removal { "The AI you ran on was taken out of use." } else { "The model was cut off." };
+            drive::interrupted(tx, &now, why)?;
+            if removal {
+                removed::note(tx, &now, provider, provider_activity)?;
+            }
         }
         if let Some(why) = flow::over_limit(tx, &now)? {
             return drive::exhaust(tx, &now, &why);
@@ -80,9 +91,13 @@ pub(super) fn failed(
             let stop = e.clone().recovery("A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.");
             return drive::fail(tx, &now, &stop);
         }
+        if removal && let Some(r) = removed::back(hub, tx, &now, client)? {
+            return Ok(r);
+        }
         let current = crate::agent::get(tx, &run.agent_id)?;
         if let Some(o) = &other
-            && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
+            && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks
+            && hub.still_backup(tx, &run.workspace_id, &current.profile.fallbacks, o)? {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
             let saved = Saved { choice, check_in: run.check_in, limited: None, reopen: None, reset_at: None };
@@ -112,7 +127,7 @@ pub(super) fn failed(
             flow::set_json(tx, &run.id, "choice", &saved)?;
         }
         let wait = |title: String, until: Option<Ms>| -> Result<Run> {
-            waits::on(tx, &now, WaitKind::Provider, &format!("provider:{provider}"), &title, until)?;
+            waits::on(tx, &now, WaitKind::Provider, &format!("provider:{waits_for}"), &title, until)?;
             tx.advance::<RunMachine>(&run.id, RunEvent::Wait, Some(&title))?;
             flow::next(tx, &run.conversation_id)?;
             get(tx, &run.id)
@@ -124,6 +139,11 @@ pub(super) fn failed(
                 drive::fail(tx, &now, &check_in::unavailable())
             }
             Code::AuthRequired | Code::Missing => {
+                message::note(tx, &run.workspace_id, &run.conversation_id, vec![shown])?;
+                wait(e.message.clone(), None)
+            }
+            // It never ran on an account picked for it, so the next usual one may take it up.
+            Code::NotFound if removal && run.choice.provider_id.is_none() && run.check_in.is_none() => {
                 message::note(tx, &run.workspace_id, &run.conversation_id, vec![shown])?;
                 wait(e.message.clone(), None)
             }

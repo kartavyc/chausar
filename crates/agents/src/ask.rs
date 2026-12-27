@@ -251,7 +251,7 @@ fn nobody(c: &Ctx, r: &Run) -> Result<Option<Error>> {
     }
     let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
     // Put right meanwhile: the run is about to go on.
-    let Err(e) = hub.resolve(&c.k, &r.workspace_id, &r.choice) else { return Ok(None) };
+    let Err(e) = run::removed::account(&c.k, &hub, r) else { return Ok(None) };
     let provider = r.choice.provider_id.as_deref().unwrap_or("default");
     let mut data = e.data.clone().filter(Value::is_object).unwrap_or_else(|| json!({ "provider": provider }));
     data["run_id"] = json!(r.id);

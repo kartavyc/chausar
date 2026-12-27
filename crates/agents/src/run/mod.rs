@@ -15,6 +15,7 @@ pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
 mod notices;
+pub(crate) mod removed;
 mod reopen;
 mod review;
 pub use review::FinishReview;

@@ -170,6 +170,9 @@ export const hi: Words = {
   "Find this workspace’s team chat": "इस कार्यस्थान की टीम चैट खोजें",
   "A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.":
     "हो सकता है किसी टूल ने काम कर दिया हो। दोबारा कोशिश करने से पहले चरण जाँचें। Chausar ने फिर कोशिश नहीं की और खाता नहीं बदला।",
+  "Choose which AI continues this work.": "चुनें कि यह काम आगे कौन सी AI करे।",
+  "The account it was using is out of use. Open Settings, AI and choose the usual one.":
+    "यह जिस खाते पर चल रहा था, वह अब इस्तेमाल में नहीं है। सेटिंग, AI खोलकर सामान्य AI चुनें।",
   "This agent already has two open requests from this sender.":
     "इस एजेंट के पास इस व्यक्ति के दो अनुरोध पहले से लंबित हैं।",
   "This agent already has twenty open message requests.": "इस एजेंट के पास बीस संदेशों के अनुरोध पहले से लंबित हैं।",

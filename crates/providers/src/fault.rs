@@ -20,6 +20,8 @@ pub mod reason {
     pub const ADDRESS: &str = "address";
     pub const MODEL: &str = "model";
     pub const REFUSED: &str = "refused";
+    /// The owner took the account out of use while it worked.
+    pub const REMOVED: &str = "removed";
     /// The provider answered with something we do not understand.
     pub const PROTOCOL: &str = "protocol";
 }
@@ -168,6 +170,27 @@ pub fn no_access(id: &str) -> Error {
     Error::new(Code::Missing, "This AI connection is not allowed in this workspace.")
         .recovery("Allow it in Settings, AI, or choose another connection.")
         .data(json!({"provider":id,"need":"allowance"}))
+}
+
+/// The owner took it out of use in the middle of a turn. `gone`: it cannot come back under this id.
+pub fn removed(provider: &str, name: &str, gone: bool) -> Error {
+    let code = if gone { Code::NotFound } else { Code::Missing };
+    let e = Error::new(code, format!("{name} was taken out of use while it was working on this."));
+    let e = if gone {
+        e.recovery(
+            "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.",
+        )
+    } else {
+        e.recovery("Connect it again or choose another AI in Settings, AI. Start this work again if it does not continue by itself.")
+    };
+    with(e, provider, Some(reason::REMOVED))
+}
+
+/// The same between two turns, when even its name is gone.
+pub fn removed_since(provider: &str) -> Error {
+    let e = Error::new(Code::NotFound, "The AI account this work was using has been removed.")
+        .recovery("Choose another AI, then start this work again.");
+    with(e, provider, Some(reason::REMOVED))
 }
 
 /// It has tools of its own that Chausar cannot control, and this is a business.

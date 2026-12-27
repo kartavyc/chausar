@@ -5,6 +5,7 @@ use crate::fault;
 use crate::manage::store::{self, Provider, ProviderState};
 use crate::manage::usage;
 use crate::runtime::*;
+use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{Code, Error, Kernel, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -148,7 +149,7 @@ impl ProviderHub {
             let Some(id) = &want.provider_id else { return Err(nothing_chosen(&all)) };
             let p = all.iter().find(|p| p.id == *id).ok_or_else(|| Error::not_found("provider", id))?;
             usable(p)?;
-            if !self.may_work(k, p, workspace)? {
+            if !k.db().read(|c| self.may_work(c, p, workspace))? {
                 if p.reach.scoped {
                     return Err(fault::no_access(id));
                 }
@@ -175,13 +176,63 @@ impl ProviderHub {
         })
     }
     /// One with tools Chausar cannot control works for a business only where the owner allowed it.
-    fn may_work(&self, k: &Kernel, p: &Provider, workspace: &str) -> Result<bool> {
+    fn may_work(&self, db: &Connection, p: &Provider, workspace: &str) -> Result<bool> {
         let id = &p.id;
         if p.reach.scoped {
-            return k.db().read(|c| store::granted(c, id, workspace));
+            return store::granted(db, id, workspace);
         }
         let beyond = self.entry(id).and_then(|e| e.backend).is_some_and(|b| b.caution().is_some());
-        Ok(!beyond || k.db().read(|c| store::allowed(c, id, workspace))? != Some(false))
+        Ok(!beyond || store::allowed(db, id, workspace)? != Some(false))
+    }
+    /// Whether the owner took this account away from a workspace since it was resolved: switched off,
+    /// removed, or no longer allowed there. The error says so. A new key for the same account is not
+    /// a removal, and neither is trouble of its own.
+    pub fn taken_away(&self, db: &Connection, workspace: &str, r: &Resolved) -> Result<Option<Error>> {
+        if !self.managed {
+            return Ok(None);
+        }
+        let gone = match store::get(db, &r.provider_id) {
+            Ok(p) if p.connected && self.may_work(db, &p, workspace)? => return Ok(None),
+            Ok(_) => false,
+            Err(e) if e.code == Code::NotFound => true,
+            Err(e) => return Err(e),
+        };
+        Ok(Some(fault::removed(&r.provider_id, &r.provider_name, gone)))
+    }
+    /// For work whose account was removed for good while it was between two turns.
+    pub fn removed_since(id: &str) -> Error {
+        fault::removed_since(id)
+    }
+    /// Whether `e` comes from one of these two.
+    pub fn is_removal(e: &Error) -> bool {
+        fault::why(e) == Some(fault::reason::REMOVED)
+    }
+    /// Whether this work would move to another account that nobody chose. With one account left, the
+    /// hub gives it new work. Work that began on another one may only follow the owner's choice.
+    pub fn unasked(&self, db: &Connection, run_id: &str, agent_id: &str, provider_id: &str) -> Result<bool> {
+        if !self.managed || store::choices(db)?.default.is_some() {
+            return Ok(false);
+        }
+        let last: Option<String> = db
+            .query_row(
+                "SELECT provider_id FROM usage_records WHERE run_id=? AND agent_id=? ORDER BY turn DESC LIMIT 1",
+                [run_id, agent_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(last.is_some_and(|l| l != provider_id))
+    }
+    /// Whether the owner still lists this account as a backup, for everyone or for the agent (`own`),
+    /// and it may take work here now. Asked again in the transaction that hands work over.
+    pub fn still_backup(&self, db: &Connection, ws: &str, own: &[Choice], r: &Resolved) -> Result<bool> {
+        if !self.managed {
+            return Ok(true);
+        }
+        let listed = store::choices(db)?.fallback;
+        Ok(own
+            .iter()
+            .chain(&listed)
+            .any(|c| c.provider_id.as_ref() == Some(&r.provider_id) && self.check_pick(db, ws, c).is_ok()))
     }
     /// Validate a human's pick against this installation without starting a model or sending text.
     /// The run still checks availability and workspace permission each time it takes a turn.
@@ -273,7 +324,7 @@ impl ProviderHub {
             let id = c.provider_id.clone()?;
             let p = all.iter().find(|p| p.id == id && p.state == ProviderState::Ready && p.connected)?;
             let may = !tried.contains(&id)
-                && self.may_work(k, p, workspace).unwrap_or(false)
+                && k.db().read(|db| self.may_work(db, p, workspace)).unwrap_or(false)
                 && k.db().read(|db| self.check_pick(db, workspace, &c)).is_ok();
             let e = self.entry(&id).filter(|_| may)?;
             Some(Resolved {
@@ -350,7 +401,7 @@ impl ProviderHub {
         matches!(
             e.code,
             Code::RateLimited | Code::Unavailable | Code::Timeout | Code::AuthRequired | Code::Missing
-        )
+        ) || Self::is_removal(e)
     }
 }
 

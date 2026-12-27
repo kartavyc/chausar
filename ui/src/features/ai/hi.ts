@@ -177,6 +177,8 @@ export const hi = {
     "इसे इस्तेमाल करने वाले एजेंट तब तक रुकेंगे जब तक आप दूसरा न चुनें।",
   "Its key is deleted. Agents that use it will wait until you choose another.":
     "इसकी कुंजी हटा दी जाएगी। इसे इस्तेमाल करने वाले एजेंट तब तक रुकेंगे जब तक आप दूसरा न चुनें।",
+  "Work in progress stops. If no tool has run, it can continue with a backup account you listed.":
+    "चल रहा काम रुक जाएगा। अगर तब तक कोई टूल नहीं चला है, तो वह आपकी सूची के वैकल्पिक खाते से आगे बढ़ सकता है।",
   "Remove it": "इसे हटाएँ",
   "Usual choice": "सामान्य पसंद",
   "More for {name}": "{name} के लिए और",

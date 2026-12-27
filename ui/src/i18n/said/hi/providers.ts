@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "{name} was taken out of use while it was working on this.":
+    "{name} इस काम के बीच में ही इस्तेमाल से हटा दिया गया।",
+  "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.":
+    "सेटिंग, AI में दूसरी AI चुनें। काम अपने आप आगे न बढ़े तो इसे फिर शुरू करें।",
+  "Connect it again or choose another AI in Settings, AI. Start this work again if it does not continue by itself.":
+    "इसे फिर जोड़ें या सेटिंग, AI में दूसरी AI चुनें। काम अपने आप आगे न बढ़े तो इसे फिर शुरू करें।",
+  "The AI account this work was using has been removed.":
+    "यह काम जिस AI खाते पर चल रहा था, वह हटा दिया गया है।",
+  "Choose another AI, then start this work again.": "दूसरी AI चुनें, फिर यह काम दोबारा शुरू करें।",
   "Codex is busy. Finish the current work or sign-in and try again.":
     "Codex व्यस्त है। मौजूदा काम या साइन इन पूरा करके फिर कोशिश करें।",
   "Could not reach the official Codex release on GitHub. Try again later.":

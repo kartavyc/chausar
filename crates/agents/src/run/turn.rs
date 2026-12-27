@@ -80,8 +80,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
     let turn_cancel = cancel.child_token();
     let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
+    let news = k.db().watch(); // from before the account is looked up
     let resolved = super::check_in::resolve(k, &hub, &run, &a)
-        .and_then(|check| check.map_or_else(|| hub.resolve(k, &run.workspace_id, &run.choice), Ok));
+        .and_then(|check| check.map_or_else(|| super::removed::account(k, &hub, &run), Ok));
     let r = match resolved {
         Ok(r) => r,
         Err(e) => {
@@ -206,7 +207,16 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let mut over: Option<String> = None;
     let mut killed = false;
     let mut receipts = None;
-    let result = {
+    let away = |r: &Resolved| k.db().read(|c| hub.taken_away(c, &t.run.workspace_id, r));
+    // Making room for the turn may have taken minutes. Nothing goes to an account taken away since.
+    let mut removed = away(&t.r)?;
+    let (ws, account) = (t.run.workspace_id.clone(), t.r.clone());
+    let mut result = 'work: {
+        if let Some(e) = &removed {
+            break 'work Err(e.clone());
+        }
+        let gone = super::removed::watch(k, &hub, &ws, &account, news);
+        tokio::pin!(gone);
         let work = runtime.turn_tracked(req, events, &mut receipts);
         tokio::pin!(work);
         let mut tick = tokio::time::interval(Duration::from_secs(5));
@@ -234,6 +244,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                         }
                         false => Ok(()),
                     })?;
+                    turn_cancel.cancel();
+                }
+                e = &mut gone, if removed.is_none() => {
+                    // What it did until now still comes in, and decides whether another may go on.
+                    removed = Some(e);
                     turn_cancel.cancel();
                 }
                 Some(e) = seen.recv() => {
@@ -292,6 +307,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if let Ok(e) = &result {
         t.usage = e.usage.clone();
     }
+    // Its sign-in may have gone before the news of it came: that is the same story, not a new one.
+    if result.is_err() && removed.is_none() {
+        removed = k.db().read(|c| hub.taken_away(c, &ws, &account))?;
+    }
+    let lost = result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
+    if let Some(e) = removed.as_ref().filter(|_| result.is_err()) {
+        result = Err(e.clone());
+    }
     // A failed restore did not consume a model turn or disprove the account.
     if let Err(e) = &result
         && chausar_providers::codex::recovery::reopen_timeout(e)
@@ -303,10 +326,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     {
         return super::reopen::wait(k, &t.run, &t.r, binding, e);
     }
-    let lost_codex = t.run.kind == super::RunKind::Chat
-        && hub.is_codex(&t.r.provider_id)
-        && result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
-    if !lost_codex {
+    let lost_codex =
+        t.run.kind == super::RunKind::Chat && hub.is_codex(&t.r.provider_id) && lost && removed.is_none();
+    if !lost_codex && removed.is_none() {
         hub.report_turn(k, &t.r, result.as_ref().err())?;
     }
     hub.record(
@@ -369,7 +391,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 &t.agent,
                 Some(&t.r),
                 e,
-                t.calls > 0 || t.changed || t.accepted && super::reopen::routine(&t.run),
+                t.calls > 0
+                    || t.changed
+                    || t.accepted && super::reopen::routine(&t.run)
+                    // It did not end in good order, so it may have done more than it told.
+                    || removed.is_some() && (killed || t.accepted && lost),
             )
         }
     }

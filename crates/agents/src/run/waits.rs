@@ -288,7 +288,7 @@ fn could_think(job: &JobCtx, wait: &str) -> Result<bool> {
         let id: String = c.query_row("SELECT run_id FROM run_waits WHERE id=?", [wait], |r| r.get(0))?;
         get(c, &id)
     })?;
-    Ok(hub.resolve(&job.k, &run.workspace_id, &run.choice).is_ok())
+    Ok(super::removed::account(&job.k, &hub, &run).is_ok())
 }
 // All workspaces wake on the service key. A wake is only a hint. Ask the connection
 // module in the job's own workspace and never carry mailbox names or secrets into a run.
