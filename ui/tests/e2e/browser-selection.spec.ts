@@ -136,12 +136,14 @@ test("a crop beside a shared conversation stays in that conversation and can be 
   await app.open(page, "/chat/" + id + "?panel=browser-tab:" + tab, ws);
   await start(page);
   const select = async () => {
-    const c = page.locator('canvas[aria-label="Frozen page"]');
-    const r = (await c.boundingBox())!;
-    await page.mouse.move(r.x + r.width * 0.7, r.y + r.height * 0.65);
-    await page.mouse.down();
-    await page.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.35);
-    await page.mouse.up();
+    const canvas = page.locator('canvas[aria-label="Frozen page"]');
+    const { width, height } = (await canvas.boundingBox())!;
+    // Wait for the phone dialog to settle and let the canvas receive the drag.
+    await canvas.dragTo(canvas, {
+      sourcePosition: { x: width * 0.7, y: height * 0.65 },
+      targetPosition: { x: width * 0.3, y: height * 0.35 },
+    });
+    await expect(review(page)).toBeEnabled();
     await review(page).click();
   };
   await select();
@@ -151,6 +153,7 @@ test("a crop beside a shared conversation stays in that conversation and can be 
   await expect(modal.getByText(/Sending adds the picture/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("phone.png") });
   await modal.getByRole("button", { name: "Discard" }).click();
+  await expect(modal).toBeHidden();
   await expect(page.getByRole("button", { name: "Remove Page selection.png" })).toHaveCount(0);
   const joined = await fetch(app.url + "/api/pair", {
     method: "POST",
