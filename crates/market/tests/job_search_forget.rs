@@ -5,6 +5,8 @@ use chausar_market::{Market, Modules, check, load, scratch_engine};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 
+const EMAIL: &str = "nisha@rao-family.example";
+
 fn modules() -> Vec<Box<dyn Module>> {
     let mut modules = chausar_engine::modules();
     modules.retain(|module| module.name() != "market");
@@ -80,6 +82,15 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     let sequence = &desk["fields"]["final_notice_sequence"];
     let step = &desk["fields"]["final_notice_step"];
     assert!(sequence.is_string() && step.is_string(), "{desk}");
+    let customer = desk["fields"]["customer"].as_str().expect("the desk billed its customer record");
+    let invoices = call(
+        &c,
+        "objects.query",
+        json!({"type": "invoice", "where": [{"field": "customer", "op": "eq", "value": customer}]}),
+    )
+    .await;
+    let invoice = &invoices["rows"][0];
+    assert_eq!(invoice["state"], "issued", "{invoices}");
 
     let first = pending_erase(&c, &flow["id"]).await;
     call(
@@ -226,6 +237,29 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     );
     call(&c, "approvals.answer", answer(&old_closure, false)).await;
 
+    let consent = call(
+        &c,
+        "consent.record",
+        json!({"address": EMAIL, "channel": "email", "purpose": "newsletter", "granted": true,
+            "about": {"type": "js_client", "id": id},
+            "evidence": {"source": "test form", "text": "Yes, send me the newsletter.", "given_by": "person"}
+        }),
+    )
+    .await;
+    let consent_id = consent["id"].as_str().unwrap();
+    let ws = c.workspace().unwrap();
+    let consent_copy_exists = || {
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM objects WHERE workspace_id=? AND type='consent' AND project_key=?)",
+                [ws, consent_id],
+                |row| row.get::<_, bool>(0),
+            )?)
+        })
+        .unwrap()
+    };
+    testkit::eventually("the consent copy is filed", consent_copy_exists).await;
+
     let fresh = pending_erase(&c, &flow["id"]).await;
     call(&c, "approvals.answer", answer(&fresh, true)).await;
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -242,6 +276,30 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     .expect("the fresh approval clears the person's records");
     assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["candidate"]["name"], "Erased");
     assert_eq!(c.call("objects.get", json!({"id": id})).await.unwrap_err().code, Code::NotFound);
+    assert!(!consent_copy_exists());
+    assert!(
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT address IS NULL AND exact_key IS NULL AND match_key IS NULL
+                 AND about_id IS NULL AND about_type IS NULL AND text='[forgotten]' AND source='[forgotten]'
+                 AND granted=1 AND purpose='newsletter'
+             FROM consent_records WHERE workspace_id=? AND id=?",
+                [ws, consent_id],
+                |row| row.get::<_, bool>(0),
+            )?)
+        })
+        .unwrap()
+    );
+    let suppression = call(&c, "suppression.check", json!({"addresses": [EMAIL], "channel": "email"})).await;
+    assert_eq!(suppression[0]["suppressed"], true);
+    let kept = call(&c, "objects.get", json!({"id": invoice["id"]})).await;
+    assert_eq!(kept["state"], "issued");
+    assert_eq!(kept["fields"]["number"], invoice["fields"]["number"]);
+    assert_eq!(kept["fields"]["customer"], customer);
+    let buyer = call(&c, "objects.get", json!({"id": customer})).await;
+    assert_eq!(buyer["title"], "Nisha Rao");
+    assert_eq!(buyer["archived"], true);
+    assert!(buyer["fields"]["email"].is_null());
 
     let other = call(
         &c,

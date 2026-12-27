@@ -67,6 +67,13 @@ fn is_final(o: &Object) -> bool {
         && !matches!(o.state.as_deref(), Some("draft") | Some("discarded"))
 }
 
+fn billed_customer(o: &Object) -> Option<&str> {
+    if !is_final(o) {
+        return None;
+    }
+    o.fields.get("customer").and_then(Value::as_str)
+}
+
 pub(crate) fn copy_id(c: &impl Read, ws: &str, ty: &str, key: &str) -> Result<Option<String>> {
     Ok(c.prepare_read("SELECT id FROM objects WHERE workspace_id=? AND type=? AND project_key=?")?
         .query_row(params![ws, ty, key], |r| r.get(0))
@@ -95,9 +102,13 @@ fn money_kept(c: &Connection, ws: &str, n: usize) -> Result<Kept> {
 pub fn stays(c: &Connection, f: &Forget) -> Result<Vec<Kept>> {
     let ws = f.workspace_id.as_str();
     let ids: Vec<String> = f.ids().into_iter().map(str::to_string).collect();
-    let n = about(c, ws, &ids)?.iter().filter(|o| is_final(o)).count();
-    let theirs = ids.iter().any(|id| objects::load(c, ws, id).is_ok());
-    Ok(if n > 0 && theirs { vec![money_kept(c, ws, n)?] } else { vec![] })
+    let related = about(c, ws, &ids)?;
+    let n = related
+        .iter()
+        .filter_map(billed_customer)
+        .filter(|id| ids.iter().any(|own| own.as_str() == *id) && objects::load(c, ws, id).is_ok())
+        .count();
+    Ok(if n > 0 { vec![money_kept(c, ws, n)?] } else { vec![] })
 }
 
 /// The business module's part of forgetting: records, versions, history, search, relations,
@@ -122,7 +133,6 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
         }
     }
     let related = about(&**tx, ws, &ids)?;
-    let needed: Vec<&Object> = related.iter().filter(|o| is_final(o)).collect();
     for o in &related {
         let only_theirs = matches!(
             o.type_.as_str(),
@@ -136,8 +146,16 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
         }
     }
     let mut stubs = Vec::new();
+    let mut issued = 0;
     for id in &ids {
         let Ok(o) = objects::load(tx, ws, id) else { continue };
+        // An issued document needs its own billing record. Other records of the same person,
+        // including the service desk file, can go even when an invoice was issued.
+        let needed: Vec<&str> = related
+            .iter()
+            .filter(|doc| billed_customer(doc) == Some(id.as_str()))
+            .map(|doc| doc.id.as_str())
+            .collect();
         if needed.is_empty() {
             erase(tx, id)?;
             gone.push(id.clone());
@@ -160,17 +178,18 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
             params![id, ws, o.version + 1, "forgotten", "{}", "privacy.forget", tx.actor(), tx.now],
         )?;
         // Only the money documents still point at it, and it is no longer found by search.
-        let money = serde_json::to_string(&needed.iter().map(|o| o.id.as_str()).collect::<Vec<_>>())?;
+        let money = serde_json::to_string(&needed)?;
         tx.execute(
-            "DELETE FROM object_links WHERE (from_id=?1 OR to_id=?1)
+            "DELETE FROM object_links WHERE workspace_id=?3 AND (from_id=?1 OR to_id=?1)
              AND NOT (from_id IN (SELECT value FROM json_each(?2)) OR to_id IN (SELECT value FROM json_each(?2)))",
-            params![id, money],
+            params![id, money, ws],
         )?;
         objects::unindex(tx, id)?;
         stubs.push(id.clone());
+        issued += needed.len();
     }
     if !stubs.is_empty() {
-        kept.push(money_kept(tx, ws, needed.len())?);
+        kept.push(money_kept(tx, ws, issued)?);
     }
     // Other records lose their pointers to what was deleted.
     let all_gone = serde_json::to_string(&gone)?;

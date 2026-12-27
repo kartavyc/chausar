@@ -1,6 +1,6 @@
 use chausar_business::Business;
 use chausar_kernel::testkit::{self, owner};
-use chausar_kernel::{Code, Ctx};
+use chausar_kernel::{Actor, Code, Ctx};
 use serde_json::{Value, json};
 
 async fn call(c: &Ctx, op: &str, input: Value) -> Value {
@@ -101,12 +101,33 @@ async fn privacy_export_and_forget_keep_only_what_the_law_needs() {
         ex["related"].as_array().unwrap().iter().map(|r| r["record"]["id"].as_str().unwrap()).collect();
     assert!(rel.contains(&note["id"].as_str().unwrap()) && rel.contains(&inv["id"].as_str().unwrap()));
 
+    let contact = call(
+        &c,
+        "objects.create",
+        json!({"type": "person", "fields": {"name": "Asha Rao", "email": "asha@example.test"}}),
+    )
+    .await;
+    let workspace = call(&c, "workspaces.create", json!({"name": "Second shop", "kind": "business"})).await;
+    let other = k.ctx(Actor::Owner, workspace["id"].as_str());
+    let other_contact = call(
+        &other,
+        "objects.create",
+        json!({"type": "person", "fields": {"name": "Asha Rao", "email": "asha@example.test"}}),
+    )
+    .await;
+
     // Only an issued invoice needs the buyer kept; a draft would simply go.
-    call(&c, "money.invoice_issue", json!({"id": inv["id"]})).await;
+    let issued = call(&c, "money.invoice_issue", json!({"id": inv["id"]})).await;
     let f = call(&c, "privacy.forget", json!({"subject": "asha@example.test"})).await;
     assert!(f["kept"][0]["what"].as_str().unwrap().contains("issued"), "{f}");
     let stub = call(&c, "objects.get", json!({"id": aid})).await;
     assert_eq!(stub["fields"], json!({"name": "Asha Rao", "tax_id": "29ZZZZZ9999Z1Z4"}));
+    let retained = call(&c, "objects.get", json!({"id": inv["id"]})).await;
+    assert_eq!(retained["fields"]["customer"], aid);
+    assert_eq!(retained["fields"]["number"], issued["fields"]["number"]);
+    assert_eq!(c.call("objects.get", json!({"id": contact["id"]})).await.unwrap_err().code, Code::NotFound);
+    let unaffected = call(&other, "objects.get", json!({"id": other_contact["id"]})).await;
+    assert_eq!(unaffected["fields"], other_contact["fields"]);
     let h = call(&c, "objects.history", json!({"id": aid})).await;
     assert_eq!(h.as_array().unwrap().len(), 1, "old values are gone from history");
     assert_eq!(
