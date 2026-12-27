@@ -1,4 +1,20 @@
 export const hi = {
+  Recover: "कंप्यूटर वापस पाएँ",
+  "Recovery needs attention": "कंप्यूटर की रिकवरी पर ध्यान दें",
+  "Recovering computer": "कंप्यूटर की रिकवरी हो रही है",
+  "Recover remote computer": "रिमोट कंप्यूटर वापस पाएँ",
+  "Checking this computer and its saved disk…": "इस कंप्यूटर और उसकी सहेजी गई डिस्क की जाँच हो रही है…",
+  "Repair computer": "कंप्यूटर ठीक करें",
+  "Restore saved disk": "सहेजी गई डिस्क बहाल करें",
+  "Repair restarts this computer with its original disk. It can interrupt work and incur compute charges.":
+    "मरम्मत के दौरान कंप्यूटर अपनी मूल डिस्क से फिर शुरू होगा। इससे चल रहा काम रुक सकता है और कंप्यूटिंग का शुल्क लग सकता है।",
+  "Last disk snapshot saved {date}": "डिस्क की पिछली कॉपी {date} को सहेजी गई",
+  "Repair is unavailable. The computer still has a disk, so restore is blocked to protect its files.":
+    "कंप्यूटर की मरम्मत उपलब्ध नहीं है। इसकी डिस्क अभी मौजूद है, इसलिए उसकी फ़ाइलों को सुरक्षित रखने के लिए बहाली बंद है।",
+  "Restore brings back files from this snapshot and leaves the computer stopped. Any changes made after the snapshot will be missing.":
+    "बहाली से इस कॉपी की फ़ाइलें वापस आएँगी और कंप्यूटर बंद रहेगा। कॉपी सहेजने के बाद किए गए बदलाव वापस नहीं आएँगे।",
+  "The original disk is missing and there is no saved disk available to restore.":
+    "मूल डिस्क मौजूद नहीं है और बहाल करने के लिए कोई सहेजी हुई डिस्क उपलब्ध नहीं है।",
   "Remote computers": "रिमोट कंप्यूटर",
   "Ask your engine administrator to connect a remote computer provider.":
     "अपने इंजन के व्यवस्थापक से रिमोट कंप्यूटर प्रदाता जोड़ने को कहें।",

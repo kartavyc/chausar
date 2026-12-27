@@ -41,3 +41,24 @@ Starts and stops for a target are ordered by generation. Repeat requests at the 
 With `running` metering the worker checks the current generation every minute. Ten minutes after start or the last foreground file operation it requests a stop. The disk stays assigned. A confirmed running task (`active_work: true`) or an explicit timed hold (`awake_until` in Unix milliseconds) protects execution. Report `passive_view: true` while someone is watching and `background_work: true` for background activity. Passive viewing alone has a two-hour limit from start. Background work or an unknown work reading has two hours from the latest foreground activity or start. A failed status request is retried and never interpreted as proof of inactivity.
 
 Only enable automatic stops for a backend whose activity reports distinguish execution from passive viewing. Stopping depends on the engine and provider being reachable. Configure provider spending limits separately.
+
+## Repair and restore
+
+In the selected computer's card, choose **Recover** to check its original disk and latest saved snapshot. Review the computer and the action before confirming. Repair restarts compute on the original disk and may interrupt work or incur charges. Restore is available when the provider confirms the original disk is missing and has a completed snapshot for this computer. It restores that snapshot's files and leaves compute stopped. Changes made after the snapshot are absent. Chat and other computers are kept independently.
+
+A review expires after five minutes. It applies to one workspace, computer, provider installation and lifecycle generation. Changing the computer or the reviewed snapshot requires a new review. If recovery cannot finish, use **Stop** to fence off that recovery before checking again.
+
+### Optional recovery driver operations
+
+Set `CHAUSAR_REMOTE_COMPUTER_RECOVERY=1` on the engine only for a driver that implements both operations below. Existing drivers continue to support their ordinary power and file operations. Snapshots are created and stored by the provider.
+
+| Operation | Additional input | Response |
+| --- | --- | --- |
+| `inspect_recovery` | | `recovery` or `unsupported` |
+| `recover` | `generation`, `recovery_id`, `condition`, `action` (`repair` or `restore`) | `recovery`, `recovery_conflict` or `unsupported` |
+
+A `recovery` response includes a `recovery` object containing the exact `target`, ordinary `status`, booleans `repair_supported` and `restore_supported`, and an optional `latest_snapshot` with an immutable `id` and Unix-millisecond `saved_at`. Report the latest completed, restorable snapshot from this target's disk and immutable owner. A snapshot ID must never refer to different data. `disk_revision` identifies the physical incarnation of the original disk and stays the same across repairs. Report it for an existing disk and advance it when a disk is replaced or restored. Report both `phase: "missing"` and a null disk revision only after confirming the original durable disk is absent, including detached disks. Lookup failures must fail the call. IDs are opaque stable components of up to 128 ASCII letters, digits, underscores, hyphens or dots, with no leading dot.
+
+Before changing anything, the driver must atomically compare the `condition` to the same target's actual lifecycle generation, phase and disk revision, and, for restore, the exact latest saved snapshot ID and saved time. It must reserve the new, strictly higher generation, sharing the same ordering fence with starts and stops. Repair must keep the same disk incarnation and return it running at the requested generation. Restore must install the reviewed snapshot as the original logical disk only if the disk is still absent. Reject existing disks, even detached ones, and preserve the snapshot. Return the restored disk stopped at the requested generation. Never change ownership or touch another disk. Return `recovery_conflict` only when the operation made no changes, and `unsupported` only before changing anything.
+
+Persist `applied_recovery_id` with the applied generation and return it in `recover` and subsequent `inspect_recovery` responses at that generation. Finish or safely reconcile interrupted work. Repeat delivery of the same recovery ID and generation must have the same outcome and never repeat an already applied mutation. A newer lifecycle generation must fence any delayed work before it can change the disk or start compute. Chausar checks for applied recovery after a lost reply and does not repeat an uncertain dispatch.

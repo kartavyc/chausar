@@ -186,6 +186,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ),
     ("computer_control", Stays { why: "Control of this computer's apps.", shown: false }),
     ("computer_machine_assignments", ENGINE),
+    ("computer_machine_recovery_reviews", ENGINE),
     (
         "computer_machines",
         Stays {

@@ -54,6 +54,7 @@ impl Module for ComputerModule {
             Migration { module: "computer", version: 3, sql: include_str!("view.sql") },
             Migration { module: "computer", version: 4, sql: include_str!("sandbox.sql") },
             Migration { module: "computer", version: 5, sql: include_str!("machines.sql") },
+            Migration { module: "computer", version: 6, sql: include_str!("recovery.sql") },
         ]
     }
     fn forget(

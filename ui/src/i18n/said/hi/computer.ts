@@ -2,6 +2,23 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A disk still exists for this computer. Restoring it would overwrite files.":
+    "इस कंप्यूटर की एक डिस्क अभी मौजूद है। बहाली से उसकी फ़ाइलें मिट जाएँगी।",
+  "Assign an agent before repairing this remote computer.":
+    "इस रिमोट कंप्यूटर की मरम्मत से पहले इसे किसी एजेंट को सौंपें।",
+  "Check recovery again before continuing.": "आगे बढ़ने से पहले रिकवरी की दोबारा जाँच करें।",
+  "Check recovery for a remote computer": "रिमोट कंप्यूटर की रिकवरी जाँचें",
+  "Recover a remote computer": "रिमोट कंप्यूटर वापस पाएँ",
+  "Recover one remote computer": "एक रिमोट कंप्यूटर वापस पाएँ",
+  "Recovery is already in progress for this computer.": "इस कंप्यूटर की रिकवरी पहले से चल रही है।",
+  "The computer or its saved disk changed since the review.":
+    "जाँच के बाद कंप्यूटर या उसकी सहेजी गई डिस्क बदल गई है।",
+  "The provider has not confirmed recovery yet.": "प्रदाता ने अभी रिकवरी की पुष्टि नहीं की है।",
+  "There is no saved disk for this computer.": "इस कंप्यूटर के लिए कोई सहेजी हुई डिस्क नहीं है।",
+  "This computer’s original disk cannot be repaired.": "इस कंप्यूटर की मूल डिस्क की मरम्मत नहीं हो सकती।",
+  "This remote computer provider does not support recovery.":
+    "यह रिमोट कंप्यूटर प्रदाता रिकवरी की सुविधा नहीं देता है।",
+  "Wait for recovery to finish or stop this computer.": "रिकवरी पूरी होने तक रुकें या इस कंप्यूटर को बंद करें।",
   "Ask the engine administrator to check the remote computer provider.":
     "इंजन के व्यवस्थापक से रिमोट कंप्यूटर प्रदाता की जाँच करने को कहें।",
   "Assign an agent before starting this remote computer.": "रिमोट कंप्यूटर चालू करने से पहले किसी एजेंट को उससे जोड़ें।",

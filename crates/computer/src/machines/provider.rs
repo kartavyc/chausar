@@ -1,7 +1,8 @@
 //! Wire protocol for the engine operator's remote computer driver.
 
 use super::{Metering, Scope, unavailable};
-use chausar_kernel::{Error, Result};
+use chausar_kernel::{Error, Ms, Result};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 use tokio::{
@@ -55,13 +56,50 @@ pub struct Location {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Request {
-    Start { target: Target, generation: u64, require_existing_disk: bool },
-    Stop { target: Target, generation: u64 },
-    Inspect { target: Target },
-    EnsureLayout { target: Target, generation: u64, agent_id: String },
-    ListFiles { target: Target, generation: u64, location: Location },
-    ReadFile { target: Target, generation: u64, location: Location },
-    WriteFile { target: Target, generation: u64, location: Location, base64: String, key: String },
+    Start {
+        target: Target,
+        generation: u64,
+        require_existing_disk: bool,
+    },
+    Stop {
+        target: Target,
+        generation: u64,
+    },
+    Inspect {
+        target: Target,
+    },
+    InspectRecovery {
+        target: Target,
+    },
+    Recover {
+        target: Target,
+        generation: u64,
+        recovery_id: String,
+        condition: RecoveryCondition,
+        action: RecoveryAction,
+    },
+    EnsureLayout {
+        target: Target,
+        generation: u64,
+        agent_id: String,
+    },
+    ListFiles {
+        target: Target,
+        generation: u64,
+        location: Location,
+    },
+    ReadFile {
+        target: Target,
+        generation: u64,
+        location: Location,
+    },
+    WriteFile {
+        target: Target,
+        generation: u64,
+        location: Location,
+        base64: String,
+        key: String,
+    },
 }
 
 impl Request {
@@ -70,6 +108,8 @@ impl Request {
             Self::Start { target, .. }
             | Self::Stop { target, .. }
             | Self::Inspect { target }
+            | Self::InspectRecovery { target }
+            | Self::Recover { target, .. }
             | Self::EnsureLayout { target, .. }
             | Self::ListFiles { target, .. }
             | Self::ReadFile { target, .. }
@@ -117,10 +157,66 @@ impl Status {
     }
 }
 
+/// One complete snapshot, held by the provider under the target's immutable owner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub id: String,
+    pub saved_at: Ms,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryAction {
+    Repair,
+    Restore,
+}
+
+/// The provider must compare these values atomically before making any changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryCondition {
+    pub generation: u64,
+    pub phase: Phase,
+    /// Opaque, stable identity of this disk incarnation, absent only for a missing disk.
+    pub disk_revision: Option<String>,
+    pub snapshot: Option<Snapshot>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RecoveryStatus {
+    pub target: Target,
+    pub status: Status,
+    pub disk_revision: Option<String>,
+    pub repair_supported: bool,
+    pub restore_supported: bool,
+    pub latest_snapshot: Option<Snapshot>,
+    /// Durable proof of the recovery applied at `status.generation`.
+    pub applied_recovery_id: Option<String>,
+}
+
+impl RecoveryStatus {
+    pub(super) fn checked(mut self, target: &Target) -> Result<Self> {
+        if self.target != *target
+            || self.disk_revision.is_some() != self.status.disk_id.is_some()
+            || self.disk_revision.as_deref().is_some_and(|revision| !component(revision))
+            || self.latest_snapshot.as_ref().is_some_and(|snapshot| {
+                !self.restore_supported || !component(&snapshot.id) || snapshot.saved_at <= 0
+            })
+            || self.applied_recovery_id.as_deref().is_some_and(|id| !component(id))
+        {
+            return Err(unavailable());
+        }
+        self.status = self.status.checked(target)?;
+        Ok(self)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Response {
     Status { status: Status },
+    Recovery { recovery: RecoveryStatus },
+    Unsupported,
+    RecoveryConflict,
     Ready,
     Files { names: Vec<String> },
     File { base64: String },
@@ -145,6 +241,9 @@ pub trait Provider: Send + Sync {
     fn metering(&self) -> Metering {
         Metering::Unknown
     }
+    fn supports_recovery(&self) -> bool {
+        false
+    }
     async fn call(&self, request: Request) -> Result<Response>;
 }
 
@@ -166,6 +265,10 @@ impl Backend {
         self.driver.metering()
     }
 
+    pub(super) fn supports_recovery(&self) -> bool {
+        self.driver.supports_recovery()
+    }
+
     pub async fn call(&self, request: Request) -> Result<Response> {
         if !request.target().safe() {
             return Err(Error::internal("invalid remote computer target"));
@@ -178,6 +281,7 @@ pub(super) struct CommandProvider {
     program: PathBuf,
     identity: String,
     metering: Metering,
+    recovery: bool,
 }
 
 impl CommandProvider {
@@ -189,7 +293,13 @@ impl CommandProvider {
             Ok("always") => Metering::Always,
             _ => Metering::Unknown,
         };
-        (program.is_absolute() && component(&identity)).then_some(Self { program, identity, metering })
+        let recovery = std::env::var("CHAUSAR_REMOTE_COMPUTER_RECOVERY").as_deref() == Ok("1");
+        (program.is_absolute() && component(&identity)).then_some(Self {
+            program,
+            identity,
+            metering,
+            recovery,
+        })
     }
 }
 
@@ -201,6 +311,10 @@ impl Provider for CommandProvider {
 
     fn metering(&self) -> Metering {
         self.metering
+    }
+
+    fn supports_recovery(&self) -> bool {
+        self.recovery
     }
 
     async fn call(&self, request: Request) -> Result<Response> {

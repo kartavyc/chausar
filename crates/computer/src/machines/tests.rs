@@ -1,4 +1,9 @@
-use super::{Backend, Machine, Phase, Provider, Request, Response, State, Status, Target, get, unavailable};
+mod recovery;
+
+use super::{
+    Backend, Machine, Phase, Provider, RecoveryAction, RecoveryCondition, RecoveryStatus, Request, Response,
+    Snapshot, State, Status, Target, get, unavailable,
+};
 use crate::ComputerModule;
 use chausar_kernel::{
     Actor, Autonomy, Clock, Code, Kernel, MINUTE, Migration, Module, Result, Setup, testkit,
@@ -13,6 +18,8 @@ use std::{
 const ASSIGN: &str = "computer.machine_assign";
 const START: &str = "computer.machine_start";
 const STOP: &str = "computer.machine_stop";
+const REVIEW: &str = "computer.machine_recovery_preview";
+const RECOVER: &str = "computer.machine_recover";
 const CURRENT: &str = "computer.machine_current";
 const READ: &str = "computer.machine_read_file";
 const WRITE: &str = "computer.machine_write_file";
@@ -27,9 +34,54 @@ struct Disk {
     active: bool,
     watching: bool,
     files: BTreeMap<(String, String), String>,
+    disk_incarnation: u64,
+    snapshot: Option<(Snapshot, BTreeMap<(String, String), String>)>,
+    applied_recovery_id: Option<String>,
 }
 
 impl Disk {
+    fn save(&mut self, revision: &str, saved_at: i64) {
+        self.snapshot = Some((Snapshot { id: revision.into(), saved_at }, self.files.clone()));
+    }
+
+    fn lose_disk(&mut self) {
+        self.attached = false;
+        self.running = false;
+        self.files.clear();
+    }
+
+    fn condition(&self, action: RecoveryAction) -> RecoveryCondition {
+        RecoveryCondition {
+            generation: self.generation,
+            phase: if self.running {
+                Phase::Running
+            } else if self.attached {
+                Phase::Stopped
+            } else {
+                Phase::Missing
+            },
+            disk_revision: self.attached.then(|| format!("disk-{}", self.disk_incarnation)),
+            snapshot: match action {
+                RecoveryAction::Repair => None,
+                RecoveryAction::Restore => self.snapshot.as_ref().map(|(snapshot, _)| snapshot.clone()),
+            },
+        }
+    }
+
+    fn recovery(&self, target: &Target) -> Response {
+        Response::Recovery {
+            recovery: RecoveryStatus {
+                target: target.clone(),
+                status: self.status(target).status(target).unwrap(),
+                disk_revision: self.condition(RecoveryAction::Repair).disk_revision,
+                repair_supported: true,
+                restore_supported: true,
+                latest_snapshot: self.snapshot.as_ref().map(|(snapshot, _)| snapshot.clone()),
+                applied_recovery_id: self.applied_recovery_id.clone(),
+            },
+        }
+    }
+
     fn status(&self, target: &Target) -> Response {
         Response::Status {
             status: Status {
@@ -59,6 +111,11 @@ struct Remote {
     fail_stop: Mutex<bool>,
     lose_start_reply: Mutex<bool>,
     attempts: Mutex<u32>,
+    disable_recovery: Mutex<bool>,
+    lose_recovery_reply: Mutex<bool>,
+    return_wrong_target: Mutex<bool>,
+    disk_reappears_on_recover: Mutex<bool>,
+    recovery_attempts: Mutex<Vec<(String, RecoveryAction)>>,
 }
 
 #[async_trait::async_trait]
@@ -71,20 +128,67 @@ impl Provider for Remote {
         "fixture"
     }
 
+    fn supports_recovery(&self) -> bool {
+        !*self.disable_recovery.lock().unwrap()
+    }
+
     async fn call(&self, input: Request) -> Result<Response> {
         let mut disks = self.disks.lock().unwrap();
         Ok(match input {
             Request::Inspect { target } => disks
                 .get(&target.id)
                 .map_or_else(|| Disk::default().status(&target), |disk| disk.status(&target)),
+            Request::InspectRecovery { mut target } => {
+                let disk = disks.get(&target.id);
+                if *self.return_wrong_target.lock().unwrap() {
+                    target.agent_id = Some(B.into());
+                }
+                disk.map_or_else(|| Disk::default().recovery(&target), |disk| disk.recovery(&target))
+            }
+            Request::Recover { target, generation, recovery_id, condition, action } => {
+                self.recovery_attempts.lock().unwrap().push((target.id.clone(), action));
+                let disk = disks.get_mut(&target.id).unwrap();
+                if *self.disk_reappears_on_recover.lock().unwrap() {
+                    disk.attached = true;
+                    disk.disk_incarnation += 1;
+                    disk.files.insert(("files".into(), "existing.txt".into()), "ZXhpc3Rpbmc=".into());
+                }
+                if generation <= disk.generation
+                    || condition != disk.condition(action)
+                    || match action {
+                        RecoveryAction::Repair => !disk.attached,
+                        RecoveryAction::Restore => disk.attached || disk.snapshot.is_none(),
+                    }
+                {
+                    return Ok(Response::RecoveryConflict);
+                }
+                match action {
+                    RecoveryAction::Repair => disk.running = true,
+                    RecoveryAction::Restore => {
+                        disk.files = disk.snapshot.as_ref().unwrap().1.clone();
+                        disk.attached = true;
+                        disk.disk_incarnation += 1;
+                    }
+                }
+                disk.generation = generation;
+                disk.applied_recovery_id = Some(recovery_id);
+                if *self.lose_recovery_reply.lock().unwrap() {
+                    return Err(unavailable());
+                }
+                disk.recovery(&target)
+            }
             Request::Start { target, generation, require_existing_disk } => {
                 *self.attempts.lock().unwrap() += 1;
                 let disk = disks.entry(target.id.clone()).or_default();
                 if generation < disk.generation || (require_existing_disk && !disk.attached) {
                     return Err(unavailable());
                 }
+                if !disk.attached {
+                    disk.disk_incarnation += 1;
+                }
                 disk.attached = true;
                 disk.running = true;
+                disk.applied_recovery_id = None;
                 disk.generation = generation;
                 if *self.lose_start_reply.lock().unwrap() {
                     return Err(unavailable());
@@ -98,6 +202,7 @@ impl Provider for Remote {
                 let disk = disks.entry(target.id.clone()).or_default();
                 assert!(generation >= disk.generation);
                 disk.running = false;
+                disk.applied_recovery_id = None;
                 disk.generation = generation;
                 disk.status(&target)
             }
@@ -187,13 +292,24 @@ async fn wait_for(k: &Kernel, id: &str, desired: State) {
     .await;
 }
 
+async fn wait_for_layout(k: &Kernel, id: &str, agent: &str) {
+    testkit::eventually("remote computer layout", || {
+        k.db()
+            .read(|db| {
+                Ok(db.prepare(
+                "SELECT 1 FROM computer_machine_assignments a JOIN computer_machines m ON m.id=a.machine_id
+                 WHERE a.agent_id=? AND a.machine_id=? AND a.layout_generation=m.generation",
+            )?.exists(params![agent, id])?)
+            })
+            .unwrap()
+    })
+    .await;
+}
+
 async fn ready(k: &Kernel, id: &str, agent: &str) {
     testkit::owner(k).call(START, json!({"id":id})).await.unwrap();
     wait_for(k, id, State::Running).await;
-    testkit::eventually("remote computer layout", || k.db().read(|db| {
-        Ok(db.prepare("SELECT 1 FROM computer_machine_assignments WHERE agent_id=? AND machine_id=? AND layout_generation IS NOT NULL")?
-            .exists(params![agent, id])?)
-    }).unwrap()).await;
+    wait_for_layout(k, id, agent).await;
 }
 
 fn path(agent: &str, area: &str, path: &str) -> Value {
@@ -295,6 +411,13 @@ async fn agents_cannot_change_or_impersonate_assignments_at_any_autonomy() {
         let agent = testkit::agent(&k, A);
         assert!(agent.call(ASSIGN, json!({"agent_id":B,"scope":"shared"})).await.is_err());
         assert!(agent.call(START, json!({"id":id})).await.is_err());
+        assert!(agent.call(REVIEW, json!({"id":id})).await.is_err());
+        assert!(
+            agent
+                .call(RECOVER, json!({"id":id,"review_id":"rcr_forbidden","action":"restore"}))
+                .await
+                .is_err()
+        );
         assert!(agent.call(CURRENT, json!({"agent_id":B})).await.is_err());
         assert!(agent.call(READ, path(B, "own", "notes.txt")).await.is_err());
         assert!(
@@ -318,6 +441,16 @@ async fn missing_provider_leaves_inventory_usable_without_assigning_a_machine() 
         Code::Unavailable
     );
     assert!(owner.call(CURRENT, json!({"agent_id":A})).await.unwrap().is_null());
+    let ws = testkit::first_workspace(&k);
+    k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO computer_machines(id,workspace_id,scope,agent_id,backend_id,state,created_at,updated_at,metering)
+             VALUES('rcm_offline',?,'private',?,'fixture','stopped',?,?,'unknown')",
+            params![ws, A, tx.now, tx.now],
+        )?;
+        Ok(())
+    }).unwrap();
+    assert_eq!(owner.call(REVIEW, json!({"id":"rcm_offline"})).await.unwrap_err().code, Code::Unavailable);
     k.shutdown().await;
 }
 

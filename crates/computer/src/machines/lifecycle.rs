@@ -1,5 +1,6 @@
 use super::{
-    Event, Machine, Phase, Record, Request, Response, State, Status, get, lookup, same_backend, unavailable,
+    Event, Machine, Phase, Record, Request, Response, State, Status, get, lookup, recovery, same_backend,
+    unavailable,
 };
 use chausar_kernel::{Dispatch, JobCtx, JobHandler, Kernel, MINUTE, NewJob, Outcome, Result, Subscriber, Tx};
 use rusqlite::{Connection, params};
@@ -67,10 +68,10 @@ pub(super) fn has_active_members(db: &Connection, record: &Record) -> Result<boo
     )?)
 }
 
-fn fence(tx: &Tx, record: &Record, event: Event) -> Result<()> {
+pub(super) fn fence(tx: &Tx, record: &Record, event: Event) -> Result<()> {
     tx.advance::<Machine>(&record.id, event, None)?;
     tx.execute(
-        "UPDATE computer_machines SET generation=generation+1,error=NULL,provider_active=NULL,running_since=NULL WHERE id=?",
+        "UPDATE computer_machines SET generation=generation+1,error=NULL,provider_active=NULL,running_since=NULL,recovery_work=NULL WHERE id=?",
         [&record.id],
     )?;
     Ok(())
@@ -81,7 +82,9 @@ pub fn request_stop(tx: &Tx, record: &Record) -> Result<()> {
     if current.generation != record.generation {
         return Ok(());
     }
-    if matches!(current.state, State::Queued | State::Starting | State::Running) {
+    if matches!(current.state, State::Queued | State::Starting | State::Running)
+        || (current.state == State::Stopping && current.recovery_pending)
+    {
         fence(tx, &current, Event::Stop)?;
     }
     if current.state != State::Stopped {
@@ -118,7 +121,7 @@ impl Subscriber for AuthorityChanged {
     }
 }
 
-fn store_status(tx: &Tx, record: &Record, status: &Status) -> Result<()> {
+pub(super) fn store_status(tx: &Tx, record: &Record, status: &Status) -> Result<()> {
     tx.execute(
         "UPDATE computer_machines SET disk_seen=max(disk_seen,?),disk_used_bytes=coalesce(?,disk_used_bytes),
          disk_free_bytes=coalesce(?,disk_free_bytes),provider_active=?,error=NULL WHERE id=?",
@@ -164,7 +167,7 @@ impl JobHandler for Worker {
         let Ok(backend) = same_backend(&job.k, &initial) else {
             // Keep accepting local stops and revocations with the provider disconnected.
             let Some(item) = claim(&job, &ws, &id, generation)? else { return Outcome::done() };
-            remember_error(&job, &item)?;
+            remember_error(&job, &item, &unavailable())?;
             return Ok(wait(&job, &id));
         };
         let _guard = backend.gate.lock().await;
@@ -173,7 +176,11 @@ impl JobHandler for Worker {
             return Outcome::done();
         }
         let result = async {
-            reconcile(&job, &backend, &item).await?;
+            if item.recovery_pending {
+                recovery::reconcile(&job, &backend, &item).await?;
+            } else {
+                reconcile(&job, &backend, &item).await?;
+            }
             let current = job.read(|db| get(db, &ws, &id))?;
             if current.state == State::Running {
                 prepare_layout(&job, &backend, &current).await?;
@@ -181,8 +188,9 @@ impl JobHandler for Worker {
             Ok::<_, chausar_kernel::Error>(())
         }
         .await;
-        if result.is_err() {
-            remember_error(&job, &item)?;
+        if let Err(error) = result {
+            let message = if item.recovery_pending { error } else { unavailable() };
+            remember_error(&job, &item, &message)?;
         }
         let current = job.read(|db| get(db, &ws, &id))?;
         if current.state == State::Stopped || current.generation != generation {
@@ -197,11 +205,11 @@ fn wait(job: &JobCtx, id: &str) -> Outcome {
     Outcome::Wait { key: key(id), until: Some(job.k.now() + CHECK_EVERY) }
 }
 
-fn remember_error(job: &JobCtx, item: &Record) -> Result<()> {
+fn remember_error(job: &JobCtx, item: &Record, error: &chausar_kernel::Error) -> Result<()> {
     job.write(|tx| {
         tx.execute(
             "UPDATE computer_machines SET error=?,provider_active=NULL WHERE id=? AND generation=?",
-            params![unavailable().message, item.id, item.sql_generation()?],
+            params![error.message, item.id, item.sql_generation()?],
         )?;
         Ok(())
     })
@@ -234,7 +242,7 @@ async fn reconcile(job: &JobCtx, backend: &super::Backend, item: &Record) -> Res
     let seen = backend.call(Request::Inspect { target: target.clone() }).await?.status(&target)?;
     if seen.generation > item.generation
         || (item.state == State::Running && seen.generation != item.generation)
-        || (item.disk_seen && seen.phase == Phase::Missing)
+        || (item.state != State::Stopping && item.disk_seen && seen.phase == Phase::Missing)
     {
         return Err(unavailable());
     }
@@ -259,7 +267,7 @@ async fn reconcile(job: &JobCtx, backend: &super::Backend, item: &Record) -> Res
         if confirmed(&seen) { seen } else { dispatch(job, backend, item, seen.disk_id.is_some()).await? };
     if !confirmed(&status)
         || status.generation > item.generation
-        || (item.disk_seen && status.phase == Phase::Missing)
+        || (item.state != State::Stopping && item.disk_seen && status.phase == Phase::Missing)
     {
         return Err(unavailable());
     }
@@ -268,7 +276,7 @@ async fn reconcile(job: &JobCtx, backend: &super::Backend, item: &Record) -> Res
         if current.generation != item.generation || current.state != item.state {
             return Ok(());
         }
-        if current.disk_seen && status.phase == Phase::Missing {
+        if current.state != State::Stopping && current.disk_seen && status.phase == Phase::Missing {
             return Err(unavailable());
         }
         store_status(tx, item, &status)?;

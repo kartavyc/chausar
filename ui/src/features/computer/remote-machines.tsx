@@ -5,6 +5,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, ErrorNote, Load, Section, StateLabel, type StateWords } from "@/kit";
+import { RecoveryControl, recoveryOps } from "./remote-machine-recovery";
 
 const ops = [
   "computer.machine_list",
@@ -52,6 +53,7 @@ export function RemoteMachines() {
 
 function Controls({ data, refresh }: { data: Inventory; refresh: () => void }) {
   const { team, byId } = useAgents();
+  const canRecover = useHasAll(recoveryOps);
   const assign = useAction("computer.machine_assign", { quiet: true, onSuccess: refresh });
   const start = useAction("computer.machine_start", { quiet: true, onSuccess: refresh });
   const stop = useAction("computer.machine_stop", { quiet: true, onSuccess: refresh });
@@ -113,17 +115,23 @@ function Controls({ data, refresh }: { data: Inventory; refresh: () => void }) {
             const names = members
               .map(({ agent_id }) => byId.get(agent_id))
               .filter((agent) => agent !== undefined);
+            const name =
+              machine.scope === "private"
+                ? t("Private computer for {name}", {
+                    name: agentName(byId.get(machine.agent_id ?? ""), { always: true }),
+                  })
+                : t("Shared computer");
             return (
               <div key={machine.id} className="space-y-2 rounded-lg border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex-1 font-medium">
-                    {machine.scope === "private"
-                      ? t("Private computer for {name}", {
-                          name: agentName(byId.get(machine.agent_id ?? ""), { always: true }),
-                        })
-                      : t("Shared computer")}
-                  </span>
-                  <StateLabel state={machine.state} words={states} />
+                  <span className="flex-1 font-medium">{name}</span>
+                  {machine.recovery_pending ? (
+                    <span role="status" className="text-sm text-fg2">
+                      {machine.error ? t("Recovery needs attention") : t("Recovering computer")}
+                    </span>
+                  ) : (
+                    <StateLabel state={machine.state} words={states} />
+                  )}
                   {machine.state === "stopped" && (
                     <Button
                       size="sm"
@@ -133,10 +141,19 @@ function Controls({ data, refresh }: { data: Inventory; refresh: () => void }) {
                       {t("Start")}
                     </Button>
                   )}
-                  {machine.state !== "stopped" && machine.state !== "stopping" && (
-                    <Button size="sm" disabled={pending} onClick={() => stop.mutate({ id: machine.id })}>
-                      {t("Stop")}
-                    </Button>
+                  {machine.state !== "stopped" &&
+                    (machine.state !== "stopping" || machine.recovery_pending) && (
+                      <Button size="sm" disabled={pending} onClick={() => stop.mutate({ id: machine.id })}>
+                        {t("Stop")}
+                      </Button>
+                    )}
+                  {canRecover && (
+                    <RecoveryControl
+                      id={machine.id}
+                      name={name}
+                      disabled={pending || machine.recovery_pending}
+                      refresh={refresh}
+                    />
                   )}
                 </div>
                 {machine.scope === "shared" && names.length > 0 && (

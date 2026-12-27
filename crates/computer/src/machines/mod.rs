@@ -4,12 +4,16 @@ mod idle;
 mod lifecycle;
 mod operations;
 mod provider;
+mod recovery;
 #[cfg(test)]
 mod tests;
 mod transfer;
 
 pub use lifecycle::{request_stop, schedule};
-pub use provider::{Backend, Location, Phase, Provider, Request, Response, Status, Target};
+pub use provider::{
+    Backend, Location, Phase, Provider, RecoveryAction, RecoveryCondition, RecoveryStatus, Request, Response,
+    Snapshot, Status, Target,
+};
 
 use chausar_kernel::{Error, Kernel, Ms, Result, Setup};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -27,12 +31,15 @@ chausar_kernel::machine! {
         Stopping = "stopping" ("Waiting for the remote computer to stop."),
         Stopped = "stopped" ("Compute is stopped and its disk is kept."),
     }
-    events Event { Start = "start", Ready = "ready", Stop = "stop", Stopped = "stopped", Retry = "retry" }
-    Queued: Start => Starting, Stop => Stopping;
-    Starting: Ready => Running, Stop => Stopping;
-    Running: Stop => Stopping;
-    Stopping: Stopped => Stopped;
-    Stopped: Retry => Queued;
+    events Event {
+        Start = "start", Ready = "ready", Stop = "stop", Stopped = "stopped", Retry = "retry",
+        Repair = "repair", Restore = "restore"
+    }
+    Queued: Start => Starting, Stop => Stopping, Repair => Starting, Restore => Stopping;
+    Starting: Ready => Running, Stop => Stopping, Repair => Starting, Restore => Stopping;
+    Running: Stop => Stopping, Repair => Starting, Restore => Stopping;
+    Stopping: Stopped => Stopped, Stop => Stopping, Repair => Starting, Restore => Stopping;
+    Stopped: Retry => Queued, Repair => Starting, Restore => Stopping;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,6 +80,9 @@ pub struct Record {
     pub disk_used_bytes: Option<i64>,
     pub disk_free_bytes: Option<i64>,
     pub error: Option<String>,
+    pub recovery_pending: bool,
+    #[serde(skip)]
+    pub(super) recovery_work: Option<String>,
 }
 
 impl Record {
@@ -92,6 +102,7 @@ impl Record {
 }
 
 pub(super) fn row(r: &rusqlite::Row) -> rusqlite::Result<Record> {
+    let recovery_work: Option<String> = r.get("recovery_work")?;
     Ok(Record {
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
@@ -116,6 +127,8 @@ pub(super) fn row(r: &rusqlite::Row) -> rusqlite::Result<Record> {
         disk_used_bytes: r.get("disk_used_bytes")?,
         disk_free_bytes: r.get("disk_free_bytes")?,
         error: r.get("error")?,
+        recovery_pending: recovery_work.is_some(),
+        recovery_work,
     })
 }
 
@@ -155,6 +168,7 @@ pub(super) fn register(s: &mut Setup) {
     s.job(lifecycle::JOB, lifecycle::Worker);
     s.subscribe("computer.remote_authority", &["holds", "workspaces", "agents"], lifecycle::AuthorityChanged);
     operations::register(s);
+    recovery::register(s);
     transfer::register(s);
 }
 

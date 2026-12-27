@@ -16,8 +16,8 @@ struct Assign {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct ById {
-    id: String,
+pub(super) struct ById {
+    pub(super) id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -82,7 +82,7 @@ pub(super) fn assigned(db: &Connection, ws: &str, agent: &str) -> Result<Option<
         .optional()?)
 }
 
-fn owner(c: &Ctx) -> Result<()> {
+pub(super) fn owner(c: &Ctx) -> Result<()> {
     if matches!(c.actor, Actor::Owner) {
         Ok(())
     } else {
@@ -153,6 +153,10 @@ async fn assign(c: Ctx, input: Assign) -> Result<Option<Record>> {
             return Ok(next);
         }
         tx.execute(
+            "DELETE FROM computer_machine_recovery_reviews WHERE machine_id IN (?,?)",
+            params![previous.as_ref().map(|item| &item.id), next.as_ref().map(|item| &item.id)],
+        )?;
+        tx.execute(
             "DELETE FROM computer_machine_assignments WHERE workspace_id=? AND agent_id=?",
             params![ws, input.agent_id],
         )?;
@@ -195,6 +199,9 @@ async fn start(c: Ctx, input: ById) -> Result<Record> {
     c.write(|tx| {
         check_workspace(tx, ws)?;
         let item = get(tx, ws, &input.id)?;
+        if item.recovery_pending {
+            return Err(super::recovery::pending());
+        }
         if item.state == State::Stopping {
             return Err(Error::new(Code::NotAllowedNow, "Wait for the remote computer to finish stopping."));
         }
