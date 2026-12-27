@@ -859,6 +859,7 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::new(Code::Denied, "Choose a regular file on this computer."));
                 }
                 let access = i.owner_draft.then_some(crate::http::UploadAccess {
+                    upload_key: None,
                     admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
                     owner_draft: true,
                 });

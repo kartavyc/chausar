@@ -7,6 +7,15 @@ import { type StoredFile, useCurrentServer, useOp, useWorkspace } from "@/engine
 import { t } from "@/i18n";
 import { store, useStore, type Store } from "@/kit";
 
+/** Non-serializable. Only the original window may retry with these bytes. */
+export type FileTransfer = {
+  source: File;
+  draft: string;
+  attempt: { id: string; path?: string };
+  progress: Store<{ loaded: number | null }>;
+  controller?: AbortController;
+};
+
 export type Attached = {
   key: string;
   name: string;
@@ -14,6 +23,8 @@ export type Attached = {
   size: number;
   file: Pick<StoredFile, "id" | "sha256" | "version"> | null;
   failed?: string;
+  transfer?: FileTransfer;
+  preview?: File;
   local?: { draft: string; source: File; screen: boolean };
 };
 
@@ -34,7 +45,9 @@ export function needsOriginalWindow(draft: State) {
   return (
     draft.unsaved ||
     draft.saved.some((entry) => entry.uncertain) ||
-    [draft, ...draft.saved].some(({ files }) => files.some((f) => f.local || (!f.file && !f.failed)))
+    [draft, ...draft.saved].some(({ files }) =>
+      files.some((f) => f.local || f.transfer || (!f.file && !f.failed)),
+    )
   );
 }
 const empty = (): Contents => ({ text: "", files: [] });
@@ -275,7 +288,7 @@ export function draftStore(key: string | null): DraftStore {
     // Text written in another window must not drop this window's local
     // files, or turn a local upload that is still running into a stale one.
     next.files = next.files.map((f) =>
-      !f.file ? (local.files.find((l) => l.key === f.key && !l.failed) ?? f) : f,
+      !f.file ? (local.files.find((l) => l.key === f.key && (!l.failed || l.transfer)) ?? f) : f,
     );
     memory.set(next);
     if (active(local) !== active(next)) changes.dispatchEvent(new Event(key));

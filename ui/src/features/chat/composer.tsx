@@ -251,7 +251,7 @@ export function Composer({
   }, [text]);
 
   function attachSelection(image: File, question: string) {
-    add([image], true);
+    if (!add([image], true)) return;
     if (question) setText([draftSource.get().text, question].filter(Boolean).join("\n\n"));
     area.current?.focus();
   }
@@ -487,7 +487,9 @@ export function Composer({
         )}
         {failed && (
           <p role="alert" className="px-3 text-sm text-fail">
-            {t("Remove the failed attachment or add it again before sending.")}
+            {files.some((f) => f.failed && f.transfer)
+              ? t("Remove the failed attachment or retry it before sending.")
+              : t("Remove the failed attachment or add it again before sending.")}
           </p>
         )}
         <div className="@container/controls flex flex-wrap items-center gap-0.5 p-1.5">

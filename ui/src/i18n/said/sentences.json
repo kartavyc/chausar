@@ -1313,6 +1313,10 @@
       "crate": "server"
     },
     {
+      "text": "An upload receipt needs a new file and a valid upload ID.",
+      "crate": "files"
+    },
+    {
       "text": "Another candidate already has that number.",
       "crate": "careers"
     },
@@ -16127,6 +16131,10 @@
     {
       "text": "This upload has {have} bytes; go on from there.",
       "crate": "server"
+    },
+    {
+      "text": "This upload no longer matches the saved file. Check Files and attach it again.",
+      "crate": "files"
     },
     {
       "text": "This version also needs {dep}. Install it first.",

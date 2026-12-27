@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "An upload receipt needs a new file and a valid upload ID.":
+    "अपलोड की रसीद के लिए एक नई फ़ाइल और सही अपलोड ID चाहिए।",
+  "This upload no longer matches the saved file. Check Files and attach it again.":
+    "यह अपलोड अब सहेजी गई फ़ाइल से मेल नहीं खाता। फ़ाइलें जाँचें और इसे फिर से जोड़ें।",
   "In the reply": "जवाब में",
   "Show the finished file in the workspace chat.": "तैयार फ़ाइल कार्यस्थल की चैट में दिखाएँ।",
   "Check the symbol or add the matching package.json and type files to Files.":

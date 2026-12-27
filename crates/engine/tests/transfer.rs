@@ -1081,3 +1081,27 @@ async fn a_post_said_yes_to_arrives_asleep_and_posts_nothing() {
     );
     assert_eq!(count(&k, "SELECT count(*) FROM jobs WHERE kind='social.send'"), 0);
 }
+
+#[tokio::test]
+async fn upload_receipts_do_not_travel_with_a_file() {
+    let k = engine().await;
+    let other = engine().await;
+    let ws = testkit::first_workspace(&other);
+    testkit::owner(&other)
+        .call("files.write", json!({"path":"Notes/plan.txt","text":"Plans"}))
+        .await
+        .unwrap();
+    other
+        .db()
+        .write(|tx| {
+            tx.execute("UPDATE files SET upload_key='synthetic' WHERE path='Notes/plan.txt'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(count(&other, "SELECT count(*) FROM files WHERE upload_key='synthetic'"), 1);
+    let file = exported(&other, &ws).await;
+    bring(&k, &file).await.unwrap();
+    assert_eq!(count(&k, "SELECT count(*) FROM files WHERE path='Notes/plan.txt' AND upload_key IS NULL"), 1);
+    k.shutdown().await;
+    other.shutdown().await;
+}

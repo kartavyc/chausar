@@ -467,6 +467,12 @@ pub fn bring_in(
             {
                 return Err(not_one_workspace(format!("a row of {table} belongs elsewhere")));
             }
+            // Upload retries belong only to the device and engine which admitted the request.
+            if table == "files"
+                && let Some(i) = cols.iter().position(|c| c == "upload_key")
+            {
+                row[i] = Value::Null;
+            }
             if table == "workspaces" {
                 let wid = cols.iter().position(|c| c == "workspace_id");
                 if wid.is_some_and(|i| row[i].as_str() != Some(ws)) {

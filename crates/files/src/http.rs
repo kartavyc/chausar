@@ -359,6 +359,7 @@ struct UploadQ {
     ws: Option<String>,
     path: String,
     expect_version: Option<u32>,
+    upload_id: Option<String>,
     #[serde(default)]
     owner_draft: bool,
 }
@@ -367,6 +368,26 @@ struct UploadQ {
 pub(crate) struct UploadAccess {
     pub admitted: chausar_server::Admitted,
     pub owner_draft: bool,
+    pub upload_key: Option<String>,
+}
+
+// A disconnected client can drop the receive future during either streaming loop.
+// The blocking worker owns this guard once the whole body has arrived.
+struct Incoming(std::path::PathBuf);
+impl Incoming {
+    fn create(spool: &std::path::Path) -> Result<(Self, std::fs::File)> {
+        let path = spool.join(format!(".chausar-up-{}", uuid::Uuid::new_v4().simple()));
+        let file = std::fs::File::create_new(&path)?;
+        Ok((Self(path), file))
+    }
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for Incoming {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 async fn upload(
@@ -384,7 +405,6 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
     let admitted = bearer(&k, &headers)
         .ok_or_else(|| Error::new(Code::AuthRequired, "This device is not connected to Chausar."))?;
     let actor = admitted.actor.clone();
-    let access = UploadAccess { admitted, owner_draft: q.owner_draft };
     let ws = workspace(&headers, q.ws.as_deref())?;
     // Uploading is writing: a viewer may not, and nobody but the owner outside their workspaces.
     if let Actor::Person { role, .. } = &actor
@@ -396,6 +416,18 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
     k.ctx(actor.clone(), Some(&ws)).admit(false)?;
     let store = Store::new(k.clone());
     let ctype = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let upload_key = if let Some(id) = q.upload_id {
+        let invalid = || Error::invalid("An upload receipt needs a new file and a valid upload ID.");
+        if q.expect_version != Some(0) || ctype.starts_with("multipart/form-data") {
+            return Err(invalid());
+        }
+        let id = uuid::Uuid::parse_str(&id).map_err(|_| invalid())?;
+        let scope = serde_json::json!([ws, actor.to_string(), admitted.device, id.to_string()]);
+        Some(hex::encode(Sha256::digest(scope.to_string())))
+    } else {
+        None
+    };
+    let access = UploadAccess { admitted, owner_draft: q.owner_draft, upload_key };
     let spool = k.home().dir("tmp")?;
     if let Some(boundary) =
         ctype.strip_prefix("multipart/form-data").and_then(|r| r.split("boundary=").nth(1))
@@ -407,8 +439,7 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
             mp.next_field().await.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?
         {
             let Some(name) = field.file_name().map(str::to_string) else { continue };
-            let tmp = spool.join(format!(".chausar-up-{}", uuid::Uuid::new_v4().simple()));
-            let mut f = std::fs::File::create(&tmp)?;
+            let (tmp, mut f) = Incoming::create(&spool)?;
             while let Some(chunk) =
                 field.chunk().await.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?
             {
@@ -424,17 +455,14 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
             let access = access.clone();
             out.push(
                 crate::blocking(move || {
-                    let r = s.adopt_checked(&who, &ws, &target, &tmp, WriteOpts::default(), Some(access));
-                    let _ = std::fs::remove_file(&tmp);
-                    r
+                    s.adopt_checked(&who, &ws, &target, tmp.path(), WriteOpts::default(), Some(access))
                 })
                 .await?,
             );
         }
         return Ok(out);
     }
-    let tmp = spool.join(format!(".chausar-up-{}", uuid::Uuid::new_v4().simple()));
-    let mut f = std::fs::File::create(&tmp)?;
+    let (tmp, mut f) = Incoming::create(&spool)?;
     let mut stream = body.into_data_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| Error::invalid("The upload was cut short.").detail(e))?;
@@ -443,16 +471,14 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
     drop(f);
     let (who, path, expect) = (actor.to_string(), q.path.clone(), q.expect_version);
     let file = crate::blocking(move || {
-        let r = store.adopt_checked(
+        store.adopt_checked(
             &who,
             &ws,
             &path,
-            &tmp,
+            tmp.path(),
             WriteOpts { expect_version: expect, note: Some("uploaded".into()) },
             Some(access),
-        );
-        let _ = std::fs::remove_file(&tmp);
-        r
+        )
     })
     .await?;
     Ok(vec![file])

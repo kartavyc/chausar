@@ -1,3 +1,4 @@
+import { uploadHi } from "./upload-hi";
 import { tabHi } from "./tab-hi";
 import { modelScheduleHi } from "./model-schedule-hi";
 import { sendItemHi } from "./send-item-hi";
@@ -20,6 +21,7 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...uploadHi,
   "Mark as read": "पढ़ा हुआ दिखाएँ",
   "Mark as unread": "बिना पढ़ा दिखाएँ",
   "The latest reply changed. Check the chat again.": "आखिरी जवाब बदल गया। चैट फिर जाँचें।",

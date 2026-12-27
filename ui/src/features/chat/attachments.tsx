@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { RotateCw, X } from "lucide-react";
 import { useState } from "react";
 import {
   type StoredFile,
@@ -10,12 +10,24 @@ import {
   useWorkspace,
 } from "@/engine";
 import { t } from "@/i18n";
-import { Button, IconButton, Spinner, bytes, toast, toastError, useStore } from "@/kit";
+import { Button, IconButton, Spinner, bytes, store, toast, toastError, useStore } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { readDrop } from "./desktop-drop";
 import { useAudiences } from "./audience";
-import type { Attached, DraftStore } from "./drafts";
-import { FileGlyph } from "./parts";
+import type { Attached, DraftStore, FileTransfer } from "./drafts";
+import { Thumb, UploadStatus, thumbnail } from "./upload-status";
+
+// Same cap as messages.send. Every pending upload reserves a slot immediately.
+const maxFiles = 20;
+const limit = () => t("A message can have up to 20 attachments. Remove one to add another.");
+function transfer(source: File, draft: string): FileTransfer {
+  return {
+    source,
+    draft,
+    attempt: { id: crypto.randomUUID() },
+    progress: store<{ loaded: number | null }>(null, { loaded: null }),
+  };
+}
 
 // A send parks the draft while it waits for a receipt. Save successful transfers on that
 // exact draft even when a later upload fails, so retrying does not create duplicate files.
@@ -25,6 +37,7 @@ function pin(source: DraftStore, key: string, file: StoredFile) {
       item.key === key
         ? {
             key,
+            preview: item.preview,
             name: file.name,
             mime: file.mime,
             size: file.size,
@@ -53,52 +66,118 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     !scratch && !!owner && !audience.error && here?.other_devices === 0 && !here.pending_invite;
   const setFiles = (change: (list: Attached[]) => Attached[]) =>
     source.set((d) => ({ ...d, files: change(d.files) }));
+  const [sendingFile, setSendingFile] = useState<FileTransfer>();
+  const transmit = async (item: Attached, ownerDraft: boolean) => {
+    const task = item.transfer;
+    if (!task || task.draft !== draft || task.controller) {
+      throw new EngineError({ code: "conflict", message: t("Attach again") });
+    }
+    const controller = new AbortController();
+    task.controller = controller;
+    if (!ownerDraft) setSendingFile(task);
+    try {
+      const file = await upload(task.source, "Attachments", ownerDraft, {
+        attempt: task.attempt,
+        signal: controller.signal,
+        report: (loaded) => task.progress.set({ loaded }),
+      });
+      if (
+        file.workspace_id !== workspace.id ||
+        file.state !== "live" ||
+        file.size !== item.size ||
+        file.draft ||
+        file.withheld
+      ) {
+        throw new EngineError({ code: "conflict", message: t("This file is not ready to share.") });
+      }
+      pin(source, item.key, file);
+      return file;
+    } finally {
+      task.controller = undefined;
+      task.progress.set({ loaded: null });
+      if (!ownerDraft) setSendingFile(undefined);
+    }
+  };
+  const start = async (item: Attached, fresh: ReturnType<typeof audience.refetch>) => {
+    const { key, transfer: task } = item;
+    if (!task || task.draft !== draft) return;
+    const keepLocal = () =>
+      setFiles((l) =>
+        l.map((x) =>
+          x.key === key
+            ? { ...x, failed: undefined, local: { draft, source: task.source, screen: false } }
+            : x,
+        ),
+      );
+    try {
+      const q = await fresh;
+      const current = q.data?.find((a) => a.workspace_id === workspace.id);
+      if (!source.get().files.some((a) => a.key === key)) return;
+      if (!automatic || q.error || !current || current.other_devices || current.pending_invite)
+        return keepLocal();
+      // The engine rechecks these grants under its write lock before making the file visible.
+      await transmit(item, true);
+    } catch (error) {
+      if (asError(error).code === "denied") {
+        keepLocal();
+        void audience.refetch();
+      } else {
+        const failed = error instanceof TypeError ? t("Upload interrupted") : asError(error).message;
+        setFiles((l) => l.map((x) => (x.key === key ? { ...x, failed } : x)));
+      }
+    }
+  };
+  function retry(item: Attached) {
+    const live = source.get().files.find((f) => f.key === item.key);
+    if (
+      !live?.failed ||
+      live.transfer?.draft !== draft ||
+      live.local ||
+      live.file ||
+      live.transfer.controller
+    )
+      return;
+    setFiles((list) => list.map((f) => (f.key === live.key ? { ...f, failed: undefined } : f)));
+    void start(live, audience.refetch());
+  }
   const add = (list: Iterable<File>, screen = false) => {
     // Never upgrade a staged file to automatic upload after access changes.
     const auto = automatic && !screen;
-    const fresh = auto ? audience.refetch() : undefined;
+    let fresh: ReturnType<typeof audience.refetch> | undefined;
     for (const f of list) {
-      const key = crypto.randomUUID();
       const named =
         f.name && f.name !== "image.png"
           ? f
           : new File([f], "Pasted " + new Date().toISOString().slice(0, 19).replaceAll(":", ".") + ".png", {
               type: f.type,
             });
-      const local = { draft, source: named, screen };
+      const current = source.get().files;
+      const match = current.find((x) => x.failed && x.name === named.name);
+      if (!match && current.length >= maxFiles) {
+        toast(limit());
+        return false;
+      }
+      const key = crypto.randomUUID();
       const item = {
         key,
         name: named.name,
         mime: named.type,
         size: named.size,
         file: null,
-        local: auto ? undefined : local,
+        preview: thumbnail(named),
+        transfer: transfer(named, draft),
+        local: auto ? undefined : { draft, source: named, screen },
       };
-      setFiles((list) => {
-        const match = list.find((x) => x.failed && x.name === named.name);
-        return match ? list.map((x) => (x === match ? item : x)) : [...list, item];
-      });
-      if (!fresh) continue;
-      const keepLocal = () => setFiles((l) => l.map((x) => (x.key === key ? { ...x, local } : x)));
-      void fresh
-        .then(async (q) => {
-          const current = q.data?.find((a) => a.workspace_id === workspace.id);
-          if (q.error || !current || current.other_devices || current.pending_invite) return keepLocal();
-          if (!source.get().files.some((a) => a.key === key)) return;
-          // The engine rechecks these grants under its write lock before making the file visible.
-          pin(source, key, await upload(named, "Attachments", true));
-        })
-        .catch((e) => {
-          if (asError(e).code === "denied") {
-            keepLocal();
-            void audience.refetch();
-          } else {
-            setFiles((l) => l.map((x) => (x.key === key ? { ...x, failed: asError(e).message } : x)));
-          }
-        });
+      setFiles((list) => (match ? list.map((x) => (x === match ? item : x)) : [...list, item]));
+      if (auto) void start(item, (fresh ??= audience.refetch()));
     }
+    return true;
   };
   async function drop(path: string) {
+    if (source.get().files.length >= maxFiles) {
+      toast(limit());
+      return;
+    }
     const key = crypto.randomUUID();
     const pending = { key, file: null, name: t("Local attachment"), size: 0, mime: "" };
     setFiles((list) => [...list, pending]);
@@ -144,6 +223,8 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
                 name: file.name,
                 size: file.size,
                 mime: file.type,
+                preview: thumbnail(file),
+                transfer: transfer(file, draft),
                 local: { draft, source: file, screen: false },
               }
             : f,
@@ -163,24 +244,39 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
       }
     }
   }
-  const attach = (file: StoredFile) =>
+  const attach = (file: StoredFile) => {
+    const current = source.get().files;
+    if (file.workspace_id !== workspace.id) return;
+    if (current.length >= maxFiles && !current.some((x) => x.file?.id === file.id)) {
+      toast(limit());
+      return;
+    }
+
     setFiles((l) =>
       l.some((x) => x.file?.id === file.id)
         ? l.map((x) =>
             x.file?.id === file.id
-              ? { ...x, file, name: file.name, mime: file.mime, size: file.size, failed: undefined }
+              ? {
+                  ...x,
+                  file,
+                  preview: undefined,
+                  name: file.name,
+                  mime: file.mime,
+                  size: file.size,
+                  failed: undefined,
+                }
               : x,
           )
         : [...l, { key: crypto.randomUUID(), name: file.name, mime: file.mime, size: file.size, file }],
     );
+  };
   const uploadLocal = async (item: Attached) => {
     if (item.local?.draft !== draft) throw new EngineError({ code: "conflict", message: t("Attach again") });
-    const current = await upload(item.local.source);
-    pin(source, item.key, current);
-    return current;
+    return transmit(item, false);
   };
   const attachments = async () => {
     if (!files.length) return { files: [] };
+    if (files.length > maxFiles) throw new EngineError({ code: "invalid_input", message: limit() });
     const expected = [];
     for (const entry of files) {
       const pinned = entry.file;
@@ -218,12 +314,17 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   };
   const ready = files.filter((f) => f.file || f.local?.draft === draft);
   const uploading = saving || files.some((f) => !f.file && !f.failed && !f.local);
-  const failed = files.some((f) => f.failed);
+  const failed = files.length > maxFiles || files.some((f) => f.failed);
   const hasLocal = files.some((f) => f.local);
   const clearReady = () => setFiles((l) => l.filter((x) => !ready.some((f) => f.key === x.key)));
-  const remove = (item: Attached) => setFiles((l) => l.filter((x) => x.key !== item.key));
+  const remove = (item: Attached) => {
+    item.transfer?.controller?.abort();
+    setFiles((l) => l.filter((x) => x.key !== item.key));
+  };
   return {
     files,
+    retry,
+    sendingFile: sendingFile?.draft === draft ? sendingFile : undefined,
     add,
     drop,
     attach,
@@ -243,23 +344,64 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
 export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAttachments>; busy: boolean }) {
   const { files, saving, uploading, remove, saveFiles } = state;
   const workspace = useWorkspace();
-  if (!files.length) return null;
+  const sending = state.sendingFile;
+  const progress =
+    sending && !files.some((f) => f.transfer === sending) ? (
+      <div role="status" className="px-3 pt-2 text-sm">
+        <p className="truncate">{sending.source.name}</p>
+        <UploadStatus transfer={sending} />
+      </div>
+    ) : null;
+  if (!files.length) return progress;
   const staged = files.some((f) => f.local && !f.local.screen);
   const stored = files.some((f) => f.file);
   return (
     <div className="space-y-2 px-3 pt-3">
-      <ul className="flex flex-wrap gap-2" aria-label={t("Attached files")}>
+      {progress}
+      {files.length > maxFiles ? (
+        <p role="alert">{limit()}</p>
+      ) : (
+        files.length > 4 && (
+          <p className="text-xs font-medium text-fg2">
+            {t("{count} of 20 attachments", { count: files.length })}
+          </p>
+        )
+      )}
+      <ul className="flex max-h-40 flex-wrap gap-2 overflow-y-auto p-1" aria-label={t("Attached files")}>
         {files.map((f) => (
           <li
             key={f.key}
-            className="flex h-9 max-w-full items-center gap-2 rounded-md border border-line-strong pl-2.5 pr-1"
+            className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-line-strong pl-2 pr-1"
           >
-            {f.file || f.failed || f.local ? <FileGlyph mime={f.mime} /> : <Spinner label={t("Adding")} />}
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {f.name}{" "}
-              <span className={f.failed ? "text-fail" : "text-mute"}>{f.failed ?? bytes(f.size)}</span>
+            {f.preview || f.file || f.failed || f.local ? (
+              <Thumb file={f.preview} mime={f.mime} />
+            ) : (
+              <Spinner label={t("Adding")} />
+            )}
+            <span className="min-w-0 max-w-56 flex-1 text-sm">
+              <span className="block truncate" title={f.name}>
+                {f.name}
+              </span>
+              <span
+                className={f.failed ? "block truncate text-xs text-fail" : "block text-xs text-mute"}
+                title={f.failed}
+              >
+                {f.failed ?? (f.transfer ? <UploadStatus transfer={f.transfer} /> : bytes(f.size))}
+              </span>
             </span>
             {f.local && <span className="text-xs text-fg2">{t("On device")}</span>}
+            {f.failed && f.transfer && (
+              <Button
+                size="sm"
+                kind="ghost"
+                icon={RotateCw}
+                aria-label={t("Retry upload of {name}", { name: f.name })}
+                disabled={saving || busy}
+                onClick={() => state.retry(f)}
+              >
+                {t("Retry")}
+              </Button>
+            )}
             <IconButton
               size="sm"
               icon={X}

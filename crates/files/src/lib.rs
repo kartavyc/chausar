@@ -73,6 +73,7 @@ impl Module for FilesModule {
             Migration { module: "files", version: 2, sql: include_str!("schema_2.sql") },
             Migration { module: "files", version: 3, sql: include_str!("schema_3.sql") },
             Migration { module: "files", version: 4, sql: include_str!("schema_4.sql") },
+            Migration { module: "files", version: 5, sql: include_str!("schema_5.sql") },
         ]
     }
     fn forget(

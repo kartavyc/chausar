@@ -165,3 +165,128 @@ async fn draft_path_imports_require_the_local_owner_and_no_outstanding_access() 
     std::fs::remove_dir_all(dir).unwrap();
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn lost_upload_receipts_recover_one_original_file_for_the_same_workspace_and_device() {
+    let k = kernel().await;
+    let ws = testkit::first_workspace(&k);
+    let owner = testkit::owner(&k);
+    let other = owner.call("workspaces.create", json!({"kind":"personal","name":"Other"})).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = FileRoutes.routes(&k);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::new();
+    let token = chausar_server::owner_token(&k).unwrap();
+    let nonce = uuid::Uuid::new_v4();
+    let upload = |space: &str, name: &str, bearer: &str| {
+        http.post(format!(
+            "http://{addr}/files?ws={space}&path=Attachments/{name}.bin&expect_version=0&upload_id={nonce}"
+        ))
+        .bearer_auth(bearer)
+    };
+    // This is deliberately larger than the native drag-and-drop bridge's 32 MiB limit.
+    let body = || {
+        reqwest::Body::wrap_stream(futures::stream::iter(
+            (0..33).map(|_| Ok::<_, std::io::Error>(vec![3u8; 1 << 20])),
+        ))
+    };
+    let retry = || upload(&ws, "sample", &token).body(body()).send();
+    let (one, two) = tokio::join!(retry(), retry());
+    let first = one.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    let repeat = two.unwrap().error_for_status().unwrap().json::<serde_json::Value>().await.unwrap();
+    assert_eq!(first["ok"][0]["size"], 33 << 20);
+    assert_eq!(first, repeat);
+    assert!(!first.to_string().contains("upload_key"));
+    assert!(!upload(&ws, "sample", &token).body("changed").send().await.unwrap().status().is_success());
+    assert!(!upload(&ws, "different", &token).body("different").send().await.unwrap().status().is_success());
+    assert_eq!(
+        k.db()
+            .read(|db| Ok(db
+                .query_row("SELECT count(*) FROM files WHERE workspace_id=?", [&ws], |r| r
+                    .get::<_, i64>(0))?))
+            .unwrap(),
+        1
+    );
+    let second = upload(other["id"].as_str().unwrap(), "sample", &token)
+        .body("different")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_ne!(first["ok"][0]["id"], second["ok"][0]["id"]);
+    let other_device = member(&k, &ws);
+    assert!(
+        upload(&ws, "different", &other_device).body("different").send().await.unwrap().status().is_success()
+    );
+    assert_eq!(
+        upload(&ws, "sample", &token)
+            .query(&[("owner_draft", true)])
+            .body("changed")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    server.abort();
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_partial_upload_leaves_no_temporary_bytes() {
+    let k = kernel().await;
+    let ws = testkit::first_workspace(&k);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = FileRoutes.routes(&k);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::new();
+    let token = chausar_server::owner_token(&k).unwrap();
+    let spool = k.home().dir("tmp").unwrap();
+    let pending = || {
+        std::fs::read_dir(&spool)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(".chausar-up-"))
+    };
+    for multipart in [false, true] {
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let stream = futures::stream::unfold((false, rx), |(sent, rx)| async move {
+            if sent {
+                let _ = rx.await;
+                return None;
+            }
+            Some((
+                Ok::<_, std::io::Error>(
+                    "--test\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.txt\"\r\n\r\ncut short",
+                ),
+                (true, rx),
+            ))
+        });
+        let req = http
+            .post(format!("http://{addr}/files?ws={ws}&path=Attachments/test.txt"))
+            .bearer_auth(&token)
+            .header(
+                "Content-Type",
+                if multipart { "multipart/form-data; boundary=test" } else { "text/plain" },
+            )
+            .body(reqwest::Body::wrap_stream(stream));
+        let task = tokio::spawn(req.send());
+        testkit::eventually("staged bytes", pending).await;
+        if multipart {
+            tx.send(()).unwrap();
+            assert!(!task.await.unwrap().unwrap().status().is_success());
+        } else {
+            task.abort();
+            let _ = task.await;
+        }
+        testkit::eventually("removed interrupted upload", || !pending()).await;
+    }
+    server.abort();
+    k.shutdown().await;
+}

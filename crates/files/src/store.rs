@@ -304,8 +304,11 @@ impl Store {
     ) -> Result<File> {
         let loc = self.locate(ws, path)?;
         let tmp = self.temp_beside(&loc)?;
-        if std::fs::rename(src, &tmp).is_err() {
-            std::fs::copy(src, &tmp)?;
+        if std::fs::rename(src, &tmp).is_err()
+            && let Err(error) = std::fs::copy(src, &tmp)
+        {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(error.into());
         }
         let r = self.place(actor, ws, &loc, &tmp, o, access);
         let _ = std::fs::remove_file(&tmp);
@@ -339,6 +342,41 @@ impl Store {
         let _one_at_a_time = o.expect_version.map(|_| EXPECTING.lock().unwrap_or_else(|e| e.into_inner()));
         self.k.db().read(|c| crate::kept::refuse_key(c, ws, &loc.rel.key(), loc.rel.as_str()))?;
         let (sha, size) = hash_file(tmp)?;
+        // Only a create-only upload can have a receipt. Concurrent retries are serialized
+        // by EXPECTING. Never disclose a receipt to a different device or a former reader.
+        let upload_key = access.as_ref().and_then(|a| a.upload_key.clone());
+        if let (Some(key), Some(access)) = (&upload_key, &access) {
+            let saved = self.k.db().write_as(actor, |tx| {
+                chausar_server::devices::check_upload(tx, &access.admitted, ws, access.owner_draft)?;
+                Ok(tx
+                    .query_row(
+                        "SELECT * FROM files WHERE workspace_id=? AND upload_key=?",
+                        params![ws, key],
+                        load_file,
+                    )
+                    .optional()?)
+            })?;
+            if let Some(f) = saved {
+                if f.state != FileState::Live
+                    || f.version != 1
+                    || f.draft
+                    || !f.missing.is_empty()
+                    || f.withheld.is_some()
+                    || f.by != actor
+                    || f.path != loc.rel.as_str()
+                    || f.sha256 != sha
+                    || f.size != size
+                    || !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file())
+                    || !hash_file(&loc.disk).is_ok_and(|(hash, bytes)| hash == sha && bytes == size)
+                {
+                    return Err(Error::new(
+                        Code::NotAllowedNow,
+                        "This upload no longer matches the saved file. Check Files and attach it again.",
+                    ));
+                }
+                return Ok(f);
+            }
+        }
         self.check_quota(ws, &sha, size)?;
         if let Some(want) = o.expect_version {
             let now = self.sync(ws, loc, "outside")?.map_or(0, |f| f.version);
@@ -369,7 +407,7 @@ impl Store {
         let mtime = mtime_of(&loc.disk);
         let head = head_of(&loc.disk)?;
         let mime = mime::sniff(loc.rel.name(), &head);
-        self.record(actor, ws, &loc.rel, &sha, size, &mime, mtime, o.note.as_deref())
+        self.record(actor, ws, &loc.rel, &sha, size, &mime, mtime, o.note.as_deref(), upload_key.as_deref())
     }
 
     /// Make the row for `rel` say it holds `sha`, adding a version if that is new.
@@ -384,6 +422,7 @@ impl Store {
         mime: &str,
         mtime: Ms,
         note: Option<&str>,
+        upload_key: Option<&str>,
     ) -> Result<File> {
         let index_now = mime::is_text(mime) && size <= INDEX_TEXT_MAX;
         let f = self.k.db().write_as(actor, |tx| {
@@ -400,8 +439,8 @@ impl Store {
             };
             if version == 1 {
                 tx.execute(
-                    "INSERT INTO files(id,workspace_id,path,key,name,mime,size,sha256,version,state,by,mtime,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,'live',?,?,?,?)",
-                    params![id, ws, rel.as_str(), rel.key(), rel.name(), mime, size as i64, sha, actor, mtime, tx.now, tx.now],
+                    "INSERT INTO files(id,workspace_id,path,key,name,mime,size,sha256,version,state,by,mtime,created_at,updated_at,upload_key) VALUES(?,?,?,?,?,?,?,?,1,'live',?,?,?,?,?)",
+                    params![id, ws, rel.as_str(), rel.key(), rel.name(), mime, size as i64, sha, actor, mtime, tx.now, tx.now, upload_key],
                 )?;
             } else {
                 tx.execute(
@@ -469,6 +508,7 @@ impl Store {
                 &row.as_ref().map(|f| f.mime.clone()).unwrap_or_default(),
                 mtime,
                 None,
+                None,
             )?));
         }
         let mime = mime::sniff(loc.rel.name(), &head_of(&loc.disk)?);
@@ -481,6 +521,7 @@ impl Store {
             &mime,
             mtime,
             Some("changed outside Chausar"),
+            None,
         )?))
     }
     fn row_mtime(&self, id: &str) -> Result<Ms> {

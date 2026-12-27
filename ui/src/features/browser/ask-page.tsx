@@ -153,7 +153,7 @@ function SelectPicture({
       const label = t("Page selection");
       let file = label + ".png";
       for (let n = 2; names.has(file); n++) file = label + " " + n + ".png";
-      add([new File([blob], file, { type: "image/png" })], true);
+      if (!add([new File([blob], file, { type: "image/png" })], true)) return;
       const words = question.trim();
       if (words) source.set((d) => ({ ...d, text: [d.text, words].filter(Boolean).join("\n\n") }));
       close();
