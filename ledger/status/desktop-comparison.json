@@ -48,8 +48,8 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-navigation.spec.ts",
-        "note": "Reach agent history and direct chats from the row menu. History is searchable within the first 1,000 conversations. Summaries and clearing history remain separate chat actions."
+        "file": "ui/tests/e2e/agent-history-pages.spec.ts",
+        "note": "Search reaches imported conversations behind more than a thousand newer chats and excludes hidden ones. The row menu opens history, with summary and clear controls. Retried file removal after agent deletion remains unverified."
       },
       {
         "id": "OB-agents-009",
@@ -283,7 +283,7 @@
         "id": "OB-messaging-012",
         "status": "partial",
         "file": "ui/tests/e2e/chat-message-menu.spec.ts",
-        "note": "A reviewed forward checks channel membership and access again before posting. The local background follows the exact attachment version and disappears on removal. Cross-channel attachments and the complete mobile action menu remain open."
+        "note": "Review the audience, text and exact file revisions before forwarding to a workspace channel. A later change to recipients, permissions or files blocks posting. Device-local backgrounds follow the selected attachment. The full mobile action menu still needs verification."
       },
       {
         "id": "OB-messaging-013",
@@ -827,9 +827,9 @@
       },
       {
         "id": "OB-browser-020",
-        "status": "partial",
-        "file": "ui/src/features/browser/live.tsx",
-        "note": "There are explicit take and hand-back controls. Check automatic pausing on the first real input before the agent types again, and keep explicit takeover in force on a tab switch."
+        "status": "tested",
+        "file": "crates/browser/tests/browser/foreground.rs",
+        "note": "First input pauses work on the watched page. Only the active view can release that pause, and explicit takeover survives a tab switch. The browser suite exercised both paths locally."
       },
       {
         "id": "OB-browser-021",
@@ -900,8 +900,8 @@
       {
         "id": "OB-computer_use-010",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-reader.spec.ts",
-        "note": "Reading is confined to a chat message and stops when the page hides. Reading another app’s selection needs a deliberate trigger, independent playback controls and a check that the selection is still current."
+        "file": "apps/desktop/src-tauri/tests/selection_reader.sh",
+        "note": "The Mac selection reader has a deliberate shortcut and its own playback controls. Local tests exercise synthetic selections. Real app switching, accessibility access and other operating systems remain unverified."
       },
       {
         "id": "OB-computer_use-011",
@@ -1021,7 +1021,7 @@
         "id": "OB-communications-004",
         "status": "partial",
         "file": "ui/tests/e2e/whatsapp-device.spec.ts",
-        "note": "Link through a separate WAHA bridge, choose a direct chat and review the exact text before replying. Local fixtures cover expiry, unlinking and replays. Testing remains for opt-outs during dispatch and a live phone. No groups, media or autonomous replies."
+        "note": "A separate WAHA bridge handles linking, direct chat and reviewed replies. Local tests cover expiry, unlinking, opt-out before dispatch and replays. Group posts, media and real phone pairing remain open."
       },
       {
         "id": "OB-communications-005",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "crates/engine/tests/teammates.rs",
-        "note": "Workspace owners can restrict individual paired devices to view, chat or manage selected agents and remove access. Ownership transfer and the full custom-role editor remain open."
+        "file": "ui/tests/e2e/device-custom-roles.spec.ts",
+        "note": "In English and Hindi the owner creates and revises custom roles and changes access to individual agents. Paired member access updates in the test. Ownership transfer remains open."
       },
       {
         "id": "OB-remote-009",
@@ -1547,9 +1547,9 @@
       },
       {
         "id": "OB-automation-024",
-        "status": "partial",
-        "file": "crates/connect/tests/calendar_check.rs",
-        "note": "Chausar can check the exact version of a chosen booking. Refresh upcoming private reminders from selected calendars and account for changed times, revoked access and cancellations without rebooking anything."
+        "status": "tested",
+        "file": "ui/tests/e2e/calendar-reminders.spec.ts",
+        "note": "English and Hindi checks cover opting into a read-only calendar, changed times, cancellation, revoked access, restart and opting out. Loopback calendars exercise refresh without rebooking any event."
       },
       {
         "id": "OB-automation-025",
@@ -3019,8 +3019,8 @@
         "area": "Connections",
         "name": "Discover and poll MCP event types for routines",
         "status": "partial",
-        "file": "ui/tests/e2e/mcp-event-routine.spec.ts",
-        "note": "Owners can explicitly discover polling events, validate event arguments and save a paused routine. End-to-end resume, cursor replay and failure recovery are being verified against a loopback MCP server.",
+        "file": "crates/engine/tests/mcp_event_routines.rs",
+        "note": "An owner discovers polling events and saves a paused routine. Loopback tests cover resuming, deduplication and rechecking access before starting work. Live server behavior remains unverified.",
         "upstream": [
           "packages/adapters/src/mcp/events/event-client.ts",
           "packages/adapters/src/mcp/events/event-protocol.ts"
@@ -3360,9 +3360,9 @@
         "id": "RZ-113",
         "area": "Approvals",
         "name": "Use a review model with ordered backups for automatic decisions",
-        "status": "missing",
-        "file": "crates/kernel/src/policy.rs",
-        "note": "The kernel decides from effects, rules and autonomy. It has no equivalent chain of model reviewers that advances on unavailability and stops at a request for human review.",
+        "status": "partial",
+        "file": "ui/tests/e2e/automatic-review.spec.ts",
+        "note": "An owner can order a primary reviewer and backups for permitted file writes and folder creation. The desktop test exercises primary unavailability. Broader actions and live reviewers remain unverified.",
         "upstream": [
           "packages/adapters/src/approvals/auto-review.ts",
           "packages/adapters/src/approvals/auto-review-backups.ts"
@@ -3480,9 +3480,9 @@
         "id": "RZ-123",
         "area": "Apps",
         "name": "Install a page as a standalone desktop launcher",
-        "status": "missing",
-        "file": "ui/src/features/market/launch.tsx",
-        "note": "Installed dashboards open inside Chausar. No packaged desktop flow was found to create a separate app bundle, shortcut or desktop entry for one page.",
+        "status": "partial",
+        "file": "crates/dashboards/tests/desktop_page.rs",
+        "note": "A launcher grants access to one exact saved page and excludes live record tables. Local Rust tests cover page visibility. Installed launch on each desktop operating system remains unverified.",
         "upstream": [
           "apps/desktop/src/main/page-apps/page-app-installer.ts",
           "apps/desktop/src/main/page-apps/launchers.ts",
@@ -3493,9 +3493,9 @@
         "id": "RZ-124",
         "area": "Apps",
         "name": "Revoke one installed page without deleting the page",
-        "status": "missing",
-        "file": "crates/dashboards/src/sharing.rs",
-        "note": "Dashboard sharing records cover links. A registry of installed copies with a separate revocable credential for each copy is missing.",
+        "status": "partial",
+        "file": "crates/dashboards/tests/desktop_page.rs",
+        "note": "The desktop grant is separate from the saved page and binds its version and account. Revocation in an installed OS launcher remains unverified.",
         "upstream": [
           "apps/api/src/content/page-apps.ts",
           "apps/desktop/src/main/page-apps/registry.ts"
@@ -3505,9 +3505,9 @@
         "id": "RZ-125",
         "area": "Apps",
         "name": "Ask separately for each new ability of an installed page",
-        "status": "missing",
-        "file": "ui/src/features/dashboards/report-view.tsx",
-        "note": "Reports display server-rendered documents in a sandbox. No per-installation approval for asking a bot or showing a notification, with deferral until reopen, was found.",
+        "status": "partial",
+        "file": "crates/dashboards/tests/desktop_page.rs",
+        "note": "AI questions and answer notifications have separate controls. Native notifications and real permission prompts remain unverified.",
         "upstream": [
           "apps/desktop/src/main/page-apps/app/page-app-controller.ts",
           "apps/desktop/src/main/page-apps/app/frame-requests.ts"
@@ -3576,9 +3576,9 @@
         "id": "RZ-131",
         "area": "Pages & media",
         "name": "Sync personal checkmarks and notes on a shared page",
-        "status": "missing",
-        "file": "ui/src/features/dashboards/notes.tsx",
-        "note": "Dashboard comments belong to the shared discussion. No separate per-reader page state for private notes and checks across devices was found.",
+        "status": "partial",
+        "file": "ui/tests/e2e/dashboard-reader-state.spec.ts",
+        "note": "Local tests cover private notes and checks on a shared page with separate readers. Sync between physical devices remains unverified.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/desktop/src/main/page-apps/app/page-app-controller.ts"
@@ -4006,9 +4006,9 @@
         "id": "RZ-167",
         "area": "Voice",
         "name": "Answer an incoming in-app bot call on just one device",
-        "status": "missing",
-        "file": "ui/src/features/chat/voice-call.ts",
-        "note": "Voice mode belongs to a visible chat. It has no corresponding inbound ring, accept or decline race shared between devices.",
+        "status": "partial",
+        "file": "ui/tests/e2e/incoming-agent-call.spec.ts",
+        "note": "A single owner device answers an incoming agent ring. Local tests cover competing answers, decline, expiry, Hindi controls and keeping the microphone off. Calls across physical devices remain unverified.",
         "upstream": [
           "packages/adapters/src/calls/call-request.ts"
         ]
