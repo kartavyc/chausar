@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
+chausar-connect = { path = "../connect" }
 chausar-kernel.workspace = true
 chausar-providers.workspace = true
 chrono.workspace = true
@@ -44,7 +45,6 @@ chausar-agents = { path = "../agents" }
 chausar-engine = { path = "../engine" }
 chausar-business = { path = "../business" }
 chausar-browser = { path = "../browser" }
-chausar-connect = { path = "../connect" }
 chausar-dashboards = { path = "../dashboards" }
 chausar-files = { path = "../files" }
 chausar-outreach = { path = "../outreach" }

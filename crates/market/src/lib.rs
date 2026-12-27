@@ -103,15 +103,11 @@ pub async fn scratch_engine(modules: &Modules) -> (Kernel, std::path::PathBuf) {
     // invoices are printed by a stand-in printer and AI answers are the scenario's own scripted
     // replies, so nothing a scenario does can leave the process, even by mistake.
     let mut ms: Vec<Box<dyn Module>> = Vec::new();
-    let all = modules();
-    // The job-search module judges a job's address against those Chausar has seen. That table comes
-    // with the connect module, which a check leaves out, so it is handed over by itself.
-    let seen: Vec<_> = all.iter().flat_map(|m| m.migrations()).filter(|m| m.module == "net").collect();
-    for m in all {
+    for m in modules() {
         if m.name() == "files" {
             ms.push(Box::new(check::standins::Files(m)));
         } else if m.name() == "careers" {
-            ms.push(Box::new(check::standins::Careers(m, seen.clone())));
+            ms.push(Box::new(check::standins::Careers(m)));
         } else if m.name() == "content" {
             ms.push(Box::new(check::standins::Library(m)));
         } else if check::standins::MODULES.contains(&m.name()) {

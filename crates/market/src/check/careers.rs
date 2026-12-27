@@ -17,9 +17,8 @@ pub const CAREERS_OUT: &[&str] = &[
 
 /// The assembly's job-search module without [`CAREERS_OUT`]. It sends only through `inbox.send` and
 /// `outreach.start`, which are the stand-in mailboxes here, and no way to submit an application
-/// ships with it, so every application goes to the candidate. The second part is the table of web
-/// addresses Chausar has seen, which the assembly's connect module brings and a check leaves out.
-pub struct Careers(pub Box<dyn Module>, pub Vec<chausar_kernel::Migration>);
+/// ships with it, so every application goes to the candidate.
+pub struct Careers(pub Box<dyn Module>);
 
 #[async_trait::async_trait]
 impl Module for Careers {
@@ -27,7 +26,7 @@ impl Module for Careers {
         self.0.name()
     }
     fn migrations(&self) -> Vec<chausar_kernel::Migration> {
-        self.0.migrations().into_iter().chain(self.1.iter().copied()).collect()
+        self.0.migrations()
     }
     fn register(&self, s: &mut Setup) {
         self.0.register(s);

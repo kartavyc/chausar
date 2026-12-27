@@ -1,7 +1,9 @@
 //! Controlled senders for the check's throwaway engine. They stand in for the connect module's
 //! mailboxes: outreach asks them to send exactly as it asks a real inbox, they ask
-//! `outreach.preflight` as the inbox does, and they keep what "left" in memory. Nothing leaves
-//! the process. Real installs use the real connect module.
+//! `outreach.preflight` as the inbox does. The simulated external mailbox lives in memory;
+//! email evidence is filed in the scratch engine's inbox. Nothing leaves the process.
+
+mod evidence;
 
 use chausar_kernel::{Actor, Code, Ctx, Dispatch, Error, Module, NewEvent, Op, Result, Setup};
 use schemars::JsonSchema;
@@ -27,6 +29,9 @@ struct Msg {
     key: String,
     id: String,
     thread: String,
+    workspace: String,
+    connection: Option<String>,
+    receipt: Option<String>,
     /// Theirs: the address it came from. Ours: the address it went to.
     address: String,
     out: bool,
@@ -45,6 +50,7 @@ struct Mail {
     external_id: String,
     message_id: String,
     in_reply_to: Option<String>,
+    sent_to: Option<String>,
 }
 
 impl Mail {
@@ -53,6 +59,7 @@ impl Mail {
             external_id: format!("sandbox-{id}"),
             message_id: format!("<{id}@sandbox.invalid>"),
             in_reply_to,
+            sent_to: None,
         }
     }
 
@@ -63,18 +70,22 @@ impl Mail {
 
 impl Msg {
     fn inbox_meta(&self) -> Value {
-        match &self.mail {
-            Some(mail) if self.out => json!({"message_id": mail.message_id}),
-            Some(mail) => json!({"message_id": mail.message_id, "in_reply_to": mail.in_reply_to,
-                "references": mail.references()}),
-            None => json!({}),
+        let Some(mail) = &self.mail else { return json!({}) };
+        let approval_mailbox =
+            self.connection.as_deref().map(|account| evidence::mailbox_digest(&self.workspace, account));
+        if self.out {
+            json!({"message_id": mail.message_id, "sent_to": mail.sent_to, "approval_mailbox": approval_mailbox})
+        } else {
+            json!({"message_id": mail.message_id, "in_reply_to": mail.in_reply_to,
+                "references": mail.references(), "written_at": self.at, "imap_received_at": self.at,
+                "approval_mailbox": approval_mailbox})
         }
     }
 
     fn sent(&self) -> Value {
         json!({"state": "sent", "message": {"id": self.id, "thread_id": self.thread,
             "external_id": self.mail.as_ref().map_or("sandbox", |mail| mail.external_id.as_str()),
-            "receipt_id": null, "meta": self.inbox_meta()}})
+            "receipt_id": self.receipt, "meta": self.inbox_meta()}})
     }
 }
 
@@ -105,19 +116,29 @@ struct Said {
     #[serde(skip_serializing_if = "Option::is_none")]
     external_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    delivery: Option<&'static str>,
+    delivery: Option<String>,
     meta: Value,
 }
 
 /// The module. `connections` are the mailboxes the playbook's fixtures name.
 #[derive(Clone, Default)]
-pub struct Senders(Arc<Mutex<State>>);
+pub struct Senders {
+    state: Arc<Mutex<State>>,
+    // Reuse the schema and privacy hooks without registering or starting any connector.
+    storage: Arc<chausar_connect::Connect>,
+}
+
+impl Default for Senders {
+    fn default() -> Self {
+        Self { state: Default::default(), storage: Arc::new(chausar_connect::Connect::with(vec![])) }
+    }
+}
 
 impl Senders {
     /// Serve `connectors.list` from the real catalogue.
     pub fn with_catalogue(catalogue: Option<Value>) -> Self {
         let s = Self::default();
-        if let Ok(mut b) = s.0.lock() {
+        if let Ok(mut b) = s.state.lock() {
             b.catalogue = catalogue;
         }
         s
@@ -301,33 +322,46 @@ async fn attached(c: &Ctx, i: &Value) -> Result<Vec<Value>> {
 
 impl Senders {
     async fn send(&self, c: Ctx, i: Value) -> Result<Value> {
+        let ws = c.workspace()?.to_string();
         let key = i["key"].as_str().unwrap_or_default().to_string();
         let known = self
-            .0
+            .state
             .lock()
             .map_err(Error::internal)?
             .messages
             .iter()
-            .find(|m| m.key == key && !key.is_empty())
+            .find(|m| m.workspace == ws && m.key == key && !key.is_empty() && m.receipt.is_some())
             .cloned();
         if let Some(m) = known {
             return Ok(m.sent());
         }
         let text = i["text"].as_str().unwrap_or_default().to_string();
-        let (id, thread, to, channel, text, template) = {
-            let mut b = self.0.lock().map_err(Error::internal)?;
+        let (id, thread, to, channel, text, template, connection) = {
+            let mut b = self.state.lock().map_err(Error::internal)?;
             let conn = i["from"]["connection_id"]
                 .as_str()
                 .and_then(|f| b.connections.iter().find(|c| c["id"] == f))
                 .cloned();
-            let (thread, to, channel) = match i["thread_id"].as_str() {
+            let (thread, to, channel, connection) = match i["thread_id"].as_str() {
                 Some(t) => {
-                    let m = b.messages.iter().find(|m| m.thread == t);
-                    (
-                        Some(t.to_string()),
-                        m.map(|m| m.address.clone()).unwrap_or_default(),
-                        m.map_or_else(|| "mail".to_string(), |m| m.channel.clone()),
-                    )
+                    let m = b
+                        .messages
+                        .iter()
+                        .find(|m| m.workspace == ws && m.thread == t)
+                        .ok_or_else(|| Error::not_found("thread", t))?;
+                    if m.mail.is_some() {
+                        if !c.read(|db| evidence::exists(db, &ws, t))? {
+                            return Err(Error::not_found("thread", t));
+                        }
+                        if let Some(from) = i["from"]["connection_id"].as_str()
+                            && m.connection.as_deref() != Some(from)
+                        {
+                            return Err(Error::invalid(
+                                "The conversation belongs to another sandbox mailbox.",
+                            ));
+                        }
+                    }
+                    (Some(t.to_string()), m.address.clone(), m.channel.clone(), m.connection.clone())
                 }
                 None => (
                     None,
@@ -337,6 +371,7 @@ impl Senders {
                         .or(i["channel"].as_str())
                         .map_or("mail", |c| if c == "email" { "mail" } else { c })
                         .to_string(),
+                    conn.as_ref().and_then(|c| c["id"].as_str()).map(str::to_string),
                 ),
             };
             let (text, template) =
@@ -347,12 +382,16 @@ impl Senders {
             let thread = thread
                 .or_else(|| {
                     (channel != "mail")
-                        .then(|| b.messages.iter().find(|m| m.channel == channel && m.address == to))
+                        .then(|| {
+                            b.messages
+                                .iter()
+                                .find(|m| m.workspace == ws && m.channel == channel && m.address == to)
+                        })
                         .flatten()
                         .map(|m| m.thread.clone())
                 })
                 .unwrap_or_else(|| format!("thr_{n}"));
-            (format!("msg_{n}"), thread, to, channel, text, template)
+            (format!("msg_{n}"), thread, to, channel, text, template, connection)
         };
         let files = attached(&c, &i).await?;
         let p = json!({"channel": channel, "to": to, "text": text, "subject": i["subject"], "reply_to_thread": thread,
@@ -361,46 +400,82 @@ impl Senders {
         if v["ok"] != true {
             return Err(Error::new(Code::Denied, "Not sent.").data(json!({"blocks": v["blocks"]})));
         }
+        let mail = if channel == "mail" {
+            let mut mail = Mail::new(&id, None);
+            mail.sent_to = Some(evidence::recipient_digest(&to)?);
+            Some(mail)
+        } else {
+            None
+        };
         let me = self.clone();
         let m = Msg {
             key,
             id: id.clone(),
             thread,
+            workspace: ws.clone(),
+            connection,
+            receipt: None,
             address: to,
             out: true,
             subject: i["subject"].as_str().map(Into::into),
             text,
             at: c.k.now(),
-            mail: (channel == "mail").then(|| Mail::new(&id, None)),
+            mail,
             channel,
             meta: json!({"purpose": i["purpose"], "about": i["about"], "from": i["from"]["connection_id"], "template": template, "files": files}),
         };
-        let mut sent = m.sent();
-        let external_id = sent["message"]["external_id"].clone();
+        let external_id = m.sent()["message"]["external_id"].clone();
+        let receipt_key =
+            if m.key.is_empty() { format!("sandbox:{id}") } else { format!("sandbox:key:{}", m.key) };
         let r = c
             .external(
                 "sandbox.send",
-                &format!("sandbox:{id}"),
+                &receipt_key,
                 "Send a message to a sandbox mailbox",
                 json!({}),
                 || async move {
-                    if let Ok(mut b) = me.0.lock() {
-                        b.messages.push(m);
-                    }
-                    Dispatch::Confirmed(json!({"id": external_id}))
+                    let mut b = match me.state.lock() {
+                        Ok(b) => b,
+                        Err(e) => return Dispatch::Rejected(Error::internal(e)),
+                    };
+                    b.messages.push(m);
+                    Dispatch::Confirmed(json!({"id": external_id, "message_id": id}))
                 },
             )
             .await?;
-        sent["message"]["receipt_id"] = json!(r.id);
-        Ok(sent)
+        let local_id = r.response.as_ref().and_then(|v| v["message_id"].as_str());
+        let mut b = self.state.lock().map_err(Error::internal)?;
+        let m = b
+            .messages
+            .iter_mut()
+            .find(|m| m.workspace == ws && Some(m.id.as_str()) == local_id)
+            .ok_or_else(|| Error::internal("The sandbox receipt has no mailbox message."))?;
+        if m.receipt.is_none() {
+            m.at = r.updated_at;
+            if m.mail.is_some() {
+                c.write(|tx| evidence::file(tx, m, Some(&r.id)))?;
+            }
+            m.receipt = Some(r.id);
+        }
+        Ok(m.sent())
     }
 
-    fn thread(&self, id: &str) -> Result<Opened> {
-        let b = self.0.lock().map_err(Error::internal)?;
+    fn thread(&self, c: &Ctx, id: &str) -> Result<Opened> {
+        let ws = c.workspace()?;
+        if let Some(thread) = c.read(|db| evidence::open_thread(db, ws, id))? {
+            return Ok(thread);
+        }
+        let b = self.state.lock().map_err(Error::internal)?;
         if b.forgotten.contains(id) {
             return Err(Error::not_found("thread", id));
         }
-        let all: Vec<&Msg> = b.messages.iter().filter(|m| m.thread == id).collect();
+        let all: Vec<&Msg> = b
+            .messages
+            .iter()
+            .filter(|m| {
+                m.thread == id && m.workspace == ws && m.mail.is_none() && (!m.out || m.receipt.is_some())
+            })
+            .collect();
         if all.is_empty() {
             return Err(Error::not_found("thread", id));
         }
@@ -420,9 +495,9 @@ impl Senders {
                 subject: m.subject.clone(),
                 received_at: m.at,
                 sent_at: m.at,
-                external_id: m.mail.as_ref().map(|mail| mail.external_id.clone()),
-                delivery: (m.out && m.mail.is_some()).then_some("sent"),
-                meta: m.inbox_meta(),
+                external_id: None,
+                delivery: None,
+                meta: json!({}),
             })
             .collect();
         Ok(Opened { thread: json!({ "id": id }), person: json!({ "identities": people }), messages })
@@ -431,77 +506,100 @@ impl Senders {
     /// Someone answers the last message we sent them, writes first to `to`, or starts a separate
     /// email conversation with `unrelated`.
     fn receive(&self, c: &Ctx, from: &str, text: &str, to: Option<&str>, unrelated: bool) -> Result<String> {
-        let (id, thread, subject, channel, mail) = {
-            let mut b = self.0.lock().map_err(Error::internal)?;
-            let n = b.messages.len().max(b.issued);
-            let (thread, subject, channel, parent) = match to {
-                Some(acc) => {
-                    let Some(conn) = b.connections.iter().find(|x| x["id"] == acc) else {
-                        return Err(Error::not_found("connection", acc));
-                    };
-                    let ch = conn["connector"].as_str().unwrap_or("mail").to_string();
-                    let thread = b
-                        .messages
-                        .iter()
-                        .find(|m| m.channel == ch && m.address == from)
-                        .map_or_else(|| format!("thr_{n}"), |m| m.thread.clone());
-                    (thread, None, ch, None)
-                }
-                None => {
-                    let last = b.messages.iter().rev().find(|m| m.out && m.address == from);
-                    let Some(last) = last else {
-                        return Err(Error::invalid(format!(
-                            "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to)."
-                        )));
-                    };
-                    (
-                        last.thread.clone(),
-                        last.subject.as_ref().map(|s| format!("Re: {s}")),
-                        last.channel.clone(),
-                        last.mail.as_ref().map(|mail| mail.message_id.clone()),
-                    )
-                }
-            };
-            let (thread, subject, parent) = if unrelated {
-                if channel != "mail" {
-                    return Err(Error::invalid("Only sandbox email can start an unrelated conversation."));
-                }
-                (format!("thr_{n}"), None, None)
-            } else {
-                (thread, subject, parent)
-            };
-            b.issued = n + 1;
-            let id = format!("msg_{n}");
-            let mail = (channel == "mail").then(|| Mail::new(&id, parent));
-            b.messages.push(Msg {
-                key: String::new(),
-                id: id.clone(),
-                thread: thread.clone(),
-                address: from.into(),
-                out: false,
-                subject: subject.clone(),
-                text: text.into(),
-                at: c.k.now(),
-                channel: channel.clone(),
-                mail: mail.clone(),
-                meta: Value::Null,
-            });
-            (id, thread, subject, channel, mail)
-        };
         let ws = c.workspace()?.to_string();
-        let mut data = json!({
-            "message_id": id, "thread_id": thread, "channel": channel, "from": from, "subject": subject,
-            "rfc_message_id": null, "in_reply_to": null, "references": null, "auto_submitted": null, "precedence": null,
-            "x_autoreply": null, "delivery_failure": false, "group": false, "opted_out": false, "untrusted": true,
-            "preview": text.chars().take(200).collect::<String>()
-        });
-        if let Some(mail) = mail {
-            data["external_id"] = json!(mail.external_id);
-            data["rfc_message_id"] = json!(mail.message_id);
-            data["in_reply_to"] = json!(mail.in_reply_to);
-            data["references"] = json!(mail.references());
-        }
-        c.write(|tx| tx.emit(NewEvent::new(&ws, "inbox", "received", &thread, data.clone())))?;
+        let mut b = self.state.lock().map_err(Error::internal)?;
+        let n = b.messages.len().max(b.issued);
+        let same_sender = |m: &&Msg| {
+            m.workspace == ws
+                && if m.mail.is_some() {
+                    evidence::address(&m.address) == evidence::address(from)
+                } else {
+                    m.address == from
+                }
+        };
+        let (thread, subject, channel, connection, parent) = match to {
+            Some(acc) => {
+                let Some(conn) = b.connections.iter().find(|x| x["id"] == acc) else {
+                    return Err(Error::not_found("connection", acc));
+                };
+                let ch = conn["connector"].as_str().unwrap_or("mail").to_string();
+                let thread = b
+                    .messages
+                    .iter()
+                    .filter(same_sender)
+                    .find(|m| m.channel == ch && (ch != "mail" || m.connection.as_deref() == Some(acc)))
+                    .map(|m| m.thread.clone());
+                (thread, None, ch, Some(acc.to_string()), None)
+            }
+            None => {
+                let last = b.messages.iter().rev().filter(same_sender).find(|m| m.out && m.receipt.is_some());
+                let Some(last) = last else {
+                    return Err(Error::invalid(format!(
+                        "Nothing was sent to {from}, so there is nothing to answer. To write first, name the account (to)."
+                    )));
+                };
+                (
+                    Some(last.thread.clone()),
+                    last.subject.as_ref().map(|s| format!("Re: {s}")),
+                    last.channel.clone(),
+                    last.connection.clone(),
+                    last.mail.as_ref().map(|mail| mail.message_id.clone()),
+                )
+            }
+        };
+        let (thread, subject, parent) = if unrelated {
+            if channel != "mail" {
+                return Err(Error::invalid("Only sandbox email can start an unrelated conversation."));
+            }
+            (None, None, None)
+        } else {
+            (thread, subject, parent)
+        };
+        let id = format!("msg_{n}");
+        let mail = (channel == "mail").then(|| Mail::new(&id, parent));
+        let mut m = Msg {
+            key: String::new(),
+            id: id.clone(),
+            thread: thread.unwrap_or_else(|| format!("thr_{n}")),
+            workspace: ws.clone(),
+            connection,
+            receipt: None,
+            address: from.into(),
+            out: false,
+            subject,
+            text: text.into(),
+            at: c.k.now(),
+            channel,
+            mail,
+            meta: Value::Null,
+        };
+        c.write(|tx| {
+            let mut data = json!({
+                "message_id": m.id, "channel": m.channel, "from": from, "subject": m.subject,
+                "rfc_message_id": null, "in_reply_to": null, "references": null, "auto_submitted": null, "precedence": null,
+                "x_autoreply": null, "delivery_failure": false, "group": false, "opted_out": false, "untrusted": true,
+                "preview": text.chars().take(200).collect::<String>()
+            });
+            if let Some(mail) = &m.mail {
+                // A new delivery cannot bring back the local copy of a forgotten conversation.
+                if !evidence::exists(tx, &ws, &m.thread)? {
+                    m.thread = format!("thr_{n}");
+                }
+                let (person, identity) = evidence::file(tx, &m, None)?;
+                data["from"] = json!(evidence::address(from));
+                data["person_id"] = json!(person);
+                data["identity_id"] = json!(identity);
+                data["connection_id"] = json!(m.connection);
+                data["external_id"] = json!(mail.external_id);
+                data["rfc_message_id"] = json!(mail.message_id);
+                data["in_reply_to"] = json!(mail.in_reply_to);
+                data["references"] = json!(mail.references());
+            }
+            data["thread_id"] = json!(m.thread);
+            tx.emit(NewEvent::new(&ws, "inbox", "received", &m.thread, data))
+        })?;
+        b.issued = n + 1;
+        b.messages.push(m);
         Ok(id)
     }
 }
@@ -510,9 +608,26 @@ impl Module for Senders {
     fn name(&self) -> &'static str {
         "sandbox_senders"
     }
+    fn migrations(&self) -> Vec<chausar_kernel::Migration> {
+        self.storage.migrations()
+    }
+    fn also_known(
+        &self,
+        db: &rusqlite::Connection,
+        subject: &chausar_kernel::Forget,
+    ) -> Result<chausar_kernel::forget::Known> {
+        self.storage.also_known(db, subject)
+    }
+    fn forget(
+        &self,
+        tx: &chausar_kernel::Tx,
+        subject: &chausar_kernel::Forget,
+    ) -> Result<Option<Vec<chausar_kernel::Kept>>> {
+        self.storage.forget(tx, subject)
+    }
     fn register(&self, s: &mut Setup) {
         let o = &mut s.ops;
-        if let Some(cat) = self.0.lock().ok().and_then(|b| b.catalogue.clone()) {
+        if let Some(cat) = self.state.lock().ok().and_then(|b| b.catalogue.clone()) {
             o.add(
                 Op::read("connectors.list", "Find a connector").describe("The real connector catalogue."),
                 move |_: Ctx, _: Any| {
@@ -535,24 +650,38 @@ impl Module for Senders {
         let b = self.clone();
         o.add(
             Op::new(chausar_kernel::Effect::Delete, "inbox.forget_threads", "Remove conversations"),
-            move |_: Ctx, i: Any| {
+            move |c: Ctx, i: Any| {
                 let b = b.clone();
                 async move {
+                    let ws = c.workspace()?;
                     let ids: Vec<String> = i.0["ids"]
                         .as_array()
                         .into_iter()
                         .flatten()
                         .filter_map(|v| v.as_str().map(str::to_string))
                         .collect();
-                    let mut st = b.0.lock().map_err(Error::internal)?;
-                    let (mut threads, mut messages) = (0, 0);
-                    for id in ids {
-                        let n = st.messages.iter().filter(|m| m.thread == id).count();
-                        if n > 0 && st.forgotten.insert(id) {
-                            threads += 1;
-                            messages += n;
+                    let mut st = b.state.lock().map_err(Error::internal)?;
+                    let mut forgotten = vec![];
+                    let (threads, messages) = c.write(|tx| {
+                        let (mut threads, mut messages) = (0, 0);
+                        tx.execute_batch("PRAGMA secure_delete = ON;")?;
+                        for id in ids {
+                            if st.forgotten.contains(&id) || forgotten.contains(&id) {
+                                continue;
+                            }
+                            let n = match evidence::forget_thread(tx, ws, &id)? {
+                                Some(n) => n,
+                                None => st.messages.iter().filter(|m| m.mail.is_none() && m.workspace == ws && m.thread == id).count(),
+                            };
+                            if n > 0 {
+                                forgotten.push(id);
+                                threads += 1;
+                                messages += n;
+                            }
                         }
-                    }
+                        Ok((threads, messages))
+                    })?;
+                    st.forgotten.extend(forgotten);
                     let kept = if threads > 0 {
                         vec![json!({"what": "Copies in the mail service", "why": "The mailbox the messages went through keeps its own copies; it is the client's."})]
                     } else {
@@ -563,25 +692,26 @@ impl Module for Senders {
             },
         );
         let b = self.clone();
-        o.add(Op::read("inbox.thread", "Open a conversation"), move |_: Ctx, i: Any| {
+        o.add(Op::read("inbox.thread", "Open a conversation"), move |c: Ctx, i: Any| {
             let b = b.clone();
-            async move { b.thread(i.0["id"].as_str().unwrap_or_default()) }
+            async move { b.thread(&c, i.0["id"].as_str().unwrap_or_default()) }
         });
         let b = self.clone();
         o.add(
             Op::read("sandbox.outbox", "What left the sandbox mailboxes")
                 .describe("For the playbook check only: every message sent so far, in order, from `after` on; only those to `to`, or whose text holds `contains`, when given. `count` says how many, so a scenario can prove that nothing went."),
-            move |_: Ctx, i: Any| {
+            move |c: Ctx, i: Any| {
                 let b = b.clone();
                 async move {
+                    let ws = c.workspace()?;
                     let after = i.0["after"].as_u64().unwrap_or(0) as usize;
                     let to = i.0["to"].as_str().map(str::to_string);
                     let holds = i.0["contains"].as_str().map(str::to_string);
-                    let all = b.0.lock().map_err(Error::internal)?;
+                    let all = b.state.lock().map_err(Error::internal)?;
                     let out: Vec<Value> = all
                         .messages
                         .iter()
-                        .filter(|m| m.out)
+                        .filter(|m| m.out && m.workspace == ws && m.receipt.is_some())
                         .skip(after)
                         .filter(|m| to.as_ref().is_none_or(|t| &m.address == t))
                         .filter(|m| holds.as_ref().is_none_or(|h| m.text.contains(h.as_str())))
@@ -612,7 +742,7 @@ impl Module for Senders {
         let b = self.clone();
         o.add(Op::read("connections.list", "List connected accounts"), move |_: Ctx, _: Any| {
             let b = b.clone();
-            async move { Ok(Out(json!(b.0.lock().map_err(Error::internal)?.connections))) }
+            async move { Ok(Out(json!(b.state.lock().map_err(Error::internal)?.connections))) }
         });
         let b = self.clone();
         o.add(
@@ -638,7 +768,7 @@ impl Module for Senders {
                         }
                         None => Value::Null,
                     };
-                    let mut st = b.0.lock().map_err(Error::internal)?;
+                    let mut st = b.state.lock().map_err(Error::internal)?;
                     let Some(conn) = st.connections.iter_mut().find(|x| x["id"] == id.as_str()) else {
                         return Err(Error::not_found("connection", &id));
                     };
@@ -705,7 +835,7 @@ impl Module for Senders {
                         return Err(Error::new(Code::Denied, "Only the owner can disconnect a mailbox."));
                     }
                     let id = i.0["id"].as_str().unwrap_or_default().to_string();
-                    let mut st = b.0.lock().map_err(Error::internal)?;
+                    let mut st = b.state.lock().map_err(Error::internal)?;
                     let had = st.connections.len();
                     st.connections.retain(|x| x["id"] != id.as_str());
                     if st.connections.len() == had {
@@ -722,7 +852,7 @@ impl Module for Senders {
             move |_: Ctx, i: Any| {
                 let b = b.clone();
                 async move {
-                    let mut st = b.0.lock().map_err(Error::internal)?;
+                    let mut st = b.state.lock().map_err(Error::internal)?;
                     for id in i.0["ids"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                         if !st.connections.iter().any(|c| c["id"] == id) {
                             st.connections.push(mailbox(id));
@@ -743,6 +873,7 @@ impl Module for Senders {
 #[cfg(test)]
 mod t {
     use super::*;
+    use sha2::Digest;
 
     struct AllowSend;
 
@@ -763,18 +894,26 @@ mod t {
         let k =
             chausar_kernel::testkit::kernel(vec![Box::new(Senders::default()), Box::new(AllowSend)]).await;
         let c = chausar_kernel::testkit::owner(&k);
+        use chausar_connect::inbox::{self, OutboxState};
+
         let addr = "candidate@example.test";
-        c.call("sandbox.connect", json!({"ids": ["con_desk"]})).await.unwrap();
+        let ws = c.workspace().unwrap();
+        c.call("sandbox.connect", json!({"ids": ["con_desk", "con_other"]})).await.unwrap();
         let draft = json!({"to": addr, "channel": "mail", "key": "ask", "subject": "Send this email?",
             "text": "May I send it?", "from": {"connection_id": "con_desk"}});
         let sent = c.call("inbox.send", draft.clone()).await.unwrap()["message"].clone();
         let retry = c.call("inbox.send", draft).await.unwrap()["message"].clone();
+        assert_eq!(sent, retry);
         let thread_id = &sent["thread_id"];
         let rfc_id = &sent["meta"]["message_id"];
         assert_eq!(*rfc_id, json!(format!("<{}@sandbox.invalid>", sent["id"].as_str().unwrap())));
         assert_eq!(retry["meta"]["message_id"], *rfc_id);
 
-        let received = c.call("sandbox.receive", json!({"from": addr, "text": "Yes"})).await.unwrap();
+        k.clock().advance(chausar_kernel::HOUR);
+        let received = c
+            .call("sandbox.receive", json!({"from": "Candidate@example.test", "text": "Yes"}))
+            .await
+            .unwrap();
         let unrelated =
             c.call("sandbox.receive", json!({"from": addr, "text": "Yes", "unrelated": true})).await.unwrap();
         let events = k.db().events_after(0, 1000).unwrap();
@@ -814,12 +953,87 @@ mod t {
         assert_eq!(first["in_reply_to"], Value::Null);
         assert_eq!(first["references"], json!([]));
 
+        let (out, reply, unrelated) = c
+            .read(|db| {
+                let local = |id: &Value| inbox::message(db, ws, id.as_str().unwrap());
+                let out = local(&sent["id"])?;
+                let reply = local(&received["message_id"])?;
+                let unrelated = local(&unrelated["message_id"])?;
+                for m in [&out, &reply, &unrelated] {
+                    assert_eq!(
+                        inbox::thread(db, ws, &m.thread_id)?.connection_id.as_deref(),
+                        Some("con_desk")
+                    );
+                }
+                Ok((out, reply, unrelated))
+            })
+            .unwrap();
+        assert_eq!(out.delivery, Some(OutboxState::Sent));
+        assert_eq!(out.receipt_id.as_deref(), sent["receipt_id"].as_str());
+        assert_eq!(out.external_id.as_deref(), sent["external_id"].as_str());
+        assert_eq!(
+            out.meta["sent_to"],
+            json!(hex::encode(sha2::Sha256::digest(b"\"candidate@example.test\"")))
+        );
+        assert_eq!(reply.author, messages[1]["identity_id"].as_str().unwrap());
+        assert_eq!(reply.identity_id.as_deref(), event["identity_id"].as_str());
+        assert_eq!(unrelated.author, reply.author);
+        assert_eq!(separate["messages"][0]["identity_id"], event["identity_id"]);
+        assert_eq!(reply.subject.as_deref(), Some("Re: Send this email?"));
+        assert_eq!(reply.meta["written_at"], reply.sent_at);
+        assert_eq!(reply.meta["imap_received_at"], reply.received_at);
+        let fingerprint = out.meta["approval_mailbox"].as_str().unwrap();
+        assert!(!fingerprint.is_empty());
+        assert_eq!(reply.meta["approval_mailbox"], fingerprint);
+        assert_eq!(unrelated.meta["approval_mailbox"], fingerprint);
+        let wrong_account =
+            c.call("sandbox.receive", json!({"from": addr, "to": "con_other", "text": "Yes"})).await.unwrap();
+        let wrong_account =
+            c.read(|db| inbox::message(db, ws, wrong_account["message_id"].as_str().unwrap())).unwrap();
+        assert_ne!(wrong_account.thread_id, out.thread_id);
+        assert_ne!(wrong_account.meta["approval_mailbox"], fingerprint);
+        assert!(wrong_account.meta["in_reply_to"].is_null());
+
         c.call("sandbox.receive", json!({"from": addr, "to": "con_desk", "text": "Hi"})).await.unwrap();
         let legacy = c.call("inbox.thread", json!({"id": thread_id})).await.unwrap();
         let unlinked = &legacy["messages"][2]["meta"];
         assert_eq!(unlinked["in_reply_to"], Value::Null);
         assert_eq!(unlinked["references"], json!([]));
+        let cleared = c.call("inbox.forget_threads", json!({"ids": [thread_id, thread_id]})).await.unwrap();
+        assert_eq!(cleared["threads"], 1);
+        assert_eq!(cleared["messages"], 3);
+        assert_eq!(c.call("inbox.thread", json!({"id": thread_id})).await.unwrap_err().code, Code::NotFound);
+        let other_thread = &other["thread_id"];
+        assert!(c.call("inbox.thread", json!({"id": other_thread})).await.is_ok());
+        c.read(|db| {
+            for (table, id) in
+                [("inbox_messages", &out.id), ("inbox_messages", &reply.id), ("inbox_outbox", &out.id)]
+            {
+                let count: i64 =
+                    db.query_row(&format!("SELECT count(*) FROM {table} WHERE id=?"), [id], |r| r.get(0))?;
+                assert_eq!(count, 0);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(c.call("sandbox.outbox", json!({})).await.unwrap()["count"], 1);
+
+        k.forget(
+            "owner",
+            &chausar_kernel::Forget {
+                workspace_id: ws.to_string(),
+                addresses: vec![addr.into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            c.call("inbox.thread", json!({"id": other_thread})).await.unwrap_err().code,
+            Code::NotFound
+        );
+
         k.shutdown().await;
+        std::fs::remove_dir_all(k.home().root()).unwrap();
     }
 
     fn heard(st: &mut State, channel: &str, from: &str, at: i64) {
@@ -827,6 +1041,9 @@ mod t {
             key: String::new(),
             id: "m".into(),
             thread: "t".into(),
+            workspace: String::new(),
+            connection: None,
+            receipt: None,
             address: from.into(),
             out: false,
             subject: None,
