@@ -23,8 +23,8 @@ function differences(saved: Def, draft: Def) {
   }
   for (const [id, node] of old)
     if (!current.has(id)) lines.push(t("Removed step {step}", { step: name(node) }));
-  if (!sameValue(saved.edges.map(edgeId).sort(), draft.edges.map(edgeId).sort()))
-    lines.push(t("Changed connections between steps"));
+  const connections = (d: Def) => d.edges.map((e) => `${edgeId(e)}:${e.type ?? ""}`).sort();
+  if (!sameValue(connections(saved), connections(draft))) lines.push(t("Changed connections between steps"));
   if (!sameValue(saved.inputs, draft.inputs) || !sameValue(saved.settings, draft.settings))
     lines.push(t("Changed workflow settings or inputs"));
   return lines;
@@ -99,7 +99,8 @@ export function Clash({ editing: e }: { editing: Editing }) {
   );
 }
 
-export function NotSaved({ editing: e }: { editing: Editing }) {
+export function NotSaved({ editing: e, onPick }: { editing: Editing; onPick: (id: string) => void }) {
+  const source = e.dataConnection?.node;
   return (
     <div className={BAR} role="alert">
       <div className="flex flex-wrap items-center gap-2">
@@ -108,17 +109,30 @@ export function NotSaved({ editing: e }: { editing: Editing }) {
           <p>
             {e.credential
               ? t("Remove the sign-in value from the workflow. Use a saved secret instead.")
-              : t("The workflow could not be saved.")}
+              : e.dataConnection
+                ? t("A data connection does not fit these steps.")
+                : t("The workflow could not be saved.")}
           </p>
+          {e.dataConnection && (
+            <p className="text-sm text-mute">
+              {t("Choose a matching data type and path, or remove the line.")}
+            </p>
+          )}
           <p className="text-sm text-mute">
             {e.stored
               ? t("Your changes are kept on this device.")
               : t("This device could not keep a copy. Keep this page open until it is saved.")}
           </p>
         </div>
-        <Button size="sm" disabled={e.credential} onClick={() => void e.flush()}>
-          {t("Try again")}
-        </Button>
+        {source ? (
+          <Button size="sm" onClick={() => onPick(source)}>
+            {t("Review connection")}
+          </Button>
+        ) : (
+          <Button size="sm" disabled={e.credential || !!e.dataConnection} onClick={() => void e.flush()}>
+            {t("Try again")}
+          </Button>
+        )}
       </div>
     </div>
   );

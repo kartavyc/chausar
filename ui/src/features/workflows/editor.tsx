@@ -115,9 +115,11 @@ function Editor({ view: w }: { view: WorkflowView }) {
     const x = addStep(def, step, place);
     if (!x.id) {
       toast(
-        x.issue === "crosses_loop"
-          ? t("Use After all to keep the next step outside the Repeat.")
-          : t("This line changed. Choose it again."),
+        x.issue === "incompatible_data"
+          ? t("A data connection does not fit these steps.")
+          : x.issue === "crosses_loop"
+            ? t("Use After all to keep the next step outside the Repeat.")
+            : t("This line changed. Choose it again."),
       );
       return;
     }
@@ -348,7 +350,15 @@ function Editor({ view: w }: { view: WorkflowView }) {
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           {e.saving === "clash" && <Clash editing={e} />}
-          {e.saving === "failed" && <NotSaved editing={e} />}
+          {e.saving === "failed" && (
+            <NotSaved
+              editing={e}
+              onPick={(id) => {
+                setTab("setup");
+                select([id]);
+              }}
+            />
+          )}
           <KeptCopies editing={e} />
           {notOwners(w.hands) && <Hands view={w} names={names} />}
           {run && (

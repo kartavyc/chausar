@@ -8,6 +8,16 @@ export const hi = {
   "Use After all to keep the next step outside the Repeat.":
     "अगले कदम को दोहराव से बाहर रखने के लिए ‘सबके बाद’ चुनें।",
   "Repair the line to {step}.": "{step} तक जाने वाली लाइन ठीक करें।",
+  "A data connection does not fit these steps.": "डेटा वाली एक लाइन इन कदमों के साथ काम नहीं करती।",
+  "Choose a matching data type and path, or remove the line.": "मेल खाने वाला डेटा और रास्ता चुनें या लाइन हटाएँ।",
+  "Choose the value to use in the next step’s settings.": "अगले कदम की सेटिंग में इस्तेमाल होने वाला डेटा चुनें।",
+  "Line type to {step}": "{step} तक जाने वाली लाइन की किस्म",
+  "New line type": "नई लाइन की किस्म",
+  "No available step accepts this data.": "कोई उपलब्ध कदम यह डेटा नहीं ले सकता।",
+  "Order only": "केवल क्रम",
+  "Review connection": "लाइन देखें",
+  "{step} is connected by a data type these steps do not share.":
+    "{step} तक जाने वाली लाइन में ऐसा डेटा है जो दोनों कदमों के बीच नहीं जा सकता।",
   "Check the line from {step}.": "{step} से आने वाली लाइन जाँचें।",
   "Change destination from {step}": "{step} की जगह दूसरा कदम चुनें",
   "Choose a path to {step}": "{step} तक जाने का रास्ता चुनें",

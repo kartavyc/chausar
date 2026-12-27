@@ -1,6 +1,6 @@
 //! What changed between two definitions, as a person would tell it.
 
-use crate::def::{Definition, Node, ports};
+use crate::def::{DataPortType, Definition, Node, ports};
 use crate::shape::title_case;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,11 +64,28 @@ pub fn diff(old: &Definition, new: &Definition) -> Vec<Change> {
         out.push(plain(ChangeKind::Removed, &n.id, format!("Removed \"{}\".", n.label())));
     }
     let (la, lb) = (lines(old), lines(new));
-    for e in lb.difference(&la) {
-        out.push(line(ChangeKind::Connected, e, new));
+    for (e, data) in &lb {
+        match la.get(e) {
+            None => out.push(line(ChangeKind::Connected, e, *data, new)),
+            Some(before) if before != data => {
+                let target = name(new, &e.2);
+                let typed_line = format!("Changed the data type of the line to \"{target}\".");
+                out.push(Change {
+                    kind: ChangeKind::Changed,
+                    node: Some(e.0.clone()),
+                    field: Some("edges.type".into()),
+                    text: typed_line,
+                    before: before.map(|t| json!(t)),
+                    after: data.map(|t| json!(t)),
+                });
+            }
+            _ => {}
+        }
     }
-    for e in la.difference(&lb).filter(|e| b.contains_key(&e.0) && b.contains_key(&e.2)) {
-        out.push(line(ChangeKind::Disconnected, e, old));
+    for (e, data) in &la {
+        if !lb.contains_key(e) && b.contains_key(&e.0) && b.contains_key(&e.2) {
+            out.push(line(ChangeKind::Disconnected, e, *data, old));
+        }
     }
     if old.inputs != new.inputs {
         out.push(Change {
@@ -96,11 +113,13 @@ pub fn diff(old: &Definition, new: &Definition) -> Vec<Change> {
     out
 }
 type Line = (String, String, String);
-fn lines(d: &Definition) -> BTreeSet<Line> {
-    d.edges.iter().map(|e| (e.from.clone(), e.port().to_string(), e.to.clone())).collect()
+fn lines(d: &Definition) -> BTreeMap<Line, Option<DataPortType>> {
+    d.edges.iter().map(|e| ((e.from.clone(), e.port().to_string(), e.to.clone()), e.data_type)).collect()
 }
-fn line(kind: ChangeKind, (from, port, to): &Line, d: &Definition) -> Change {
-    let name = |id: &str| d.node(id).map_or(id.to_string(), |n| n.label().to_string());
+fn name(d: &Definition, id: &str) -> String {
+    d.node(id).map_or(id.to_string(), |n| n.label().to_string())
+}
+fn line(kind: ChangeKind, (from, port, to): &Line, data: Option<DataPortType>, d: &Definition) -> Change {
     let way = d
         .node(from)
         .map(ports)
@@ -115,9 +134,9 @@ fn line(kind: ChangeKind, (from, port, to): &Line, d: &Definition) -> Change {
         kind,
         node: Some(from.clone()),
         field: None,
-        text: format!("\"{}\"{way} {verb} \"{}\".", name(from), name(to)),
-        before: None,
-        after: None,
+        text: format!("\"{}\"{way} {verb} \"{}\".", name(d, from), name(d, to)),
+        before: data.filter(|_| kind == ChangeKind::Disconnected).map(|t| json!(t)),
+        after: data.filter(|_| kind == ChangeKind::Connected).map(|t| json!(t)),
     }
 }
 fn union(a: &Value, b: &Value) -> BTreeSet<String> {

@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import type { WorkflowEdge } from "@/contracts";
+import { useState } from "react";
 import { t } from "@/i18n";
 import { IconButton, Select } from "@/kit";
 import {
@@ -10,8 +10,10 @@ import {
   edgeId,
   endpointIssue,
   portOf,
+  type Port,
   waysOut,
 } from "./connections";
+import { type DataPortType, type WorkflowEdge, dataLabel, outputTypes } from "./data-ports";
 import { Fold } from "./fold";
 import { type Def, type Step, find } from "./model";
 import { nameOf } from "./words";
@@ -21,10 +23,17 @@ type Props = { step: Step; def: Def; change: (f: (d: Def) => Def) => void };
 /** Draw the same paths from the step settings, including lines the canvas cannot draw. */
 export function ConnectionsPanel({ step, def, change }: Props) {
   const ways = waysOut(step);
-  const lines = [...new Map(def.edges.map((e) => [edgeId(e), e])).values()];
+  const byPath = new Map<string, WorkflowEdge>();
+  const duplicates = new Set<string>();
+  for (const e of def.edges) {
+    const id = edgeId(e);
+    if (byPath.has(id)) duplicates.add(id);
+    if (e.type || !byPath.has(id)) byPath.set(id, e);
+  }
+  const lines = [...byPath.values()];
   const out = lines.filter((e) => e.from === step.id);
-  const broken = out.filter((e) => connectionIssue(def, e, e));
-  const incoming = lines.filter((e) => e.to === step.id && endpointIssue(find(def, e.from), step, portOf(e)));
+  const broken = out.filter((e) => connectionIssue(def, e, e) || (e.type && duplicates.has(edgeId(e))));
+  const incoming = lines.filter((e) => e.to === step.id && endpointIssue(find(def, e.from), step, e));
   if (!ways.length && !broken.length && !incoming.length) return null;
   const cut = (e: WorkflowEdge) => (
     <IconButton
@@ -41,7 +50,14 @@ export function ConnectionsPanel({ step, def, change }: Props) {
       open={broken.length + incoming.length > 0}
     >
       {broken.map((e) => (
-        <LineSettings key={edgeId(e)} line={e} step={step} def={def} change={change} />
+        <LineSettings
+          key={edgeId(e)}
+          line={e}
+          step={step}
+          def={def}
+          change={change}
+          duplicate={duplicates.has(edgeId(e))}
+        />
       ))}
       {incoming.map((e) => (
         <div key={edgeId(e)} className="flex items-center gap-1">
@@ -53,22 +69,13 @@ export function ConnectionsPanel({ step, def, change }: Props) {
       ))}
       {ways.map((p) => {
         const joined = out.filter((e) => portOf(e) === p.id && !broken.includes(e));
-        const free = def.nodes.filter((n) => !connectionIssue(def, edge(step.id, p.id, n.id)));
         return (
           <div key={p.id} className="flex flex-col gap-1.5">
             {p.label && <p className="font-medium">{p.label}</p>}
             {joined.map((e) => (
               <LineSettings key={edgeId(e)} line={e} step={step} def={def} change={change} />
             ))}
-            {free.length > 0 && (
-              <Select
-                label={p.label ? t("Go to, for {path}", { path: p.label }) : t("Go to")}
-                value=""
-                placeholder={joined.length ? t("Also go to") : t("Choose a step")}
-                onChange={(to) => change((d) => connect(d, step.id, p.id, to))}
-                options={free.map((n) => ({ value: n.id, label: nameOf(n) }))}
-              />
-            )}
+            <AddConnection step={step} def={def} change={change} port={p} joined={joined.length > 0} />
           </div>
         );
       })}
@@ -76,20 +83,80 @@ export function ConnectionsPanel({ step, def, change }: Props) {
   );
 }
 
-function LineSettings({ line, step, def, change }: Props & { line: WorkflowEdge }) {
+const ORDER = "order";
+const typeChoices = (
+  types: readonly DataPortType[],
+): { value: typeof ORDER | DataPortType; label: string }[] => [
+  { value: ORDER, label: t("Order only") },
+  ...types.map((value) => ({ value, label: dataLabel(value) })),
+];
+
+function AddConnection({ step, def, change, port, joined }: Props & { port: Port; joined: boolean }) {
+  const [chosen, setChosen] = useState<typeof ORDER | DataPortType>(ORDER);
+  const offered = outputTypes(step, port.id);
+  const type = chosen !== ORDER && offered.includes(chosen) ? chosen : null;
+  const free = def.nodes.filter((n) => !connectionIssue(def, edge(step.id, port.id, n.id, type)));
+  if (!free.length && !type) return null;
+  return (
+    <>
+      {offered.length > 0 && (
+        <Select
+          label={t("New line type")}
+          value={type ?? ORDER}
+          options={typeChoices(offered)}
+          onChange={setChosen}
+        />
+      )}
+      {free.length > 0 ? (
+        <Select
+          label={port.label ? t("Go to, for {path}", { path: port.label }) : t("Go to")}
+          value=""
+          placeholder={joined ? t("Also go to") : t("Choose a step")}
+          onChange={(to) => change((d) => connect(d, step.id, port.id, to, undefined, type))}
+          options={free.map((n) => ({ value: n.id, label: nameOf(n) }))}
+        />
+      ) : (
+        <p className="text-sm text-mute">{t("No available step accepts this data.")}</p>
+      )}
+      {type && (
+        <p className="text-sm text-mute">{t("Choose the value to use in the next step’s settings.")}</p>
+      )}
+    </>
+  );
+}
+
+function LineSettings({
+  line,
+  step,
+  def,
+  change,
+  duplicate,
+}: Props & { line: WorkflowEdge; duplicate?: boolean }) {
   const target = nameOf(find(def, line.to));
   const port = portOf(line);
-  const issue = connectionIssue(def, line, line);
-  const replace = (path: string, to: string) => change((d) => connect(d, step.id, path, to, line));
+  const issue = connectionIssue(def, line, line) ?? (duplicate ? "duplicate" : undefined);
+  const replace = (path: string, to: string, type = line.type) =>
+    change((d) => connect(d, step.id, path, to, line, type));
   const targets = def.nodes.filter(
-    (n) => n.id !== line.to && !connectionIssue(def, edge(step.id, port, n.id), line),
+    (n) => n.id !== line.to && !connectionIssue(def, edge(step.id, port, n.id, line.type), line),
   );
   const paths = waysOut(step).filter(
-    (p) => p.id !== port && !connectionIssue(def, edge(step.id, p.id, line.to), line),
+    (p) => p.id !== port && !connectionIssue(def, edge(step.id, p.id, line.to, line.type), line),
   );
+  const validTypes = outputTypes(step, port).filter(
+    (type) => !connectionIssue(def, edge(step.id, port, line.to, type), line),
+  );
+  const orderWorks = !connectionIssue(def, edge(step.id, port, line.to), line);
+  const typeOptions = typeChoices(validTypes).filter((opt) => opt.value !== ORDER || orderWorks);
   return (
     <div className="flex flex-col gap-1.5">
-      {issue && <p className="text-sm text-fail">{t("Repair the line to {step}.", { step: target })}</p>}
+      {issue && (
+        <p className="text-sm text-fail">
+          {issue === "incompatible_data"
+            ? t("{step} is connected by a data type these steps do not share.", { step: target })
+            : t("Repair the line to {step}.", { step: target })}
+        </p>
+      )}
       <div className="flex items-center gap-1">
         {targets.length ? (
           <Select
@@ -110,6 +177,15 @@ function LineSettings({ line, step, def, change }: Props & { line: WorkflowEdge 
           onClick={() => change((d) => disconnect(d, line))}
         />
       </div>
+      {(line.type || validTypes.length > 0) && typeOptions.length > 0 && (
+        <Select<typeof ORDER | DataPortType>
+          label={t("Line type to {step}", { step: target })}
+          value={line.type && !validTypes.includes(line.type) ? undefined : (line.type ?? ORDER)}
+          placeholder={line.type ? dataLabel(line.type) : undefined}
+          options={typeOptions}
+          onChange={(type) => replace(port, line.to, type === ORDER ? null : type)}
+        />
+      )}
       {issue && paths.length > 0 && (
         <Select
           label={t("Choose a path to {step}", { step: target })}

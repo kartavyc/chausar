@@ -37,6 +37,7 @@ export type Editing = {
   canRedo: boolean;
   saving: Saving;
   credential: boolean;
+  dataConnection?: { node?: string };
   problems: WorkflowProblem[];
   flush: () => Promise<boolean>;
   hash: () => string;
@@ -69,6 +70,7 @@ export function useEditing(view: WorkflowView): Editing {
   }));
   const [saving, setSaving] = useState<Saving>("saved");
   const [problems, setProblems] = useState(view.problems);
+  const [dataConnection, setDataConnection] = useState<Editing["dataConnection"]>();
   const [stored, setStored] = useState(true);
   const credential = useMemo(() => hasInlineCredential(h.now), [h.now]);
   const [offered, setOffered] = useState<Offered[]>([]);
@@ -137,6 +139,7 @@ export function useEditing(view: WorkflowView): Editing {
       sent.current = undefined;
       retryOnConnection.current = false;
       setProblems(v.problems);
+      setDataConnection(undefined);
       replace(step(history.current, next.def));
       setSaving("saved");
     },
@@ -195,11 +198,16 @@ export function useEditing(view: WorkflowView): Editing {
         sent.current = undefined;
         if (note.current === why) note.current = undefined;
         setProblems(problems);
+        setDataConnection(undefined);
         setSaving(dirty() ? "unsaved" : "saved");
         return true;
       })
       .catch((e: unknown) => {
-        retryOnConnection.current = interrupted(asError(e).code);
+        const error = asError(e);
+        retryOnConnection.current = interrupted(error.code);
+        setDataConnection(
+          error.get("kind") === "workflow_data_connection" ? { node: error.get("node") } : undefined,
+        );
         setSaving(clash.current ? "clash" : "failed");
         return false;
       })
@@ -218,6 +226,7 @@ export function useEditing(view: WorkflowView): Editing {
   const changed = useCallback(
     (next: History) => {
       touched.current = true;
+      setDataConnection(undefined);
       replace(next);
       if (clash.current && !dirty()) markClash(null);
       if (!clash.current) {
@@ -440,6 +449,7 @@ export function useEditing(view: WorkflowView): Editing {
     canRedo: h.future.length > 0,
     saving,
     credential,
+    dataConnection,
     problems: problems.map((p) => ({ ...p, message: said(p.message), fix: said(p.fix) })),
     flush,
     hash,

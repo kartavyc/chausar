@@ -2,9 +2,20 @@
  * Changing a workflow, without any screen: every function takes a definition and gives a new one.
  * The engine decides whether the result is right; this only keeps the drawing in one piece.
  */
-import type { NodeKind, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "@/contracts";
+import type { NodeKind, WorkflowDefinition, WorkflowNode } from "@/contracts";
 import { t } from "@/i18n";
-import { type Port, OUT, connect, connectionIssue, edge, portOf, same, waysOut } from "./connections";
+import {
+  type Port,
+  OUT,
+  connect,
+  connectionIssue,
+  edge,
+  endpointIssue,
+  portOf,
+  same,
+  waysOut,
+} from "./connections";
+import type { WorkflowEdge } from "./data-ports";
 export { type Port, OUT, canConnect, connect, disconnect, edgeId, portOf, waysOut } from "./connections";
 
 /** The engine always sends both lists and every position; only what it accepts may leave them out. */
@@ -254,8 +265,8 @@ export function addStep(
     );
     const node = old ? { ...old, position: spot } : make(spot);
     const placed = old ? nodes.map((n) => (n.id === id ? node : n)) : [...nodes, node];
-    const first = edge(cut.from, portOf(cut), id);
-    const second = edge(id, out, cut.to);
+    const first = edge(cut.from, portOf(cut), id, cut.type);
+    const second = edge(id, out, cut.to, cut.type);
     const before = { ...def, nodes: placed, edges: def.edges.filter((e) => !same(e, cut)) };
     const issue =
       connectionIssue(before, first) ??
@@ -288,13 +299,16 @@ export function remove(def: Def, ids: Iterable<string>): Def {
   for (const id of ids) {
     const into = next.edges.filter((e) => e.to === id);
     const out = next.edges.filter((e) => e.from === id);
-    const heal = out.length === 1 && into.length > 0;
     next = {
       ...next,
       nodes: next.nodes.filter((n) => n.id !== id),
       edges: next.edges.filter((e) => e.from !== id && e.to !== id),
     };
-    if (heal) for (const e of into) next = connect(next, e.from, portOf(e), (out[0] as WorkflowEdge).to);
+    const onward = out.length === 1 ? out[0] : undefined;
+    if (onward)
+      for (const e of into)
+        if ((e.type ?? null) === (onward.type ?? null))
+          next = connect(next, e.from, portOf(e), onward.to, undefined, e.type);
   }
   return next;
 }
@@ -370,7 +384,10 @@ export function paste(def: Def, clip: Clip, by: Spot = beside(clip)): { def: Def
     config: readdress(n.config, ids) as Step["config"],
     position: { x: (n.position?.x ?? 0) + by.x, y: (n.position?.y ?? 0) + by.y },
   }));
-  const edges = clip.edges.map((e) => edge(ids.get(e.from) as string, portOf(e), ids.get(e.to) as string));
+  const pasted = new Map(nodes.map((n) => [n.id, n]));
+  const edges = clip.edges
+    .map((e) => edge(ids.get(e.from) as string, portOf(e), ids.get(e.to) as string, e.type))
+    .filter((e) => e.type == null || !endpointIssue(pasted.get(e.from), pasted.get(e.to), e));
   return {
     def: { ...def, nodes: [...def.nodes, ...nodes], edges: [...def.edges, ...edges] },
     ids: [...ids.values()],

@@ -237,3 +237,39 @@ test("the engine rejects absent ports and keeps approval fall-through valid", as
     });
   }
 });
+
+test("the desktop saves matching data lines and keeps the draft when a step stops offering that data", async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1550, height: 930 });
+  const { ws, id, get } = await fixture(app);
+  await app.open(page, "/workflows/" + id, ws);
+  await card(page, "receipt").getByText("Review recorded", { exact: true }).click();
+  const panel = page.locator("aside").filter({ has: page.locator('input[value="Review recorded"]') });
+  await panel.getByRole("button", { name: "What comes next", exact: true }).click();
+  await panel.getByRole("combobox", { name: "New line type" }).click();
+  await page.getByRole("option", { name: "Text", exact: true }).click();
+  await panel.getByRole("combobox", { name: "Go to", exact: true }).click();
+  await expect(page.getByRole("option", { name: "Make samples", exact: true })).toHaveCount(0);
+  await page.getByRole("option", { name: "Close brief", exact: true }).click();
+  const line = { from: "receipt", to: "closed", type: "text" };
+  await expect.poll(async () => (await get()).definition.edges).toContainEqual(line);
+  const prior = (await get()).revision;
+
+  await panel.getByRole("radio", { name: "Named values", exact: true }).click();
+  const refusal = page.getByRole("alert").filter({ hasText: "A data connection does not fit these steps." });
+  await expect(refusal).toBeVisible();
+  await expect(page.locator('.react-flow__edge[data-id="receipt:out>closed"]')).toHaveCount(0);
+  expect((await get()).revision).toBe(prior);
+  await refusal.getByRole("button", { name: "Review connection" }).click();
+  await panel.getByRole("combobox", { name: "Line type to Close brief" }).click();
+  await page.getByRole("option", { name: "Order only", exact: true }).click();
+  await expect
+    .poll(async () => (await get()).definition.edges)
+    .toContainEqual({ from: line.from, to: line.to });
+  expect((await get()).definition.nodes?.find((n) => n.id === "receipt")?.config).toMatchObject({
+    value: {},
+  });
+  await expect(refusal).toHaveCount(0);
+});

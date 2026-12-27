@@ -86,6 +86,17 @@ pub struct Edge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
     pub to: String,
+    /// The kind of value the steps exchange through their settings. Omitted for ordering alone.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub data_type: Option<DataPortType>,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "WorkflowDataPortType")]
+pub enum DataPortType {
+    Text,
+    Image,
+    File,
 }
 /// The ordinary way out of a step.
 pub const OUT: &str = "out";

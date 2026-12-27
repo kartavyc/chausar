@@ -129,6 +129,16 @@ impl Plan {
     pub fn body(&self, each: usize) -> impl Iterator<Item = usize> + '_ {
         self.bodies.get(&each).into_iter().flatten().copied()
     }
+    pub(crate) fn closes_round(&self, from: usize, to: usize) -> bool {
+        self.bodies.get(&to).is_some_and(|body| body.contains(&from))
+    }
+    pub(crate) fn crosses_loop(&self, from: usize, port: &str, to: usize) -> bool {
+        if self.node(from).kind == Kind::Each && port == "item" {
+            self.scope(to) != Some(from)
+        } else {
+            !self.closes_round(from, to) && self.scope(from) != self.scope(to)
+        }
+    }
     /// The loops around a step, outermost first.
     pub fn around(&self, i: usize) -> Vec<usize> {
         let (mut out, mut at) = (vec![], self.scope[i]);
@@ -422,7 +432,7 @@ pub(crate) mod tests {
             let (f, port) = f.split_once('.').map_or((f, None), |(a, p)| (a, Some(p.to_string())));
             add(&mut def, f);
             add(&mut def, t);
-            def.edges.push(Edge { from: f.into(), port, to: t.into() });
+            def.edges.push(Edge { from: f.into(), port, to: t.into(), data_type: None });
         }
         def
     }

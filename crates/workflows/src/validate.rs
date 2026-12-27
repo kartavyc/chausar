@@ -268,6 +268,7 @@ pub fn validate(def: &Definition, cat: &Catalog) -> Vec<Problem> {
     let plan = Plan::new(def.clone());
     let mut c = Check { plan: &plan, cat, out: vec![] };
     structure(&mut c);
+    c.out.extend(crate::data_ports::problems(&plan));
     let before: Vec<HashSet<usize>> = (0..def.nodes.len()).map(|i| plan.before(i)).collect();
     let guards = plan.guards();
     for (i, before) in before.iter().enumerate() {
@@ -402,9 +403,7 @@ fn structure(c: &mut Check) {
         }
         // Loops are closed spaces: in through `item`, out through `done`.
         let (sf, st) = (plan.scope(f), plan.scope(t));
-        let enters = from.kind == Kind::Each && e.port() == "item";
-        let closes = to.kind == Kind::Each && plan.body(t).any(|b| b == f);
-        if enters && st != Some(f) || !enters && !closes && sf != st {
+        if plan.crosses_loop(f, e.port(), t) {
             let (inside, name) = match (sf, st) {
                 (_, Some(l)) if sf != Some(l) => ("into", plan.node(l).label()),
                 (Some(l), _) => ("out of", plan.node(l).label()),

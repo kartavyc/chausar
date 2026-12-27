@@ -1,5 +1,5 @@
-import type { WorkflowEdge } from "@/contracts";
 import { t } from "@/i18n";
+import { type DataPortType, type WorkflowEdge, inputTypes, outputTypes } from "./data-ports";
 import type { Config, Def, Step } from "./model";
 
 export type Port = { id: string; label: string };
@@ -9,8 +9,12 @@ export const canEnter = (step: Step) => step.kind !== "trigger";
 
 export const portOf = (e: WorkflowEdge) => e.port ?? OUT;
 export const edgeId = (e: WorkflowEdge) => `${e.from}:${portOf(e)}>${e.to}`;
-export const edge = (from: string, port: string, to: string): WorkflowEdge =>
-  port === OUT ? { from, to } : { from, port, to };
+export const edge = (from: string, port: string, to: string, type?: DataPortType | null): WorkflowEdge => ({
+  from,
+  ...(port === OUT ? {} : { port }),
+  to,
+  ...(type == null ? {} : { type }),
+});
 export const same = (a: WorkflowEdge, b: WorkflowEdge) => edgeId(a) === edgeId(b);
 const list = <T>(v: unknown) => (Array.isArray(v) ? (v as T[]) : []);
 
@@ -57,17 +61,22 @@ export function waysOut(n: Step): Port[] {
   return n.on_error === "branch" ? [...out, { id: "error", label: t("If it fails") }] : out;
 }
 
-/** These are control-flow paths. A step takes its data from expressions in its settings. */
-export function endpointIssue(from: Step | undefined, to: Step | undefined, port: string) {
+export function endpointIssue(from: Step | undefined, to: Step | undefined, line: WorkflowEdge) {
   if (!from || !to) return "missing_step";
   if (!canEnter(to)) return "no_input";
+  const port = portOf(line);
   if (!waysOut(from).some((p) => p.id === port)) return "no_output";
+  if (
+    line.type != null &&
+    (!outputTypes(from, port).includes(line.type) || !inputTypes(to).includes(line.type))
+  )
+    return "incompatible_data";
 }
 
 export function connectionIssue(def: Def, next: WorkflowEdge, old?: WorkflowEdge) {
   const from = def.nodes.find((n) => n.id === next.from);
   const to = def.nodes.find((n) => n.id === next.to);
-  const issue = endpointIssue(from, to, portOf(next));
+  const issue = endpointIssue(from, to, next);
   if (issue) return issue;
   if (next.from === next.to) return "circle";
   const without = old ? def.edges.filter((e) => !same(e, old)) : def.edges;
@@ -132,10 +141,17 @@ function loopPaths(nodes: Step[], edges: WorkflowEdge[]) {
 export const canConnect = (def: Def, from: string, to: string, port: string) =>
   !connectionIssue(def, edge(from, port, to));
 
-export function connect(def: Def, from: string, port: string, to: string, old?: WorkflowEdge): Def {
-  const next = edge(from, port, to);
+export function connect(
+  def: Def,
+  from: string,
+  port: string,
+  to: string,
+  old?: WorkflowEdge,
+  type = old?.type,
+): Def {
+  const next = edge(from, port, to, type);
   const at = old ? def.edges.findIndex((e) => same(e, old)) : -1;
-  if (old && (at < 0 || same(next, old))) return def;
+  if (old && (at < 0 || (same(next, old) && (next.type ?? null) === (old.type ?? null)))) return def;
   if (connectionIssue(def, next, old)) return def;
   const edges = old
     ? def.edges.flatMap((e, i) => (i === at ? [next] : same(e, old) ? [] : [e]))

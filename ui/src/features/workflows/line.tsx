@@ -5,7 +5,14 @@ import { t } from "@/i18n";
 import { cx } from "@/kit";
 import { BoardContext } from "./card";
 
-export type LineData = { went: boolean; live: boolean; waits: boolean; faint: boolean; inserting?: boolean };
+export type LineData = {
+  went: boolean;
+  live: boolean;
+  waits: boolean;
+  faint: boolean;
+  inserting?: boolean;
+  label?: string | null;
+};
 
 /** A thin grey line. Green while the step it leads to is being worked on. */
 export function Line({
@@ -46,6 +53,9 @@ export function Line({
       <BaseEdge
         id={id}
         path={path}
+        label={data?.label}
+        labelX={x}
+        labelY={y - 12}
         interactionWidth={0}
         style={{
           stroke,

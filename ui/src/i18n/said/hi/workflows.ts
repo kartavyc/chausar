@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A data connection does not fit these steps.": "डेटा वाली एक लाइन इन कदमों के साथ काम नहीं करती।",
+  "Choose a matching data type and path, or remove the line.": "मेल खाने वाला डेटा और रास्ता चुनें या लाइन हटाएँ।",
+  'Changed the data type of the line to "{target}".': '"{target}" तक जाने वाली लाइन में डेटा की किस्म बदली।',
   "An MCP event must be the routine's only check.": "इस नियमित काम की एक ही जाँच हो सकती है, MCP घटना की।",
   "Choose a discovered MCP event and check its arguments.": "मिली हुई कोई MCP घटना चुनें और उसके तर्क जाँचें।",
   "Choose a repeating schedule to check for MCP events.": "MCP घटनाओं की जाँच के लिए दोहराया जाने वाला समय चुनें।",

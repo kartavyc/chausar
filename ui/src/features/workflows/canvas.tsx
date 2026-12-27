@@ -16,12 +16,13 @@ import "@xyflow/react/dist/base.css";
 import "./canvas.css";
 import { Maximize, Minus, Plus, WandSparkles } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WorkflowEdge, WorkflowProblem } from "@/contracts";
+import type { WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
 import { IconButton, toast } from "@/kit";
 import { DRAG, StepPopover, type PaletteDrag } from "./add-step";
 import { BoardContext, Card, type CardData } from "./card";
 import { IN, OUT, canEnter, connectionIssue, edge, endpointIssue } from "./connections";
+import { type WorkflowEdge, dataLabel } from "./data-ports";
 import { ActualSize, FindStep } from "./find-step";
 import { Line, type LineData } from "./line";
 import {
@@ -98,7 +99,12 @@ function Board({
     const worst = new Map<string, WorkflowProblem>();
     for (const p of problems ?? [])
       if (p.node && worst.get(p.node)?.severity !== "error") worst.set(p.node, p);
-    const joined = new Set(def.edges.map((e) => `${e.from}:${portOf(e)}`));
+    const ids = new Map(def.nodes.map((n) => [n.id, n]));
+    const joined = new Set(
+      def.edges
+        .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e))
+        .map((e) => `${e.from}:${portOf(e)}`),
+    );
     const chosen = new Set(selected);
     const { top, down } = verticalLinks(def);
     return def.nodes.map<CardNode>((step) => {
@@ -140,7 +146,7 @@ function Board({
   const edges = useMemo(() => {
     const ids = new Map(def.nodes.map((n) => [n.id, n]));
     return def.edges
-      .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), portOf(e)))
+      .filter((e) => !endpointIssue(ids.get(e.from), ids.get(e.to), e))
       .map<LineEdge>((e) => {
         const id = edgeId(e);
         const to = look?.steps.get(e.to);
@@ -157,6 +163,7 @@ function Board({
             live: look?.live.has(id) ?? false,
             waits: asks(to),
             faint: Boolean(look) && !look?.went.has(id),
+            label: e.type && dataLabel(e.type),
           },
         };
       });
@@ -298,8 +305,8 @@ function Board({
         ? connectionIssue(
             def,
             start.type === "source"
-              ? edge(start.nodeId, start.id ?? OUT, end.nodeId)
-              : edge(end.nodeId, end.id ?? OUT, start.nodeId),
+              ? edge(start.nodeId, start.id ?? OUT, end.nodeId, old?.type)
+              : edge(end.nodeId, end.id ?? OUT, start.nodeId, old?.type),
             old,
           )
         : undefined;
@@ -308,13 +315,15 @@ function Board({
         ? t("That line would make a circle. Use a Repeat step to repeat work.")
         : fault === "crosses_loop"
           ? t("Connect a Repeat through For each or After all.")
-          : fault === "duplicate"
-            ? t("These steps already have this line.")
-            : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
-              ? t("Start steps only lead out. Choose another step.")
-              : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
-                ? t("That step has no matching path out. Choose another path.")
-                : t("Drop the line on a connection point at the edge of a step.");
+          : fault === "incompatible_data"
+            ? t("A data connection does not fit these steps.")
+            : fault === "duplicate"
+              ? t("These steps already have this line.")
+              : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
+                ? t("Start steps only lead out. Choose another step.")
+                : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
+                  ? t("That step has no matching path out. Choose another path.")
+                  : t("Drop the line on a connection point at the edge of a step.");
     toast({ title, tone: "trouble", about_key: "workflow-connection" });
   };
   const dropPoint = (e: MouseEvent | TouchEvent) => ("changedTouches" in e ? e.changedTouches[0] : e);
@@ -416,7 +425,11 @@ function Board({
           isValidConnection={({ source, sourceHandle, target, targetHandle }) =>
             !!sourceHandle &&
             targetHandle === IN &&
-            !connectionIssue(def, edge(source, sourceHandle, target), reconnecting.current)
+            !connectionIssue(
+              def,
+              edge(source, sourceHandle, target, reconnecting.current?.type),
+              reconnecting.current,
+            )
           }
           nodesDraggable={!readOnly}
           nodesConnectable={!readOnly}

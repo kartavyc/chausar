@@ -8,7 +8,7 @@ use chausar_kernel::rusqlite::{Connection, OptionalExtension, Row, params};
 use chausar_kernel::{Actor, Error, Ms, Reach, Result, Tx, db, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -344,6 +344,14 @@ pub fn hash(def: &Definition) -> Result<String> {
 }
 /// Store a definition by its content and return its name.
 pub fn keep(tx: &Tx, def: &Definition) -> Result<String> {
+    if def.edges.iter().any(|e| e.data_type.is_some()) {
+        let plan = Plan::new(def.clone());
+        if let Some(problem) = crate::data_ports::problems(&plan).first() {
+            return Err(Error::invalid(problem.message.clone())
+                .recovery(problem.fix.clone())
+                .data(json!({"kind": "workflow_data_connection", "node": problem.node})));
+        }
+    }
     let body = serde_json::to_string(def)?;
     let hash = hash(def)?;
     tx.execute(

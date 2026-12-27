@@ -153,6 +153,15 @@ pub struct WorkflowEdge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
     pub to: String,
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub data_type: Option<WorkflowEdgeType>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowEdgeType {
+    Text,
+    Image,
+    File,
 }
 /// Node kinds the workflow contract defines.
 pub const NODE_KINDS: &[&str] = &[

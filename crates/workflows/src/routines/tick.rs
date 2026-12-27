@@ -73,7 +73,7 @@ pub(crate) fn for_source(b: &RoutineBody, source: Source) -> Definition {
     };
     Definition {
         nodes: vec![node("start", Kind::Trigger, json!({"on": "manual"})), node("work", kind, config)],
-        edges: vec![Edge { from: "start".into(), port: None, to: "work".into() }],
+        edges: vec![Edge { from: "start".into(), port: None, to: "work".into(), data_type: None }],
         ..Default::default()
     }
 }

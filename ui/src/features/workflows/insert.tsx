@@ -1,4 +1,4 @@
-import type { WorkflowEdge } from "@/contracts";
+import type { WorkflowEdge } from "./data-ports";
 import { t } from "@/i18n";
 import { Button, Dialog, Keys } from "@/kit";
 import { type Def, type NewStep, find, outlets, portOf, waysOut } from "./model";

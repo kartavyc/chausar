@@ -24,6 +24,7 @@ class FakeEngine {
   asked: string[] = [];
   /** Refuse saves with this code, or lose the answer after doing the work. */
   refuse: "unavailable" | "invalid_input" | null = null;
+  errorData?: unknown;
   loseAnswer = false;
   beforeWrite?: () => Promise<void>;
 
@@ -53,7 +54,12 @@ class FakeEngine {
     }
     if (op !== "workflows.save") throw new Error("Unexpected " + op);
     await this.beforeWrite?.();
-    if (this.refuse) throw new EngineError({ code: this.refuse, message: "The engine did not take it." });
+    if (this.refuse)
+      throw new EngineError({
+        code: this.refuse,
+        message: "The engine did not take it.",
+        data: this.errorData,
+      });
     if (input.revision !== this.revision)
       throw new EngineError({ code: "conflict", message: "Changed elsewhere." });
     this.write(input.definition as Def, input.note as string | undefined);
@@ -217,6 +223,27 @@ describe("autosave", () => {
     await act(() => pending.resolve());
     await screen.wait();
     expect(titleOf(engine.def)).toBe("Saved");
+    expect(copies()).toEqual([]);
+  });
+
+  it("keeps a refused data connection recoverable and can save the repaired draft", async () => {
+    const screen = await open();
+    engine.refuse = "invalid_input";
+    engine.errorData = { kind: "workflow_data_connection", node: "start" };
+    await screen.type("Refused");
+    await screen.wait();
+    expect(screen.get().dataConnection).toEqual({ node: "start" });
+    expect(screen.get().saving).toBe("failed");
+    expect(copies()[0]?.def.nodes[0]?.title).toBe("Refused");
+    expect(copies()[0]?.sent).toBeUndefined();
+    expect(engine.revision).toBe(1);
+
+    engine.refuse = null;
+    await screen.type("Repaired");
+    await screen.wait();
+    expect(screen.get().dataConnection).toBeUndefined();
+    expect(screen.get().saving).toBe("saved");
+    expect(titleOf(engine.def)).toBe("Repaired");
     expect(copies()).toEqual([]);
   });
 

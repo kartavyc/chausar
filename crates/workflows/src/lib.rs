@@ -6,6 +6,7 @@
 pub mod address;
 pub mod code;
 pub mod compare;
+mod data_ports;
 pub mod def;
 pub mod diff;
 pub mod engine;
