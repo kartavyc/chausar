@@ -2,7 +2,7 @@ use super::*;
 use chausar_kernel::{MINUTE, Ms, rusqlite::params};
 use std::time::Duration;
 
-fn edited(message: &Value, at: Ms, text: &str) -> Value {
+pub(super) fn edited(message: &Value, at: Ms, text: &str) -> Value {
     let at = chrono::DateTime::from_timestamp_millis(at).unwrap().to_rfc3339();
     let mut edit = message.clone();
     edit["lastModifiedDateTime"] = json!(at);
@@ -11,17 +11,28 @@ fn edited(message: &Value, at: Ms, text: &str) -> Value {
     edit
 }
 
-async fn poll_through(k: &Kernel, c: &Ctx, connection_id: &str, at: Ms) {
-    common::advance_until(k, "Teams to commit the poll checkpoint", || {
-        c.read(|db| {
-            let checked: Option<Ms> = db.query_row(
-                "SELECT json_extract(cursor,'$.checked_at') FROM connections WHERE id=?",
-                [connection_id],
-                |r| r.get(0),
-            )?;
-            Ok(checked.is_some_and(|checked| checked >= at))
-        })
-        .unwrap()
+pub(super) async fn poll_through(k: &Kernel, c: &Ctx, connection_id: &str, at: Ms) {
+    let dedupe = format!("poll:{connection_id}");
+    testkit::eventually("Teams to commit the poll checkpoint", || {
+        let (checked, state, run_at, error): (Option<Ms>, String, Ms, Option<String>) = c
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT json_extract(c.cursor,'$.checked_at'),j.state,j.run_at,j.error
+                 FROM connections c JOIN jobs j ON j.dedupe=?2 WHERE c.id=?1",
+                    params![connection_id, dedupe],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )?)
+            })
+            .unwrap();
+        if checked.is_some_and(|checked| checked >= at) {
+            return true;
+        }
+        assert!(matches!(state.as_str(), "queued" | "running"), "Teams poll {state}: {error:?}");
+        if state == "queued" {
+            // Let an active read finish before moving to the next scheduled check.
+            k.clock().advance(at.max(run_at).saturating_sub(k.now()).max(0));
+        }
+        false
     })
     .await;
 }
@@ -42,7 +53,8 @@ async fn a_same_id_edit_outside_the_creation_window_requires_review_of_the_curre
     let created_at = k.now() + SECOND;
     let original = incoming("new", PEER, created_at, "Please confirm Tuesday.");
     *g.messages.lock().unwrap() = vec![original.clone()];
-    receive(&k, &c).await;
+    poll_through(&k, &c, &id, created_at).await;
+    assert_eq!(inbound_count(&c), 1);
     poll_through(&k, &c, &id, created_at + 6 * MINUTE).await;
     let before = view(&c).await;
     let stale_request = review_input(&before, "Tuesday works.");
@@ -121,6 +133,50 @@ async fn a_stop_edit_updates_consent_once_and_a_later_edit_preserves_the_opt_out
     assert_eq!(consent[0]["evidence"]["text"], "STOP");
     assert_eq!(outreach.named("suppression.add").len(), 1);
     assert!(g.sends.lock().unwrap().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_stop_edit_to_an_earlier_message_blocks_a_reviewed_reply_before_sync() {
+    let outreach = common::Outreach::default();
+    let (k, c, g, _) = fixture_with(outreach.clone()).await;
+    let (id, step) = start(&c).await;
+    callback(step).await;
+    let a_at = k.now() + SECOND;
+    let b_at = a_at + SECOND;
+    let a = incoming("a", PEER, a_at, "Could we meet?");
+    let b = incoming("b", PEER, b_at, "Does Tuesday work?");
+    *g.messages.lock().unwrap() = vec![a.clone(), b.clone()];
+    sync(&c, &id, true).await;
+    poll_through(&k, &c, &id, b_at + 6 * MINUTE).await;
+    assert_eq!(inbound_count(&c), 2);
+    let before = view(&c).await;
+    let checked = c.call(REVIEW, review_input(&before, "Tuesday works.")).await.unwrap();
+    let checkpoint = c.call(STATUS, json!({"id":id})).await.unwrap();
+
+    *g.messages.lock().unwrap() = vec![edited(&a, k.now() + SECOND, "STOP"), b];
+    assert_eq!(c.call(REPLY, checked.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(c.call(STATUS, json!({"id":id})).await.unwrap(), checkpoint);
+    assert!(g.sends.lock().unwrap().is_empty());
+    assert_eq!(inbound_count(&c), 2);
+    let after = view(&c).await;
+    let messages = after["messages"].as_array().unwrap();
+    assert!(messages.iter().any(|m| m["text"] == "Does Tuesday work?"));
+    assert!(messages.iter().any(|m| m["text"] == "STOP"));
+    assert!(after["person"]["opted_out_at"].is_number());
+    assert_eq!(after["draft_block"], "no_contact");
+    assert!(c.call(REPLY, checked).await.is_err());
+
+    testkit::eventually("live Teams opt-out to reach outreach", || {
+        !outreach.named("suppression.add").is_empty()
+    })
+    .await;
+    let consent = outreach.named("consent.record");
+    assert_eq!(consent.len(), 1);
+    assert_eq!(consent[0]["address"], PEER);
+    assert_eq!(consent[0]["granted"], false);
+    assert_eq!(consent[0]["evidence"]["text"], "STOP");
+    assert_eq!(c.call(STATUS, json!({"id":id})).await.unwrap(), checkpoint);
     k.shutdown().await;
 }
 

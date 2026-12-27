@@ -247,13 +247,7 @@ async fn send(ctx: Ctx, i: TeamsReview) -> Result<Message> {
     }
     let purpose = json!({"purpose":"reply"});
     send::preflight(&ctx, &t, &i.text, None, &purpose, &dest.peer, (&dest.row.id, None)).await?;
-    let latest = graph.latest(&who.id, &t.external_thread, &dest.on.id).await?;
-    if latest.external_id != dest.message
-        || latest.from != dest.peer
-        || latest.meta["teams_message"] != dest.evidence
-    {
-        return Err(teams::changed());
-    }
+    let chat = graph.direct_chat(&who.id, &t.external_thread, &dest.peer).await?;
     let id = ctx.write(|tx| {
         check(&ctx, tx, ws, &i, None)?;
         completion::claim_reviewed(tx, &t, &key, &i.text, &[])
@@ -262,10 +256,27 @@ async fn send(ctx: Ctx, i: TeamsReview) -> Result<Message> {
     let request = async {
         // A device revoke, pause, repair or disconnect can win while provider reads are in flight.
         link_guard = Some(hub.sign_in_lock(&dest.row.id).lock_owned().await);
-        if let Err(e) = ctx.read(|db| {
-            check(&ctx, db, ws, &i, Some(&id))?;
-            guard::last_look(&ctx, db, ID, &dest.peer, Some("reply"), None)
-        }) {
+        let recheck = async {
+            let (_, current) = ctx.read(|db| check(&ctx, db, ws, &i, Some(&id)))?;
+            let latest = graph.latest(&chat, &current.on.id).await?;
+            // A recent opt-out can be an edit to a message older than the reviewed reply target.
+            if let Some(stop) = graph.recent_opt_out(&chat, &current.on).await? {
+                ctx.write(|tx| {
+                    let (_, current) = check(&ctx, tx, ws, &i, Some(&id))?;
+                    ingest::file_poll(tx, &current.row, &[stop])?;
+                    Ok(())
+                })?;
+                return Err(teams::changed());
+            }
+            if latest.external_id != dest.message || latest.meta["teams_message"] != dest.evidence {
+                return Err(teams::changed());
+            }
+            ctx.read(|db| {
+                check(&ctx, db, ws, &i, Some(&id))?;
+                guard::last_look(&ctx, db, ID, &dest.peer, Some("reply"), None)
+            })
+        };
+        if let Err(e) = recheck.await {
             return Dispatch::Rejected(e);
         }
         graph.send_reply(&t.external_thread, &i.text).await

@@ -1,5 +1,7 @@
 //! Delegated Microsoft Graph access to same-tenant, one-to-one Teams text chats.
 
+mod scan;
+
 use super::*;
 use crate::{
     connection::{self, ConnectionState},
@@ -10,10 +12,13 @@ use std::sync::LazyLock;
 use url::Url;
 
 pub(crate) const ID: &str = "teams";
+pub(crate) use scan::Scan;
 const NAME: &str = "Microsoft Teams";
 const LOGIN: &str = "https://login.microsoftonline.com/organizations/oauth2/v2.0";
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_PASS_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PAGES: usize = 160;
+const MAX_LINK_BYTES: usize = 16 * 1024;
 const PERMISSIONS: [&str; 3] = ["User.Read", "Chat.Read", "ChatMessage.Send"];
 const UNKNOWN: &str =
     "Check the other service, then mark it as done or not done. Chausar will not repeat it until then.";
@@ -229,102 +234,20 @@ impl<'a> Graph<'a> {
         Ok(())
     }
 
-    async fn pages(
-        &self,
-        endpoint: Url,
-        remaining: &mut usize,
-        enrollment: &str,
-        mut visit: impl FnMut(&[Value]) -> Result<()>,
-    ) -> Result<()> {
-        let mut next = endpoint.clone();
-        loop {
-            if *remaining == 0 {
-                return Err(Error::unavailable(
-                    "Microsoft Teams returned too many pages to check in one pass.",
-                ));
+    async fn checked_page(&self, url: Url, enrollment: &str) -> Result<Value> {
+        self.conn.ctx.read(|db| {
+            let row = connection::get(db, &self.conn.row.workspace_id, &self.conn.row.id)?;
+            let cursor = connection::cursor(db, &row.id)?;
+            if row.state != self.conn.row.state
+                || row.updated_at != self.conn.row.updated_at
+                || !connection::free(&row)
+                || crate::poll::teams::enrollment(cursor, &row).is_none_or(|on| on.id != enrollment)
+            {
+                return Err(changed());
             }
-            *remaining -= 1;
-            self.conn.ctx.read(|db| {
-                let row = connection::get(db, &self.conn.row.workspace_id, &self.conn.row.id)?;
-                let cursor = connection::cursor(db, &row.id)?;
-                if row.state != self.conn.row.state
-                    || !connection::free(&row)
-                    || crate::poll::teams::enrollment(cursor, &row).is_none_or(|on| on.id != enrollment)
-                {
-                    return Err(changed());
-                }
-                crate::mcp::restrictions::require_personal(db, &row.workspace_id)
-            })?;
-            let page = self.get(next).await?;
-            visit(values(&page)?)?;
-            if page["@odata.nextLink"].is_null() {
-                return Ok(());
-            }
-            next = continuation(&endpoint, page["@odata.nextLink"].as_str().ok_or_else(unavailable)?)?;
-        }
-    }
-
-    pub(crate) async fn scan(
-        &self,
-        account: &str,
-        after: Ms,
-        through: Ms,
-        enrollment: &Enrollment,
-    ) -> Result<Vec<Inbound>> {
-        let mut remaining = 160;
-        let mut chats = std::collections::BTreeMap::new();
-        self.pages(self.chats_url(true, "50")?, &mut remaining, &enrollment.id, |values| {
-            for row in values {
-                if let Some(chat) = DirectChat::read(row, account) {
-                    if chats.insert(chat.id.clone(), chat.clone()).is_some_and(|prior| prior != chat) {
-                        return Err(unavailable());
-                    }
-                }
-            }
-            Ok(())
-        })
-        .await?;
-
-        let mut items = Vec::new();
-        let mut bytes = 0;
-        let since = chrono::DateTime::from_timestamp_millis(after).ok_or_else(unavailable)?.to_rfc3339();
-        for chat in chats.values() {
-            let mut url = self.messages_url(&chat.id, "50", "lastModifiedDateTime desc")?;
-            url.query_pairs_mut().append_pair("$filter", &format!("lastModifiedDateTime gt {since}"));
-            self.pages(url, &mut remaining, &enrollment.id, |values| {
-                for v in values {
-                    if let Some(item) = chat.inbound(v, &enrollment.id) {
-                        let changed = v["lastModifiedDateTime"]
-                            .as_str()
-                            .and_then(rfc3339)
-                            .max(item.meta["teams_edited_at"].as_i64())
-                            .unwrap_or(item.sent_at);
-                        if item.sent_at <= enrollment.after
-                            || item.sent_at > through
-                            || changed <= after
-                            || changed > through
-                        {
-                            continue;
-                        }
-                        bytes += item.text.len();
-                        if bytes > MAX_PASS_BYTES {
-                            return Err(unavailable());
-                        }
-                        items.push(item);
-                    }
-                }
-                Ok(())
-            })
-            .await?;
-        }
-        items.sort_by(|a, b| {
-            (a.sent_at, &a.external_id, a.meta["teams_edited_at"].as_i64()).cmp(&(
-                b.sent_at,
-                &b.external_id,
-                b.meta["teams_edited_at"].as_i64(),
-            ))
-        });
-        Ok(items)
+            crate::mcp::restrictions::require_personal(db, &row.workspace_id)
+        })?;
+        self.get(url).await
     }
 
     fn messages_url(&self, id: &str, top: &str, order: &str) -> Result<Url> {
@@ -333,7 +256,14 @@ impl<'a> Graph<'a> {
         Ok(url)
     }
 
-    pub(crate) async fn latest(&self, account: &str, id: &str, enrollment: &str) -> Result<Inbound> {
+    fn updated_messages_url(&self, id: &str, after: Ms) -> Result<Url> {
+        let since = chrono::DateTime::from_timestamp_millis(after).ok_or_else(unavailable)?.to_rfc3339();
+        let mut url = self.messages_url(id, "50", "lastModifiedDateTime desc")?;
+        url.query_pairs_mut().append_pair("$filter", &format!("lastModifiedDateTime gt {since}"));
+        Ok(url)
+    }
+
+    pub(crate) async fn direct_chat(&self, account: &str, id: &str, peer: &str) -> Result<DirectChat> {
         let mut chat = self.get(self.endpoint(&["chats", id])?).await?;
         if chat["id"] != id || chat["chatType"] != "oneOnOne" {
             return Err(changed());
@@ -343,10 +273,38 @@ impl<'a> Graph<'a> {
             return Err(changed());
         }
         chat["members"] = members["value"].clone();
-        let chat = DirectChat::read(&chat, account).ok_or_else(changed)?;
-        let response = self.get(self.messages_url(id, "1", "createdDateTime desc")?).await?;
+        DirectChat::read(&chat, account).filter(|chat| chat.peer == peer).ok_or_else(changed)
+    }
+
+    pub(crate) async fn latest(&self, chat: &DirectChat, enrollment: &str) -> Result<Inbound> {
+        let url = self.messages_url(&chat.id, "1", "createdDateTime desc")?;
+        let response = self.checked_page(url, enrollment).await?;
         let [latest] = values(&response)? else { return Err(changed()) };
         chat.inbound(latest, enrollment).ok_or_else(changed)
+    }
+
+    pub(crate) async fn recent_opt_out(&self, chat: &DirectChat, on: &Enrollment) -> Result<Option<Inbound>> {
+        let after = on.since();
+        let endpoint = self.updated_messages_url(&chat.id, after)?;
+        let mut url = endpoint.clone();
+        let mut bytes = 0;
+        for _ in 0..MAX_PAGES {
+            let page = self.checked_page(url.clone(), &on.id).await?;
+            for message in values(&page)? {
+                if let Some((item, _)) = chat.updated(message, on, after) {
+                    bytes += item.text.len();
+                    if bytes > MAX_PASS_BYTES {
+                        return Err(unavailable());
+                    }
+                    if crate::inbox::rules::is_opt_out(&item.text) {
+                        return Ok(Some(item));
+                    }
+                }
+            }
+            let Some(next) = next_page(&endpoint, &url, &page)? else { return Ok(None) };
+            url = next;
+        }
+        Err(Error::unavailable("Microsoft Teams returned too many pages to check in one pass."))
     }
 
     pub(crate) async fn send_reply(&self, chat: &str, text: &str) -> Dispatch {
@@ -405,6 +363,9 @@ fn values(v: &Value) -> Result<&[Value]> {
 }
 
 fn continuation(endpoint: &Url, link: &str) -> Result<Url> {
+    if link.len() > MAX_LINK_BYTES {
+        return Err(unavailable());
+    }
     let url = Url::parse(link).map_err(|_| unavailable())?;
     let path = |url: &Url| {
         url.path_segments()
@@ -428,8 +389,19 @@ fn continuation(endpoint: &Url, link: &str) -> Result<Url> {
     Ok(url)
 }
 
-#[derive(Clone, PartialEq)]
-struct DirectChat {
+fn next_page(endpoint: &Url, current: &Url, page: &Value) -> Result<Option<Url>> {
+    if page["@odata.nextLink"].is_null() {
+        return Ok(None);
+    }
+    let next = continuation(endpoint, page["@odata.nextLink"].as_str().ok_or_else(unavailable)?)?;
+    if &next == current || &next == endpoint {
+        return Err(unavailable());
+    }
+    Ok(Some(next))
+}
+
+#[derive(Clone, PartialEq, Deserialize, serde::Serialize)]
+pub(crate) struct DirectChat {
     id: String,
     peer: String,
     name: Option<String>,
@@ -458,6 +430,16 @@ impl DirectChat {
             return None;
         };
         Some(Self { id: opaque(&chat["id"])?.into(), peer, name: label(&member["displayName"]), tenant })
+    }
+
+    fn updated(&self, v: &Value, enrollment: &Enrollment, after: Ms) -> Option<(Inbound, Ms)> {
+        let item = self.inbound(v, &enrollment.id)?;
+        let modified = v["lastModifiedDateTime"]
+            .as_str()
+            .and_then(rfc3339)
+            .max(item.meta["teams_edited_at"].as_i64())
+            .unwrap_or(item.sent_at);
+        (item.sent_at > enrollment.after && modified > after).then_some((item, modified))
     }
 
     fn inbound(&self, v: &Value, enrollment: &str) -> Option<Inbound> {

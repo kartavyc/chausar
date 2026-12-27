@@ -1,11 +1,13 @@
 //! Fictional work accounts and delegated Graph calls, over loopback only.
 mod common;
+#[path = "teams/pagination.rs"]
+mod pagination;
 #[path = "teams/review_changes.rs"]
 mod review_changes;
 
 use axum::{
     Json, Router,
-    extract::{Form, Path, Query, State},
+    extract::{Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -42,6 +44,9 @@ struct Graph {
     different_account: AtomicBool,
     no_send_scope: AtomicBool,
     reads: AtomicUsize,
+    paged_scan: AtomicBool,
+    listing_pages: Mutex<Vec<usize>>,
+    message_pages: Mutex<Vec<usize>>,
     messages: Mutex<Vec<Value>>,
     sends: Mutex<Vec<Value>>,
     post_uncertain: AtomicBool,
@@ -55,10 +60,15 @@ struct Graph {
 type S = State<Arc<Graph>>;
 
 async fn grant(State(g): S, Form(f): Form<HashMap<String, String>>) -> Json<Value> {
-    assert_eq!(f["grant_type"], "authorization_code");
-    assert_eq!(f["code"], "fixture-code");
-    assert!(!f["code_verifier"].is_empty());
-    assert!(f["redirect_uri"].starts_with("http://localhost:"));
+    match f["grant_type"].as_str() {
+        "authorization_code" => {
+            assert_eq!(f["code"], "fixture-code");
+            assert!(!f["code_verifier"].is_empty());
+            assert!(f["redirect_uri"].starts_with("http://localhost:"));
+        }
+        "refresh_token" => assert_eq!(f["refresh_token"], "fictional-refresh"),
+        other => panic!("unexpected grant type: {other}"),
+    }
     let scope = if g.no_send_scope.load(Ordering::SeqCst) {
         "Chat.Read User.Read"
     } else {
@@ -90,13 +100,28 @@ fn members() -> Value {
     })).collect::<Vec<_>>())
 }
 
-async fn chats(headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+async fn chats(
+    State(g): S,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+    Query(q): Query<HashMap<String, String>>,
+) -> Json<Value> {
     bearer(&headers);
     if !q.contains_key("$expand") {
         assert_eq!(q["$top"], "1");
         return Json(json!({"value":[{"id":CHAT}]}));
     }
     assert_eq!(q["$expand"], "members");
+    if g.paged_scan.load(Ordering::SeqCst) {
+        let page = pagination::index(&q);
+        g.listing_pages.lock().unwrap().push(page);
+        let rows = if page == 159 {
+            json!([{"id":CHAT,"chatType":"oneOnOne","members":members()}])
+        } else {
+            json!([{"id":GROUP,"chatType":"group","members":members()}])
+        };
+        return pagination::response(&headers, &uri, &q, rows, 160);
+    }
     Json(json!({"value":[
         {"id":GROUP,"chatType":"group","members":members()},
         {"id":"19:meeting@thread.v2","chatType":"meeting","members":members()},
@@ -124,6 +149,7 @@ async fn messages(
     State(g): S,
     Path(chat): Path<String>,
     headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
     Query(q): Query<HashMap<String, String>>,
 ) -> Json<Value> {
     bearer(&headers);
@@ -140,6 +166,16 @@ async fn messages(
         rows.retain(|m| graph_time(m, "lastModifiedDateTime") > since);
         rows.sort_by_key(|m| std::cmp::Reverse(graph_time(m, "lastModifiedDateTime")));
         g.reads.fetch_add(1, Ordering::SeqCst);
+        if g.paged_scan.load(Ordering::SeqCst) {
+            let page = pagination::index(&q);
+            g.message_pages.lock().unwrap().push(page);
+            let rows = match page {
+                0 => rows.into_iter().take(1).collect(),
+                160 => rows.into_iter().skip(1).collect(),
+                _ => Vec::new(),
+            };
+            return pagination::response(&headers, &uri, &q, json!(rows), 161);
+        }
     }
     Json(json!({"value": rows}))
 }
@@ -392,7 +428,7 @@ async fn sends_only_the_reviewed_reply_from_the_current_account_and_never_repeat
     assert_eq!(c.call(REPLY, checked.clone()).await.unwrap_err().code, Code::AuthRequired);
     g.different_account.store(false, Ordering::SeqCst);
     let mut edited = msg.clone();
-    edited["body"]["content"] = json!("Stop messaging");
+    edited["body"]["content"] = json!("An edit that needs another review");
     *g.messages.lock().unwrap() = vec![edited];
     assert!(c.call(REPLY, checked.clone()).await.is_err());
     assert!(g.sends.lock().unwrap().is_empty());

@@ -1,6 +1,6 @@
 //! The opt-in and scan checkpoint belong to the connection's existing cursor.
 
-use crate::adapters::teams::{self, Graph, ID};
+use crate::adapters::teams::{self, Graph, ID, Scan};
 use crate::connection::{self, Connection, ConnectionState};
 use crate::{Conn, connector::Batch};
 use chausar_kernel::{ById, Ctx, Effect, Error, MINUTE, Ms, NewEvent, Op, Result, Setup, new_id};
@@ -13,6 +13,15 @@ pub(crate) struct Enrollment {
     pub account: String,
     pub after: Ms,
     pub checked_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan: Option<Scan>,
+}
+
+impl Enrollment {
+    pub fn since(&self) -> Ms {
+        // Revisit recent changes. An edit can apply to a message created before this window.
+        self.checked_at.map_or(self.after, |last| self.after.max(last - 5 * MINUTE))
+    }
 }
 
 pub(crate) fn enrollment(cursor: Option<Value>, c: &Connection) -> Option<Enrollment> {
@@ -87,6 +96,7 @@ async fn change(ctx: Ctx, i: TeamsSyncChange) -> Result<TeamsSyncStatus> {
                 account: i.account_id,
                 after: tx.now,
                 checked_at: None,
+                scan: None,
             });
             connection::set_cursor(tx, &i.id, &serde_json::to_value(&next)?)?;
             super::enqueue(tx, &current)?;
@@ -115,14 +125,15 @@ pub(crate) async fn poll(c: &Conn, cursor: Option<Value>) -> Result<Option<Batch
         return Ok(None);
     }
     let graph = Graph::open(c).await?;
-    let actual = graph.verify_account().await?;
-    let through = c.ctx.k.now();
-    // Revisit recent changes, including edits to messages filed before this
-    // window. The enrollment still limits which original messages can enter.
-    let after = on.checked_at.map_or(on.after, |last| on.after.max(last - 5 * MINUTE));
-    let items = graph.scan(&actual.id, after, through, &on).await?;
-    on.checked_at = Some(through);
-    Ok(Some(Batch { items, cursor: Some(serde_json::to_value(on)?), more: false }))
+    graph.verify_account().await?;
+    let through = on.scan.as_ref().map_or_else(|| c.ctx.k.now(), |scan| scan.through);
+    let (items, scan) = graph.scan(&on, through).await?;
+    let more = scan.is_some();
+    on.scan = scan;
+    if !more {
+        on.checked_at = Some(through);
+    }
+    Ok(Some(Batch { items, cursor: Some(serde_json::to_value(on)?), more }))
 }
 
 pub(super) fn register(s: &mut Setup) {
