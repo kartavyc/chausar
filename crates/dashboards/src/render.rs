@@ -1,6 +1,8 @@
 //! A dashboard as one standalone HTML report: no scripts, no outside requests. Used for export and
 //! for published snapshots. Every chart sits beside the table of its numbers.
 
+mod charts;
+
 use crate::doc::{Doc, Widget};
 use serde_json::{Map, Value};
 
@@ -53,6 +55,7 @@ fn label(key: &Map<String, Value>) -> String {
 struct Series {
     rows: Vec<(String, i64, String)>,
     table_only: bool,
+    money: bool,
     groups: usize,
 }
 
@@ -82,6 +85,7 @@ fn series(data: &Value, measure: Option<&str>) -> Series {
                     let unit = value["currency"].as_str();
                     units.insert(unit);
                     if let Some(cur) = unit {
+                        all.money = true;
                         text.push(' ');
                         text.push_str(cur);
                     }
@@ -120,7 +124,11 @@ fn bars(rows: &[(String, i64, String)]) -> String {
             esc(t)
         );
     }
-    s + "</div>"
+    s.push_str("</div>");
+    if rows.len() > 24 {
+        s.push_str("<p class=muted>First 24 groups charted. See the table for the rest.</p>");
+    }
+    s
 }
 
 fn table(rows: &[Value]) -> String {
@@ -221,12 +229,17 @@ fn pinned(w: &Widget, data: &Value) -> String {
     if let Some(unit) = w.options.get("unit").and_then(Value::as_str).filter(|u| !u.is_empty()) {
         html.push_str(&format!(" · {}", esc(unit)));
     }
-    html.push_str("</p><table><thead><tr>");
+    html.push_str("</p>");
+    let values = spec[rows].as_array().map(Vec::as_slice).unwrap_or_default();
+    if let Some(figure) = charts::figure(spec, &columns, values) {
+        html.push_str(&figure);
+    }
+    html.push_str("<table class=figures><thead><tr>");
     for (_, label) in &columns {
         html.push_str(&format!("<th>{}</th>", esc(label)));
     }
     html.push_str("</tr></thead><tbody>");
-    for row in spec[rows].as_array().into_iter().flatten() {
+    for row in values {
         html.push_str("<tr>");
         for &(key, _) in &columns {
             let cell = match &row[key] {
@@ -258,7 +271,7 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
                 "dashboards.margins" => Some("profit"),
                 _ => None,
             };
-            let Series { rows, table_only, groups } = series(d, measure);
+            let Series { rows, table_only, groups, money } = series(d, measure);
             if let (true, Some((_, paid)), Some((_, owed))) =
                 (w.kind == "goal", d.get("paid").and_then(num), d.get("owed").and_then(num))
             {
@@ -299,7 +312,13 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
                     .collect::<String>();
                 format!(
                     "{}<table class=data><thead><tr><th>Group</th><th class=n>Value</th></tr></thead><tbody>{t}</tbody></table>{}",
-                    if w.kind == "table" || table_only { String::new() } else { bars(&rows) },
+                    if w.kind == "table" || table_only {
+                        String::new()
+                    } else if money {
+                        bars(&rows)
+                    } else {
+                        charts::groups(&w.kind, &rows).unwrap_or_else(|| bars(&rows))
+                    },
                     cut(d, groups)
                 )
             } else if let Some(r) = d.get("rows").and_then(Value::as_array) {
@@ -339,9 +358,11 @@ h1{{font-size:24px;margin:0}}h2{{font-size:17px;margin:28px 0 8px}}h3{{font-size
 .stat{{font-size:28px;font-weight:600;margin:4px 0;font-variant-numeric:tabular-nums}}
 table{{width:100%;border-collapse:collapse}}th,td{{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}}.n{{text-align:right;font-variant-numeric:tabular-nums}}
 .bars{{margin-bottom:10px}}.bar{{display:grid;grid-template-columns:minmax(80px,30%) 1fr auto;gap:8px;align-items:center;margin:3px 0}}
-.k{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.track{{height:10px}}.fill{{display:block;height:10px;background:var(--jade);border-radius:0 4px 4px 0;min-width:2px}}.v{{font-variant-numeric:tabular-nums}}
+.k{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}.track{{height:10px}}.fill{{display:block;height:10px;background:var(--jade);border-radius:0 4px 4px 0}}.v{{font-variant-numeric:tabular-nums}}
 .data{{font-size:12px}}@media print{{body{{margin:0}}.w{{break-inside:avoid}}}}
+{plot_style}
 </style></head><body><h1>{title}</h1><small>{ws}{stamp}</small>{pages}</body></html>"#,
+        plot_style = charts::STYLE,
         title = esc(&doc.title),
         ws = esc(workspace),
         cols = (1..=12).map(|n| format!(".w{n}{{grid-column:span {n}}}")).collect::<String>(),

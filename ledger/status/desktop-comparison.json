@@ -1092,8 +1092,8 @@
       {
         "id": "OB-dashboards-004",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-pin.spec.ts",
-        "note": "Twelve chart formats in completed text replies can be pinned. Charts in public copies become tables. Native dashboard builders and phones do not yet cover every format."
+        "file": "ui/tests/e2e/dashboard-client-charts.spec.ts",
+        "note": "All twelve text chart formats have examples in offline and passcode-protected reports with exact tables. Unsupported shapes, incomplete data and dense flows keep tables. Arbitrary chart creation in the dashboard editor and native mobile clients remain open."
       },
       {
         "id": "OB-dashboards-005",
