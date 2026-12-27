@@ -230,6 +230,7 @@ async fn token_request(hub: &Hub, c: &Connection, url: &str, form: &[(&str, Stri
         .await
         .map_err(|e| crate::http::transport(&svc, e))?;
     let code = r.status().as_u16();
+    let retry_after = r.headers().get("retry-after").and_then(|h| h.to_str().ok()?.trim().parse().ok());
     let body = r.text().await.map_err(|e| crate::http::transport(&svc, e))?;
     // JSON from most providers; form-encoded from some older ones.
     let v: Value = serde_json::from_str(&body).unwrap_or_else(|_| {
@@ -237,8 +238,13 @@ async fn token_request(hub: &Hub, c: &Connection, url: &str, form: &[(&str, Stri
             url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
         serde_json::to_value(map).unwrap_or(Value::Null)
     });
+    // A missing token endpoint is neither an expired Gmail history nor a vanished
+    // message. Let the poll retry with its original position.
+    if c.connector == "gmail" && matches!(code, 404 | 410) {
+        return Err(Error::unavailable("Google sign-in is unavailable. Try again later."));
+    }
     if code == 429 || code >= 500 {
-        return Err(crate::http::status(&svc, &c.connector, code, &body, None));
+        return Err(crate::http::status(&svc, &c.connector, code, &body, retry_after));
     }
     // Errors come as 400/401, or (GitHub) as 200 with an `error` field.
     if let Some(err) = v.get("error").and_then(Value::as_str) {
@@ -248,7 +254,7 @@ async fn token_request(hub: &Hub, c: &Connection, url: &str, form: &[(&str, Stri
             .detail(v.get("error_description").and_then(Value::as_str).unwrap_or(err).to_string()));
     }
     if !(200..300).contains(&code) {
-        return Err(crate::http::status(&svc, &c.connector, code, &body, None));
+        return Err(crate::http::status(&svc, &c.connector, code, &body, retry_after));
     }
     Ok(v)
 }

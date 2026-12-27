@@ -20,6 +20,9 @@ pub struct G {
     pub refuse: Mutex<bool>,
     pub sent: Mutex<Vec<Value>>,
     pub history: Mutex<Vec<String>>,
+    pub message_errors: Mutex<HashMap<String, axum::http::StatusCode>>,
+    pub token_unavailable: std::sync::atomic::AtomicBool,
+    pub next_page: Mutex<Option<Vec<String>>>,
     pub starts: Mutex<Vec<String>>,
     pub expire_once: std::sync::atomic::AtomicBool,
     pub block_message: std::sync::atomic::AtomicBool,
@@ -37,7 +40,13 @@ async fn authorize(State(g): S, Query(q): Query<HashMap<String, String>>) -> axu
     axum::response::Redirect::to(&format!("{}?code=c0de&state={}", q["redirect_uri"], q["state"]))
 }
 
-async fn token(State(g): S, Form(f): Form<HashMap<String, String>>) -> axum::Json<Value> {
+async fn token(
+    State(g): S,
+    Form(f): Form<HashMap<String, String>>,
+) -> Result<axum::Json<Value>, axum::http::StatusCode> {
+    if g.token_unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(axum::http::StatusCode::NOT_FOUND);
+    }
     assert_eq!(f["client_id"], "owner-client.apps.googleusercontent.com");
     assert_eq!(f.get("client_secret").map(String::as_str), Some("owner-secret"));
     if f["grant_type"] == "authorization_code" {
@@ -46,9 +55,9 @@ async fn token(State(g): S, Form(f): Form<HashMap<String, String>>) -> axum::Jso
             .encode(sha2::Sha256::digest(f["code_verifier"].as_bytes()));
         *g.verifier_ok.lock().unwrap() = want == got;
         *g.token.lock().unwrap() = "at-1".into();
-        return axum::Json(
+        return Ok(axum::Json(
             json!({ "access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3599, "scope": "https://www.googleapis.com/auth/gmail.modify openid email", "token_type": "Bearer" }),
-        );
+        ));
     }
     assert_eq!(f["grant_type"], "refresh_token");
     assert_eq!(f["refresh_token"], "rt-1");
@@ -58,7 +67,7 @@ async fn token(State(g): S, Form(f): Form<HashMap<String, String>>) -> axum::Jso
     let t = format!("at-{}", *n + 1);
     *g.token.lock().unwrap() = t.clone();
     *g.refuse.lock().unwrap() = false;
-    axum::Json(json!({ "access_token": t, "expires_in": 3599, "token_type": "Bearer" }))
+    Ok(axum::Json(json!({ "access_token": t, "expires_in": 3599, "token_type": "Bearer" })))
 }
 
 fn authed(g: &G, h: &axum::http::HeaderMap) -> bool {
@@ -114,15 +123,32 @@ async fn api(
                 "200" | "201" => "201",
                 other => panic!("unexpected history id {other}"),
             };
-            let ids = g.history.lock().unwrap().clone();
-            j(
-                json!({ "history": [{ "messagesAdded": ids.iter().map(|i| json!({ "message": { "id": i } })).collect::<Vec<_>>() }], "historyId": history }),
-            )
+            let second = g.next_page.lock().unwrap().clone();
+            let more = second.is_some() && !q.contains_key("pageToken");
+            let ids = if q.contains_key("pageToken") {
+                assert_eq!(q["pageToken"], "more");
+                second.unwrap()
+            } else {
+                g.history.lock().unwrap().clone()
+            };
+            let mut result = json!({ "history": [{ "messagesAdded": ids.iter().map(|i| json!({ "message": { "id": i } })).collect::<Vec<_>>() }], "historyId": history });
+            if more {
+                result["nextPageToken"] = json!("more");
+            }
+            j(result)
         }
         ("GET", p) if p.starts_with("/gmail/v1/users/me/messages/") => {
             if g.block_message.swap(false, std::sync::atomic::Ordering::SeqCst) {
                 g.message_ready.notify_one();
                 g.release.notified().await;
+            }
+            if let Some(status) = g.message_errors.lock().unwrap().get(p.rsplit('/').next().unwrap()) {
+                return (
+                    *status,
+                    [("retry-after", "180")],
+                    axum::Json(json!({"error":{"code":status.as_u16()}})),
+                )
+                    .into_response();
             }
             let raw = "From: Asha Rao <asha@example.test>\r\nTo: owner@example.test\r\nSubject: Re: Quote\r\nMessage-ID: <their-2@example.test>\r\nIn-Reply-To: <ours-1@example.test>\r\nReferences: <ours-1@example.test>\r\nAuto-Submitted: auto-replied\r\nDate: Mon, 05 Jan 2026 04:00:00 +0000\r\n\r\nI am out of office until Monday.\r\n";
             j(

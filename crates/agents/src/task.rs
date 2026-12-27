@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod board;
+mod chat_jobs;
 mod change;
 mod ops;
 mod people;

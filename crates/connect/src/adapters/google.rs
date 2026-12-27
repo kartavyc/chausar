@@ -285,7 +285,7 @@ impl Connector for Gmail {
         let me = c.row.account.as_ref().and_then(|a| a.email.clone()).unwrap_or_default();
         let mut next_cursor = json!({});
         if let Some(old) = &cursor {
-            for key in ["gap_at", "checked_at"] {
+            for key in ["gap_at", "checked_at", "unavailable_at", "unavailable"] {
                 if let Some(at) = old[key].as_i64() {
                     next_cursor[key] = json!(at);
                 }
@@ -310,13 +310,38 @@ impl Connector for Gmail {
             other => other?,
         };
         let mut items = vec![];
+        let mut seen = std::collections::HashSet::new();
+        let mut missing = 0;
         for h in v["history"].as_array().into_iter().flatten() {
             for added in h["messagesAdded"].as_array().into_iter().flatten() {
-                if let Some(id) = added.pointer("/message/id").and_then(Value::as_str)
-                    && let Some(m) = gmail_message(c, id, &me).await?
-                {
-                    items.push(m);
+                let id = added
+                    .pointer("/message/id")
+                    .and_then(Value::as_str)
+                    .filter(|s| {
+                        !s.is_empty()
+                            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                    })
+                    .ok_or_else(|| Error::unavailable("Google did not return a Gmail history position."))?;
+                if !seen.insert(id) {
+                    continue;
                 }
+                // A message can disappear after it was added. Only a missing individual
+                // message is an omission. Other errors must leave the entire page pending.
+                match gmail_message(c, id, &me).await {
+                    Ok(Some(m)) => items.push(m),
+                    Ok(None) => {
+                        return Err(Error::unavailable("Gmail returned a message that could not be read."));
+                    }
+                    Err(e) if e.code == Code::NotFound => missing += 1,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if missing != 0 {
+            let total = next_cursor["unavailable"].as_i64().unwrap_or(0);
+            next_cursor["unavailable"] = json!(total.saturating_add(missing));
+            if !next_cursor["unavailable_at"].is_i64() {
+                next_cursor["unavailable_at"] = json!(c.ctx.k.now());
             }
         }
         let next = v["nextPageToken"].as_str();

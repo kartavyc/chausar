@@ -4,6 +4,31 @@ import { accessHi } from "./access-hi";
 import { resourcesHi } from "./resources-hi";
 
 export const hi = {
+  "Reconnect to Chausar to check Gmail.": "Gmail जाँचने के लिए Chausar से फिर जुड़ें।",
+  "Gmail paused checks until {time}.": "Gmail ने {time} तक जाँच रोक दी है।",
+  "Check now for {account}": "{account} में अभी जाँचें",
+  "Check now": "अभी जाँचें",
+  "Checking Gmail…": "Gmail की जाँच हो रही है…",
+  "Sign in to Gmail again to resume inbox checks.": "इनबॉक्स की जाँच जारी रखने के लिए Gmail में फिर साइन इन करें।",
+  "Another check or account change interrupted this one. Check again shortly.":
+    "दूसरी जाँच या खाते में बदलाव से यह जाँच रुक गई। थोड़ी देर में फिर जाँचें।",
+  "Gmail asked us to wait. Check again later.": "Gmail ने इंतज़ार करने को कहा है। थोड़ी देर बाद फिर जाँचें।",
+  "Couldn’t confirm this check. Review the connection and try again.":
+    "इस जाँच की पुष्टि नहीं हुई। कनेक्शन जाँचकर फिर कोशिश करें।",
+  "Last complete check": "पिछली पूरी जाँच",
+  "One message unavailable": "एक संदेश नहीं मिला",
+  "{count} messages unavailable": "{count} संदेश नहीं मिले",
+  "First noticed {time}. Check Gmail for missing mail.":
+    "पहली बार {time} को पता चला। छूटे हुए ईमेल के लिए Gmail देखें।",
+  "Sync started. Only mail arriving from now on will be added.": "सिंक शुरू हो गया है। अब से आने वाले ईमेल ही जुड़ेंगे।",
+  "No messages added in this check.": "इस जाँच में कोई संदेश नहीं जुड़ा।",
+  "Added one new message.": "एक नया संदेश जुड़ा।",
+  "Added {count} new messages.": "{count} नए संदेश जुड़े।",
+  "Skipped one duplicate.": "पहले से मौजूद एक संदेश छोड़ दिया।",
+  "Skipped {count} duplicates.": "पहले से मौजूद {count} संदेश छोड़ दिए।",
+  "One message was unavailable.": "एक संदेश नहीं मिल सका।",
+  "{count} messages were unavailable.": "{count} संदेश नहीं मिल सके।",
+  "Checking the rest in the background.": "बाकी ईमेल की जाँच जारी है।",
   "Public results are unreviewed. Confirm the service address before connecting.":
     "सार्वजनिक नतीजों की जाँच नहीं हुई है। जोड़ने से पहले सेवा का पता जाँचें।",
   "Enter in a secure Mac field": "Mac की सुरक्षित विंडो में दर्ज करें",

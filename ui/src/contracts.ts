@@ -1780,6 +1780,40 @@ export type ChatData = {
   selection?: ChatSelection | null;
 };
 
+export type ChatJob = {
+  id: string;
+  title: string;
+  state: TaskState;
+  agent_id: string;
+  conversation_id?: string | null;
+  run_id?: string | null;
+  run_state?: RunState | null;
+  attempts: number;
+  updated_at: number;
+  ended_at?: number | null;
+  result?: string | null;
+  problem?: string | null;
+  evidence_count: number;
+  /** A device can remember this instead of keeping a copy of the outcome. */
+  revision: string;
+};
+
+export type ChatJobFocus = "active" | "completed" | "attention";
+
+export type ChatJobs = {
+  active: number;
+  completed: number;
+  attention: number;
+  jobs: ChatJob[];
+  more: boolean;
+};
+
+export type ChatJobsQuery = {
+  id: string;
+  offset?: number;
+  focus?: ChatJobFocus | null;
+};
+
 export type ChatSelection = {
   /** Zero-based original row positions. Nonempty and strictly increasing. */
   rows: number[];
@@ -4652,11 +4686,26 @@ export type GiveTask = {
 
 export type GivenBy = "person" | "other";
 
+/** Only counts from this page. The last complete check and any expired history remain visible even when more pages are still being collected. */
+export type GmailCheck = {
+  connection_id: string;
+  checked_at?: number | null;
+  gap_at?: number | null;
+  new_messages: number;
+  duplicates: number;
+  unavailable: number;
+  more: boolean;
+  started: boolean;
+};
+
 export type GmailSyncStatus = {
   connection_id: string;
   checked_at?: number | null;
   gap_at?: number | null;
   delayed: boolean;
+  unavailable: number;
+  unavailable_at?: number | null;
+  retry_at?: number | null;
 };
 
 /** What a run is for and how we will know it worked. */
@@ -16515,6 +16564,8 @@ export interface Ops {
   "connections.finish": { input: ConnectionFinish; output: ConnectStep };
   /** Look at one connection (read) */
   "connections.get": { input: ById; output: Connection };
+  /** Check one Gmail inbox for new mail (fetch) */
+  "connections.gmail_check": { input: ById; output: GmailCheck };
   /** Check Gmail inbox sync (read) */
   "connections.gmail_status": { input: Empty; output: GmailSyncStatus[] };
   /** List connected accounts (read) */
@@ -17743,6 +17794,8 @@ export interface Ops {
   "tasks.assigned": { input: Empty; output: AssignmentAlert[] };
   /** Search all tasks (read) */
   "tasks.board": { input: TaskBoard; output: TaskPage };
+  /** Background tasks in this chat (read) */
+  "tasks.chat_jobs": { input: ChatJobsQuery; output: ChatJobs };
   /** Create a task (write) */
   "tasks.create": { input: TaskCreate; output: Task };
   /** Create a task with a person responsible (write) */

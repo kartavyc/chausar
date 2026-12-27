@@ -393,6 +393,10 @@
       "crate": "content"
     },
     {
+      "text": "A Gmail check is already in progress. Try again shortly.",
+      "crate": "connect"
+    },
+    {
       "text": "A SKILL.md starts with --- and has a name and a description.",
       "crate": "agents"
     },
@@ -1753,6 +1757,10 @@
       "crate": "content"
     },
     {
+      "text": "Background tasks in this chat",
+      "crate": "agents"
+    },
+    {
       "text": "Backups",
       "crate": "cli"
     },
@@ -2517,6 +2525,10 @@
       "crate": "market"
     },
     {
+      "text": "Check one Gmail inbox for new mail",
+      "crate": "connect"
+    },
+    {
       "text": "Check permission to use the website pictures and build again.",
       "crate": "content"
     },
@@ -2803,6 +2815,10 @@
     {
       "text": "Choose a connected AI.",
       "crate": "providers"
+    },
+    {
+      "text": "Choose a connected Gmail account in this workspace.",
+      "crate": "connect"
     },
     {
       "text": "Choose a different personal workspace for each member.",
@@ -5261,6 +5277,14 @@
       "crate": "business"
     },
     {
+      "text": "Gmail asked us to wait before checking again.",
+      "crate": "connect"
+    },
+    {
+      "text": "Gmail returned a message that could not be read.",
+      "crate": "connect"
+    },
+    {
       "text": "Go back and begin the move again.",
       "crate": "careers"
     },
@@ -5342,6 +5366,10 @@
     },
     {
       "text": "Google did not return a Gmail history position.",
+      "crate": "connect"
+    },
+    {
+      "text": "Google sign-in is unavailable. Try again later.",
       "crate": "connect"
     },
     {

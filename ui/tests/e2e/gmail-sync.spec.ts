@@ -158,3 +158,142 @@ test("an empty inbox never asks for an impossible selection and only offers clea
   await expect(choose).toHaveCount(0);
   await expect(setup).toHaveCount(0);
 });
+
+test("Check now stays with its account, reports missed mail and cannot be repeated during a check or pause", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Two mailboxes");
+  const a = "gmail_a_" + ws,
+    b = "gmail_b_" + ws;
+  const now = Date.now();
+  const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout=4000");
+    const add = db.prepare(
+      `INSERT INTO connections(id, workspace_id, connector,label,method,state,scopes,config,account,created_at,updated_at,cursor)
+        VALUES (?,?,'gmail','Mailbox','oauth','ready','[]','{}',?,?,?,?)`,
+    );
+    const address = "long-recruitment-and-interview-updates@example.test";
+    for (const [id, email] of [
+      [a, address],
+      [b, "waiting@example.test"],
+    ] as const) {
+      add.run(
+        id,
+        ws,
+        JSON.stringify({ name: "Team", id, email }),
+        now,
+        now,
+        JSON.stringify({
+          history_id: "200",
+          checked_at: now - 800000,
+          retry_at: id === b ? now + 3600000 : null,
+        }),
+      );
+    }
+    const calls: unknown[] = [];
+    let release: () => void = () => {
+      throw Error("No check pending");
+    };
+    // Status, permissions and layout come from the real engine. Only the manual
+    // provider check is simulated. Neither mailbox has credentials or a job.
+    await page.routeWebSocket(/.*/, (socket) => {
+      const host = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.op !== "connections.gmail_check") return host.send(raw);
+        calls.push(msg.input);
+        if (calls.length === 1) {
+          release = () => {
+            db.prepare("UPDATE connections SET cursor=? WHERE id=?").run(
+              JSON.stringify({ history_id: "201", checked_at: now, unavailable_at: now, unavailable: 2 }),
+              a,
+            );
+            socket.send(
+              JSON.stringify({
+                id: msg.id,
+                ok: {
+                  connection_id: a,
+                  new_messages: 1,
+                  duplicates: 3,
+                  unavailable: 2,
+                  checked_at: now,
+                  started: false,
+                  more: true,
+                  gap_at: null,
+                },
+              }),
+            );
+          };
+        } else {
+          if (calls.length === 3) {
+            db.prepare(
+              "UPDATE connections SET cursor=json_set(cursor,'$.retry_at',CAST(? AS INTEGER)) WHERE id=?",
+            ).run(now + 7200000, a);
+          }
+          socket.send(
+            JSON.stringify({
+              id: msg.id,
+              error: {
+                code: calls.length === 2 ? "unavailable" : "rate_limited",
+                message: "Synthetic offline response",
+              },
+            }),
+          );
+        }
+      });
+      host.onMessage((raw) => socket.send(raw));
+    });
+    await page.setViewportSize({ width: 1280, height: 840 });
+    await app.open(page, "/inbox", ws);
+    const card = page.getByRole("region", { name: "Gmail inbox sync" });
+    const active = card.getByRole("group", { name: address });
+    const waiting = card.getByRole("group", { name: "waiting@example.test" });
+    const button = active.getByRole("button", { name: "Check now for " + address });
+    await expect(button).toBeEnabled();
+    await expect(waiting).toContainText("Gmail paused checks until");
+    await expect(waiting.getByRole("button")).toBeDisabled();
+    expect(calls).toEqual([]);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(active.getByRole("status")).toContainText("Checking Gmail");
+    await expect(button).toBeDisabled();
+    await page.keyboard.press("Space");
+    expect(calls).toEqual([{ id: a }]);
+    release();
+    await expect(active.getByRole("status")).toContainText("Added one new message.");
+    await expect(active).toContainText("Skipped 3 duplicates.");
+    await expect(active).toContainText("Checking the rest in the background.");
+    await expect(active).toContainText("2 messages unavailable");
+    await expect(active).not.toContainText("history restarted");
+    await expect(waiting).not.toContainText("Added one");
+    await page.screenshot({ path: info.outputPath("gmail-checked.png") });
+    await button.click();
+    await expect(active.getByRole("status")).toContainText("Couldn’t confirm this check");
+    await expect(active).not.toContainText("Added one");
+    await expect(active).not.toContainText("Synthetic offline response");
+    await button.click();
+    await expect(active.getByRole("status")).toContainText("Gmail paused checks until");
+    await expect(button).toBeDisabled();
+    await expect(active).toContainText("2 messages unavailable");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+      localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi", scheme: "dark" }));
+    });
+    await page.reload();
+    const mobile = page.getByRole("region", { name: "Gmail इनबॉक्स सिंक" });
+    await expect(mobile).toContainText("2 संदेश नहीं मिले");
+    await expect(mobile.getByRole("button", { name: address + " में अभी जाँचें" })).toBeDisabled();
+    expect(
+      await mobile.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: info.outputPath("gmail-pause-hi.png") });
+    expect(calls).toEqual([{ id: a }, { id: a }, { id: a }]);
+  } finally {
+    db.close();
+  }
+});

@@ -113,6 +113,7 @@ impl JobHandler for Due {
 
 pub(crate) fn register(s: &mut Setup) {
     super::board::register(s);
+    super::chat_jobs::register(s);
     super::people::register(s);
     super::routing::register(s);
     s.machine::<TaskMachine>();

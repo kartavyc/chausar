@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A Gmail check is already in progress. Try again shortly.":
+    "Gmail की जाँच चल रही है। थोड़ी देर बाद फिर कोशिश करें।",
+  "Check one Gmail inbox for new mail": "नए ईमेल के लिए एक Gmail इनबॉक्स जाँचें",
+  "Choose a connected Gmail account in this workspace.": "इस वर्कस्पेस से जुड़ा कोई Gmail खाता चुनें।",
+  "Gmail asked us to wait before checking again.": "Gmail ने दोबारा जाँचने से पहले इंतज़ार करने को कहा है।",
+  "Gmail returned a message that could not be read.": "Gmail से मिला एक संदेश पढ़ा नहीं जा सका।",
+  "Google sign-in is unavailable. Try again later.": "अभी Google में साइन इन नहीं हो सकता। बाद में फिर कोशिश करें।",
   "Only the owner can check Gmail sync.": "सिर्फ़ मालिक Gmail का सिंक जाँच सकते हैं।",
   "Check Gmail inbox sync": "Gmail इनबॉक्स का सिंक जाँचें",
   "Google did not return a Gmail history position.": "Google से Gmail का पिछला पड़ाव नहीं मिला।",

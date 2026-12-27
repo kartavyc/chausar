@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Background tasks in this chat": "इस चैट के साथ चलने वाले काम",
   "Check replies before marking work finished": "काम पूरा बताने से पहले जवाब जाँचें",
   "Only the owner can copy check-ins.": "सिर्फ़ मालिक नियमित जाँचों की कॉपी बना सकता है।",
   "Review this agent before copying check-ins.": "नियमित जाँचों की कॉपी बनाने से पहले इस एजेंट को देखें।",
