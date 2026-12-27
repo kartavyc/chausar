@@ -83,7 +83,12 @@ test("sidebar folders fold by keyboard, open the true latest chat, and start a n
   await section.getByRole("button", { name: "New chat with Neena", exact: true }).click();
   await expect(page).toHaveURL(new RegExp("/chat/new\\?with=" + neena.id));
   await expect(page.getByRole("heading", { name: "What should Neena work on?" })).toBeVisible();
+  await expect(composer).toHaveValue("");
+  await composer.fill("Neena's private outline");
+  await page.goto(app.url + "/chat/new");
   await expect(composer).toHaveValue("Keep this draft unsent");
+  await section.getByRole("button", { name: "New chat with Neena", exact: true }).click();
+  await expect(composer).toHaveValue("Neena's private outline");
   expect(((await app.call("conversations.list", {}, ws)) as Conversation[]).length).toBe(beforeCount);
 
   // Keyboard context menu (Shift+F10) opens agent details.

@@ -197,7 +197,7 @@ test("a viewer can resume chat history but cannot arrange, archive, send or dupl
   await expect(page.getByRole("button", { name: "Message", exact: true })).toHaveCount(0);
 });
 
-test("Hindi history fits a narrow screen and a new chat keeps earlier draft words", async ({
+test("Hindi history fits a narrow screen and new chats keep drafts with their recipients", async ({
   page,
   app,
 }, info) => {
@@ -222,7 +222,12 @@ test("Hindi history fits a narrow screen and a new chat keeps earlier draft word
   await open();
   await page.getByRole("menuitem", { name: "नई चैट" }).click();
   await expect(page).toHaveURL(new RegExp("with=" + agent.id));
+  await expect(box).toHaveValue("");
+  await box.fill("रिया का मसौदा");
+  await page.goto(app.url + "/chat/new");
   await expect(box).toHaveValue("अभी नहीं भेजना");
+  await page.goto(app.url + "/chat/new?with=" + agent.id);
+  await expect(box).toHaveValue("रिया का मसौदा");
 });
 
 test("the sidebar marks an inactive chat without navigating or clearing a draft", async ({ app, page }) => {

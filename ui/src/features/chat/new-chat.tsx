@@ -1,10 +1,11 @@
 import { DraftOffer, useOfferDraft } from "./draft-offer";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Waiting, cx } from "@/kit";
+import { Button, ErrorNote, Waiting, cx, useStore } from "@/kit";
 import { FirstTask } from "@/features/agents/first-task";
 import { useQueryValue } from "@/shell/router";
-import { useNewChat } from "./new-draft";
+import { newChatArea, useNewChat, type NewChatArea } from "./new-draft";
+import { draftStore, useDraftKey } from "./drafts";
 import { Face } from "@/features/agents/use-agents";
 import { Starting } from "./starting";
 import { Composer, useDraftText, type ComposerHandle } from "./composer";
@@ -28,6 +29,7 @@ function ComposeTo() {
   const { team, lead, query, picked, setPicked, area } = useNewChat();
   const [text, setText] = useQueryValue("text");
   const draft = useDraftText(area);
+  const key = useDraftKey(area);
   const setDraft = useOfferDraft(area);
   const writes = useMay("conversations.create");
   // Older links can suggest words but never displace an existing draft or pick up its files.
@@ -60,12 +62,7 @@ function ComposeTo() {
   if (!query.data)
     return query.error ? <ErrorNote error={query.error} onRetry={() => void query.refetch()} /> : <Waiting />;
   if (picked.length && chosen.length !== picked.length)
-    return (
-      <div className="m-auto max-w-md space-y-3 p-5" role="status">
-        <p>{t("An agent you chose is no longer available. Your draft has not been sent.")}</p>
-        <Button onClick={() => setPicked(chosen.map((a) => a.id))}>{t("Review recipients")}</Button>
-      </div>
-    );
+    return writes ? <ReviewRecipients key={key} draftKey={key} /> : <LookOnly />;
   return (
     <div
       data-drop-zone={writes ? zone : undefined}
@@ -161,5 +158,80 @@ function ComposeTo() {
         )}
       </div>
     </div>
+  );
+}
+
+// A missing recipient must never change the destination of a draft. Keep the
+// original intact and offer only the displayed words for a separate review.
+function ReviewRecipients({ draftKey }: { draftKey: string }) {
+  const { team, lead, setPicked } = useNewChat();
+  const [review, setReview] = useState(false);
+  const { text, files } = useStore(draftStore(draftKey));
+  return (
+    <div className="m-auto w-full max-w-md space-y-3 overflow-y-auto p-5">
+      <p role="status">{t("An agent you chose is no longer available. Your draft has not been sent.")}</p>
+      {!review ? (
+        <Button onClick={() => setReview(true)}>{t("Review recipients")}</Button>
+      ) : (
+        <>
+          {text && (
+            <textarea
+              className="w-full rounded-lg border border-line bg-surface p-3"
+              rows={4}
+              readOnly
+              aria-label={t("Original draft")}
+              value={text}
+            />
+          )}
+          {files.length > 0 && (
+            <ul className="text-sm wrap-anywhere">
+              {files.map((file) => (
+                <li key={file.key}>{file.name}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-sm text-fg2">
+            {t("Review the text in another draft. Files and tools stay here. Nothing is sent.")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {team
+              .filter((agent) => agent.state === "active")
+              .map((agent) => (
+                <ReviewWith
+                  key={agent.id}
+                  area={newChatArea([agent.id], lead?.id)}
+                  name={agentName(agent)}
+                  text={text}
+                  open={() => setPicked([agent.id])}
+                />
+              ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReviewWith({
+  area,
+  name,
+  text,
+  open,
+}: {
+  area: NewChatArea;
+  name: string;
+  text: string;
+  open: () => void;
+}) {
+  const offer = useOfferDraft(area);
+  return (
+    <Button
+      onClick={() => {
+        if (text) offer(text, { review: true });
+        open();
+      }}
+    >
+      {t("Review for {name}", { name })}
+    </Button>
   );
 }

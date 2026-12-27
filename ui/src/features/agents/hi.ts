@@ -133,6 +133,10 @@ export const hi = {
   "First assignments for {name}": "{name} के लिए शुरुआती काम",
   "An agent you chose is no longer available. Your draft has not been sent.":
     "आपका चुना एजेंट अब उपलब्ध नहीं है। आपका ड्राफ़्ट नहीं भेजा गया है।",
+  "Original draft": "मूल मसौदा",
+  "Review the text in another draft. Files and tools stay here. Nothing is sent.":
+    "दूसरे मसौदे में ये शब्द जाँचें। फ़ाइलें और टूल यहीं रहेंगे। कुछ भी नहीं भेजा जाएगा।",
+  "Review for {name}": "{name} के लिए जाँचें",
   "Review recipients": "किसे भेजना है, जाँचें",
   "Check-ins": "नियमित जाँच",
   "Add check-in": "जाँच जोड़ें",

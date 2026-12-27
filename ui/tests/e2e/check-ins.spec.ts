@@ -80,7 +80,9 @@ test("a specialist’s first task is editable and a stale recipient never redire
 }, info) => {
   const ws = await app.workspace("Assignment studio");
   const who = (await app.call("agents.create", { name: "Rita", role: "Sales planner" }, ws)) as Agent;
-  await app.open(page, "/chat/new?with=" + who.id, ws);
+  await app.open(page, "/chat/new", ws);
+  await page.getByPlaceholder("Message Chausar", { exact: true }).fill("Keep the lead draft");
+  await page.goto(app.url + "/chat/new?with=" + who.id);
   const cards = page.getByRole("group", { name: "First assignments for Rita" });
   await expect(cards.getByRole("button")).toHaveCount(3);
   await expect(cards.getByText(/Sales planner/)).toBeVisible();
@@ -89,10 +91,33 @@ test("a specialist’s first task is editable and a stale recipient never redire
   const box = page.getByPlaceholder("Message Rita", { exact: true });
   await expect(box).toHaveValue(/Ask me one question/);
   await box.fill("Use only the accounts in the workbook");
+  const choose = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach files", exact: true }).click();
+  await (
+    await choose
+  ).setFiles({
+    name: "workbook.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Account\nCedar"),
+  });
+  await expect(page.getByText(/Saved attachments stay/)).toBeVisible();
   await app.call("agents.archive", { id: who.id }, ws);
   await expect(page.getByText(/An agent you chose/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Review recipients" }).click();
-  await expect(page.locator("textarea").first()).toHaveValue("Use only the accounts in the workbook");
+  const original = page.getByRole("textbox", { name: "Original draft" });
+  await expect(original).toHaveValue("Use only the accounts in the workbook");
+  await expect(original).not.toBeEditable();
+  await expect(page.getByText("workbook.csv", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Review for Chausar" }).click();
+  const lead = page.getByPlaceholder("Message Chausar", { exact: true });
+  await expect(lead).toHaveValue("Keep the lead draft");
+  await expect(page.getByText("workbook.csv", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add to your draft" }).click();
+  await expect(lead).toHaveValue("Keep the lead draft\n\nUse only the accounts in the workbook");
+  await page.goto(app.url + "/chat/new?with=" + who.id);
+  await page.getByRole("button", { name: "Review recipients" }).click();
+  await expect(original).toHaveValue("Use only the accounts in the workbook");
   expect(await app.call("runs.list", {}, ws)).toEqual([]);
 });
