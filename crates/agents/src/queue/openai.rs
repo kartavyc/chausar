@@ -29,6 +29,37 @@ pub(crate) fn current_reader(tx: &Tx, chat: &str, device: &str) -> Result<bool> 
     })
 }
 
+/// A model-client transcript can only be used for chat replies by its bound bot and reader.
+pub(crate) fn accepts_run(
+    tx: &Tx,
+    ws: &str,
+    chat: &str,
+    agent: &str,
+    kind: RunKind,
+    actor: &Actor,
+) -> Result<bool> {
+    if kind != RunKind::Chat {
+        return Ok(false);
+    }
+    let reader = match actor {
+        Actor::Owner => "owner".into(),
+        Actor::Person { device_id, role: chausar_kernel::Role::Member }
+            if tx.member_can_write(device_id, ws)? =>
+        {
+            tx.chat_reader_key(ws, device_id)?
+        }
+        _ => return Ok(false),
+    };
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM conversations c JOIN conversation_agents a ON a.conversation_id=c.id
+         WHERE c.id=?1 AND c.workspace_id=?2 AND c.origin=?3
+         AND c.kind='direct' AND c.parent_id IS NULL AND c.channel_id IS NULL AND c.about IS NULL
+         GROUP BY c.id HAVING count(*)=1 AND max(a.agent_id)=?4",
+        )?
+        .exists(params![chat, ws, origin(ws, &reader, agent), agent])?)
+}
+
 fn origin(ws: &str, reader: &str, agent: &str) -> String {
     // A device name, token or caller-supplied conversation never becomes a lookup key.
     // The existing reader key changes when a workspace grant is lost.

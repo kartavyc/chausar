@@ -59,8 +59,12 @@ impl Desk {
     }
 
     async fn model_turn(&self, reader: &Ctx, text: &str) -> Value {
+        self.model_turn_to(reader, &self.bot, text).await
+    }
+
+    async fn model_turn_to(&self, reader: &Ctx, bot: &str, text: &str) -> Value {
         let api = reader.clone().with_paired(true).with_remote_origin(true).with_model_request(new_id("req"));
-        op(&api, "messages.send", json!({"to":[self.bot],"text":text})).await
+        op(&api, "messages.send", json!({"to":[bot],"text":text})).await
     }
 
     async fn run(&self, reader: &Ctx, sent: &Value) -> Value {
@@ -298,5 +302,115 @@ async fn a_renewed_workspace_grant_starts_a_fresh_conversation() {
     d.wait(&fresh, "done").await;
     assert_ne!(d.run(&d.first, &fresh).await["conversation_id"], old_chat);
     assert!(brain.last().unwrap().history.is_empty());
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_with_two_bots_cannot_redirect_a_private_chat_through_ask() {
+    let brain = Scripted::replying(|_| vec![answer("Synthetic reply")]);
+    let d = Desk::start(brain.clone()).await;
+    let other_bot = field(&op(&d.owner, "agents.create", json!({"name":"Other authorized bot"})).await, "id");
+    for member in [&d.first, &d.second] {
+        let Actor::Person { device_id, .. } = &member.actor else { unreachable!() };
+        op(
+            &d.owner,
+            "devices.set_agents",
+            json!({"id":device_id,"workspace_id":d.ws,"agents":{(&d.bot):"chat",(&other_bot):"chat"}}),
+        )
+        .await;
+    }
+    let original = d.model_turn(&d.first, "Fictional private history").await;
+    d.wait(&original, "done").await;
+    let chat = field(&d.run(&d.first, &original).await, "conversation_id");
+    for (reader, bot) in [(&d.first, &other_bot), (&d.first, &d.bot), (&d.second, &other_bot)] {
+        let denied = reader
+            .call(
+                "agents.ask",
+                json!({"agent_id":bot,"conversation_id":chat,"prompt":"Reuse that history","background":true}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code, Code::NotFound);
+    }
+    assert_eq!(brain.seen().len(), 1);
+    let runs = op(&d.first, "runs.list", json!({"conversation_id":chat})).await;
+    assert_eq!(runs.as_array().unwrap().len(), 1);
+    assert_eq!(runs[0]["id"], original["run_id"]);
+
+    let desktop =
+        op(&d.first, "messages.send", json!({"conversation_id":chat,"text":"Desktop follow-up"})).await;
+    d.wait(&desktop, "done").await;
+    let again = d.model_turn(&d.first, "API follow-up").await;
+    d.wait(&again, "done").await;
+    for sent in [&desktop, &again] {
+        assert_eq!(d.run(&d.first, sent).await["conversation_id"], chat);
+    }
+    let separate = d.model_turn_to(&d.first, &other_bot, "Start with the other bot").await;
+    d.wait(&separate, "done").await;
+    assert_ne!(d.run(&d.first, &separate).await["conversation_id"], chat);
+    let turns = brain.seen();
+    assert_eq!(turns.len(), 4);
+    assert!(turns[1].history.iter().any(|m| m.text.contains("Fictional private history")));
+    assert!(turns[2].history.iter().any(|m| m.text.contains("Desktop follow-up")));
+    assert!(turns[3].history.is_empty());
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn annual_totals_only_count_activity_visible_to_the_reader() {
+    let d = Desk::start(Scripted::replying(|_| vec![answer("Synthetic reply")])).await;
+    let shared = op(&d.owner, "conversations.create", json!({"agent_ids":[d.bot]})).await;
+    let sent =
+        op(&d.owner, "messages.send", json!({"conversation_id":shared["id"],"text":"Shared text"})).await;
+    d.wait(&sent, "done").await;
+    let baseline = op(&d.owner, "conversations.year", json!({})).await;
+    assert_eq!(baseline["messages"], 1);
+    assert_eq!(baseline["replies"], 1);
+    assert_eq!(baseline["runs_done"], 1);
+
+    let first = d.model_turn(&d.first, "First reader's text").await;
+    d.wait(&first, "done").await;
+    let first_chat = field(&d.run(&d.first, &first).await, "conversation_id");
+    let task = op(
+        &d.first,
+        "tasks.create",
+        json!({"title":"Fictional private task","about":{"type":"conversation","id":first_chat}}),
+    )
+    .await;
+    op(&d.first, "tasks.update", json!({"id":task["id"],"event":"finish"})).await;
+    // Retained work can link to a private run while its own chat is shared.
+    d.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,parent_run_id,root_run_id,
+                   depth,kind,title,state,budget,choice,autonomy,actor,created_at,ended_at,updated_at)
+                 SELECT ?1,workspace_id,?2,agent_id,id,root_run_id,1,'ask',title,'done',budget,choice,
+                   autonomy,actor,created_at,ended_at,updated_at FROM runs WHERE id=?3",
+                params![new_id("run"), field(&shared, "id"), field(&first, "run_id")],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let first_year = op(&d.first, "conversations.year", json!({})).await;
+    assert_eq!(first_year["messages"], 2);
+    assert_eq!(first_year["conversations"], 2);
+    assert_eq!(first_year["replies"], 2);
+    assert_eq!(first_year["peak_messages"], 2);
+    assert_eq!(first_year["runs_done"], 3);
+    assert_eq!(first_year["helpers_done"], 1);
+    assert_eq!(first_year["tasks_done"], 1);
+    assert_eq!(op(&d.second, "conversations.year", json!({})).await, baseline);
+    assert_eq!(op(&d.owner, "conversations.year", json!({})).await, baseline);
+
+    let second = d.model_turn(&d.second, "Second reader's text").await;
+    d.wait(&second, "done").await;
+    let second_year = op(&d.second, "conversations.year", json!({})).await;
+    assert_eq!(second_year["messages"], 2);
+    assert_eq!(second_year["replies"], 2);
+    assert_eq!(second_year["runs_done"], 2);
+    assert_eq!(second_year["helpers_done"], 0);
+    assert_eq!(second_year["tasks_done"], 0);
+    assert_eq!(op(&d.first, "conversations.year", json!({})).await, first_year);
+    assert_eq!(op(&d.owner, "conversations.year", json!({})).await, baseline);
     d.k.shutdown().await;
 }

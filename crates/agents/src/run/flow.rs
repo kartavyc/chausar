@@ -9,6 +9,7 @@ use crate::conversation::{self, ConversationState};
 use crate::hand::{self, GoalBy, Hand};
 use crate::mark::{self, untrusted};
 use crate::only;
+use crate::queue::openai;
 use crate::types::*;
 use chausar_kernel::{Actor, Autonomy, Code, Error, MINUTE, NewEvent, NewJob, Result, Tx, enum_str, new_id};
 use chausar_providers::Choice;
@@ -100,6 +101,10 @@ pub fn may_spawn(c: &Connection, parent: &Run) -> Result<()> {
 
 pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     conversation::channel::check_destination(tx, ws, &n.conversation_id, &n.agent_id)?;
+    let model_chat = openai::private_chat(tx, &n.conversation_id)?;
+    if model_chat && !openai::accepts_run(tx, ws, &n.conversation_id, &n.agent_id, n.kind, &n.actor)? {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     let a = agent::in_workspace(tx, ws, &n.agent_id)?;
     if a.state == AgentState::Archived {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is archived.", a.name))
@@ -127,7 +132,6 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     let hand = if access::limited(tx, ws, &people)? { hand.for_chosen() } else { hand };
     let (mut level, mut tools) =
         (a.profile.autonomy.min(hand.autonomy), only::narrow(n.tools, hand.tools.as_deref()));
-    let model_chat = crate::queue::openai::private_chat(tx, &n.conversation_id)?;
     if model_chat {
         level = level.min(Autonomy::Suggest);
         tools = Some(vec![]);
@@ -394,6 +398,11 @@ pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
         return Err(Error::conflict("A background side run needs a new request before it can run again."));
     }
     conversation::channel::check_destination(tx, ws, &run.conversation_id, &run.agent_id)?;
+    if openai::private_chat(tx, &run.conversation_id)?
+        && !openai::accepts_run(tx, ws, &run.conversation_id, &run.agent_id, run.kind, &run.actor)?
+    {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     crate::queue::request::recheck(tx, &run)?;
     let event = match run.state {
         RunState::Failed | RunState::OverBudget => RunEvent::Retry,
