@@ -3,6 +3,9 @@
  * moved and taken out, and captions brought in, shown and given back as a file. Frames and files are
  * drawn by the engine with FFmpeg.
  */
+import { Captions as CaptionIcon } from "lucide-react";
+import { CaptionEditor, type CaptionSession } from "./caption-editor";
+import { MAX_LINES, stamp } from "./word-sequence";
 import { useState, useRef } from "react";
 import type { Asset, CaptionFormat, Clip, Edit, ContentProject } from "@/contracts";
 import { useAction, useOp, useWorkspace, useCurrentServer } from "@/engine";
@@ -85,11 +88,8 @@ export default function VideoBody({ p }: { p: ContentProject }) {
   const [adding, setAdding] = useState(false);
   const clips = tl.tracks.flatMap((tr) => tr.clips);
   const media = useMedia(clips.flatMap((c) => (c.asset_id ? [c.asset_id] : [])));
-  const total = Math.max(
-    100,
-    ...clips.map((c) => finish(c, media)),
-    ...(tl.captions?.cues ?? []).map((c) => c.end_ms),
-  );
+  const limit = Math.max(100, ...clips.map((c) => finish(c, media)));
+  const total = Math.max(limit, ...(tl.captions?.cues ?? []).map((c) => c.end_ms));
   const [moment, setAt] = useState(0);
   const [muted, mute] = useState(false);
   const at = Math.max(0, Math.min(moment, total));
@@ -106,6 +106,29 @@ export default function VideoBody({ p }: { p: ContentProject }) {
   const key = [scope, p.version, kit?.id, kit?.version, can("content.video_preview")].join("/");
   const [chosen, setChosen] = useState<string | null>(null);
   const clip = clips.find((c) => c.id === chosen);
+  const [caption, show] = useState<CaptionSession>();
+  const cues = tl.captions?.cues ?? [];
+  const knownLength = clips.every(
+    (c) => !c.asset_id || c.duration_ms != null || c.out_ms != null || !!media.get(c.asset_id)?.duration_ms,
+  );
+  const editCaptions =
+    knownLength &&
+    !pending &&
+    !!me &&
+    me.role !== "viewer" &&
+    p.state !== "archived" &&
+    can("content.project_save") &&
+    can("content.captions_import") &&
+    can("content.frame") &&
+    cues.length <= MAX_LINES;
+  function correct(row?: number) {
+    const next = cues.findIndex((q) => q.end_ms > at);
+    const index = row ?? (next >= 0 ? next : Math.max(0, cues.length - 1));
+    const q = cues[index];
+    const cursor = q && (row !== undefined || at < q.start_ms || at >= q.end_ms) ? q.start_ms : at;
+    seek.current?.(cursor);
+    show({ project: p, scope, key, index, at: cursor, total, limit });
+  }
   return (
     <>
       <DraftPlayer muted={muted} mute={mute} ref={seek} key={key} p={p} at={at} update={setAt} total={total}>
@@ -121,12 +144,34 @@ export default function VideoBody({ p }: { p: ContentProject }) {
             }}
           />
         )}
+        {editCaptions && (
+          <div>
+            <Button size="sm" icon={CaptionIcon} onClick={() => correct()}>
+              {cues.length ? t("Edit captions") : t("Write captions")}
+            </Button>
+          </div>
+        )}
         {saved?.scope === scope && p.version <= saved.version && (
           <p role="status" className="text-xs text-accent-text">
             {t("Saved as a new version")}
           </p>
         )}
       </DraftPlayer>
+      {caption && caption.scope === scope && editCaptions && (
+        <CaptionEditor
+          key={caption.key}
+          session={caption}
+          stale={caption.key !== key}
+          muted={muted}
+          mute={mute}
+          close={() => show(undefined)}
+          saved={(cursor, version) => {
+            setSaved({ scope, version });
+            show(undefined);
+            setAt(cursor);
+          }}
+        />
+      )}
       {effect && effect.scope === scope && can("content.timeline_edit") && can("content.frame") && (
         <EffectEditor
           p={p}
@@ -221,7 +266,7 @@ export default function VideoBody({ p }: { p: ContentProject }) {
           <p className="mt-3 text-sm text-fg2">{t("Choose a clip to change it.")}</p>
         )}
       </Section>
-      <Captions p={p} tl={tl} />
+      <Captions key={scope} p={p} tl={tl} edit={editCaptions ? correct : undefined} />
     </>
   );
 }
@@ -347,11 +392,11 @@ function ClipTools({
   );
 }
 
-function Captions({ p, tl }: { p: ContentProject; tl: Timeline }) {
+function Captions({ p, tl, edit }: { p: ContentProject; tl: Timeline; edit?: (index?: number) => void }) {
   const can = useCan();
   const [text, setText] = useState("");
   const [burn, setBurn] = useState(true);
-  const [file, setFile] = useState<{ text: string; name: string } | null>(null);
+  const [file, setFile] = useState<{ text: string; name: string; version: number } | null>(null);
   const bring = useAction("content.captions_import", {
     quiet: true,
     onSuccess: () => {
@@ -361,22 +406,45 @@ function Captions({ p, tl }: { p: ContentProject; tl: Timeline }) {
   });
   const give = useAction("content.captions_export", {
     quiet: true,
-    onSuccess: (r) => setFile({ text: r.text, name: r.asset.name }),
+    onSuccess: (r) => setFile({ text: r.text, name: r.asset.name, version: p.version }),
   });
   const cues = tl.captions?.cues ?? [];
   return (
-    <Section title={t("Captions")}>
+    <Section
+      title={t("Captions")}
+      aside={
+        edit && (
+          <Button size="sm" onClick={() => edit()}>
+            {cues.length ? t("Edit captions") : t("Write captions")}
+          </Button>
+        )
+      }
+    >
       {cues.length > 0 ? (
         <>
-          <ol className="mb-3 flex flex-col gap-1 text-sm">
-            {cues.map((q, n) => (
-              <li key={n} className="flex gap-3">
-                <span className="nums w-28 shrink-0 text-mute">
-                  {t("{from} to {to}", { from: secs(q.start_ms), to: secs(q.end_ms) })}
-                </span>
-                <span>{q.text}</span>
-              </li>
-            ))}
+          <ol className="mb-3 max-h-64 overflow-auto rounded-lg border border-line text-sm">
+            {cues.map((q, n) => {
+              const item = (
+                <>
+                  <span className="nums text-xs text-mute">
+                    {t("{from} to {to}", { from: stamp(q.start_ms), to: stamp(q.end_ms) })}
+                  </span>
+                  <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{q.text}</span>
+                </>
+              );
+              const className = "flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-left";
+              return (
+                <li key={n} className="border-b border-line last:border-0">
+                  {edit ? (
+                    <button type="button" className={className + " hover:bg-hover"} onClick={() => edit(n)}>
+                      {item}
+                    </button>
+                  ) : (
+                    <div className={className}>{item}</div>
+                  )}
+                </li>
+              );
+            })}
           </ol>
           <p className="mb-3 text-sm text-fg2">
             {tl.captions?.burn_in
@@ -397,7 +465,7 @@ function Captions({ p, tl }: { p: ContentProject; tl: Timeline }) {
               ))}
             </div>
           )}
-          {file && (
+          {file?.version === p.version && (
             <div className="mt-3 flex flex-col gap-1" role="status">
               <p className="text-sm">{t("It is in the library as {name}.", { name: file.name })}</p>
               <Textarea readOnly value={file.text} aria-label={t("The captions file")} rows={6} />

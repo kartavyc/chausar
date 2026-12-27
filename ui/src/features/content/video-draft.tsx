@@ -2,12 +2,13 @@
  * Neither this cache nor a queued animation frame can survive a version change. */
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import type { ContentProject, DraftSegment } from "@/contracts";
+import type { ContentProject, DraftSegment, Edit } from "@/contracts";
 import { asError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, IconButton, Section, Spinner } from "@/kit";
 import { useCan } from "@/shell/role";
 import { TOPICS } from "./common";
+import { useProof } from "./video-effects";
 import { LatestExport } from "./video-setup";
 import { type Timeline, secs } from "./video-time";
 
@@ -32,6 +33,8 @@ function release(active: Transport | null) {
 
 export function DraftPlayer({
   p,
+  compact = false,
+  caption,
   total,
   at,
   update,
@@ -41,6 +44,8 @@ export function DraftPlayer({
   ref,
 }: {
   p: ContentProject;
+  compact?: boolean;
+  caption?: Edit;
   total: number;
   at: number;
   update: (at: number) => void;
@@ -189,18 +194,56 @@ export function DraftPlayer({
     ];
   const cue = tl.captions?.cues.find((q) => q.start_ms <= at && at < q.end_ms);
   const tall = tl.height > tl.width;
+  const ratio = tl.width / tl.height;
+  const proposed = !playing && caption;
+  const proof = useProof(
+    proposed ? { project_id: p.id, version: p.version, at_ms: at, edits: [proposed] } : null,
+  );
+  const time = secs(at) + " / " + secs(total);
+  const slider = (
+    <input
+      type="range"
+      aria-label={t("Moment")}
+      aria-valuetext={secs(at)}
+      className="w-full accent-current"
+      min={0}
+      max={total}
+      step={10}
+      value={at}
+      onChange={(e) => seek(Number(e.target.value))}
+    />
+  );
   return (
-    <Section title={t("Draft preview")}>
-      <div className="grid min-w-0 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <Section title={compact && (!proposed || proof?.error != null) ? t("Saved video") : t("Draft preview")}>
+      <div
+        className={
+          compact
+            ? "grid min-w-0 gap-2"
+            : "grid min-w-0 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+        }
+      >
         <div className="flex w-full justify-center rounded-xl border border-line bg-inner p-2">
           <div
+            className={compact ? "max-h-[22vh] sm:max-h-none" : undefined}
             style={{
               width: "100%",
-              maxWidth: `min(${tall ? 232 : 512}px, ${(35 * tl.width) / tl.height}vh)`,
+              maxWidth: compact
+                ? `clamp(${21 * ratio}vh, calc(${79 * ratio}vh - ${340 * ratio}px), ${57 * ratio}vh)`
+                : `min(${tall ? 232 : 512}px, ${35 * ratio}vh)`,
               aspectRatio: tl.width + "/" + tl.height,
             }}
           >
-            {jpeg ? (
+            {proposed && proof?.error == null ? (
+              proof?.image ? (
+                <img
+                  className="size-full rounded-md object-contain"
+                  alt={t("Draft caption at {time}", { time: secs(at) })}
+                  src={proof.image}
+                />
+              ) : (
+                <Spinner label={t("Preparing playback")} />
+              )
+            ) : jpeg ? (
               <img
                 className="size-full rounded-md object-contain"
                 alt={t("The video at {at}", { at: secs(at) })}
@@ -211,7 +254,7 @@ export function DraftPlayer({
             )}
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className={compact ? "flex min-w-0 flex-col gap-2" : "flex min-w-0 flex-col gap-3"}>
           <div className="flex items-center gap-2 flex-wrap">
             {can("content.video_preview") && (
               <>
@@ -239,33 +282,31 @@ export function DraftPlayer({
               </>
             )}
             {state === "preparing" && <Spinner label={t("Preparing playback")} />}
+            {compact && <span className="ml-auto nums text-xs text-fg2">{time}</span>}
           </div>
-          <Field label={t("Moment")} hint={`${secs(at)} / ${secs(total)}`}>
-            <input
-              type="range"
-              aria-label={t("Moment")}
-              aria-valuetext={secs(at)}
-              className="w-full accent-current"
-              min={0}
-              max={total}
-              step={10}
-              value={at}
-              onChange={(e) => seek(Number(e.target.value))}
-            />
-          </Field>
+          {compact ? (
+            slider
+          ) : (
+            <Field label={t("Moment")} hint={time}>
+              {slider}
+            </Field>
+          )}
+          {compact && !playing && (tl.captions?.burn_in || proof?.error != null) && (
+            <p className="text-xs text-fg2">{t("Save to preview the new look on the video.")}</p>
+          )}
           {children}
-          {tl.captions && !tl.captions.burn_in && (
+          {!compact && tl.captions && !tl.captions.burn_in && (
             <p className="text-sm text-fg2">
               {t("Separate captions")} · {cue?.text ?? t("No caption here")}
             </p>
           )}
           {error != null && <ErrorNote error={asError(error)} />}
-          {can("content.video_preview") && (
+          {!compact && can("content.video_preview") && (
             <p className="text-xs text-mute">
               {t("Lower resolution with the saved sound mix. No file is added to your library.")}
             </p>
           )}
-          <LatestExport p={p} />
+          {!compact && <LatestExport p={p} />}
         </div>
       </div>
     </Section>

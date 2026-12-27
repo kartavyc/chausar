@@ -95,7 +95,7 @@ function initial(effect: Effect, total: number): Clip {
   };
 }
 
-function useProof(request: FrameAt | null) {
+export function useProof(request: FrameAt | null) {
   const call = useCall();
   const key = request ? JSON.stringify(request) : "";
   const [proof, show] = useState<{ key: string; image?: string; error?: unknown }>();
