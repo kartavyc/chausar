@@ -199,8 +199,9 @@ fn read(c: &Ctx, i: Read) -> Result<State> {
              WHERE workspace_id=?1 AND reader=?2
              ORDER BY decided_at DESC,id DESC LIMIT ?3",
         )?;
-        let mut decisions =
-            q.query_map(params![w.id, reader, HISTORY], load)?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut decisions = q
+            .query_map(params![w.id, reader, HISTORY as i64], load)?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut q = db.prepare_cached(
             "SELECT d.* FROM json_each(?3) AS wanted
              JOIN personal_follow_up_decisions d ON d.id=(
