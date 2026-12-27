@@ -173,6 +173,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 .filter_map(|(_, col, s)| cols.iter().position(|c| c == col).map(|i| (i, *s)))
                 .collect();
             let message_id = (t.table == "inbox_messages").then(|| cols.iter().position(|c| c == "id")).flatten();
+            // A receipt only belongs to the originating engine and device. Preserve the
+            // column for schema compatibility, but never write its value to the spool or archive.
+            let local_receipt = (t.table == "files").then(|| cols.iter().position(|c| c == "upload_key")).flatten();
             let mut w = BufWriter::new(std::fs::File::create(&spool)?);
             serde_json::to_writer(&mut w, &cols)?;
             w.write_all(b"\n")?;
@@ -183,7 +186,7 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
             while let Some(r) = it.next()? {
                 line.clear();
                 for i in 0..cols.len() {
-                    line.push(to_json(r.get_ref(i)?));
+                    line.push(if Some(i) == local_receipt { Value::Null } else { to_json(r.get_ref(i)?) });
                 }
                 for (i, s) in &hashes {
                     if let Some(h) = line[*i].as_str().filter(|h| bytes::is_sha(h)) {

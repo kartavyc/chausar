@@ -369,6 +369,16 @@ pub(crate) struct UploadAccess {
     pub admitted: chausar_server::Admitted,
     pub owner_draft: bool,
     pub upload_key: Option<String>,
+    pub interrupted: tokio_util::sync::CancellationToken,
+}
+impl UploadAccess {
+    pub fn check(&self, tx: &chausar_kernel::Tx<'_>, ws: &str) -> Result<()> {
+        chausar_server::devices::check_upload(tx, &self.admitted, ws, self.owner_draft)?;
+        if self.interrupted.is_cancelled() {
+            return Err(Error::invalid("The upload was cut short."));
+        }
+        Ok(())
+    }
 }
 
 // A disconnected client can drop the receive future during either streaming loop.
@@ -427,7 +437,11 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
     } else {
         None
     };
-    let access = UploadAccess { admitted, owner_draft: q.owner_draft, upload_key };
+    // Dropping a request does not stop a spawn_blocking worker. If the request
+    // disappears while it waits or hashes, do not publish that uncommitted file.
+    let interrupted = tokio_util::sync::CancellationToken::new();
+    let _cancel = interrupted.clone().drop_guard();
+    let access = UploadAccess { admitted, owner_draft: q.owner_draft, upload_key, interrupted };
     let spool = k.home().dir("tmp")?;
     if let Some(boundary) =
         ctype.strip_prefix("multipart/form-data").and_then(|r| r.split("boundary=").nth(1))

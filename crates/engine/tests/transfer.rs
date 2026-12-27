@@ -1100,7 +1100,20 @@ async fn upload_receipts_do_not_travel_with_a_file() {
         .unwrap();
     assert_eq!(count(&other, "SELECT count(*) FROM files WHERE upload_key='synthetic'"), 1);
     let file = exported(&other, &ws).await;
-    bring(&k, &file).await.unwrap();
+    // Inspect the archive itself, then simulate a copy from an older engine which
+    // still includes a key. Neither side of the transfer should rely on the other.
+    let legacy = file.with_file_name("with-receipt.chausar");
+    pack::rewrite(&file, &legacy, |_, rows| {
+        let (columns, files) = rows.get_mut("files").unwrap();
+        let path = columns.iter().position(|c| c == "path").unwrap();
+        let receipt = columns.iter().position(|c| c == "upload_key").unwrap();
+        assert!(files.iter().all(|row| row[receipt].is_null()));
+        let plan = files.iter_mut().find(|row| row[path] == "Notes/plan.txt").unwrap();
+        plan[receipt] = json!("synthetic");
+    })
+    .unwrap();
+    assert_eq!(count(&other, "SELECT count(*) FROM files WHERE upload_key='synthetic'"), 1);
+    bring(&k, &legacy).await.unwrap();
     assert_eq!(count(&k, "SELECT count(*) FROM files WHERE path='Notes/plan.txt' AND upload_key IS NULL"), 1);
     k.shutdown().await;
     other.shutdown().await;

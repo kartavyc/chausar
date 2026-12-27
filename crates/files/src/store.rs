@@ -346,35 +346,47 @@ impl Store {
         // by EXPECTING. Never disclose a receipt to a different device or a former reader.
         let upload_key = access.as_ref().and_then(|a| a.upload_key.clone());
         if let (Some(key), Some(access)) = (&upload_key, &access) {
-            let saved = self.k.db().write_as(actor, |tx| {
-                chausar_server::devices::check_upload(tx, &access.admitted, ws, access.owner_draft)?;
-                Ok(tx
-                    .query_row(
-                        "SELECT * FROM files WHERE workspace_id=? AND upload_key=?",
-                        params![ws, key],
-                        load_file,
-                    )
-                    .optional()?)
-            })?;
-            if let Some(f) = saved {
-                if f.state != FileState::Live
-                    || f.version != 1
-                    || f.draft
-                    || !f.missing.is_empty()
-                    || f.withheld.is_some()
-                    || f.by != actor
-                    || f.path != loc.rel.as_str()
-                    || f.sha256 != sha
-                    || f.size != size
-                    || !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file())
+            let mismatch = || {
+                Error::new(
+                    Code::NotAllowedNow,
+                    "This upload no longer matches the saved file. Check Files and attach it again.",
+                )
+            };
+            let receipt = || {
+                self.k.db().write_as(actor, |tx| {
+                    access.check(tx, ws)?;
+                    let saved = tx
+                        .query_row(
+                            "SELECT * FROM files WHERE workspace_id=? AND upload_key=?",
+                            params![ws, key],
+                            load_file,
+                        )
+                        .optional()?;
+                    if let Some(f) = &saved
+                        && (f.state != FileState::Live
+                            || f.version != 1
+                            || f.draft
+                            || !f.missing.is_empty()
+                            || f.withheld.is_some()
+                            || f.by != actor
+                            || f.path != loc.rel.as_str()
+                            || f.sha256 != sha
+                            || f.size != size)
+                    {
+                        return Err(mismatch());
+                    }
+                    Ok(saved)
+                })
+            };
+            if let Some(f) = receipt()? {
+                if !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file())
                     || !hash_file(&loc.disk).is_ok_and(|(hash, bytes)| hash == sha && bytes == size)
                 {
-                    return Err(Error::new(
-                        Code::NotAllowedNow,
-                        "This upload no longer matches the saved file. Check Files and attach it again.",
-                    ));
+                    return Err(mismatch());
                 }
-                return Ok(f);
+                // Reading a large file can take time. Neither the file nor the workspace
+                // grants were locked while hashing. Never return the earlier snapshot.
+                return receipt()?.filter(|live| live.id == f.id).ok_or_else(mismatch);
             }
         }
         self.check_quota(ws, &sha, size)?;
@@ -398,7 +410,7 @@ impl Store {
             };
             match access {
                 Some(access) => self.k.db().write_as(actor, |tx| {
-                    chausar_server::devices::check_upload(tx, &access.admitted, ws, access.owner_draft)?;
+                    access.check(tx, ws)?;
                     publish()
                 }),
                 None => publish(),
@@ -871,6 +883,41 @@ pub fn human(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::make_dirs;
+
+    #[tokio::test]
+    async fn a_disconnected_upload_worker_does_not_publish_its_complete_body() {
+        use chausar_kernel::{Actor, testkit};
+        let k = testkit::kernel(vec![
+            Box::new(chausar_server::ServerModule::default()),
+            Box::new(crate::FilesModule::default()),
+        ])
+        .await;
+        let store = super::Store::new(k.clone());
+        let ws = testkit::first_workspace(&k);
+        let tmp = k.home().dir("tmp").unwrap().join("finished");
+        std::fs::write(&tmp, b"arrived but cancelled").unwrap();
+        let access = crate::http::UploadAccess {
+            admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
+            owner_draft: false,
+            upload_key: None,
+            interrupted: Default::default(),
+        };
+        // No receipt means this upload has only the final check just before publication.
+        drop(access.interrupted.clone().drop_guard());
+        let result = store.adopt_checked(
+            "owner",
+            &ws,
+            "Attachments/finished.txt",
+            &tmp,
+            Default::default(),
+            Some(access),
+        );
+        assert_eq!(result.unwrap_err().message, "The upload was cut short.");
+        assert!(!tmp.exists());
+        let folder = store.ws_dir(&ws).unwrap().join("Attachments");
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+        k.shutdown().await;
+    }
 
     /// Two files sent at once into a folder that is not there yet: both find it made.
     #[test]

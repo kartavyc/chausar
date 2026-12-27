@@ -860,6 +860,7 @@ pub fn register(s: &mut Setup) {
                 }
                 let access = i.owner_draft.then_some(crate::http::UploadAccess {
                     upload_key: None,
+                    interrupted: Default::default(),
                     admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
                     owner_draft: true,
                 });
