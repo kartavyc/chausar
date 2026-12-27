@@ -40,7 +40,7 @@ pub struct ServeArgs {
     pub tls_key: Option<PathBuf>,
 }
 impl ServeArgs {
-    fn to_args(&self) -> Vec<String> {
+    pub(crate) fn to_args(&self) -> Vec<String> {
         let mut a = vec!["--addr".into(), self.addr.to_string()];
         if let Some(u) = &self.ui {
             a.extend(["--ui".into(), u.display().to_string()]);
@@ -206,8 +206,11 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
                 eprintln!("{}", backup::explain(&home, &d));
                 return Ok(EXIT_DAMAGED);
             }
-            let info = daemon::start_detached(&home, &a.to_args()).await?;
+            let info = daemon::start_detached(&home, &a).await?;
             println!("Chausar is running at {} (process {}, version {}).", info.url, info.pid, info.version);
+            if a.openai_compat {
+                println!("The OpenAI-compatible API is enabled.");
+            }
         }
         EngineCmd::Stop { wait } => match daemon::stop(&home, Duration::from_secs(wait)).await? {
             true => println!("Chausar has stopped."),
@@ -444,6 +447,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     tokio::spawn(daemon::watchdog(k.clone()));
     let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: token }) };
     let (remote, tls) = (cfg.allow_remote && !cfg.addr.ip().is_loopback(), cfg.tls.is_some());
+    let openai_compat = cfg.openai_compat;
     // A desktop on an automatically selected port reconnects to this exact origin after restore.
     let mut bound = None;
     let served = serve(app, crate::assembly::routes(), cfg, |addr| {
@@ -462,6 +466,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
             started_at: chausar_kernel::Clock::System.now(),
             home: home.display().to_string(),
             remote,
+            openai_compat: Some(openai_compat),
         };
         if let Err(e) = daemon::write_info(&home, &info) {
             tracing::warn!(error = %e, "could not write engine.json");

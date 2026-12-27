@@ -1,7 +1,8 @@
 //! The engine as a long-running process: one per home (a lock), an address and version file for
 //! clients, clean shutdown on signals, and a disk watchdog.
 
-use anyhow::{Context, anyhow};
+use crate::engine::{EXIT_RUNNING, ServeArgs};
+use anyhow::{Context, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,9 @@ pub struct EngineInfo {
     /// Listening beyond this computer.
     #[serde(default)]
     pub remote: bool,
+    /// Whether this engine registered the OpenAI-compatible API. Older engines omit the field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub openai_compat: Option<bool>,
 }
 
 /// Held for the life of the engine. Dropping it (or the process dying) releases the home.
@@ -30,10 +34,15 @@ pub struct HomeLock {
     _file: File,
     home: PathBuf,
 }
-impl Drop for HomeLock {
-    fn drop(&mut self) {
+impl HomeLock {
+    fn clear_info(&self) {
         let _ = std::fs::remove_file(self.home.join(INFO));
         let _ = std::fs::remove_file(self.home.join("engine.addr"));
+    }
+}
+impl Drop for HomeLock {
+    fn drop(&mut self) {
+        self.clear_info();
     }
 }
 
@@ -52,7 +61,12 @@ pub fn lock(home: &Path) -> anyhow::Result<Locked> {
         .open(home.join(LOCK))
         .context("cannot open the engine lock")?;
     match f.try_lock() {
-        Ok(()) => Ok(Locked::Mine(HomeLock { _file: f, home: home.to_path_buf() })),
+        Ok(()) => {
+            let lock = HomeLock { _file: f, home: home.to_path_buf() };
+            // A process that died may have left settings from its own launch behind.
+            lock.clear_info();
+            Ok(Locked::Mine(lock))
+        }
         Err(std::fs::TryLockError::WouldBlock) => Ok(Locked::Theirs(read_info(home))),
         Err(std::fs::TryLockError::Error(e)) => Err(e).context("cannot lock the engine home"),
     }
@@ -70,6 +84,7 @@ pub fn running(home: &Path) -> Option<EngineInfo> {
                 started_at: 0,
                 home: home.display().to_string(),
                 remote: false,
+                openai_compat: None,
             })
         }),
         _ => None,
@@ -156,15 +171,15 @@ pub async fn watchdog(k: chausar_kernel::Kernel) {
 }
 
 /// Start `chausar serve` for this home in the background and wait until it answers.
-pub async fn start_detached(home: &Path, args: &[String]) -> anyhow::Result<EngineInfo> {
+pub async fn start_detached(home: &Path, args: &ServeArgs) -> anyhow::Result<EngineInfo> {
     if let Some(info) = running(home) {
-        return Ok(info);
+        return reuse_running(info, args.openai_compat);
     }
     let logs = home.join("logs");
     std::fs::create_dir_all(&logs)?;
     let out = std::fs::OpenOptions::new().create(true).append(true).open(logs.join("engine.out"))?;
     let mut cmd = std::process::Command::new(std::env::current_exe()?);
-    cmd.arg("--home").arg(home).arg("serve").args(args);
+    cmd.arg("--home").arg(home).arg("serve").args(args.to_args());
     cmd.stdin(std::process::Stdio::null()).stdout(out.try_clone()?).stderr(out);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -174,6 +189,12 @@ pub async fn start_detached(home: &Path, args: &[String]) -> anyhow::Result<Engi
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(30) {
         if let Some(status) = child.try_wait()? {
+            if args.openai_compat
+                && status.code() == Some(EXIT_RUNNING)
+                && let Some(info) = running(home)
+            {
+                return reuse_running(info, args.openai_compat);
+            }
             let tail = crate::admin::tail(&logs.join("engine.out"), 15).unwrap_or_default();
             return Err(anyhow!("the engine stopped straight away ({status}).\n{tail}"));
         }
@@ -185,6 +206,22 @@ pub async fn start_detached(home: &Path, args: &[String]) -> anyhow::Result<Engi
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err(anyhow!("the engine did not answer within 30 seconds; see `chausar logs`"))
+}
+
+fn reuse_running(info: EngineInfo, openai_compat: bool) -> anyhow::Result<EngineInfo> {
+    if !openai_compat {
+        return Ok(info);
+    }
+    let status = match info.openai_compat {
+        Some(true) => return Ok(info),
+        Some(false) => "The OpenAI-compatible API is off.",
+        None => "The running engine has not reported whether the OpenAI-compatible API is enabled.",
+    };
+    bail!(
+        "Chausar is already running for this home. {status}\n\
+         For the same home, run `chausar stop` followed by `chausar start --openai-compat`, keeping any other start options.\n\
+         If the desktop app or a service manages the engine, set `CHAUSAR_OPENAI_COMPAT=true` in its launch environment and restart it there."
+    );
 }
 
 /// Ask the engine to stop and wait for it to let go of the home.
