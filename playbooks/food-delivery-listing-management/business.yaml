@@ -1,0 +1,78 @@
+customer:
+  who: Independent restaurants, bakeries and cloud kitchens that run their own delivery listings.
+  size: One to five kitchens, with a manager who can tell each storefront apart.
+  where: Indian cities served by the restaurant's chosen delivery platforms.
+  buyer: The owner or operations manager who approves menu changes and controls partner access.
+  signals:
+    - A new outlet copied an old menu and inherited prices or stock that belong to another kitchen.
+    - A seasonal menu, ingredient substitution or price revision has to reach multiple storefronts.
+    - Kitchen staff keep correcting orders placed against stale availability or descriptions.
+  not_for:
+    - Businesses without an authorized menu source or a named person who can confirm the kitchen's food facts.
+    - Businesses asking for invented dish photos, fake reviews, undisclosed promotions or live edits using shared credentials.
+problem:
+  statement: Kitchen menus, availability notes and delivery storefronts drift apart as managers make changes in different places.
+  cost: Managers spend service time checking or correcting listings, and a wrong price, unavailable dish or misleading allergen statement can lead to refunds or customer harm.
+  alternatives:
+    - Edit each partner dashboard from messages in the kitchen group chat, with little record of what was agreed.
+    - Hire a listing setup agency or a food photographer. The setup-agency source is a one-off benchmark, and ongoing care rates are unknown.
+outcome:
+  statement: Know which outlet menu changes were approved, which still need a named decision, and which match the customer-facing listing when checked.
+  measured_by: [verified_changes, waiting_changes, discrepancies, stock_pauses]
+offer:
+  name: Delivery menu change desk
+  summary: One separately agreed correction round for each outlet and platform, with a change packet a manager can apply and a record of what customers actually saw.
+  deliverables:
+    - {what: Source-backed item-by-item correction packet showing the target storefront, proposed values and approvals., by: [capture, review]}
+    - {what: A results ledger with the partner reference and the outcome of the customer-view check for each submitted row., by: [record, compare]}
+  includes:
+    - {what: A hold and a named route to resolution for missing authority, price or tax uncertainty, allergens and stale stock instructions., by: [resolve]}
+  excludes:
+    - Portal access, uploads and stock toggles performed by Chausar, and decisions about tax, food safety or licence validity.
+    - Ranking or sales promises, photography, paid placement, discount enrolment and review disputes.
+  cycle: Agree the scope and fee per outlet and platform before intake. Close the round when each scoped item has a recorded outcome or an explicit exception with a next step.
+  pilot: Start with a few items from a single storefront, including a time-limited availability change, and ask the manager to confirm the results before agreeing another round.
+pricing:
+  model: Fixed fee for a scoped correction round on one outlet and platform.
+  components:
+    - {id: correction, label: Delivery menu correction round, kind: fixed, price: round_fee}
+  guidance:
+    - Agree the row cap and whether the round includes a second customer-view check before work starts.
+    - Use timed work from the pilot to quote a separate round when adding an outlet or platform.
+economics:
+  assumptions:
+    - {id: row_count, label: Item rows per correction round, value: 12, unit: count, source: estimate, note: Count the rows actually reviewed in the first three rounds.}
+    - {id: minutes_per_row, label: Checking and drafting per row, value: 7, unit: minutes, source: estimate, note: "Time source lookup, comparison and drafting separately from client waiting."}
+    - {id: review_minutes, label: Owner coordination and evidence checks per round, value: 60, unit: minutes, source: estimate, note: "Log the time spent confirming owners, filing evidence and reviewing holds in the pilot."}
+    - {id: hourly_labour, label: Fully loaded hourly desk cost, value: 500, unit: INR, source: estimate, note: Replace with payroll and owner-time cost per worked hour.}
+    - {id: tooling, label: Workspace and storage cost per round, value: 200, unit: INR, source: estimate, note: Divide actual monthly workspace and storage spend by closed rounds.}
+  formulas:
+    - {id: booked_minutes, label: Labour minutes per round, expr: "a.row_count * a.minutes_per_row + a.review_minutes", unit: minutes}
+    - {id: round_cost, label: Direct cost per round, expr: "f.booked_minutes * a.hourly_labour / 60 + a.tooling", unit: INR}
+    - {id: contribution, label: Contribution before fixed overhead and tax, expr: "params.round_fee - f.round_cost", unit: INR}
+  sensitivity:
+    - Recheck coordination cost when one physical kitchen serves multiple separately branded listings.
+    - Measure any second pass after platform rejection as staff time even if the correction stays in the original fee.
+limits:
+  - id: named-authority
+    kind: platform
+    rule: The merchant retains control of its listings, and each correction needs a specific outlet, storefront and authorized menu revision.
+    handling: Record current authority for that storefront. The restaurant manager uses its own partner portal after approving the exact rows.
+    sources: [partner-policy, paytm-onboarding]
+    enforced_by: [outlet_ready, source_current]
+  - id: accountable-values
+    kind: professional
+    rule: A restaurant's price or tax ambiguity, ingredient and cross-contact claims, and stock windows are decisions for responsible people at that kitchen.
+    handling: Write those decisions back to the authorized revision and retain the accountable person's reference. Keep affected items on hold while the facts conflict.
+    sources: [paytm-onboarding, partner-policy]
+    enforced_by: [human_decisions, stock_window]
+  - id: no-promotions
+    kind: ethics
+    rule: This engagement excludes enrolling the restaurant in ads or discounts and excludes substituting imagery from food that outlet does not actually serve.
+    handling: Review the destination and intended fields before applying a row. Photograph and promotion requests stay with the owner under a separate scope.
+    sources: [promotion-coverage, partner-policy]
+    enforced_by: [honest_scope]
+check_before_relying:
+  - The supplied onboarding and licence research uses third-party guides, whose requirements may vary by platform and outlet. Before any work, the merchant checks its current eligibility and access directly with the platform.
+  - Current partner upload formats, photo policies and delegated roles were not verified in authenticated partner portals. Check them there before attempting any upload or delegation.
+  - The partner policy source describes a named programme. Its applicability to ordinary storefronts and the current portal requirements need merchant confirmation. The desk's approval and truth checks are its own operating rules.

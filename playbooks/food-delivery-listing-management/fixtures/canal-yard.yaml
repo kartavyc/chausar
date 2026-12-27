@@ -1,0 +1,58 @@
+note: Invented kitchens, people, partner references and menu captures.
+records:
+  - ref: invite
+    type: fd_intro
+    state: waiting
+    fields: {restaurant: Juniper Steam Kitchen, contact: Mira Sen, email: mira@juniper-steam.example, referral_note: the Canal Kitchen owners' evening, permission_ref: "INT-4, Mira's written request"}
+  - ref: canal-client
+    type: fd_client
+    state: engaged
+    fields: {restaurant: Canal Yard Kitchen, contact: Anu Rao, email: anu@canal-yard.example, storefronts: "Canal Yard, Swiggy S-41; Mill Court, Swiggy S-42", source_available: true, publisher_named: true, kitchen_reviewer: Kitchen lead, price_reviewer: Operations manager and accountant, outside_scope: false}
+  - ref: canal-round
+    type: fd_round
+    state: open
+    fields: {round_name: Canal Yard December corrections, client: canal-client, locality: "Canal Yard, Pune (Asia/Kolkata)", platform: swiggy, storefront_ref: S-41, menu_ref: CY-D17, mandate_ref: "CY-M2, Canal Yard portal editor and sign-off owner", eligibility_ref: CY-EL1, scope_ref: CY-R4}
+  - ref: mill-round
+    type: fd_round
+    state: open
+    fields: {round_name: Mill Court December corrections, client: canal-client, locality: "Mill Court, Pune (Asia/Kolkata)", platform: swiggy, storefront_ref: S-42, menu_ref: MC-D9, mandate_ref: "MC-M8, Mill Court editor", eligibility_ref: MC-EL2, scope_ref: MC-R10}
+  - ref: canal-millet
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: canal-round
+      sku: BOWL-07
+      item_name: Lemon millet bowl
+      category_name: Grain bowls
+      description_text: Millet with lemon, roasted squash and a sesame dressing.
+      source_ref: CY-D17
+      before_ref: CY-S41-B07-BEFORE
+      prior_listing: "Mains category, listed at 245 rupees with tax added at checkout. The old description says lemon millet and the bowl is marked available. The allergen field is blank."
+      menu_price: 265
+      tax_mode: included
+      price_ref: CY-FIN-17
+      allergen_text: Contains sesame. Prepared in a kitchen that also handles peanuts.
+      kitchen_ref: CY-CHEF-9
+      availability: paused
+      stock_ref: "CY-STOCK-12, pause from 16 December at 14:00 IST"
+      review_on: "2026-12-20"
+  - ref: mill-millet
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: mill-round
+      sku: BOWL-07
+      item_name: Lemon millet bowl
+      category_name: Bowls
+      description_text: Millet with lemon, roasted carrot and toasted pumpkin seeds.
+      source_ref: MC-D9
+      before_ref: MC-S42-B07-BEFORE
+      prior_listing: "Listed at 230 rupees, available. The previous description is still on the listing."
+      menu_price: 240
+      tax_mode: added_in_checkout
+      price_ref: MC-FIN-09
+      allergen_text: Prepared in a kitchen that handles sesame and tree nuts.
+      kitchen_ref: MC-CHEF-2
+      availability: available
+      stock_ref: "MC-STOCK-9, keep available from lunch service on 16 December"
+      review_on: "2026-12-20"

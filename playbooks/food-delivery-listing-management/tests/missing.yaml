@@ -1,0 +1,18 @@
+id: cardamom-holds
+title: Hold wrong menu sources, unresolved tax and food facts, and expired stock
+kind: missing_information
+fixtures: [fixtures/cardamom.yaml]
+steps:
+  - form: {answers: {storefronts: "Quay, Zomato Q-81", source_available: false, publisher_named: true, kitchen_reviewer: "", price_reviewer: Owner}, expect: {invalid: [source_available], missing: [kitchen_reviewer]}}
+  - check: {id: source_current, record: off-source, expect: fail}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:off-source", approval_ref: FILLER}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:off-source"}, expect: {output: {state: held, fields: {hold_reason: "Use the current authorized menu revision and dated before capture for an open, authorized storefront round."}}}}
+  - check: {id: human_decisions, record: missing-humans, expect: fail}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:missing-humans", approval_ref: FILLER}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:missing-humans"}, expect: {output: {state: held, fields: {hold_reason: "Ask the price owner and accountant to confirm amount and tax display and the kitchen lead to confirm the exact disclosure."}}}}
+  - check: {id: stock_window, record: expired-stock, expect: fail}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:expired-stock", approval_ref: FILLER}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:expired-stock"}, expect: {output: {state: held, fields: {hold_reason: "Get the outlet's current stock decision, effective time and a valid check date."}}}}
+  - workflow: {id: queue-restaurants, expect: {}}
+  - call: {op: sandbox.outbox, input: {to: desk@bramble-helm.example}, expect: {output: {count: 0}}}
+  - sent: {expect: 0}

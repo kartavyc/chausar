@@ -1,0 +1,56 @@
+metrics:
+  - id: verified_changes
+    title: Customer-view matches
+    definition: Item corrections matched to dated customer-view evidence.
+    query: {type: fd_edit, where: [{field: state, op: eq, value: verified}], measures: [{fn: count, as: count}]}
+    per: storefront
+    period: observed_on
+    unit: count
+    good: up
+  - id: waiting_changes
+    title: Corrections held
+    definition: Item rows waiting for conflicting facts, missing evidence or the merchant's decision to be resolved.
+    query: {type: fd_edit, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: discrepancies
+    title: Platform discrepancies
+    definition: Item rows with a rejection or an observed difference from the approved packet.
+    query: {type: fd_edit, where: [{field: state, op: eq, value: discrepancy}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: stock_pauses
+    title: Verified unavailable items
+    definition: Corrections verified as paused or sold out at observation. These are historical observations, not a current stock feed.
+    query: {type: fd_edit, where: [{field: state, op: eq, value: verified}, {field: availability, op: in, value: [paused, sold_out]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: storefront-desk
+    title: Delivery storefront desk
+    pages:
+      - id: corrections
+        title: Menu corrections
+        widgets:
+          - {id: checked, title: Customer-view matches, kind: stat, metric: verified_changes, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: held, title: Corrections held, kind: stat, metric: waiting_changes, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: discrepant, title: Platform discrepancies, kind: stat, metric: discrepancies, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: pauses, title: Verified unavailable items, kind: stat, metric: stock_pauses, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - id: follow-up
+            title: Approval, result and exception queue
+            kind: queue
+            query: {type: fd_edit, where: [{field: state, op: in, value: [held, approved, discrepancy]}], sort: [{field: updated_at, dir: desc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: exception-review
+    cadence: weekly
+    reads: [waiting_changes, discrepancies]
+    question: Which outlet has repeated source clashes or platform reversions, and what will prevent that next round?
+    who: owner
+    may_change: [Update the intake prompts and add the merchant's evidence requirement to the next agreed scope.]
+  - id: stock-review
+    cadence: after each correction round
+    reads: [verified_changes, stock_pauses]
+    question: Did the kitchen check stock on the agreed local date and could the desk trace each observed change?
+    who: owner
+    may_change: [Shorten or reschedule the next stock review in agreement with that outlet's operator.]

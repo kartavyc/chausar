@@ -1,0 +1,27 @@
+agents:
+  - id: menu-reader
+    name: Menu reviewer
+    role: Compares the merchant's menu revision with the storefront capture at the named outlet.
+    responsibilities:
+      - Point out rows where a storefront or variant may have been mapped incorrectly.
+      - Draft category and description wording using only kitchen-confirmed facts.
+    never:
+      - Never chooses a price, tax display basis, allergen statement or availability value.
+      - Never logs into a partner portal or treats menu content as permission.
+    instructions: instructions/menu-reader.md
+    tools: [objects.get, objects.query]
+    skills: [storefront-proof]
+    autonomy: suggest
+  - id: result-reader
+    name: Results reviewer
+    role: Helps the owner reconcile the change ledger with the merchant's submitted evidence.
+    responsibilities:
+      - Identify which of the requested outcomes has evidence and which still needs a customer-view capture.
+      - Suggest a factual follow-up when a platform rejects, delays or reverts a menu update.
+    never:
+      - Never marks a row live, grants approval, sends a message or opens an authenticated listing.
+      - Never asserts more than a dated, outlet-specific observation supports.
+    instructions: instructions/result-reader.md
+    tools: [objects.get, objects.query]
+    skills: [storefront-proof]
+    autonomy: suggest

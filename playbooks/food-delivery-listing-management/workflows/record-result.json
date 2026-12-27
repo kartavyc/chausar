@@ -1,0 +1,461 @@
+{
+  "id": "record-result",
+  "title": "Record the storefront result",
+  "summary": "Log the merchant's submission and customer-view evidence against the approved record version. Keep unconfirmed results pending.",
+  "definition": {
+    "settings": {"max_running": 1, "when_busy": "queue"},
+    "inputs": [
+      {"id": "edit_id", "label": "Menu item correction ID", "kind": "text", "required": true},
+      {
+        "id": "result",
+        "label": "Result type (pending, rejected or observed)",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "ticket",
+        "label": "Submission ticket or partner response reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "note",
+        "label": "What the merchant reported or differences found",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "after_ref",
+        "label": "Dated evidence reference from this storefront's customer view",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "observed_on",
+        "label": "Observation date in the outlet timezone (YYYY-MM-DD)",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "price_minor",
+        "label": "Customer-view amount in paise (whole number)",
+        "kind": "number",
+        "required": false
+      },
+      {
+        "id": "tax",
+        "label": "Tax display (included, added_in_checkout, no_tax_displayed or unclear)",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "allergens",
+        "label": "Exact allergen disclosure seen (say missing if blank)",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "availability",
+        "label": "Availability seen (available, paused, sold_out or unclear)",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "edit",
+        "kind": "tool",
+        "title": "Read the item and its current version",
+        "config": {"tool": "objects.get", "input": {"id": "{{ trigger.edit_id }}"}},
+        "position": {"x": 300, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "approved",
+        "kind": "condition",
+        "title": "Is this still the authorized item record?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.edit.output.type }}", "op": "eq", "to": "fd_edit"},
+            {"value": "{{ nodes.edit.output.state }}", "op": "eq", "to": "approved"},
+            {"value": "{{ nodes.edit.output.fields.approval_ref }}", "op": "not_empty"},
+            {
+              "value": "{{ nodes.edit.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.approved_version }}"
+            },
+            {"value": "{{ nodes.edit.output.archived }}", "op": "eq", "to": false}
+          ]
+        },
+        "position": {"x": 600, "y": 0}
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the item's storefront",
+        "config": {"tool": "objects.get", "input": {"id": "{{ nodes.edit.output.fields.storefront }}"}},
+        "position": {"x": 900, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "target",
+        "kind": "condition",
+        "title": "Is this still the authorized storefront record?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.round.output.type }}", "op": "eq", "to": "fd_round"},
+            {"value": "{{ nodes.round.output.state }}", "op": "eq", "to": "open"},
+            {
+              "value": "{{ nodes.round.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.round_version }}"
+            },
+            {"value": "{{ nodes.round.output.archived }}", "op": "eq", "to": false}
+          ]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "ticket",
+        "kind": "condition",
+        "title": "Is there an attributable submission or response?",
+        "config": {
+          "rules": [
+            {"value": "{{ trigger.ticket }}", "op": "not_empty"},
+            {"value": "{{ trigger.note }}", "op": "not_empty"}
+          ]
+        },
+        "position": {"x": 0, "y": 180}
+      },
+      {
+        "id": "outcome",
+        "kind": "switch",
+        "title": "Identify the merchant's result",
+        "config": {
+          "value": "{{ trigger.result }}",
+          "cases": [
+            {"id": "pending", "label": "Submission pending", "op": "eq", "to": "pending"},
+            {
+              "id": "rejected",
+              "label": "Platform rejected the change",
+              "op": "eq",
+              "to": "rejected"
+            },
+            {"id": "observed", "label": "Customer view captured", "op": "eq", "to": "observed"}
+          ]
+        },
+        "position": {"x": 300, "y": 180}
+      },
+      {
+        "id": "pending",
+        "kind": "tool",
+        "title": "Keep the ticket and leave the result pending",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "result_ref": "{{ trigger.ticket }}",
+              "result_note": "{{ trigger.note }}",
+              "approved_version": "{{ nodes.edit.output.version + 1 }}",
+              "result_status": "pending"
+            }
+          }
+        },
+        "position": {"x": 600, "y": 180},
+        "on_error": "branch"
+      },
+      {
+        "id": "rejected",
+        "kind": "tool",
+        "title": "Record the platform's rejection",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "result_ref": "{{ trigger.ticket }}",
+              "result_note": "{{ trigger.note }}",
+              "approved_version": "{{ nodes.edit.output.version + 1 }}",
+              "result_status": "rejected"
+            }
+          }
+        },
+        "position": {"x": 900, "y": 180},
+        "on_error": "branch"
+      },
+      {
+        "id": "evidence",
+        "kind": "condition",
+        "title": "Are all customer-view observations present?",
+        "config": {
+          "rules": [
+            {"value": "{{ trigger.after_ref }}", "op": "not_empty"},
+            {"value": "{{ trigger.observed_on }}", "op": "not_empty"},
+            {"value": "{{ trigger.price_minor }}", "op": "gte", "to": 0},
+            {"value": "{{ trigger.tax }}", "op": "not_empty"},
+            {"value": "{{ trigger.allergens }}", "op": "not_empty"},
+            {"value": "{{ trigger.availability }}", "op": "not_empty"}
+          ]
+        },
+        "position": {"x": 1200, "y": 180}
+      },
+      {
+        "id": "visual",
+        "kind": "human",
+        "title": "Compare the approved storefront to the customer view",
+        "config": {
+          "question": "Open {{ trigger.after_ref }} and compare the storefront and variant, category and description. Is the evidence for this exact storefront and SKU?",
+          "details": "Storefront {{ nodes.round.output.fields.storefront_ref }}, SKU {{ nodes.edit.output.fields.sku }}. Observation: {{ trigger.note }}",
+          "choices": [
+            {"id": "matches", "label": "Correct evidence, category and wording match"},
+            {"id": "different", "label": "Correct evidence, but category or wording differs"},
+            {"id": "wrong_target", "label": "Wrong storefront or variant. Keep the item open"}
+          ]
+        },
+        "position": {"x": 0, "y": 360}
+      },
+      {
+        "id": "compare",
+        "kind": "condition",
+        "title": "Do the price, tax, disclosure and availability match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.price_minor }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.menu_price.minor }}"
+            },
+            {
+              "value": "{{ trigger.tax }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.tax_mode }}"
+            },
+            {
+              "value": "{{ trigger.allergens }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.allergen_text }}"
+            },
+            {
+              "value": "{{ trigger.availability }}",
+              "op": "eq",
+              "to": "{{ nodes.edit.output.fields.availability }}"
+            }
+          ]
+        },
+        "position": {"x": 300, "y": 360}
+      },
+      {
+        "id": "match",
+        "kind": "tool",
+        "title": "Keep the verified customer-view values",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "result_ref": "{{ trigger.ticket }}",
+              "result_note": "{{ trigger.note }}",
+              "approved_version": "{{ nodes.edit.output.version + 1 }}",
+              "after_ref": "{{ trigger.after_ref }}",
+              "observed_on": "{{ trigger.observed_on }}",
+              "observed_price": {"minor": "{{ trigger.price_minor }}", "currency": "INR"},
+              "observed_tax": "{{ trigger.tax }}",
+              "observed_allergens": "{{ trigger.allergens }}",
+              "observed_availability": "{{ trigger.availability }}",
+              "result_status": "matches"
+            }
+          }
+        },
+        "position": {"x": 600, "y": 360},
+        "on_error": "branch"
+      },
+      {
+        "id": "mismatch",
+        "kind": "tool",
+        "title": "Keep the differences seen in the customer view",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "result_ref": "{{ trigger.ticket }}",
+              "result_note": "{{ trigger.note }}",
+              "approved_version": "{{ nodes.edit.output.version + 1 }}",
+              "after_ref": "{{ trigger.after_ref }}",
+              "observed_on": "{{ trigger.observed_on }}",
+              "observed_price": {"minor": "{{ trigger.price_minor }}", "currency": "INR"},
+              "observed_tax": "{{ trigger.tax }}",
+              "observed_allergens": "{{ trigger.allergens }}",
+              "observed_availability": "{{ trigger.availability }}",
+              "result_status": "mismatch"
+            }
+          }
+        },
+        "position": {"x": 900, "y": 360},
+        "on_error": "branch"
+      },
+      {
+        "id": "confirmed",
+        "kind": "tool",
+        "title": "Record the verified result",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "confirm_row"
+          }
+        },
+        "position": {"x": 1200, "y": 360},
+        "on_error": "branch"
+      },
+      {
+        "id": "discrepancy",
+        "kind": "tool",
+        "title": "Record the platform discrepancy",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "flag_row"
+          }
+        },
+        "position": {"x": 0, "y": 540},
+        "on_error": "branch"
+      },
+      {
+        "id": "ledger",
+        "kind": "tool",
+        "title": "Prepare the private result record",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "message": "result-ledger"
+          }
+        },
+        "position": {"x": 300, "y": 540}
+      },
+      {
+        "id": "missing",
+        "kind": "end",
+        "title": "Keep the current state. Supply a ticket and attributable evidence before closing",
+        "config": {},
+        "position": {"x": 600, "y": 540}
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The approval is missing or out of date. Check the evidence and the merchant's current approval",
+        "config": {},
+        "position": {"x": 900, "y": 540}
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Open a valid menu item record first",
+        "config": {},
+        "position": {"x": 1200, "y": 540}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Retain the evidence and the private result in the correction round",
+        "config": {},
+        "position": {"x": 0, "y": 720}
+      },
+      {
+        "id": "round_after_observation",
+        "kind": "tool",
+        "title": "Reread the storefront after the evidence review",
+        "config": {"tool": "objects.get", "input": {"id": "{{ nodes.round.output.id }}"}},
+        "position": {"x": 300, "y": 720},
+        "on_error": "branch"
+      },
+      {
+        "id": "storefront_current",
+        "kind": "condition",
+        "title": "Is the merchant mandate unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round_after_observation.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.round.output.version }}"
+            },
+            {
+              "value": "{{ nodes.round_after_observation.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {"x": 600, "y": 720}
+      },
+      {
+        "id": "wording_matches",
+        "kind": "condition",
+        "title": "Did the merchant verify the category and wording?",
+        "config": {"rules": [{"value": "{{ nodes.visual.output.choice }}", "op": "eq", "to": "matches"}]},
+        "position": {"x": 900, "y": 720}
+      }
+    ],
+    "edges": [
+      {"from": "edit", "to": "unavailable", "port": "error"},
+      {"from": "approved", "to": "round", "port": "yes"},
+      {"from": "approved", "to": "stale", "port": "no"},
+      {"from": "round", "to": "stale", "port": "error"},
+      {"from": "target", "to": "ticket", "port": "yes"},
+      {"from": "target", "to": "stale", "port": "no"},
+      {"from": "ticket", "to": "outcome", "port": "yes"},
+      {"from": "ticket", "to": "missing", "port": "no"},
+      {"from": "outcome", "to": "pending", "port": "pending"},
+      {"from": "outcome", "to": "rejected", "port": "rejected"},
+      {"from": "outcome", "to": "evidence", "port": "observed"},
+      {"from": "outcome", "to": "missing", "port": "other"},
+      {"from": "pending", "to": "stale", "port": "error"},
+      {"from": "rejected", "to": "stale", "port": "error"},
+      {"from": "evidence", "to": "visual", "port": "yes"},
+      {"from": "evidence", "to": "missing", "port": "no"},
+      {"from": "visual", "to": "round_after_observation", "port": "matches"},
+      {"from": "visual", "to": "missing", "port": "wrong_target"},
+      {"from": "compare", "to": "match", "port": "yes"},
+      {"from": "compare", "to": "mismatch", "port": "no"},
+      {"from": "match", "to": "stale", "port": "error"},
+      {"from": "mismatch", "to": "stale", "port": "error"},
+      {"from": "confirmed", "to": "stale", "port": "error"},
+      {"from": "discrepancy", "to": "stale", "port": "error"},
+      {"from": "start", "to": "edit"},
+      {"from": "edit", "to": "approved"},
+      {"from": "round", "to": "target"},
+      {"from": "pending", "to": "ledger"},
+      {"from": "rejected", "to": "discrepancy"},
+      {"from": "match", "to": "confirmed"},
+      {"from": "confirmed", "to": "ledger"},
+      {"from": "mismatch", "to": "discrepancy"},
+      {"from": "discrepancy", "to": "ledger"},
+      {"from": "ledger", "to": "done"},
+      {"from": "round_after_observation", "to": "stale", "port": "error"},
+      {"from": "visual", "to": "round_after_observation", "port": "different"},
+      {"from": "round_after_observation", "to": "storefront_current"},
+      {"from": "storefront_current", "to": "wording_matches", "port": "yes"},
+      {"from": "storefront_current", "to": "stale", "port": "no"},
+      {"from": "wording_matches", "to": "compare", "port": "yes"},
+      {"from": "wording_matches", "to": "mismatch", "port": "no"}
+    ]
+  }
+}

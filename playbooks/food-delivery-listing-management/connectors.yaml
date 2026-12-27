@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk reply mailbox
+    why: Prepare an email only for a restaurant that asked for a reply. Every email waits for review.
+    tools: []
+    optional: true
+    manual: Keep the weekly inquiry routine paused if no desk mailbox is connected. Render the first reply and answer only through the channel the restaurant agreed to.

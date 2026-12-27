@@ -1,0 +1,241 @@
+{
+  "id": "queue-restaurants",
+  "title": "Review permissioned restaurant requests",
+  "summary": "Find locally submitted inquiries from restaurants. Review their permission, create one client per reply address and queue a single email for approval.",
+  "definition": {
+    "settings": {"max_running": 1, "when_busy": "queue"},
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "requests",
+        "kind": "tool",
+        "title": "Find up to five restaurants awaiting a first reply",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "fd_intro",
+            "where": [{"field": "state", "op": "eq", "value": "waiting"}],
+            "limit": 5
+          }
+        },
+        "position": {"x": 300, "y": 0}
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each introduction",
+        "config": {"items": "{{ nodes.requests.output.rows }}"},
+        "position": {"x": 600, "y": 0}
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Did the restaurant ask for a reply?",
+        "config": {"rules": [{"value": "{{ item.fields.permission_ref }}", "op": "not_empty"}]},
+        "position": {"x": 900, "y": 0}
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the request before writing",
+        "config": {
+          "question": "Confirm that {{ item.fields.restaurant }} requested one reply at {{ item.fields.email }}.",
+          "details": "{{ item.fields.permission_ref }}",
+          "choices": [
+            {"id": "prepare", "label": "Prepare a reply"},
+            {"id": "hold", "label": "Keep the request in review"}
+          ]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "same",
+        "kind": "tool",
+        "title": "Find the normalized address in the client list",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "fd_client",
+            "where": [{"field": "email", "op": "eq", "value": "{{ item.fields.email | lower }}"}],
+            "limit": 2
+          }
+        },
+        "position": {"x": 0, "y": 180}
+      },
+      {
+        "id": "exists",
+        "kind": "condition",
+        "title": "Is this address already on file?",
+        "config": {"rules": [{"value": "{{ nodes.same.output.total }}", "op": "gt", "to": 0}]},
+        "position": {"x": 300, "y": 180}
+      },
+      {
+        "id": "original",
+        "kind": "condition",
+        "title": "Is it the same inquiry still waiting to be queued?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.same.output.total }}", "op": "eq", "to": 1},
+            {
+              "value": "{{ nodes.same.output.rows.0.fields.introduction }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {"value": "{{ nodes.same.output.rows.0.state }}", "op": "eq", "to": "inquiry"}
+          ]
+        },
+        "position": {"x": 600, "y": 180}
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the restaurant inquiry",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "fd_client",
+            "fields": {
+              "restaurant": "{{ item.fields.restaurant }}",
+              "contact": "{{ item.fields.contact }}",
+              "email": "{{ item.fields.email | lower }}",
+              "introduction": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {"x": 900, "y": 180}
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Read the new or previously created client",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "fd_client",
+            "where": [
+              {"field": "introduction", "op": "eq", "value": "{{ item.id }}"},
+              {"field": "email", "op": "eq", "value": "{{ item.fields.email | lower }}"}
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 1200, "y": 180}
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Is there exactly one client for this request?",
+        "config": {"rules": [{"value": "{{ nodes.client.output.total }}", "op": "eq", "to": 1}]},
+        "position": {"x": 0, "y": 360}
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write the first reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.client.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {"x": 300, "y": 360}
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Queue the exact reply for release approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {"channel": "email", "address": "{{ nodes.client.output.rows.0.fields.email }}"},
+            "from": {"connection_id": "{{ settings.params.desk_mailbox }}"},
+            "about": {"type": "fd_client", "id": "{{ nodes.client.output.rows.0.id }}"},
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The restaurant's request to reply is still on file."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The reply address still matches the request."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {"x": 600, "y": 360}
+      },
+      {
+        "id": "handled",
+        "kind": "tool",
+        "title": "Do not queue a second first reply",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {"installation": "{{ settings.playbook }}", "record": "{{ item.id }}", "event": "handle"}
+        },
+        "position": {"x": 900, "y": 360}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish the inquiry review",
+        "config": {},
+        "position": {"x": 1200, "y": 360}
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Keep the introduction private until the request is confirmed",
+        "config": {},
+        "position": {"x": 0, "y": 540}
+      },
+      {
+        "id": "leave_duplicate",
+        "kind": "end",
+        "title": "Reconcile the duplicate client records before creating another reply",
+        "config": {},
+        "position": {"x": 300, "y": 540}
+      }
+    ],
+    "edges": [
+      {"from": "each", "to": "permission", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "permission", "to": "review", "port": "yes"},
+      {"from": "permission", "to": "leave", "port": "no"},
+      {"from": "review", "to": "same", "port": "prepare"},
+      {"from": "review", "to": "leave", "port": "hold"},
+      {"from": "exists", "to": "original", "port": "yes"},
+      {"from": "exists", "to": "create", "port": "no"},
+      {"from": "original", "to": "client", "port": "yes"},
+      {"from": "original", "to": "handled", "port": "no"},
+      {"from": "unique", "to": "render", "port": "yes"},
+      {"from": "unique", "to": "leave_duplicate", "port": "no"},
+      {"from": "start", "to": "requests"},
+      {"from": "requests", "to": "each"},
+      {"from": "same", "to": "exists"},
+      {"from": "create", "to": "client"},
+      {"from": "client", "to": "unique"},
+      {"from": "render", "to": "queue"},
+      {"from": "queue", "to": "handled"}
+    ]
+  }
+}

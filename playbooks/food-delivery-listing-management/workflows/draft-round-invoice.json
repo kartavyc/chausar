@@ -1,0 +1,109 @@
+{
+  "id": "draft-round-invoice",
+  "title": "Draft the correction invoice",
+  "summary": "Draft the agreed one-off service fee after private handoff. The owner verifies and issues it in Money.",
+  "definition": {
+    "settings": {"max_running": 1, "when_busy": "queue"},
+    "inputs": [
+      {
+        "id": "round_id",
+        "label": "Storefront correction round ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the correction round",
+        "config": {"tool": "objects.get", "input": {"id": "{{ trigger.round_id }}"}},
+        "position": {"x": 300, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Has the merchant received the results ledger?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.round.output.type }}", "op": "eq", "to": "fd_round"},
+            {"value": "{{ nodes.round.output.state }}", "op": "eq", "to": "handed_off"},
+            {"value": "{{ nodes.round.output.fields.close_ref }}", "op": "not_empty"},
+            {"value": "{{ nodes.round.output.fields.customer }}", "op": "not_empty"}
+          ]
+        },
+        "position": {"x": 600, "y": 0}
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Read or prepare the one-off fee in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "closed-round",
+            "record": "{{ nodes.round.output.id }}"
+          }
+        },
+        "position": {"x": 900, "y": 0}
+      },
+      {
+        "id": "needs_details",
+        "kind": "condition",
+        "title": "Are billing details missing?",
+        "config": {
+          "rules": [{"value": "{{ nodes.draft.output.installations.0.problems }}", "op": "not_empty"}]
+        },
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Prepare the private invoice cover note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "message": "invoice-note"
+          }
+        },
+        "position": {"x": 0, "y": 180}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the scope, fee and tax against the draft in Money before issuing",
+        "config": {},
+        "position": {"x": 300, "y": 180}
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Complete the scoped handoff and billing details before drafting",
+        "config": {},
+        "position": {"x": 600, "y": 180}
+      }
+    ],
+    "edges": [
+      {"from": "round", "to": "unavailable", "port": "error"},
+      {"from": "delivered", "to": "draft", "port": "yes"},
+      {"from": "delivered", "to": "unavailable", "port": "no"},
+      {"from": "needs_details", "to": "unavailable", "port": "yes"},
+      {"from": "needs_details", "to": "note", "port": "no"},
+      {"from": "start", "to": "round"},
+      {"from": "round", "to": "delivered"},
+      {"from": "draft", "to": "needs_details"},
+      {"from": "note", "to": "done"}
+    ]
+  }
+}

@@ -1,0 +1,133 @@
+types:
+  - name: fd_intro
+    title: Restaurant introduction
+    plural: Restaurant introductions
+    icon: mail
+    title_field: restaurant
+    description: A locally recorded request for one reply, submitted by the restaurant or passed on with its permission.
+    fields:
+      - {name: restaurant, title: Restaurant name, kind: text, required: true}
+      - {name: contact, title: Contact name, kind: text, required: true, sensitive: true}
+      - {name: email, title: Supplied reply address, kind: email, required: true, sensitive: true}
+      - {name: referral_note, title: Where they asked and what they asked about, kind: text, required: true}
+      - {name: permission_ref, title: Permission evidence reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: waiting, explain: The request needs review.}
+        - {name: handled, explain: A reply is prepared or the engagement was already on file., final: true}
+      transitions:
+        - {from: waiting, event: handle, to: handled, by: [system, owner]}
+
+  - name: fd_client
+    title: Restaurant client
+    plural: Restaurant clients
+    icon: store
+    title_field: restaurant
+    description: An owner relationship. Each authorized storefront is held on a separate correction round.
+    fields:
+      - {name: restaurant, title: Restaurant name, kind: text, required: true}
+      - {name: contact, title: Owner contact name, kind: text, sensitive: true}
+      - {name: email, title: Agreed private reply address, kind: email, sensitive: true}
+      - {name: introduction, title: Original request, kind: relation, to: fd_intro}
+      - {name: storefronts, title: Which outlets and platforms are in scope, kind: text}
+      - {name: source_available, title: Has an owner-authorized menu revision, kind: boolean}
+      - {name: publisher_named, title: Has a named restaurant portal editor, kind: boolean}
+      - {name: kitchen_reviewer, title: Who answers ingredient and cross-contact questions, kind: text}
+      - {name: price_reviewer, title: Who signs the platform price and confirms tax display, kind: text}
+      - {name: outside_scope, title: Requires shared credentials or excluded work, kind: boolean}
+    states:
+      states:
+        - {name: inquiry, explain: The restaurant requested an introduction.}
+        - {name: scoped, explain: The owner has established who and what the correction covers.}
+        - {name: engaged, explain: The scope and fee have been accepted.}
+        - {name: closed, explain: The owner ended or declined the engagement., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, guard: "not empty(fields.storefronts) and not fields.outside_scope", by: [owner]}
+        - {from: scoped, event: agree, to: engaged, guard: "fields.source_available and fields.publisher_named and not empty(fields.kitchen_reviewer) and not empty(fields.price_reviewer)", by: [owner]}
+        - {from: inquiry, event: decline, to: closed, by: [owner]}
+        - {from: scoped, event: decline, to: closed, by: [owner]}
+        - {from: engaged, event: close, to: closed, by: [owner]}
+
+  - name: fd_round
+    title: Storefront correction round
+    plural: Storefront correction rounds
+    icon: clipboard
+    title_field: round_name
+    description: One correction round for one physical outlet, brand and partner storefront. The storefront identifier and source are read at every item approval and result.
+    fields:
+      - {name: round_name, title: Agreed correction round, kind: text, required: true}
+      - {name: client, title: Restaurant client, kind: relation, to: fd_client}
+      - {name: customer, title: Organisation on the invoice, kind: relation, to: organisation}
+      - {name: locality, title: Physical outlet and local timezone, kind: text, required: true}
+      - {name: platform, title: Delivery platform, kind: select, options: [zomato, swiggy], required: true}
+      - {name: storefront_ref, title: Partner storefront identifier, kind: text, required: true}
+      - {name: menu_ref, title: Current authorized menu revision, kind: text}
+      - {name: mandate_ref, title: Named portal editor and approval mandate, kind: text, sensitive: true}
+      - {name: eligibility_ref, title: Merchant confirmation of current eligibility, kind: text, sensitive: true}
+      - {name: scope_ref, title: Accepted scope and fee reference, kind: text}
+      - {name: close_ref, title: Private handoff record listing included and held rows, kind: text}
+    states:
+      states:
+        - {name: intake, explain: The desk is checking authority and scope.}
+        - {name: open, explain: The authorized correction round may be reviewed.}
+        - {name: handed_off, explain: The owner has delivered a ledger and reconciled the scoped rows., final: true}
+        - {name: abandoned, explain: The owner cancelled this round., final: true}
+      transitions:
+        - {from: intake, event: open, to: open, guard: "not empty(fields.menu_ref) and not empty(fields.mandate_ref) and not empty(fields.eligibility_ref) and not empty(fields.scope_ref)", by: [owner]}
+        - {from: intake, event: abandon, to: abandoned, by: [owner]}
+        - {from: open, event: handoff, to: handed_off, guard: "not empty(fields.close_ref)", by: [owner]}
+        - {from: open, event: abandon, to: abandoned, by: [owner]}
+
+  - name: fd_edit
+    title: Menu item correction
+    plural: Menu item corrections
+    icon: list
+    title_field: item_name
+    description: An outlet-scoped before and proposed row for one platform SKU. A new revision supersedes an old row and needs its own approval.
+    fields:
+      - {name: storefront, title: Storefront correction round, kind: relation, to: fd_round, required: true}
+      - {name: sku, title: Partner item or variant identifier, kind: text, required: true}
+      - {name: item_name, title: Dish and variant, kind: text, required: true}
+      - {name: category_name, title: Proposed category, kind: text}
+      - {name: description_text, title: Proposed customer description, kind: long_text}
+      - {name: source_ref, title: Exact revision of authorized menu used for this row, kind: text}
+      - {name: before_ref, title: Dated storefront snapshot reference, kind: text}
+      - {name: prior_listing, title: "Observed prior price, tax display, food disclosure and availability", kind: long_text}
+      - {name: menu_price, title: Proposed customer-displayed item price in INR, kind: money}
+      - {name: tax_mode, title: Owner-confirmed tax display basis, kind: select, options: [included, added_in_checkout, no_tax_displayed, unresolved]}
+      - {name: price_ref, title: Price owner and accountant resolution reference, kind: text, sensitive: true}
+      - {name: allergen_text, title: Exact kitchen-confirmed disclosure, kind: long_text}
+      - {name: kitchen_ref, title: Kitchen sign-off including variants and cross-contact, kind: text, sensitive: true}
+      - {name: availability, title: Desired availability, kind: select, options: [available, paused, sold_out, unresolved]}
+      - {name: stock_ref, title: Stock owner and effective start reference, kind: text}
+      - {name: review_on, title: Local date the availability decision must be checked again, kind: date}
+      - {name: hold_reason, title: Why this row is held or superseded, kind: text}
+      - {name: approval_ref, title: Merchant approval reference for the exact packet, kind: text, sensitive: true}
+      - {name: approved_version, title: Item record version authorized for result capture, kind: integer}
+      - {name: round_version, title: Storefront record version at approval, kind: integer}
+      - {name: result_status, title: Recorded platform result, kind: select, options: [pending, matches, rejected, mismatch]}
+      - {name: result_ref, title: Partner submission ticket or response reference, kind: text}
+      - {name: result_note, title: Operator note about the submission or customer-view check, kind: long_text}
+      - {name: after_ref, title: Dated customer-view snapshot reference, kind: text}
+      - {name: observed_on, title: Observation date in the outlet timezone, kind: date}
+      - {name: observed_price, title: Price seen in customer view, kind: money}
+      - {name: observed_tax, title: Tax basis seen in customer view, kind: text}
+      - {name: observed_allergens, title: Allergen disclosure seen in customer view, kind: long_text}
+      - {name: observed_availability, title: Availability seen in customer view, kind: text}
+    states:
+      states:
+        - {name: draft, explain: Before and proposed values are being checked.}
+        - {name: held, explain: "An authority, fact, duplicate or operator decision blocks approval."}
+        - {name: approved, explain: The merchant approved these exact values. A pending submission is still approved.}
+        - {name: verified, explain: A dated customer view matched and the operator verified the outlet and item., final: true}
+        - {name: discrepancy, explain: The platform rejected the change or the customer view differed., final: true}
+        - {name: superseded, explain: The owner has retired this revision., final: true}
+      transitions:
+        - {from: draft, event: hold, to: held, by: [system, owner]}
+        - {from: held, event: recheck, to: draft, by: [owner]}
+        - {from: draft, event: approve_row, to: approved, guard: "not empty(fields.approval_ref) and fields.approved_version > 0 and fields.round_version > 0", by: [system, owner]}
+        - {from: approved, event: confirm_row, to: verified, guard: "fields.result_status == 'matches' and not empty(fields.after_ref) and not empty(fields.observed_on)", by: [system, owner]}
+        - {from: approved, event: flag_row, to: discrepancy, guard: "fields.result_status == 'mismatch' or fields.result_status == 'rejected'", by: [system, owner]}
+        - {from: draft, event: replace, to: superseded, by: [owner]}
+        - {from: held, event: replace, to: superseded, by: [owner]}
+        - {from: approved, event: replace, to: superseded, by: [owner]}

@@ -1,0 +1,6 @@
+routines:
+  - id: check-introductions
+    title: Review permissioned restaurant requests
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-restaurants}
+    why: Process locally recorded introductions in one review session close to the request, a few at a time.

@@ -1,0 +1,54 @@
+format: 1
+id: food-delivery-listing-management
+version: 1.0.0
+title: Food delivery listing management
+summary: Review changes against an outlet's authorized menu, collect the restaurant's approvals and verify the resulting storefront against its change log.
+category: local-business
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: store
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What desk name should the client see?, sample: Ladle Lane Listing Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which of your mailboxes answers restaurants that requested an introduction?, sample: con_desk, shareable: false}
+  - {id: round_fee, kind: money, question: What fixed fee do you quote for one agreed outlet and platform correction round?, sample: "3000"}
+  - {id: due_days, kind: integer, question: How many days does the customer have to pay the issued invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which GST treatment did your accountant confirm for your service invoices?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate did your accountant confirm for your service invoices?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: What service code did your accountant confirm for your invoices?, required: false}
+  - {id: reverse_charge, kind: boolean, question: Has your accountant confirmed that reverse charge applies to your service invoices?, default: false}
+permissions:
+  - id: permissioned-introductions
+    title: Review each restaurant introduction
+    why: The owner checks the restaurant's invitation and the exact email before release.
+    rule: ask
+    tools: [outreach.start]
+sources:
+  - id: paytm-onboarding
+    title: Delivery platform restaurant onboarding guide
+    publisher: Paytm for Business
+    url: https://business.paytm.com/blog/?p=9007
+    review_by: "2027-06-30"
+    supports: The supplied secondary research describes onboarding materials including menus and images, and differing photo guidance that the merchant should verify.
+  - id: partner-policy
+    title: Restaurant partner policy for a named programme
+    publisher: Eternal
+    url: https://www.eternal.com/policies/zomaland/restaurant-partner-policy
+    review_by: "2027-06-30"
+    supports: The supplied research identifies this as a place to check merchant obligations for the programme. Confirm scope and current partner terms with the restaurant.
+  - id: promotion-coverage
+    title: Reporting on restaurants alleging unwanted promotions
+    publisher: Outlook Business
+    url: https://www.outlookbusiness.com/start-up/news/restaurants-allege-zomato-swiggy-charge-them-for-ads-discounts-without-consent
+    review_by: "2027-06-30"
+    supports: Reported restaurant disputes over ad and discount charges explain why this offer requires separate authority for any promotion.
+  - id: setup-agency
+    title: Listing setup service
+    publisher: Sparksol
+    url: https://sparksol-site.pages.dev/services/delivery-platforms
+    review_by: "2027-06-30"
+    supports: The supplied research records an advertised one-time setup quote of INR 5,999 for onboarding and menu entry, separate from ongoing care.
+changes:
+  - "1.0.0: outlet-specific menu sources, human review of sensitive fields and evidence-backed listing results."

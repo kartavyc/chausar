@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: closed-round
+    title: Accepted storefront correction round
+    every: once
+    for: {type: fd_round, bill_to: customer, if: "state == 'handed_off' and not empty(fields.close_ref)"}
+    components: [correction]
+    message: invoice-note
+    approval: true
+terms: Draft the agreed fee after the results handoff. Match the scope and recorded fee to the draft before issuing through Money.
+late:
+  - Check with the restaurant's bill contact after the due date using the agreed private channel.
+  - Keep unresolved charges under review with the owner while collecting evidence for the disputed line.
+disputes: Compare the accepted storefront scope and fee with the delivered ledger. Have the owner correct the invoice if the evidence supports the dispute.
+tax: The desk's accountant decides its invoice treatment independently of the merchant's menu tax and display basis.

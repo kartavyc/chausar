@@ -1,0 +1,125 @@
+id: canal-yard
+title: Review an authorized row, capture results and bill the agreed storefront
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/canal-yard.yaml]
+steps:
+  - economics: {expect: {booked_minutes: 144, round_cost: 1400, contribution: 1600}}
+  - qualify: {record: canal-client, expect: {tier: ready, points: 7}}
+  - render: {message: intake, record: canal-client, expect: {contains: [Canal Yard Kitchen, "₹3,000", "cross-contact"]}}
+  - workflow: {id: queue-restaurants, choices: {review: prepare}, expect: {}}
+  - sent: {expect: 0}
+  - approve: {expect: 1, to: mira@juniper-steam.example}
+  - sent: {expect: 1}
+  - workflow: {id: queue-restaurants, expect: {}}
+  - call: {op: sandbox.outbox, input: {to: mira@juniper-steam.example}, expect: {output: {count: 1}}}
+  - check: {id: outlet_ready, record: canal-round, expect: pass}
+  - check: {id: source_current, record: canal-millet, expect: pass}
+  - check: {id: human_decisions, record: canal-millet, expect: pass}
+  - check: {id: stock_window, record: canal-millet, expect: pass}
+  - render:
+      message: edit-packet
+      record: canal-millet
+      expect: {contains: [Canal Yard, S-41, CY-D17, "₹265", "Contains sesame", paused], absent: [S-42, "₹240"]}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:canal-millet"}, expect: {}}
+  - workflow:
+      id: record-result
+      input: {edit_id: "$fixture:canal-millet", result: pending, ticket: PREMATURE, note: The approval has not been given.}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:canal-millet"}, expect: {output: {state: draft}}}
+  - workflow:
+      id: review-edit
+      input: {edit_id: "$fixture:canal-millet", approval_ref: CY-APPROVAL-17}
+      choices: {approve: confirm}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:canal-millet"}, expect: {output: {state: approved, fields: {approval_ref: CY-APPROVAL-17}}}}
+  - workflow:
+      id: record-result
+      input: {edit_id: "$fixture:canal-millet", result: pending, ticket: CY-771, note: Merchant submitted this row at 14:05 IST.}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:canal-millet"}, expect: {output: {state: approved, fields: {result_ref: CY-771, result_status: pending}}}}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:canal-millet", approval_ref: REPLAY}, expect: {}}
+  - next_day: {days: 1}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:canal-millet", approval_ref: SECOND-REPLAY}, expect: {}}
+  - sent: {expect: 1}
+  - workflow:
+      id: record-result
+      input:
+        edit_id: "$fixture:canal-millet"
+        result: observed
+        ticket: CY-771
+        note: The Canal Yard customer view matched the agreed category and description the next morning.
+        after_ref: CY-S41-B07-AFTER
+        observed_on: "2026-12-17"
+        price_minor: 26500
+        tax: included
+        allergens: Contains sesame. Prepared in a kitchen that also handles peanuts.
+        availability: paused
+      choices: {visual: matches}
+      expect: {}
+  - call:
+      op: objects.get
+      input: {id: "$fixture:canal-millet"}
+      expect: {output: {state: verified, fields: {approval_ref: CY-APPROVAL-17, result_ref: CY-771, after_ref: CY-S41-B07-AFTER, result_status: matches, observed_price: {minor: 26500, currency: INR}}}}
+  - call:
+      op: playbooks.render
+      input: {message: result-ledger, record: "$fixture:canal-millet", installation: "$installation"}
+      expect: {output: {subject: "Lemon millet bowl | Canal Yard, Pune (Asia/Kolkata) | listing result"}}
+  - workflow: {id: record-result, input: {edit_id: "$fixture:canal-millet", result: pending, ticket: SUPERSEDED-REQUEST, note: Replayed result after verification.}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:canal-millet"}, expect: {output: {state: verified, fields: {result_ref: CY-771, result_status: matches}}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: verified_changes, record: "$fixture:canal-round", from: "2026-12-16", to: "2026-12-17"}, expect: {output: {value: 1}}}
+  - render:
+      message: edit-packet
+      record: mill-millet
+      expect: {contains: [Mill Court, S-42, MC-D9, "₹240", available], absent: [CY-D17, "₹265"]}
+  - workflow:
+      id: review-edit
+      input: {edit_id: "$fixture:mill-millet", approval_ref: MC-APPROVAL-9}
+      choices: {approve: confirm}
+      expect: {}
+  - workflow:
+      id: record-result
+      input:
+        edit_id: "$fixture:mill-millet"
+        result: observed
+        ticket: MC-38
+        note: The screenshot shows the Canal Yard location. It cannot close the Mill Court row.
+        after_ref: CY-S41-B07-AFTER
+        observed_on: "2026-12-17"
+        price_minor: 26500
+        tax: included
+        allergens: Contains sesame. Prepared in a kitchen that also handles peanuts.
+        availability: paused
+      choices: {visual: wrong_target}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:mill-millet"}, expect: {output: {state: approved}}}
+  - workflow:
+      id: record-result
+      input: {edit_id: "$fixture:mill-millet", result: rejected, ticket: MC-38, note: The merchant received a platform rejection for the Mill Court category.}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:mill-millet"}, expect: {output: {state: discrepancy, fields: {result_status: rejected, result_ref: MC-38}}}}
+  - call:
+      op: playbooks.render
+      input: {message: result-ledger, record: "$fixture:mill-millet", installation: "$installation"}
+      expect: {output: {subject: "Lemon millet bowl | Mill Court, Pune (Asia/Kolkata) | listing result"}}
+  - call:
+      op: objects.create
+      input: {type: organisation, fields: {name: Canal Yard Kitchens, address: "14 Example Steps, Pune 411001"}}
+      expect: {output: {title: Canal Yard Kitchens}}
+  - call:
+      op: objects.update
+      input: {id: "$fixture:canal-round", fields: {customer: "$record:organisation:Canal Yard Kitchens", close_ref: CY-HANDOFF-1}}
+      expect: {output: {fields: {close_ref: CY-HANDOFF-1}}}
+  - call: {op: objects.move, input: {id: "$fixture:canal-round", event: handoff}, expect: {output: {state: handed_off}}}
+  - next_day: {days: 15}
+  - workflow: {id: draft-round-invoice, input: {round_id: "$fixture:canal-round"}, expect: {}}
+  - workflow: {id: draft-round-invoice, input: {round_id: "$fixture:canal-round"}, expect: {}}
+  - call:
+      op: objects.query
+      input: {type: invoice, where: [{field: state, op: eq, value: draft}]}
+      expect: {output: {total: 1, rows: [{state: draft, fields: {total: {minor: 300000, currency: INR}}}]}}
+  - call:
+      op: playbooks.render
+      input: {message: invoice-note, record: "$fixture:canal-round", installation: "$installation"}
+      expect: {output: {subject: "Invoice for Canal Yard December corrections"}}
+  - sent: {expect: 1}

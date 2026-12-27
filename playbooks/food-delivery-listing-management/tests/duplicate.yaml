@@ -1,0 +1,44 @@
+id: saffron-overlap
+title: Reject a duplicate SKU, detect price drift and refuse stale approval after a menu edit
+kind: duplicate
+fixtures: [fixtures/saffron.yaml]
+steps:
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:double-a", approval_ref: TWO-DRAFTS}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:double-a"}, expect: {output: {state: held, fields: {hold_reason: "More than one open round for the storefront or actionable row for this item exists. Reconcile the duplicates."}}}}
+  - call: {op: objects.move, input: {id: "$fixture:double-b", event: replace}, expect: {output: {state: superseded}}}
+  - call: {op: objects.move, input: {id: "$fixture:double-a", event: recheck}, expect: {output: {state: draft}}}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:double-a", approval_ref: SS-DECISION}, choices: {approve: hold}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:double-a"}, expect: {output: {state: held, fields: {hold_reason: "The owner withheld approval. Confirm the exact amended packet with the restaurant before rechecking."}}}}
+  - call: {op: objects.move, input: {id: "$fixture:double-a", event: recheck}, expect: {output: {state: draft}}}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:double-a", approval_ref: SS-APR-13}, choices: {approve: confirm}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:double-a"}, expect: {output: {state: approved}}}
+  - call: {op: objects.update, input: {id: "$fixture:double-a", fields: {description_text: New wording supplied after the approval.}}, expect: {output: {fields: {description_text: New wording supplied after the approval.}}}}
+  - workflow: {id: record-result, input: {edit_id: "$fixture:double-a", result: pending, ticket: STALE-ITEM, note: Merchant supplies a late response.}, expect: {}}
+  - call: {op: objects.query, input: {type: fd_edit, where: [{field: result_ref, op: eq, value: STALE-ITEM}]}, expect: {output: {total: 0}}}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:drift", approval_ref: SS-APR-10}, choices: {approve: confirm}, expect: {}}
+  - workflow:
+      id: record-result
+      input:
+        edit_id: "$fixture:drift"
+        result: observed
+        ticket: SS-SUB-5
+        note: The customer view retained the old item price.
+        after_ref: SS-S67-R5-AFTER
+        observed_on: "2027-01-01"
+        price_minor: 13000
+        tax: included
+        allergens: Prepared on equipment that also handles cashews.
+        availability: available
+      choices: {visual: matches}
+      expect: {}
+  - call: {op: objects.get, input: {id: "$fixture:drift"}, expect: {output: {state: discrepancy, fields: {result_status: mismatch, observed_price: {minor: 13000, currency: INR}}}}}
+  - call:
+      op: playbooks.render
+      input: {message: result-ledger, record: "$fixture:drift", installation: "$installation"}
+      expect: {output: {subject: "Shallot rice, large | Saffron Stair, Pune (Asia/Kolkata) | listing result"}}
+  - workflow: {id: review-edit, input: {edit_id: "$fixture:changed", approval_ref: SS-APR-11}, choices: {approve: confirm}, expect: {}}
+  - call: {op: objects.get, input: {id: "$fixture:changed"}, expect: {output: {state: approved}}}
+  - call: {op: objects.update, input: {id: "$fixture:stair-round", fields: {menu_ref: SS-8}}, expect: {output: {fields: {menu_ref: SS-8}}}}
+  - workflow: {id: record-result, input: {edit_id: "$fixture:changed", result: pending, ticket: STALE-1, note: Merchant supplies a late response.}, expect: {}}
+  - call: {op: objects.query, input: {type: fd_edit, where: [{field: result_ref, op: eq, value: STALE-1}]}, expect: {output: {total: 0}}}
+  - sent: {expect: 0}

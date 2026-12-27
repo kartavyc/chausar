@@ -1,0 +1,60 @@
+note: Fictional missing-authority, price, food and stock evidence.
+records:
+  - ref: cardamom-client
+    type: fd_client
+    state: engaged
+    fields: {restaurant: Cardamom Quay Kitchen, storefronts: "Quay, Zomato Q-81", source_available: true, publisher_named: true, kitchen_reviewer: Chef, price_reviewer: Owner}
+  - ref: quay-round
+    type: fd_round
+    state: open
+    fields: {round_name: Cardamom Quay corrections, client: cardamom-client, locality: "Quay, Pune (Asia/Kolkata)", platform: zomato, storefront_ref: Q-81, menu_ref: CQ-7, mandate_ref: CQ-M1, eligibility_ref: CQ-EL, scope_ref: CQ-R4}
+  - ref: off-source
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: quay-round
+      sku: FRITTER-8
+      item_name: Blue corn fritters
+      category_name: Sides
+      description_text: Corn and coriander fritters.
+      source_ref: DIFFERENT-OUTLET
+      before_ref: CQ-S81-B1
+      prior_listing: Listed as seasonal.
+  - ref: missing-humans
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: quay-round
+      sku: SOUP-6
+      item_name: Cardamom squash soup
+      category_name: Soups
+      description_text: Squash soup with toasted coriander.
+      source_ref: CQ-7
+      before_ref: CQ-S81-S6
+      prior_listing: Listed at 180 rupees, tax display unclear.
+      tax_mode: unresolved
+      availability: unresolved
+  - ref: expired-stock
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: quay-round
+      sku: RICE-3
+      item_name: Green pea rice
+      category_name: Rice
+      description_text: Steamed rice with peas and toasted fennel.
+      source_ref: CQ-7
+      before_ref: CQ-S81-R3
+      prior_listing: The festive side is still marked available.
+      menu_price: 120
+      tax_mode: included
+      price_ref: CQ-FIN-7
+      allergen_text: Prepared on equipment that also handles cashews.
+      kitchen_ref: CQ-CHEF-9
+      availability: sold_out
+      stock_ref: CQ-STOCK-09
+      review_on: "2026-12-14"
+  - ref: no-invitation
+    type: fd_intro
+    state: waiting
+    fields: {restaurant: Bramble Helm Kitchen, contact: Devon, email: desk@bramble-helm.example, referral_note: the winter pop-up planning table}

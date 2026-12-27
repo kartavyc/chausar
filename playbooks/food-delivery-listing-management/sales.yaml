@@ -1,0 +1,99 @@
+channels:
+  - id: suppliers-and-photographers
+    title: Introductions from local suppliers and food photographers
+    why: A photographer or supplier often hears that a new outlet's menu is about to change.
+    steps:
+      - Ask contacts you already work with to invite interested restaurant owners to request a listing review.
+      - Record the owner-approved intro in Restaurant introductions. The weekly queue finds it and prepares one reply after you confirm the evidence.
+    limits:
+      - Only contact a restaurant when its named recipient asked for a reply or gave the introducer express permission.
+      - Take at most one first reply per private address and skip silent recipients.
+    needs: [mail]
+    messages: [first-reply]
+  - id: owner-groups
+    title: Independent restaurant events and owner groups
+    why: A new kitchen or seasonal menu often comes up when owners talk about operations.
+    steps:
+      - Post an invitation to show one mismatched listing row only where the organiser permits it.
+      - Ask owners who request the review to give the storefront and a private address. Record each request in the same permissioned queue.
+    limits:
+      - Follow the organiser's rules and use a private channel only in response to a request.
+      - Take no member directory, bulk list or platform login.
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: trace-introduction
+    step: Write down the restaurant, recipient, private address, introduction context and reference showing permission.
+    source: The restaurant's own message or a referral in which the restaurant asked for one reply.
+    fills: [fd_intro.restaurant, fd_intro.contact, fd_intro.email, fd_intro.referral_note, fd_intro.permission_ref]
+    rule: A third party's suggestion with no permission from the restaurant stays untouched.
+  - id: identify-storefronts
+    step: Record which physical outlets need attention and the intended platform storefront for each.
+    source: The prospect's intake and the identifiers their editor supplies.
+    fills: [fd_client.storefronts, fd_client.publisher_named]
+    rule: Treat two brands or platform IDs at the same address as different storefronts.
+  - id: find-accountable-people
+    step: Ask who manages the menu revision, who makes the price decision and who checks ingredients at each kitchen.
+    source: The merchant's own answer in the scope call and the written confirmation they supply afterward.
+    fills: [fd_client.source_available, fd_client.kitchen_reviewer, fd_client.price_reviewer, fd_client.outside_scope]
+    rule: If a requested change depends on nobody we can identify, do not score it as ready.
+qualification:
+  type: fd_client
+  rules:
+    - {id: revision, when: "fields.source_available", points: 3, reason: The owner can provide an authorized menu revision.}
+    - {id: operator, when: "fields.publisher_named", points: 2, reason: A named manager can apply approved changes from the merchant's dashboard.}
+    - {id: approvers, when: "not empty(fields.kitchen_reviewer) and not empty(fields.price_reviewer)", points: 2, reason: The important exceptions have accountable humans.}
+  disqualify:
+    - {id: unsafe-scope, when: "fields.outside_scope", reason: "They require shared credentials, invented photos or other work outside the agreed service."}
+  tiers:
+    - {id: ready, min: 7, action: Scope one paid storefront correction round and agree the intake.}
+    - {id: clarify, min: 3, action: "Ask which approver, source or operator is missing."}
+    - {id: wait, min: 0, action: Leave the inquiry open until the restaurant can verify the storefront and nominate its people.}
+process:
+  - id: inquiry
+    state: fd_client.inquiry
+    goal: Identify one real outlet problem with permission to reply.
+    owner: owner
+    actions: [Review the invitation and ask which item regularly drifts out of date.]
+    messages: [first-reply]
+    wait_days: 10
+    if_silent: decline
+    exit: Record the proposed scope or close the inquiry. A silent recipient receives no second message.
+  - id: scope
+    state: fd_client.scoped
+    goal: Agree the storefront, item scope and rate before a round starts.
+    owner: owner
+    actions: [Share the intake document in the agreed private channel and complete the authority fields.]
+    messages: [intake]
+    wait_days: 7
+    exit: Record explicit scope acceptance after the people and source are confirmed. Otherwise leave the work on hold.
+  - id: engaged
+    state: fd_client.engaged
+    goal: Hand the owner a traceable record for each outlet and platform scoped.
+    owner: owner
+    actions: [Check the storefront ledger with the manager and confirm the remaining items and their next review dates.]
+    messages: [result-ledger]
+    wait_days: 30
+    exit: Agree a separately scoped next round or close the engagement.
+onboarding:
+  type: fd_client
+  message: intake
+  form:
+    - {field: storefronts, label: In-scope outlets and storefront IDs, valid: "not empty(value)", sample: "Canal Yard, Swiggy S-41", missing: "Name the physical kitchen, platform and storefront ID."}
+    - {field: source_available, label: Authorized menu revision available, valid: "value == true", sample: true, missing: Provide an owner-authorized menu revision for this storefront.}
+    - {field: publisher_named, label: A named editor controls the storefront, valid: "value == true", sample: true, missing: Name the person who can edit and check this storefront.}
+    - {field: kitchen_reviewer, label: Who confirms ingredients and allergens, valid: "not empty(value)", sample: Kitchen lead, missing: Give the role or name of the kitchen lead who can confirm the exact disclosure.}
+    - {field: price_reviewer, label: Who confirms platform price and tax display, valid: "not empty(value)", sample: Operations manager and accountant, missing: Identify who owns pricing and can confirm the basis with the accountant.}
+  required:
+    - {id: authorized-revision, what: Current menu revision and dated customer-view capture for each storefront., why: A change needs a source and an observed baseline at the same location., how: Supply references and the agreed values privately., until: The round stays in intake.}
+    - {id: editor-and-eligibility, what: Merchant's confirmation of eligibility and of its portal editor., why: The merchant must be able to perform and check its own change., how: Confirm who controls that outlet and keep sensitive onboarding evidence in the merchant's systems., until: No item is approved for portal work.}
+retention:
+  - id: health-check
+    when: "state == 'engaged'"
+    every: month
+    action: Review the stock recheck dates and unresolved platform references with the manager. Ask whether the most recent menu cycle needs a new, separately scoped round.
+upsell:
+  - id: second-storefront
+    when: "state == 'engaged' and fields.publisher_named"
+    every: once
+    action: Offer a separate reconciliation for the next outlet using its own authorized menu and manager. Quote its scope and rate before work.

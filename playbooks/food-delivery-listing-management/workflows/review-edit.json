@@ -1,0 +1,523 @@
+{
+  "id": "review-edit",
+  "title": "Review a menu item",
+  "summary": "Check an exact outlet, menu revision and SKU before showing the restaurant's approved change packet to the desk owner.",
+  "main": true,
+  "definition": {
+    "settings": {"max_running": 1, "when_busy": "queue"},
+    "inputs": [
+      {"id": "edit_id", "label": "Menu item correction ID", "kind": "text", "required": true},
+      {
+        "id": "approval_ref",
+        "label": "Merchant's written approval reference for this exact row",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "edit",
+        "kind": "tool",
+        "title": "Read the selected menu item record",
+        "config": {"tool": "objects.get", "input": {"id": "{{ trigger.edit_id }}"}},
+        "position": {"x": 300, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "draft",
+        "kind": "condition",
+        "title": "Is this a draft menu item?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.edit.output.type }}", "op": "eq", "to": "fd_edit"},
+            {"value": "{{ nodes.edit.output.state }}", "op": "eq", "to": "draft"}
+          ]
+        },
+        "position": {"x": 600, "y": 0}
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the exact storefront round",
+        "config": {"tool": "objects.get", "input": {"id": "{{ nodes.edit.output.fields.storefront }}"}},
+        "position": {"x": 900, "y": 0},
+        "on_error": "branch"
+      },
+      {
+        "id": "proper_round",
+        "kind": "condition",
+        "title": "Is the linked record a correction round?",
+        "config": {"rules": [{"value": "{{ nodes.round.output.type }}", "op": "eq", "to": "fd_round"}]},
+        "position": {"x": 1200, "y": 0}
+      },
+      {
+        "id": "outlet",
+        "kind": "tool",
+        "title": "Check merchant authority and storefront identity",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "check": "outlet_ready"
+          }
+        },
+        "position": {"x": 0, "y": 180}
+      },
+      {
+        "id": "outlet_passes",
+        "kind": "condition",
+        "title": "Does the storefront have a current mandate?",
+        "config": {"rules": [{"value": "{{ nodes.outlet.output.pass }}", "op": "eq", "to": true}]},
+        "position": {"x": 300, "y": 180}
+      },
+      {
+        "id": "client",
+        "kind": "tool",
+        "title": "Read the merchant engagement",
+        "config": {"tool": "objects.get", "input": {"id": "{{ nodes.round.output.fields.client }}"}},
+        "position": {"x": 600, "y": 180},
+        "on_error": "branch"
+      },
+      {
+        "id": "engaged",
+        "kind": "condition",
+        "title": "Has the restaurant agreed to this service?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.client.output.type }}", "op": "eq", "to": "fd_client"},
+            {"value": "{{ nodes.client.output.state }}", "op": "eq", "to": "engaged"}
+          ]
+        },
+        "position": {"x": 900, "y": 180}
+      },
+      {
+        "id": "rounds",
+        "kind": "tool",
+        "title": "Look for overlapping open rounds for this storefront",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "fd_round",
+            "where": [
+              {"field": "state", "op": "eq", "value": "open"},
+              {"field": "platform", "op": "eq", "value": "{{ nodes.round.output.fields.platform }}"},
+              {
+                "field": "storefront_ref",
+                "op": "eq",
+                "value": "{{ nodes.round.output.fields.storefront_ref }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 1200, "y": 180}
+      },
+      {
+        "id": "single_round",
+        "kind": "condition",
+        "title": "Is this the sole open round for the storefront?",
+        "config": {"rules": [{"value": "{{ nodes.rounds.output.total }}", "op": "eq", "to": 1}]},
+        "position": {"x": 0, "y": 360}
+      },
+      {
+        "id": "duplicates",
+        "kind": "tool",
+        "title": "Look for overlapping rows for this exact SKU",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "fd_edit",
+            "where": [
+              {"field": "storefront", "op": "eq", "value": "{{ nodes.round.output.id }}"},
+              {"field": "sku", "op": "eq", "value": "{{ nodes.edit.output.fields.sku }}"},
+              {"field": "state", "op": "in", "value": ["draft", "held", "approved"]}
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 300, "y": 360}
+      },
+      {
+        "id": "one_row",
+        "kind": "condition",
+        "title": "Is this the sole actionable version of the row?",
+        "config": {"rules": [{"value": "{{ nodes.duplicates.output.total }}", "op": "eq", "to": 1}]},
+        "position": {"x": 600, "y": 360}
+      },
+      {
+        "id": "source",
+        "kind": "tool",
+        "title": "Check the authorized menu and before capture",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "check": "source_current"
+          }
+        },
+        "position": {"x": 900, "y": 360}
+      },
+      {
+        "id": "source_passes",
+        "kind": "condition",
+        "title": "Do the source and baseline match the storefront?",
+        "config": {"rules": [{"value": "{{ nodes.source.output.pass }}", "op": "eq", "to": true}]},
+        "position": {"x": 1200, "y": 360}
+      },
+      {
+        "id": "decisions",
+        "kind": "tool",
+        "title": "Check that humans decided price, tax and allergens",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "check": "human_decisions"
+          }
+        },
+        "position": {"x": 0, "y": 540}
+      },
+      {
+        "id": "facts_clear",
+        "kind": "condition",
+        "title": "Are the sensitive menu values supported?",
+        "config": {"rules": [{"value": "{{ nodes.decisions.output.pass }}", "op": "eq", "to": true}]},
+        "position": {"x": 300, "y": 540}
+      },
+      {
+        "id": "availability",
+        "kind": "tool",
+        "title": "Check the outlet's review date and stock decision",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "check": "stock_window"
+          }
+        },
+        "position": {"x": 600, "y": 540}
+      },
+      {
+        "id": "stock_clear",
+        "kind": "condition",
+        "title": "Is the stock decision current?",
+        "config": {"rules": [{"value": "{{ nodes.availability.output.pass }}", "op": "eq", "to": true}]},
+        "position": {"x": 900, "y": 540}
+      },
+      {
+        "id": "packet",
+        "kind": "tool",
+        "title": "Show the exact proposed storefront correction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "message": "edit-packet"
+          }
+        },
+        "position": {"x": 1200, "y": 540}
+      },
+      {
+        "id": "has_approval",
+        "kind": "condition",
+        "title": "Was the merchant's approval reference supplied?",
+        "config": {"rules": [{"value": "{{ trigger.approval_ref }}", "op": "not_empty"}]},
+        "position": {"x": 0, "y": 720}
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Confirm merchant approval of the packet",
+        "config": {
+          "question": "Check that the merchant approved this exact storefront, variant, wording, tax display, price and stock window. Evidence reference: {{ trigger.approval_ref }}",
+          "details": "{{ nodes.packet.output.body }}",
+          "choices": [
+            {"id": "confirm", "label": "Record approval for this row"},
+            {"id": "hold", "label": "Hold this row"}
+          ]
+        },
+        "position": {"x": 300, "y": 720}
+      },
+      {
+        "id": "round_again",
+        "kind": "tool",
+        "title": "Reread the storefront after the approval question",
+        "config": {"tool": "objects.get", "input": {"id": "{{ nodes.round.output.id }}"}},
+        "position": {"x": 600, "y": 720},
+        "on_error": "branch"
+      },
+      {
+        "id": "round_fresh",
+        "kind": "condition",
+        "title": "Is the storefront still the version shown for approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round_again.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.round.output.version }}"
+            }
+          ]
+        },
+        "position": {"x": 900, "y": 720}
+      },
+      {
+        "id": "preserve",
+        "kind": "tool",
+        "title": "Record the merchant approval and its item and storefront versions",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "approval_ref": "{{ trigger.approval_ref }}",
+              "approved_version": "{{ nodes.edit.output.version + 2 }}",
+              "round_version": "{{ nodes.round.output.version }}",
+              "hold_reason": ""
+            }
+          }
+        },
+        "position": {"x": 1200, "y": 720},
+        "on_error": "branch"
+      },
+      {
+        "id": "approve_row",
+        "kind": "tool",
+        "title": "Move the approved item to the manual portal queue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "approve_row"
+          }
+        },
+        "position": {"x": 0, "y": 900},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_source",
+        "kind": "tool",
+        "title": "Record the reason this row is held",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "hold_reason": "Use the current authorized menu revision and dated before capture for an open, authorized storefront round."
+            }
+          }
+        },
+        "position": {"x": 300, "y": 900},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_duplicate",
+        "kind": "tool",
+        "title": "Record the reason this row is held",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "hold_reason": "More than one open round for the storefront or actionable row for this item exists. Reconcile the duplicates."
+            }
+          }
+        },
+        "position": {"x": 600, "y": 900},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_decisions",
+        "kind": "tool",
+        "title": "Record the reason this row is held",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "hold_reason": "Ask the price owner and accountant to confirm amount and tax display and the kitchen lead to confirm the exact disclosure."
+            }
+          }
+        },
+        "position": {"x": 900, "y": 900},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_stock",
+        "kind": "tool",
+        "title": "Record the reason this row is held",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "hold_reason": "Get the outlet's current stock decision, effective time and a valid check date."
+            }
+          }
+        },
+        "position": {"x": 1200, "y": 900},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_owner",
+        "kind": "tool",
+        "title": "Record the reason this row is held",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edit.output.id }}",
+            "version": "{{ nodes.edit.output.version }}",
+            "fields": {
+              "hold_reason": "The owner withheld approval. Confirm the exact amended packet with the restaurant before rechecking."
+            }
+          }
+        },
+        "position": {"x": 0, "y": 1080},
+        "on_error": "branch"
+      },
+      {
+        "id": "hold_row",
+        "kind": "tool",
+        "title": "Hold the draft for the responsible person",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {"x": 300, "y": 1080},
+        "on_error": "branch"
+      },
+      {
+        "id": "await_approval",
+        "kind": "end",
+        "title": "Use the private packet to obtain written approval and rerun with its reference",
+        "config": {},
+        "position": {"x": 600, "y": 1080}
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The record changed during review. Open the current revision and ask for a new decision",
+        "config": {},
+        "position": {"x": 900, "y": 1080}
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Open a valid menu item record before running this workflow",
+        "config": {},
+        "position": {"x": 1200, "y": 1080}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish review. Portal changes stay with the named merchant editor",
+        "config": {},
+        "position": {"x": 0, "y": 1260}
+      },
+      {
+        "id": "refresh_stock",
+        "kind": "tool",
+        "title": "Check that the outlet’s stock window still holds after approval",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edit.output.id }}",
+            "check": "stock_window"
+          }
+        },
+        "position": {"x": 300, "y": 1260}
+      },
+      {
+        "id": "stock_fresh",
+        "kind": "condition",
+        "title": "Has the review date elapsed while waiting?",
+        "config": {"rules": [{"value": "{{ nodes.refresh_stock.output.pass }}", "op": "eq", "to": true}]},
+        "position": {"x": 600, "y": 1260}
+      }
+    ],
+    "edges": [
+      {"from": "edit", "to": "unavailable", "port": "error"},
+      {"from": "draft", "to": "round", "port": "yes"},
+      {"from": "draft", "to": "done", "port": "no"},
+      {"from": "round", "to": "hold_source", "port": "error"},
+      {"from": "proper_round", "to": "outlet", "port": "yes"},
+      {"from": "proper_round", "to": "hold_source", "port": "no"},
+      {"from": "outlet_passes", "to": "client", "port": "yes"},
+      {"from": "outlet_passes", "to": "hold_source", "port": "no"},
+      {"from": "client", "to": "hold_source", "port": "error"},
+      {"from": "engaged", "to": "rounds", "port": "yes"},
+      {"from": "engaged", "to": "hold_source", "port": "no"},
+      {"from": "single_round", "to": "duplicates", "port": "yes"},
+      {"from": "single_round", "to": "hold_duplicate", "port": "no"},
+      {"from": "one_row", "to": "source", "port": "yes"},
+      {"from": "one_row", "to": "hold_duplicate", "port": "no"},
+      {"from": "source_passes", "to": "decisions", "port": "yes"},
+      {"from": "source_passes", "to": "hold_source", "port": "no"},
+      {"from": "facts_clear", "to": "availability", "port": "yes"},
+      {"from": "facts_clear", "to": "hold_decisions", "port": "no"},
+      {"from": "stock_clear", "to": "packet", "port": "yes"},
+      {"from": "stock_clear", "to": "hold_stock", "port": "no"},
+      {"from": "has_approval", "to": "approve", "port": "yes"},
+      {"from": "has_approval", "to": "await_approval", "port": "no"},
+      {"from": "approve", "to": "round_again", "port": "confirm"},
+      {"from": "approve", "to": "hold_owner", "port": "hold"},
+      {"from": "round_again", "to": "stale", "port": "error"},
+      {"from": "round_fresh", "to": "refresh_stock", "port": "yes"},
+      {"from": "round_fresh", "to": "stale", "port": "no"},
+      {"from": "preserve", "to": "stale", "port": "error"},
+      {"from": "approve_row", "to": "stale", "port": "error"},
+      {"from": "hold_source", "to": "stale", "port": "error"},
+      {"from": "hold_source", "to": "hold_row"},
+      {"from": "hold_duplicate", "to": "stale", "port": "error"},
+      {"from": "hold_duplicate", "to": "hold_row"},
+      {"from": "hold_decisions", "to": "stale", "port": "error"},
+      {"from": "hold_decisions", "to": "hold_row"},
+      {"from": "hold_stock", "to": "stale", "port": "error"},
+      {"from": "hold_stock", "to": "hold_row"},
+      {"from": "hold_owner", "to": "stale", "port": "error"},
+      {"from": "hold_owner", "to": "hold_row"},
+      {"from": "hold_row", "to": "stale", "port": "error"},
+      {"from": "start", "to": "edit"},
+      {"from": "edit", "to": "draft"},
+      {"from": "round", "to": "proper_round"},
+      {"from": "outlet", "to": "outlet_passes"},
+      {"from": "client", "to": "engaged"},
+      {"from": "rounds", "to": "single_round"},
+      {"from": "duplicates", "to": "one_row"},
+      {"from": "source", "to": "source_passes"},
+      {"from": "decisions", "to": "facts_clear"},
+      {"from": "availability", "to": "stock_clear"},
+      {"from": "packet", "to": "has_approval"},
+      {"from": "round_again", "to": "round_fresh"},
+      {"from": "preserve", "to": "approve_row"},
+      {"from": "approve_row", "to": "done"},
+      {"from": "hold_row", "to": "done"},
+      {"from": "refresh_stock", "to": "stock_fresh"},
+      {"from": "stock_fresh", "to": "preserve", "port": "yes"},
+      {"from": "stock_fresh", "to": "hold_stock", "port": "no"}
+    ]
+  }
+}

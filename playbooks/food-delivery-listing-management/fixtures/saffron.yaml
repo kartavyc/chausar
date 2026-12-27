@@ -1,0 +1,90 @@
+note: Invented same-storefront item duplication and late price drift.
+records:
+  - ref: saffron-client
+    type: fd_client
+    state: engaged
+    fields: {restaurant: Saffron Stair Kitchen, storefronts: "Stair, Swiggy S-67", source_available: true, publisher_named: true, kitchen_reviewer: Chef, price_reviewer: Owner}
+  - ref: stair-round
+    type: fd_round
+    state: open
+    fields: {round_name: Saffron Stair corrections, client: saffron-client, locality: "Saffron Stair, Pune (Asia/Kolkata)", platform: swiggy, storefront_ref: S-67, menu_ref: SS-7, mandate_ref: SS-M1, eligibility_ref: SS-EL, scope_ref: SS-R4}
+  - ref: double-a
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: stair-round
+      sku: RICE-3
+      item_name: Shallot rice
+      category_name: Rice sides
+      description_text: Steamed rice topped with roasted shallots.
+      source_ref: SS-7
+      before_ref: SS-S67-R3
+      prior_listing: Listed at 130 rupees and marked available.
+      menu_price: 140
+      tax_mode: included
+      price_ref: SS-FIN-7
+      allergen_text: Prepared on equipment that also handles cashews.
+      kitchen_ref: SS-CHEF-9
+      availability: available
+      stock_ref: SS-STOCK-09
+      review_on: "2027-01-05"
+  - ref: double-b
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: stair-round
+      sku: RICE-3
+      item_name: Shallot rice with updated plating
+      category_name: Rice sides
+      description_text: Steamed rice topped with roasted shallots.
+      source_ref: SS-7
+      before_ref: SS-S67-R3
+      prior_listing: Listed at 130 rupees and marked available.
+      menu_price: 140
+      tax_mode: included
+      price_ref: SS-FIN-7
+      allergen_text: Prepared on equipment that also handles cashews.
+      kitchen_ref: SS-CHEF-9
+      availability: available
+      stock_ref: SS-STOCK-09
+      review_on: "2027-01-05"
+  - ref: drift
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: stair-round
+      sku: RICE-5
+      item_name: Shallot rice, large
+      category_name: Rice sides
+      description_text: Steamed rice topped with roasted shallots.
+      source_ref: SS-7
+      before_ref: SS-S67-R5
+      prior_listing: Listed at 130 rupees and marked available.
+      menu_price: 185
+      tax_mode: included
+      price_ref: SS-FIN-7
+      allergen_text: Prepared on equipment that also handles cashews.
+      kitchen_ref: SS-CHEF-9
+      availability: available
+      stock_ref: SS-STOCK-09
+      review_on: "2027-01-05"
+  - ref: changed
+    type: fd_edit
+    state: draft
+    fields:
+      storefront: stair-round
+      sku: RICE-9
+      item_name: Shallot rice, family pack
+      category_name: Rice sides
+      description_text: Steamed rice topped with roasted shallots.
+      source_ref: SS-7
+      before_ref: SS-S67-R9
+      prior_listing: Listed at 130 rupees and marked available.
+      menu_price: 295
+      tax_mode: included
+      price_ref: SS-FIN-7
+      allergen_text: Prepared on equipment that also handles cashews.
+      kitchen_ref: SS-CHEF-9
+      availability: available
+      stock_ref: SS-STOCK-09
+      review_on: "2027-01-05"

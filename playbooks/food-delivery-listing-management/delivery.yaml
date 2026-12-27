@@ -1,0 +1,135 @@
+steps:
+  - id: register
+    title: Confirm the storefront mandate
+    owner: owner
+    consumes: [fd_client.storefronts, fd_client.publisher_named]
+    produces: [fd_round.round_name, fd_round.locality, fd_round.platform, fd_round.storefront_ref, fd_round.menu_ref, fd_round.mandate_ref, fd_round.eligibility_ref, fd_round.scope_ref]
+    checks: [outlet_ready]
+    how: Open a round for the accepted scope. Copy the partner storefront ID from the merchant's own account capture and confirm the address, brand and time zone with the operator. Record the authorized menu revision, the named portal editor and the merchant's eligibility confirmation.
+    if_fails: Ask the merchant to reconcile the outlet identity or confirm their account authority and eligibility. Leave the round in intake until they can.
+  - id: capture
+    title: Capture the existing listing and proposed row
+    owner: menu-reader
+    consumes: [register]
+    produces: [fd_edit.sku, fd_edit.item_name, fd_edit.category_name, fd_edit.description_text, fd_edit.before_ref, fd_edit.prior_listing, fd_edit.source_ref]
+    checks: [source_current, honest_scope]
+    how: Open one draft per exact partner SKU or variant and attach it to the storefront round. Use a dated merchant capture, write the old values down, and take the proposed wording and category from the authorized revision. Split different variants into separate rows if the approval can differ.
+    if_fails: Ask the editor at that outlet for the stable item ID, the capture or the current source revision. Hold a row with competing drafts until the owner retires one.
+  - id: resolve
+    title: Resolve money, food and stock questions with the restaurant
+    owner: client
+    consumes: [capture]
+    produces: [fd_edit.menu_price, fd_edit.tax_mode, fd_edit.price_ref, fd_edit.allergen_text, fd_edit.kitchen_ref, fd_edit.availability, fd_edit.stock_ref, fd_edit.review_on]
+    checks: [human_decisions, stock_window]
+    how: Have the menu-price owner confirm the amount and tax display with the accountant where needed. Get the kitchen lead's exact customer wording after they check ingredients, modifiers and cross-contact. Get the stock decision, local effective time and recheck date from the outlet operator.
+    if_fails: Show which reference or value is missing and keep that row held. Accept only the named human's correction to the authorized revision. Retire the old row if the storefront or underlying facts change.
+  - id: review
+    title: Approve the exact proposed row
+    owner: owner
+    consumes: [resolve]
+    produces: [fd_edit.approval_ref, fd_edit.approved_version, fd_edit.round_version, fd_edit.hold_reason]
+    workflow: review-edit#approve
+    checks: [outlet_ready, source_current, human_decisions, stock_window]
+    approval: true
+    how: Bring the merchant approver the current change packet and record their approval reference. At the question, compare the outlet, SKU, exact values and effective time to that approval. Leave the row held if they differ.
+    if_fails: Clear the conflict with the client, record the reason and run with the corrected draft. If either the draft or storefront changes after review, obtain a fresh approval.
+  - id: record
+    title: Record what the merchant submitted
+    owner: client
+    consumes: [review]
+    produces: [fd_edit.result_ref, fd_edit.result_status, fd_edit.result_note]
+    workflow: record-result#outcome
+    approval: true
+    how: The named portal editor reopens the current customer view and compares it with the before capture. At the agreed local effective time they apply only the approved row in their own partner dashboard, then pass back the ticket or platform response. The desk records it as pending while it awaits usable evidence.
+    if_fails: Stop if the baseline has changed, the approval is no longer current or the operator is unsure what reached the platform. Check the existing ticket and live view before attempting another edit.
+  - id: compare
+    title: Check the customer-facing result
+    owner: owner
+    consumes: [record]
+    produces: [fd_edit.after_ref, fd_edit.observed_on, fd_edit.observed_price, fd_edit.observed_tax, fd_edit.observed_allergens, fd_edit.observed_availability]
+    workflow: record-result#visual
+    how: Open the merchant's dated customer-view evidence at the same outlet and variant. Compare the visual category and description, and record the observed price, tax text, disclosure and availability exactly. Use pending if there is an acknowledgement but the customer view cannot yet be checked.
+    if_fails: Retain the conflicting observation or rejection and its ticket. Notify the owner to consult the outlet team, open a correction only with fresh approval, and share the status and next step privately.
+  - id: handoff
+    title: Hand off the scoped results ledger
+    owner: owner
+    consumes: [compare]
+    produces: [fd_round.close_ref]
+    workflow: record-result#ledger
+    how: Render each result or open-item record for the agreed scope and hand the ledger over by the agreed private channel. Keep excluded and held rows with their reasons and responsible people. Save the handoff reference before closing the round.
+    if_fails: Keep the round open until every scoped row has a result or a named next action confirmed by the merchant.
+checks:
+  - id: outlet_ready
+    title: The round has a current merchant mandate
+    applies_to: fd_round
+    kind: rule
+    severity: block
+    rule: "state == 'open' and not empty(fields.storefront_ref) and not empty(fields.menu_ref) and not empty(fields.mandate_ref) and not empty(fields.eligibility_ref) and not empty(fields.scope_ref)"
+    fail: The outlet, source, merchant mandate, eligibility and accepted scope have to be recorded on the open round.
+  - id: source_current
+    title: The row came from the current authorized menu and has a before capture
+    applies_to: fd_edit
+    kind: rule
+    severity: block
+    rule: "not empty(fields.source_ref) and fields.source_ref == storefront.menu_ref and not empty(fields.before_ref) and not empty(fields.prior_listing) and not empty(fields.category_name) and not empty(fields.description_text)"
+    fail: Compare this exact SKU and both sets of values against the current authorized revision and the dated listing capture.
+  - id: human_decisions
+    title: Price, tax and allergens have accountable human decisions
+    applies_to: fd_edit
+    kind: rule
+    severity: block
+    rule: "not empty(fields.menu_price) and fields.menu_price > 0 and in(fields.tax_mode, ['included', 'added_in_checkout', 'no_tax_displayed']) and not empty(fields.price_ref) and not empty(fields.allergen_text) and not empty(fields.kitchen_ref)"
+    fail: Record the confirmed display amount and tax basis, and the kitchen lead's exact allergen statement and sign-off. Ask the responsible person about unresolved facts.
+  - id: stock_window
+    title: The stock instruction is current and has a review date
+    applies_to: fd_edit
+    kind: rule
+    severity: block
+    rule: "in(fields.availability, ['available', 'paused', 'sold_out']) and not empty(fields.stock_ref) and not empty(fields.review_on) and days_since(fields.review_on) <= 0"
+    fail: Get the outlet's stock decision, effective time reference and a local review date before approving.
+  - id: honest_scope
+    title: The actual dish and specified storefront are identifiable
+    applies_to: fd_edit
+    kind: judge
+    severity: warn
+    rubric:
+      - The named platform item, modifier or variant belongs to the named physical outlet. No row is based on a similar dish in another branch.
+      - The wording is supported by the kitchen's records. Any image referenced is from the actual dish. The row contains no ad, promotion or unrelated change.
+    fail: Ask the restaurant to confirm the dish or narrow the row before it is presented for approval.
+evidence:
+  - {id: sources, kind: file, what: Authorized menu revision and dated before capture referenced by the row., proves: The planned correction belongs to one outlet and started from a recorded baseline., required_for: [capture, review]}
+  - {id: decision, kind: record, what: Price and kitchen decision references and the merchant's approval of the shown row., proves: Responsible people confirmed the sensitive values and approved the exact change., required_for: [resolve, review]}
+  - {id: result, kind: file, what: Submission ticket and dated customer-view capture or rejection from the named storefront., proves: What the platform received and what was seen when the owner checked., required_for: [record, compare, handoff]}
+exceptions:
+  - id: current-source-gap
+    when: The menu revision is missing, comes from a different branch or was replaced during review.
+    handled_by: owner
+    action: Hold this row. Ask the listed merchant authority for the right revision and obtain a fresh decision against the current signals.
+  - id: disputed-values
+    when: Price basis, tax display, ingredients, modifiers or cross-contact are unclear.
+    handled_by: owner
+    action: Ask the price owner and accountant about the tax or price question and the kitchen lead about the disclosure. Record each named resolution on the exact variant before returning it to review.
+    detect: {type: fd_edit, state: held}
+    raise_after_hours: 24
+  - id: availability-review
+    when: The outlet's stock review date has arrived.
+    handled_by: owner
+    action: Ask the outlet operator whether the item can still be ordered or remains unavailable. Record a fresh row if any listing field needs to change. Never turn it back on from a timer.
+    detect: {type: fd_edit, if: "in(state, ['approved', 'verified']) and not empty(fields.review_on) and days_since(fields.review_on) >= 0"}
+  - id: unconfirmed-result
+    when: A submission has a ticket but the customer view is still unknown.
+    handled_by: owner
+    action: Check the ticket and capture the customer view from the same storefront before considering another submission. Keep the first reference on the result ledger.
+    detect: {type: fd_edit, state: approved, if: "fields.result_status == 'pending'"}
+    raise_after_hours: 24
+  - id: rejected-or-reverted
+    when: The portal rejects a change or the customer view shows different values.
+    handled_by: owner
+    action: Give the merchant the observed values, reference and affected SKU. They can check the portal, decide whether to pause the item, or open a support ticket. Authorize a new row before attempting a correction.
+    detect: {type: fd_edit, state: discrepancy}
+first_delivery:
+  - Pick one storefront with a confirmed merchant mandate and record one accepted correction round with its scope and fee reference.
+  - Have the outlet operator capture the existing listing and the current authorized menu for a few variants. Ask the named people to resolve tax, ingredient and stock ambiguities.
+  - Run Review a menu item, check the private packet and attest to the merchant's approval before the named editor applies the row.
+  - Record the platform response. Verify the customer view at the same storefront, render the private result and agree the remaining holds and stock review date with the owner.
+  - Record the handoff on the round, then use Draft the correction invoice to prepare the one-off fee for owner review in Money.
