@@ -1,5 +1,5 @@
 import type { Tab } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useOp, useSignal, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Select } from "@/kit";
 import { useMay } from "@/shell/role";
@@ -114,7 +114,11 @@ export function Held({ profile, site }: { profile: string; site?: string | null 
  * what the tab sends is still held as the agent's. */
 export function AgentChanged({ tab }: { tab: string }) {
   const may = useMay("browser.changes_seen");
-  const changes = useOp("browser.agent_changes", { tab });
+  const changes = useOp("browser.agent_changes", { tab }, { topics: ["browser_tabs"] });
+  const workspace = useWorkspace().id;
+  useSignal(tab, (s) => {
+    if (s.workspace_id === workspace && s.kind === "control") void changes.refetch();
+  });
   const seen = useAction("browser.changes_seen");
   const c = changes.data;
   if (!c?.waits || c.changes.length === 0) return null;

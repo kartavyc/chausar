@@ -6,8 +6,12 @@ mod default_profile;
 #[path = "browser/elements.rs"]
 mod elements;
 mod fixture;
+#[path = "browser/foreground.rs"]
+mod foreground;
 #[path = "browser/idle.rs"]
 mod idle;
+#[path = "browser/location.rs"]
+mod location;
 #[path = "browser/sequence.rs"]
 mod sequence;
 #[path = "browser/site_reset.rs"]

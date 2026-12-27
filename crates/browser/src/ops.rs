@@ -410,7 +410,7 @@ pub struct PermissionIn {
     pub profile: Option<String>,
     /// `https://example.com`
     pub origin: String,
-    /// `geolocation`, `notifications`, `camera`, `microphone`, `clipboardReadWrite`, `midi` and so on.
+    /// `notifications`, `camera`, `microphone`, `clipboardReadWrite`, `midi` and so on.
     pub permission: String,
     /// `granted`, `denied` or `prompt`.
     pub setting: String,
@@ -568,12 +568,18 @@ fn ensure_profile(c: &Ctx, ws: &str, kind: ProfileKind, agent: Option<&str>, nam
     })
 }
 
+/// List queries already check durable handoff state in SQL. Also hide the
+/// active view while the owner is borrowing it without a durable takeover.
+pub(crate) fn visible_now(c: &Ctx, tab: &str) -> bool {
+    is_owner(c) || hub(c).is_ok_and(|h| h.live(tab).is_none_or(|t| !t.with_owner()))
+}
+
 /// Inspecting a tab or its past must respect the same profile grants as driving it, without
 /// starting the browser. During the owner's turn the address and dialog can contain sign-in data.
 fn checked_tab(c: &Ctx, tab: &str) -> Result<Tab> {
     let t = hub::load(&c.k, c.workspace()?, tab)?;
     crate::profiles::may_drive(c, &t)?;
-    if t.state == TabState::Person && !is_owner(c) {
+    if !visible_now(c, tab) || (!is_owner(c) && t.state == TabState::Person) {
         return Err(owner_turn(&t));
     }
     Ok(t)
@@ -614,7 +620,13 @@ pub(crate) async fn drive(c: &Ctx, tab: &str) -> Result<(Tab, Arc<LiveTab>)> {
 }
 
 /// Hand the tab to the owner and say why.
-fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
+async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
+    let live = hub(c)?.live(tab);
+    let _guard = match &live {
+        Some(t) => Some(t.control.lock().await),
+        None => None,
+    };
+    checked_tab(c, tab)?;
     let ws = c.workspace()?.to_string();
     let asked = c.write(|tx| {
         let state: String = tx.query_row(
@@ -1355,7 +1367,11 @@ async fn by_itself(t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> bool {
 /// Carry out an action. `level` is the effect the calling operation was allowed at.
 async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&str, &str)>) -> Result<Done> {
     let (original, t) = drive(c, tab).await?;
-    lock(&t.refs).batch = None;
+    let document = {
+        let mut refs = lock(&t.refs);
+        refs.batch = None;
+        refs.document.clone()
+    };
     let watched_scroll = (matches!(a, Action::Scroll { .. })
         && (original.state == TabState::Agent || (original.state == TabState::Person && is_owner(c)))
         && t.watching.load(Ordering::SeqCst) > 0)
@@ -1415,7 +1431,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
     let effect = match verdict {
         Verdict::Person { why } => {
             if !is_owner(c) {
-                ask_person(c, tab, &why)?;
+                ask_person(c, tab, &why).await?;
                 return Err(Error::new(Code::Denied, why).recovery("The tab has been handed to the owner. Wait for them to hand it back, then take a new snapshot.").data(json!({"tab": tab, "person_needed": true})));
             }
             Effect::Act
@@ -1499,6 +1515,10 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         let (gate2, url2) = (gate.clone(), url.clone());
         let receipt = c
             .external(tool, &key, &summary, request, || async move {
+                let control = match crate::foreground::dispatch(&c2, &t2, Some(&document)).await {
+                    Ok(guard) => guard,
+                    Err(e) => return Dispatch::Rejected(e),
+                };
                 // The last look, right before the press and after everything else: what the page
                 // says now is what the owner read, or nothing is pressed.
                 // The pointer goes over the button first: a page that changes when it arrives is
@@ -1553,6 +1573,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 }
                 let _ = &url2;
                 let done = raw(&c2, &t2, &a2, el2.as_ref()).await;
+                drop(control);
                 if done.is_err() {
                     gate2.shut(std::slice::from_ref(&t2.id));
                 }
@@ -1605,6 +1626,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         Ok(q.query_map([tab], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
     })?;
     c.before_acting()?;
+    let control = crate::foreground::dispatch(c, &t, Some(&document)).await?;
     let from = std::time::Instant::now();
     if free {
         // The owner acts through Chausar: what it starts is theirs.
@@ -1648,6 +1670,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
     if !free {
         changed(&t, a, el.as_ref(), &label).await;
     }
+    drop(control);
     page::settle(&t, Duration::from_secs(5)).await;
     hub::refresh(&c.k, c.workspace()?, &t).await;
     record(c, &t, &format!("browser.{}", a.verb()), kept, &url)?;
@@ -1843,7 +1866,7 @@ async fn take_snapshot(c: &Ctx, tab: &str) -> Result<SnapshotOut> {
     if let Some(why) = &s.person_needed
         && !is_owner(c)
     {
-        ask_person(c, tab, why)?;
+        ask_person(c, tab, why).await?;
         state = TabState::Asked;
     }
     let dialog = lock(&t.dialog).clone();
@@ -2087,6 +2110,7 @@ pub fn register(s: &mut Setup) {
                 )?;
                 Ok(q.query_map(params![ws, crate::profiles::visible_json(&c, db)?], load_tab)?.collect::<rusqlite::Result<_>>()?)
             })?;
+            v.retain(|row| visible_now(&c, &row.id));
             for t in &mut v {
                 if let Some(l) = h.live(&t.id) {
                     t.live = true;
@@ -2149,6 +2173,7 @@ pub fn register(s: &mut Setup) {
             let (_, t) = drive(&c, &i.tab).await?;
             may_open(&c, &t.profile_id, &url)?;
             c.before_acting()?;
+            let control = crate::foreground::dispatch(&c, &t, None).await?;
             let (gate, from) = (load(&c, &t).await?, std::time::Instant::now());
             let r = t.cdp.call(Some(&t.session), "Page.navigate", json!({"url": url})).await?;
             let failed = r["errorText"].as_str().is_some_and(crate::network::failed);
@@ -2159,6 +2184,7 @@ pub fn register(s: &mut Setup) {
             if let Some(e) = r["errorText"].as_str() {
                 return Err(Error::unavailable(format!("The page could not be opened: {e}")));
             }
+            drop(control);
             page::settle(&t, Duration::from_secs(10)).await;
             hub::refresh(&c.k, c.workspace()?, &t).await;
             record(&c, &t, "browser.navigate", json!({"url": url}), &url)?;
@@ -2182,6 +2208,7 @@ pub fn register(s: &mut Setup) {
             c.before_acting()?;
             // A page that came from a form sends it again when it is loaded again: the gate holds that,
             // unless the owner does it.
+            let control = crate::foreground::dispatch(&c, &t, None).await?;
             let (gate, from) = (load(&c, &t).await?, std::time::Instant::now());
             if delta == 0 {
                 t.cdp.call(Some(&t.session), "Page.reload", json!({})).await?;
@@ -2196,6 +2223,7 @@ pub fn register(s: &mut Setup) {
                     .call(Some(&t.session), "Page.navigateToHistoryEntry", json!({"entryId": entry["id"]}))
                     .await?;
             }
+            drop(control);
             page::settle(&t, Duration::from_secs(10)).await;
             hub::refresh(&c.k, c.workspace()?, &t).await;
             let (u, title) = page::location(&t).await?;
@@ -2210,6 +2238,11 @@ pub fn register(s: &mut Setup) {
     }
     o.add(Op::new(Effect::Act, "browser.close", "Close a tab"), |c: Ctx, i: TabIn| async move {
         let ws = c.workspace()?.to_string();
+        let live = hub(&c)?.live(&i.tab);
+        let _guard = match &live {
+            Some(t) => Some(t.control.lock().await),
+            None => None,
+        };
         let t = checked_tab(&c, &i.tab)?;
         if t.state != TabState::Closed {
             if t.state == TabState::Asked && !is_owner(&c) {
@@ -2421,17 +2454,19 @@ pub fn register(s: &mut Setup) {
     );
     // Takeover and hand-back.
     o.add(Op::new(Effect::Act, "browser.ask_person", "Ask the owner to take over").describe("Hand the tab to the owner, for signing in, a check for people, or anything only they should do. Say what they should do.").facts(|v| Facts { summary: v.get("reason").and_then(Value::as_str).map(|r| format!("Asks you to take over: {r}")), ..Default::default() }), |c: Ctx, i: AskIn| async move {
-        checked_tab(&c, &i.tab)?;
-        ask_person(&c, &i.tab, &i.reason)?;
+        ask_person(&c, &i.tab, &i.reason).await?;
         checked_tab(&c, &i.tab)
     });
     o.add(Op::write("browser.take", "Take over a tab").ui_only(), |c: Ctx, i: TabIn| async move {
         let ws = c.workspace()?.to_string();
+        check_turn(&c, &i.tab)?;
+        let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+        let mut control = t.control.lock().await;
         c.write(|tx| {
             tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::Take, None)?;
             Ok(())
         })?;
-        let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+        *control = None;
         // A failed foreground request must not undo or obscure a completed takeover.
         let _ = hub(&c)?.select_headless(&t).await;
         // In a window of its own the owner's clicks do not pass here, so it is theirs at once.
@@ -2445,10 +2480,7 @@ pub fn register(s: &mut Setup) {
         }
         // Where an agent changed the page, the owner first sees what it changed (E7); not at a site
         // they set for work.
-        let gate = hub(&c)?.gate(&c.k, &ws, &t.profile_id)?;
-        if !lock(&t.changes).is_empty() && gate.standing(&t.address()) != crate::gate::Standing::Work {
-            gate.unseen(&t.id);
-        }
+        crate::foreground::review_changes(&c, &t)?;
         t.view_generation.fetch_add(1, Ordering::SeqCst);
         screencast(&t, true).await?;
         picture(&c, &t, None).await;
@@ -2490,6 +2522,12 @@ pub fn register(s: &mut Setup) {
     );
     o.add(Op::write("browser.hand_back", "Hand a tab back").ui_only(), |c: Ctx, i: HandBackIn| async move {
         let ws = c.workspace()?.to_string();
+        checked_tab(&c, &i.tab)?;
+        let live = hub(&c)?.live(&i.tab);
+        let _control = match &live {
+            Some(t) => Some(t.control.lock().await),
+            None => None,
+        };
         c.write(|tx| {
             tx.execute("UPDATE browser_tabs SET reason=NULL WHERE id=?", [&i.tab])?;
             tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::HandBack, i.note.as_deref())?;
@@ -2547,25 +2585,11 @@ pub fn register(s: &mut Setup) {
                     .recovery("Press Take over, then use the page."));
             }
             let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
-            let gate = hub(&c)?.gate(&c.k, &ws, &t.profile_id)?;
-            let mut acted = false;
-            for e in i.events.iter().take(200) {
-                let (method, p) = input_event(e)?;
-                if matches!(e["type"].as_str(), Some("mousePressed" | "mouseReleased" | "keyDown" | "char"))
-                    || method == "Input.insertText"
-                {
-                    acted = true;
-                    // From the first click or key the page is theirs, and they may sign in on it.
-                    t.person.store(true, Ordering::SeqCst);
-                    gate.used_by_owner(&c.k)?;
-                    gate.owner_pressed(&t.id);
-                }
-                page::input(&t, method, p).await?;
+            let _control = t.control.lock().await;
+            if hub::load(&c.k, &ws, &i.tab)?.state != TabState::Person {
+                return Err(Error::new(Code::NotAllowedNow, "Take over the tab first."));
             }
-            // A person's click or key on a site takes back a yes asked about it before.
-            if acted && let Ok((url, _)) = page::location(&t).await {
-                crate::agreement::ACTIVITY.bump(&t.profile_id, &url);
-            }
+            crate::foreground::input(&c, &t, &i.events).await?;
             Ok(json!({"ok": true}))
         },
     );
@@ -2632,16 +2656,18 @@ pub fn register(s: &mut Setup) {
 
     o.add(Op::read("browser.history", "Pages visited"), |c: Ctx, i: ListIn| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| {
+        let mut rows: Vec<Visit> = c.read(|db| {
             let mut q = db.prepare("SELECT tab_id,url,title,at FROM browser_history WHERE workspace_id=?1 AND (?2 IS NULL OR tab_id=?2)
                 AND (?4 IS NULL OR tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND state!='person' AND profile_id IN (SELECT value FROM json_each(?4))))
                 ORDER BY id DESC LIMIT ?3")?;
             Ok(q.query_map(params![ws, i.tab, i.limit.unwrap_or(100).min(1000), crate::profiles::visible_json(&c, db)?], |r| Ok(Visit { tab_id: r.get(0)?, url: r.get(1)?, title: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?)
-        })
+        })?;
+        rows.retain(|row| visible_now(&c, &row.tab_id));
+        Ok(rows)
     });
     o.add(Op::read("browser.downloads", "Browser downloads"), |c: Ctx, i: ListIn| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| {
+        let mut rows: Vec<Download> = c.read(|db| {
             let mut q = db.prepare("SELECT id,tab_id,url,name,file_id,path,state,created_at FROM browser_downloads WHERE workspace_id=?1 AND (?2 IS NULL OR tab_id=?2)
                 AND (?4 IS NULL OR tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND state!='person' AND profile_id IN (SELECT value FROM json_each(?4))))
                 ORDER BY created_at DESC LIMIT ?3")?;
@@ -2649,7 +2675,9 @@ pub fn register(s: &mut Setup) {
                 Ok(Download { id: r.get(0)?, tab: r.get(1)?, url: r.get(2)?, name: r.get(3)?, file_id: r.get(4)?, path: r.get(5)?, state: r.get(6)?, at: r.get(7)? })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?)
-        })
+        })?;
+        rows.retain(|row| row.tab.as_deref().is_none_or(|id| visible_now(&c, id)));
+        Ok(rows)
     });
 
     o.add(
@@ -2701,6 +2729,9 @@ pub fn register(s: &mut Setup) {
 
     o.add(Op::new(Effect::Admin, "browser.site_permission", "Set a site's permission").ui_only(), |c: Ctx, i: PermissionIn| async move {
         let ws = c.workspace()?.to_string();
+        if i.permission.eq_ignore_ascii_case("geolocation") {
+            return Err(Error::invalid("Answer location requests in the live tab on your device."));
+        }
         if !matches!(i.setting.as_str(), "granted" | "denied" | "prompt") {
             return Err(Error::invalid("The setting is granted, denied or prompt."));
         }

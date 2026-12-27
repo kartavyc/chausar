@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Allow location on this device and try again.": "इस डिवाइस पर जगह जानने की अनुमति दें और फिर कोशिश करें।",
+  "Answer a page’s location request": "जगह जानने के लिए पेज के अनुरोध का जवाब दें",
+  "Answer location requests in the live tab on your device.":
+    "अपने डिवाइस पर लाइव टैब में जगह के अनुरोध का जवाब दें।",
+  "Check a page’s location request": "जगह जानने के लिए पेज का अनुरोध जाँचें",
+  "Only the owner can use this live view.": "सिर्फ़ मालिक इस लाइव दृश्य का इस्तेमाल कर सकते हैं।",
+  "Only the owner on a secure connection can share location.": "सिर्फ़ मालिक सुरक्षित कनेक्शन से जगह साझा कर सकते हैं।",
+  "The page or location request changed or expired. Check the tab again.":
+    "पेज या जगह का अनुरोध बदल गया है या समय खत्म हो गया है। टैब फिर जाँचें।",
+  "This live view no longer has control. Check the tab again.":
+    "इस लाइव दृश्य से अब पेज नहीं चला सकते। टैब फिर जाँचें।",
+  "Use a tab while it is open": "टैब खुला रहने तक उसका इस्तेमाल करें",
   "Check the site and profile again before clearing data.": "डेटा मिटाने से पहले साइट और प्रोफ़ाइल फिर से जाँचें।",
   "Clear data for one site": "एक साइट का डेटा मिटाएँ",
   "Only the owner can clear site data.": "सिर्फ़ मालिक साइट का डेटा मिटा सकते हैं।",

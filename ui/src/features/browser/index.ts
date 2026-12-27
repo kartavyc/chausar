@@ -1,4 +1,4 @@
-import { FloatingPicture } from "./picture";
+import { BrowserNotices } from "./notices";
 import { Globe } from "lucide-react";
 import { useOp } from "@/engine";
 import { defineFeature, inUse } from "@/shell/feature";
@@ -28,7 +28,7 @@ export default defineFeature({
   needs: ["browser.tabs", "browser.watch", "browser.input", "browser.take", "browser.hand_back"],
   inUse: inUse("browser.tabs", {}, (tabs) => tabs.length > 0),
   useBadge,
-  Always: FloatingPicture,
+  Always: BrowserNotices,
   routes: { "/browser": () => import("./screen") },
   panels: { "browser-tab": () => import("./tab-panel") },
 });

@@ -1,0 +1,279 @@
+//! Chrome never gets a location override or native permission. A reading goes to
+//! one waiting callback in one execution context, never into a profile or event.
+use crate::hub::{Hub, LiveTab};
+use crate::ops::{TabIn, check_turn};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Kernel, MINUTE, Ms, Op, Result, Setup, new_id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::{Arc, MutexGuard};
+use url::Url;
+
+struct Document {
+    id: i64,
+    unique: String,
+    origin: String,
+}
+
+struct Request {
+    id: String,
+    callback: String,
+    expires: Ms,
+}
+
+struct Grant {
+    id: String,
+    device: Option<String>,
+    agent: Option<String>,
+    expires: Ms,
+}
+
+#[derive(Default)]
+pub(crate) struct Location {
+    document: Option<Document>,
+    request: Option<Request>,
+    grant: Option<Grant>,
+}
+
+fn state(t: &LiveTab) -> MutexGuard<'_, Location> {
+    t.location.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub(crate) fn clear(t: &LiveTab) {
+    let mut s = state(t);
+    s.request = None;
+    s.grant = None;
+}
+
+pub(crate) async fn install(t: &LiveTab) -> Result<()> {
+    for (method, args) in [
+        ("Runtime.enable", json!({})),
+        ("Runtime.addBinding", json!({"name":"__chausarLocationRequest"})),
+        ("Page.addScriptToEvaluateOnNewDocument", json!({"source":include_str!("location.js")})),
+    ] {
+        t.cdp.call(Some(&t.session), method, args).await?;
+    }
+    Ok(())
+}
+
+fn origin(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" if matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) => {}
+        _ => return None,
+    }
+    Some(url.origin().ascii_serialization())
+}
+
+// Use Chrome's frame and execution identity. Neither the request payload nor
+// document script chooses the site displayed to the owner.
+pub(crate) fn event(k: &Kernel, t: &LiveTab, method: &str, p: &Value) {
+    let mut s = state(t);
+    match method {
+        "Runtime.executionContextCreated" => {
+            let c = &p["context"];
+            if c["auxData"]["frameId"] != t.target || c["auxData"]["isDefault"] != true {
+                return;
+            }
+            *s = Location::default();
+            if let (Some(id), Some(unique), Some(origin)) =
+                (c["id"].as_i64(), c["uniqueId"].as_str(), c["origin"].as_str().and_then(origin))
+            {
+                s.document = Some(Document { id, unique: unique.into(), origin });
+            }
+        }
+        "Runtime.executionContextsCleared" => *s = Location::default(),
+        "Runtime.executionContextDestroyed" => {
+            if s.document.as_ref().is_some_and(|d| p["executionContextId"] == d.id) {
+                *s = Location::default();
+            }
+        }
+        "Runtime.bindingCalled" if p["name"] == "__chausarLocationRequest" => {
+            if !s.document.as_ref().is_some_and(|d| p["executionContextId"] == d.id) {
+                return;
+            }
+            let Some(value) = p["payload"].as_str() else { return };
+            if let Some(id) = value.strip_prefix('-') {
+                if s.request.as_ref().is_some_and(|r| r.callback == id) {
+                    s.request = None;
+                }
+            } else if uuid::Uuid::try_parse(value).is_ok()
+                && s.request.as_ref().is_none_or(|r| k.now() >= r.expires)
+            {
+                s.request = Some(Request {
+                    id: new_id("location"),
+                    callback: value.into(),
+                    expires: k.now() + MINUTE,
+                });
+            } else {
+                return;
+            }
+            k.signal(Some(&t.workspace_id), &t.id, "location", json!({}));
+        }
+        _ => {}
+    }
+}
+
+#[derive(Serialize, JsonSchema, Default)]
+struct LocationStatus {
+    origin: Option<String>,
+    request: Option<String>,
+    grant: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DevicePosition {
+    latitude: f64,
+    longitude: f64,
+    accuracy: f64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum LocationChoice {
+    Once,
+    Remember,
+    Reuse,
+    Deny,
+    Revoke,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LocationAnswer {
+    tab: String,
+    origin: String,
+    choice: LocationChoice,
+    agent_id: Option<String>,
+    request: Option<String>,
+    grant: Option<String>,
+    position: Option<DevicePosition>,
+}
+
+fn stale() -> Error {
+    Error::conflict("The page or location request changed or expired. Check the tab again.")
+}
+
+fn live(c: &Ctx, tab: &str) -> Result<(Arc<LiveTab>, Option<String>)> {
+    if !matches!(c.actor, Actor::Owner) || !(c.is_host_owner() || c.protected_device().is_some()) {
+        return Err(Error::new(Code::Denied, "Only the owner on a secure connection can share location."));
+    }
+    let row = check_turn(c, tab)?;
+    let t = Hub::of(&c.k)?.live(tab).filter(|t| t.profile_id == row.profile_id).ok_or_else(stale)?;
+    Ok((t, row.agent_id))
+}
+
+fn status(c: &Ctx, t: &LiveTab, agent: &Option<String>) -> LocationStatus {
+    let s = state(t);
+    let Some(doc) = s.document.as_ref() else { return LocationStatus::default() };
+    let now = c.k.now();
+    let request = s.request.as_ref().filter(|r| now < r.expires).map(|r| r.id.clone());
+    let grant = s
+        .grant
+        .as_ref()
+        .filter(|g| now < g.expires && &g.agent == agent && g.device.as_deref() == c.protected_device())
+        .map(|g| g.id.clone());
+    LocationStatus { origin: Some(doc.origin.clone()), request, grant }
+}
+
+async fn answer(c: Ctx, i: LocationAnswer) -> Result<LocationStatus> {
+    use LocationChoice::*;
+    let (t, agent) = live(&c, &i.tab)?;
+    let _guard = t.control.lock().await;
+    if agent != i.agent_id || status(&c, &t, &agent).origin.as_ref() != Some(&i.origin) {
+        return Err(stale());
+    }
+    if matches!(i.choice, Revoke) {
+        if i.grant.is_none() || status(&c, &t, &agent).grant != i.grant {
+            return Err(stale());
+        }
+        state(&t).grant = None;
+        c.k.signal(Some(&t.workspace_id), &i.tab, "location", json!({}));
+        return Ok(status(&c, &t, &agent));
+    }
+    let deny = matches!(i.choice, Deny);
+    if deny != i.position.is_none()
+        || i.position.as_ref().is_some_and(|p| {
+            !(-90.0..=90.0).contains(&p.latitude)
+                || !(-180.0..=180.0).contains(&p.longitude)
+                || !p.accuracy.is_finite()
+                || p.accuracy < 0.
+        })
+    {
+        return Err(Error::invalid("Allow location on this device and try again."));
+    }
+    let (frame, _, url) = crate::reader::frame(&t).await.map_err(|_| stale())?;
+    let (current, owner) = live(&c, &i.tab)?;
+    let view = status(&c, &t, &owner);
+    if frame != t.target
+        || !Arc::ptr_eq(&t, &current)
+        || agent != owner
+        || origin(&url).as_ref() != Some(&i.origin)
+        || view.origin.as_ref() != Some(&i.origin)
+        || (matches!(i.choice, Reuse) && (i.grant.is_none() || i.grant != view.grant))
+    {
+        return Err(stale());
+    }
+    c.before_acting()?;
+    let document = t.refs.lock().unwrap_or_else(|p| p.into_inner()).document.clone();
+    let (unique, callback) = {
+        let mut s = state(&t);
+        let unique = s.document.as_ref().ok_or_else(stale)?.unique.clone();
+        let r = s
+            .request
+            .as_ref()
+            .filter(|r| Some(&r.id) == i.request.as_ref() && c.k.now() < r.expires)
+            .ok_or_else(stale)?;
+        let callback = r.callback.clone();
+        s.request = None;
+        if !matches!(i.choice, Reuse) {
+            s.grant = None;
+        }
+        (unique, callback)
+    };
+    // Even if navigation wins the race after the frame check, Chrome cannot
+    // run this in a replacement document. Never surface protocol error details.
+    let reply = t.cdp.call(Some(&t.session), "Runtime.callFunctionOn", json!({
+        "uniqueContextId": unique,
+        "functionDeclaration": "function(id, origin, coords) { return this.__chausarLocationAnswer(id, origin, coords); }",
+        "arguments": [{"value":callback}, {"value":i.origin}, {"value":i.position}],
+        "returnByValue": true, "silent":true, "timeout":2500
+    })).await.map_err(|_| stale())?;
+    if reply["result"]["value"] != true {
+        return Err(stale());
+    }
+    if matches!(i.choice, Remember)
+        && Arc::ptr_eq(&document, &t.refs.lock().unwrap_or_else(|p| p.into_inner()).document)
+    {
+        let mut s = state(&t);
+        if s.document.as_ref().is_some_and(|d| d.unique == unique) {
+            s.grant = Some(Grant {
+                id: new_id("grant"),
+                agent: agent.clone(),
+                device: c.protected_device().map(str::to_string),
+                expires: c.k.now() + 5 * MINUTE,
+            });
+        }
+    }
+    c.k.signal(Some(&t.workspace_id), &i.tab, "location", json!({}));
+    Ok(status(&c, &t, &agent))
+}
+
+pub fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::read("browser.location", "Check a page’s location request").ui_only(),
+        |c: Ctx, i: TabIn| async move {
+            let (t, agent) = live(&c, &i.tab)?;
+            Ok(status(&c, &t, &agent))
+        },
+    );
+    s.ops.add(
+        Op::new(Effect::Admin, "browser.location_answer", "Answer a page’s location request").ui_only(),
+        answer,
+    );
+}

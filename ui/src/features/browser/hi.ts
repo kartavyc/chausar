@@ -1,5 +1,19 @@
 import { lessonHi } from "./lesson-hi";
 export const hi = {
+  "An agent needs you to take over a tab.": "एजेंट चाहता है कि आप एक टैब संभालें।",
+  "Agent paused · Resume": "एजेंट रुका है · फिर चलाएँ",
+  "The page could not take your input. Check the tab and try again.":
+    "पेज पर आपका इनपुट नहीं पहुँचा। टैब जाँचें और फिर कोशिश करें।",
+  "Could not confirm location sharing. Check this device’s permission and the page.":
+    "जगह साझा होने की पुष्टि नहीं हो पाई। इस डिवाइस की अनुमति और पेज जाँचें।",
+  "Location sharing is on for this page for up to five minutes. Leaving the page ends it.":
+    "इस पेज के साथ ज़्यादा से ज़्यादा पाँच मिनट तक आपकी जगह साझा होगी। पेज छोड़ने पर यह बंद हो जाएगी।",
+  "Share this device’s location with this page? The site may keep it.":
+    "इस पेज को इस डिवाइस की जगह बताएँ? साइट इसे सहेज सकती है।",
+  "Share once": "एक बार साझा करें",
+  "Share for five minutes": "पाँच मिनट के लिए साझा करें",
+  "Don’t share": "साझा न करें",
+  "Stop sharing location": "जगह साझा करना बंद करें",
   "Clear site data": "साइट का डेटा मिटाएँ",
   "Clear site data?": "साइट का डेटा मिटाएँ?",
   "Site data cleared": "साइट का डेटा मिटा दिया गया",

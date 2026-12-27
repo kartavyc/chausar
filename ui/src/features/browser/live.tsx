@@ -4,6 +4,8 @@ import type { Tab } from "@/contracts";
 import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, IconButton, Input, Load, StateLabel, type StateWords, Status, cx, toast } from "@/kit";
+import { useForeground } from "./foreground";
+import { LocationRequest } from "./location";
 import { useLiveFrame } from "./stream";
 import { tabSite } from "./words";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
@@ -58,6 +60,8 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
   const reload = useAction("browser.reload");
   const dialog = useAction("browser.dialog");
   const mine = tab.state === "person";
+  const foreground = useForeground(tab.id, !compact && tab.state === "agent" && !!frame);
+  const interactive = mine || foreground.available;
   const teaching = useTeaching(tab.url);
   const live = tab.state !== "closed";
   const img = useRef<HTMLImageElement>(null);
@@ -72,7 +76,11 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
     };
   };
   const send = (events: unknown[], kind?: Action) => {
-    if (!mine) return;
+    if (!mine) {
+      const first = events[0] as { type?: string };
+      foreground.send(events, first.type === "mousePressed" || first.type === "keyDown");
+      return;
+    }
     const packet = { tab: tab.id, events };
     if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
     else input.mutate(packet);
@@ -92,7 +100,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
       type === "mousePressed" ? "click" : undefined,
     );
   const key = (e: KeyboardEvent) => {
-    if (!mine) return;
+    if (!interactive || (!mine && e.key === "Tab")) return;
     e.preventDefault();
     const ev: Record<string, unknown> = {
       kind: "key",
@@ -135,7 +143,13 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
         </button>
         {editingProfile && profile && <EditProfile profile={profile} close={() => edit(false)} />}
         {live && profile && !profiles.query.error && <SiteReset tab={tab} profile={profile} label={label} />}
-        <StateLabel state={tab.state} words={words} />
+        {foreground.active ? (
+          <Button size="sm" onClick={foreground.release}>
+            {t("Agent paused · Resume")}
+          </Button>
+        ) : (
+          <StateLabel state={tab.state} words={words} />
+        )}
         {tab.reason && tab.state !== "person" && (
           <span className="min-w-0 truncate text-sm text-fg2">{tab.reason}</span>
         )}
@@ -167,6 +181,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
             </Button>
           ))}
       </div>
+      {live && frame && <LocationRequest tab={tab} />}
       {live && <SiteLine tab={tab} />}
       {live && <AgentChanged tab={tab.id} />}
       {live && <Held profile={tab.profile_id} site={tab.site} />}
@@ -193,10 +208,10 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
                 title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
               })}
               draggable={false}
-              tabIndex={mine ? 0 : -1}
+              tabIndex={interactive ? 0 : -1}
               className={cx(
                 "block w-full select-none",
-                mine
+                interactive
                   ? "cursor-default outline-none focus-visible:ring-2 focus-visible:ring-focus"
                   : "cursor-not-allowed",
               )}
@@ -206,7 +221,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
               }}
               onMouseUp={(e) => mouse("mouseReleased", e, e.detail)}
               onMouseMove={(e) => {
-                if (mine && e.buttons) mouse("mouseMoved", e);
+                if (interactive && e.buttons) mouse("mouseMoved", e);
               }}
               onWheel={(e: WheelEvent) =>
                 send([{ kind: "wheel", ...at(e), dx: e.deltaX, dy: e.deltaY }], "scroll")

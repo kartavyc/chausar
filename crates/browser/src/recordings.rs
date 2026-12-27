@@ -84,6 +84,7 @@ pub fn register(s: &mut Setup) {
                         l.consequential += 1;
                     }
                 }
+                out.retain(|row| crate::ops::visible_now(&c, &row.tab));
                 out.sort_by_key(|a| std::cmp::Reverse(a.last_at));
                 Ok(out)
             })

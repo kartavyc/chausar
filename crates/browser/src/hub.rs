@@ -88,6 +88,8 @@ pub struct LiveTab {
     pub session: String,
     pub cdp: Arc<dyn Cdp>,
     pub refs: Mutex<Refs>,
+    pub(crate) location: Mutex<crate::location::Location>,
+    pub(crate) control: tokio::sync::Mutex<Option<crate::foreground::Lease>>,
     pub(crate) sequence: tokio::sync::Mutex<()>,
     pub dialog: Mutex<Option<Dialog>>,
     pub frames: Mutex<Vec<Frame>>,
@@ -342,7 +344,17 @@ impl Hub {
         let downloads = k.home().dir("browser")?.join("downloads").join(profile);
         std::fs::create_dir_all(&downloads)?;
         cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.to_string_lossy(), "eventsEnabled": true})).await?;
+        // Even a saved permission from a previous version must never expose the server.
+        cdp.call(
+            None,
+            "Browser.setPermission",
+            json!({"permission":{"name":"geolocation"},"setting":"denied"}),
+        )
+        .await?;
         for (origin, perm, setting) in site_permissions(k, profile)? {
+            if perm.eq_ignore_ascii_case("geolocation") {
+                continue;
+            }
             let _ = cdp
                 .call(
                     None,
@@ -486,6 +498,8 @@ impl Hub {
             session,
             cdp,
             refs: Mutex::default(),
+            location: Default::default(),
+            control: Default::default(),
             sequence: tokio::sync::Mutex::default(),
             dialog: Mutex::default(),
             frames: Mutex::default(),
@@ -505,6 +519,7 @@ impl Hub {
             changes: Mutex::default(),
         });
         lock(&self.tabs).insert(id.to_string(), t.clone());
+        crate::location::install(&t).await?;
         // The frames a window had before it was found.
         frames_of(&t, &t.session).await;
         Ok(t)
@@ -863,6 +878,14 @@ async fn handle(
                 frames_of(&parent, s).await;
             }
         }
+        "Runtime.executionContextCreated"
+        | "Runtime.executionContextDestroyed"
+        | "Runtime.executionContextsCleared"
+        | "Runtime.bindingCalled" => {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+                crate::location::event(k, &t, &ev.method, p);
+            }
+        }
         "Page.frameAttached" => {
             if let (Some(t), Some(id)) =
                 (ev.session.as_deref().and_then(|s| tab_of(hub, s)), p["frameId"].as_str())
@@ -885,6 +908,7 @@ async fn handle(
             if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s))
                 && p["frameId"] == t.target
             {
+                crate::location::clear(&t);
                 lock(&t.refs).invalidate();
                 k.signal(Some(ws), &t.id, "navigated", json!({}));
             }
@@ -910,6 +934,7 @@ async fn handle(
                 let url = f["url"].as_str().unwrap_or("");
                 *lock(&t.url) = url.into();
                 *lock(&t.dialog) = None;
+                crate::location::clear(&t);
                 lock(&t.refs).invalidate();
                 if url.starts_with("http") || url.starts_with("file") {
                     k.db().write(|tx| {
