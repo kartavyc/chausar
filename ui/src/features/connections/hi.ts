@@ -68,7 +68,10 @@ export const hi = {
   "Review WhatsApp reply": "WhatsApp का जवाब जाँचें",
   "Send this WhatsApp reply": "WhatsApp पर यह जवाब भेजें",
   "Edit reply": "जवाब बदलें",
-  "This sends one text from your linked WhatsApp account.": "इससे आपके जुड़े हुए WhatsApp खाते से एक टेक्स्ट संदेश जाएगा।",
+  "Chausar checks this chat in WhatsApp before sending this one text.":
+    "यह एक टेक्स्ट भेजने से पहले चौसर WhatsApp में इस चैट की जाँच करता है।",
+  "The WhatsApp conversation changed. Check it and review the reply again.":
+    "WhatsApp की बातचीत बदल गई है। बातचीत देखें और जवाब दोबारा जाँचें।",
   "Check this reply in WhatsApp before writing again.": "दोबारा लिखने से पहले WhatsApp में यह जवाब जाँचें।",
   "Reconnect to Chausar to check Gmail.": "Gmail जाँचने के लिए Chausar से फिर जुड़ें।",
   "Gmail paused checks until {time}.": "Gmail ने {time} तक जाँच रोक दी है।",

@@ -9,6 +9,8 @@ use chausar_kernel::{
 use serde::Serialize;
 use std::collections::HashSet;
 
+pub(super) const MESSAGE_LIMIT: usize = 100;
+
 #[derive(Serialize, JsonSchema)]
 struct WhatsAppChat {
     chat: String,
@@ -37,7 +39,7 @@ fn direct(chat: &str) -> bool {
     (5..=20).contains(&number.len()) && number.bytes().all(|c| c.is_ascii_digit())
 }
 
-fn still_linked(db: &chausar_kernel::rusqlite::Connection, row: &Connection) -> Result<()> {
+pub(crate) fn still_linked(db: &chausar_kernel::rusqlite::Connection, row: &Connection) -> Result<()> {
     let current = connection::get(db, &row.workspace_id, &row.id)?;
     if current.connector != ID
         || current.state != ConnectionState::Ready
@@ -79,7 +81,7 @@ async fn fetch(
         let data = bridge.messages(linked / SECOND + 1, &path, include_sent).await?;
         let messages = data
             .as_array()
-            .filter(|items| items.len() <= 100)
+            .filter(|items| items.len() <= MESSAGE_LIMIT)
             .ok_or_else(|| Error::unavailable("WAHA returned an unreadable message list."))?;
         bridge.verify(&row).await?;
         let mut items = vec![];
@@ -114,46 +116,9 @@ async fn fetch(
             {
                 continue;
             }
-            let address =
-                peer.strip_suffix("@c.us").map(|n| format!("+{n}")).unwrap_or_else(|| peer.to_owned());
-            let mut meta = json!({"untrusted":true});
-            // Some replies carry only the stanza id of a serialized WAHA message.
-            if mid.starts_with("true_") || mid.starts_with("false_") {
-                let Some(stanza) = mid.strip_prefix(&format!("{ours}_{peer}_")).filter(|s| valid_id(s))
-                else {
-                    continue;
-                };
-                meta["whatsapp_stanza"] = json!(external(peer, stanza));
+            if let Some(message) = text_message(m, phone, peer, ours, mid, body, sent_at) {
+                items.push(message);
             }
-            if !ours {
-                let quote = &m["replyTo"];
-                // Never copy quoted bodies or fall back to chronology for an unknown quote.
-                meta["whatsapp_quote"] = if quote.is_null() && m["hasQuotedMsg"] != true {
-                    json!(false)
-                } else if let Some(id) = quote["id"].as_str().filter(|s| valid_id(s))
-                    && (quote["participant"].is_null()
-                        || quote["participant"] == peer
-                        || quote["participant"] == phone)
-                    && (quote["chatId"].is_null() || quote["chatId"] == peer)
-                {
-                    if !quote["participant"].is_null() {
-                        meta["quote_from_me"] = json!(quote["participant"] == phone);
-                    }
-                    json!(external(peer, id))
-                } else {
-                    json!(true)
-                };
-            }
-            items.push(Inbound {
-                external_id: external(peer, mid),
-                thread: peer.to_owned(),
-                from: address,
-                ours,
-                meta,
-                text: body.into(),
-                sent_at,
-                ..Default::default()
-            });
         }
         items.sort_by_key(|m| m.sent_at);
         Ok::<_, Error>(items)
@@ -168,6 +133,53 @@ async fn fetch(
         })?;
     }
     Ok((row, read?))
+}
+
+pub(super) fn text_message(
+    m: &Value,
+    phone: &str,
+    peer: &str,
+    ours: bool,
+    mid: &str,
+    body: &str,
+    sent_at: Ms,
+) -> Option<Inbound> {
+    let address = peer.strip_suffix("@c.us").map(|n| format!("+{n}")).unwrap_or_else(|| peer.to_owned());
+    let mut meta = json!({"untrusted":true});
+    // Some replies carry only the stanza id of a serialized WAHA message.
+    if mid.starts_with("true_") || mid.starts_with("false_") {
+        let stanza = mid.strip_prefix(&format!("{ours}_{peer}_")).filter(|s| valid_id(s))?;
+        meta["whatsapp_stanza"] = json!(external(peer, stanza));
+    }
+    if !ours {
+        let quote = &m["replyTo"];
+        // Never copy quoted bodies or fall back to chronology for an unknown quote.
+        meta["whatsapp_quote"] = if quote.is_null() && m["hasQuotedMsg"] != true {
+            json!(false)
+        } else if let Some(id) = quote["id"].as_str().filter(|s| valid_id(s))
+            && (quote["participant"].is_null()
+                || quote["participant"] == peer
+                || quote["participant"] == phone)
+            && (quote["chatId"].is_null() || quote["chatId"] == peer)
+        {
+            if !quote["participant"].is_null() {
+                meta["quote_from_me"] = json!(quote["participant"] == phone);
+            }
+            json!(external(peer, id))
+        } else {
+            json!(true)
+        };
+    }
+    Some(Inbound {
+        external_id: external(peer, mid),
+        thread: peer.to_owned(),
+        from: address,
+        ours,
+        meta,
+        text: body.into(),
+        sent_at,
+        ..Default::default()
+    })
 }
 
 pub(super) fn valid_id(id: &str) -> bool {

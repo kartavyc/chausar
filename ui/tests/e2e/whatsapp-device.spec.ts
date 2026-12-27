@@ -3,7 +3,11 @@ import { expect, test } from "./fixtures";
 import { listenLocal } from "./loopback";
 
 // Only a fictional number, a one-pixel placeholder and a local WAHA stand-in.
-test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ app, page }) => {
+test("the owner links, reviews exact replies, and respects a stop received after review", async ({
+  app,
+  page,
+}) => {
+  test.setTimeout(60_000);
   const key = "fictional-local-key";
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
   const created: string[] = [];
@@ -12,6 +16,8 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
   const sentTexts: unknown[] = [];
   let status = "SCAN_QR_CODE";
   let timestamp = 0;
+  let partial = false;
+  const laterMessages: unknown[] = [];
   const bridge = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://127.0.0.1");
     const json = (val: unknown) =>
@@ -60,6 +66,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
       )
     ) {
       incomingOnly.push(url.searchParams.get("filter.fromMe") === "false");
+      if (partial) return json([{ id: "incomplete" }]);
       // Return both even if the caller asked for incoming messages only.
       return json([
         {
@@ -79,6 +86,7 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
           timestamp,
           body: "Are the paper lanterns ready?",
         },
+        ...laterMessages,
       ]);
     }
     return res.writeHead(404).end();
@@ -153,6 +161,18 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
     await button("Review WhatsApp reply").click();
     await expect(review).toContainText("They are ready for collection.");
     expect(sentTexts).toEqual([]);
+    partial = true;
+    await button("Send this WhatsApp reply").click();
+    const failure = page
+      .getByRole("alert")
+      .filter({ hasText: "Could not verify the latest WhatsApp messages." });
+    await expect(failure).toContainText("Nothing was sent.");
+    await expect(failure).toContainText("Check the chat on your phone and refresh it from Connections");
+    await expect(reply).toHaveValue("They are ready for collection.");
+    expect(sentTexts).toEqual([]);
+    partial = false;
+    await button("Review WhatsApp reply").click();
+    await expect(review).toContainText("They are ready for collection.");
     await button("Send this WhatsApp reply").click();
     await expect(button("View receipt")).toBeVisible();
     expect(sentTexts).toEqual([
@@ -163,6 +183,43 @@ test("the owner cancels, links, chooses a direct chat, and unlinks", async ({ ap
         linkPreview: false,
       },
     ]);
+    // A fresh message can be reviewed normally. A later stop is still only in WAHA when Send is clicked.
+    const [thread] = (await app.call("inbox.threads", { channel: "whatsapp_device" }, ws)) as {
+      id: string;
+      connection_id: string;
+    }[];
+    if (!thread) throw new Error("The linked WhatsApp thread is missing");
+    const lastSend = Math.floor(Date.now() / 1000);
+    await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(lastSend);
+    const later = {
+      id: "next-question",
+      from: "12025550102@c.us",
+      to: "12025550101@c.us",
+      fromMe: false,
+      hasMedia: false,
+      timestamp: Math.floor(Date.now() / 1000),
+      body: "When does the shop close?",
+    };
+    laterMessages.push(later);
+    await expect(
+      app.call("connections.whatsapp_import", { id: thread.connection_id, chat: later.from }, ws),
+    ).resolves.toEqual({ added: 1, duplicates: 1 });
+    await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+    await page.goto(app.url + `/inbox?t=${thread.id}`);
+    await expect(page.getByText(later.body).first()).toBeVisible();
+    await page.getByRole("textbox", { name: "जवाब दें", exact: true }).fill("Six in the evening.");
+    await button("WhatsApp का जवाब जाँचें").click();
+    const hindiReview = page.getByRole("region", { name: "WhatsApp का जवाब जाँचें" });
+    await expect(hindiReview).toContainText("+12025550102");
+    await expect(hindiReview).toContainText("Six in the evening.");
+    laterMessages.push({ ...later, id: "opt-out", body: "बंद करें।" });
+    await button("WhatsApp पर यह जवाब भेजें").click();
+    const stopped = page.getByRole("alert").filter({ hasText: "उन्होंने संपर्क न करने को कहा है।" });
+    await expect(stopped).toContainText("कुछ नहीं भेजा गया।");
+    await expect(stopped).toContainText("जब तक वे फिर से अनुमति न दें, उनसे संपर्क न करें।");
+    await expect(button("WhatsApp पर यह जवाब भेजें")).toHaveCount(0);
+    expect(sentTexts).toHaveLength(1);
+    await page.evaluate(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "en" })));
     await page.goto(app.url + path);
     await button("Unlink").click();
     await expect.poll(() => deleted).toEqual(created);

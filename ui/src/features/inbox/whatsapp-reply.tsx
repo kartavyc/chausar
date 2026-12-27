@@ -30,14 +30,34 @@ export function WhatsAppReply({ view, refresh }: { view: ThreadView; refresh: ()
   const online = useStatus().state === "online";
   const call = useCall();
   const [text, edit] = useState("");
-  const [review, show] = useState<LinkedReplyReview>();
+  const [reviewed, show] = useState<LinkedReplyReview>();
   const [error, fail] = useState<EngineError>();
   const [busy, wait] = useState(false);
   const receipt = error?.get("receipt_id");
-  if (!owner || view.thread.group_chat || view.draft_block || !view.reply_to)
-    return view.draft_block === "delivery_pending" || view.thread.state !== "open" ? null : (
-      <p role="status">{t("Reply in WhatsApp on your phone.")}</p>
-    );
+  const review = reviewed?.reply_revision === view.reply_revision ? reviewed : undefined;
+  const errorNote = error && (
+    <ErrorNote
+      error={error}
+      action={
+        receipt && canOpen("receipt") ? (
+          <Button size="sm" onClick={() => openPanel("receipt", receipt)}>
+            {t("View receipt")}
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+  if (!owner) return null;
+  if (view.thread.group_chat || view.draft_block || !view.reply_to) {
+    if (errorNote) return errorNote;
+    if (
+      view.draft_block === "no_contact" ||
+      view.draft_block === "delivery_pending" ||
+      view.thread.state !== "open"
+    )
+      return null;
+    return <p role="status">{t("Reply in WhatsApp on your phone.")}</p>;
+  }
 
   async function submit() {
     if (busy || !online) return;
@@ -83,7 +103,9 @@ export function WhatsAppReply({ view, refresh }: { view: ThreadView; refresh: ()
           <p className="whitespace-pre-wrap wrap-anywhere" dir="auto">
             {review.text}
           </p>
-          <p className="text-sm text-fg2">{t("This sends one text from your linked WhatsApp account.")}</p>
+          <p className="text-sm text-fg2">
+            {t("Chausar checks this chat in WhatsApp before sending this one text.")}
+          </p>
         </section>
       ) : (
         <>
@@ -104,17 +126,9 @@ export function WhatsAppReply({ view, refresh }: { view: ThreadView; refresh: ()
           />
         </>
       )}
-      {error && (
-        <ErrorNote
-          error={error}
-          action={
-            receipt && canOpen("receipt") ? (
-              <Button size="sm" onClick={() => openPanel("receipt", receipt)}>
-                {t("View receipt")}
-              </Button>
-            ) : undefined
-          }
-        />
+      {errorNote}
+      {reviewed && !review && !error && (
+        <p role="status">{t("The WhatsApp conversation changed. Check it and review the reply again.")}</p>
       )}
       {!online && <p role="status">{t("Reconnect to Chausar to check the link.")}</p>}
       <div className="flex flex-wrap gap-2">

@@ -451,31 +451,33 @@ function Conversation({
           <Follow key={JSON.stringify([id, v.thread.waiting_on, v.thread.connection_id, v.route])} view={v} />
           <MovedList connectionId={v.thread.connection_id} />
           {mayWrite &&
-            v.thread.state !== "closed" &&
-            !v.person?.opted_out_at &&
-            !v.person?.asked_forgotten &&
             (v.thread.channel === "whatsapp_device" ? (
-              <WhatsAppReply key={v.reply_revision} view={v} refresh={() => void view.refetch()} />
-            ) : v.reply_to && v.route ? (
-              <Composer
-                key={v.route}
-                view={v}
-                route={v.route}
-                sender={account(v.thread.connection_id)}
-                recipient={v.reply_to}
-                {...editor}
-                thread={id}
-                scope={JSON.stringify([
-                  v.thread.workspace_id,
-                  v.thread.connection_id,
-                  v.thread.person_id,
-                  v.route,
-                  id,
-                ])}
-                saved={v.messages.filter((m) => m.delivery === "draft")}
-              />
+              <WhatsAppReply key={id} view={v} refresh={() => void view.refetch()} />
             ) : (
-              <p role="status">{t("Check the recipient and account before replying.")}</p>
+              v.thread.state !== "closed" &&
+              !v.person?.opted_out_at &&
+              !v.person?.asked_forgotten &&
+              (v.reply_to && v.route ? (
+                <Composer
+                  key={v.route}
+                  view={v}
+                  route={v.route}
+                  sender={account(v.thread.connection_id)}
+                  recipient={v.reply_to}
+                  {...editor}
+                  thread={id}
+                  scope={JSON.stringify([
+                    v.thread.workspace_id,
+                    v.thread.connection_id,
+                    v.thread.person_id,
+                    v.route,
+                    id,
+                  ])}
+                  saved={v.messages.filter((m) => m.delivery === "draft")}
+                />
+              ) : (
+                <p role="status">{t("Check the recipient and account before replying.")}</p>
+              ))
             ))}
         </div>
       )}

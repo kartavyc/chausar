@@ -1,6 +1,7 @@
 //! A personal linked device, separate from the Meta Business connector.
 //! WAHA owns the device credentials. The owner selects what enters this workspace.
 mod bridge;
+pub(crate) mod dispatch;
 mod inbox;
 mod pair;
 pub(crate) mod replies;
@@ -10,6 +11,7 @@ use crate::connection::{self, Connection, ConnectionState};
 pub(crate) use bridge::Bridge;
 use chausar_kernel::{Actor, Ctx, Setup};
 
+pub(crate) use inbox::still_linked;
 pub(crate) use pair::{begin, remove};
 
 pub(crate) const ID: &str = "whatsapp_device";

@@ -73,9 +73,17 @@ async fn only_the_reviewed_direct_text_leaves_and_its_echo_is_not_a_manual_reply
     assert_eq!(c.call(SEND, blocked).await.unwrap_err().code, Code::Denied);
     assert!(c.call("inbox.send", json!({"thread_id":tid,"key":"generic","text":text})).await.is_err());
     assert!(m.posts.lock().unwrap().is_empty());
-    let sent = c.call(SEND, review.clone()).await.unwrap();
+    m.expect_sent.store(true, Ordering::SeqCst);
+    let (first, duplicate) = tokio::join!(c.call(SEND, review.clone()), c.call(SEND, review.clone()));
+    let sent = first.as_ref().or(duplicate.as_ref()).unwrap();
     assert_eq!(sent["delivery"], "sent");
     assert!(sent["receipt_id"].is_string());
+    for result in [&first, &duplicate] {
+        match result {
+            Ok(message) => assert_eq!(message["receipt_id"], sent["receipt_id"]),
+            Err(e) => assert_eq!(e.code, Code::Uncertain, "{e:?}"),
+        }
+    }
     assert_eq!(c.call(SEND, review).await.unwrap()["receipt_id"], sent["receipt_id"]);
     assert_eq!(
         *m.posts.lock().unwrap(),
@@ -165,6 +173,7 @@ async fn an_incomplete_answer_blocks_retries_even_after_relinking_until_the_owne
     let view = import(&c, &m, &id, "first").await;
     let review = c.call(REVIEW, request(&view, "Tomorrow")).await.unwrap();
     *m.response.lock().unwrap() = Some(json!({"id":"unverified","body":"private-provider-answer"}));
+    m.expect_sent.store(true, Ordering::SeqCst);
     let error = c.call(SEND, review.clone()).await.unwrap_err();
     assert_eq!(error.code, Code::Uncertain);
     let receipt = error.data.unwrap()["receipt_id"].clone();
@@ -176,6 +185,7 @@ async fn an_incomplete_answer_blocks_retries_even_after_relinking_until_the_owne
     c.call("connections.remove", json!({"id":id})).await.unwrap();
     let new = start(&c, &port).await;
     link(&c, &m, &new).await;
+    m.expect_sent.store(false, Ordering::SeqCst);
     let latest = import(&c, &m, &new, "new").await;
     assert!(c.call(SEND, review).await.is_err());
     let again = c.call(REVIEW, request(&latest, "Tomorrow")).await.unwrap();
@@ -251,6 +261,7 @@ async fn losing_the_caller_after_the_post_keeps_the_uncertain_receipt() {
     link(&c, &m, &id).await;
     let view = import(&c, &m, &id, "first").await;
     let review = c.call(REVIEW, request(&view, "Tomorrow")).await.unwrap();
+    m.expect_sent.store(true, Ordering::SeqCst);
     m.pause_post.store(true, Ordering::SeqCst);
     tokio::select! {
         _ = m.entered.notified() => (),

@@ -196,6 +196,17 @@ export const hi: Words = {
   "Send one reviewed WhatsApp reply": "WhatsApp पर एक जाँचा हुआ जवाब भेजें",
   "Check the latest WhatsApp conversation and linked number, then review the reply again.":
     "WhatsApp की ताज़ा बातचीत और जुड़ा हुआ नंबर देखें, फिर जवाब दोबारा जाँचें।",
+  "They asked not to be contacted. Nothing was sent.": "उन्होंने संपर्क न करने को कहा है। कुछ नहीं भेजा गया।",
+  "Leave this contact alone unless they give you fresh permission.":
+    "जब तक वे फिर से अनुमति न दें, उनसे संपर्क न करें।",
+  "Could not verify the latest WhatsApp messages. Nothing was sent.":
+    "WhatsApp के ताज़ा संदेशों की पुष्टि नहीं हो सकी। कुछ नहीं भेजा गया।",
+  "Check the chat on your phone and refresh it from Connections before reviewing again.":
+    "अपने फ़ोन पर चैट देखें और जवाब दोबारा जाँचने से पहले कनेक्शन से चैट अपडेट करें।",
+  "A reply from your linked WhatsApp account is already in this chat. Nothing was sent.":
+    "आपके जुड़े हुए WhatsApp खाते से इस चैट में पहले ही जवाब भेजा गया है। चौसर से कुछ नहीं भेजा गया।",
+  "This WhatsApp chat has new or changed messages. Nothing was sent.":
+    "इस WhatsApp चैट में नए या बदले हुए संदेश हैं। कुछ नहीं भेजा गया।",
   "Write a WhatsApp reply of up to 4,000 characters.": "WhatsApp पर अधिकतम 4,000 अक्षरों का जवाब लिखें।",
   "Quiet hours are active. Review the reply again later.": "अभी संदेश भेजने का समय नहीं है। बाद में जवाब फिर जाँचें।",
   "This WhatsApp session cannot confirm that groups are disabled. Reply on your phone.":

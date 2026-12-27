@@ -2,7 +2,7 @@
 //! imported message, then submits that exact review. No queue or caller-supplied key.
 use super::*;
 use crate::{
-    adapters::whatsapp_device::{self as device, Bridge},
+    adapters::whatsapp_device::{self as device, Bridge, dispatch},
     connection::{self, Connection, ConnectionState},
     content_hash,
 };
@@ -42,6 +42,7 @@ struct Target {
     from: String,
     to: String,
     incoming: String,
+    incoming_at: Ms,
     route: String,
 }
 
@@ -67,13 +68,13 @@ fn target(db: &Db, t: &Thread) -> Result<Target> {
     {
         return Err(stale());
     }
-    let incoming: String = db.query_row(
-        "SELECT m.external_id FROM inbox_messages m
+    let (incoming, incoming_at): (String, Ms) = db.query_row(
+        "SELECT m.external_id, m.sent_at FROM inbox_messages m
          JOIN inbox_seen s ON s.workspace_id=m.workspace_id AND s.message_id=m.id AND s.external_id=m.external_id
          JOIN inbox_threads t ON t.id=m.thread_id AND t.reply_identity=m.identity_id
          WHERE m.workspace_id=? AND m.thread_id=? AND s.source=? AND m.direction='in'
          AND m.sent_at=? AND m.sent_at>? ORDER BY m.rowid DESC LIMIT 1",
-        params![ws,t.id,ingest::source(&row),t.last_inbound_at,linked], |r| r.get(0),
+        params![ws,t.id,ingest::source(&row),t.last_inbound_at,linked], |r| Ok((r.get(0)?, r.get(1)?)),
     ).optional()?.ok_or_else(stale)?;
     let route = content_hash(&json!([
         ws,
@@ -86,7 +87,7 @@ fn target(db: &Db, t: &Thread) -> Result<Target> {
         row.belongs_to,
         incoming
     ]));
-    Ok(Target { row, from, to, incoming, route })
+    Ok(Target { row, from, to, incoming, incoming_at, route })
 }
 
 // Draft help may use this revision. It never becomes a general inbox.send route.
@@ -100,6 +101,9 @@ fn review(db: &Db, t: &Thread, revision: &str, text: &str) -> Result<(WhatsAppRe
     }
     let dest = target(db, t)?;
     let (current, block) = assist::review(db, t)?;
+    if matches!(block, Some(assist::DraftBlock::NoContact)) {
+        return Err(dispatch::stopped());
+    }
     if block.is_some() || revision != current {
         return Err(stale());
     }
@@ -203,26 +207,34 @@ pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
     Ok(())
 }
 
+// Report the same outcome on an exact replay, including after a restart or unlink.
+fn replay(db: &Db, ws: &str, fingerprint: &str) -> Result<Option<Message>> {
+    let previous: Option<String> = db
+        .query_row(
+            "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND json_extract(request,'$.review')=?
+                   AND state IN ('confirmed','uncertain','sending') LIMIT 1",
+            params![ws, SEND, fingerprint],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(receipt) = previous else { return Ok(None) };
+    let r = external::get(db, &receipt)?;
+    if r.state != external::ReceiptState::Confirmed {
+        return Err(external::uncertain(&r));
+    }
+    let sent = message(db, ws, r.request["message_id"].as_str().ok_or_else(stale)?)?;
+    if sent.delivery == Some(OutboxState::Sending) {
+        return Err(external::uncertain(&r));
+    }
+    Ok(Some(sent))
+}
+
 async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     device::owner(&ctx)?;
     let ws = ctx.workspace()?;
-    // A client can lose the answer even after the engine has a receipt. Report
-    // that same outcome on an exact replay, without requiring a working link.
     let fingerprint = content_hash(&json!(i));
-    let previous: Option<String> = ctx.read(|db| {
-        let sql =
-            "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND json_extract(request,'$.review')=?
-                   AND state IN ('confirmed','uncertain','sending') LIMIT 1";
-        Ok(db.query_row(sql, params![ws, SEND, fingerprint], |r| r.get(0)).optional()?)
-    })?;
-    if let Some(receipt) = previous {
-        return ctx.read(|db| {
-            let r = external::get(db, &receipt)?;
-            if r.state != external::ReceiptState::Confirmed {
-                return Err(external::uncertain(&r));
-            }
-            message(db, ws, r.request["message_id"].as_str().ok_or_else(stale)?)
-        });
+    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+        return Ok(outcome);
     }
     let (t, dest) = ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
     let row = &dest.row;
@@ -231,6 +243,9 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
     let key = format!("{SEND}:{}", content_hash(&json!([scope, dest.incoming, i.text])));
     let hub = crate::poll::hub(&ctx)?;
     let _chat = hub.refresh_lock(&format!("{SEND}:{ws}:{scope}")).lock_owned().await;
+    if let Some(outcome) = ctx.read(|db| replay(db, ws, &fingerprint))? {
+        return Ok(outcome);
+    }
     ctx.read(|db| pending(db, ws, &scope))?;
     let bridge = Bridge::load(&ctx, row)?.ok_or_else(device::expired)?;
     if let Err(e) = bridge.check_sender(row).await {
@@ -239,49 +254,97 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
         }
         return Err(e);
     }
-    // Unlink may win while WAHA is answering. After the last check, hold its
-    // lock through dispatch and recording the provider id (also used by imports).
-    let _link = hub.sign_in_lock(&row.id).lock_owned().await;
-    ctx.read(|db| check(db, ws, &i, ctx.k.now()))?;
+    ctx.read(|db| {
+        check(db, ws, &i, ctx.k.now())?;
+        guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)
+    })?;
     send::preflight(&ctx, &t, &i.text, None, &json!({"purpose":"reply"}), &i.to, (&row.id, None)).await?;
     let id = ctx.write(|tx| {
         check(tx, ws, &i, tx.now)?;
         claim(tx, &t, &key, &i)
     })?;
     let phone = format!("{}@c.us", row.account.as_ref().ok_or_else(stale)?.id);
+    let mut link_guard = None;
+    let dispatch_reply = async {
+        let history =
+            dispatch::History::read(&ctx, &bridge, &phone, &t.external_thread, dest.incoming_at).await;
+        // A phone can revoke the link while WAHA reads the chat.
+        if let Err(e) = bridge.check_sender(row).await {
+            return Dispatch::Rejected(e);
+        }
+        let history = match history {
+            Ok(history) => history,
+            Err(e) => return Dispatch::Rejected(e),
+        };
+        // A chat update can arrive while the final identity request is in flight.
+        // Keep both observations so a later read cannot erase an earlier change.
+        let latest_history = if history.stop.is_none() {
+            match dispatch::History::read(&ctx, &bridge, &phone, &t.external_thread, dest.incoming_at).await {
+                Ok(history) => Some(history),
+                Err(e) => return Dispatch::Rejected(e),
+            }
+        } else {
+            None
+        };
+        // Unlink and imports can win while WAHA is answering. Once this lock is
+        // held, keep it through the POST and recording its id so echoes dedupe.
+        link_guard = Some(hub.sign_in_lock(&row.id).lock_owned().await);
+        if let Some(stop) = history.stop.as_ref().or_else(|| latest_history.as_ref()?.stop.as_ref()) {
+            let saved = ctx.write(|tx| {
+                device::still_linked(tx, row)?;
+                let latest = thread(tx, ws, &t.id)?;
+                if latest.external_thread != t.external_thread || latest.person_id != t.person_id {
+                    return Err(stale());
+                }
+                ingest::file(tx, row, std::slice::from_ref(stop))?;
+                // The id may already have been filed before the sender edited its words.
+                if let Some(person) = &latest.person_id {
+                    ingest::opt_out(tx, ws, person, "They asked not to be contacted.")?;
+                }
+                Ok(())
+            });
+            return Dispatch::Rejected(saved.err().unwrap_or_else(dispatch::stopped));
+        }
+        // One local snapshot with no awaited work before the POST. Local revocation,
+        // changes to the reviewed words or route, and an incomplete chat all hold it.
+        if let Err(e) = ctx.read(|db| {
+            let latest = thread(db, ws, &t.id)?;
+            device::still_linked(db, row)?;
+            if let Some(person) = &latest.person_id
+                && super::person(db, ws, person)?.opted_out_at.is_some()
+            {
+                return Err(dispatch::stopped());
+            }
+            assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
+            quiet_hours(db, &latest, ctx.k.now())?;
+            guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)?;
+            history.unchanged(db, row, &t.id, &dest.incoming)?;
+            if let Some(history) = &latest_history {
+                history.unchanged(db, row, &t.id, &dest.incoming)?;
+            }
+            Ok(())
+        }) {
+            return Dispatch::Rejected(e);
+        }
+        let result = bridge.send_text(&phone, &t.external_thread, &i.text).await;
+        if let Dispatch::Confirmed(answer) = &result {
+            let fresh = ctx.read(|db| Ok(db.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM inbox_seen WHERE workspace_id=? AND source=? AND external_id=?)",
+                params![ws, ingest::source(row), answer["id"].as_str()], |r| r.get::<_, bool>(0),
+            )?));
+            if !matches!(fresh, Ok(true)) {
+                return Dispatch::Unknown("Check this reply in WhatsApp before writing again.".into());
+            }
+        }
+        result
+    };
     let result = ctx
         .external(
             SEND,
             &key,
             "Send one reviewed WhatsApp reply",
             json!({"message_id":id,"scope":scope,"review":fingerprint,"from":i.from,"to":i.to}),
-            || async {
-                // Recheck after outreach and durable receipt preparation.
-                if let Err(e) = bridge.check_sender(row).await {
-                    return Dispatch::Rejected(e);
-                }
-                // One read, with nothing awaited between it and the request: a stop that
-                // arrived while the bridge was answering still counts.
-                if let Err(e) = ctx.read(|db| {
-                    let latest = thread(db, ws, &t.id)?;
-                    assist::check_revision(db, &latest, &i.reply_revision, Some(&id))?;
-                    quiet_hours(db, &latest, ctx.k.now())?;
-                    guard::last_look(&ctx, db, device::ID, &i.to, Some("reply"), None)
-                }) {
-                    return Dispatch::Rejected(e);
-                }
-                let result = bridge.send_text(&phone, &t.external_thread, &i.text).await;
-                if let Dispatch::Confirmed(answer) = &result {
-                    let fresh = ctx.read(|db| Ok(db.query_row(
-                        "SELECT NOT EXISTS(SELECT 1 FROM inbox_seen WHERE workspace_id=? AND source=? AND external_id=?)",
-                        params![ws, ingest::source(row), answer["id"].as_str()], |r| r.get::<_, bool>(0),
-                    )?));
-                    if !matches!(fresh, Ok(true)) {
-                        return Dispatch::Unknown("Check this reply in WhatsApp before writing again.".into());
-                    }
-                }
-                result
-            },
+            || dispatch_reply,
         )
         .await;
     ctx.write(|tx| {
@@ -307,13 +370,14 @@ async fn send(ctx: Ctx, i: WhatsAppReview) -> Result<Message> {
                 let event =
                     if e.code == Code::Uncertain { OutboxEvent::LoseTrack } else { OutboxEvent::Fail };
                 tx.advance::<OutboxMachine>(&id, event, Some(&e.message))?;
-                if e.code == Code::AuthRequired {
+                if e.code == Code::AuthRequired && device::still_linked(tx, row).is_ok() {
                     connection::record_problem(tx, row, &e.message, true)?;
                 }
             }
         }
         Ok(())
     })?;
+    drop(link_guard);
     result?;
     ctx.read(|db| message(db, ws, &id))
 }

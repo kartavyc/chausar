@@ -66,6 +66,10 @@ pub fn own_words(text: &str) -> String {
 
 pub fn is_opt_out(text: &str) -> bool {
     let t = own_words(text).trim().to_lowercase();
+    // Stripping non-alphanumeric characters also removes Hindi vowel and nasal marks.
+    if STOP_WORDS.contains(&t.trim_matches(|c: char| c.is_ascii_punctuation() || c == '।').trim()) {
+        return true;
+    }
     let bare: String =
         t.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-' || *c == '\'').collect();
     let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -136,8 +140,15 @@ mod tests {
 
     #[test]
     fn stop_words() {
-        for t in ["STOP", " stop. ", "Unsubscribe", "please remove me from your list", "Opt out", "बंद करो"]
-        {
+        for t in [
+            "STOP",
+            " stop. ",
+            "Unsubscribe",
+            "please remove me from your list",
+            "Opt out",
+            "बंद करो",
+            "बंद करें।",
+        ] {
             assert!(is_opt_out(t), "{t}");
         }
         for t in ["Don't stop now, this is great", "The meeting will end at 5", "cancel my order 123 please"]

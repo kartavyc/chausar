@@ -725,6 +725,10 @@
       "crate": "business"
     },
     {
+      "text": "A reply from your linked WhatsApp account is already in this chat. Nothing was sent.",
+      "crate": "connect"
+    },
+    {
       "text": "A reply leaves from the account the conversation came in on, which is not the one given.",
       "crate": "connect"
     },
@@ -2969,6 +2973,10 @@
       "crate": "agents"
     },
     {
+      "text": "Check the chat on your phone and refresh it from Connections before reviewing again.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the connection and refresh billing.",
       "crate": "billing"
     },
@@ -4475,6 +4483,10 @@
     {
       "text": "Could not verify stock for this variant.",
       "crate": "business"
+    },
+    {
+      "text": "Could not verify the latest WhatsApp messages. Nothing was sent.",
+      "crate": "connect"
     },
     {
       "text": "Could not verify the linked app. Check it in Composio and try again.",
@@ -7318,6 +7330,10 @@
     },
     {
       "text": "Leave the text out, or write exactly what the template says.",
+      "crate": "connect"
+    },
+    {
+      "text": "Leave this contact alone unless they give you fresh permission.",
       "crate": "connect"
     },
     {
@@ -17765,6 +17781,10 @@
       "crate": "connect"
     },
     {
+      "text": "They asked not to be contacted. Nothing was sent.",
+      "crate": "connect"
+    },
+    {
       "text": "They asked to be forgotten, so nothing they agree to is kept and they are not contacted.",
       "crate": "outreach"
     },
@@ -17899,6 +17919,10 @@
     {
       "text": "This PowerPoint file is damaged.",
       "crate": "files"
+    },
+    {
+      "text": "This WhatsApp chat has new or changed messages. Nothing was sent.",
+      "crate": "connect"
     },
     {
       "text": "This WhatsApp session cannot confirm that groups are disabled. Reply on your phone.",
