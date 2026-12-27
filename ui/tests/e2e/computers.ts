@@ -3,7 +3,13 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { KEYS, type Stage } from "./fixtures";
 
-export async function computers(page: Page, local: Stage, remote: Stage, role: "member" | "viewer") {
+export async function computers(
+  page: Page,
+  local: Stage,
+  remote: Stage,
+  role: "member" | "viewer",
+  more: Awaited<ReturnType<typeof linkComputer>>[] = [],
+) {
   const here = await local.workspace("Design room");
   await remote.call("providers.connect", { id: "openai", key: KEYS.good });
   const there = await remote.workspace("Design room");
@@ -12,7 +18,17 @@ export async function computers(page: Page, local: Stage, remote: Stage, role: "
   const remoteAgent = (await remote.call("agents.create", settings, there)) as { id: string };
   await remote.call("agents.create", { ...settings, name: "Private assistant" }, hidden);
   await local.call("agents.create", settings, here);
-  const { code } = (await remote.call("devices.pair_start", { name: "Desk", role, workspaces: [there] })) as {
+  const link = await linkComputer(remote, there, role);
+  await desktopComputers(page, local, here, [link, ...more]);
+  return { host: link.id, here, there, remoteAgent, link };
+}
+
+export async function linkComputer(remote: Stage, workspace: string, role: "member" | "viewer") {
+  const { code } = (await remote.call("devices.pair_start", {
+    name: "Desk",
+    role,
+    workspaces: [workspace],
+  })) as {
     code: string;
   };
   const response = await fetch(remote.url + "/api/pair", {
@@ -22,10 +38,7 @@ export async function computers(page: Page, local: Stage, remote: Stage, role: "
   });
   const { ok } = await response.json();
   const host = new URL(remote.url).host;
-  await desktopComputers(page, local, here, [
-    { id: host, name: "This computer", url: remote.url, token: ok.token },
-  ]);
-  return { host, here, there, remoteAgent };
+  return { id: host, name: "This computer", url: remote.url, token: ok.token as string };
 }
 
 export async function desktopComputers(

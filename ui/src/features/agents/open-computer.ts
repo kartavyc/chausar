@@ -4,7 +4,7 @@ import { go, usePlace } from "@/shell/router";
 
 // Only a selection made in this window can activate a saved computer. A URL,
 // refresh or copied address carries no authority to switch accounts.
-type Place = { server: Server; workspace: string };
+type Place = { server: Server; workspace?: string };
 type Target = { server: Server; workspace?: string; path: string; message?: string };
 const targets = new Map<string, Target>();
 servers.subscribe(() => {

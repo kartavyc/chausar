@@ -129,6 +129,9 @@ function initialWorkspace(server: string) {
     return lastWorkspace.get()[server];
   }
 }
+export function workspaceHere(server: string) {
+  return activeHere.get()[server] ?? initialWorkspace(server);
+}
 export function rememberHere(server: string, id: string) {
   if (activeHere.get()[server] !== id) activeHere.set((v) => ({ ...v, [server]: id }));
   try {

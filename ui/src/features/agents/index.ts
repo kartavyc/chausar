@@ -1,18 +1,12 @@
-import { Fragment, createElement } from "react";
-import { ComputerKeys } from "./computer-keys";
 import { Bot, UserPlus } from "lucide-react";
 import { typing } from "@/kit/keys";
 import { t } from "@/i18n";
 import { defineFeature, finder } from "@/shell/feature";
 import { StopAllHost, requestStopAll } from "./stop-all";
 
-function AgentsAlways() {
-  return createElement(Fragment, null, createElement(ComputerKeys), createElement(StopAllHost));
-}
-
 export default defineFeature({
   id: "agents",
-  Always: AgentsAlways,
+  Always: StopAllHost,
   title: "Agents",
   icon: Bot,
   group: "setup",

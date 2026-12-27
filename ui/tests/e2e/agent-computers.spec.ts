@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
-import { computers } from "./computers";
+import { computers, desktopComputers, linkComputer } from "./computers";
+import { caller } from "./seed";
 
 test("a selected member starts exactly one new chat on the chosen computer without touching local work", async ({
   app,
@@ -77,6 +78,7 @@ test("a read-only computer offers no start and revoked access removes names", as
   const { host, there } = await computers(page, app, fresh, "viewer");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("http://tauri.localhost/agents");
+  await expect(page.getByRole("navigation", { name: "Computers", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: /All computers/ }).click();
   const remote = page.getByRole("region", { name: host, exact: true });
   await remote.getByRole("button", { name: host, exact: true }).click();
@@ -172,4 +174,106 @@ test("an old shifted number binding cannot displace fixed computer keys", async 
   await expect(header).toContainText(host);
   await page.keyboard.press("Control+Shift+Digit1");
   await expect(header).toContainText("This computer");
+});
+
+test("the desktop rail stays in place and shows unread activity for the linked login", async ({
+  app,
+  fresh,
+  page,
+}) => {
+  const { host, there, remoteAgent, link } = await computers(page, app, fresh, "member");
+  const chat = (await fresh.call("conversations.create", { agent_ids: [remoteAgent.id] }, there)) as {
+    id: string;
+  };
+  await fresh.call("messages.send", { conversation_id: chat.id, text: "Read the fictional brief" }, there);
+
+  await page.goto("http://tauri.localhost/chat/new");
+  const rail = page.getByRole("navigation", { name: "Computers", exact: true });
+  const local = rail.getByRole("button", { name: "This computer", exact: true });
+  const linked = rail.getByRole("button", { name: new RegExp(`^${host}`) });
+  const draft = page.locator("textarea[data-message]").last();
+  await draft.fill("Keep this draft here");
+  await expect(local).toHaveAttribute("aria-pressed", "true");
+  await expect(linked).toHaveAccessibleName(`${host}, unread messages`, { timeout: 15000 });
+  await expect(linked).toHaveAttribute("aria-pressed", "false");
+
+  await linked.click();
+  await expect(linked).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("link", { name: /Studio.*Reviews work/ })).toBeVisible();
+  await page.goBack();
+  await expect(local).toHaveAttribute("aria-pressed", "true");
+  await expect(draft).toHaveValue("Keep this draft here");
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(local).toHaveAttribute("aria-pressed", "true");
+
+  await caller(link.url, link.token)("conversations.read", { id: chat.id }, there);
+  await expect(linked).toHaveAccessibleName(host, { timeout: 15000 });
+  await page.goBack();
+  await expect(draft).toHaveValue("Keep this draft here");
+  await expect(page.getByRole("button", { name: /All computers/ })).toBeVisible();
+});
+
+test("reordering linked computers in Hindi updates the rail, chooser and keyboard help across reload", async ({
+  app,
+  fresh,
+  second,
+  page,
+}) => {
+  const thirdSpace = await second.workspace("Print room");
+  const third = await linkComputer(second, thirdSpace, "viewer");
+  const { host } = await computers(page, app, fresh, "member", [third]);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "Linux x86_64" });
+    localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" }));
+  });
+  await page.goto("http://tauri.localhost/agents");
+  const rail = page.getByRole("navigation", { name: "कंप्यूटर", exact: true });
+  const first = rail.getByRole("button", { name: "यह कंप्यूटर", exact: true });
+  const linked = rail.getByRole("button", { name: host, exact: true });
+  const last = rail.getByRole("button", { name: third.id, exact: true });
+  await expect(rail.getByRole("button")).toHaveText(["1", "2", "3"]);
+  await expect(linked).toHaveAttribute("aria-keyshortcuts", "Control+Shift+2 Alt+ArrowUp Alt+ArrowDown");
+  await linked.press("Alt+ArrowUp");
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(linked).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+2/);
+  await last.press("Alt+ArrowUp");
+  await expect(last).toBeFocused();
+  await expect(rail.getByRole("status")).toHaveText(`${third.id} अब क्रम में 2 पर है`);
+  await expect(last).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+2/);
+  await expect(linked).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+3/);
+
+  await last.dragTo(linked);
+  await expect(last).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+3/);
+  await expect(linked).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+2/);
+  await linked.press("Alt+ArrowDown");
+  await expect(last).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+2/);
+  await page.reload();
+  await expect(last).toHaveAttribute("aria-keyshortcuts", /Control\+Shift\+2/);
+
+  const all = page.getByRole("button", { name: /सभी कंप्यूटर/ });
+  await all.click();
+  const chooser = page.getByRole("dialog", { name: "सभी कंप्यूटरों पर एजेंट" });
+  await expect(chooser.getByRole("region", { name: third.id, exact: true }).locator("kbd")).toHaveText(
+    "Ctrl+Shift+2",
+  );
+  await page.keyboard.press("Escape");
+  await all.press("Control+/");
+  const keys = page
+    .getByRole("dialog")
+    .getByRole("heading", { name: "कंप्यूटर बदलें", exact: true })
+    .locator("..");
+  await expect(keys.locator("dt")).toHaveText(["यह कंप्यूटर", third.id, host]);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+Digit2");
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect(all).toContainText(third.id);
+});
+
+test("a single computer has no desktop rail", async ({ app, page }) => {
+  await desktopComputers(page, app, await app.workspace("Design room"), []);
+  await page.goto("http://tauri.localhost/agents");
+  await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Computers", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /All computers/ })).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo } from "react";
-import { useCurrentServer, useWorkspace } from "@/engine";
-import { privateOrigin, usePrivateOnly } from "@/engine/network";
+import { workspaceHere } from "@/engine";
+import { privateOnly, privateOrigin, usePrivateOnly } from "@/engine/network";
 import { type Server, servers } from "@/engine/servers";
 import { t } from "@/i18n";
 import { isMac } from "@/kit/format";
@@ -32,30 +32,48 @@ function known(s: Server) {
 }
 
 const modifiers = computerPrefix(isMac);
+export type ComputerBinding = { server: Server; combo?: string };
+
+const available = (list: Server[], privateMode: boolean) =>
+  list.filter((s) => known(s) && (!privateMode || privateOrigin(s.url)));
 
 // Keep one order for the chooser, keyboard help and switching. Resolving
 // these labels never pings another computer or opens a connection.
-export function useComputerBindings() {
+export function useComputerBindings(): ComputerBinding[] {
   const list = useStore(servers).servers;
-  const privateOnly = usePrivateOnly();
+  const privateMode = usePrivateOnly();
   return useMemo(() => {
     if (typeof window === "undefined" || !window.__CHAUSAR__) return [];
-    const visible = list.filter(known);
+    const visible = available(list, privateMode);
     if (visible.length < 2) return [];
     return visible
       .sort((a, b) => Number(local(b)) - Number(local(a)))
-      .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }))
-      .filter(({ server }) => !privateOnly || privateOrigin(server.url));
-  }, [list, privateOnly]);
+      .map((server, i) => ({ server, combo: i < 9 ? modifiers + (i + 1) : undefined }));
+  }, [list, privateMode]);
+}
+
+/** Move within the linked slots, keeping This computer first and leaving blocked entries in place. */
+export function moveComputer(id: string, beside: string) {
+  const saved = servers.get();
+  const linked = available(saved.servers, privateOnly()).filter((s) => !local(s));
+  const from = linked.findIndex((s) => s.id === id);
+  const to = linked.findIndex((s) => s.id === beside);
+  if (from < 0 || to < 0 || from === to) return false;
+  const [moved] = linked.splice(from, 1);
+  linked.splice(to, 0, moved!);
+  const slots = new Set(linked);
+  let index = 0;
+  servers.set({ ...saved, servers: saved.servers.map((s) => (slots.has(s) ? linked[index++]! : s)) });
+  return true;
+}
+
+export function switchComputer(here: Server, to: Server) {
+  return here.url === to.url || openComputerAgents({ server: here, workspace: workspaceHere(here.id) }, to);
 }
 
 /** Only a desktop's main window. A free-form input, file editor, prompt,
  * terminal or open sheet always keeps its own shortcuts. */
-export function ComputerKeys() {
-  const bindings = useComputerBindings();
-  const here = useCurrentServer();
-  const workspace = useWorkspace();
-  const active = !!bindings.length;
+export function useComputerKeys(here: Server | null, bindings: ComputerBinding[], enabled: boolean) {
   const press = useEffectEvent((e: KeyboardEvent) => {
     if (
       !e.ctrlKey ||
@@ -83,17 +101,12 @@ export function ComputerKeys() {
       )
     )
       return;
-    if (
-      to.server.url === here.url ||
-      openComputerAgents({ server: here, workspace: workspace.id }, to.server)
-    )
-      e.preventDefault();
+    if (here && switchComputer(here, to.server)) e.preventDefault();
   });
   useEffect(() => {
-    if (!active) return;
+    if (!enabled) return;
     const key = (e: KeyboardEvent) => press(e);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [active]);
-  return null;
+  }, [enabled]);
 }

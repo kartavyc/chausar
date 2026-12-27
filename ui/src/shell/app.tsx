@@ -1,5 +1,6 @@
 import { ManageOffers } from "@/features/connections/offer-management";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
+import { ComputerFrame } from "@/features/agents/computer-rail";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -63,13 +64,15 @@ export function App() {
   const server = currentServer(saved);
   return (
     <TipProvider key={language}>
-      {server ? (
-        <EngineProvider key={`${server.id}:${server.token}`} server={server}>
-          <Gate server={server} />
-        </EngineProvider>
-      ) : (
-        <ConnectScreen />
-      )}
+      <ComputerFrame server={server}>
+        {server ? (
+          <EngineProvider key={`${server.id}:${server.token}`} server={server}>
+            <Gate server={server} />
+          </EngineProvider>
+        ) : (
+          <ConnectScreen />
+        )}
+      </ComputerFrame>
       <ToastHost />
       <ConfirmHost />
       <Stranger />
