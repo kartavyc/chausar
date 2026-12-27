@@ -17185,9 +17185,23 @@ export type WeekView = {
   frequent: WeekFrequent[];
 };
 
+export type WhatsAppAttachment = {
+  revision: WhatsAppFileRevision;
+  mime: string;
+  size: number;
+};
+
 export type WhatsAppChat = {
   chat: string;
   last_at: number;
+};
+
+export type WhatsAppFileRevision = {
+  id: string;
+  version: number;
+  sha256: string;
+  name: string;
+  path: string;
 };
 
 export type WhatsAppImport = {
@@ -17216,6 +17230,7 @@ export type WhatsAppReply = {
   thread_id: string;
   reply_revision: string;
   text: string;
+  attachment?: WhatsAppFileRevision | null;
 };
 
 export type WhatsAppReview = {
@@ -17225,6 +17240,7 @@ export type WhatsAppReview = {
   from: string;
   to: string;
   review: string;
+  attachment?: WhatsAppAttachment | null;
 };
 
 export type When = "empty" | {
