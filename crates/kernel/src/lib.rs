@@ -18,6 +18,7 @@ pub mod machine;
 pub mod mark;
 pub mod money;
 pub mod op;
+pub mod paid_media;
 pub mod people;
 pub mod policy;
 pub mod quotation;

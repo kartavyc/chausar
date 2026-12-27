@@ -50,3 +50,6 @@ libc = "0.2"
 
 [dev-dependencies]
 axum.workspace = true
+# Paid orders placed from a real chat, and what the chat is told about them.
+chausar-agents = { path = "../agents" }
+chausar-providers.workspace = true

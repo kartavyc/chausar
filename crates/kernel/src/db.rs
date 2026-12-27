@@ -33,6 +33,7 @@ pub(crate) type MemberWrite = fn(&Connection, &str, &str) -> Result<bool>;
 #[derive(Clone)]
 pub struct Db {
     pub(crate) choices: Option<crate::tool_choice::ToolChoices>,
+    pub(crate) media: Option<crate::paid_media::PendingMedia>,
     pub(crate) member_write: Option<MemberWrite>,
     inner: Arc<Inner>,
 }
@@ -54,6 +55,8 @@ struct Inner {
 /// A write transaction. Dereferences to the SQLite connection for ordinary SQL.
 pub struct Tx<'a> {
     pub choices: Option<crate::tool_choice::ToolChoices>,
+    /// Work is stopped deep inside transactions; what it still owes is told in the same one.
+    pub media: Option<crate::paid_media::PendingMedia>,
     member_write: Option<MemberWrite>,
     conn: &'a Connection,
     pub now: Ms,
@@ -106,6 +109,7 @@ impl Db {
         let (committed, _) = broadcast::channel(4096);
         let db = Db {
             choices: None,
+            media: None,
             member_write: None,
             inner: Arc::new(Inner {
                 path: path.to_path_buf(),
@@ -229,6 +233,7 @@ impl Db {
         let sql = w.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let tx = Tx {
             choices: self.choices,
+            media: self.media,
             member_write: self.member_write,
             conn: &sql,
             now: self.inner.clock.now(),

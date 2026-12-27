@@ -3,6 +3,7 @@
 //! paid for twice, and saves the provider's job id so a restart resumes instead of resubmitting.
 
 pub mod adapters;
+mod chat;
 mod draft;
 mod options;
 mod recovery;
@@ -554,6 +555,7 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
     let g = c.write(|tx| {
         let id = new_id("gen");
         let run = c.actor.run_id();
+        chat::may_order(c, tx)?;
         if p.paid {
             let a = recovery::account(tx, &c.k,&ws,&p)?.ok_or_else(||not_connected(i.kind,Some(&p)))?;
             input["_account"] = json!(a.binding);
@@ -784,6 +786,7 @@ fn finish(
             params![serde_json::to_string(&ids)?, g.id],
         )?;
         tx.advance::<GenerationMachine>(&g.id, GenerationEvent::Finish, None)?;
+        chat::settled(tx, &job.k, ws, &g.id)?;
         tx.emit(NewEvent::new(ws, "content", "generation_done", &g.id, json!({"asset_ids": ids})))?;
         Ok(())
     })
@@ -801,6 +804,7 @@ pub struct ProviderState {
 pub fn register(s: &mut Setup) {
     s.machine::<GenerationMachine>();
     spend::register(s);
+    chat::register(s);
     draft::register(s);
     s.job(JOB, Generate);
     let o = &mut s.ops;

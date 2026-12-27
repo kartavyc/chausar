@@ -301,10 +301,27 @@ pub fn why(run: &Run) -> String {
 
 /// Stop a run and everything it started. Returns every run that was stopped.
 pub fn stop(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
+    stop_all(tx, vec![get(tx, id)?], reason, hold_queue)
+}
+/// Stop several runs at once, so a chat gets one notice about the paid orders they leave behind.
+pub(super) fn stop_all(tx: &Tx, runs: Vec<Run>, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
+    let (mut out, mut asked) = (vec![], vec![]);
+    for r in runs {
+        let ended = halt(tx, &r.id, reason, hold_queue)?;
+        // One that already ended with another of these still belongs to a chat that was stopped.
+        if !ended.is_empty() || out.iter().any(|x: &Run| x.id == r.id) {
+            asked.push(r);
+        }
+        out.extend(ended);
+    }
+    super::paid_media::stopped(tx, &asked)?;
+    Ok(out)
+}
+fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     let run = get(tx, id)?;
     let mut out = vec![];
     for child in many(tx, &format!("parent_run_id=?1 AND state IN {OPEN}"), [id])? {
-        out.extend(stop(tx, &child.id, reason, false)?);
+        out.extend(halt(tx, &child.id, reason, false)?);
     }
     if matches!(run.state, RunState::Done | RunState::Stopped) {
         return Ok(out);
@@ -319,16 +336,12 @@ pub fn stop(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run
     Ok(out)
 }
 pub fn stop_conversation(tx: &Tx, conversation: &str, reason: &str) -> Result<()> {
-    for r in many(tx, &format!("conversation_id=?1 AND state IN {OPEN}"), [conversation])? {
-        stop(tx, &r.id, reason, false)?;
-    }
-    Ok(())
+    let runs = many(tx, &format!("conversation_id=?1 AND state IN {OPEN}"), [conversation])?;
+    stop_all(tx, runs, reason, false).map(drop)
 }
 pub fn stop_agent(tx: &Tx, agent: &str, reason: &str) -> Result<()> {
-    for r in many(tx, &format!("agent_id=?1 AND state IN {OPEN}"), [agent])? {
-        stop(tx, &r.id, reason, false)?;
-    }
-    Ok(())
+    let runs = many(tx, &format!("agent_id=?1 AND state IN {OPEN}"), [agent])?;
+    stop_all(tx, runs, reason, false).map(drop)
 }
 /// An agent takes work again: look at every conversation where something waited for it.
 pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {

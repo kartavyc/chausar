@@ -4,7 +4,7 @@ use super::{
     GenerateInput, Generation, GenerationEvent as Event, GenerationMachine as Machine,
     GenerationState as State, JOB, Poll, Provider,
     adapters::{self, Queue},
-    base_in, finish, get, pin, provider, spend, store_outputs,
+    base_in, chat, finish, get, pin, provider, spend, store_outputs,
 };
 use chausar_kernel::{
     Code, Ctx, Error, JobCtx, Kernel, NewJob, Outcome, Result, SECOND, Secret, Tx,
@@ -106,6 +106,7 @@ pub(super) fn stop(c: &Ctx, id: &str) -> Result<Generation> {
                 let _ = tx.cancel_job(&job, "local generation stopped");
             }
         }
+        chat::settled(tx, &c.k, ws, id)?;
         get(tx, ws, id)
     })
 }
@@ -201,7 +202,7 @@ pub(super) fn failed(job: &JobCtx, g: &Generation, e: &Error) -> Result<Outcome>
         )?;
         let event = if e.code == Code::Uncertain { Event::LoseTrack } else { Event::Fail };
         tx.advance::<Machine>(&g.id, event, Some(&e.message))?;
-        Ok(())
+        chat::settled(tx, &job.k, ws, &g.id)
     })?;
     Outcome::done()
 }
@@ -218,7 +219,9 @@ pub(super) fn accept(
         let state=job.write(|tx|{
             tx.execute("UPDATE content_generations SET provider_job_id=?, receipt_id=? WHERE id=? AND workspace_id=?",
                 params![pj,receipt.id,g.id,ws])?;
-            tx.advance::<Machine>(&g.id,Event::Submit,None)
+            let state=tx.advance::<Machine>(&g.id,Event::Submit,None)?;
+            chat::settled(tx,&job.k,ws,&g.id)?;
+            Ok(state)
         })?;
         return if state == State::Submitted {
             Ok(Outcome::Again { at: job.k.now() + 2 * SECOND })
@@ -259,6 +262,7 @@ fn check_failed(tx: &Tx, job: &JobCtx, g: &Generation, why: &str, event: Event) 
             [why, g.id.as_str(), job.workspace()?],
         )?;
         tx.advance::<Machine>(&g.id, event, Some(why))?;
+        chat::settled(tx, &job.k, job.workspace()?, &g.id)?;
     }
     Ok(())
 }

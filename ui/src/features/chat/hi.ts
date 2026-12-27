@@ -3,6 +3,7 @@ import { meetingHi } from "./meeting-hi";
 import { catchUpHi } from "./catch-up-hi";
 import { teamPostHi } from "./team-post-hi";
 import { jobsHi } from "./jobs-hi";
+import { paidMediaHi } from "./paid-media-hi";
 import { uploadHi } from "./upload-hi";
 import { tabHi } from "./tab-hi";
 import { modelScheduleHi } from "./model-schedule-hi";
@@ -31,6 +32,7 @@ export const hi = {
   ...catchUpHi,
   ...teamPostHi,
   ...jobsHi,
+  ...paidMediaHi,
   "Review the reply": "जवाब जाँचें",
   "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",
   "The last change failed.": "आखिरी बदलाव विफल रहा।",

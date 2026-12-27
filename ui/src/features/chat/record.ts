@@ -1,6 +1,7 @@
 import { historyLabel } from "./history-label";
 import type { Conversation, Message, Part, useCall } from "@/engine";
 import { t } from "@/i18n";
+import { paidWords } from "./paid-media";
 
 /** Only identify the provider and model recorded on this reply. A default can change later. */
 export function replySource(m: Message) {
@@ -23,6 +24,8 @@ function words(p: Part): string {
       return [p.text, p.answer].filter(Boolean).join("\n");
     case "plan":
       return p.steps.map((s) => (s.state === "done" ? "[x] " : "[ ] ") + s.text).join("\n");
+    case "paid_media":
+      return paidWords(p.media);
     case "error":
       return p.error.message;
     // The transcript omits internal reasoning, raw tool data and interactive cards.

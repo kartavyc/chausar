@@ -16,6 +16,7 @@ pub(crate) mod helpers;
 pub mod live;
 mod notices;
 pub(crate) mod removed;
+mod paid_media;
 mod reopen;
 mod review;
 pub use review::FinishReview;
@@ -344,6 +345,7 @@ pub(crate) fn register(s: &mut Setup) {
     helpers::register(s);
     routine_wake::register(s);
     notices::register(s);
+    paid_media::register(s);
     s.job("agents.run", drive::Kick);
     s.provide(std::sync::Arc::new(live::Live::default()));
     s.ops.export::<live::DeltaSignal>();
@@ -420,11 +422,7 @@ pub(crate) fn register(s: &mut Setup) {
                         return Err(Error::conflict("The work in this chat changed. Check the latest reply before stopping."));
                     }
                 }
-                let mut all = vec![];
-                for r in runs {
-                    all.extend(flow::stop(tx, &r.id, "Stopped by you", true)?);
-                }
-                Ok(all)
+                flow::stop_all(tx, runs, "Stopped by you", true)
             })?;
             for r in &stopped {
                 live::signal(&c.k, r, None);

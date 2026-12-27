@@ -142,6 +142,7 @@ fn history(live: &Live, chat: &Conversation, a: &Agent, messages: &[message::Mes
                     }
                 }
                 Part::Note { text } => format!("{who}: {text}"),
+                Part::PaidMedia { media } => format!("{who}: {}", media.plain()),
                 Part::ImportedTurn { text, .. } => format!("Imported quotation: {text}"),
                 Part::Plan { steps } if progress.is_some() => {
                     format!("Plan: {}", serde_json::to_string(steps).unwrap_or_default())

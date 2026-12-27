@@ -210,6 +210,10 @@ pub enum Part {
     Note {
         text: String,
     },
+    /// From Chausar itself: a paid order that outlived the work, still open or how it ended.
+    PaidMedia {
+        media: chausar_kernel::paid_media::PaidMedia,
+    },
     Error {
         error: Error,
     },
@@ -237,6 +241,7 @@ impl Part {
             }),
             Part::View { spec } => Some(spec.plain()).filter(|s| !s.is_empty()),
             Part::Error { error } => Some(error.message.clone()),
+            Part::PaidMedia { media } => Some(media.plain()),
             Part::TeamPost { .. }
             | Part::Thinking { .. }
             | Part::Tool { .. }

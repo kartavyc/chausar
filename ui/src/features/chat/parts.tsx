@@ -40,6 +40,7 @@ import { Attached, drawn } from "./attached";
 import { RoutineCard } from "./routine-card";
 import { Plan, type Step, Steps } from "./steps";
 import { ToolTable } from "./tool-table";
+import { PaidOrder } from "./paid-media";
 import { useWho } from "@/features/agents/use-agents";
 import { useMay, useOwner } from "@/shell/role";
 
@@ -195,6 +196,8 @@ function One({
       return <Question part={p} />;
     case "note":
       return <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">{said(p.text)}</p>;
+    case "paid_media":
+      return <PaidOrder media={p.media} />;
     case "error":
       return <Trouble error={p.error} />;
     default:

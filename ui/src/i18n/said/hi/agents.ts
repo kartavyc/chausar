@@ -10,6 +10,8 @@ export const hi: Words = {
   "Experimental features changed. Check the latest settings and try again.":
     "प्रयोग के लिए उपलब्ध सुविधाएँ बदल गई हैं। नई सेटिंग्स देखकर फिर कोशिश करें।",
   "Summarise an idle chat": "इस समय रुकी हुई चैट का सारांश बनाएँ",
+  "The work stopped, but these paid orders did not. The provider may still finish them and charge you. Nothing will be ordered again, and how each one ends will be shown here.":
+    "काम रुक गया है, पर ये शुल्क वाले ऑर्डर नहीं रुके। प्रदाता इन्हें फिर भी पूरा करके शुल्क ले सकता है। कुछ भी दोबारा ऑर्डर नहीं होगा, और हर ऑर्डर का नतीजा यहीं दिखेगा।",
   "Choose an open one-to-one chat.": "किसी एक एजेंट के साथ खुली हुई चैट चुनें।",
   "Change automatic follow-up suggestions": "अगले सवाल के अपने आप मिलने वाले सुझाव बदलें",
   "See a suggested follow-up question": "अगले सवाल का सुझाव देखें",

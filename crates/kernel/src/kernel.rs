@@ -488,6 +488,11 @@ impl Kernel {
             .get(&TypeId::of::<crate::tool_choice::ToolChoices>())
             .and_then(|v| v.downcast_ref())
             .copied();
+        db.media = setup
+            .ext
+            .get(&TypeId::of::<crate::paid_media::PendingMedia>())
+            .and_then(|v| v.downcast_ref())
+            .copied();
         db.migrate(&migrations)?;
         let (signals, _) = broadcast::channel(8192);
         let k = Kernel(Arc::new(Inner {

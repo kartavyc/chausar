@@ -1,0 +1,105 @@
+/**
+ * A paid order that outlived the work that placed it: what it is, where it stands and what it costs.
+ * A stop notice stays in the chat, so it follows the order instead of saying "pending" for ever.
+ */
+import type { Generation, PaidMedia, PaidMediaStage } from "@/contracts";
+import { useOp } from "@/engine";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
+import { Button, StateLabel, type StateWords, money } from "@/kit";
+import { useMay } from "@/shell/role";
+import { go } from "@/shell/router";
+
+const kinds: Record<string, string> = {
+  image: "Picture",
+  video: "Video",
+  voice: "Voiceover",
+  "3d": "3D model",
+};
+const stages: Record<PaidMediaStage, StateWords[string]> = {
+  pending: ["working", "Still pending"],
+  unchecked: ["needs", "Checks paused"],
+  delivered: ["done", "Delivered"],
+  failed: ["trouble", "Did not work"],
+  uncertain: ["trouble", "Not sure it was made"],
+  withdrawn: ["quiet", "Never sent"],
+};
+const stageOf: Record<Generation["state"], PaidMediaStage> = {
+  queued: "pending",
+  dispatching: "pending",
+  stopping: "pending",
+  submitted: "pending",
+  paused: "unchecked",
+  done: "delivered",
+  failed: "failed",
+  uncertain: "uncertain",
+  cancelled: "withdrawn",
+};
+
+/** The order as it is now, when it can be read. A bill can also be recorded long after the end. */
+export function current(m: PaidMedia, g?: Generation): PaidMedia {
+  if (!g || g.id !== m.generation_id) return m;
+  return { ...m, stage: stageOf[g.state] ?? m.stage, charge: g.charge?.amount ?? m.charge };
+}
+
+export function cost(m: PaidMedia): string {
+  if (m.stage === "withdrawn") return t("Nothing was charged");
+  const exact = (v: NonNullable<PaidMedia["charge"]>) => money(v, { exact: true }) + " " + v.currency;
+  if (m.charge) return t("Charged {amount}", { amount: exact(m.charge) });
+  if (m.estimate) return t("Estimated {amount}. Actual charge not known.", { amount: exact(m.estimate) });
+  return t("Cost not known");
+}
+
+/** One line for a downloaded chat. */
+export const paidWords = (m: PaidMedia) =>
+  [
+    t(kinds[m.kind] ?? "Order"),
+    m.name,
+    m.provider,
+    t(stages[m.stage]?.[1] ?? m.stage),
+    cost(m),
+    m.why && said(m.why),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+export function PaidMediaRow({ media, open }: { media: PaidMedia; open?: () => void }) {
+  return (
+    <section
+      aria-label={t("Paid order: {name}", { name: media.name })}
+      className="my-2 flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-surface p-3"
+    >
+      <div className="min-w-40 flex-1">
+        <p className="text-xs text-mute">
+          {t(kinds[media.kind] ?? "Order")} · {said(media.provider)}
+        </p>
+        <p dir="auto" className="font-medium wrap-anywhere">
+          {media.name}
+        </p>
+        <p className="nums text-sm text-fg2">{cost(media)}</p>
+      </div>
+      <StateLabel state={media.stage} words={stages} />
+      {open && (
+        <Button size="sm" kind="ghost" onClick={open}>
+          {t("Open in Content")}
+        </Button>
+      )}
+      {media.why && <p className="w-full text-sm text-fg2 wrap-anywhere">{said(media.why)}</p>}
+    </section>
+  );
+}
+
+export function PaidOrder({ media }: { media: PaidMedia }) {
+  const now = useOp(
+    "content.generation_get",
+    { id: media.generation_id },
+    { topics: ["content", "content_generations"] },
+  );
+  const may = useMay("content.generations");
+  return (
+    <PaidMediaRow
+      media={current(media, now.data)}
+      open={may ? () => go("/content?view=generations") : undefined}
+    />
+  );
+}

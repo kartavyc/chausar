@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This work was stopped, so nothing was ordered.": "यह काम रोक दिया गया था, इसलिए कुछ ऑर्डर नहीं हुआ।",
   "Adjust the caption boundaries first, or keep the current caption times.":
     "पहले कैप्शन का शुरू और खत्म होने का समय बदलें या मौजूदा समय रहने दें।",
   "Review a timeline edit": "टाइमलाइन में बदलाव जाँचें",
