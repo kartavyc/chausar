@@ -132,8 +132,16 @@ export function Menu({
         <M.Content
           aria-label={label}
           onCloseAutoFocus={(event) => {
-            // Restoration runs after unmount. A new menu may already own keyboard focus.
-            if (document.activeElement?.closest('[role="menu"][data-state="open"]')) event.preventDefault();
+            // Restoration runs after unmount. A command can already have moved
+            // focus to a new menu, a split tab or a form. Leave that focus intact.
+            const active = document.activeElement;
+            if (
+              active &&
+              active !== document.body &&
+              active !== document.documentElement &&
+              !(event.currentTarget as HTMLElement).contains(active)
+            )
+              event.preventDefault();
           }}
           align={align}
           side={side}
