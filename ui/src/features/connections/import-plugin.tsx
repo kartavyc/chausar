@@ -1,6 +1,7 @@
 import { FileJson, FolderOpen, Globe2, LockKeyhole, Upload } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { previous, scanPlugins, type Scan } from "./plugin-folder";
+import { PluginSignIn, usePluginSignIn } from "./plugin-sign-in";
 import { PluginBrowser } from "./plugin-browser";
 import { useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -214,6 +215,7 @@ function Review({
   reset: () => void;
 }) {
   const ws = useWorkspace();
+  const login = usePluginSignIn(plan);
   const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
   const call = useCall();
   const [key, setKey] = useState(!plan.login && plan.fields.length > 0);
@@ -239,8 +241,8 @@ function Review({
     }
   }
 
-  async function add() {
-    if (submitting.current || !list.data || list.error || existing) return;
+  async function add(signIn = false) {
+    if (submitting.current || login.active || !list.data || list.error || existing) return;
     if (key) {
       const missing = plan.fields.findIndex(
         (_, i) => !inputs.current[i]?.value.trim() || /[\r\n]/.test(inputs.current[i]?.value ?? ""),
@@ -283,7 +285,9 @@ function Review({
         name: plan.host,
         transport: { kind: "http", url: plan.url, headers },
       });
-      open(saved.id);
+      if (!live.current) return;
+      if (signIn && plan.login && !key) void login.start(saved.id);
+      else open(saved.id);
     } catch {
       if (live.current) {
         setError(true);
@@ -310,7 +314,9 @@ function Review({
         </div>
       </div>
       <p className="break-words font-medium">{t("Workspace · {name}", { name: ws.name })}</p>
-      {list.error ? (
+      {login.active ? (
+        <PluginSignIn login={login} open={open} />
+      ) : list.error ? (
         <div role="alert" className="space-y-2">
           <p>{t("Could not check your existing connections.")}</p>
           <Button onClick={() => void list.refetch()}>{t("Try again")}</Button>
@@ -370,7 +376,7 @@ function Review({
           ) : (
             <p>
               {plan.login
-                ? t("After adding, choose Sign in. The service may need extra setup.")
+                ? t("You can sign in now or add the tool and sign in later.")
                 : t("Choose Check after adding to see available tools and any sign-in requirements.")}
             </p>
           )}
@@ -393,10 +399,26 @@ function Review({
         <Button disabled={busy} onClick={reset}>
           {fromFolder ? t("Back to tools") : t("Choose another file")}
         </Button>
-        {!existing && (
-          <Button kind="primary" disabled={!list.data || !!list.error} busy={busy} onClick={() => void add()}>
-            {t("Add to workspace")}
-          </Button>
+        {!existing && !login.active && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              kind={plan.login && !key ? "plain" : "primary"}
+              disabled={!list.data || !!list.error}
+              busy={busy}
+              onClick={() => void add()}
+            >
+              {t("Add to workspace")}
+            </Button>
+            {plan.login && !key && (
+              <Button
+                kind="primary"
+                disabled={!list.data || !!list.error || busy}
+                onClick={() => void add(true)}
+              >
+                {t("Add and sign in")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </div>

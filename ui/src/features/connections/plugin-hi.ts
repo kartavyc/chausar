@@ -1,4 +1,12 @@
 export const pluginHi = {
+  "Add and sign in": "जोड़ें और साइन इन करें",
+  "Added. Sign in to finish.": "जोड़ दिया गया है। पूरा करने के लिए साइन इन करें।",
+  "Check the sign-in site before continuing.": "आगे बढ़ने से पहले साइन इन की साइट जाँचें।",
+  "Try signing in again": "फिर से साइन इन करें",
+  "Continue in browser": "ब्राउज़र में आगे बढ़ें",
+  "You can sign in now or add the tool and sign in later.":
+    "आप अभी साइन इन कर सकते हैं या टूल जोड़कर बाद में साइन इन कर सकते हैं।",
+  "The account changed. Review it in Connections.": "खाता बदल गया है। कनेक्शन में इसकी जाँच करें।",
   "Unreadable or unsupported files": "पढ़ी न जा सकने वाली या असमर्थित फ़ाइलें",
   "Over 128 KB": "128 KB से बड़ी",
   "Other sign-in methods": "साइन इन के दूसरे तरीके",
@@ -55,8 +63,6 @@ export const pluginHi = {
   "Enter a key issued by this provider only. Chausar keeps private values in the vault.":
     "केवल इसी सेवा से मिली कुंजी डालें। चौसर निजी जानकारी तिजोरी में रखता है।",
   "Fill in each private field.": "सभी निजी खाने भरें।",
-  "After adding, choose Sign in. The service may need extra setup.":
-    "जोड़ने के बाद साइन इन चुनें। सेवा के लिए और सेटिंग करनी पड़ सकती है।",
   "Choose Check after adding to see available tools and any sign-in requirements.":
     "उपलब्ध टूल और साइन इन की ज़रूरत देखने के लिए जोड़ने के बाद जाँचें चुनें।",
   "Only add an address you trust. Check it against the provider’s website. Tools can receive workspace data when used.":
