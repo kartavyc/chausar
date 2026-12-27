@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "ui/src/features/agents/powers.tsx",
-        "note": "Autonomy and tool limits are explicit. Switching access does not automatically answer pending requests."
+        "file": "crates/agents/tests/codex_review.rs",
+        "note": "Per-agent autonomy is enforced for tool requests. Increasing it leaves prior approvals pending so the owner decides on the exact action. Chausar has four levels and does not automatically approve earlier requests."
       },
       {
         "id": "OB-agents-010",
@@ -401,9 +401,9 @@
       },
       {
         "id": "OB-messaging-032",
-        "status": "partial",
-        "file": "ui/tests/e2e/content-resume.spec.ts",
-        "note": "Content keeps the remote reference when checks stop. Verify that stopping the conversation also names each outstanding order and cost, then delivers the eventual file or failure to that chat without ordering again."
+        "status": "tested",
+        "file": "crates/content/tests/stopped_chat.rs",
+        "note": "Stopping a chat records pending paid jobs with estimates or an unknown cost. Local tests check delegated work, failure, interrupted checks and exactly one later outcome in the original chat after restart. Stop does not cancel an accepted provider order."
       },
       {
         "id": "OB-workspace-001",
@@ -1109,9 +1109,9 @@
       },
       {
         "id": "OB-communications-019",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/mail_move.rs",
-        "note": "Check each source and verify the destination mapping or a new matching copy. Partial, lost or ambiguous results stay uncertain without a retry. Limited to native IMAP MOVE for up to 25 Inbox messages. Special folders that retain copies are not generalized."
+        "note": "Check source IDs, recheck Inbox even after a mapped move, and require proof for each destination. A matching item in a known retained view counts only when unique and gone from Inbox. Lost or ambiguous responses remain uncertain. The local tests use native IMAP MOVE."
       },
       {
         "id": "OB-communications-020",
@@ -2015,9 +2015,9 @@
       },
       {
         "id": "OB-security-003",
-        "status": "partial",
-        "file": "crates/providers/src/codex/answers.rs",
-        "note": "Chausar accepts its own tool requests under local policy. Codex command and file approvals are declined instead of offered as cards."
+        "status": "tested",
+        "file": "crates/agents/tests/codex_review.rs",
+        "note": "In Suggest mode the local Codex fixture requests separate command and file cards with specific targets. Decline one, refuse a stale reply, approve another exactly once and keep outstanding decisions pending when access changes. Only Chausar’s own tool calls get live-turn consent."
       },
       {
         "id": "OB-security-004",
@@ -2867,9 +2867,9 @@
         "id": "RZ-071",
         "area": "Connections",
         "name": "Authorize the GitHub MCP preset with a device code",
-        "status": "missing",
-        "file": "crates/connect/src/mcp_oauth.rs",
-        "note": "The MCP sign-in path opens a browser and listens for a loopback return. No GitHub MCP device-code prompt and polling flow was found there.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_device.rs",
+        "note": "The owner can start GitHub device sign-in for a specific MCP account with their own OAuth client ID. Four local tests cover expiry, cancellation, an incorrect verification address, slower polling and rejection of stale results. No live GitHub account was used.",
         "upstream": [
           "packages/core/src/integrations/mcp-source-presets.ts",
           "apps/api/src/integrations/mcp-device-flow.ts"
