@@ -48,8 +48,8 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "crates/agents/tests/sessions.rs",
-        "note": "Stopping work and retrying failed deletion across restart passed in local engine checks. Keeping the transcript while resetting active context, completing compaction and deleting active work through the desktop still need verification."
+        "file": "ui/tests/e2e/direct-chat-lifecycle.spec.ts",
+        "note": "Local chat tests passed for reset with preserved transcript, manual compaction, provider context cleanup and a summary used on the next turn. Provider-side deletion was tested with fixtures only."
       },
       {
         "id": "OB-agents-009",
@@ -66,8 +66,8 @@
       {
         "id": "OB-agents-011",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-model-side.spec.ts",
-        "note": "A queued choice can be revised or cancelled. A local HTTP rate limit sends a reply to a backup and a subsequent successful primary reply records the return. Provider-wide recovery policy remains unverified."
+        "file": "ui/tests/e2e/agent-header-model.spec.ts",
+        "note": "The Hindi desktop test schedules model and reasoning changes after the current turn. Local quota fallback and recovery tests use synthetic provider responses. Live account behavior remains unverified."
       },
       {
         "id": "OB-agents-012",
@@ -2244,7 +2244,7 @@
         "name": "Private or shared remote computers",
         "status": "partial",
         "file": "crates/computer/src/machines/tests.rs",
-        "note": "Private and shared computers have provider-backed lifecycle, agent assignments and file operations. Integrated local tests are pending. No live provider or remote disk has been exercised.",
+        "note": "Local provider fixtures passed private and shared lifecycle, assignment, scope and file operation tests. Live provider machines and remote disks remain unverified.",
         "upstream": [
           "packages/adapters/src/computers/computer-disk.ts"
         ]
@@ -2398,7 +2398,7 @@
         "name": "Apple Messages and personal location",
         "status": "partial",
         "file": "apps/mac-desk/PersonalTests.swift",
-        "note": "Synthetic Mac Desk checks passed for sharing pasted Messages excerpts, approval of a message for an existing recipient, and one fresh location fix at a time. There is no direct history read. Device permissions, delivery and actual fixes remain unverified.",
+        "note": "Synthetic Mac Desk tests and desktop action discovery passed. Sharing uses a pasted excerpt with owner approval. Live Messages and device location access remain unverified.",
         "upstream": [
           "packages/adapters/src/mac-messages"
         ]
@@ -2633,8 +2633,8 @@
         "area": "Desktop",
         "name": "Sign in to the desktop through an organization’s browser login",
         "status": "partial",
-        "file": "ui/tests/unit/organization-attempt.test.ts",
-        "note": "Desktop sign-in uses a browser login and a host-bound attempt. Integrated checks are pending. No organization provider or production login has been exercised.",
+        "file": "crates/server/src/account/organization/tests.rs",
+        "note": "Host-only sign-in, callback expiry, cancellation, a changed organization and single use passed local checks. Real identity provider login and a packaged browser return remain unverified.",
         "upstream": [
           "apps/desktop/src/main/auth/sso-browser.ts",
           "apps/desktop/src/main/windows/sso-browser-support.ts"
@@ -3115,7 +3115,7 @@
         "name": "Authorize external MCP clients to run and follow bot tasks",
         "status": "partial",
         "file": "crates/engine/tests/openai_compat/mcp_client.rs",
-        "note": "Loopback MCP client endpoint accepts separately scoped revocable keys to start and follow work. Integrated tests for audience separation and key ownership are pending.",
+        "note": "A loopback MCP client starts and follows work with a revocable, scoped key. Local tests passed for client opt-in, key audience and owner settings. No external MCP client was connected.",
         "upstream": [
           "apps/api/src/bot-access/mcp-route.ts",
           "packages/auth/src/mcp-oauth.ts"
@@ -3494,8 +3494,8 @@
         "area": "Apps",
         "name": "Revoke one installed page without deleting the page",
         "status": "partial",
-        "file": "crates/engine/tests/desktop_questions.rs",
-        "note": "Restart and grant changes are checked before a question runs. Removing network and folder permissions from model turns and revoking archived copies need a combined test. No installed copy was changed.",
+        "file": "crates/dashboards/tests/desktop_page.rs",
+        "note": "Four local checks passed for launcher ownership, removal and retaining the underlying page. Old launchers with uncertain ownership require manual cleanup. Native installation and launch remain unverified.",
         "upstream": [
           "apps/api/src/content/page-apps.ts",
           "apps/desktop/src/main/page-apps/registry.ts"
@@ -4040,9 +4040,9 @@
         "id": "RZ-170",
         "area": "Computer",
         "name": "Repair a bot computer or restore its last saved disk",
-        "status": "missing",
-        "file": "crates/cli/src/restore.rs",
-        "note": "The owner can restore an engine backup. There is no matching repair of one bot computer that preserves the chat and other machines.",
+        "status": "partial",
+        "file": "crates/computer/src/machines/tests/recovery.rs",
+        "note": "Local provider fixtures exercise repair and recovery from a saved disk, workspace and machine identity, and failed requests. No real machine or remote snapshot was changed.",
         "upstream": [
           "packages/adapters/src/computers/computer-recovery.ts",
           "apps/api/src/computers/computer-force-restart.ts",
@@ -4055,7 +4055,7 @@
         "name": "Cap passive uptime of a metered computer",
         "status": "partial",
         "file": "crates/computer/src/machines/tests.rs",
-        "note": "Idle stop checks the provider's activity, metering, machine generation and last-use time. Local tests are pending. There is no live billing or metered computer evidence.",
+        "note": "Local machine tests cover idle stop, provider activity, metering, generation and last use. Live metered compute and billing remain unverified.",
         "upstream": [
           "packages/adapters/src/computers/computer-idle-policy.ts",
           "packages/adapters/src/computers/computer-idle-schedule.ts"
@@ -4200,7 +4200,7 @@
         "name": "Expose bots as models to an OpenAI-compatible client",
         "status": "partial",
         "file": "crates/engine/tests/openai_compat.rs",
-        "note": "Local fixtures cover bot listing, streaming, disconnect and access filtering. Changes to bind the listener, credentials, conversation reader and year totals need fresh integrated tests. No real provider responses were used.",
+        "note": "Local clients exercise bot listing, streaming, isolation, disconnects and revocation. Keys are restricted to their intended client service. Interoperability with an independent live client is unverified.",
         "upstream": [
           "apps/api/src/bot-access/openai-compat.ts",
           "apps/api/src/bot-access/public-api-routes.ts"
@@ -4391,7 +4391,7 @@
         "name": "Remember trusted sites for links opened from chat",
         "status": "tested",
         "file": "ui/tests/e2e/chat-trusted-sites.spec.ts",
-        "note": "Chat reviews a destination before opening, remembers only the chosen HTTPS origin for the workspace and login, and honors revocation across tabs. Unsafe links are blocked. HTTP, alternate ports and internationalized names remain reviewable.",
+        "note": "Desktop tests cover exact origin, login and workspace isolation, warnings, revocation across tabs and a local engine changing ports. External links were intercepted.",
         "upstream": [
           "apps/web/src/components/messages/markdown-link-prompt.tsx",
           "apps/web/src/lib/integrations/trusted-link-sites.ts"
