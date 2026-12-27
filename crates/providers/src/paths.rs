@@ -18,19 +18,25 @@ const SCAN: Duration = Duration::from_secs(2);
 pub async fn load() {
     // A running program can use the last result during a refresh.
     if SHELL_PATH.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
-        load_path(false, SCAN).await;
+        load_path(None, SCAN).await;
     }
 }
 
 /// A specific recheck after installation can wait for a slower shell profile.
 pub async fn refresh(single: bool) {
-    load_path(true, if single { Duration::from_secs(8) } else { SCAN }).await;
+    load_path(Some(Instant::now()), if single { Duration::from_secs(8) } else { SCAN }).await;
 }
 
-async fn load_path(refresh: bool, limit: Duration) {
-    let requested = Instant::now();
+/// For a look nobody pressed a button for: the shell is only asked again if it was a while ago,
+/// so asking over and over does not keep starting it.
+pub(crate) async fn refresh_older_than(age: Duration) {
+    load_path(Instant::now().checked_sub(age), SCAN).await;
+}
+
+/// An answer from `since` or later will do, any answer if that is left out.
+async fn load_path(since: Option<Instant>, limit: Duration) {
     let mut last = LOADING.lock().await;
-    if last.is_some_and(|done| !refresh || done >= requested) {
+    if last.is_some_and(|done| since.is_none_or(|since| done >= since)) {
         return;
     }
     let found = tokio::time::timeout(limit, shell_path()).await.ok().flatten();

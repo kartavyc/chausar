@@ -5,6 +5,7 @@ mod codex_program;
 mod local;
 mod ops;
 mod own;
+mod rediscover;
 pub(crate) mod roster;
 mod selection;
 mod service;
@@ -156,6 +157,32 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// What is sent to find out whether a provider works.
 pub(crate) const TEST: &str = "This is a connection test. Reply with the single word: ready";
 
+/// Ask one provider how it is and keep the answer. One at a time for each.
+async fn look(hub: &ProviderHub, k: &Kernel, id: &str, how: Look) -> Result<Provider> {
+    let e = hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
+    let backend = e.backend.ok_or_else(|| Error::not_found("provider", id))?;
+    let _one = e.looking.lock().await;
+    let work = async {
+        match how {
+            Look::Glance => backend.glance().await,
+            Look::Check => backend.check().await,
+        }
+    };
+    // One broken provider must not take the others with it.
+    let h = match tokio::time::timeout(PATIENCE, std::panic::AssertUnwindSafe(work).catch_unwind()).await {
+        Ok(Ok(h)) => h,
+        Ok(Err(_)) => Health::broken(&Error::internal(format!("{} could not be checked.", e.name))),
+        Err(_) => Health::broken(&Error::unavailable(format!("{} did not answer in time.", e.name))),
+    };
+    k.db().write(|tx| {
+        let current = store::get(tx, id)?;
+        if current.reach.client_id != e.client_id {
+            return Ok(current);
+        }
+        store::apply(tx, id, &h, how)
+    })
+}
+
 #[derive(Clone)]
 pub(crate) struct Desk {
     hub: Arc<ProviderHub>,
@@ -195,29 +222,7 @@ impl Desk {
     }
 
     async fn look(&self, k: &Kernel, id: &str, how: Look) -> Result<Provider> {
-        let e = self.hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
-        let backend = e.backend.ok_or_else(|| Error::not_found("provider", id))?;
-        let _one = e.looking.lock().await;
-        let work = async {
-            match how {
-                Look::Glance => backend.glance().await,
-                Look::Check => backend.check().await,
-            }
-        };
-        // One broken provider must not take the others with it.
-        let h = match tokio::time::timeout(PATIENCE, std::panic::AssertUnwindSafe(work).catch_unwind()).await
-        {
-            Ok(Ok(h)) => h,
-            Ok(Err(_)) => Health::broken(&Error::internal(format!("{} could not be checked.", e.name))),
-            Err(_) => Health::broken(&Error::unavailable(format!("{} did not answer in time.", e.name))),
-        };
-        k.db().write(|tx| {
-            let current = store::get(tx, id)?;
-            if current.reach.client_id != e.client_id {
-                return Ok(current);
-            }
-            store::apply(tx, id, &h, how)
-        })
+        look(&self.hub, k, id, how).await
     }
 
     /// Everything, or only one, side by side.

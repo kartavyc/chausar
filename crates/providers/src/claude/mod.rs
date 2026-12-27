@@ -58,6 +58,8 @@ pub struct Claude {
     busy: Arc<Mutex<HashSet<String>>>,
     /// Which installed program was found too old, or not.
     age: Mutex<Option<(SystemTime, bool)>>,
+    /// The file the last check found too old, so a mere look does not forget it.
+    old: Mutex<Option<(health::Installed, String)>>,
 }
 enum Home {
     /// Inside Chausar's own home.
@@ -112,11 +114,17 @@ impl Claude {
             Ok(p) => Home::Passing(p),
             Err(_) => Home::Kept(std::env::temp_dir().join(new_id("claude"))),
         };
-        Self { program, home, busy: Arc::default(), age: Mutex::default() }
+        Self { program, home, busy: Arc::default(), age: Mutex::default(), old: Mutex::default() }
     }
     /// With its folder at `home`, made when first needed and closed to other users of this computer.
     pub fn at(program: Option<Launch>, home: PathBuf) -> Self {
-        Self { program, home: Home::Kept(home), busy: Arc::default(), age: Mutex::default() }
+        Self {
+            program,
+            home: Home::Kept(home),
+            busy: Arc::default(),
+            age: Mutex::default(),
+            old: Mutex::default(),
+        }
     }
     /// Its folder: `CLAUDE_CONFIG_DIR`, with its sign-in, settings and conversations.
     pub fn home(&self) -> &Path {

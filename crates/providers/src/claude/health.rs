@@ -15,6 +15,20 @@ const HELP: &str = "https://code.claude.com/docs/en/setup";
 /// The first version that has every option used here.
 const OLDEST: [u64; 3] = [2, 1, 265];
 
+/// Which file a program is, so an update is noticed without starting it.
+pub(super) type Installed = (std::path::PathBuf, Option<std::time::SystemTime>, u64);
+fn installed(program: &Launch) -> Option<Installed> {
+    let file = std::fs::canonicalize(&program.program).ok()?;
+    let m = std::fs::metadata(&file).ok()?;
+    Some((file, m.modified().ok(), m.len()))
+}
+fn outdated(version: String) -> Health {
+    let mut h = Health::new(Found::Broken);
+    h.version = Some(version);
+    h.capabilities = Some(capabilities());
+    let fix = Fix::new(FixKind::Install, "Update Claude Code").command("claude update").url(HELP);
+    h.because("This version of Claude Code is too old for Chausar.", fix)
+}
 fn old(version: &str) -> bool {
     let parts: Vec<u64> = version.split('.').filter_map(|n| n.parse().ok()).collect();
     parts.len() == 3 && parts[..] < OLDEST[..]
@@ -43,12 +57,14 @@ impl Claude {
 #[async_trait]
 impl Backend for Claude {
     async fn glance(&self) -> Health {
-        match self.program().await {
-            Ok(_) => Health::new(Found::Unproven).because(
+        let Ok(program) = self.program().await else { return not_installed() };
+        let judged = self.old.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        match judged {
+            Some((then, version)) if installed(&program).as_ref() == Some(&then) => outdated(version),
+            _ => Health::new(Found::Unproven).because(
                 "Claude Code is on this computer.",
                 Fix::new(FixKind::CheckAgain, "Check Claude Code"),
             ),
-            Err(_) => not_installed(),
         }
     }
     async fn check(&self) -> Health {
@@ -70,15 +86,15 @@ impl Backend for Claude {
             Err(e) if e.code == Code::Missing || e.code == Code::NotFound => return not_installed(),
             Err(e) => return Health::broken(&e),
         };
+        let too_old = old(&version);
+        *self.old.lock().unwrap_or_else(|p| p.into_inner()) =
+            installed(&program).filter(|_| too_old).map(|file| (file, version.clone()));
+        if too_old {
+            return outdated(version);
+        }
         let mut h = Health::new(Found::Unproven);
-        let old = old(&version);
         h.version = Some(version);
         h.capabilities = Some(capabilities());
-        if old {
-            h.found = Found::Broken;
-            let fix = Fix::new(FixKind::Install, "Update Claude Code").command("claude update").url(HELP);
-            return h.because("This version of Claude Code is too old for Chausar.", fix);
-        }
         let status: Value = match ask(&["auth", "status"]).await {
             Ok((_, t)) => serde_json::from_str(&t).unwrap_or(Value::Null),
             Err(e) => return Health { version: h.version, ..Health::broken(&e) },

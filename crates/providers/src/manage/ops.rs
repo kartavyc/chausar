@@ -317,7 +317,10 @@ pub fn register(s: &mut Setup, desk: Desk) {
     op!(
         Op::read("providers.list", "List AI providers")
             .describe("Which AI providers exist, whether each one is ready, and its models. Use it to choose a provider or model for an agent."),
-        |d, c, _i: Empty| d.list(&c)
+        |d, c, _i: Empty| {
+            d.hub.look_for_new(&c, None).await;
+            d.list(&c)
+        }
     );
     op!(
         Op::new(Effect::Fetch, "providers.detect", "Look for AI providers")
