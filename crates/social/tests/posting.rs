@@ -201,16 +201,25 @@ async fn a_refusal_posts_nothing_and_says_so() {
     let a = schedule(&w, post(&w, None, "Refused one", now + HOUR)).await;
     let id = a["id"].as_str().unwrap().to_string();
     w.owner.call("social.approve", json!({ "post_ids": [a["id"]], "seen": seen(&[&a]) })).await.unwrap();
-    let mut p = Value::Null;
-    for _ in 0..100 {
-        w.k.clock().advance(60_000);
-        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
-        p = state_of(&w.owner, &id).await;
-        if p["state"] == "failed" {
-            break;
+    // Reach the due time once. Advancing the scheduler by a minute every
+    // 40 ms during the request can expire a worker's lease before the reply.
+    w.k.clock().advance(HOUR);
+    let p = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let current = state_of(&w.owner, &id).await;
+            if !matches!(current["state"].as_str(), Some("ready" | "sending")) {
+                return current;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
         }
-    }
+    })
+    .await
+    .expect("the refusal must reach the post");
     assert_eq!(p["state"], "failed", "{p}");
+    assert_eq!(p["note_code"], "refused", "{p}");
+    let requests = w.meta.log.lock().unwrap();
+    assert_eq!(requests.iter().filter(|line| line.starts_with("POST ")).count(), 1);
+    drop(requests);
     assert!(p["note"].as_str().unwrap().starts_with("It was not posted"), "{p}");
     assert!(w.meta.up().is_empty());
 }
