@@ -2,7 +2,7 @@
 //! gets done on someone's behalf.
 
 use crate::approval::{self, Ask};
-use crate::clock::Clock;
+use crate::clock::{Clock, Ms};
 use crate::db::{Db, Migration};
 use crate::error::{Code, Error, Result};
 use crate::event::{Event, Signal};
