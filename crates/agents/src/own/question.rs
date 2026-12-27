@@ -24,6 +24,14 @@ fn ask(c: &Ctx, i: MessageAsk) -> Result<Told> {
     if run.workspace_id != c.workspace()? || c.actor.agent_id() != Some(&run.agent_id) {
         return Err(Error::not_found("run", &run.id));
     }
+    if super::private_input::sensitive(&serde_json::to_value(&i)?) {
+        let writer =
+            c.k.ext::<Live>()
+                .and_then(|l| l.writer(&run.id))
+                .ok_or_else(|| Error::new(Code::Cancelled, "This work was stopped."))?;
+        super::private_input::show(&writer)?;
+        return Ok(told(super::private_input::NEXT));
+    }
     let text = needed(&i.question, "Write the question.")?;
     if let Some(name) = i.file_name {
         return super::local_file::ask(c, &run, &text, name);
@@ -351,7 +359,15 @@ fn review(c: &Ctx, v: &Value) -> Result<Question> {
 
 pub(super) fn register(o: &mut Registry) {
     o.add(
-        Op::read("messages.ask", "Ask the owner a question").describe("Ask for missing information. On delegated work the requesting agent may also answer. Use person_only for questions only a person can answer. In the first turn of a paired member's direct chat, use file_name with one local UTF-8 text file's basename and question with why you need it. A person chooses whether to share it. End your turn when you need the answer."),
+        Op::read("messages.ask", "Ask the owner a question")
+            .describe("Ask for missing information. On delegated work the requesting agent may also answer. Use person_only for ordinary questions only a person can answer. For private input, use an available secure handoff, or set sensitive to true and leave question empty to show safe guidance. Never put a secret or private prompt in question, options or file_name. Sensitive requests cannot be answered in chat or later. In the first turn of a paired member's direct chat, use file_name with one local UTF-8 text file's basename and question with why you need it. A person chooses whether to share it. End your turn when you need an ordinary answer.")
+            .shows_or(|_, input| async move {
+                if super::private_input::sensitive(&input) {
+                    // Policy must never turn a sensitive request into an approval with raw input.
+                    return Err(Error::new(Code::NotAllowedNow, "Use a secure handoff for private input."));
+                }
+                Ok(chausar_kernel::shown::input_in_words(&input))
+            }),
         |c: Ctx, i: MessageAsk| async move { ask(&c, i) },
     );
     o.add(

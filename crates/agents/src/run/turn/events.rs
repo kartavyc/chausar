@@ -32,6 +32,7 @@ impl Turn<'_> {
         // Even a partial stream rules out a clean, unanswered restore.
         self.reopen = None;
         match e {
+            TurnEvent::PrivateInput => crate::own::private_input::show(&self.writer)?,
             TurnEvent::CodexAccepted(accepted) => {
                 self.accepted = true;
                 if let Some(origin) = self.codex.take() {
@@ -62,6 +63,9 @@ impl Turn<'_> {
                 let through = name.replace('.', "_").ends_with("tools_call");
                 let (name, title) = self.name(&name, &title, &input);
                 let input = if through { input["input"].clone() } else { input };
+                if name == "messages.ask" && crate::own::private_input::sensitive(&input) {
+                    return Ok(());
+                }
                 let key = toolbox::call_key(&name, &input);
                 live::signal(self.k, &self.run, Some(title.clone()));
                 if !UNSEEN.contains(&name.as_str()) {

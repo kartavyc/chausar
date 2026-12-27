@@ -66,6 +66,8 @@ pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result
 pub struct RoutineThreads {
     pub find: fn(&Connection, &str, &str) -> Result<Option<String>>,
     pub settle: fn(&crate::Tx, &str, &str) -> Result<bool>,
+    /// Fixed guidance when this occurrence tried to ask for private input.
+    pub private_input: fn(&Connection, &str, &str) -> Result<Option<&'static str>>,
 }
 
 /// Where one time a routine ran stands.

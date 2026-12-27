@@ -81,6 +81,20 @@ export default function RoutinePanel({ id }: PanelProps) {
   );
 }
 
+function Recovery({ text, className = "" }: { text: string; className?: string }) {
+  const translated = said(text);
+  return (
+    <span className={`block whitespace-pre-line ${className}`}>
+      {translated === text
+        ? text
+            .split("\n")
+            .map((line) => said(line))
+            .join("\n")
+        : translated}
+    </span>
+  );
+}
+
 function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
   const names = useNames();
   const event = eventWatch(r.check);
@@ -148,7 +162,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
       {r.last?.outcome === "failed" && (
         <div className="rounded-md border border-line p-3">
           <p className="wrap-anywhere">{said(r.last.note) ?? t("It did not work last time.")}</p>
-          {r.last.recovery && <p className="mt-1 text-fg2">{said(r.last.recovery)}</p>}
+          {r.last.recovery && <Recovery text={r.last.recovery} className="mt-1 text-fg2" />}
           {r.last.run_id ? (
             <Link
               className="mt-2 inline-block underline underline-offset-2"
@@ -320,7 +334,7 @@ function Detail({ r, onEdit }: { r: RoutineRow; onEdit: () => void }) {
                           {step.note && <> · {said(step.note)}</>}
                         </span>
                       ))}
-                      {x.recovery && <span className="block">{said(x.recovery)}</span>}
+                      {x.recovery && <Recovery text={x.recovery} />}
                     </span>
                   }
                   meta={<Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>}

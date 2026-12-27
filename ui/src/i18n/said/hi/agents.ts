@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This request needs private input. Use the sign-in page or connection settings. Keep private information out of chat.":
+    "इस अनुरोध के लिए निजी जानकारी चाहिए। साइन-इन पेज या कनेक्शन की सेटिंग इस्तेमाल करें। निजी जानकारी चैट में न डालें।",
+  "Use a secure handoff for private input.": "निजी जानकारी देने के लिए सुरक्षित तरीके का इस्तेमाल करें।",
   "A call was requested recently. Send a chat message instead.":
     "कुछ देर पहले कॉल का अनुरोध किया गया था। अभी चैट संदेश भेजें।",
   "Allow or turn off incoming agent calls": "एजेंट से आने वाली कॉल चालू या बंद करें",

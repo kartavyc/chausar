@@ -198,6 +198,9 @@ pub enum TurnEvent {
     /// Local evidence only. No program can supply this as a serialized event.
     #[serde(skip)]
     CodexAccepted(crate::codex::recovery::Accepted),
+    /// Local refusal of a native private prompt. Carries neither the prompt nor an answer.
+    #[serde(skip)]
+    PrivateInput,
     /// The session to pass next time, and the model that is really answering.
     Started {
         session: Option<String>,

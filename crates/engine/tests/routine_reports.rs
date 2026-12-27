@@ -3,12 +3,45 @@ use chausar_agents::{Agents, run};
 use chausar_kernel::job::{self, JobState};
 use chausar_kernel::{Actor, Clock, Code, Ctx, HOUR, Home, NewJob, testkit};
 use chausar_providers::runtime::{Capabilities, Runtime};
-use chausar_providers::testkit::{Scripted, Seen, answer, module};
+use chausar_providers::testkit::{self as scripted, Scripted, Seen, answer, module};
 use chausar_workflows::Workflows;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 const REPORT: &str = "Seven saplings are ready.";
+
+#[tokio::test]
+async fn a_routine_keeps_its_report_and_shows_only_fixed_guidance_for_private_input() {
+    let model = Scripted::new([
+        scripted::call("messages.ask", json!({"question":"Fictional private label","sensitive":true})),
+        answer(REPORT),
+    ]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    let reports = call(&c, "conversations.create", json!({"title":"Nursery reports"})).await;
+    let r = call(
+        &c,
+        "routines.save",
+        json!({
+            "title":"Count plants", "schedule":{"every":"1h"},
+            "do":{"prompt":"Check the saplings.", "conversation_id":reports["id"]}
+        }),
+    )
+    .await;
+    let ran = call(&c, "routines.run_now", json!({"id":r["id"]})).await;
+    report(&c, &r["id"], "manual").await;
+    let home = testkit::power_cut(&c.k).home(&c.k).await;
+    let c = open(home, clock, &model).await;
+    let rows = call(&c, "routines.history", json!({"id":r["id"]})).await;
+    assert_eq!(rows[0]["run_id"], ran["id"]);
+    assert_eq!(rows[0]["outcome"], "done");
+    assert_eq!(rows[0]["note"], REPORT);
+    assert!(rows[0]["recovery"].as_str().unwrap().contains("Keep private information out of chat."));
+    assert!(!rows.to_string().contains("Fictional private label"));
+    let questions = call(&c, "workflows.questions", json!({"run_id":ran["id"]})).await;
+    assert_eq!(questions, json!([]));
+    c.k.shutdown().await;
+}
 
 async fn open(home: Home, clock: Clock, model: &Arc<Scripted>) -> Ctx {
     let k = testkit::open(

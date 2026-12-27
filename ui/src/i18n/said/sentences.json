@@ -19065,6 +19065,10 @@
       "crate": "kernel"
     },
     {
+      "text": "This request needs private input. Use the sign-in page or connection settings. Keep private information out of chat.",
+      "crate": "agents"
+    },
+    {
       "text": "This request would exceed the paid picture and video limit for this run.",
       "crate": "content"
     },
@@ -19915,6 +19919,10 @@
     {
       "text": "Use a saved web secret in a header instead.",
       "crate": "workflows"
+    },
+    {
+      "text": "Use a secure handoff for private input.",
+      "crate": "agents"
     },
     {
       "text": "Use a separate order token from the provider.",

@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod local_file;
+pub(crate) mod private_input;
 pub(crate) mod question;
 pub(crate) mod teammate;
 
@@ -67,7 +68,11 @@ pub struct OutputRead {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MessageAsk {
+    /// The ordinary question. Leave this empty when sensitive is true.
     pub question: String,
+    /// The input is private or secret. This shows safe sign-in guidance only and never asks for a reply.
+    #[serde(default)]
+    pub sensitive: bool,
     /// In the first turn of a paired member's direct chat, request one local UTF-8 text file by basename.
     /// The person chooses whether to share it. Never include a path.
     pub file_name: Option<String>,

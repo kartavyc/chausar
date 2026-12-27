@@ -561,6 +561,7 @@ impl ToolHost for Toolbox {
         {
             input = v;
         }
+        input = crate::own::private_input::safe_input(&name, input);
         if name == "tools.search" {
             let limit = input["limit"].as_u64().unwrap_or(12).clamp(1, 30) as usize;
             let hits = rank_tools(self.all().await?, input["query"].as_str().unwrap_or_default(), limit);

@@ -6,7 +6,8 @@ use crate::hands::{self, same};
 use crate::machines::{RoutineEvent, RoutineMachine, RoutineState};
 use crate::routines::{self, Log, LogOutcome, Routine, RoutineBody, RoutineSave, ai, deadline, week};
 use crate::schedule::Schedule;
-use chausar_kernel::rusqlite::OptionalExtension;
+use chausar_kernel::check_in::RoutineThreads;
+use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{ById, Ctx, DAY, Effect, Empty, Facts, Ms, Op, Result, Setup, base};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -97,8 +98,20 @@ pub struct RoutineSwitchOn {
     pub read: bool,
 }
 
+fn private_input(threads: &RoutineThreads, db: &Connection, ws: &str, log: &mut Log) -> Result<()> {
+    let Some(id) = log.run_id.as_deref() else { return Ok(()) };
+    if let Some(notice) = (threads.private_input)(db, ws, id)? {
+        log.recovery = Some(match log.recovery.take() {
+            Some(recovery) if !recovery.is_empty() => format!("{recovery}\n{notice}"),
+            _ => notice.into(),
+        });
+    }
+    Ok(())
+}
+
 fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
     let ws = ctx.workspace()?.to_string();
+    let threads = ctx.k.ext::<RoutineThreads>();
     ctx.read(|c| {
         let all = match only {
             Some(id) => vec![routines::get(c, &ws, id)?],
@@ -107,7 +120,10 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
         let mut work = super::agent_waits::AgentWork::new(ctx, c);
         all.into_iter()
             .map(|r| {
-                let last = routines::history(c, &r.id, 0, 1)?.pop();
+                let mut last = routines::history(c, &r.id, 0, 1)?.pop();
+                if let Some((threads, log)) = threads.as_deref().zip(last.as_mut()) {
+                    private_input(threads, c, &ws, log)?;
+                }
                 let run_id: Option<String> = c
                     .query_row("SELECT id FROM workflow_runs WHERE routine_id=? AND workspace_id=? AND state IN ('queued','running','waiting') ORDER BY created_at DESC LIMIT 1", [&r.id, &ws], |x| x.get(0))
                     .optional()?;
@@ -370,11 +386,12 @@ pub fn register(s: &mut Setup) {
             c.read(|db| {
                 let r = routines::get(db, &ws, &i.id)?;
                 let mut logs = routines::history(db, &r.id, from, i.limit.unwrap_or(200).clamp(1, 2000))?;
-                if let Some(threads) = c.k.ext::<chausar_kernel::check_in::RoutineThreads>() {
+                if let Some(threads) = c.k.ext::<RoutineThreads>() {
                     for log in &mut logs {
-                        if let Some(id) = &log.run_id {
+                        if let Some(id) = log.run_id.as_deref() {
                             log.thread_id = (threads.find)(db, &ws, id)?;
                         }
+                        private_input(&threads, db, &ws, log)?;
                     }
                 }
                 Ok(logs)

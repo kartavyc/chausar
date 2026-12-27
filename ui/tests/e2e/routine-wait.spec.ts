@@ -3,7 +3,7 @@
  * restart, and who may do it. Fictional records, the real engine and a stand-in AI on this computer.
  */
 import type { Page } from "@playwright/test";
-import type { Conversation, Message, Routine, Run } from "../../src/contracts";
+import type { Conversation, Message, Routine, RoutineLog, Run } from "../../src/contracts";
 import { KEYS, expect, test, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
@@ -40,6 +40,63 @@ async function restart(s: Stage, page: Page) {
   await s.kill();
   await s.restart();
   await page.reload();
+}
+
+for (const language of ["en", "hi"] as const) {
+  test(`a private routine prompt has no answer in chat or history (${language})`, async ({ page, fresh }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+    const ws = await fresh.workspace("Greenhouse");
+    const reports = await chat(fresh, ws, "Morning reports");
+    const routine = await save(fresh, ws, reports.id);
+    const privateQuestion =
+      language === "hi" ? "कृपया अपना लॉगिन कोड बताइए।" : "Fictional private question label";
+    fresh.ai.turns.push({
+      when: count,
+      steps: [
+        () => ({
+          tool: {
+            name: "messages.ask",
+            input: { question: privateQuestion, ...(language === "en" && { sensitive: true }) },
+          },
+        }),
+        () => ({ text: "Six seedlings." }),
+      ],
+    });
+    await page.addInitScript((language) => {
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language }));
+    }, language);
+    const path = "/chat/" + reports.id;
+    await fresh.open(page, path, ws);
+    await fresh.call("routines.run_now", { id: routine.id }, ws);
+    const notice =
+      language === "hi"
+        ? "इस अनुरोध के लिए निजी जानकारी चाहिए। साइन-इन पेज या कनेक्शन की सेटिंग इस्तेमाल करें। निजी जानकारी चैट में न डालें।"
+        : "This request needs private input. Use the sign-in page or connection settings. Keep private information out of chat.";
+    const answer = language === "hi" ? "आपका जवाब" : "Your answer";
+    const log = page.getByRole("log");
+    const checkChat = async () => {
+      await expect(log.getByText(notice, { exact: true })).toBeVisible();
+      await expect(log.getByText(privateQuestion)).toHaveCount(0);
+      await expect(log.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByRole("textbox", { name: answer })).toHaveCount(0);
+    };
+    await checkChat();
+    await expect.poll(() => runs(fresh, ws, reports.id)).toMatchObject([{ state: "done", waiting: [] }]);
+    await restart(fresh, page);
+    await checkChat();
+
+    await page.goto(`${fresh.url}/routines?open=${routine.id}`);
+    const history = page.getByRole("list", { name: language === "hi" ? "इतिहास" : "History" });
+    await expect(history.getByText(notice, { exact: true })).toBeVisible();
+    await expect(history.getByText("Six seedlings.")).toBeVisible();
+    await expect(history.getByText(privateQuestion)).toHaveCount(0);
+    await expect(history.getByRole("textbox")).toHaveCount(0);
+    const rows = (await fresh.call("routines.history", { id: routine.id }, ws)) as RoutineLog[];
+    expect(rows[0]?.outcome).toBe("done");
+    expect(rows[0]?.note).toBe("Six seedlings.");
+    expect(JSON.stringify(rows)).not.toContain(privateQuestion);
+  });
 }
 
 test("a person waits for a routine in a chat and follows it through a restart", async ({

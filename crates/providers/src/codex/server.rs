@@ -21,6 +21,7 @@ const MODELS_FRESH: Duration = Duration::from_secs(600);
 pub enum Note {
     Event(String, Value),
     Mcp { turn: String, reply: oneshot::Sender<bool> },
+    PrivateInput { turn: String },
 }
 
 pub struct Server {
@@ -252,6 +253,14 @@ async fn dispatch(server: Weak<Server>, mut incoming: mpsc::Receiver<Incoming>) 
         match message {
             Incoming::Ask { id, method, params } => {
                 tracing::info!(method, "Codex asked for a decision");
+                if method == "item/tool/requestUserInput"
+                    && super::answers::has_private_question(&params)
+                    && let (Some(thread), Some(turn)) =
+                        (params["threadId"].as_str(), params["turnId"].as_str())
+                    && let Some(route) = lock(&s.routes).get(thread).cloned()
+                {
+                    let _ = route.send(Note::PrivateInput { turn: turn.into() });
+                }
                 if method == "mcpServer/elicitation/request"
                     && let (Some(thread), Some(turn)) =
                         (params["threadId"].as_str(), params["turnId"].as_str())

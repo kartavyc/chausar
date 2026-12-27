@@ -80,6 +80,7 @@ export const SCOPED = [
   { file: "agents/src/run/turn.rs", calls: {}, lets: [], constants: ["TEAMMATE_FILES_RECEIPT"] },
   // Left on a question card that nobody can answer any more.
   { file: "agents/src/own/question.rs", calls: {}, lets: [], constants: ["CLOSED"] },
+  { file: "agents/src/own/private_input.rs", calls: {}, lets: [], constants: ["NOTICE"] },
   { file: "agents/src/own/local_file.rs", calls: {}, lets: [], constants: ["EXPIRED", "SUBMITTED", "DECLINED"] },
   { file: "agents/src/incoming_call.rs", calls: {}, lets: [], constants: ["SUMMARY"] },
   { file: "agents/src/run/paid_media.rs", calls: {}, lets: [], constants: ["STILL_OPEN"] },

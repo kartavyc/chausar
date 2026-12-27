@@ -612,6 +612,12 @@ impl Codex {
                             let _ = reply.send(live);
                             continue;
                         }
+                        Some(Note::PrivateInput { turn: asked }) => {
+                            if asked == turn && stopping.is_none() && !req.cancel.is_cancelled() {
+                                let _ = events.send(TurnEvent::PrivateInput).await;
+                            }
+                            continue;
+                        }
                         None => return Err(fault::lost(ID, NAME)),
                     };
                     let (out, finish) = map.on(&method, &params);

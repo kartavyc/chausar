@@ -100,7 +100,11 @@ fn settle(tx: &Tx, ws: &str, occurrence: &str) -> Result<bool> {
 }
 
 pub(super) fn register(s: &mut Setup) {
-    s.provide(Arc::new(RoutineThreads { find, settle }));
+    s.provide(Arc::new(RoutineThreads {
+        find,
+        settle,
+        private_input: crate::own::private_input::routine_notice,
+    }));
     s.ops.add(
         Op::write("conversations.visit", "Open a routine conversation").ui_only().for_team().idempotent(),
         |c: Ctx, i: ById| async move { visit(&c, &i.id) },

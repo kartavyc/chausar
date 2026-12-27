@@ -6,13 +6,23 @@
 //!   sandbox allows is declined; the model is told and carries on.
 //! - Chausar's tools are governed by Chausar's policy when they are called. Asking again here would
 //!   be a second, weaker gate, so the approval of the call itself is accepted.
-//! - Questions for a person are sent back: the agent should ask in its answer, where the owner is.
+//! - Ordinary questions use Chausar's own question tool. A private prompt never gets an answer.
 
 use serde_json::{Value, json};
 
 pub enum Answer {
     Give(Value),
     Refuse(&'static str),
+}
+
+const PRIVATE: &str = "Private input cannot be collected here or answered later. Use a secure sign-in or connection handoff. Do not quote or repeat this prompt in chat.";
+
+fn secret(q: &Value) -> bool {
+    q["isSecret"] == true || q["is_secret"] == true
+}
+
+pub(super) fn has_private_question(p: &Value) -> bool {
+    p["questions"].as_array().is_some_and(|questions| questions.iter().any(secret))
 }
 
 pub fn mcp(p: &Value, live: bool) -> Value {
@@ -32,14 +42,18 @@ pub fn answer(method: &str, p: &Value) -> Answer {
         "item/permissions/requestApproval" => json!({ "permissions": {}, "scope": "turn" }),
         "mcpServer/elicitation/request" => mcp(p, false),
         "item/tool/requestUserInput" => {
-            let note = "Nobody is at this prompt. Ask in your reply instead, or carry on with a sensible assumption and say which.";
+            let ordinary = "Nobody is at this prompt. Use messages.ask for an ordinary question, or carry on with a sensible assumption and say which. Use a secure handoff for private input.";
             let answers: serde_json::Map<String, Value> = p["questions"]
                 .as_array()
                 .into_iter()
                 .flatten()
+                .filter(|q| !secret(q))
                 .filter_map(|q| q["id"].as_str())
-                .map(|id| (id.to_string(), json!({ "answers": [note] })))
+                .map(|id| (id.to_string(), json!({ "answers": [ordinary] })))
                 .collect();
+            if answers.is_empty() && has_private_question(p) {
+                return Answer::Refuse(PRIVATE);
+            }
             json!({ "answers": answers })
         }
         "item/tool/call" => json!({
@@ -78,6 +92,22 @@ mod tests {
         assert_eq!(ask("someone", "mcp_tool_call"), "decline");
         assert!(matches!(answer("brand/new", &json!({})), Answer::Refuse(_)));
         let a = give("item/tool/requestUserInput", json!({"questions":[{"id":"q1"}]}));
-        assert!(a["answers"]["q1"]["answers"][0].as_str().unwrap().contains("Ask in your reply"));
+        assert!(a["answers"]["q1"]["answers"][0].as_str().unwrap().contains("messages.ask"));
+    }
+
+    #[test]
+    fn private_native_questions_are_refused_without_echoing_their_content() {
+        let params = json!({"questions":[
+            {"id":"q1", "question":"Which bed first?"},
+            {"id":"q2", "isSecret":true, "question":"Fictional private label", "options":[{"label":"Fictional option"}]}
+        ]});
+        assert!(has_private_question(&params));
+        let a = give("item/tool/requestUserInput", params);
+        assert!(a["answers"]["q1"]["answers"][0].as_str().unwrap().contains("messages.ask"));
+        assert!(a["answers"].get("q2").is_none());
+        assert!(!a.to_string().contains("Fictional"));
+        let private =
+            json!({"questions":[{"id":"q1", "isSecret":true, "question":"Fictional private label"}]});
+        assert!(matches!(answer("item/tool/requestUserInput", &private), Answer::Refuse(PRIVATE)));
     }
 }
