@@ -72,6 +72,48 @@ The engine makes a backup every day and keeps seven, in `/var/lib/chausar/backup
 (already running) and 4 (damaged data) stop systemd from restarting it in a loop; `chausar doctor`
 explains what to do.
 
+## Optional Linux display for agents
+
+For a server without a monitor, run the engine under `deploy/agent_display.py` as a dedicated
+unprivileged user. The normal install stays unchanged. The launcher requires Python 3.9+ and the
+system tools `Xvfb` (with `-displayfd`), `xauth`, `openbox`, `xdotool` and `wmctrl`. It installs
+nothing. With the engine stopped, run it in the foreground from the source tree
+
+```sh
+python3 deploy/agent_display.py --engine /opt/chausar/bin/chausar --home /var/lib/chausar
+```
+
+Each start gets a free local X11 display at 1280×800, a new access key and an Openbox window
+manager. Use `--size 1920x1080` to change the size (640×480 through 2576×2576). The launcher
+checks that clients without the key are refused before it starts `chausar serve` on
+`127.0.0.1:4680`. X11 over TCP is off. There is no remote viewer. Chausar's app permissions,
+approvals and stop controls still apply. The Linux adapter remains unverified and lacks screenshots
+and accessibility actions.
+
+All agents in one engine share its display. For another instance, choose another `--home` and
+`--port`. Use separate OS accounts for separate trust boundaries. Processes under one account
+can read each other's files. The engine keeps its data in `--home` and receives `CHAUSAR_*`
+settings such as `CHAUSAR_UI`. The temporary desktop home, including app preferences and files
+saved there, disappears at shutdown. Keep work in persistent workspace folders.
+
+To use systemd, place the script at `/opt/chausar/bin/agent_display.py` and add this drop-in
+to the supplied `chausar.service`. `KillMode=mixed` lets the launcher stop Chausar first.
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 /opt/chausar/bin/agent_display.py --engine /opt/chausar/bin/chausar --home /var/lib/chausar
+KillMode=mixed
+```
+
+Reload systemd and restart the service to apply the drop-in. Remove it and repeat to disable.
+For foreground runs, Ctrl+C, TERM or HUP stops the engine, Openbox and Xvfb in order. If either
+display process exits, the launcher stops the engine and reports failure. Run the same command
+again to restart. `python3 scripts/agent_display_test.py` checks this with local stand-ins.
+On Linux, also verify an approved app appears in `computer.windows`, a second engine cannot see
+it, Xvfb has no TCP listener, and stopping and restarting the service leaves no old processes
+or keys.
+
 ## Moving work between engines
 
 `servers.move_workspace` moves a workspace to the server: its agents, workflows and
