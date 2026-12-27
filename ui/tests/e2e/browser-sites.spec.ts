@@ -78,8 +78,8 @@ test("the owner says on the tab and in the profile what agents may do on a site"
   // The same in the profile, where it can be taken back.
   await app.open(page, "/browser?view=profiles", ws);
   await page
-    .getByRole("button", { name: /Shared|Everyday|agents/i })
-    .first()
+    .getByRole("region", { name: "Browser profiles" })
+    .getByRole("button", { name: "Shared", exact: true })
     .click();
   const choice = page.getByRole("combobox", { name: "What agents may do on 127.0.0.1" });
   await expect(choice).toContainText("Work");

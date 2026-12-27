@@ -76,7 +76,8 @@ test("Home selects a primary, keeps old drafts and prepares an unsent request fr
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await expect(section.getByRole("listitem")).toHaveCount(1);
   await expect(box).toHaveValue("Keep this draft with the lead");
-  await expect(primary).toContainText("Draft for Chausar");
+  await expect(primary).toHaveAccessibleName("Primary agent · Meera Primary agent and daily updates");
+  await expect(primary).toHaveAccessibleDescription("Draft for Chausar");
   expect((await read()).agent_id).toBe(agent.id);
   expect(((await app.call("briefings.primary", {}, other)) as PrimaryAgent).daily).toBe(0);
   const second = await context.newPage();
@@ -101,7 +102,7 @@ test("Home selects a primary, keeps old drafts and prepares an unsent request fr
   await page.getByRole("dialog").getByRole("button", { name: "Open" }).click();
   await expect(box).toHaveValue("Keep this draft with the lead");
   await expect(page.getByText("Attached source")).toHaveCount(0);
-  await expect(primary).toContainText("Draft for Chausar");
+  await expect(primary).toHaveAccessibleDescription("Draft for Chausar");
   await section.getByRole("button", { name: "Dismiss update" }).click();
   await expect(section).toHaveCount(0);
   await expect(second.getByRole("region", { name: "Daily updates" })).toHaveCount(0);

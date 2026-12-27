@@ -195,7 +195,6 @@ function agentOptions(active: Agent[]) {
 export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) {
   const [show, set] = useState(false);
   const { choice, chosen, target, active, filled } = home;
-  const label = useId();
   const description = useId();
   if (!choice) return null;
   const different = filled && target && target !== chosen;
@@ -208,17 +207,16 @@ export function PrimaryButton({ home, busy }: { home: Primary; busy: boolean }) 
         data-home-primary=""
         disabled={home.asleep}
         aria-haspopup="dialog"
-        aria-labelledby={label}
         aria-describedby={different ? description : undefined}
         onClick={() => set(true)}
       >
         {chosen && <Face agent={chosen} size={19} />}
-        <span id={label} className="truncate">
+        <span className="truncate">
           {chosen ? t("Primary agent · {name}", { name: agentName(chosen) }) : t("Choose an agent")}
-          <span className="sr-only">{t("Primary agent and daily updates")}</span>
         </span>
+        <span className="sr-only">{t("Primary agent and daily updates")}</span>
         {different && (
-          <span id={description} className="sr-only">
+          <span id={description} hidden>
             {t("Draft for {name}", { name: agentName(target) })}
           </span>
         )}
