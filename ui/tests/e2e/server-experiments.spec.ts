@@ -1,10 +1,11 @@
 import type { Pairing } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("background reviews are off and require a supported account and owner consent", async ({
   fresh,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const ws = await fresh.workspace("Garden shop");
   await fresh.open(page, "/settings", ws);
   const search = page.getByRole("searchbox", { name: "Search settings" });

@@ -5,7 +5,6 @@ import { useFileUrl } from "@/engine/files";
 import { t, tn } from "@/i18n";
 import {
   Button,
-  Code,
   Elapsed,
   Empty,
   ErrorNote,
@@ -344,7 +343,19 @@ function Call({ c, named }: { c: RunCall; named: boolean }) {
   const [open, setOpen] = useState(false);
   const owner = useOwner();
   const name = toolName(c.name);
-  const details = owner && name && !privateStep(name) && (c.input !== undefined || c.output !== undefined);
+  // A run record can include arguments and private tool output. Only a completed
+  // MCP result has a bounded, owner-visible preview independent of that payload.
+  const result = c.output as Preview | null;
+  const details =
+    owner &&
+    name &&
+    !privateStep(name) &&
+    c.name.startsWith("mcp.") &&
+    c.state === "done" &&
+    result &&
+    (result.truncated === true ||
+      (typeof result.omitted_images === "number" && result.omitted_images > 0) ||
+      (Array.isArray(result.attachments) && result.attachments.length > 0));
   const span = c.state === "done" || c.state === "failed" ? spent(c.updated_at - c.created_at) : null;
   const status = {
     started: t("Working"),
@@ -375,29 +386,27 @@ function Call({ c, named }: { c: RunCall; named: boolean }) {
     >
       {details && open && (
         <div className="flex flex-col gap-2 pb-3 pl-10">
-          {c.input !== undefined && <Code value={c.input} />}
-          {c.output !== undefined && <ToolResult call={c} />}
+          <ToolResult result={result} />
         </div>
       )}
     </Row>
   );
 }
 
-function ToolResult({ call }: { call: RunCall }) {
+type Preview = {
+  attachments?: unknown;
+  truncated?: unknown;
+  omitted_images?: unknown;
+};
+function ToolResult({ result }: { result: Preview }) {
   const mayPreview = useMay("files.preview");
-  const result = call.output as {
-    attachments?: unknown;
-    truncated?: unknown;
-    omitted_images?: unknown;
-  } | null;
-  const mcp = call.name.startsWith("mcp.") && call.state === "done";
-  const files = mcp && Array.isArray(result?.attachments) ? result.attachments.slice(0, 4) : [];
+  const files = Array.isArray(result.attachments) ? result.attachments.slice(0, 4) : [];
   return (
     <>
-      {mcp && result?.truncated === true && (
+      {result.truncated === true && (
         <p className="text-xs text-mute">{t("Some of this result was left out.")}</p>
       )}
-      {mcp && typeof result?.omitted_images === "number" && result.omitted_images > 0 && (
+      {typeof result.omitted_images === "number" && result.omitted_images > 0 && (
         <p className="text-xs text-mute">{t("Some images could not be shown.")}</p>
       )}
       {mayPreview &&
@@ -415,7 +424,6 @@ function ToolResult({ call }: { call: RunCall }) {
             return null;
           return <ToolImage key={`${file_id}:${version}:${index}`} id={file_id} version={version} />;
         })}
-      <Code value={call.output} />
     </>
   );
 }

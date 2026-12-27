@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { Page } from "@playwright/test";
-import type { Agent, Conversation, Message, Provider, Run } from "../../src/contracts";
+import type { Agent, ChannelSettings, Conversation, Message, Provider, Run } from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
 import { listenLocal } from "./loopback";
 
@@ -79,6 +79,9 @@ async function startTeam(app: Stage, page: Page, port: number, models: ReturnTyp
     { title: "Parallel", agent_ids: agents.map((a) => a.id) },
     ws,
   )) as Conversation;
+  // A resumed agent takes a slot too. This fixture explicitly permits both providers at once.
+  const settings = (await app.call("conversations.channel", { id }, ws)) as ChannelSettings;
+  await app.call("conversations.set_channel", { ...settings, active_limit: 2 }, ws);
   const input = { conversation_id: id };
   const chat = () => app.call("conversations.get", { id }, ws) as Promise<Conversation>;
   const history = () => app.call("messages.list", input, ws) as Promise<Message[]>;
