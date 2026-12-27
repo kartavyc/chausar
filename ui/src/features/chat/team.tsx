@@ -45,7 +45,14 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
           {t("New team chat")}
         </Button>
       )}
-      {show === "team" && <Team c={c} close={close} newTask={() => setShow("task")} />}
+      {show === "team" && (
+        <Team
+          key={c?.channel_id ? JSON.stringify(c.agent_ids) : c?.id}
+          c={c}
+          close={close}
+          newTask={() => setShow("task")}
+        />
+      )}
       {show === "task" && c && <NewTask conversation={c} onClose={close} />}
     </>
   );
@@ -64,7 +71,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   const changed = ids.join() !== original.join();
   const stale = Boolean(c && original.join() !== c.agent_ids.join());
   const waiting = Boolean(c && c.queued > 0);
-  const editable = !c || (can("conversations.update") && c.state !== "archived");
+  const editable = !c || (!c.channel_id && can("conversations.update") && c.state !== "archived");
   const disabled = !editable || busy || stale || waiting;
   const valid =
     !disabled &&
@@ -74,7 +81,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
     (c ? changed : ids.length >= 2 && name.trim().length > 0);
   const submit = () => {
     if (!valid) return;
-    if (c) saving.mutate({ id: c.id, agent_ids: ids }, { onSuccess: close });
+    if (c) saving.mutate({ id: c.id, agent_ids: ids, expected_agents: original }, { onSuccess: close });
     else
       starting.mutate(
         { title: name.trim(), kind: "group", agent_ids: ids },
@@ -113,7 +120,25 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
           <p className="text-sm text-fg2">
             {t("The first agent answers by default. Use @name for one agent or @everyone for the group.")}
           </p>
+          {c?.channel_id && (
+            <Button
+              size="sm"
+              onClick={() => {
+                close();
+                go("/chat/" + c.channel_id);
+              }}
+            >
+              {t("View team in main chat")}
+            </Button>
+          )}
           {editable && <p className="text-sm text-fg2">{t("Agents you add can read earlier messages.")}</p>}
+          {editable && c?.kind === "group" && !c.parent_id && (
+            <p className="text-sm text-fg2">
+              {t(
+                "Changes apply to all discussions. Removing an agent stops their current replies and assigned work here.",
+              )}
+            </p>
+          )}
           {stale ? (
             <p role="alert">{t("The team changed elsewhere. Reopen to see the latest team.")}</p>
           ) : (

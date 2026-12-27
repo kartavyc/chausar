@@ -8,8 +8,12 @@ import { ConversationMenu } from "./menu";
 
 /** A conversation beside another screen: a side chat, or the thread behind a task. */
 export default function ConversationPanel({ id }: PanelProps) {
-  const q = useOp("conversations.get", { id }, { topics: ["messages", "runs", "agents"] });
-  const c = q.data;
+  const q = useOp(
+    "conversations.get",
+    { id },
+    { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
+  );
+  const c = q.error ? undefined : q.data;
   return (
     <Panel
       flush

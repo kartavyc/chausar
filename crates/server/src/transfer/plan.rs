@@ -193,6 +193,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("content_usage", Data),
     ("conversation_agents", Data),
     ("conversation_reads", ENGINE),
+    // Includes channel settings and discussion links. The folder is a workspace-relative shortcut.
     ("conversations", Data),
     ("dashboard_alerts", Power("enabled: an alert that raises insights", Asleep)),
     ("dashboard_comments", Data),

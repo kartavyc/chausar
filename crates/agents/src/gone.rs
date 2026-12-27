@@ -25,15 +25,15 @@ fn all(c: &Connection, sql: &str, id: &str) -> Result<Vec<String>> {
 /// One conversation and everything said in it, as one item: a message more, less or changed is a
 /// different item.
 fn conversation(c: &Connection, id: &str) -> Result<Item> {
-    let (title, n, last, upd): (String, i64, Option<i64>, Option<i64>) = c.query_row(
-        "SELECT c.title, COUNT(m.seq), MAX(m.seq), MAX(m.updated_at) FROM conversations c
+    let (title, n, last, upd, settings): (String, i64, Option<i64>, Option<i64>, String) = c.query_row(
+        "SELECT c.title, COUNT(m.seq), MAX(m.seq), MAX(m.updated_at), c.channel_revision FROM conversations c
          LEFT JOIN messages m ON m.conversation_id=c.id WHERE c.id=? GROUP BY c.id",
         [id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     Ok(Item {
         id: id.into(),
-        version: format!("{n}:{}:{}", last.unwrap_or(0), upd.unwrap_or(0)),
+        version: format!("{n}:{}:{}{settings}", last.unwrap_or(0), upd.unwrap_or(0)),
         name: if title.trim().is_empty() { "A conversation without a title".into() } else { title },
         detail: format!("{n} messages, everything said in it"),
         ..Default::default()

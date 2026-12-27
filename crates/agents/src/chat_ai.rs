@@ -22,7 +22,7 @@ pub(crate) fn decode(raw: Option<String>) -> Result<Option<Choice>> {
 
 pub(crate) fn selected(db: &Connection, ws: &str, chat: &str) -> Result<Option<Choice>> {
     decode(db.query_row(
-        "SELECT ai_choice FROM conversations WHERE id=? AND workspace_id=?",
+        "SELECT p.ai_choice FROM conversations c JOIN conversations p ON p.id=coalesce(c.channel_id,c.id) AND p.workspace_id=c.workspace_id WHERE c.id=? AND c.workspace_id=?",
         [chat, ws],
         |row| row.get(0),
     )?)
@@ -30,6 +30,16 @@ pub(crate) fn selected(db: &Connection, ws: &str, chat: &str) -> Result<Option<C
 
 /// Only switch a session between requests. A provider can keep its previous model when resumed.
 fn apply(tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
+    for id in conversation::channel::children(tx, &chat.workspace_id, &chat.id)? {
+        crate::session::drop_all(tx, &id, None, None)?;
+        tx.emit(NewEvent::new(
+            &chat.workspace_id,
+            "conversations",
+            "updated",
+            &id,
+            json!({"audience_changed":true}),
+        ))?;
+    }
     crate::session::drop_all(tx, &chat.id, None, None)?;
     tx.execute(
         "UPDATE conversations SET ai_choice=?, next_ai=NULL, updated_at=? WHERE id=? AND workspace_id=?",
@@ -56,7 +66,10 @@ fn changed() -> Error {
 }
 
 fn validate(c: &Ctx, tx: &Tx, chat: &Conversation, choice: Option<&Choice>) -> Result<()> {
-    if chat.kind == ConversationKind::Work || chat.state == ConversationState::Archived {
+    if chat.channel_id.is_some()
+        || chat.kind == ConversationKind::Work
+        || chat.state == ConversationState::Archived
+    {
         return Err(Error::invalid("Choose an AI in an open chat."));
     }
     if let Some(pick) = choice {

@@ -129,7 +129,14 @@ export function Composer({
     areaKey === "new" && window.__CHAUSAR_SCREEN__ ? draftStore(null) : null,
   );
   const draftSource = scratch ?? draftStore(draftKey);
-  const { text: savedText, choice, replyTo, home } = useStore(draftSource);
+  const draft = useStore(draftSource);
+  const { text: savedText, choice, replyTo, home } = draft;
+  const roster = conversation?.kind === "group" ? conversation.agent_ids : undefined;
+  useLayoutEffect(() => {
+    if (roster && !draft.team && hasContents(draft))
+      draftSource.set((d) => (d === draft ? { ...d, team: roster } : d));
+  }, [draft, draftSource, roster]);
+  const teamChanged = !!roster && !!draft.team && JSON.stringify(draft.team) !== JSON.stringify(roster);
   // Intercept /btw before the first keystroke of the question reaches the persistent
   // draft. Even an edit to the prefix stays temporary until the box is cleared.
   const [temporary, setTemporary] = useState<{ key: string; text: string }>();
@@ -177,7 +184,8 @@ export function Composer({
   };
   const [sending, setSending] = useState(false);
   const [talking, setTalking] = useState(false);
-  const replyBlocked = replying && (!reply || side);
+  const removed = reply?.sender.kind === "agent" && roster && !roster.includes(reply.sender.agent_id);
+  const replyBlocked = teamChanged || (replying && (!reply || side || removed));
   const [chosen, setMode] = useState<"steer" | "queue">();
   const mode = chosen ?? (steers ? "steer" : "queue");
   const area = useRef<HTMLTextAreaElement>(null);
@@ -409,6 +417,7 @@ export function Composer({
         <ChatModel
           key={"model" + draftKey}
           conversation={conversation}
+          readOnly={!!conversation?.channel_id}
           team={conversationId ? team : (recipients ?? team.filter((a) => a.lead))}
           choice={choice}
           disabled={sending || !!voice.mode}
@@ -441,10 +450,19 @@ export function Composer({
         {suggest.toolChip}
         {suggest.tabs.chip}
         {suggest.unfinished}
+        {teamChanged && (
+          <div role="alert" className="space-y-1 px-3 pt-2 text-sm wrap-anywhere">
+            <p>{t("The team changed. Check the first agent and any mentions before sending.")}</p>
+            <p>{team.map((a) => a.name).join(", ")}</p>
+            <Button size="sm" onClick={() => draftSource.set((d) => ({ ...d, team: roster }))}>
+              {t("Use current team")}
+            </Button>
+          </div>
+        )}
         {replying && (
           <p className="flex items-center gap-2 border-b border-line py-1 pl-3.5 pr-1 text-sm text-fg2">
             <span className="min-w-0 flex-1 truncate">
-              {reply ? (
+              {reply && !removed ? (
                 <>
                   <span className="text-mute">{t("Replying to")}</span> {textOf(reply.parts) || t("Message")}
                 </>

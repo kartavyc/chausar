@@ -41,6 +41,16 @@ fn read(c: &Ctx, i: GetPortrait) -> Result<String> {
     })
 }
 
+pub(crate) fn validate(rgba: &str) -> Result<()> {
+    if rgba.len() != 96 * 96 * 4 * 2
+        || !rgba.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        || rgba.as_bytes().as_chunks::<8>().0.iter().all(|pixel| &pixel[6..] == b"00")
+    {
+        return Err(Error::invalid("Choose a picture with visible pixels and crop it again."));
+    }
+    Ok(())
+}
+
 fn save(c: &Ctx, i: SetPortrait) -> Result<Option<String>> {
     let ws = c.workspace()?;
     if c.actor != Actor::Owner {
@@ -52,12 +62,7 @@ fn save(c: &Ctx, i: SetPortrait) -> Result<Option<String>> {
             return Err(changed());
         }
         let revision = if let Some(rgba) = i.rgba {
-            if rgba.len() != 96 * 96 * 4 * 2
-                || !rgba.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                || rgba.as_bytes().as_chunks::<8>().0.iter().all(|pixel| &pixel[6..] == b"00")
-            {
-                return Err(Error::invalid("Choose a picture with visible pixels and crop it again."));
-            }
+            validate(&rgba)?;
             let revision = uuid::Uuid::new_v4().simple().to_string();
             tx.execute(
                 "INSERT INTO agent_portraits(agent_id,revision,rgba) VALUES(?,?,?)

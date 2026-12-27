@@ -455,7 +455,8 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         crate::memory::recall(
             c,
             &run.workspace_id,
-            (!run.computer_blocked).then_some(a.id.as_str()),
+            // An owner speaking to a team does not share the agent's private notebook.
+            (!run.computer_blocked && conv.kind != ConversationKind::Group).then_some(a.id.as_str()),
             &query,
             run.turn <= 1,
             c_now(c, run)?,

@@ -74,9 +74,13 @@ function ChatRoute({ params }: ScreenProps) {
 function Opened({ id }: { id: string }) {
   const computers = useComputers(true);
   const narrow = useNarrow();
-  const q = useOp("conversations.get", { id }, { topics: ["messages", "runs", "agents"] });
+  const q = useOp(
+    "conversations.get",
+    { id },
+    { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
+  );
   const up = narrow ? { to: "/chat", label: t("Chat") } : undefined;
-  const c = q.data;
+  const c = q.error ? undefined : q.data;
   useRoutineVisit(!q.error && c?.routine_run_id && c.id === id ? id : undefined);
   // Keep the same Page and list throughout loading. Remounting the
   // header drops keyboard focus just before the composer appears.

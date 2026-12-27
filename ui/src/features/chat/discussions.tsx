@@ -1,0 +1,288 @@
+import { FolderOpen, MessagesSquare, Settings2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ChannelSettings, Conversation } from "@/contracts";
+import { useAction, useHasAll, useOp } from "@/engine";
+import { centre, localPicture, pictureUrl, saveCrop } from "@/features/agents/portrait-pixels";
+import { Button, Checkbox, Dialog, ErrorNote, Field, IconButton, Input, List, Row, Waiting } from "@/kit";
+import { t } from "@/i18n";
+import { useCan } from "@/shell/role";
+import { go } from "@/shell/router";
+
+export function Discussions({ chat }: { chat: Conversation }) {
+  const supported = useHasAll(["conversations.discuss", "conversations.channel"]);
+  if (!supported || chat.kind !== "group" || chat.parent_id || chat.origin === "history_import") return null;
+  return <Channel key={chat.id} chat={chat} />;
+}
+
+function Picture({ pixels }: { pixels?: string | null }) {
+  const url = useMemo(() => pixels && pictureUrl(pixels), [pixels]);
+  return url ? <img className="size-7 shrink-0 rounded-lg" src={url} alt="" /> : null;
+}
+
+function Channel({ chat }: { chat: Conversation }) {
+  const id = chat.channel_id ?? chat.id;
+  const [open, setOpen] = useState(false);
+  const [editing, edit] = useState<ChannelSettings>();
+  const [title, setTitle] = useState("");
+  const can = useCan();
+  const details = useOp("conversations.channel", { id }, { topics: ["devices", "workspaces"] });
+  const parent = useOp("conversations.get", { id }, { enabled: !!chat.channel_id });
+  const rooms = useOp(
+    "conversations.list",
+    { channel_id: id, include_archived: true, limit: 1000 },
+    { enabled: open },
+  );
+  const create = useAction("conversations.discuss", { quiet: true });
+  const main = chat.channel_id ? (parent.error ? undefined : parent.data) : chat;
+  const settings = details.error ? undefined : details.data;
+  const available = main && main.state !== "archived";
+  const visit = (target: string) => {
+    setOpen(false);
+    if (target !== chat.id) go("/chat/" + target);
+  };
+  const folder = settings?.folder;
+  return (
+    <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-line py-1 px-3 text-sm text-fg2">
+      <Picture pixels={settings?.picture} />
+      {chat.channel_id && main && (
+        <button
+          type="button"
+          className="min-w-0 truncate rounded px-1 py-1 hover:bg-hover"
+          aria-label={t("Back to {name}", { name: main.title })}
+          onClick={() => visit(id)}
+        >
+          {main.title || t("Team chat")}
+        </button>
+      )}
+      {!chat.channel_id && <span className="min-w-0 truncate">{settings?.purpose}</span>}
+      <div className="ml-auto flex shrink-0 items-center">
+        {folder && can("files.list") && (
+          <IconButton
+            icon={FolderOpen}
+            label={t("Open folder {name}", { name: folder })}
+            onClick={() => go("/files?" + new URLSearchParams({ path: folder }))}
+          />
+        )}
+        <Button kind="ghost" size="sm" icon={MessagesSquare} onClick={() => setOpen(true)}>
+          {t("Discussions")}
+        </Button>
+      </div>
+      {open && !editing && (
+        <Dialog
+          open
+          onOpenChange={setOpen}
+          title={t("Discussions")}
+          about={t(
+            "Everyone with workspace access can read these discussions. Each starts empty and follows the main chat’s team and AI.",
+          )}
+          actions={<Button onClick={() => setOpen(false)}>{t("Close")}</Button>}
+        >
+          <div className="space-y-4">
+            {details.error && <ErrorNote error={details.error} onRetry={() => void details.refetch()} />}
+            {parent.error && <ErrorNote error={parent.error} />}
+            <div className="flex flex-wrap items-center gap-2">
+              <Picture pixels={settings?.picture} />
+              <strong className="min-w-0 flex-1 wrap-anywhere">{main?.title || t("Team chat")}</strong>
+              {settings && available && can("conversations.set_channel") && (
+                <Button size="sm" icon={Settings2} onClick={() => edit(settings)}>
+                  {t("Team chat settings")}
+                </Button>
+              )}
+            </div>
+            {settings?.purpose && <p className="text-sm wrap-anywhere">{settings.purpose}</p>}
+            {settings?.quiet && <p className="text-sm text-mute">{t("Finished reply alerts are muted.")}</p>}
+            {available && can("conversations.discuss") && (
+              <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (title.trim() && !create.isPending)
+                    create.mutate({ channel_id: id, title: title.trim() }, { onSuccess: (c) => visit(c.id) });
+                }}
+              >
+                <div className="min-w-0 flex-[1_1_12rem]">
+                  <Field label={t("Discussion name")}>
+                    <Input maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
+                  </Field>
+                </div>
+                <Button type="submit" kind="primary" disabled={!title.trim()} busy={create.isPending}>
+                  {t("Start discussion")}
+                </Button>
+              </form>
+            )}
+            {create.error && <ErrorNote error={create.error} />}
+            {rooms.error ? (
+              <ErrorNote error={rooms.error} onRetry={() => void rooms.refetch()} />
+            ) : rooms.data && main ? (
+              <List>
+                {[main, ...rooms.data.filter((r) => r.channel_id === id)].map((room) => (
+                  <Row
+                    key={room.id}
+                    title={room.title || t("Team chat")}
+                    sub={[
+                      room.id === id && t("Main chat"),
+                      room.id === chat.id && t("Here"),
+                      room.state === "archived" && t("Archived"),
+                      room.state === "paused" && t("Paused"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    meta={room.unread ? t("{n} unread", { n: room.unread }) : undefined}
+                    onOpen={room.id === chat.id ? undefined : () => visit(room.id)}
+                  />
+                ))}
+              </List>
+            ) : (
+              <Waiting />
+            )}
+          </div>
+        </Dialog>
+      )}
+      {editing && <Edit initial={editing} close={() => edit(undefined)} />}
+    </div>
+  );
+}
+
+function Edit({ initial, close }: { initial: ChannelSettings; close: () => void }) {
+  const [value, change] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, failed] = useState(false);
+  const [path, browse] = useState(initial.folder);
+  const can = useCan();
+  const folders = useOp("files.list", { path: path || null }, { enabled: can("files.list") });
+  const save = useAction("conversations.set_channel", { quiet: true, onSuccess: close });
+  const picture = async (file: File) => {
+    setBusy(true);
+    failed(false);
+    try {
+      const bitmap = await localPicture(file);
+      if (!bitmap) throw Error();
+      try {
+        const picture = saveCrop(bitmap, centre);
+        if (!picture) throw Error();
+        change((v) => ({ ...v, picture }));
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      failed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && close()}
+      title={t("Team chat settings")}
+      about={t(
+        "These settings apply to everyone in the main chat and its discussions. No files are attached.",
+      )}
+      actions={
+        <>
+          <Button onClick={close}>{t("Cancel")}</Button>
+          <Button
+            kind="primary"
+            disabled={busy || error}
+            busy={save.isPending}
+            onClick={() => save.mutate(value)}
+          >
+            {t("Save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label={t("Purpose")}>
+          <Input
+            maxLength={280}
+            value={value.purpose}
+            onChange={(e) => change({ ...value, purpose: e.target.value })}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-2 items-center">
+          <Picture pixels={value.picture} />
+          <label className="min-w-0 text-sm">
+            {t("Team picture")}
+            <input
+              className="block w-full max-w-60"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void picture(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {value.picture && (
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                failed(false);
+                change({ ...value, picture: null });
+              }}
+            >
+              {t("Remove picture")}
+            </Button>
+          )}
+          {error && (
+            <p role="alert">
+              {t("Choose a readable picture up to 24 megapixels and 8,192 pixels per side.")}
+            </p>
+          )}
+        </div>
+        {can("files.list") && (
+          <section className="space-y-2">
+            <p className="text-sm wrap-anywhere">
+              {t("Folder shortcut")} · {value.folder || t("None")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {value.folder && (
+                <Button size="sm" onClick={() => change({ ...value, folder: "" })}>
+                  {t("Remove shortcut")}
+                </Button>
+              )}
+              {path && (
+                <Button size="sm" onClick={() => browse(path.split("/").slice(0, -1).join("/"))}>
+                  {t("Up one folder")}
+                </Button>
+              )}
+              {path && folders.data && !folders.error && (
+                <Button size="sm" onClick={() => change({ ...value, folder: path })}>
+                  {t("Use this folder")}
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-mute wrap-anywhere">{path || t("Workspace files")}</p>
+            {folders.error ? (
+              <ErrorNote error={folders.error} />
+            ) : (
+              <div className="max-h-36 overflow-y-auto">
+                {folders.data
+                  ?.filter((e) => e.kind === "folder")
+                  .map((e) => (
+                    <button
+                      key={e.path}
+                      className="block w-full rounded px-2 py-2 text-left text-sm hover:bg-hover wrap-anywhere"
+                      onClick={() => browse(e.path)}
+                    >
+                      {e.name}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </section>
+        )}
+        <Checkbox
+          label={t("Mute alerts for finished replies")}
+          checked={value.quiet}
+          onChange={(quiet) => change({ ...value, quiet })}
+        />
+        {save.error && <ErrorNote error={save.error} />}
+      </div>
+    </Dialog>
+  );
+}

@@ -19,6 +19,7 @@ export function uniqueFiles(files: Attached[]) {
 function plain(d: State | Entry) {
   return (
     !d.home &&
+    !d.team &&
     d.replyTo === undefined &&
     !d.choice &&
     !d.tab &&

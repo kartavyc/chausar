@@ -98,6 +98,9 @@ fn queue_event(
                 &m.to,
                 m.sender.agent_id(),
             )?;
+            if !super::reply_available(tx, &chat, m.reply_to.as_deref())? {
+                return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+            }
             super::skills::verify(tx,&chat,&m)?;
             super::request::check(tx,&chat,&m)?;
             tx.execute(

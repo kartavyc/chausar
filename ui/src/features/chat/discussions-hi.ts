@@ -1,0 +1,29 @@
+export const discussionsHi = {
+  Discussions: "चर्चाएँ",
+  "Discussion name": "चर्चा का नाम",
+  "Start discussion": "चर्चा शुरू करें",
+  "Team chat settings": "टीम की बातचीत की सेटिंग",
+  "Team picture": "टीम की तस्वीर",
+  "Main chat": "मुख्य बातचीत",
+  Here: "यहाँ",
+  Purpose: "उद्देश्य",
+  "Back to {name}": "{name} पर लौटें",
+  "Open folder {name}": "{name} फ़ोल्डर खोलें",
+  "Folder shortcut": "फ़ोल्डर का शॉर्टकट",
+  "Remove shortcut": "शॉर्टकट हटाएँ",
+  "Use this folder": "यह फ़ोल्डर चुनें",
+  "Up one folder": "ऊपर का फ़ोल्डर खोलें",
+  "Workspace files": "कार्यक्षेत्र की फ़ाइलें",
+  "Mute alerts for finished replies": "जवाब पूरा होने की सूचनाएँ बंद रखें",
+  "Finished reply alerts are muted.": "जवाब पूरा होने की सूचनाएँ बंद हैं।",
+  "View team in main chat": "मुख्य बातचीत में टीम देखें",
+  "Open the main chat again first.": "पहले मुख्य बातचीत फिर से खोलें।",
+  "The team changed. Check the first agent and any mentions before sending.":
+    "टीम बदल गई है। भेजने से पहले देखें कि कौन जवाब देगा और संदेश में किनके नाम हैं।",
+  "Everyone with workspace access can read these discussions. Each starts empty and follows the main chat’s team and AI.":
+    "कार्यक्षेत्र की पहुँच वाला हर व्यक्ति ये चर्चाएँ पढ़ सकता है। हर चर्चा खाली शुरू होती है और उसमें मुख्य बातचीत की टीम और AI होते हैं।",
+  "These settings apply to everyone in the main chat and its discussions. No files are attached.":
+    "ये सेटिंग मुख्य बातचीत और उसकी चर्चाओं में सभी पर लागू होती हैं। कोई फ़ाइल नहीं जोड़ी जाती।",
+  "Changes apply to all discussions. Removing an agent stops their current replies and assigned work here.":
+    "बदलाव सभी चर्चाओं पर लागू होते हैं। एजेंट हटाने से यहाँ उसके चल रहे जवाब और सौंपे गए काम रुक जाते हैं।",
+};

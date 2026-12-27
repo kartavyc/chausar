@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod channel;
 mod import;
 mod reads;
 mod routine;
@@ -100,6 +101,13 @@ pub struct Conversation {
     pub agent_ids: Vec<String>,
     /// The conversation this one branched from or sits beside.
     pub parent_id: Option<String>,
+    /// A separate discussion with live membership and settings, no shared history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_state: Option<ConversationState>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub channel_quiet: bool,
     pub about: Option<About>,
     pub pinned: bool,
     /// Start of the newest message with text.
@@ -127,10 +135,15 @@ pub struct Conversation {
 
 fn load(c: &Connection, r: &Row) -> Result<Conversation> {
     let id: String = r.get("id")?;
+    let channel_id: Option<String> = r.get("channel_id")?;
+    if channel_id.is_some() && r.get::<_, Option<String>>("channel_state")?.is_none() {
+        return Err(Error::not_found("conversation", &id));
+    }
     let mut q = c.prepare_cached(
         "SELECT agent_id FROM conversation_agents WHERE conversation_id=? ORDER BY position",
     )?;
-    let agent_ids = q.query_map([&id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let agent_ids =
+        q.query_map([channel_id.as_ref().unwrap_or(&id)], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut q = c.prepare_cached(
         "SELECT id, agent_id, state, turn, actor FROM runs WHERE conversation_id=? AND state IN ('queued','working','checking','waiting','blocked') ORDER BY created_at",
     )?;
@@ -168,6 +181,9 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         })
         .optional()?.unwrap_or_default();
     Ok(Conversation {
+        channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
+        channel_quiet: r.get("quiet")?,
+        channel_id,
         agent_ids,
         active,
         preview: brief(&preview, 140),
@@ -183,7 +199,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         unread: r.get("unread")?,
         unread_from_agent: r.get("unread_from_agent")?,
         queued: r.get("queued")?,
-        choice: crate::chat_ai::decode(r.get("ai_choice")?)?,
+        choice: crate::chat_ai::decode(r.get("effective_ai")?)?,
         next_ai: r.get::<_, Option<String>>("next_ai")?.map(|s| serde_json::from_str(&s)).transpose()?,
         last_at: r.get("last_at")?,
         origin: r.get("origin")?,
@@ -192,10 +208,16 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         id,
     })
 }
-const SELECT: &str = "SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
+// Leave channel pictures out of list queries and agent context.
+const SELECT: &str = "SELECT c.id,c.workspace_id,c.title,c.kind,c.routine_run_id,c.state,c.parent_id,
+  c.channel_id,c.about,c.pinned,c.next_ai,c.last_at,c.origin,c.created_at,c.updated_at,channel.state AS channel_state,
+  CASE WHEN c.channel_id IS NULL THEN c.ai_choice ELSE channel.ai_choice END AS effective_ai,
+  coalesce(channel.channel_quiet,c.channel_quiet) AS quiet, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
   AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner' ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END) AS unread,
   (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued";
 const FROM: &str = "FROM conversations c
+  LEFT JOIN conversations channel ON channel.id=c.channel_id AND channel.workspace_id=c.workspace_id
+    AND c.kind='group' AND channel.kind='group' AND channel.channel_id IS NULL AND channel.parent_id IS NULL
   LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1";
 
 pub fn get(c: &Connection, id: &str) -> Result<Conversation> {
@@ -233,6 +255,8 @@ pub struct ConversationCreate {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ConversationsList {
+    /// Only the discussions in this team chat.
+    pub channel_id: Option<String>,
     pub agent_id: Option<String>,
     /// Include archived ones.
     pub include_archived: bool,
@@ -243,6 +267,7 @@ pub struct ConversationsList {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct ConversationUpdate {
+    pub expected_agents: Option<Vec<String>>,
     pub id: String,
     pub title: Option<String>,
     pub pinned: Option<bool>,
@@ -415,6 +440,13 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
 
 pub fn remove(tx: &Tx, id: &str) -> Result<()> {
     let v = get(tx, id)?;
+    // Forgetting a record also removes its discussions. Manual deletion
+    // checks for children separately so a yes can never delete more.
+    if v.channel_id.is_none() {
+        for child in channel::children(tx, &v.workspace_id, id)? {
+            remove(tx, &child)?;
+        }
+    }
     crate::run::stop_conversation(tx, id, "The conversation was deleted.")?;
     crate::session::drop_all(tx, id, None, None)?;
     tx.execute(
@@ -433,8 +465,12 @@ pub fn title_from(tx: &Tx, id: &str, text: &str) -> Result<()> {
 /// Writing in an archived conversation brings it back.
 pub fn reopen(tx: &Tx, c: &Conversation) -> Result<()> {
     if c.state == ConversationState::Archived {
+        if c.channel_id.is_some() {
+            return Err(Error::conflict("Restore the team chat and discussion before writing."));
+        }
         tx.advance::<ConversationMachine>(&c.id, ConversationEvent::Restore, Some("New message"))?;
         routine::restored(tx, &c.id)?;
+        channel::restore(tx, c)?;
     }
     Ok(())
 }
@@ -442,16 +478,21 @@ pub fn reopen(tx: &Tx, c: &Conversation) -> Result<()> {
 fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
     let ws = c.workspace()?.to_string();
     c.write(|tx| {
-        in_workspace(tx, &ws, id)?;
+        let chat = in_workspace(tx, &ws, id)?;
+        if chat.channel_state == Some(ConversationState::Archived) {
+            return Err(Error::conflict("Restore the team chat and discussion before writing."));
+        }
         tx.advance::<ConversationMachine>(id, e, None)?;
         match e {
             ConversationEvent::Archive => {
+                channel::archive(tx, &chat)?;
                 crate::run::stop_conversation(tx, id, "The conversation was archived.")?;
                 if c.actor == chausar_kernel::Actor::Owner {
                     crate::learn::archived(tx, &ws, id)?;
                 }
             }
             ConversationEvent::Restore => {
+                channel::restore(tx, &chat)?;
                 routine::restored(tx, id)?;
                 crate::run::next(tx, id)?;
             }
@@ -501,6 +542,7 @@ fn starter(db: &Connection, ws: &str, input: TeamChatLookup) -> Result<TeamChat>
 
 pub(crate) fn register(s: &mut Setup) {
     s.machine::<ConversationMachine>();
+    channel::register(s);
     import::register(s);
     reads::register(s);
     routine::register(s);
@@ -533,7 +575,8 @@ pub(crate) fn register(s: &mut Setup) {
                      {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
                      OR (?8 AND c.routine_run_id IS NOT NULL AND
                          CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
-                     AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=c.id AND x.agent_id=?6))
+                     AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=coalesce(c.channel_id,c.id) AND x.agent_id=?6))
+                     AND (?9 IS NULL OR c.channel_id=?9)
                      ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
                 ))?;
                 let current = reader(&c, db)?;
@@ -543,7 +586,7 @@ pub(crate) fn register(s: &mut Setup) {
                 let human = matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });
                 let mut rows = q.query(params![
                     cursor, devices, ws, i.include_archived, i.include_work, i.agent_id,
-                    i.limit.unwrap_or(200).min(1000), human,
+                    i.limit.unwrap_or(200).min(1000), human, i.channel_id,
                 ])?;
                 let mut out: Vec<Conversation> = vec![];
                 while let Some(r) = rows.next()? {
@@ -563,10 +606,19 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let old = in_workspace(tx, &ws, &i.id)?;
+                if old.channel_id.is_some() && (i.agent_ids.is_some() || i.about.is_some()) {
+                    return Err(Error::invalid("Change the team in the main chat."));
+                }
+                if i.expected_agents.as_ref().is_some_and(|seen| *seen != old.agent_ids) {
+                    return Err(Error::conflict("The team or chat changed. Review it before posting."));
+                }
+                let group_changed = old.kind == ConversationKind::Group
+                    && i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids);
                 // A direct session may know a private tool result absent from the transcript.
-                let audience_changed = old.kind == ConversationKind::Direct
-                    && (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids)
-                        || old.about.is_none() && i.about.is_some());
+                let audience_changed = group_changed
+                    || old.kind == ConversationKind::Direct
+                        && (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids)
+                            || old.about.is_none() && i.about.is_some());
                 if let Some(ids) = &i.agent_ids {
                     if ids.is_empty() || ids.len() > 12 {
                         return Err(Error::invalid("A conversation needs between 1 and 12 agents."));
@@ -574,7 +626,16 @@ pub(crate) fn register(s: &mut Setup) {
                     for a in ids {
                         agent::in_workspace(tx, &ws, a)?;
                     }
+                    if group_changed {
+                        channel::writer(tx, &c, &ws)?;
+                        if c.actor.agent_id().is_some() || c.actor.workflow_id().is_some() {
+                            return Err(Error::invalid("Change the team in the main chat."));
+                        }
+                    }
                     seat(tx, &i.id, ids)?;
+                    if group_changed {
+                        channel::roster_changed(tx, &old, ids)?;
+                    }
                     if ids.len() > 1 && old.kind == ConversationKind::Direct {
                         tx.execute("UPDATE conversations SET kind='group' WHERE id=?", [&i.id])?;
                     }
@@ -628,6 +689,9 @@ pub(crate) fn register(s: &mut Setup) {
             let agreed = c.agreed()?;
             c.write(|tx| {
                 in_workspace(tx, &ws, &i.id)?;
+                if !channel::children(tx, &ws, &i.id)?.is_empty() {
+                    return Err(Error::conflict("Remove the discussions before deleting this team chat."));
+                }
                 // Exactly what the owner's yes named goes, or nothing.
                 chausar_kernel::shown::hold_to_all(
                     agreed.as_ref(),

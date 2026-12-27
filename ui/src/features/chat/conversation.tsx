@@ -1,4 +1,5 @@
 /** One conversation: what was said, what is happening, what waits in line, and where to write. */
+import { Discussions } from "./discussions";
 import { TeamPostComposer, useTeamPost } from "./team-post";
 import { useDraftWriter } from "./draft-writer";
 import { InitialChat } from "./initial";
@@ -108,6 +109,7 @@ export function ConversationView({
       {...(ask ? drop.on : {})}
     >
       {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
+      <Discussions chat={c} />
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
           key={c.id}
@@ -258,6 +260,7 @@ export function ConversationView({
                 conversation_id: c.id,
                 ...d,
                 to: c.kind === "group" ? [] : d.to,
+                expected_agents: c.kind === "group" ? c.agent_ids : undefined,
               });
               if (sent.delivery === "steered" && sent.reason)
                 toast(t("This reply could not take the message. It was saved for the next turn."));
@@ -395,12 +398,16 @@ function Standing({ conversation: c }: { conversation: Conversation }) {
   return (
     <div className={cx("flex items-center gap-3 px-1 text-fg2", away ? "py-2" : "pb-2")}>
       <p className="min-w-0 flex-1">
-        {away ? t("This conversation is archived.") : t("Paused. What you write waits in line.")}
+        {c.channel_state === "archived"
+          ? t("Open the main chat again first.")
+          : away
+            ? t("This conversation is archived.")
+            : t("Paused. What you write waits in line.")}
         {away && queue.data?.some((m) => m.state === "waiting") && (
           <> {t("Opening it again will release queued messages.")}</>
         )}
       </p>
-      {(away ? mayRestore : mayResume) && (
+      {c.channel_state !== "archived" && (away ? mayRestore : mayResume) && (
         <Button
           size="sm"
           busy={resume.isPending || restore.isPending}

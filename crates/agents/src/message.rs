@@ -135,7 +135,7 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
          AND c.origin<>'history_import'
          AND NOT EXISTS (SELECT 1 FROM conversation_agents ca LEFT JOIN agents a
               ON a.id=ca.agent_id AND a.workspace_id=?1
-              WHERE ca.conversation_id=c.id AND (a.id IS NULL OR a.hidden OR a.state<>'active'))
+              WHERE ca.conversation_id=coalesce(c.channel_id,c.id) AND (a.id IS NULL OR a.hidden OR a.state<>'active'))
          AND (m.agent_id IS NULL OR EXISTS (SELECT 1 FROM agents a WHERE a.id=m.agent_id
               AND a.workspace_id=?1 AND NOT a.hidden AND a.state='active')))",
         params![ws, chat, id, updated],

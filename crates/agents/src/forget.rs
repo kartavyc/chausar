@@ -272,7 +272,12 @@ fn words(tx: &Tx, ws: &str, who: &Who) -> Result<()> {
     }
     type Table<'a> = (&'a str, &'a str, &'a str, &'a [(&'a str, As)]);
     let tables: &[Table] = &[
-        ("conversations", "id", here, &[("title", Text)]),
+        (
+            "conversations",
+            "id",
+            here,
+            &[("title", Text), ("channel_purpose", Text), ("channel_folder", Text)],
+        ),
         ("queued_messages", "id", here, &[("text", Text), ("files", Shaped), ("reason", Text)]),
         (
             "runs",

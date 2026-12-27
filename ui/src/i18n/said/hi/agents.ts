@@ -6,6 +6,14 @@ export const hi: Words = {
   "Change automatic follow-up suggestions": "अगले सवाल के अपने आप मिलने वाले सुझाव बदलें",
   "See a suggested follow-up question": "अगले सवाल का सुझाव देखें",
   "Only the owner can use follow-up suggestions.": "सिर्फ़ मालिक ही अगले सवाल के सुझाव इस्तेमाल कर सकते हैं।",
+  "Start a team discussion": "टीम में चर्चा शुरू करें",
+  "See team chat settings": "टीम की बातचीत की सेटिंग देखें",
+  "Change team chat settings": "टीम की बातचीत की सेटिंग बदलें",
+  "Choose a team chat to start a discussion.": "चर्चा शुरू करने के लिए टीम की बातचीत चुनें।",
+  "Change the team in the main chat.": "मुख्य बातचीत में टीम बदलें।",
+  "Remove the discussions before deleting this team chat.": "टीम की यह बातचीत मिटाने से पहले इसकी चर्चाएँ हटाएँ।",
+  "Restore the team chat and discussion before writing.": "लिखने से पहले टीम की बातचीत और चर्चा बहाल करें।",
+  "Use a short purpose and a folder in this workspace.": "संक्षेप में उद्देश्य लिखें और इसी कार्यक्षेत्र का फ़ोल्डर चुनें।",
   "The AI has reached its limit. Chausar will check again automatically.":
     "AI की सीमा पूरी हो गई है। चौसर अपने आप फिर से जाँच करेगा।",
   "The AI has reached its limit. This work will continue automatically when the limit resets.":

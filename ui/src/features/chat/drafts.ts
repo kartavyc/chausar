@@ -31,6 +31,8 @@ export type Attached = {
 };
 
 type Contents = {
+  /** Bind a group draft to the ordered list the writer saw, including its lead. */
+  team?: string[];
   /** A Home draft keeps its addressee across setting changes and restores.
    * Older drafts without an addressee belong to the built-in lead. */
   home?: { agent: string; update?: string };
@@ -73,9 +75,10 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, choice, skill, tool, tab, replyTo, home }: Contents) {
+function encode({ text, files, choice, skill, tool, tab, replyTo, home, team }: Contents) {
   return {
     home,
+    team,
     text,
     replyTo,
     choice,
@@ -100,10 +103,16 @@ function read(key: string): State {
       const legacy = JSON.parse(localStorage.getItem("chausar.drafts") ?? "{}")?.[key];
       return typeof legacy === "string" ? { ...blank, text: legacy } : blank;
     }
-    const decode = ({ text, files, choice, skill, tool, tab, replyTo, home }: Contents): Contents => {
+    const decode = ({ text, files, choice, skill, tool, tab, replyTo, home, team }: Contents): Contents => {
       if (typeof text !== "string" || !Array.isArray(files)) throw new TypeError();
       return {
         text,
+        team:
+          team === undefined
+            ? undefined
+            : Array.isArray(team) && team.every((a) => typeof a === "string")
+              ? team
+              : [],
         home:
           home === undefined
             ? undefined
@@ -259,6 +268,7 @@ export function draftStore(key: string | null): DraftStore {
       const current = memory.get();
       let next = typeof change === "function" ? change(current) : change;
       if (next === current) return;
+      if (next.team && !hasContents(next)) next = { ...next, team: undefined };
       if (next.home && !hasContents(next)) next = { ...next, home: undefined };
       // Set the destination on the first edit only, never on restoring an old
       // draft or receiving another window's storage event.
@@ -369,9 +379,9 @@ export function quotedDraft(now: string, words: string) {
 /** Keep the outgoing draft until the engine acknowledges it. Never resend from storage. */
 export function park(source: DraftStore, uncertain = false) {
   const id = crypto.randomUUID();
-  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo, home }) => ({
+  source.set(({ text, files, saved, choice, skill, tool, tab, replyTo, home, team }) => ({
     ...empty(),
-    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, home, uncertain }, ...saved],
+    saved: [{ id, text, files, choice, skill, tool, tab, replyTo, home, team, uncertain }, ...saved],
   }));
   return id;
 }
@@ -390,6 +400,7 @@ export function restore(source: DraftStore, id: string) {
         id: crypto.randomUUID(),
         text: d.text,
         home: d.home,
+        team: d.team,
         replyTo: d.replyTo,
         files: d.files,
         choice: d.choice,
@@ -400,6 +411,7 @@ export function restore(source: DraftStore, id: string) {
     return {
       text: entry.text,
       home: entry.home,
+      team: entry.team,
       replyTo: entry.replyTo,
       files: entry.files,
       choice: entry.choice,

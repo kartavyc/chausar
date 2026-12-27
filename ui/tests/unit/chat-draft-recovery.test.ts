@@ -50,6 +50,7 @@ describe("Recovering a rejected send", () => {
       { text: "@Nila check these" },
       { choice: { provider_id: "fictional" } },
       { home: { agent: "artist" } },
+      { team: ["artist", "planner"] },
       { skill: { id: "ink", name: "Ink", revision: "v1", agent: "artist" } },
     ]) {
       const current = { ...draft, ...context };

@@ -82,7 +82,7 @@ fn requester(db: &Connection, child: &Run) -> Result<Option<String>> {
          JOIN run_waits w ON w.run_id=p.id AND w.workspace_id=p.workspace_id AND w.kind='task' AND w.state='open'
          JOIN agents a ON a.id=p.agent_id AND a.workspace_id=p.workspace_id AND a.state='active'
          JOIN conversations pc ON pc.id=p.conversation_id AND pc.workspace_id=p.workspace_id AND pc.state='open'
-         JOIN conversation_agents sender ON sender.conversation_id=pc.id AND sender.agent_id=a.id
+         JOIN conversation_agents sender ON sender.conversation_id=coalesce(pc.channel_id,pc.id) AND sender.agent_id=a.id
          JOIN runs r ON r.parent_run_id=p.id AND r.workspace_id=p.workspace_id
          JOIN agents b ON b.id=r.agent_id AND b.workspace_id=p.workspace_id AND b.state='active'
          JOIN conversations c ON c.id=r.conversation_id AND c.workspace_id=p.workspace_id AND c.kind='work' AND c.state='open'

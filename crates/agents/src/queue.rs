@@ -55,6 +55,9 @@ pub enum SendMode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MessageSend {
+    /// Ordered team seen while composing. A different lead is a different destination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_agents: Option<Vec<String>>,
     pub conversation_id: String,
     pub text: String,
     /// Text reviewed by the person in the browser side panel. Always treated as outside data.
@@ -220,7 +223,10 @@ pub fn mentions(text: &str, team: &[(String, String)]) -> Vec<String> {
 // Explicit recipients are all-or-nothing, even after a long pause. Never interpret a
 // missing recipient as an invitation to choose from the words or the rest of the team.
 fn available(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<bool> {
-    if to.len() > c.agent_ids.len() {
+    if to.len() > c.agent_ids.len()
+        || (c.kind == ConversationKind::Group
+            && sender.is_some_and(|id| !c.agent_ids.iter().any(|a| a == id)))
+    {
         return Ok(false);
     }
     for (n, id) in to.iter().enumerate() {
@@ -246,6 +252,19 @@ fn check_recipient(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str
     Ok(())
 }
 
+// Quoting a former teammate cannot silently turn the reply into a new
+// request for the lead. A removed quote must not block the entire queue.
+fn reply_available(tx: &Tx, c: &Conversation, reply: Option<&str>) -> Result<bool> {
+    let Some(id) = reply.filter(|_| c.kind == ConversationKind::Group) else { return Ok(true) };
+    Ok(tx
+        .prepare_cached(
+            "SELECT 1 FROM messages m WHERE m.id=? AND m.conversation_id=? AND m.workspace_id=?
+          AND (m.agent_id IS NULL OR EXISTS(SELECT 1 FROM conversation_agents a
+              WHERE a.conversation_id=? AND a.agent_id=m.agent_id))",
+        )?
+        .exists(params![id, c.id, c.workspace_id, c.channel_id.as_ref().unwrap_or(&c.id)])?)
+}
+
 /// Who answers: those named, else whoever is being replied to, else the first agent.
 fn speakers(
     tx: &Tx,
@@ -255,6 +274,9 @@ fn speakers(
     reply_to: Option<&str>,
     but: Option<&str>,
 ) -> Result<Vec<String>> {
+    if !available(tx, c, &[], but)? || !reply_available(tx, c, reply_to)? {
+        return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+    }
     if !to.is_empty() {
         check_recipient(tx, c, to, but)?;
         return Ok(to.to_vec());
@@ -391,7 +413,9 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
         match m.state {
             QueueState::AfterStop => continue,
             QueueState::Waiting => {
-                let reason = if !available(tx, c, &m.to, m.sender.agent_id())? {
+                let reason = if !available(tx, c, &m.to, m.sender.agent_id())?
+                    || !reply_available(tx, c, m.reply_to.as_deref())?
+                {
                     Some("recipient_unavailable")
                 } else if skills::unavailable(tx, c, &m)? {
                     Some("skill_unavailable")
@@ -461,10 +485,17 @@ pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
 pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) -> Result<MessageSent> {
     let ws = c.workspace()?.to_string();
     let mode = i.mode.unwrap_or_default();
+    let expected = i.expected_agents.clone();
     let mut m = prepare(c, i).await?;
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
         let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
+        if conv.kind == ConversationKind::Group {
+            conversation::channel::writer(tx,c,&ws)?;
+        }
+        if expected.as_ref().is_some_and(|ids| *ids != conv.agent_ids) {
+            return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+        }
         conversation::reopen(tx, &conv)?;
         let conv = conversation::get(tx, &conv.id)?;
         if let Some(r) = &m.reply_to
@@ -486,7 +517,10 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
             |r| r.get(0),
         )?;
         let queue = |reason: &str| -> Result<(MessageSent, Option<route::Push>)> {
-            enqueue(tx, &ws, &m, reason)?;
+            // A queued mention, reply or implicit lead must not be silently
+            // redirected if somebody changes the team during a pause.
+            let recipients = if conv.kind == ConversationKind::Group { &who } else { &m.to };
+            enqueue(tx, &ws, &m, recipients, reason)?;
             flow::next(tx, &conv.id)?;
             Ok((MessageSent { message_id: m.id.clone(), run_id: None, delivery: Delivery::Queued, reason: Some(reason.into()) }, None))
         };
@@ -544,7 +578,7 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
     }
     Ok(sent)
 }
-fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, reason: &str) -> Result<()> {
+fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, recipients: &[String], reason: &str) -> Result<()> {
     let n: i64 = tx.query_row(
         "SELECT count(*) FROM queued_messages WHERE conversation_id=? AND state IN ('waiting','held','after_stop')",
         [&m.conversation_id],
@@ -557,7 +591,7 @@ fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, reason: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO queued_messages(id,workspace_id,conversation_id,position,text,files,skills,reply_to,sender,reason,state,created_at,updated_at)
          VALUES(?1,?2,?3,(SELECT coalesce(max(position),0)+1 FROM queued_messages WHERE conversation_id=?3),?4,?5,?6,?7,?8,?9,'waiting',?10,?10)",
-        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&(&m.actor, &m.to))?, reason, tx.now],
+        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&(&m.actor, recipients))?, reason, tx.now],
     )?;
     changed(tx, ws, &m.conversation_id)
 }

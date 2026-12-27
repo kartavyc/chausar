@@ -94,6 +94,7 @@ pub fn may_spawn(c: &Connection, parent: &Run) -> Result<()> {
 }
 
 pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
+    conversation::channel::check_destination(tx, ws, &n.conversation_id, &n.agent_id)?;
     let a = agent::in_workspace(tx, ws, &n.agent_id)?;
     if a.state == AgentState::Archived {
         return Err(Error::new(Code::NotAllowedNow, format!("{} is archived.", a.name))
@@ -333,7 +334,7 @@ pub fn stop_agent(tx: &Tx, agent: &str, reason: &str) -> Result<()> {
 pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
     let mut q = tx.prepare(
         "SELECT DISTINCT conversation_id FROM runs WHERE agent_id=?1 AND state='queued'
-         UNION SELECT q.conversation_id FROM queued_messages q JOIN conversation_agents x ON x.conversation_id=q.conversation_id WHERE x.agent_id=?1 AND q.state='waiting'",
+         UNION SELECT q.conversation_id FROM queued_messages q JOIN conversations room ON room.id=q.conversation_id JOIN conversation_agents x ON x.conversation_id=coalesce(room.channel_id,room.id) WHERE x.agent_id=?1 AND q.state='waiting'",
     )?;
     let ids: Vec<String> = q.query_map([agent], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     for id in ids {
@@ -345,6 +346,7 @@ pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
 /// Continue a run the owner wants to go on.
 pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
     let run = in_workspace(tx, ws, &i.id)?;
+    conversation::channel::check_destination(tx, ws, &run.conversation_id, &run.agent_id)?;
     crate::queue::request::recheck(tx, &run)?;
     let event = match run.state {
         RunState::Failed | RunState::OverBudget => RunEvent::Retry,

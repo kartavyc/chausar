@@ -208,7 +208,8 @@ export function ConversationMenu({
           onSelect: () => pause.mutate({ id }),
         },
     c.state === "archived"
-      ? can("conversations.restore") && {
+      ? c.channel_state !== "archived" &&
+        can("conversations.restore") && {
           label: t("Open it again"),
           icon: ArchiveRestore,
           onSelect: () => restore.mutate({ id }),

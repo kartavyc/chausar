@@ -304,7 +304,7 @@ pub(crate) async fn resume(c: Ctx, v: Value) -> Result<Vec<Shown>> {
         let mut q = db.prepare(
             "SELECT c.title FROM conversations c WHERE c.id IN (
                SELECT conversation_id FROM runs WHERE agent_id=?1 AND state='queued'
-               UNION SELECT q.conversation_id FROM queued_messages q JOIN conversation_agents x ON x.conversation_id=q.conversation_id WHERE x.agent_id=?1 AND q.state='waiting')
+               UNION SELECT q.conversation_id FROM queued_messages q JOIN conversations room ON room.id=q.conversation_id JOIN conversation_agents x ON x.conversation_id=coalesce(room.channel_id,room.id) WHERE x.agent_id=?1 AND q.state='waiting')
              ORDER BY c.title, c.id",
         )?;
         Ok(q.query_map([&id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)

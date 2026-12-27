@@ -22,7 +22,7 @@ pub(super) fn on_team(db: &Connection, ws: &str, about: Option<&About>, id: Opti
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM conversations c WHERE c.id=? AND c.workspace_id=? AND c.state<>'archived'
             AND (?3 IS NULL OR EXISTS (SELECT 1 FROM conversation_agents a JOIN agents b ON b.id=a.agent_id
-                WHERE a.conversation_id=c.id AND a.agent_id=?3 AND b.workspace_id=c.workspace_id AND b.state='active' AND b.hidden=0)))",
+                WHERE a.conversation_id=coalesce(c.channel_id,c.id) AND a.agent_id=?3 AND b.workspace_id=c.workspace_id AND b.state='active' AND b.hidden=0)))",
         rusqlite::params![c,ws,id], |r|r.get(0))?)
 }
 

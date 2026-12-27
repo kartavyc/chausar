@@ -325,3 +325,35 @@ async fn catch_up_uses_message_order_and_bounds_a_long_backlog() {
     d.ok("messages.remove", json!({"id":"msg_5"})).await;
     assert_eq!(d.ok(CATCH, chat).await["points"][0]["id"], "msg_6");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_losing_access_cannot_read_post_or_reply_from_an_open_discussion() {
+    let d = desk(Scripted::echo()).await;
+    let mut post = draft(&d).await;
+    let parent = post["conversation_id"].clone();
+    let member = person(&d, "Mina");
+    let create = json!({"channel_id":parent,"title":"Supplies"});
+    assert!(person(&d, "View").call("conversations.discuss", create.clone()).await.is_err());
+    let child = member.call("conversations.discuss", create.clone()).await.unwrap();
+    post["conversation_id"] = child["id"].clone();
+    member.call(POST, post.clone()).await.unwrap();
+    assert_eq!(d.ok("conversations.get", json!({"id":parent})).await["unread"], 0);
+    assert_eq!(d.ok("conversations.get", json!({"id":child["id"]})).await["unread"], 1);
+    d.k.db()
+        .write(|tx| {
+            tx.execute("UPDATE devices SET workspaces='[]' WHERE id='Mina'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(d.call(POST, post.clone()).await.is_err());
+    for (op, input) in [
+        ("conversations.get", json!({"id":child["id"]})),
+        ("conversations.discuss", create),
+        ("messages.list", json!({"conversation_id":child["id"]})),
+        (POST, post),
+        ("messages.send", json!({"conversation_id":child["id"],"text":"Gone"})),
+    ] {
+        assert!(member.call(op, input).await.is_err(), "{op}");
+    }
+    assert!(d.brain.seen().is_empty());
+}
