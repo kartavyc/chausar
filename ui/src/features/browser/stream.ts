@@ -48,9 +48,9 @@ export function useLiveFrame(tab: Tab) {
       try {
         // The engine normally batches subscriptions. Wait for acknowledgement before
         // asking a restored browser to send its first frame.
-        const ready = await engine.checkConnection();
+        const ready = await engine.confirmSubscriptions();
         if (!current()) return;
-        if (ready === null) {
+        if (!ready) {
           fail(true);
           return;
         }

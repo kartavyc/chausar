@@ -124,6 +124,40 @@ it("negotiates the optional probe and keeps the first event subscription after w
   expect(await fallback).toBeGreaterThan(0);
 });
 
+it("waits for the requested live channel even when a simultaneous probe returns immediately", async () => {
+  const socket = sockets[0]!;
+  socket.receive({ hello: { version: "test", seq: 9, protocol: { revision: 2, features: ["probe"] } } });
+  const off = engine.onSignal("still-page", () => {});
+  const heartbeat = engine.checkConnection();
+  const watch = vi.fn();
+  const ready = engine.confirmSubscriptions().then((ok) => ok && watch());
+  const [probe, feed] = socket.sent.map((raw) => JSON.parse(raw));
+  expect(probe.probe).toBe(true);
+  expect(feed.subscribe).toEqual({ from: 9, channels: ["still-page"] });
+  socket.receive({ id: probe.id, ok: true });
+  expect(await heartbeat).toBeGreaterThan(0);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(watch).not.toHaveBeenCalled();
+  expect(socket.sent).toHaveLength(2);
+  socket.receive({ id: feed.id, ok: true });
+  await ready;
+  expect(watch).toHaveBeenCalledOnce();
+  off();
+});
+
+it("does not start a live watch after the subscribing connection is lost", async () => {
+  const socket = sockets[0]!;
+  socket.greet();
+  const off = engine.onSignal("still-page", () => {});
+  const ready = engine.confirmSubscriptions();
+  socket.close();
+  engine.retryNow();
+  sockets[1]!.greet();
+  socket.receive({ id: JSON.parse(socket.sent[0]!).id, ok: true });
+  expect(await ready).toBe(false);
+  off();
+});
+
 it.each([
   { hello: { version: "test", seq: 1, protocol: { revision: 3, features: ["probe"] } } },
   { hello: { version: "test", seq: 1, protocol: { revision: 2, features: "probe" } } },

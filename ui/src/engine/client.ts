@@ -385,15 +385,24 @@ export class Engine {
 
   /** Check the actual authenticated channel. A browser's online flag cannot tell us whether
    * a private server is reachable, and losing Wi-Fi need not affect a local engine. */
-  async checkConnection(): Promise<number | null> {
+  checkConnection(): Promise<number | null> {
+    return this.roundTrip(this.probe);
+  }
+
+  /** Flush the current channel list. A probe reply alone cannot guarantee delivery of a first frame. */
+  async confirmSubscriptions(): Promise<boolean> {
+    return (await this.roundTrip(false)) !== null;
+  }
+
+  private async roundTrip(checkOnly: boolean): Promise<number | null> {
     const ws = this.socket;
     if (!ws || this.status.state !== "online") return null;
     // A dedicated probe must leave any pending change to the live feed intact.
-    if (!this.probe) clearTimeout(this.resubscribe);
+    if (!checkOnly) clearTimeout(this.resubscribe);
     const start = performance.now();
     const dead = setTimeout(() => this.expire(ws), PING_TIMEOUT);
     try {
-      await this.subscribeNow(this.probe);
+      await this.subscribeNow(checkOnly);
       return ws === this.socket ? Math.max(1, Math.round(performance.now() - start)) : null;
     } catch {
       return null;
