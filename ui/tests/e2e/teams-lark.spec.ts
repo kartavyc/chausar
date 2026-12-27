@@ -239,7 +239,7 @@ for (const code of ["en", "hi"] as const) {
     await expect(engine.call("connections.list", { connector: "lark" }, workspace)).resolves.toEqual([]);
     expect((await larkMessage(engine, "con_fixture_missing", 0, first)).status).toBe(404);
     await page.goto(engine.url + settings);
-    await page.getByRole("button", { name: /^(Other email provider|Connect Feishu \/ Lark)$/ }).click();
+    await page.getByRole("button", { name: "Connect Feishu / Lark", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Connect Feishu / Lark" });
     await dialog.locator('input[name="region"]').fill("lark");
     await dialog.locator('input[name="app_id"]').fill(lark.app);

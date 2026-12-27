@@ -188,15 +188,17 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
                 ? t("Link a device")
                 : c.id === "teams" && !ready
                   ? t("Connect Microsoft Teams")
-                  : required
-                    ? t("Set up a direct account")
-                    : ready
-                      ? t("Connect another account")
-                      : route
-                        ? t("Advanced setup for direct workflows")
-                        : page || keyOnly
-                          ? t("Enter a key")
-                          : t("Other email provider")}
+                  : c.id === "lark" && !ready
+                    ? t("Connect Feishu / Lark")
+                    : required
+                      ? t("Set up a direct account")
+                      : ready
+                        ? t("Connect another account")
+                        : route
+                          ? t("Advanced setup for direct workflows")
+                          : page || keyOnly
+                            ? t("Enter a key")
+                            : t("Other email provider")}
             </Button>
           </div>
         )}

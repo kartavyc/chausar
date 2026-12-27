@@ -18,6 +18,7 @@ export const hi = {
   "Teams inbox sync is off.": "Teams इनबॉक्स सिंक बंद है।",
   "Switch off Teams inbox sync": "Teams इनबॉक्स सिंक बंद करें",
   "Switch on Teams inbox sync": "Teams इनबॉक्स सिंक चालू करें",
+  "Connect Feishu / Lark": "Feishu / Lark जोड़ें",
   "Connect Microsoft Teams": "Microsoft Teams जोड़ें",
   "Register an app in the Microsoft Entra admin center for work or school accounts.":
     "काम या स्कूल के खातों के लिए Microsoft Entra व्यवस्थापक केंद्र में ऐप पंजीकृत करें।",
