@@ -121,7 +121,7 @@ mod tests {
         let dirs = [original.to_str().unwrap().to_owned(), other.to_str().unwrap().to_owned()];
         fs::remove_dir(&original).unwrap();
         symlink(&other, &original).unwrap();
-        assert_eq!(for_turn(&dirs), [other.clone()]);
+        assert_eq!(for_turn(&dirs), std::slice::from_ref(&other));
         fs::remove_file(&original).unwrap();
         fs::write(&original, "not a folder").unwrap();
         assert_eq!(for_turn(&dirs), [other]);
