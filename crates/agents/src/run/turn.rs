@@ -135,7 +135,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let mut codex = None;
     let mut attempt = None;
     let opened = k.db().write(|tx| {
-        let opened = open(tx, &run, &r, s)?;
+        let opened = open(&ctx, tx, &run, &r, s)?;
         if let Some((run, _, session, _)) = &opened {
             attempt = super::reopen::open(k, tx, run, &r, session)?;
             codex = super::codex::open(k, tx, run, &r.provider_id)?;
@@ -378,7 +378,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 /// Number the turn and hand over everything the run has not heard yet. `None` if it was stopped.
 /// The agent and its session are read again here: making room may have taken minutes, and someone
 /// may have been forgotten since.
-fn open(tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<(Run, Agent, Session, Assembled)>> {
+fn open(
+    ctx: &Ctx,
+    tx: &Tx,
+    run: &Run,
+    r: &Resolved,
+    s: Session,
+) -> Result<Option<(Run, Agent, Session, Assembled)>> {
     if get(tx, &run.id)?.state != RunState::Working {
         return Ok(None);
     }
@@ -414,6 +420,7 @@ fn open(tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<(Run, Age
             text: "Carry on.".into(),
         });
     }
+    waits::private_results(ctx, tx, &mut inputs);
     let told = context::assemble(tx, &run, &a, &s, &inputs)?;
     for i in &inputs {
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;

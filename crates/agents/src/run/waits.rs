@@ -389,6 +389,35 @@ impl JobHandler for Watch {
     }
 }
 
+const PRIVATE_READ: &str =
+    "The earlier selection is no longer available. Only list again in a new private request from the owner.";
+
+/// Only the approval reference travels across turns. Resolve it in memory,
+/// after opening the turn, including for news requeued by crash recovery.
+pub(super) fn private_results(ctx: &chausar_kernel::Ctx, tx: &Tx, inputs: &mut [crate::context::Told]) {
+    for input in inputs.iter_mut().filter(|i| i.kind == kind::NEWS) {
+        let Some(id) = input.reference.as_deref().and_then(|key| key.strip_prefix("approval:")) else {
+            continue;
+        };
+        let Ok(a) = approval::get(tx, id) else {
+            // Older versions may have put the page itself in the queue.
+            input.text = "The original review is unavailable. Do not repeat the action.".into();
+            continue;
+        };
+        if a.tool != crate::toolbox::FOLLOW_UPS || a.state != ApprovalState::Done {
+            continue;
+        }
+        input.text =
+            match ctx.k.ext::<approval::RecheckFollowUps>().and_then(|check| check.0(ctx, tx, &a).ok()) {
+                Some(value) => {
+                    let result = crate::toolbox::shown(&a.tool, &value);
+                    format!("The owner approved the read. Do not do it again. Result:\n{result}")
+                }
+                None => PRIVATE_READ.into(),
+            };
+    }
+}
+
 /// Requests hold the run that made them, and answers go back to it.
 struct Approvals;
 #[async_trait::async_trait]
@@ -411,6 +440,11 @@ impl Subscriber for Approvals {
             let asked = inline("your request", &a.summary);
             let text = match a.state {
                 ApprovalState::Pending | ApprovalState::Approved => return Ok(()),
+                ApprovalState::Done if a.tool == crate::toolbox::FOLLOW_UPS => PRIVATE_READ.into(),
+                ApprovalState::Done if a.tool == crate::toolbox::CHANGE_FOLLOW_UP =>
+                    "The owner approved the change and it was made. Do not repeat it.".into(),
+                _ if matches!(a.tool.as_str(), crate::toolbox::FOLLOW_UPS | crate::toolbox::CHANGE_FOLLOW_UP) =>
+                    "The private request was not completed. Do not try it again.".into(),
                 ApprovalState::Done => {
                     let result = crate::toolbox::shown(&a.tool, a.result.as_ref().unwrap_or(&Value::Null));
                     format!("The owner said yes and it has been done: {asked}.{note} Do not do it again. Result:\n{result}")

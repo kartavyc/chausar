@@ -349,7 +349,30 @@ fn list(c: &Ctx, i: PrivateFollowUps) -> Result<FollowUpPage> {
     })
 }
 
+// The owner may have changed the room, the source or the agent while the
+// provider was finishing its last turn. Rebuild with today's permissions and
+// require the very same page the owner saw, including its request-bound IDs.
+fn for_delivery(c: &Ctx, tx: &Tx, a: &approval::Approval) -> Result<Value> {
+    if a.actor != c.actor
+        || a.workspace_id != c.workspace()?
+        || a.tool != LIST
+        || a.state != ApprovalState::Done
+    {
+        return Err(private());
+    }
+    let current = page(c, tx, chausar_kernel::op::parse(a.input.clone())?)?;
+    if a.facts.shown.first().and_then(|line| line.digest.as_ref()) != Some(&page_digest(&current)?) {
+        return Err(changed());
+    }
+    let value = serde_json::to_value(current)?;
+    if a.result.as_ref() != Some(&value) {
+        return Err(changed());
+    }
+    Ok(value)
+}
+
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(approval::RecheckFollowUps(for_delivery)));
     // A restarted engine requires a fresh list, including for an old pending request.
     s.provide(Arc::new(HandleKey(Secret::new(uuid::Uuid::new_v4().to_string()))));
     s.ops.add(

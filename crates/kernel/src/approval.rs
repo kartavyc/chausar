@@ -55,6 +55,10 @@ pub struct Approval {
     pub created_at: Ms,
     pub updated_at: Ms,
 }
+/// The Home module checks an approved page again inside the transaction
+/// that opens the next agent turn. Never replay the stored result as news.
+pub struct RecheckFollowUps(pub fn(&Ctx, &Tx, &Approval) -> Result<Value>);
+
 /// `facts` as they are stored. Forgetting a person once put a mark in place of the whole stamp of
 /// their record, and such a question must still open, or the list it stands in would not: a stamp
 /// that cannot be read is left out, and with it what a yes was tied to, so it can never run.

@@ -292,6 +292,96 @@ async fn an_approved_read_and_change_resume_only_the_original_owner_chat() {
     c.k.shutdown().await;
 }
 
+// An approval can land before the provider gives back the current turn.
+// Keep delivery pending until the original chat has changed or restarted.
+async fn queued_page() -> (Desk, String, Value, String) {
+    let d = Desk::new("suggest").await;
+    let c = &d.c;
+    ok(
+        c,
+        "permissions.save",
+        json!({"policy":{"title":"Check reads","rule":"ask","scope":{"tools":[LIST]}}}),
+    )
+    .await;
+    d.brain.then([call(LIST, json!({})), Step::AwaitSteer, answer("Understood.")]);
+    let agent = d.chat(&[&d.primary]).await;
+    let run = agent.actor.run_id().unwrap().to_string();
+    let chat = ok(c, "runs.get", json!({"id":run})).await["conversation_id"].clone();
+    let pending = ok(c, "approvals.list", json!({"state":"pending"})).await;
+    let id = pending[0]["id"].as_str().unwrap();
+    approve(c, json!({"id":id,"approve":true,"note":"Private owner detail","seen":testkit::seen(id)})).await;
+    let key = format!("approval:{id}");
+    eventually("the approved page is queued", || {
+        c.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT 1 FROM run_inputs WHERE run_id=? AND ref=? AND turn IS NULL")?
+                .exists([&run, &key])?)
+        })
+        .unwrap()
+    })
+    .await;
+    let approved = c.read(|db| chausar_kernel::approval::get(db, id)).unwrap().result.unwrap();
+    assert!(approved.to_string().contains("Ceramic sample"));
+    let handle = approved["items"][0]["id"].as_str().unwrap().to_owned();
+    d.brain.then([answer("No changes.")]);
+    (d, run, chat, handle)
+}
+
+async fn redelivery(c: &Ctx, brain: &Scripted, run: &str, handle: &str) {
+    eventually("next turn", || brain.seen().iter().filter(|s| s.run_id == run).count() >= 2).await;
+    let prompt = brain.last().unwrap().text();
+    assert!(
+        !prompt.contains("Ceramic sample")
+            && !prompt.contains(handle)
+            && !prompt.contains("Private owner detail"),
+        "{prompt}"
+    );
+    let text: String = c
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT group_concat(text) FROM run_inputs WHERE run_id=? AND ref LIKE 'approval:%'",
+                [run],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert!(
+        !text.contains("Ceramic sample") && !text.contains(handle) && !text.contains("Private owner detail")
+    );
+    c.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_private_page_approved_before_a_teammate_joins_never_reaches_the_group() {
+    let (d, run, chat, handle) = queued_page().await;
+    ok(&d.c, "conversations.update", json!({"id":chat,"agent_ids":[d.primary,d.first]})).await;
+    let sent = ok(
+        &d.c,
+        "messages.send",
+        json!({"conversation_id":chat,"to":[d.primary],"text":"Carry on","mode":"steer"}),
+    )
+    .await;
+    assert_eq!(sent["delivery"], "steered");
+    redelivery(&d.c, &d.brain, &run, &handle).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approved_private_page_cannot_be_replayed_after_restart() {
+    let (d, run, _, handle) = queued_page().await;
+    let home = testkit::power_cut(&d.c.k).home(&d.c.k).await;
+    let k = testkit::open(
+        home,
+        d.clock,
+        vec![
+            Box::new(chausar_providers::testkit::module(d.brain.clone())),
+            Box::new(Agents),
+            Box::new(Business),
+        ],
+    );
+    k.start().await.unwrap();
+    redelivery(&testkit::owner(&k), &d.brain, &run, &handle).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn another_workspace_or_a_shared_or_stopped_turn_cannot_inherit_a_selection() {
     let d = Desk::new("autonomous").await;
