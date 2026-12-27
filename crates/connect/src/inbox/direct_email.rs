@@ -131,7 +131,7 @@ pub fn reply(
             params![ws, account, message_id, rfc_id],
             |r| r.get(0),
         )?;
-        Ok((!duplicate).then(|| DirectReply { rfc_id: rfc_id.into(), original, answer, received_at }))
+        Ok((!duplicate).then_some(DirectReply { rfc_id: rfc_id.into(), original, answer, received_at }))
     };
     match check() {
         Err(e) if e.code == Code::NotFound => Ok(None),

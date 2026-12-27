@@ -78,6 +78,7 @@ async fn request(
             "serverInfo": {"name":"fixture","version":"1"}
         }),
         "tools/list" => json!({"tools": *f.tools.lock().unwrap()}),
+        "tools/call" if args["region"] == "expired" => return StatusCode::NOT_FOUND.into_response(),
         "tools/call" => {
             if args["overlap"] == true {
                 f.together.wait().await;
@@ -296,6 +297,28 @@ async fn a_changed_mapping_requires_a_fresh_consent_before_the_tool_post() {
         let call = seen.iter().find(|r| r.method == "tools/call").unwrap();
         assert_eq!(call.routing(), BTreeMap::from([("office", "east")]));
         assert_eq!(call.arguments, args);
+    }
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_lost_after_dispatch_never_replays_the_routed_action() {
+    let (fixture, url) = Fixture::new(json!([route("Region")])).await;
+    let k = kernel(None).await;
+    let owner = testkit::owner(&k);
+    let server = add(&owner, &url, json!({"Authorization":AUTH})).await;
+    discover(&owner, &server).await;
+    let result = tokio::time::timeout(Duration::from_secs(10), owner.call(TOOL, json!({"region":"expired"})))
+        .await
+        .unwrap();
+    assert!(result.is_err(), "a lost receipt cannot be reported as success");
+    assert_eq!(fixture.calls(), 1);
+    {
+        let requests = fixture.requests.lock().unwrap();
+        let sent = requests.iter().find(|r| r.method == "tools/call").unwrap();
+        assert_eq!(sent.routing().get("region"), Some(&"expired"));
+        assert!(sent.headers.contains_key("mcp-session-id"));
+        assert_eq!(requests.iter().filter(|r| r.method == "initialize").count(), 1);
     }
     k.shutdown().await;
 }

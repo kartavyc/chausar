@@ -14,7 +14,7 @@ use crate::session;
 use crate::toolbox::Toolbox;
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx, kernel::WorkflowForm};
-use chausar_providers::runtime::{Ended, TurnEvent, TurnRequest, Usage};
+use chausar_providers::runtime::{Ended, Input, TurnEvent, TurnRequest, Usage};
 use chausar_providers::{ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
