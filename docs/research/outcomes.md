@@ -94,7 +94,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Workflows → History | Follow a live run, filter its history and restore a workflow from the archive. | workflow-history | 1 | |
 | Workflows → Insert a step | Drop onto a line, undo before the save returns and reopen. Cancel an ambiguous branch choice and verify that neither branch changed. | workflow-insertion | 4 | drop.png choose.png |
 | Connections → Named accounts | Inspect tools under separate logins to the same local service. Remove one and confirm the other remains. | mcp-accounts | 1 | named-tools.png |
-| Playbooks → First delivery | Set up a business, review the first reminder and remove the setup without deleting customer records. | playbook | 1 | |
+| Playbooks → First delivery | Move a customised setup into a second workspace. Keep its edits, exclude private records and require the new owner to approve delivery. | playbook | 2 | |
 | Settings → Backups | Restore a backup and undo the restore on a temporary engine with an automatically assigned port. Verify data after each restart. | backups | 2 | |
 | Marketplace → Apps | Search by task, recover from a failed check, choose an account and review the draft. Verify only the selected local tool runs on Send. | market-app-guide | 5 | review.png tools.png guide-hi.png |
 | Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
@@ -132,6 +132,22 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → Appearance | Preview, import and export six colours, change chat appearance separately, then update or remove a simulated desktop theme file. | palette | 4 | |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
+| Chat → Separate discussions | Change the lead and readers of a group, remove an agent, check drafts and reopen only discussions that were open when the group closed. | chat-discussions | 4 | |
+| Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 3 | suggestion.png |
+| Chat → Scheduled research | Handle a missing skill, schedule a report and change AI after restart. Check the exact cited revision against a conflicting later edit. | scheduled-research | 1 | scheduled.png report.png missing-skill.png answer.png provenance.png |
+| Chat → Resume a team | Interrupt one specialist, restore only the unfinished work and have a separate reviewer check the delivered bytes against their sources. | chat-team-recovery | 2 | together.png blocked.png delivery.png replies-hi.png |
+| Chat → Invite to a meeting | Review a link without sending. Cancel a waiting guest, visit again and keep each visit’s transcript and private notes separate. | chat-meeting-invite | 2 | |
+| Content → Research a campaign | Follow a brief and source footage through one local generation order, three approved exports and reconciliation against saved files and cost. | content-sourced-campaign | 1 | research.png quote.png print.png receipt.png proof-0.png proof-1.png proof-2.png |
+| Workflows → Generate from chat | Edit a generated condition, restore access to the waiting branch and check the completed branch was not repeated. | workflow-generation | 1 | waiting.png confirmed.png |
+| Routines → Signed event | Reject duplicates and filtered events, show the secret only once and invalidate stale replacement reviews. | event-routine | 3 | edit.png review.png chat.png |
+| Inbox → Wait for a reply | Set a dated watch on a specific Gmail conversation, reopen it and cancel without sending anything. | inbox-reply-watch | 1 | |
+| Home → Proactive stock check | Deliver an event three times across a restart. Verify one permitted action, receipt and notification. Decline the unapproved request. | proactive-stock | 1 | supplier-review.png |
+| Dashboards → Ask in chat | Edit a metric in chat, compare updated figures with their records after restart and protect an existing Hindi draft. | dashboard-chat | 2 | daily.png referrals.png hindi.png |
+| Careers → Candidate engagement | Check consent, evidence, job fit, approved CV handoff and the weekly report. Keep a reported application and an unverified receipt distinct from confirmation. | careers-engagement | 1 | confirmed.png weekly-report.png |
+| Settings → Customer export | Save a named customer’s data, check the contents and exercise the same path in Hindi. | privacy-export | 2 | |
+| Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 3 | |
+| Settings → Experiments | Turn on idle summaries only after the owner accepts possible costs. Exclude a member from both the control and search results. | server-experiments | 2 | |
+| Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 
 ## Repeat locally
 
