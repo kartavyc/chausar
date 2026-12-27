@@ -62,7 +62,8 @@ async function desktop(page: Page) {
             : [
                 {
                   permission: "accessibility",
-                  steps: "Allow Chausar in System Settings, then check permissions again.",
+                  steps:
+                    "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.",
                   settings_url:
                     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
                 },
@@ -138,7 +139,7 @@ test("Settings owns computer permissions and Stop survives returning Home", asyn
   await app.call("computer.allow_app", { app: "local.closed", name: "Closed editor", allowed: true }, ws);
   await app.open(page, "/", ws);
   await page.getByRole("button", { name: "Use computer" }).click();
-  await expect(page.getByRole("dialog")).toContainText("Allow Chausar to control apps first");
+  await expect(page.getByRole("dialog")).toContainText("then Accessibility, and turn on Chausar");
   await page.getByRole("button", { name: "Computer settings" }).click();
   await expect(page).toHaveURL(/settings\/computer/);
   const access = page.getByRole("switch", { name: "Allow Closed editor" });
