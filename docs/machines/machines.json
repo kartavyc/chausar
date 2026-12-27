@@ -3119,6 +3119,38 @@
     ]
   },
   {
+    "name": "directory_member",
+    "table": "scim_users",
+    "states": [
+      {
+        "name": "active",
+        "terminal": false,
+        "explain": "The owner can pair a device for this member."
+      },
+      {
+        "name": "inactive",
+        "terminal": false,
+        "explain": "The directory has stopped access for this member."
+      }
+    ],
+    "events": [
+      "enable",
+      "disable"
+    ],
+    "transitions": [
+      [
+        "active",
+        "disable",
+        "inactive"
+      ],
+      [
+        "inactive",
+        "enable",
+        "active"
+      ]
+    ]
+  },
+  {
     "name": "email_code",
     "table": "account_requests",
     "states": [

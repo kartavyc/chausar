@@ -1249,6 +1249,7 @@ export type BillingSnapshot = {
   referrals?: ReferralRewards | null;
   transactions: BillingTransaction[];
   actions: BillingAction[];
+  managed?: ManagedServer | null;
 };
 
 export type BillingTransaction = {
@@ -2413,6 +2414,13 @@ export type CompanyAllow = {
   why: string;
 };
 
+export type CompanyDirectory = {
+  id: string;
+  name: string;
+  room: string;
+  members: ProvisionedMember[];
+};
+
 export type Compare = {
   id: string;
   /** The import of the day's copies. The copies have to be where they were. */
@@ -2512,6 +2520,7 @@ export type ComputerUse = {
 };
 
 export type ConfigureEmail = {
+  expected_revision: string;
   service?: EmailService | null;
   disable: boolean;
 };
@@ -3324,6 +3333,13 @@ export type DefinitionOnly = {
   definition: WorkflowDefinition;
 };
 
+export type DeleteEmailAccount = {
+  review: string;
+  request_id: string;
+  code: string;
+  confirm: boolean;
+};
+
 export type Delivery = "started" | "queued" | "steered";
 
 /** Signal `delta` on a conversation: more text for an item that is still being written. */
@@ -3372,6 +3388,8 @@ export type Device = {
   id: string;
   /** Identifies the invitation that was redeemed. Never a code, key or credential. */
   pairing_id?: string | null;
+  /** Only the directory can provision access. This device cannot change scope. */
+  directory_managed?: boolean | null;
   /** A saved team's personal room explicitly confirmed for this device. */
   team_room?: string | null;
   name: string;
@@ -3548,6 +3566,19 @@ export type DirectoryEntry = {
   description: string;
 };
 
+export type DirectoryId = {
+  directory: string;
+};
+
+export type DirectoryInvite = {
+  directory: string;
+  member: string;
+  revision: string;
+  room: string;
+  /** Only this owner-chosen label is shared with the workspace. */
+  device_name: string;
+};
+
 export type DirectoryResults = {
   entries: DirectoryEntry[];
   cursor?: string | null;
@@ -3556,6 +3587,16 @@ export type DirectoryResults = {
 export type DirectorySearch = {
   query: string;
   cursor?: string | null;
+};
+
+export type DirectorySetup = {
+  name: string;
+  room: string;
+};
+
+export type DirectoryToken = {
+  directory: string;
+  token: string;
 };
 
 export type Dismiss = {
@@ -3850,6 +3891,7 @@ export type Effort = "minimal" | "low" | "medium" | "high" | "max";
 
 export type EmailAccountStatus = {
   can_configure: boolean;
+  configuration_revision?: string | null;
   check_url?: string | null;
   session?: EmailSession | null;
 };
@@ -3857,6 +3899,13 @@ export type EmailAccountStatus = {
 export type EmailChallenge = {
   request_id: string;
   expires_at: number;
+};
+
+export type EmailDeletionReview = {
+  account_id: string;
+  email: string;
+  review: string;
+  active_sessions: number;
 };
 
 export type EmailService = {
@@ -4663,6 +4712,7 @@ export type ForecastMonth = {
 
 export type ForegroundInput = {
   tab: string;
+  document?: string | null;
   lease?: string | null;
   events?: unknown[];
   release?: boolean;
@@ -5446,6 +5496,7 @@ export type Hook = {
   /** Put this after the address Chausar is reached at. */
   path: string;
   check: HookCheck;
+  configured: boolean;
   /** Off until the workflow is live. */
   enabled: boolean;
   last_at?: number | null;
@@ -5465,6 +5516,8 @@ export type HookOf = {
   workflow_id: string;
   /** The Start step. */
   node_id: string;
+  /** The workflow revision reviewed by the owner. Required when replacing a secret. */
+  revision?: number | null;
   /** Make a new secret. The old one stops working at once. */
   renew?: boolean;
   /** Use the secret the other service gave you. */
@@ -5474,8 +5527,8 @@ export type HookOf = {
 export type HookSecret = {
   id: string;
   path: string;
-  /** Shown to the owner only. */
-  secret: string;
+  /** Present once, only when Chausar generated the secret. */
+  secret?: string | null;
 };
 
 export type HooksQuery = {
@@ -5761,6 +5814,7 @@ export type InputIn = {
 
 export type InputIn2 = {
   tab: string;
+  document?: string | null;
   /** Raw events from the live view: `{"kind":"mouse","type":"mousePressed","x":..,"y":..,"button":"left","clicks":1}`, `{"kind":"wheel","x":..,"y":..,"dx":..,"dy":..}`, `{"kind":"key","type":"keyDown","key":"a","code":"KeyA","text":"a"}`, `{"kind":"text","text":"..."}`. */
   events: unknown[];
 };
@@ -6577,6 +6631,79 @@ export type MakeInput = {
   style?: Style;
   /** For `xlsx`: the sheets. Without them, each Markdown table becomes a sheet. */
   sheets?: Sheet[];
+};
+
+export type ManagedChange = "provision" | "storage" | "policy" | "sleep" | "wake";
+
+export type ManagedOffer = {
+  id: string;
+  kind: ManagedChange;
+  target: ManagedSpec;
+  due_now: Money;
+  /** Full monthly amount after the change, including tax. */
+  monthly: Money;
+};
+
+export type ManagedPick = {
+  connection: string;
+  revision: number;
+  offer: string;
+};
+
+export type ManagedReceipt = {
+  id: string;
+  state: ReceiptState;
+  generation: string;
+  offer: ManagedOffer;
+  reference?: string | null;
+};
+
+export type ManagedRequest = {
+  account: string;
+  server: string;
+  revision: number;
+  generation: string;
+  offer: ManagedOffer;
+  expires_at: number;
+};
+
+export type ManagedReview = {
+  connection: string;
+  ticket: string;
+  remaining_ms: number;
+  request: ManagedRequest;
+};
+
+export type ManagedServer = {
+  generation: string;
+  state: ManagedState;
+  current?: ManagedSpec | null;
+  used_bytes?: number | null;
+  offers: ManagedOffer[];
+  local?: ManagedStatus | null;
+};
+
+export type ManagedSpec = {
+  plan: string;
+  location: string;
+  vcpus: number;
+  memory_mib: number;
+  storage_gib: number;
+  /** Zero keeps the server awake. */
+  idle_minutes: number;
+  wake_on_use: boolean;
+};
+
+export type ManagedState = "vacant" | "provisioning" | "running" | "sleeping" | "waking" | "suspending" | "updating" | "failed";
+
+export type ManagedStatus = {
+  host_owner: boolean;
+  receipt?: ManagedReceipt | null;
+};
+
+export type ManagedSubmit = {
+  review: ManagedReview;
+  token: string;
 };
 
 export type Manifest = {
@@ -10959,6 +11086,15 @@ export type ProviderKind = "program" | "api" | "local";
 
 export type ProviderState = "not_installed" | "off" | "needs_sign_in" | "unhealthy" | "ready";
 
+export type ProvisionedMember = {
+  id: string;
+  username: string;
+  external_id?: string | null;
+  active: boolean;
+  revision: string;
+  devices: string[];
+};
+
 export type Publish = {
   id: string;
   /** Omit only for anyone-with-the-link access. Match the preview exactly. */
@@ -11746,6 +11882,11 @@ export type RequestConnection = {
   connection_id?: string | null;
 };
 
+export type RequestDeletionCode = {
+  review: string;
+  proof: string;
+};
+
 export type RequestEmailCode = {
   email: string;
   proof: string;
@@ -11857,6 +11998,8 @@ export type ReviewChat = {
   id: string;
   key: string;
 };
+
+export type ReviewEmailDeletion = Record<string, unknown>;
 
 export type ReviewTiming = {
   /** 0 means off. */
@@ -12883,6 +13026,11 @@ export type ServerCall = {
   workspace?: string | null;
 };
 
+export type ServerExperiments = {
+  background_summaries: boolean;
+  revision: string;
+};
+
 export type ServerLogs = {
   id: string;
   lines?: number | null;
@@ -12941,6 +13089,12 @@ export type SetRole = {
   workspaces?: string[] | null;
   /** Every workspace, also those made later. */
   every?: boolean;
+};
+
+export type SetServerExperiments = {
+  previous: string;
+  background_summaries: boolean;
+  allow_ai_costs: boolean;
 };
 
 export type SetSuggestions = {
@@ -17012,8 +17166,14 @@ export type Yes = {
 export interface Ops {
   /** Set up email sign-in (admin) */
   "account.configure": { input: ConfigureEmail; output: Done };
+  /** Permanently delete your email account on this server (delete) */
+  "account.delete": { input: DeleteEmailAccount; output: Done };
   /** Email a sign-in code (send) */
   "account.request_code": { input: RequestEmailCode; output: EmailChallenge };
+  /** Email a code to delete your account (send) */
+  "account.request_deletion_code": { input: RequestDeletionCode; output: EmailChallenge };
+  /** Review deletion of your email account (read) */
+  "account.review_deletion": { input: ReviewEmailDeletion; output: EmailDeletionReview };
   /** Sign out of the email account on this device (admin) */
   "account.sign_out": { input: Empty; output: Done };
   /** Check email sign-in on this device (read) */
@@ -17104,6 +17264,10 @@ export interface Ops {
   "billing.disconnect": { input: ById; output: Done };
   /** Check a billing review page (fetch) */
   "billing.review": { input: BillingReview; output: string };
+  /** Place a reviewed server order (spend) */
+  "billing.server_order": { input: ManagedSubmit; output: ManagedReceipt };
+  /** Review a managed server order (fetch) */
+  "billing.server_review": { input: ManagedPick; output: ManagedReview };
   /** Check plans, usage and credits (fetch) */
   "billing.snapshot": { input: BillingRead; output: BillingSnapshot };
   /** Change a private follow-up (write) */
@@ -17980,6 +18144,16 @@ export interface Ops {
   "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
   /** Confirm the member using this device (admin) */
   "devices.confirm_team_device": { input: ConfirmTeamDevice; output: Done };
+  /** Review company directories (read) */
+  "devices.directories": { input: Empty; output: CompanyDirectory[] | null };
+  /** Connect a company directory (admin) */
+  "devices.directory_add": { input: DirectorySetup; output: DirectoryToken };
+  /** Pair a directory member’s device (admin) */
+  "devices.directory_pair": { input: DirectoryInvite; output: Pairing };
+  /** Disconnect a company directory (admin) */
+  "devices.directory_remove": { input: DirectoryId; output: Done };
+  /** Replace a directory token (admin) */
+  "devices.directory_rotate": { input: DirectoryId; output: DirectoryToken };
   /** Review changes to device access (read) */
   "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
@@ -18818,6 +18992,8 @@ export interface Ops {
   "servers.add": { input: ServerAdd; output: Server };
   /** Use an operation on another engine (act) */
   "servers.call": { input: ServerCall; output: unknown };
+  /** See experimental features on this server (read) */
+  "servers.experiments": { input: Empty; output: ServerExperiments };
   /** Give a workspace's work to another engine (admin) */
   "servers.give": { input: GiveInput; output: Worker };
   /** Check another engine (read) */
@@ -18830,6 +19006,8 @@ export interface Ops {
   "servers.move_workspace": { input: MoveWorkspace; output: Moved };
   /** Forget another engine (admin) */
   "servers.remove": { input: ById; output: Done };
+  /** Change experimental features on this server (admin) */
+  "servers.set_experiments": { input: SetServerExperiments; output: ServerExperiments };
   /** Take work back from another engine (admin) */
   "servers.take_back": { input: TakeBackInput; output: Worker };
   /** What would start when work comes back (read) */
@@ -19124,7 +19302,7 @@ export interface Ops {
   "workflows.get": { input: WorkflowGet; output: WorkflowView };
   /** Read how to write a workflow (read) */
   "workflows.guide": { input: Empty; output: unknown };
-  /** Show the address and secret of a start (admin) */
+  /** Set up or replace a webhook secret (admin) */
   "workflows.hook_secret": { input: HookOf; output: HookSecret };
   /** List web addresses that start workflows (read) */
   "workflows.hooks": { input: HooksQuery; output: Hook[] };

@@ -985,6 +985,22 @@ stateDiagram-v2
 | paused |  | Paused. Messages wait in the queue until you resume. |
 | archived |  | Put away. Writing in it brings it back. |
 
+## directory_member
+
+Stored in `scim_users`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active
+    active --> inactive: disable
+    inactive --> active: enable
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| active |  | The owner can pair a device for this member. |
+| inactive |  | The directory has stopped access for this member. |
+
 ## email_code
 
 Stored in `account_requests`.

@@ -1317,6 +1317,10 @@
       "crate": "connect"
     },
     {
+      "text": "An earlier sign-in code may still work. Try again in ten minutes.",
+      "crate": "server"
+    },
+    {
       "text": "An email bounced. Look for another person to write to.",
       "crate": "careers"
     },
@@ -3849,6 +3853,10 @@
       "crate": "business"
     },
     {
+      "text": "Confirm that you want to delete this email account permanently.",
+      "crate": "server"
+    },
+    {
       "text": "Confirm the member using this device",
       "crate": "server"
     },
@@ -4709,6 +4717,10 @@
       "crate": "content"
     },
     {
+      "text": "Email a code to delete your account",
+      "crate": "server"
+    },
+    {
       "text": "Email a sign-in code",
       "crate": "server"
     },
@@ -4722,6 +4734,10 @@
     },
     {
       "text": "Email sign-in is unavailable. Try again later.",
+      "crate": "server"
+    },
+    {
+      "text": "Email sign-in settings changed. Review them and try again.",
       "crate": "server"
     },
     {
@@ -9725,6 +9741,10 @@
       "crate": "content"
     },
     {
+      "text": "Permanently delete your email account on this server",
+      "crate": "server"
+    },
+    {
       "text": "Personality",
       "crate": "agents"
     },
@@ -11111,6 +11131,14 @@
     {
       "text": "Review customers who need attention",
       "crate": "business"
+    },
+    {
+      "text": "Review deletion again while signed in to this email account.",
+      "crate": "server"
+    },
+    {
+      "text": "Review deletion of your email account",
+      "crate": "server"
     },
     {
       "text": "Review earlier results for a task handoff",
