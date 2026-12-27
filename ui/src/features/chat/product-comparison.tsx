@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Waiting } from "@/kit";
 import { Code } from "@/kit/code";
 import { useMay } from "@/shell/role";
-import type { ProductBlockSource, ProductCard } from "./product-types";
+import type { ProductBlockSource, ProductCard } from "@/contracts";
 import { productKey, QuantityControls, ThreadCart } from "./thread-cart";
 import { ChatWebLink } from "./web-link";
 

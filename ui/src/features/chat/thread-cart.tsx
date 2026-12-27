@@ -5,7 +5,7 @@ import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote } from "@/kit";
 import { useMay } from "@/shell/role";
-import type { CartEntry, ProductSource } from "./product-types";
+import type { CartEntry, ProductSource } from "@/contracts";
 
 type CartState = {
   entries?: CartEntry[];

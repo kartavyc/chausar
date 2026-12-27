@@ -1977,6 +1977,17 @@ export type CarouselSlide = {
   photo?: string | null;
 };
 
+export type CartEntry = {
+  product: ProductCard;
+  quantity: number;
+};
+
+export type CartQuantity = {
+  source: ProductSource;
+  expected_quantity: number;
+  quantity: number;
+};
+
 /** What to do about times that passed while Chausar was not running. */
 export type CatchUp = "once" | "skip" | "each";
 
@@ -4232,6 +4243,10 @@ export type EmptyIn = {
 };
 
 export type Enable = {
+  destination: string;
+};
+
+export type Enable2 = {
   id: string;
   /** One test person to begin with. Then up to five. */
   candidate_ids: string[];
@@ -6818,7 +6833,7 @@ export type Listing = {
   price?: Money | null;
   locality?: string;
   city?: string;
-  status?: Status3;
+  status?: Status4;
   /** Expected possession, `YYYY-MM`. */
   possession?: string | null;
   registration?: Registration | null;
@@ -11504,6 +11519,48 @@ export type Produced = {
   notes: string[];
 };
 
+export type ProductBlockSource = {
+  conversation_id: string;
+  message_id: string;
+  /** The version marker from the rendered message. */
+  updated_at: number;
+  part: number;
+  /** One-based opening fence line within the text part. */
+  line: number;
+};
+
+export type ProductCard = {
+  source: ProductSource;
+  title: string;
+  store?: string | null;
+  price?: string | null;
+  detail?: string | null;
+  variant?: string | null;
+  in_stock?: boolean | null;
+  href?: string | null;
+  /** Only host names reach the screen. Fetching takes a source and an image position. */
+  photo_hosts: string[];
+};
+
+export type ProductComparisonRead = {
+  block: ProductBlockSource;
+  /** The contents of the fence as the reader saw them. */
+  text: string;
+};
+
+export type ProductPhoto = {
+  source: ProductSource;
+  photo: number;
+};
+
+export type ProductSource = {
+  block: ProductBlockSource;
+  /** Digest of the exact source message, independent of pinning and reactions. */
+  version: string;
+  /** The item's position within that product block. */
+  item: number;
+};
+
 export type Profile = {
   id: string;
   name: string;
@@ -15040,13 +15097,21 @@ export type StatesDef = {
 };
 
 export type Status = {
+  enabled: boolean;
+  cursor?: number | null;
+  failures: number;
+  retry_at?: number | null;
+  uncertain_receipt?: string | null;
+};
+
+export type Status2 = {
   chrome?: string | null;
   private_available?: boolean;
   running: string[];
   note: string;
 };
 
-export type Status2 = {
+export type Status3 = {
   permissions: Permissions;
   /** The engine host, which may differ from the device displaying the chat. */
   window_problem?: string | null;
@@ -15066,7 +15131,7 @@ export type Status2 = {
   allowed_apps?: Record<string, string> | null;
 };
 
-export type Status3 = "ready" | "under_construction" | "new_launch";
+export type Status4 = "ready" | "under_construction" | "new_launch";
 
 export type Step = {
   id: string;
@@ -16001,6 +16066,10 @@ export type Thread = {
   unread: number;
   created_at: number;
   updated_at: number;
+};
+
+export type ThreadCart = {
+  conversation_id: string;
 };
 
 export type ThreadRef = {
@@ -18392,6 +18461,12 @@ export interface Ops {
   "approvals.list": { input: ApprovalsList; output: Approval[] };
   /** Look at an edited request (read) */
   "approvals.preview": { input: EditedRequest; output: Facts };
+  /** Turn off audit forwarding (admin) */
+  "audit.forwarding_disable": { input: Empty; output: Done };
+  /** Turn on audit forwarding (admin) */
+  "audit.forwarding_enable": { input: Enable; output: Done };
+  /** Check audit forwarding (admin) */
+  "audit.forwarding_status": { input: Empty; output: Status };
   /** Check a backup (write) */
   "backups.check": { input: ABackup; output: BackupCopy };
   /** Backups (read) */
@@ -18573,7 +18648,7 @@ export interface Ops {
   /** See the page (read) */
   "browser.snapshot": { input: TabIn; output: SnapshotOut };
   /** Browser status (read) */
-  "browser.status": { input: Empty2; output: Status };
+  "browser.status": { input: Empty2; output: Status2 };
   /** Steps taken in a tab (read) */
   "browser.steps": { input: TabIn; output: Step2[] };
   /** Stop the browser (write) */
@@ -18703,7 +18778,7 @@ export interface Ops {
   /** Decide the next step of the move (write) */
   "careers.cutover_decide": { input: Decide2; output: Cutover };
   /** Look after people from here (write) */
-  "careers.cutover_enable": { input: Enable; output: Cutover };
+  "careers.cutover_enable": { input: Enable2; output: Cutover };
   /** Write what the old service has to know (write) */
   "careers.cutover_export": { input: Export; output: Exported3 };
   /** Go back to the old service (write) */
@@ -18981,7 +19056,7 @@ export interface Ops {
   /** Start a task in the selected app (write) */
   "computer.start_task": { input: ComputerTask; output: ComputerTaskStarted };
   /** Computer control status (read) */
-  "computer.status": { input: Empty3; output: Status2 };
+  "computer.status": { input: Empty3; output: Status3 };
   /** Stop computer control now (write) */
   "computer.stop": { input: Empty3; output: Done3 };
   /** Stop computer control in every workspace (write) */
@@ -19202,6 +19277,10 @@ export interface Ops {
   "conversations.archive": { input: ById; output: Conversation };
   /** Branch a conversation (write) */
   "conversations.branch": { input: ConversationBranch; output: Conversation };
+  /** Read your thread cart (read) */
+  "conversations.cart": { input: ThreadCart; output: CartEntry[] };
+  /** Change a quantity in your thread cart (write) */
+  "conversations.cart_quantity": { input: CartQuantity; output: CartEntry[] };
   /** Find new messages in a group chat (read) */
   "conversations.catch_up": { input: ById; output: GroupCatchUp };
   /** See team chat settings (read) */
@@ -19774,6 +19853,10 @@ export interface Ops {
   "messages.post_automated_update": { input: PostUpdate; output: UpdateReceipt };
   /** Post to the team without asking an agent (write) */
   "messages.post_to_team": { input: TeamPost; output: Message };
+  /** Load a product photo (fetch) */
+  "messages.product_photo": { input: ProductPhoto; output: string };
+  /** Read a product comparison (read) */
+  "messages.products": { input: ProductComparisonRead; output: ProductCard[] };
   /** Messages waiting their turn (read) */
   "messages.queue": { input: QueueOf; output: QueuedMessage[] };
   /** Take a message out of the queue (write) */
