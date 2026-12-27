@@ -128,7 +128,7 @@ async fn call(ctx: &Ctx, name: &str, input: Value) -> Value {
     ctx.call(name, input).await.unwrap_or_else(|err| panic!("{name}: {err:?}"))
 }
 
-fn counts(k: &Kernel, id: &str) -> (usize, usize) {
+fn counts(k: &Kernel, id: &str) -> (i64, i64) {
     k.db()
         .read(|db| {
             let logs =
