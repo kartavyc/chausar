@@ -905,9 +905,9 @@
       },
       {
         "id": "OB-computer_use-011",
-        "status": "missing",
-        "file": "ui/tests/e2e/chrome-panel.spec.ts",
-        "note": "The Chrome panel pairs a workspace and can be revoked. No separate, locally controlled grant to use an existing signed-in window was found. Revocation must close existing attachments as well as block new ones."
+        "status": "partial",
+        "file": "crates/server/tests/devices/chrome.rs",
+        "note": "A local owner can allow the Chrome panel or revoke its open connections and unused codes across workspaces. Older panels need an update and new pairing. This permits sharing reviewed tab text only. It does not attach a general computer control driver to a signed-in profile."
       },
       {
         "id": "OB-computer_use-012",

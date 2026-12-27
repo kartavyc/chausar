@@ -25,7 +25,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 | [NVIDIA NOCA](https://docs.nvidia.com/noca/docs/overview) | Select the target computer explicitly for a task. | agent-computers | Ensure a host can see, decline and stop a remote session. |
 | [Hafez desktop tasks](https://x.com/a_hafez12/status/2136872987408183405) | Start a computer task without losing the conversation or changing permissions. | computer-home | Check takeover on another machine with a separate identity. |
 | [Riley Brown](https://x.com/rileybrown/status/2137069986057175453) | Pick the right model and keep a record of which one answered. | chat-model | Recheck model access after a change of account or plan. |
-| [Yahia’s browser example](https://x.com/mynameisyahia/status/2136600493916889221) | Read page text and return to the interactive tab. | browser-reader, browser-elements | Check that navigation invalidates an old selection and that forms remain private. |
+| [Yahia’s browser example](https://x.com/mynameisyahia/status/2136600493916889221) | Read page text and return to the interactive tab. | browser-reader, browser-elements, chrome-panel | Check that navigation invalidates an old selection and that forms remain private. |
 | [Omar’s workflow example](https://x.com/omarships/status/2136969224690217046) | See completed work, who handled it and the evidence behind it. | work-overview | Distinguish a finished task from independently reviewed work. |
 | [Codez on verification](https://x.com/0xcodez/status/2136936459206623630) | Inspect a claim before accepting a result. | agent-finish, chat-deliverable | Change the inputs, cancel or interrupt the task, then repeat the check. |
 | [Ryan Darani on search](https://x.com/searchforryan/status/2136773531077599253) | Choose a destination and review suggested internal links. | content-links | Inspect relevance and placement before applying edits. |
@@ -36,7 +36,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, browser-site-reset, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
+| [OpenBot source](https://github.com/openbot-hub/openbot) | Take over a browser tab, preview a project and select a linked phone chat for import. | chat-browser, browser-elements, browser-sites, chrome-panel, browser-site-reset, app-studio, whatsapp-device, chat-gmail | Check a real linked device and review access after changing projects. |
 | [OpenBot product](https://open.bot) | Preview the first request, choose a specialist and review a scheduling conflict from chat. | first-choice, first-start, provider-discovery, specialists, home-arrival | Check time to first useful result for a new user. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Schedule work and identify which run produced a result. | workflow-history, routine-history, check-in-ai | Recheck a missed run after physical sleep and a time zone change. |
 | [Codex](https://github.com/openai/codex) | Steer the current turn without releasing other queued work. | chat-queue-steer | Recover the same task after provider interruption. |

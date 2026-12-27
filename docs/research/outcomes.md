@@ -97,6 +97,8 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
 | Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
 | Chat → Model | Change models while other messages wait. Preserve existing work and the original model on its replies. | chat-model | 7 | pick.png next-model.png |
+| Browser → Chrome panel | Install a test panel, pair a single workspace and review tab text. Disconnect the panel and test that old requests cannot reconnect. Keep separate profiles available. | chrome-panel | 3 | review.png reply.png |
+| Browser → Site permissions | Change what an agent can do on a site from a live tab and then from its browser profile. Verify that both show the same rule. | browser-sites | 1 | |
 | Browser → Clear one site | Cancel once, then confirm the exact site and selected profile. Verify that cancellation keeps the cookie and confirmation reloads the tab without it. | browser-site-reset | 1 | |
 | Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. | browser-elements | 4 | picker.png phone-hi.png |
 | Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
