@@ -160,3 +160,42 @@ async fn a_queued_message_becomes_unread_only_after_delivery_and_a_branch_starts
     counts(&d.owner(), &id(&branch), 1, 2).await;
     counts(&member(&d, "dev_new"), &id(&branch), 2, 2).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn filtered_chats_attribute_unread_replies_to_the_author_for_each_reader() {
+    let d = Desk::new(Scripted::echo()).await;
+    let (a, b) = (d.agent("Asha").await, d.agent("Bela").await);
+    let group = id(&d.ok("conversations.create", json!({"agent_ids":[a,b]})).await);
+    let side = id(&d.ok("conversations.create", json!({"parent_id":group,"agent_ids":[a]})).await);
+    send(&d.owner(), &side, "Check the cover").await;
+    d.ok("conversations.update", json!({"id":side,"agent_ids":[b]})).await;
+    let teammate = member(&d, "dev_reader");
+    for agent in [&b, &a] {
+        let sent = d.ok("messages.send", json!({"conversation_id":group,"text":"Review","to":[agent]})).await;
+        d.until(&text(&sent, "run_id"), "done").await;
+        if agent == &b {
+            teammate.call(READ, json!({"id":group})).await.unwrap();
+        }
+    }
+
+    let filter = json!({"agent_id":b});
+    let owner = d.ok("conversations.list", filter.clone()).await;
+    let chats = owner.as_array().unwrap();
+    let shared = chats.iter().find(|c| c["id"] == group).unwrap();
+    assert_eq!(shared["preview_sender"]["agent_id"], a);
+    assert_eq!(shared["unread_from_agent"], b);
+    let reassigned = chats.iter().find(|c| c["id"] == side).unwrap();
+    assert_eq!(reassigned["unread"], 1);
+    assert!(reassigned.get("unread_from_agent").is_none());
+
+    let other = teammate.call("conversations.list", filter.clone()).await.unwrap();
+    let shared = other.as_array().unwrap().iter().find(|c| c["id"] == group).unwrap();
+    assert!(shared["unread"].as_u64().unwrap() > 0);
+    assert!(shared.get("unread_from_agent").is_none());
+    let system = d.owner().with_actor(Actor::system("fixture"));
+    let rows = system.call("conversations.list", filter.clone()).await.unwrap();
+    assert!(rows.as_array().unwrap().iter().all(|row| row.get("unread_from_agent").is_none()));
+    assert_eq!(d.ok("conversations.list", filter).await, owner);
+    assert_eq!(d.ok("agents.get", json!({"id":b})).await["unread"], 1);
+    assert_eq!(teammate.call("agents.get", json!({"id":b})).await.unwrap()["unread"], 0);
+}

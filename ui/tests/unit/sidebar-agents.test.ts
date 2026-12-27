@@ -134,8 +134,14 @@ describe("agent chat selection without access to browser or run details", () => 
 
   it("ignores visible panes and other agents’ group replies, breaking ties by ID", async () => {
     const chats = [
-      makeChat({ id: "main", title: "Here", last_at: 500, unread: 1 }),
-      makeChat({ id: "beside", title: "Visible", last_at: 400, unread: 1 }),
+      makeChat({ id: "main", title: "Here", last_at: 500, unread: 1, unread_from_agent: selection.agent }),
+      makeChat({
+        id: "beside",
+        title: "Visible",
+        last_at: 600,
+        unread: 1,
+        unread_from_agent: selection.agent,
+      }),
       makeChat({
         id: "group",
         title: "Team",
@@ -145,17 +151,56 @@ describe("agent chat selection without access to browser or run details", () => 
         agent_ids: ["agt_1", "agt_2"],
         preview_sender: { kind: "agent", agent_id: "agt_2" },
       }),
-      makeChat({ id: "a", title: "Pinned", pinned: true, unread: 2 }),
-      makeChat({ id: "b", title: "Latest", unread: 1 }),
+      makeChat({ id: "a", title: "Pinned", pinned: true, unread: 2, unread_from_agent: selection.agent }),
+      makeChat({ id: "b", title: "Latest", unread: 1, unread_from_agent: selection.agent }),
     ];
-    const result = await pickAgentChat(reader, chats, { ...selection, main: "main", beside: "beside" });
+    const result = await pickAgentChat(reader, chats, {
+      ...selection,
+      active: "agt_2",
+      main: "main",
+      beside: "beside",
+    });
     expect(result?.id).toBe("b");
+  });
+
+  it("prefers an unread group reply even when someone else wrote the preview", async () => {
+    const chats = [
+      makeChat({ id: "main", title: "Here", last_at: 500 }),
+      makeChat({
+        id: "group",
+        title: "Team",
+        last_at: 300,
+        kind: "group",
+        agent_ids: [selection.agent, "agt_2"],
+        unread: 2,
+        unread_from_agent: selection.agent,
+        preview_sender: { kind: "agent", agent_id: "agt_2" },
+      }),
+      makeChat({ id: "old", title: "Older reply", unread: 1, unread_from_agent: selection.agent }),
+    ];
+    expect((await pickAgentChat(reader, chats, { ...selection, main: "main" }))?.id).toBe("group");
+  });
+
+  it("skips unread messages from the previous agent in a reassigned side chat", async () => {
+    const chats = [
+      makeChat({ id: "main", title: "Here", last_at: 500 }),
+      makeChat({
+        id: "side",
+        title: "Reassigned",
+        last_at: 300,
+        kind: "side",
+        unread: 1,
+        preview_sender: { kind: "agent", agent_id: "agt_2" },
+      }),
+      makeChat({ id: "old", title: "Older reply", unread: 1, unread_from_agent: selection.agent }),
+    ];
+    expect((await pickAgentChat(reader, chats, { ...selection, main: "main" }))?.id).toBe("old");
   });
 
   it("keeps latest selection outside a main chat and preserves the sole visible panel", async () => {
     const active = { ...selection, active: selection.agent };
     const newest = makeChat({ id: "latest", title: "Latest", last_at: 500 });
-    const earlier = makeChat({ id: "old", title: "Unread", unread: 1 });
+    const earlier = makeChat({ id: "old", title: "Unread", unread: 1, unread_from_agent: selection.agent });
     expect(await pickAgentChat(reader, [earlier, newest], active)).toBe(newest);
     expect(await pickAgentChat(reader, [earlier], { ...active, beside: earlier.id })).toBeNull();
   });

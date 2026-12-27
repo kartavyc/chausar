@@ -2825,6 +2825,8 @@ export type Conversation = {
   /** The author of that exact excerpt, independent of the current order of the team. */
   preview_sender?: Sender | null;
   unread: number;
+  /** In an agent-filtered list, the requested agent's ID if this reader has unseen messages from them. */
+  unread_from_agent?: string | null;
   queued: number;
   /** The owner's choice for replies in just this conversation. */
   choice?: Choice | null;

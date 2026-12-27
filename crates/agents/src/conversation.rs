@@ -104,6 +104,9 @@ pub struct Conversation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_sender: Option<Sender>,
     pub unread: u32,
+    /// In an agent-filtered list, the requested agent's ID if this reader has unseen messages from them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread_from_agent: Option<String>,
     pub queued: u32,
     /// The owner's choice for replies in just this conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,6 +176,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         about: r.get::<_, Option<String>>("about")?.and_then(|s| serde_json::from_str(&s).ok()),
         pinned: r.get("pinned")?,
         unread: r.get("unread")?,
+        unread_from_agent: r.get("unread_from_agent")?,
         queued: r.get("queued")?,
         choice: crate::chat_ai::decode(r.get("ai_choice")?)?,
         next_ai: r.get::<_, Option<String>>("next_ai")?.map(|s| serde_json::from_str(&s)).transpose()?,
@@ -185,14 +189,15 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
 }
 const SELECT: &str = "SELECT c.*, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
   AND CASE WHEN ?1 IS NULL THEN m.sender<>'owner' ELSE m.sender<>'person' OR m.device_id IS NULL OR m.device_id NOT IN (SELECT value FROM json_each(?2)) END) AS unread,
-  (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued FROM conversations c
+  (SELECT count(*) FROM queued_messages q WHERE q.conversation_id=c.id AND q.state IN ('waiting','held','after_stop')) AS queued";
+const FROM: &str = "FROM conversations c
   LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1";
 
 pub fn get(c: &Connection, id: &str) -> Result<Conversation> {
     get_for(c, id, None)
 }
 pub(crate) fn get_for(c: &Connection, id: &str, device: Option<&ChatReader>) -> Result<Conversation> {
-    let mut q = c.prepare_cached(&format!("{SELECT} WHERE c.id=?3"))?;
+    let mut q = c.prepare_cached(&format!("{SELECT}, NULL AS unread_from_agent {FROM} WHERE c.id=?3"))?;
     let (cursor, devices) = read_params(device)?;
     let mut rows = q.query(params![cursor, devices, id])?;
     match rows.next()? {
@@ -501,13 +506,23 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 let mut q = db.prepare_cached(&format!(
-                    "{SELECT} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work')
+                    "{SELECT}, CASE WHEN ?8 AND ?6 IS NOT NULL AND EXISTS (
+                        SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id=?6
+                        AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
+                     ) THEN ?6 END AS unread_from_agent
+                     {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work')
                      AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=c.id AND x.agent_id=?6))
                      ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
                 ))?;
                 let current = reader(&c, db)?;
                 let (cursor, devices) = read_params(current.as_ref())?;
-                let mut rows = q.query(params![cursor, devices, ws, i.include_archived, i.include_work, i.agent_id, i.limit.unwrap_or(200).min(1000)])?;
+                // Only people have their own read position. Never expose the owner's
+                // unread authors to an agent or workflow listing its conversations.
+                let human = matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });
+                let mut rows = q.query(params![
+                    cursor, devices, ws, i.include_archived, i.include_work, i.agent_id,
+                    i.limit.unwrap_or(200).min(1000), human,
+                ])?;
                 let mut out: Vec<Conversation> = vec![];
                 while let Some(r) = rows.next()? {
                     out.push(load(db, r)?);

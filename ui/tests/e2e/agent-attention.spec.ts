@@ -39,11 +39,12 @@ async function setup(app: Stage) {
   return { ws, agent, main, side, send, unread, order };
 }
 
-test("reselecting an agent prefers an unseen question, then the newest unread reply and keeps both drafts", async ({
+test("reselecting the visible agent despite another filter prefers an unseen question, then the newest unread reply and keeps both drafts", async ({
   page,
   app,
 }) => {
   const { ws, main, side, send, unread, order } = await setup(app);
+  await app.call("agents.create", { name: "Dev" }, ws);
   const question = await side("Paper colour");
   const older = await side("Old proof");
   const newer = await side("Recent proof");
@@ -58,6 +59,10 @@ test("reselecting an agent prefers an unseen question, then the newest unread re
   await app.open(page, `/chat/${main.id}?panel=conversation:${visible.id}`, ws);
   const primary = page.locator("[data-chat-main] textarea[data-message]");
   const beside = page.locator("[data-panel] textarea[data-message]");
+  const list = page.getByRole("complementary", { name: "Conversations" });
+  await list.getByRole("button", { name: "Filter by agent", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Dev", exact: true }).click();
+  await expect(list.getByRole("button", { name: "Filtered by Dev" })).toBeVisible();
   await primary.fill("Unsent main draft");
   await beside.fill("Keep this only on the side");
   await expect.poll(() => unread(visible)).toBe(0);
