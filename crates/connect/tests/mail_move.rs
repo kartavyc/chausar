@@ -8,6 +8,9 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+#[path = "mail_move/mailbox.rs"]
+mod mailbox;
+
 type Commands = Arc<Mutex<Vec<String>>>;
 
 fn header(uid: u32, original: u32) -> String {
@@ -44,7 +47,10 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                         "* OK [UIDVALIDITY 8] current\r\n* OK [UIDNEXT 91] next\r\n".into()
                     }
                     "SELECT INBOX" if mode == "stale" => "* OK [UIDVALIDITY 22] changed\r\n".into(),
-                    "SELECT INBOX" => "* OK [UIDVALIDITY 7] current\r\n".into(),
+                    "SELECT INBOX" | "EXAMINE INBOX" => "* OK [UIDVALIDITY 7] current\r\n".into(),
+                    "LIST \"\" \"Filed orders\"" => {
+                        "* LIST (\\HasNoChildren) \"/\" \"Filed orders\"\r\n".into()
+                    }
                     _ if cmd.starts_with("UID FETCH ") => {
                         let uid = cmd.split_ascii_whitespace().nth(2).unwrap().parse::<u32>().unwrap();
                         assert!(cmd.ends_with("(UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"));
@@ -76,9 +82,11 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                         "incomplete" => "* OK [COPYUID 8 9:10 91] moved\r\n".into(),
                         _ => String::new(),
                     },
-                    "UID SEARCH UID 10" if matches!(mode, "partial" | "still") => "* SEARCH 10\r\n".into(),
-                    "UID SEARCH UID 10" if mode == "no-source-answer" => String::new(),
-                    "UID SEARCH UID 9" | "UID SEARCH UID 10" => "* SEARCH\r\n".into(),
+                    "UID SEARCH UID 9,10" => match mode {
+                        "partial" | "still" => "* SEARCH 10\r\n".into(),
+                        "no-source-answer" => String::new(),
+                        _ => "* SEARCH\r\n".into(),
+                    },
                     "UID SEARCH HEADER Message-ID \"<item-9@example.test>\"" => "* SEARCH 91\r\n".into(),
                     "UID SEARCH HEADER Message-ID \"<item-10@example.test>\"" => match mode {
                         "old-copy" => "* SEARCH 2\r\n".into(),
@@ -114,10 +122,16 @@ impl Module for Level {
 }
 
 async fn setup(mode: &'static str, level: Autonomy) -> (Kernel, Value, Commands) {
+    let (port, commands) = server(mode).await;
+    let (k, input) = account(port, level).await;
+    (k, input, commands)
+}
+
+/// Two fictional orders filed from the Inbox of an account on the local server at `port`.
+async fn account(port: u16, level: Autonomy) -> (Kernel, Value) {
     let k =
         testkit::kernel(vec![Box::new(chausar_connect::Connect::default()), Box::new(Level(level))]).await;
     let ws = testkit::first_workspace(&k);
-    let (port, commands) = server(mode).await;
     let account = common::ready_connection(&k, "mail", "desk@example.test");
     let ids = k.db().write(|tx| {
         let config = json!({"plain":true,"address":"desk@example.test","imap_host":"127.0.0.1","imap_port":port,"smtp_host":"127.0.0.1"});
@@ -131,7 +145,7 @@ async fn setup(mode: &'static str, level: Autonomy) -> (Kernel, Value, Commands)
         };
         Ok(inbox::ingest::file(tx,&row,&[mail(9),mail(10)])?.new_messages)
     }).unwrap();
-    (k, json!({"connection_id":account,"message_ids":ids,"destination":"Filed orders"}), commands)
+    (k, json!({"connection_id":account,"message_ids":ids,"destination":"Filed orders"}))
 }
 
 #[tokio::test]
@@ -155,7 +169,7 @@ async fn exact_move_mapping_or_new_verified_destination_is_required_for_each_uid
         assert_eq!(owner.call("mail.move", other).await.unwrap_err().code, Code::Conflict);
         let log = commands.lock().unwrap().clone();
         assert_eq!(log.iter().filter(|c| c.starts_with("UID MOVE ")).count(), 1);
-        assert_eq!(log.iter().any(|c| c.starts_with("UID SEARCH UID ")), mode == "fallback");
+        assert_eq!(log.iter().filter(|c| *c == "UID SEARCH UID 9,10").count(), 1);
         k.shutdown().await;
     }
 }
@@ -309,6 +323,157 @@ async fn the_answered_approval_keeps_the_partial_result_and_receipt_for_the_owne
         let receipt = owner.call("receipts.get", json!({"id":receipt_id})).await.unwrap();
         assert_eq!(receipt["state"], state);
         assert_eq!(commands.lock().unwrap().iter().filter(|s| s.starts_with("UID MOVE ")).count(), 1);
+        k.shutdown().await;
+    }
+}
+
+use mailbox::{End, Mailbox, PLAIN, Plays, VIEW, order, serve};
+
+async fn run(state: Mailbox, name: &str) -> (Kernel, Value, Arc<Mutex<Mailbox>>, Commands) {
+    let (port, state, log) = serve(state).await;
+    let (k, mut input) = account(port, Autonomy::Prepare).await;
+    input["destination"] = json!(name);
+    (k, input, state, log)
+}
+
+fn moves(log: &Commands) -> usize {
+    log.lock().unwrap().iter().filter(|c| c.starts_with("UID MOVE ")).count()
+}
+
+// What the owner is told when a move cannot be shown to have happened, and that asking again,
+// with the selection turned round, does not send a second one.
+async fn uncertain(
+    k: &Kernel,
+    input: &Value,
+    log: &Commands,
+    confirmed: &[usize],
+    left: &[usize],
+    case: &str,
+) {
+    let owner = testkit::owner(k);
+    let err = owner.call("mail.move", input.clone()).await.unwrap_err();
+    assert_eq!(err.code, Code::Uncertain, "{case}: {err:?}");
+    let data = err.data.unwrap();
+    let ids = |which: &[usize]| which.iter().map(|&i| input["message_ids"][i].clone()).collect::<Vec<_>>();
+    let sure = data["confirmed"].as_array().unwrap().iter().map(|v| v["message_id"].clone());
+    assert_eq!(sure.collect::<Vec<_>>(), ids(confirmed), "{case}");
+    let others = [0, 1].into_iter().filter(|i| !confirmed.contains(i)).collect::<Vec<_>>();
+    assert_eq!(data["unconfirmed"], json!(ids(&others)), "{case}");
+    assert_eq!(data["still_in_inbox"], json!(ids(left)), "{case}");
+    let mut again = input.clone();
+    again["message_ids"].as_array_mut().unwrap().reverse();
+    again["key"] = json!("another");
+    let again = owner.call("mail.move", again).await.unwrap_err();
+    assert_eq!(again.data.unwrap()["receipt_id"], data["receipt_id"], "{case}");
+    assert_eq!(moves(log), 1, "{case}");
+}
+
+fn both() -> Vec<u32> {
+    vec![9, 10]
+}
+
+#[tokio::test]
+async fn a_view_that_already_showed_each_message_confirms_it_once_it_leaves_inbox() {
+    for attribute in ["\\HasNoChildren \\All", "\\Flagged", "\\important"] {
+        for mapping in [false, true] {
+            let plays = Plays { moves: both(), mapping, chatter: true, ..Default::default() };
+            let (k, input, state, log) = run(Mailbox::new(VIEW, attribute, plays).showing(), VIEW).await;
+            let out = testkit::owner(&k).call("mail.move", input.clone()).await.unwrap();
+            assert_eq!(out["moved"][0]["external_id"], "8:41", "{attribute} {mapping}");
+            assert_eq!(out["moved"][1]["external_id"], "8:42", "{attribute} {mapping}");
+            assert!(state.lock().unwrap().inbox.is_empty());
+            assert_eq!(moves(&log), 1);
+            k.shutdown().await;
+        }
+    }
+    // A view that did not yet show them gets new copies, which are proof on their own.
+    let plays = Plays { moves: both(), ..Default::default() };
+    let (k, input, _, _) = run(Mailbox::new(VIEW, "\\Flagged", plays), VIEW).await;
+    let out = testkit::owner(&k).call("mail.move", input).await.unwrap();
+    assert_eq!(out["moved"][0]["external_id"], "8:91");
+    assert_eq!(out["moved"][1]["external_id"], "8:92");
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_old_copy_proves_nothing_without_a_view_the_same_message_and_an_empty_inbox() {
+    let done = |mapping| Plays { moves: both(), mapping, ..Default::default() };
+    // A folder not marked as a view already had copies and received nothing new.
+    for mapping in [false, true] {
+        let state = Mailbox::new(PLAIN, "\\Archive", done(mapping)).showing();
+        let (k, input, _, log) = run(state, PLAIN).await;
+        uncertain(&k, &input, &log, &[], &[], "ordinary folder").await;
+        k.shutdown().await;
+    }
+    // Another message that only shares the first Message-ID.
+    let mut state = Mailbox::new(VIEW, "\\All", Plays { deleted: vec![9], ..done(false) }).showing();
+    state.folder.get_mut(&41).unwrap().size = 7;
+    let (k, input, _, log) = run(state, VIEW).await;
+    uncertain(&k, &input, &log, &[1], &[], "different message").await;
+    k.shutdown().await;
+    // Two candidates in the view.
+    for mapping in [false, true] {
+        let mut state = Mailbox::new(VIEW, "\\All", done(mapping)).showing();
+        state.folder.insert(43, order(9));
+        let (k, input, _, log) = run(state, VIEW).await;
+        let confirmed: &[usize] = if mapping { &[] } else { &[1] };
+        uncertain(&k, &input, &log, confirmed, &[], "two copies").await;
+        k.shutdown().await;
+    }
+    // Deleted by somebody else while we moved: it leaves the view too.
+    let plays = Plays { moves: vec![10], deleted: vec![9], ..Default::default() };
+    let (k, input, _, log) = run(Mailbox::new(VIEW, "\\All", plays).showing(), VIEW).await;
+    uncertain(&k, &input, &log, &[1], &[], "deleted").await;
+    k.shutdown().await;
+    // The view still shows it, but so does Inbox.
+    let plays = Plays { moves: vec![9], ..Default::default() };
+    let (k, input, _, log) = run(Mailbox::new(VIEW, "\\All", plays).showing(), VIEW).await;
+    uncertain(&k, &input, &log, &[0], &[1], "retained in view").await;
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_message_still_in_inbox_is_never_reported_as_moved() {
+    for mapping in [false, true] {
+        // The server answers OK and does nothing.
+        let (k, input, _, log) =
+            run(Mailbox::new(PLAIN, "", Plays { mapping, ..Default::default() }), PLAIN).await;
+        uncertain(&k, &input, &log, &[], &[0, 1], "ignored").await;
+        k.shutdown().await;
+        // It copies the second message, and may even map it, but does not remove it.
+        let plays = Plays { moves: vec![9], copies: vec![10], mapping, chatter: true, ..Default::default() };
+        let (k, input, _, log) = run(Mailbox::new(PLAIN, "", plays), PLAIN).await;
+        uncertain(&k, &input, &log, &[0], &[1], "copied only").await;
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_refused_or_lost_answer_confirms_nothing_and_looks_at_inbox_without_moving_again() {
+    for end in [End::Refused, End::Dropped] {
+        for (taken, left) in [(vec![], vec![0, 1]), (vec![9], vec![1]), (both(), vec![])] {
+            let plays = Plays { moves: taken, end, ..Default::default() };
+            let (k, input, _, log) = run(Mailbox::new(PLAIN, "", plays), PLAIN).await;
+            uncertain(&k, &input, &log, &[], &left, "refused or lost").await;
+            let log = log.lock().unwrap().clone();
+            assert_eq!(log.iter().filter(|c| *c == "EXAMINE INBOX").count(), 1, "{log:?}");
+            k.shutdown().await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_line_lost_after_the_answer_keeps_only_what_the_server_mapped() {
+    for mapping in [false, true] {
+        let plays = Plays { moves: both(), mapping, end: End::DoneThenDropped, ..Default::default() };
+        let (k, input, _, log) = run(Mailbox::new(PLAIN, "", plays), PLAIN).await;
+        if mapping {
+            let out = testkit::owner(&k).call("mail.move", input).await.unwrap();
+            assert_eq!(out["moved"].as_array().unwrap().len(), 2);
+            assert_eq!(moves(&log), 1);
+        } else {
+            uncertain(&k, &input, &log, &[], &[], "lost before the check").await;
+        }
         k.shutdown().await;
     }
 }
