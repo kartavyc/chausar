@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod computer;
 mod ops;
 pub(crate) mod request;
 mod route;
@@ -612,6 +613,9 @@ pub fn answer_again(tx: &Tx, ws: &str, actor: &Actor, id: &str) -> Result<()> {
     let c = conversation::in_workspace(tx, ws, &m.conversation_id)?;
     let text = plain(&m.parts);
     let who = speakers(tx, &c, &text, &[], m.reply_to.as_deref(), None)?;
+    if computer::marked(tx, id)? {
+        return Err(computer::changed());
+    }
     let pin = request::previous(tx, &c, id, actor, &who)?;
     for a in who {
         let n = NewRun::new(&c.id, &a, RunKind::Chat, &text, actor).input(

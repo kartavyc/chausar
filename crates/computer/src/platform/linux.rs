@@ -28,6 +28,11 @@ fn unverified(what: &str) -> Error {
 }
 
 impl Computer for Linux {
+    fn process_start(&self, pid: i32) -> Option<u64> {
+        // Field 22 follows the parenthesized command, which may contain spaces or ')'.
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()
+    }
     fn permissions(&self) -> Permissions {
         let mut guidance = vec![];
         let display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());

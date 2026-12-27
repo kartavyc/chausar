@@ -70,8 +70,9 @@ impl Hand {
                 tools: run::get(c, run_id).ok().and_then(|r| r.tools),
                 by,
                 agents: of_run(c, agent_id, run_id)?,
-                computer_blocked: c
-                    .query_row(
+                // A helper, task or join must never shed a one-run app restriction.
+                computer_blocked: crate::queue::computer::restricted(c, run_id)?
+                    || c.query_row(
                         "SELECT computer_blocked FROM runs WHERE id=? AND agent_id=?",
                         params![run_id, agent_id],
                         |r| r.get(0),

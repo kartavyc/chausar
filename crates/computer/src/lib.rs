@@ -18,6 +18,7 @@ pub mod pictures;
 pub mod platform;
 pub mod safety;
 mod sessions;
+mod task;
 pub mod verdict;
 mod view;
 pub mod watch;
@@ -70,6 +71,7 @@ impl Module for ComputerModule {
         s.provide(Arc::new(Shortcut(Default::default())));
         ops::register(s);
         sessions::register(s);
+        task::register(s);
         view::register(s);
         activity::register(s);
     }

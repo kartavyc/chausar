@@ -135,7 +135,19 @@ fn keycode(k: &str) -> Option<u16> {
     })
 }
 
+fn identify(pid: i32, name: String) -> App {
+    let path = app_path(pid);
+    let bundle_id = path.as_deref().and_then(bundle_of);
+    App { pid, name, bundle_id, path }
+}
+
 impl Computer for Mac {
+    fn process_start(&self, pid: i32) -> Option<u64> {
+        sys::process_start(pid)
+    }
+    fn targets_keyboard(&self) -> bool {
+        true
+    }
     fn permissions(&self) -> Permissions {
         let control = sys::accessibility_trusted();
         let screen = sys::screen_capture_allowed();
@@ -157,14 +169,14 @@ impl Computer for Mac {
                 seen.entry(window.pid).or_insert(window.app);
             }
         }
-        Ok(seen
+        Ok(seen.into_iter().map(|(pid, name)| identify(pid, name)).collect())
+    }
+
+    fn open_app(&self, pid: i32) -> Result<Option<App>> {
+        Ok(sys::windows()
             .into_iter()
-            .map(|(pid, name)| {
-                let path = app_path(pid);
-                let bundle_id = path.as_deref().and_then(bundle_of);
-                App { pid, name, bundle_id, path }
-            })
-            .collect())
+            .find(|(w, _)| w.layer == 0 && w.pid == pid)
+            .map(|(w, _)| identify(pid, w.app)))
     }
 
     fn windows(&self) -> Result<Vec<Window>> {

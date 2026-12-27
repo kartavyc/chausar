@@ -7,7 +7,7 @@ import type { DraftStore } from "@/features/chat/drafts";
 import { t } from "@/i18n";
 import { Dialog, IconButton, useStore } from "@/kit";
 import { usePlace } from "@/shell/router";
-import { Start } from "./start";
+import { Start, type Selection } from "./start";
 import { useComputerSessions } from "./session";
 
 const needed = ["computer.apps", "computer.tree", "computer.release"];
@@ -36,7 +36,7 @@ type Props = {
   agent?: Agent;
   conversation?: Conversation;
   disabled: boolean;
-  send: (scope: string, id: string) => Promise<void>;
+  send: (selection: Selection, id: string) => Promise<void>;
 };
 
 /** A computer request belongs to this draft and this recipient. Never
@@ -52,6 +52,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
     "agents.get",
     "conversations.get",
     "computer.status",
+    "computer.start_task",
     "computer.sessions",
     "computer.apps",
     "computer.allow_app",
@@ -134,7 +135,7 @@ export function ChatComputer({ draft, agent, conversation, disabled, send }: Pro
               issue: textIssue,
               recipient: agentName(agent),
               check: () => check(agent),
-              send: (scope) => send(scope, agent.id),
+              send: (selection) => send(selection, agent.id),
             }}
           />
         ))}

@@ -1,11 +1,14 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        let process = "src/platform/process.c";
+        println!("cargo:rerun-if-changed={process}");
         let source = "src/platform/capture.m";
         println!("cargo:rerun-if-changed={source}");
         // cc otherwise uses the build SDK as the minimum OS and folds
         // away availability checks, even for a binary that supports older Macs.
         println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
         let minimum = std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "11.0".into());
+        cc::Build::new().env("MACOSX_DEPLOYMENT_TARGET", &minimum).file(process).compile("chausar_process");
         let mut build = cc::Build::new();
         build
             .env("MACOSX_DEPLOYMENT_TARGET", minimum)

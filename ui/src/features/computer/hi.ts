@@ -94,8 +94,8 @@ export const hi = {
     "सिर्फ़ टेक्स्ट वाला ड्राफ़्ट इस्तेमाल करें। कंप्यूटर पर काम शुरू करने से पहले संलग्न चीज़ें या जवाब अलग रख दें।",
   "Remove mentions and slash commands so the task goes only to the selected agent.":
     "काम सिर्फ़ चुने हुए एजेंट को भेजने के लिए मेंशन और स्लैश कमांड हटा दें।",
-  "Edits stay in this chat’s draft. Sending adds instructions to use only this app, then release control.":
-    "बदलाव इसी चैट के ड्राफ़्ट में रहते हैं। भेजने पर केवल इसी ऐप के इस्तेमाल और फिर नियंत्रण छोड़ने का निर्देश जुड़ता है।",
+  "Edits stay in this chat’s draft. Sending limits computer control to the selected app.":
+    "बदलाव इसी चैट के ड्राफ़्ट में रहते हैं। भेजने पर कंप्यूटर नियंत्रण सिर्फ़ चुने गए ऐप तक सीमित रहेगा।",
   "Computer in use in {workspace}": "{workspace} में कंप्यूटर इस्तेमाल हो रहा है",
   "Manage in {workspace}": "{workspace} में काम संभालें",
   "Stop computer control in every workspace": "सभी वर्कस्पेस में कंप्यूटर नियंत्रण रोकें",
@@ -124,8 +124,6 @@ export const hi = {
     "ऐप खोलकर सूची फिर से देखें। बंद करने तक अनुमति बनी रहती है।",
   "Saved access": "सहेजी गई अनुमति",
   "Access changed. Check the app and try again.": "अनुमति बदली है। ऐप जाँचकर फिर कोशिश करें।",
-  "Use computer controls only in the selected open app (process {pid}). Check it is still allowed before acting. Stop if it closes or another app is needed. Release control when finished.":
-    "सिर्फ़ चुने गए खुले ऐप (प्रक्रिया {pid}) में कंप्यूटर इस्तेमाल करें। काम शुरू करने से पहले अनुमति जाँचें। ऐप बंद हो जाए या किसी और ऐप की ज़रूरत हो तो रुक जाएँ। काम पूरा होने पर नियंत्रण छोड़ दें।",
   "Tasks run on {computer}. Only apps you allow in Settings are available.":
     "काम {computer} पर चलते हैं। सिर्फ़ सेटिंग में अनुमति पाए ऐप उपलब्ध हैं।",
   "Computer control is stopped. Allow it again in Settings.":
@@ -183,8 +181,8 @@ export const hi = {
   "Read the controls": "बटन और खाने पढ़े",
   "Took a picture": "तस्वीर ली",
   "Handed back": "वापस सौंपा",
-  "This tells Chausar which app to use. To limit access to this app, turn off the others in Settings.":
-    "इससे चौसर को पता चलता है कि किस ऐप में काम करना है। सिर्फ़ इसी ऐप तक पहुँच रखने के लिए सेटिंग में दूसरे ऐप बंद करें।",
+  "This task can use only the selected app. If you reopen it, start a new task.":
+    "इस काम के लिए सिर्फ़ चुना हुआ ऐप इस्तेमाल होगा। ऐप फिर से खोलने पर नया काम शुरू करें।",
   "Hand back lets Chausar use allowed apps again. It does not resend your request or restart a finished task.":
     "वापस सौंपने पर चौसर फिर से अनुमत ऐप इस्तेमाल कर सकेगा। आपका अनुरोध दोबारा नहीं भेजा जाएगा और पूरा काम फिर शुरू नहीं होगा।",
   "Press Escape twice within one second to stop in every workspace.":

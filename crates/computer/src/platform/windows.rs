@@ -37,6 +37,13 @@ fn unverified(what: &str) -> Error {
 }
 
 impl Computer for Windows {
+    fn process_start(&self, pid: i32) -> Option<u64> {
+        ps(&format!("(Get-Process -Id {pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
     fn windows_session(&self) -> Option<Session> {
         #[cfg(target_os = "windows")]
         return Some(session::current());

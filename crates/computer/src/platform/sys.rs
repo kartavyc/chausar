@@ -16,6 +16,16 @@ use core_foundation::string::{CFString, CFStringRef};
 use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use std::ffi::c_void;
 
+unsafe extern "C" {
+    fn chausar_process_start(pid: i32) -> u64;
+}
+
+pub fn process_start(pid: i32) -> Option<u64> {
+    // SAFETY: a scalar PID in, a scalar timestamp or zero out.
+    let stamp = unsafe { chausar_process_start(pid) };
+    (stamp != 0).then_some(stamp)
+}
+
 type AXError = i32;
 const AX_OK: AXError = 0;
 const AX_VALUE_CGPOINT: u32 = 1;

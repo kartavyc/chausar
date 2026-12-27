@@ -44,10 +44,12 @@ import { AttachmentTray, useAttachments } from "./attachments";
 import { draftStore, hasContents, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
 import { recoverRejected } from "./draft-recovery";
 import { DraftTools } from "./draft-tools";
+import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
+  computer?: Selection;
   text: string;
   files: string[];
   expect_files?: MessageSend["expect_files"];
@@ -308,7 +310,7 @@ export function Composer({
   const sideBlocked =
     side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
   const waiting = !side && checkingRecipient;
-  const send = async (other = false, computer?: { scope: string; id: string }) => {
+  const send = async (other = false, computer?: { selection: Selection; id: string }) => {
     if (
       waiting ||
       draftSource.get().home !== home ||
@@ -340,7 +342,7 @@ export function Composer({
       const attached = computer ? { files: [] } : await attachments();
       const scope = tab
         ? await mentionText(call, tab, workspace.id, target?.id, signal, conversationId)
-        : computer?.scope;
+        : undefined;
       await onSend({
         text: scope ? text.trim() + "\n\n" + scope : text.trim(),
         ...attached,
@@ -348,7 +350,7 @@ export function Composer({
         ...(tab
           ? { to: [tab.agent] }
           : computer
-            ? { to: [computer.id] }
+            ? { to: [computer.id], computer: computer.selection }
             : suggest.pin
               ? { to: [suggest.pin.agent], skills: [suggest.pin.id], expect_skills: [suggest.pin.revision] }
               : suggest.tool
@@ -364,6 +366,7 @@ export function Composer({
         if (!hasContents(next) && !next.choice) restore(draftSource, outgoing);
         else draftSource.set((d) => recoverRejected(d, outgoing));
       } else if (scratch) restore(draftSource, outgoing);
+      if (computer) throw e;
       toastError(asError(e));
     } finally {
       setSending(false);
@@ -584,7 +587,7 @@ export function Composer({
                     conversation={conversation}
                     agent={target}
                     disabled={sending || !!voice.mode || talking}
-                    send={(scope, id) => send(false, { scope, id })}
+                    send={(selection, id) => send(false, { selection, id })}
                   />
                 </>
               )}

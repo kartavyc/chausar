@@ -175,6 +175,11 @@ impl Drop for Pending<'_> {
 
 /// Before asking for permission, including direct send, delete and launch calls.
 pub(crate) async fn ready(c: Ctx, v: Value) -> Result<()> {
+    if crate::task::current(&c)?.is_some() {
+        let i = serde_json::from_value::<crate::ops::ActIn>(v.clone())?;
+        crate::task::action(&c, crate::ops::do_of(&v), &i)?;
+        crate::task::apps(&c, crate::ops::native(&c)?, Some(i.pid)).await?;
+    }
     let access = Access::start(&c)?;
     if access.0.is_none() {
         return Ok(());

@@ -81,6 +81,29 @@ pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
 
+/// The host validates the open process, then agents binds it to a fresh chat
+/// run in the same transaction. The opaque instance never conveys a grant.
+#[derive(Deserialize, JsonSchema)]
+pub struct ComputerTask {
+    pub conversation_id: String,
+    pub agent_id: String,
+    pub text: String,
+    pub pid: i32,
+    pub instance: String,
+    pub revision: i64,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct ComputerTaskStarted {
+    pub message_id: String,
+    pub run_id: String,
+}
+
+pub struct ComputerTasks {
+    pub start: fn(&crate::Tx, &str, ComputerTask) -> Result<ComputerTaskStarted>,
+    pub selection: fn(&Connection, &str, &Actor) -> Result<Option<String>>,
+}
+
 /// A read-only view of current work, supplied by agents. Only the agent module
 /// reads run state. The workflow matches both the request and the step.
 pub struct AgentWaits(pub fn(&Ctx, &Connection) -> Result<HashMap<String, AgentWait>>);

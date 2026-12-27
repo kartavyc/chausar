@@ -60,6 +60,7 @@ pub(crate) fn check(c: &Ctx) -> Result<()> {
     let ws = c.workspace()?;
     c.read(|db| {
         automatic(c, db, ws)?;
+        crate::task::selected(c, db, ws)?;
         if !matches!(c.actor, Actor::Owner | Actor::System { .. }) {
             available(c, db, ws)?;
         }
@@ -91,12 +92,12 @@ pub(crate) fn allowed(db: &Connection, ws: &str, key: &str) -> Result<bool> {
 
 /// Claim the computer, or extend the hold only for a real app interaction.
 /// Looking at status and listing sessions never count as activity.
-pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str) -> Result<i64> {
+pub(crate) fn touch(c: &Ctx, ws: &str, key: &str, app: &str, pid: Option<i32>) -> Result<i64> {
     let id = control_id(ws);
     let (start, revision) = c.write(|tx| {
         automatic(c, tx, ws)?;
         available(c, tx, ws)?;
-        if !allowed(tx, ws, key)? {
+        if !allowed(tx, ws, key)? || crate::task::selected(c, tx, ws)?.is_some_and(|p| !p.matches(key, pid)) {
             return Err(Error::new(Code::Denied, "The owner has not allowed that app."));
         }
         let (state, was): (String, Option<String>) =
@@ -139,6 +140,7 @@ pub(crate) fn still(c: &Ctx, ws: &str, key: &str, revision: i64) -> Result<()> {
     c.read(|db| {
         automatic(c, db, ws)?;
         available(c, db, ws)?;
+        crate::task::selected(c, db, ws)?;
         let held: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM computer_control
              WHERE workspace_id=?1 AND state='agent' AND (?2 IS NULL OR agent_id=?2)
@@ -192,6 +194,7 @@ fn stop_all(c: &Ctx) -> Result<()> {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut stopped = vec![];
         for ws in ids {
+            crate::task::revoke(&c.k, &ws, None);
             let id = control_id(&ws);
             tx.execute(
                 "INSERT OR IGNORE INTO computer_control(id,workspace_id,state,updated_at)

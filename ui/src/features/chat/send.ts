@@ -17,7 +17,7 @@ function confirmsFirst(
 ) {
   // The transcript deliberately omits account bindings and skill revisions.
   // Identical words from another owner window cannot prove this request was accepted.
-  if (draft.requested_tool || draft.skills?.length) return false;
+  if (draft.computer || draft.requested_tool || draft.skills?.length) return false;
   if (
     !history.length ||
     history.length >= recoveryLimit ||
@@ -44,6 +44,38 @@ function confirmsFirst(
       expected.version === part.version &&
       expected.sha256 === part.sha256
     );
+  });
+}
+
+// A computer task must never fall back to an ordinary send, even on older hosts.
+export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversation, d: Draft) {
+  if (d.computer) {
+    const agent = d.to[0] ?? c.agent_ids[0];
+    if (!agent || c.kind !== "direct" || c.agent_ids.length !== 1 || agent !== c.agent_ids[0])
+      throw new EngineError({
+        code: "conflict",
+        message: t("The chat, agent or draft changed. Review the task before sending."),
+      });
+    await call("computer.start_task", {
+      conversation_id: c.id,
+      agent_id: agent,
+      text: d.text,
+      ...d.computer,
+    });
+    return;
+  }
+  return call("messages.send", {
+    conversation_id: c.id,
+    expected_agents: c.kind === "group" ? c.agent_ids : undefined,
+    text: d.text,
+    files: d.files,
+    skills: d.skills,
+    expect_skills: d.expect_skills,
+    requested_tool: d.requested_tool,
+    expect_files: d.expect_files,
+    mode: d.mode,
+    reply_to: d.reply_to,
+    to: c.kind === "group" ? [] : d.to,
   });
 }
 
@@ -139,16 +171,7 @@ export function useStartChat() {
       // A voice session may have ended while a new room or its AI was being prepared.
       signal?.throwIfAborted();
       try {
-        await call("messages.send", {
-          conversation_id: c.id,
-          text: d.text,
-          files: d.files,
-          skills: d.skills,
-          expect_skills: d.expect_skills,
-          requested_tool: d.requested_tool,
-          expect_files: d.expect_files,
-          to: c.kind === "group" ? [] : d.to,
-        });
+        await sendDraft(call, c, d);
       } catch (e) {
         // A lost acknowledgement is not a rejection. Never erase a conversation that could
         // already contain the message, or automatically send a second copy after reconnect.

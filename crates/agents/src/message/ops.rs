@@ -141,7 +141,11 @@ pub(crate) fn register(s: &mut Setup) {
                     )?;
                     let mut parts = vec![Part::text(text.clone())];
                     parts.extend(m.parts.into_iter().filter(|p| !matches!(p, Part::Text { .. })));
-                    let key = crate::queue::request::part_key(tx, &i.id)?;
+                    let key = if crate::queue::computer::marked(tx, &i.id)? {
+                        Some(crate::queue::computer::MARK.into())
+                    } else {
+                        crate::queue::request::part_key(tx, &i.id)?
+                    };
                     tx.execute("DELETE FROM message_parts WHERE message_id=?", [&i.id])?;
                     for (index, p) in parts.iter().enumerate() {
                         append(tx, &i.id, if index == 0 { key.as_deref() } else { None }, p)?;

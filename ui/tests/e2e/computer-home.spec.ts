@@ -4,8 +4,15 @@ import type { Page } from "@playwright/test";
 
 /** Fake only the desktop boundary. Never enumerate the developer's open windows or move their pointer. */
 async function desktop(page: Page) {
-  const fixture = { pid: 42, key: "local.fixture", name: "Field Notes", allowed: true };
+  const fixture = {
+    instance: "fictional-process",
+    pid: 42,
+    key: "local.fixture",
+    name: "Field Notes",
+    allowed: true,
+  };
   const state = {
+    fixture,
     staleAgent: false,
     sharedDuringReview: false,
     control: true,
@@ -28,6 +35,14 @@ async function desktop(page: Page) {
               ? [fixture, { ...fixture, name: "Private", pid: 88, key: "other", blocked: "Private app" }]
               : [],
           }),
+        );
+      }
+      if (f.op === "computer.start_task") {
+        state.sends.push(String(raw));
+        // Never ask the host to inspect a real PID. Engine tests cover the
+        // transaction and native boundary with two fictional applications.
+        return socket.send(
+          JSON.stringify({ id: f.id, ok: { message_id: "msg_fixture", run_id: "run_fixture" } }),
         );
       }
       if (f.op === "messages.send") state.sends.push(String(raw));
@@ -91,14 +106,26 @@ test("Home starts a computer request without changing access or discarding the m
   await dialog.getByRole("button", { name: "Start in chat" }).click();
   await expect(dialog.getByText(/Access changed/)).toBeVisible();
   expect(env.sends).toHaveLength(0);
+  env.fixture.instance = "reopened-process";
   env.listed = true;
   await dialog.getByRole("button", { name: "Refresh open apps" }).click();
+  await expect(dialog.getByRole("combobox")).toHaveText("Choose");
+  await expect(dialog.getByRole("button", { name: "Start in chat" })).toBeDisabled();
+  await dialog.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Field Notes" }).click();
   await dialog.getByRole("button", { name: "Start in chat" }).click();
   await expect(page).toHaveURL(/\/chat\//);
   expect(env.sends).toHaveLength(1);
   expect(env.sends[0]).toContain("Read the open notes");
-  expect(env.sends[0]).toContain("process 42");
+  expect(JSON.parse(env.sends[0]!)).toMatchObject({
+    op: "computer.start_task",
+    input: { pid: 42, instance: "reopened-process", revision: expect.any(Number) },
+  });
   expect(env.sends[0]).not.toContain("Private");
+  // The fake desktop never starts a real turn. Give its empty chat a title
+  // so we can still verify the return path through Recent chats.
+  const id = JSON.parse(env.sends[0]!).input.conversation_id;
+  await app.call("conversations.update", { id, title: "Delivery dates" }, ws);
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(main.locator("textarea").first()).toHaveValue("Keep this separate");
   await expect(main.getByRole("heading", { name: "Recent chats" })).toBeVisible();
@@ -329,7 +356,10 @@ test("a computer task keeps the selected agent, model and plain draft in this ch
   await expect.poll(async () => (await read()).active.length).toBe(0);
   expect(await read()).toMatchObject({ agent_ids: [agent.id], choice: { model } });
   expect(env.sends[0]).toContain("Find the next deadline in the open note");
-  expect(env.sends[0]).toContain("process 42");
+  expect(JSON.parse(env.sends[0]!)).toMatchObject({
+    op: "computer.start_task",
+    input: { pid: 42, instance: "fictional-process", revision: expect.any(Number) },
+  });
   expect(env.sends[0]).not.toMatch(/local.fixture|Field Notes|Private/);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(draft).toHaveValue("");
@@ -353,6 +383,10 @@ test("a computer task keeps the selected agent, model and plain draft in this ch
   expect(env.sends).toHaveLength(2);
   expect(env.sends[1]).toContain(id);
   expect(env.sends[1]).toContain(agent.id);
+  expect(JSON.parse(env.sends[1]!)).toMatchObject({
+    op: "computer.start_task",
+    input: { pid: 42, instance: "fictional-process", agent_id: agent.id, conversation_id: id },
+  });
   expect(await fresh.call("conversations.list", {}, ws)).toHaveLength(1);
 });
 

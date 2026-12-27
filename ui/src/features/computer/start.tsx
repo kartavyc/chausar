@@ -1,6 +1,7 @@
 import { ArrowUpRight, Monitor, RefreshCw, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { asError, EngineError, useCall, useCurrentServer, useHasAll, useOp } from "@/engine";
+import type { ComputerTask } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, IconButton, Load, Select, Textarea, useStore } from "@/kit";
 import { useComputerSessions } from "./session";
@@ -19,6 +20,7 @@ export function UseComputer() {
   const role = useComputerSessions().data?.view_role;
   const supported = useHasAll([
     "computer.apps",
+    "computer.start_task",
     "computer.status",
     "computer.allow_app",
     "computer.stop",
@@ -36,12 +38,14 @@ export function UseComputer() {
   );
 }
 
+export type Selection = Pick<ComputerTask, "pid" | "instance" | "revision">;
+
 type Chat = {
   draft: DraftStore;
   recipient: string;
   issue: string | null;
   check: () => Promise<boolean>;
-  send: (scope: string) => Promise<void>;
+  send: (selection: Selection) => Promise<void>;
 };
 
 export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
@@ -74,15 +78,15 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
     };
   }, []);
   const options = (idle && apps.isFetchedAfterMount ? (apps.data ?? []) : []).filter(
-    (a) => a.allowed && !a.blocked,
+    (a) => a.allowed && !a.blocked && !!a.instance,
   );
-  const identity = (a: (typeof options)[number]) => JSON.stringify([a.key, a.pid]);
+  const identity = (a: (typeof options)[number]) => JSON.stringify([a.key, a.pid, a.instance]);
   const first = options.length === 1 ? identity(options[0]!) : undefined;
   // Once a destination has been shown it must not follow a changing window list.
   if (first && picked === undefined) pick(first);
   const target = options.find((a) => identity(a) === picked);
   const send = async () => {
-    if (busy || !target || !text.trim() || chat?.issue) return;
+    if (busy || !target?.instance || !text.trim() || chat?.issue) return;
     const before = draft.get();
     if (before.text !== text) return;
     setBusy(true);
@@ -116,17 +120,15 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
           message: t("Access changed. Check the app and try again."),
         });
       }
-      const scope = t(
-        "Use computer controls only in the selected open app (process {pid}). Check it is still allowed before acting. Stop if it closes or another app is needed. Release control when finished.",
-        { pid: String(target.pid) },
-      );
+      const selection = { pid: target.pid, instance: target.instance, revision: now.revision };
       if (chat) {
-        await chat.send(scope);
+        await chat.send(selection);
         if (mounted.current) onClose();
         return;
       }
       await start({
-        text: text.trim() + "\n\n" + scope,
+        text: text.trim(),
+        computer: selection,
         files: [],
         to: [],
         choice: home.choice ?? undefined,
@@ -228,7 +230,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                         {target && (options.length > 1 || Object.keys(s.allowed_apps ?? {}).length > 1) && (
                           <p className="text-sm text-fg2">
                             {t(
-                              "This tells Chausar which app to use. To limit access to this app, turn off the others in Settings.",
+                              "This task can use only the selected app. If you reopen it, start a new task.",
                             )}
                           </p>
                         )}
@@ -254,7 +256,7 @@ export function Start({ onClose, chat }: { onClose: () => void; chat?: Chat }) {
                           ) : (
                             <p key="scope" className="text-sm text-fg2">
                               {t(
-                                "Edits stay in this chat’s draft. Sending adds instructions to use only this app, then release control.",
+                                "Edits stay in this chat’s draft. Sending limits computer control to the selected app.",
                               )}
                             </p>
                           ))}

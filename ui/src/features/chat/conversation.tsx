@@ -16,6 +16,7 @@ import { LookOnly } from "@/shell/look-only";
 import { useMay } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { ChatModel } from "./chat-model";
+import { sendDraft } from "./send";
 import { Composer, type ComposerHandle } from "./composer";
 import { useRunStep, useTranscript } from "./live";
 import { Queue } from "./queue";
@@ -256,13 +257,8 @@ export function ConversationView({
             autoFocus
             onSend={async (d) => {
               // For groups the engine handles @everyone, names that overlap and replies in order.
-              const sent = await call("messages.send", {
-                conversation_id: c.id,
-                ...d,
-                to: c.kind === "group" ? [] : d.to,
-                expected_agents: c.kind === "group" ? c.agent_ids : undefined,
-              });
-              if (sent.delivery === "steered" && sent.reason)
+              const sent = await sendDraft(call, c, d);
+              if (sent?.delivery === "steered" && sent.reason)
                 toast(t("This reply could not take the message. It was saved for the next turn."));
               view.current?.toEnd();
             }}

@@ -135,8 +135,22 @@ pub trait Computer: Send + Sync {
     fn live_view(&self) -> Option<&dyn LiveView> {
         None
     }
+    /// A process birth stamp. A reused PID must not revive a previous selection.
+    fn process_start(&self, _pid: i32) -> Option<u64> {
+        None
+    }
+    /// True only when typing and keys are addressed directly to a PID.
+    fn targets_keyboard(&self) -> bool {
+        false
+    }
     fn permissions(&self) -> Permissions;
     fn apps(&self) -> Result<Vec<App>>;
+    /// Revalidate one process without inspecting other apps' controls.
+    fn open_app(&self, pid: i32) -> Result<Option<App>> {
+        let mut apps = self.apps()?.into_iter().filter(|a| a.pid == pid);
+        let first = apps.next();
+        Ok(first.filter(|_| apps.next().is_none()))
+    }
     fn windows(&self) -> Result<Vec<Window>>;
     /// Start an app by bundle id or path; returns its process id when known.
     fn launch(&self, app: &str) -> Result<Option<i32>>;

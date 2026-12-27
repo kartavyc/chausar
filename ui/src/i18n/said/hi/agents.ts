@@ -14,6 +14,8 @@ export const hi: Words = {
   "Remove the discussions before deleting this team chat.": "टीम की यह बातचीत मिटाने से पहले इसकी चर्चाएँ हटाएँ।",
   "Restore the team chat and discussion before writing.": "लिखने से पहले टीम की बातचीत और चर्चा बहाल करें।",
   "Use a short purpose and a folder in this workspace.": "संक्षेप में उद्देश्य लिखें और इसी कार्यक्षेत्र का फ़ोल्डर चुनें।",
+  "Check the chat and select the open app again.": "चैट जाँचें और खुले ऐप को फिर से चुनें।",
+  "Write a short message for this computer task.": "कंप्यूटर पर इस काम के लिए एक छोटा संदेश लिखें।",
   "The AI has reached its limit. Chausar will check again automatically.":
     "AI की सीमा पूरी हो गई है। चौसर अपने आप फिर से जाँच करेगा।",
   "The AI has reached its limit. This work will continue automatically when the limit resets.":

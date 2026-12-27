@@ -17,6 +17,14 @@ export const hi: Words = {
     "इस इंजन के पास X11 डिस्प्ले नहीं है। जिस होस्ट पर Chausar चल रहा है, उसका डेस्कटॉप सत्र जाँचें।",
   "This host cannot share window pictures on Windows or Linux.":
     "यह होस्ट Windows या Linux पर विंडो की तस्वीरें साझा नहीं कर सकता।",
+  "The app changed after the action. Check the result before trying again.":
+    "कार्रवाई के बाद ऐप बदल गया। फिर से कोशिश करने से पहले नतीजा जाँचें।",
+  "This task can only use the open app you selected.":
+    "इस काम के लिए केवल वही खुला ऐप इस्तेमाल हो सकता है जिसे आपने चुना था।",
+  "Start a new computer task and select the app again.": "कंप्यूटर पर नया काम शुरू करें और ऐप फिर से चुनें।",
+  "Use a control from computer.tree in the selected app.":
+    "चुने हुए ऐप में computer.tree का कोई नियंत्रण इस्तेमाल करें।",
+  "Start a task in the selected app": "चुने हुए ऐप में काम शुरू करें",
   "The picture is too large. Make the window smaller and try again.":
     "तस्वीर बहुत बड़ी है। विंडो छोटी करके फिर से कोशिश करें।",
   "Allow the reviewed window request": "जाँचे गए विंडो अनुरोध की अनुमति दें",

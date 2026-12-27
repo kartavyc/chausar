@@ -116,6 +116,7 @@ fn queue_event(
 
 pub(crate) fn register(s: &mut Setup) {
     s.machine::<QueueMachine>();
+    super::computer::register(s);
     super::route::register(s);
     super::request::register(s);
     super::skills::register(s);

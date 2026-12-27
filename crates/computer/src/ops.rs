@@ -6,7 +6,7 @@ use crate::desktop::{self, Access};
 use crate::model::{ControlEvent, ControlMachine, ControlState};
 use crate::platform::{App, Capture, Computer, Node, Permissions, Window};
 use crate::verdict::{judged, menu_path};
-use crate::{judge, keys, safety};
+use crate::{judge, keys, safety, task};
 use base64::Engine;
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, NewEvent, Op, Result, Setup};
 use rusqlite::{OptionalExtension, params};
@@ -64,6 +64,9 @@ pub struct AppStatus {
     #[serde(flatten)]
     pub app: App,
     pub key: String,
+    /// Host-only ID for this open process. Absent if it cannot be verified.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
     pub allowed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked: Option<String>,
@@ -261,6 +264,7 @@ fn advance(c: &Ctx, ws: &str, ev: ControlEvent, reason: Option<&str>, expected: 
         let note = if ev == ControlEvent::HandOver { None } else { reason };
         let next = tx.advance::<ControlMachine>(&id, ev, note)?;
         if next == ControlState::Stopped {
+            task::revoke(&c.k, ws, None);
             crate::view::stop(&c.k, tx, Some(ws), "stopped")?;
         }
         if matches!(next, ControlState::Idle | ControlState::Stopped) {
@@ -328,11 +332,10 @@ async fn gate(c: &Ctx, pid: i32) -> Result<(String, App, i64)> {
         _ => {}
     }
     let n = native(c)?;
-    let app =
-        desktop::read(c, move || n.0.apps()).await?.into_iter().find(|a| a.pid == pid).ok_or_else(|| {
-            Error::new(Code::NotFound, "That app is not running with a window.")
-                .recovery("List apps with computer.apps.")
-        })?;
+    let app = task::apps(c, n, Some(pid)).await?.into_iter().find(|a| a.pid == pid).ok_or_else(|| {
+        Error::new(Code::NotFound, "That app is not running with a window.")
+            .recovery("List apps with computer.apps.")
+    })?;
     if let Some(why) = safety::blocked(&app) {
         return Err(Error::new(Code::Denied, why).recovery("Do this another way, or ask the owner to do it."));
     }
@@ -355,7 +358,7 @@ async fn gate(c: &Ctx, pid: i32) -> Result<(String, App, i64)> {
         .recovery("Ask the owner to allow this app on the computer control screen.")
         .data(json!({"app": key, "name": app.name})));
     }
-    let revision = crate::sessions::touch(c, &ws, &key, &app.name)?;
+    let revision = crate::sessions::touch(c, &ws, &key, &app.name, Some(pid))?;
     Ok((ws, app, revision))
 }
 
@@ -436,9 +439,11 @@ async fn send_facts(c: &Ctx, v: &Value) -> Facts {
         return Facts::default();
     }
     let Ok(n) = native(c) else { return f };
-    let n2 = n.clone();
+    if task::action(c, do_of(v), &i).is_err() {
+        return f;
+    }
     let Some(app) =
-        blocking(move || n2.0.apps()).await.ok().and_then(|a| a.into_iter().find(|a| a.pid == i.pid))
+        task::apps(c, n.clone(), Some(i.pid)).await.ok().and_then(|a| a.into_iter().find(|a| a.pid == i.pid))
     else {
         return f;
     };
@@ -516,7 +521,7 @@ async fn send_facts(c: &Ctx, v: &Value) -> Facts {
         }
         None => f.summary = Some(format!("{what} something in {} that could not be read{why}", app.name)),
     }
-    if access.check(c).is_err() {
+    if access.check(c).is_err() || task::after_read(c).await.is_err() {
         return Facts::default();
     }
     f
@@ -527,6 +532,7 @@ async fn act(c: &Ctx, mut i: ActIn, kind: &'static str, level: Effect) -> Result
     let access = Access::start(c)?;
     access.require(c, Some(i.pid), None)?;
     access.resolve(&mut i.r#ref)?;
+    task::action(c, kind, &i)?;
     let (ws, app, revision) = gate(c, i.pid).await?;
     access.require(c, Some(i.pid), Some(&safety::key(&app)))?;
     let n = native(c)?;
@@ -622,6 +628,7 @@ async fn act(c: &Ctx, mut i: ActIn, kind: &'static str, level: Effect) -> Result
             worker.check(&guard)?;
             let c = &n2.0;
             let field = if kind == "set_value" { i2.r#ref.clone() } else { None };
+            task::before_input(&guard, &**c, i2.pid)?;
             let before = crate::checked::look(&**c, i2.pid, field.as_deref());
             // Read once more right before the press: the window can change while a question waits.
             if let (Some(seen), Some(r)) = (&listed, i2.r#ref.as_deref())
@@ -629,6 +636,7 @@ async fn act(c: &Ctx, mut i: ActIn, kind: &'static str, level: Effect) -> Result
             {
                 return Err(crate::lists::moved(what));
             }
+            task::before_input(&guard, &**c, i2.pid)?;
             crate::sessions::still(&guard, guard.workspace()?, &app_key, revision)?;
             worker.check(&guard)?;
             let done = match kind {
@@ -666,6 +674,12 @@ async fn act(c: &Ctx, mut i: ActIn, kind: &'static str, level: Effect) -> Result
             // Give the app a moment to draw, then read it again.
             std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS));
             worker.check(&guard)?;
+            if task::before_input(&guard, &**c, i2.pid).is_err() {
+                return Err(Error::new(
+                    Code::Uncertain,
+                    "The app changed after the action. Check the result before trying again.",
+                ));
+            }
             let after = crate::checked::look(&**c, i2.pid, field.as_deref());
             Ok(crate::checked::compare(&before, &after, kind, i2.text.as_deref()))
         })
@@ -727,6 +741,7 @@ pub fn register(s: &mut Setup) {
                 }];
             }
             let (state, agent_id, app, reason, revision, began_at, last_active_at) = state(&c, &ws)?;
+            let private = private || task::current(&c)?.is_some();
             let stop_shortcut =
                 c.k.ext::<crate::Shortcut>()
                     .filter(|s| s.0.get() == Some(&true))
@@ -785,23 +800,30 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             let n = native(&c)?;
-            let apps = desktop::read(&c, move || n.0.apps()).await?;
-            crate::sessions::check(&c)?;
+            let apps = task::apps(&c, n, None).await?;
             let allowed: Vec<String> = c.read(|db| {
                 let mut q = db.prepare("SELECT app FROM computer_apps WHERE workspace_id=? AND allowed=1")?;
                 Ok(q.query_map([&ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
             })?;
             let owner = is_owner(&c);
-            Ok(apps
+            let mut rows = apps
                 .into_iter()
                 .map(|a| {
                     let key = safety::key(&a);
                     let blocked = safety::blocked(&a);
-                    AppStatus { allowed: blocked.is_none() && allowed.contains(&key), key, blocked, app: a }
+                    AppStatus {
+                        instance: None,
+                        allowed: blocked.is_none() && allowed.contains(&key),
+                        key,
+                        blocked,
+                        app: a,
+                    }
                 })
                 // Agents see only what they may use.
                 .filter(|a| owner || a.allowed)
-                .collect::<Vec<_>>())
+                .collect::<Vec<_>>();
+            task::remember(&c, &mut rows).await?;
+            Ok(rows)
         },
     );
     o.add(Op::new(Effect::Admin, "computer.allow_app", "Allow or forbid an app").ui_only(), |c: Ctx, i: AllowIn| async move {
@@ -820,6 +842,7 @@ pub fn register(s: &mut Setup) {
             )?;
             let event = if i.allowed { "allowed" } else { "forbidden" };
             if !i.allowed {
+                task::revoke(&c.k, &ws, Some(&i.app));
                 crate::view::stop(&c.k, tx, Some(&ws), "revoked")?;
             }
             tx.emit(NewEvent::new(&ws, "computer_apps", event, &i.app, json!({"name": i.name})))?;
@@ -844,7 +867,9 @@ pub fn register(s: &mut Setup) {
     o.add(Op::read("computer.windows", "Windows on screen"), |c: Ctx, _: Empty| async move {
         let ws = c.workspace()?.to_string();
         let n = native(&c)?;
-        let (wins, apps) = desktop::read(&c, move || Ok((n.0.windows()?, n.0.apps()?))).await?;
+        let apps = task::apps(&c, n.clone(), None).await?;
+        let wins = desktop::read(&c, move || n.0.windows()).await?;
+        task::after_read(&c).await?;
         crate::sessions::check(&c)?;
         if is_owner(&c) {
             return Ok(wins);
@@ -871,6 +896,7 @@ pub fn register(s: &mut Setup) {
             .describe("Open an app the owner allowed, by bundle id or path, behind the owner's work. Only apps: never a file or an address."),
         |c: Ctx, i: LaunchIn| async move {
             let ws = c.workspace()?.to_string();
+            task::unscoped(&c)?;
             crate::platform::launchable(&i.app)?;
             let access = Access::start(&c)?;
             access.require(&c, None, Some(&i.app))?;
@@ -905,7 +931,7 @@ pub fn register(s: &mut Setup) {
             }
             let n = native(&c)?;
             let app = i.app.clone();
-            let revision = crate::sessions::touch(&c, &ws, &app, &name)?;
+            let revision = crate::sessions::touch(&c, &ws, &app, &name, None)?;
             let guard = c.clone();
             let worker = access.clone();
             let pid = access.input(&c, move || {
@@ -931,6 +957,7 @@ pub fn register(s: &mut Setup) {
         let max = i.max.unwrap_or(crate::listing::DEFAULT_MAX).min(1000);
         let pid = i.pid;
         let nodes: Vec<Node> = crate::pictures::scrub(desktop::read(&c, move || n.0.tree(pid, 4000)).await?);
+        task::after_read(&c).await?;
         crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
 
         let empty = crate::listing::shows_nothing(&nodes);
@@ -958,6 +985,7 @@ pub fn register(s: &mut Setup) {
         let (pid, r) = (i.pid, path.clone());
         let node = desktop::read(&c, move || n.0.node(pid, &r)).await?;
         access.check(&c)?;
+        task::after_read(&c).await?;
         crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
         let lists = c.k.ext::<crate::lists::Lists>().ok_or_else(|| Error::internal("lists not set up"))?;
         crate::lists::check(&lists, &ws, &app, &path, node.as_ref())?;
@@ -981,6 +1009,7 @@ pub fn register(s: &mut Setup) {
         let n = native(&c)?;
         let pid = i.pid;
         let menus = desktop::read(&c, move || n.0.menus(pid)).await?;
+        task::after_read(&c).await?;
         crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
         history(&c, &ws, Some(&app.name), &json!({"do":"menus"}), "done");
         let want = i.find.map(|f| f.to_lowercase());
@@ -1062,12 +1091,16 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ShotIn| async move {
             let n = native(&c)?;
             // Always of one app's window, or a region of it, so its password fields can be covered.
+            if i.save_as.is_some() {
+                task::unscoped(&c)?;
+            }
             let pid = i.pid.ok_or_else(|| Error::invalid("Say which app (pid)."))?;
             let (ws, app, revision) = gate(&c, pid).await?;
             let allowed = app.clone();
             let access = Access::start(&c)?;
             let bytes =
                 desktop::read(&c, move || window_picture(&*n.0, &allowed, i.window, i.region, false)).await?;
+            task::after_read(&c).await?;
             crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
             history(&c, &ws, Some(&app.name), &json!({"do":"screenshot"}), "done");
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -1167,6 +1200,7 @@ pub fn register(s: &mut Setup) {
     o.add(Op::read("computer.history", "What was done on this computer"), |c: Ctx, _: Empty| async move {
         let ws = c.workspace()?.to_string();
         crate::sessions::check(&c)?;
+        task::unscoped(&c)?;
         let private = Access::start(&c).is_err();
         c.read(|db| {
             let mut q = db.prepare("SELECT actor,app,action,outcome,at FROM computer_actions WHERE workspace_id=? ORDER BY id DESC LIMIT 500")?;
