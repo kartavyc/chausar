@@ -15,6 +15,10 @@ impl ConnectionGuard {
     pub(crate) async fn cancelled(&self) {
         self.stop.cancelled().await;
     }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.stop.is_cancelled()
+    }
 }
 
 impl Drop for ConnectionGuard {
@@ -35,6 +39,17 @@ pub(crate) fn current(k: &Kernel, device: &str) -> Result<bool> {
     })
 }
 
+pub(crate) fn track(k: &Kernel, device: &str) -> Result<ConnectionGuard> {
+    let denied = || Error::new(Code::AuthRequired, "This device was disconnected by the owner.");
+    let sessions = k.ext::<Sessions>().ok_or_else(denied)?;
+    let (id, stop) = sessions.open(device);
+    let guard = ConnectionGuard { sessions, device: device.to_owned(), id, stop };
+    if !current(k, device)? {
+        return Err(denied());
+    }
+    Ok(guard)
+}
+
 pub(crate) fn attach(k: &Kernel, actor: &Actor, panel: bool) -> Result<Option<ConnectionGuard>> {
     let Actor::Person { device_id, role: Role::Member } = actor else {
         if panel {
@@ -53,14 +68,9 @@ pub(crate) fn attach(k: &Kernel, actor: &Actor, panel: bool) -> Result<Option<Co
     {
         return Ok(None);
     }
-    let denied = || Error::new(Code::AuthRequired, "This device was disconnected by the owner.");
-    let sessions = k.ext::<Sessions>().ok_or_else(denied)?;
-    let (id, stop) = sessions.open(device_id);
-    let guard = ConnectionGuard { sessions, device: device_id.clone(), id, stop };
+    let guard = track(k, device_id)?;
     if panel {
         chrome::check_connection(k, actor)?;
-    } else if !current(k, device_id)? {
-        return Err(denied());
     }
     Ok(Some(guard))
 }

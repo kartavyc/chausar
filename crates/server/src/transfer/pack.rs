@@ -12,7 +12,7 @@
 //!   goes. The importer checks the whole file against it before anything is written.
 
 use super::bytes::{self, Store};
-use super::plan::{Plan, Route};
+use super::plan::{Plan, Route, Travels};
 use chausar_kernel::rusqlite::{self, Connection, types::ValueRef};
 use chausar_kernel::{Error, Kernel, Ms, Result};
 use serde::{Deserialize, Serialize};
@@ -119,6 +119,75 @@ fn append_bytes(tar: &mut tar::Builder<impl Write>, name: &str, data: &[u8]) -> 
     })
 }
 
+// These conversations belong to credentials and reader grants on this engine. Exclude their
+// transcript, replies, runs, dependent rows and search text from workspace archives and moves.
+fn portable_rows(plan: &Plan, t: &Travels, has_model_chats: bool) -> (String, Vec<String>) {
+    let local = format!(
+        "WITH RECURSIVE model_chats(id) AS (
+           SELECT id FROM conversations WHERE workspace_id=?1 AND origin GLOB '{}*'
+           UNION SELECT c.id FROM conversations c JOIN model_chats m ON c.parent_id=m.id OR c.channel_id=m.id
+           WHERE c.workspace_id=?1
+         ), model_messages(id) AS (
+           SELECT id FROM messages WHERE conversation_id IN model_chats
+         ), model_runs(id) AS (
+           SELECT id FROM runs WHERE conversation_id IN model_chats
+         )",
+        crate::MODEL_CHAT_PREFIX,
+    );
+    if let Route::Index { parent, rowid } = &t.route {
+        let cols = t.columns.iter().map(|c| format!("f.\"{c}\"")).collect::<Vec<_>>().join(",");
+        let (local, filter) = if has_model_chats && parent == "messages" {
+            (local.as_str(), " AND p.id NOT IN model_messages")
+        } else {
+            ("", "")
+        };
+        let sql = format!(
+            "{local} SELECT p.id,{cols} FROM \"{}\" f JOIN \"{parent}\" p ON p.\"{rowid}\"=f.rowid
+             WHERE p.workspace_id=?1{filter} ORDER BY p.\"{rowid}\"",
+            t.table,
+        );
+        return (sql, std::iter::once("$parent".to_string()).chain(t.columns.clone()).collect());
+    }
+    if !has_model_chats {
+        return (plan.rows_sql(&t.table).expect("travels"), t.columns.clone());
+    }
+    let mut filter = match t.table.as_str() {
+        "conversations" => vec!["id NOT IN model_chats"],
+        "messages" => vec!["id NOT IN model_messages"],
+        "runs" => vec!["id NOT IN model_runs"],
+        "jobs" => vec!["NOT (kind='agents.run' AND json_extract(payload,'$.id') IN model_runs)"],
+        "job_steps" => vec![
+            "job_id NOT IN (SELECT id FROM jobs WHERE kind='agents.run'
+                         AND json_extract(payload,'$.id') IN model_runs)",
+        ],
+        _ => vec![],
+    };
+    for (col, check) in [
+        ("conversation_id", "(conversation_id IS NULL OR conversation_id NOT IN model_chats)"),
+        ("message_id", "(message_id IS NULL OR message_id NOT IN model_messages)"),
+        ("run_id", "(run_id IS NULL OR run_id NOT IN model_runs)"),
+        ("parent_run_id", "(parent_run_id IS NULL OR parent_run_id NOT IN model_runs)"),
+    ] {
+        if t.columns.iter().any(|c| c == col) {
+            filter.push(check);
+        }
+    }
+    if filter.is_empty() {
+        return (plan.rows_sql(&t.table).expect("travels"), t.columns.clone());
+    }
+    let cols = t.columns.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(",");
+    let belongs = plan.belongs(&t.table).expect("travels");
+    let order = if t.order.is_empty() { String::new() } else { format!(" ORDER BY {}", t.order) };
+    (
+        format!(
+            "{local} SELECT {cols} FROM \"{}\" WHERE ({belongs}) AND {}{order}",
+            t.table,
+            filter.join(" AND ")
+        ),
+        t.columns.clone(),
+    )
+}
+
 /// Write workspace `ws` to `out`. `moving` carries a ticket from the receiving engine and takes the
 /// work under way along (see `plan::Fate::Dropped`).
 pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<Packed> {
@@ -141,6 +210,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
             ));
         }
         let travel: Vec<_> = plan.arriving(ticket.is_some()).cloned().collect();
+        let has_model_chats = plan.get("conversations").is_some()
+            && c.prepare_cached("SELECT 1 FROM conversations WHERE workspace_id=?1 AND origin GLOB ?2")?
+                .exists([ws, &format!("{}*", crate::MODEL_CHAT_PREFIX)])?;
         let header = Header {
             format: FORMAT,
             workspace_id: ws.into(),
@@ -153,20 +225,7 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
         };
         entries.push(append_bytes(&mut tar, "header.json", &serde_json::to_vec(&header)?)?);
         for t in &travel {
-            let (sql, cols) = match &t.route {
-                Route::Index { parent, rowid } => {
-                    let cols: Vec<String> = t.columns.clone();
-                    let list = cols.iter().map(|c| format!("f.\"{c}\"")).collect::<Vec<_>>().join(",");
-                    (
-                        format!(
-                            "SELECT p.id,{list} FROM \"{}\" f JOIN \"{parent}\" p ON p.\"{rowid}\"=f.rowid WHERE p.workspace_id=?1 ORDER BY p.\"{rowid}\"",
-                            t.table
-                        ),
-                        std::iter::once("$parent".to_string()).chain(cols).collect::<Vec<_>>(),
-                    )
-                }
-                _ => (plan.rows_sql(&t.table).expect("travels"), t.columns.clone()),
-            };
+            let (sql, cols) = portable_rows(&plan, t, has_model_chats);
             let hashes: Vec<(usize, Store)> = bytes::COLUMNS
                 .iter()
                 .filter(|(tb, _, _)| *tb == t.table)

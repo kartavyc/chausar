@@ -19,6 +19,7 @@ use serde_json::json;
 pub(crate) mod channel_routing;
 pub(crate) mod computer;
 mod handoff;
+pub(crate) mod openai;
 mod ops;
 pub(crate) mod request;
 mod route;
@@ -554,6 +555,9 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
 }
 
 pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
+    if let Some(request) = c.model_request() {
+        return openai::send(c, request, i);
+    }
     send_to(c, i, None).await
 }
 
@@ -576,6 +580,9 @@ pub(crate) async fn send_checked(
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
         let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
+        if openai::private(&conv.origin) {
+            return Err(Error::conflict("Send replies to this chat from its model client."));
+        }
         if conv.kind == ConversationKind::Group {
             conversation::channel::writer(tx,c,&ws)?;
         }

@@ -355,7 +355,7 @@ impl Turn<'_> {
             };
             let pause = wait.max(Duration::from_millis((400 << tries) + now().unsigned_abs() % 250));
             tries += 1;
-            tracing::info!(provider = self.api.id(), error = ?trouble.error.detail, ?pause, tries, "trying again");
+            tracing::info!(provider = self.api.id(), code = ?trouble.error.code, ?pause, tries, "trying again");
             tokio::time::sleep(pause).await;
         }
     }

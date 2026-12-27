@@ -746,6 +746,7 @@ impl Kernel {
             protected_device: None,
             authenticated_device: None,
             remote: false,
+            model_request: None,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -785,6 +786,8 @@ pub struct Ctx {
     protected_device: Option<String>,
     authenticated_device: Option<String>,
     remote: bool,
+    /// The request bound by the OpenAI-compatible transport, never by operation input.
+    model_request: Option<String>,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -800,6 +803,15 @@ pub struct Ctx {
     held: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Ctx {
+    pub fn with_model_request(mut self, request: String) -> Self {
+        self.model_request = Some(request);
+        self
+    }
+
+    pub fn model_request(&self) -> Option<&str> {
+        self.model_request.as_deref()
+    }
+
     /// Paired owners also use Actor::Owner. Retain their origin across nested calls
     /// so an operation reserved for the host can tell them apart.
     pub fn is_paired(&self) -> bool {

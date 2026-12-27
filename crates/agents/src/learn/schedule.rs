@@ -100,7 +100,10 @@ fn schedule(tx: &Tx, c: &Conversation, w: &base::Workspace, at: Ms, exact: Optio
 }
 
 fn direct(c: &Conversation) -> bool {
-    c.kind == ConversationKind::Direct && c.origin != "history_import" && c.agent_ids.len() == 1
+    c.kind == ConversationKind::Direct
+        && c.origin != "history_import"
+        && !crate::queue::openai::private(&c.origin)
+        && c.agent_ids.len() == 1
 }
 pub(super) fn enabled(w: &base::Workspace) -> bool {
     w.state == base::WorkspaceState::Active && level(&w.settings) == LearningLevel::Suggest

@@ -16,6 +16,8 @@ mod follow_ups;
 pub mod guard;
 pub mod headers;
 pub mod moving;
+mod openai;
+pub use openai::{MODEL_CHAT_PREFIX, ModelClientWork};
 mod protocol;
 pub mod pwa;
 pub mod resources;
@@ -224,12 +226,22 @@ pub struct Config {
     pub hosts: Vec<String>,
     /// Listen on addresses other computers can reach. Off unless asked for.
     pub allow_remote: bool,
+    /// Expose the opt-in OpenAI-compatible bot API.
+    pub openai_compat: bool,
     /// Certificate chain and private key (PEM) to serve HTTPS directly.
     pub tls: Option<(PathBuf, PathBuf)>,
 }
 impl Config {
     pub fn local(addr: SocketAddr) -> Self {
-        Self { addr, ui: None, origins: vec![], hosts: vec![], allow_remote: false, tls: None }
+        Self {
+            addr,
+            ui: None,
+            origins: vec![],
+            hosts: vec![],
+            allow_remote: false,
+            openai_compat: false,
+            tls: None,
+        }
     }
 }
 
@@ -258,6 +270,9 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
         .merge(devices::scim::routes(app.k.clone()))
         .merge(pwa::routes(cfg.ui.clone()))
         .merge(transfer::http::routes(app.clone()));
+    if cfg.openai_compat {
+        r = r.merge(openai::routes(app.clone(), cfg.addr.ip().is_loopback()));
+    }
     for x in extra {
         r = r.merge(x.routes(&app.k));
     }

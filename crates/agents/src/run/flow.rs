@@ -10,7 +10,7 @@ use crate::hand::{self, GoalBy, Hand};
 use crate::mark::{self, untrusted};
 use crate::only;
 use crate::types::*;
-use chausar_kernel::{Actor, Code, Error, MINUTE, NewEvent, NewJob, Result, Tx, enum_str, new_id};
+use chausar_kernel::{Actor, Autonomy, Code, Error, MINUTE, NewEvent, NewJob, Result, Tx, enum_str, new_id};
 use chausar_providers::Choice;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -127,6 +127,11 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     let hand = if access::limited(tx, ws, &people)? { hand.for_chosen() } else { hand };
     let (mut level, mut tools) =
         (a.profile.autonomy.min(hand.autonomy), only::narrow(n.tools, hand.tools.as_deref()));
+    let model_chat = crate::queue::openai::private_chat(tx, &n.conversation_id)?;
+    if model_chat {
+        level = level.min(Autonomy::Suggest);
+        tools = Some(vec![]);
+    }
     if let Some(p) = &parent {
         level = level.min(p.autonomy);
         tools = only::narrow(tools, p.tools.as_deref());
@@ -140,7 +145,8 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
             Some(p) => crate::queue::request::restricted(tx, &p.id)?,
             None => false,
         };
-    let computer_blocked = hand.computer_blocked || parent.as_ref().is_some_and(|p| p.computer_blocked);
+    let computer_blocked =
+        model_chat || hand.computer_blocked || parent.as_ref().is_some_and(|p| p.computer_blocked);
     let goal_by = n.goal.as_ref().map(|_| GoalBy { by: hand.by, first: None });
     // Never mix a chat's provider with a model or thinking level from a different profile.
     // New task attempts reuse their work chat's choice. Explicit selections and

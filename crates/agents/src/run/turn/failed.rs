@@ -43,7 +43,11 @@ pub(super) fn failed(
     let removal = ProviderHub::is_removal(&e);
     let provider =
         client.map(|r| r.provider_id.as_str()).or(run.choice.provider_id.as_deref()).unwrap_or("default");
-    tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
+    if k.db().read(|db| crate::queue::openai::private_chat(db, &run.conversation_id))? {
+        tracing::warn!(run = %run.id, code = ?e.code, "a model client reply failed");
+    } else {
+        tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
+    }
     let mut tried = run.tried.clone();
     if !tried.iter().any(|t| t == provider) {
         tried.push(provider.to_string());

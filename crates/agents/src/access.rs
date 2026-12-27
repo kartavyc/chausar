@@ -73,8 +73,9 @@ pub(crate) fn check_chat(tx: &Tx, ws: &str, people: &[String], chat: &str) -> Re
 
 pub(crate) fn run_is_allowed(tx: &Tx, r: &run::Run) -> Result<bool> {
     let people = of_run(tx, &r.id)?;
+    let model_chat = !people.is_empty() && crate::queue::openai::private_chat(tx, &r.conversation_id)?;
     for device in &people {
-        if tx.agent_scope(device, &r.workspace_id)?.is_some()
+        if (model_chat || tx.agent_scope(device, &r.workspace_id)?.is_some())
             && !tx.member_can_write(device, &r.workspace_id)?
         {
             return Ok(false);

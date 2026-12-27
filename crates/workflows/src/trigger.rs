@@ -266,6 +266,12 @@ pub fn on_event(k: &Kernel, e: &Event) -> Result<()> {
         )?;
         Ok(q.query_map([&e.topic, ws], load)?.collect::<rusqlite::Result<_>>()?)
     })?;
+    if !all.is_empty()
+        && let Some(work) = k.ext::<chausar_server::ModelClientWork>()
+        && (work.owns_event)(k, e)?
+    {
+        return Ok(());
+    }
     for t in all {
         // What a workflow does must not set the same workflow off again.
         if e.actor == format!("workflow:{}", t.workflow_id) || !fits(&t.config, e, k.now()) {

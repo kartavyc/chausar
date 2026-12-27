@@ -345,6 +345,9 @@ pub fn last_seq(c: &Connection, id: &str) -> Result<i64> {
 }
 
 pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> {
+    if i.origin.as_deref().is_some_and(crate::queue::openai::private) {
+        return Err(Error::invalid("Choose a different conversation origin."));
+    }
     let mut agents = i.agent_ids;
     let parent = i.parent_id.as_deref().map(|p| in_workspace(tx, ws, p)).transpose()?;
     if agents.is_empty() {

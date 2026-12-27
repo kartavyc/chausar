@@ -50,7 +50,15 @@ pub fn spawn(k: &Kernel, id: &str) {
                 Err(_) => Some(Error::internal("the harness panicked")),
             };
             if let Some(e) = broke.filter(|_| !cancel.is_cancelled()) {
-                tracing::error!(run = %id, error = ?e, "a run broke");
+                let model_client = k.db().read(|db| {
+                    let run = get(db, &id)?;
+                    crate::queue::openai::private_chat(db, &run.conversation_id)
+                });
+                if model_client.is_ok_and(|private| !private) {
+                    tracing::error!(run = %id, error = ?e, "a run broke");
+                } else {
+                    tracing::error!(run = %id, code = ?e.code, "a run broke");
+                }
                 give_up(&k, &id, e);
             }
             if live.release(&id) {

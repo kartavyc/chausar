@@ -122,6 +122,7 @@ fn queue_event(
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::openai::register(s);
     super::channel_routing::register(s);
     s.machine::<QueueMachine>();
     super::computer::register(s);

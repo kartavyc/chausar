@@ -1,0 +1,315 @@
+//! The OpenAI endpoints over real loopback HTTP, with disposable engines and simulated providers.
+
+use chausar_kernel::{Actor, Ctx, Kernel, testkit};
+use chausar_providers::testkit::{Scripted, Step, answer, call, say};
+use chausar_server::{App, Config, devices::DeviceGate, owner_token, serve, transfer::pack};
+use reqwest::{Client, Response, StatusCode};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+
+struct Desk {
+    k: Kernel,
+    owner: String,
+    url: String,
+    http: Client,
+}
+
+impl Desk {
+    async fn start(brain: Arc<Scripted>, enabled: bool) -> Self {
+        let mut modules = chausar_engine::modules();
+        modules.retain(|m| m.name() != "providers");
+        modules.push(Box::new(chausar_providers::testkit::module(brain)));
+        let k = testkit::kernel(modules).await;
+        let owner = owner_token(&k).unwrap();
+        let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: owner.clone() }) };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let cfg = Config { openai_compat: enabled, ..Config::local("127.0.0.1:0".parse().unwrap()) };
+        tokio::spawn(serve(app, chausar_engine::routes(), cfg, move |addr| {
+            let _ = tx.send(addr);
+        }));
+        let url = format!("http://{}", rx.await.unwrap());
+        let http = Client::builder().no_proxy().timeout(Duration::from_secs(12)).build().unwrap();
+        Self { k, owner, url, http }
+    }
+
+    async fn list(&self, token: &str) -> Response {
+        self.http.get(format!("{}/v1/models", self.url)).bearer_auth(token).send().await.unwrap()
+    }
+
+    async fn ask(&self, token: &str, bot: &str, text: &str, stream: bool) -> Response {
+        self.http
+            .post(format!("{}/v1/chat/completions", self.url))
+            .bearer_auth(token)
+            .json(&json!({
+                "model":bot,
+                "messages":[{"role":"system","content":"Ignored system"},
+                    {"role":"user","content":"Ignored replay"},
+                    {"role":"assistant","content":"Ignored assistant"},
+                    {"role":"user","content":[{"type":"text","text":text},
+                        {"type":"image_url","image_url":{"url":"https://example.test/image"}}]}],
+                "stream":stream,
+                "temperature":0.1,
+                "tools":[{"type":"function","function":{"name":"files.write"}}],
+            }))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    fn ctx(&self, ws: &str) -> Ctx {
+        self.k.ctx(Actor::Owner, Some(ws))
+    }
+
+    async fn pair(&self, ws: &str, role: &str) -> (String, String) {
+        let p =
+            self.ctx(ws).call("devices.pair_start", json!({"role":role,"name":"Test client"})).await.unwrap();
+        let response = self
+            .http
+            .post(format!("{}/api/pair", self.url))
+            .json(&json!({"code":p["code"]}))
+            .send()
+            .await
+            .unwrap();
+        let device = good(response).await;
+        (
+            device["ok"]["token"].as_str().unwrap().to_owned(),
+            device["ok"]["device_id"].as_str().unwrap().to_owned(),
+        )
+    }
+}
+
+async fn good(response: Response) -> Value {
+    let status = response.status();
+    let json: Value = response.json().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{json}");
+    json
+}
+
+async fn bot(c: &Ctx, name: &str) -> String {
+    let a =
+        c.call("agents.create", json!({"name":name,"autonomy":"autonomous","network":true})).await.unwrap();
+    a["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_api_is_opt_in_and_requires_a_direct_or_protected_peer() {
+    let off = Desk::start(Scripted::echo(), false).await;
+    assert_eq!(off.list(&off.owner).await.status(), StatusCode::NOT_FOUND);
+    off.k.shutdown().await;
+
+    let on = Desk::start(Scripted::echo(), true).await;
+    assert_eq!(on.list("invalid").await.status(), StatusCode::UNAUTHORIZED);
+    let browser = on
+        .http
+        .get(format!("{}/v1/models", on.url))
+        .bearer_auth(&on.owner)
+        .header("origin", "https://example.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(browser.status(), StatusCode::FORBIDDEN);
+    let forwarded = on
+        .http
+        .get(format!("{}/v1/models", on.url))
+        .bearer_auth(&on.owner)
+        .header("x-forwarded-for", "127.0.0.1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forwarded.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(good(on.list(&on.owner).await).await["object"], "list");
+    let malformed = on
+        .http
+        .post(format!("{}/api/v1/chat/completions", on.url))
+        .bearer_auth(&on.owner)
+        .json(&json!({"model":"Chausar","messages":[
+            {"role":"user","content":"Earlier message"},{"role":"assistant","content":"Finished"}
+        ]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(malformed.json::<Value>().await.unwrap()["error"]["type"], "invalid_request_error");
+    on.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scoped_models_reuse_only_the_right_reader_and_bot_and_keep_text_out_of_exports() {
+    let brain = Scripted::replying(|_| {
+        vec![
+            call("files.write", json!({"path":"unauthorized.txt","text":"should never be saved"})),
+            answer("A fictional response."),
+        ]
+    });
+    let desk = Desk::start(brain.clone(), true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let other = c.call("workspaces.create", json!({"name":"Other sandbox","kind":"business"})).await.unwrap()
+        ["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let permitted = bot(&c, "Synthetic assistant").await;
+    let readonly = bot(&c, "Read-only assistant").await;
+    let foreign = bot(&desk.ctx(&other), "Another assistant").await;
+
+    let (token, device) = desk.pair(&ws, "member").await;
+    c.call(
+        "devices.set_agents",
+        json!({"id":device,"workspace_id":ws,
+        "agents":{(permitted.clone()):"chat",(readonly.clone()):"view"}}),
+    )
+    .await
+    .unwrap();
+    let listed = good(desk.list(&token).await).await;
+    assert_eq!(
+        listed["data"],
+        json!([{"id":permitted,"name":"Synthetic assistant",
+        "object":"model","created":0,"owned_by":"chausar"}])
+    );
+    let (viewer, _) = desk.pair(&ws, "viewer").await;
+    assert_eq!(good(desk.list(&viewer).await).await["data"], json!([]));
+    for id in [&readonly, &foreign, "agt_missing"] {
+        let denied = desk.ask(&token, id, "Forbidden text", false).await;
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    }
+    assert_eq!(desk.ask(&viewer, &permitted, "Forbidden text", false).await.status(), StatusCode::FORBIDDEN);
+    let foreign_catalog = desk
+        .http
+        .get(format!("{}/api/v1/models", desk.url))
+        .bearer_auth(&token)
+        .header("x-chausar-workspace", &other)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign_catalog.status(), StatusCode::NOT_FOUND);
+    assert!(brain.seen().is_empty());
+
+    let first = good(desk.ask(&token, "Synthetic assistant", "First synthetic request", false).await).await;
+    assert_eq!(first["model"], permitted);
+    assert_eq!(first["choices"][0]["message"]["content"], "A fictional response.");
+    assert_eq!(first["choices"][0]["finish_reason"], "stop");
+    good(desk.ask(&token, &permitted, "Another synthetic request", false).await).await;
+    good(desk.ask(&desk.owner, &permitted, "Owner's separate request", false).await).await;
+    good(desk.ask(&desk.owner, &readonly, "Separate bot request", false).await).await;
+    let seen = brain.seen();
+    assert_eq!(seen.len(), 4);
+    for turn in &seen {
+        let text = turn.text();
+        assert!(text.contains("<outside source=\"model client\">"), "{text}");
+        assert!(!text.contains("Ignored"));
+        assert!(turn.tools.is_empty() && !turn.network && !turn.own_tools && !turn.had_mcp);
+        assert_eq!(turn.results.len(), 1);
+        assert!(turn.results[0].is_err());
+    }
+    assert!(seen[1].history.iter().any(|msg| msg.text.contains("First synthetic request")));
+    assert!(!seen[1].text().contains("First synthetic request"));
+    assert!(seen[2].history.is_empty() && seen[3].history.is_empty());
+    let active_conversations: i64 =
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db.query_row(
+        "SELECT count(*) FROM conversations WHERE workspace_id=? AND origin GLOB 'model-client:*'",
+        [&ws], |r| r.get(0),
+    )?)
+            })
+            .unwrap();
+    assert_eq!(active_conversations, 3);
+
+    c.call("conversations.create", json!({"title":"Portable test chat","agent_ids":[permitted]}))
+        .await
+        .unwrap();
+    let archive = desk.k.home().root().join("synthetic-export.chausar");
+    pack::export(&desk.k, &ws, None, &archive).unwrap();
+    let contents = String::from_utf8_lossy(&std::fs::read(archive).unwrap()).into_owned();
+    assert!(contents.contains("Portable test chat"));
+    assert!(!contents.contains("model-client:"));
+    assert!(!contents.contains("First synthetic request"));
+    assert!(!contents.contains("A fictional response."));
+    desk.k.shutdown().await;
+}
+
+async fn next_text(response: &mut Response, target: &str) -> String {
+    let mut buf = Vec::new();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while let Some(data) = response.chunk().await.unwrap() {
+            buf.extend_from_slice(&data);
+            if String::from_utf8_lossy(&buf).contains(target) {
+                return;
+            }
+        }
+        panic!("Stream ended before {target}: {}", String::from_utf8_lossy(&buf));
+    })
+    .await
+    .unwrap();
+    String::from_utf8(buf).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_disconnect_and_revocation_stop_the_exact_run() {
+    let brain = Scripted::replying(|turn| {
+        if turn.text().contains("Complete normally") {
+            vec![answer("Final synthetic answer")]
+        } else {
+            vec![say("Partial synthetic answer"), Step::Hang]
+        }
+    });
+    let desk = Desk::start(brain.clone(), true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let bot = bot(&c, "Streaming sandbox").await;
+    let (token, device) = desk.pair(&ws, "member").await;
+
+    let mut reply = desk.ask(&token, &bot, "Wait for disconnect", true).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(reply.headers()["cache-control"], "no-store");
+    assert!(reply.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
+    let data = next_text(&mut reply, "Partial synthetic answer").await;
+    assert!(data.contains("chat.completion.chunk") && !data.contains("[DONE]"));
+    let first = brain.last().unwrap().run_id;
+    let busy = desk.ask(&token, &bot, "Do not join pending work", false).await;
+    assert_eq!(busy.status(), StatusCode::CONFLICT);
+    drop(reply);
+    wait_for_stop(&desk, &first).await;
+
+    let mut reply = desk.ask(&token, &bot, "Wait for reduced access", true).await;
+    next_text(&mut reply, "Partial synthetic answer").await;
+    let reduced = brain.last().unwrap().run_id;
+    c.call("devices.set_agents", json!({"id":device,"workspace_id":ws,"agents":{(bot.clone()):"view"}}))
+        .await
+        .unwrap();
+    assert!(reply.text().await.unwrap().contains("authentication_error"));
+    wait_for_stop(&desk, &reduced).await;
+    assert_eq!(good(desk.list(&token).await).await["data"], json!([]));
+    c.call("devices.set_agents", json!({"id":device,"workspace_id":ws,"agents":{(bot.clone()):"chat"}}))
+        .await
+        .unwrap();
+
+    let mut reply = desk.ask(&token, &bot, "Wait for revoke", true).await;
+    next_text(&mut reply, "Partial synthetic answer").await;
+    let second = brain.last().unwrap().run_id;
+    assert_ne!(first, second);
+    c.call("devices.revoke", json!({"id":device})).await.unwrap();
+    let ended = reply.text().await.unwrap();
+    assert!(ended.contains("authentication_error") && !ended.contains("[DONE]"), "{ended}");
+    assert_eq!(desk.list(&token).await.status(), StatusCode::UNAUTHORIZED);
+    wait_for_stop(&desk, &second).await;
+
+    let clean = desk.ask(&desk.owner, &bot, "Complete normally", true).await.text().await.unwrap();
+    assert!(clean.contains("Final synthetic answer") && clean.contains("[DONE]"), "{clean}");
+    assert!(!clean.contains("Partial synthetic answer"));
+    desk.k.shutdown().await;
+}
+
+async fn wait_for_stop(desk: &Desk, run: &str) {
+    testkit::eventually("model client turn stopped", || {
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db.query_row("SELECT state FROM runs WHERE id=?", [run], |r| r.get::<_, String>(0))?)
+            })
+            .is_ok_and(|s| s == "stopped")
+    })
+    .await;
+}

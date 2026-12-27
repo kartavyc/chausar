@@ -79,6 +79,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let hub =
         k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
     let a = k.db().read(|c| agent::get(c, &run.agent_id))?;
+    let model_chat = k.db().read(|c| crate::queue::openai::private_chat(c, &run.conversation_id))?;
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
     let turn_cancel = cancel.child_token();
     let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
@@ -130,7 +131,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
-    if independent.is_none() {
+    if independent.is_none() && !model_chat {
         s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
     }
 
@@ -190,7 +191,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         writer.add(None, Part::note(TEAMMATE_FILES_RECEIPT))?;
     }
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
-    let cwd = agent::agent_dir(k.home(), &a)?;
+    let cwd = if model_chat { k.home().dir("model-client")? } else { agent::agent_dir(k.home(), &a)? };
     let (reopen, binding) = attempt.unzip();
     // A native Codex approval can release a sandbox restriction. In Suggest, keep its own
     // tools read-only and ask through the same policy-bound MCP calls as a model by key.
@@ -207,7 +208,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         history: told.history.clone(),
         session: s.id.clone(),
         cwd,
-        extra_dirs: agent::dirs::for_turn(&a.profile.extra_dirs),
+        extra_dirs: if model_chat { vec![] } else { agent::dirs::for_turn(&a.profile.extra_dirs) },
         mcp: lease.as_ref().map(|l| l.address.clone()),
         tools,
         output_schema: run.output_schema.clone().filter(|_| r.runtime.capabilities().structured),
@@ -385,6 +386,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !t.holds()? {
         let (session, why) = match &result {
             Ok(e) => (e.session.as_deref(), "This work was stopped."),
+            Err(_) if model_chat => (None, "This work was stopped."),
             Err(e) => (None, e.message.as_str()),
         };
         return t.let_go(session, why);
@@ -599,7 +601,9 @@ impl Turn<'_> {
                 )?;
             }
             let decided = self.decide(tx, &get(tx, &run.id)?, e, &text)?;
-            if decided.state == RunState::Done && !self.r.runtime.capabilities().sessions {
+            if decided.state == RunState::Done && !self.r.runtime.capabilities().sessions
+                && !crate::queue::openai::private_chat(tx, &run.conversation_id)?
+            {
                 compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
                 crate::next_message::consider(tx, &decided, &self.r)?;
             }

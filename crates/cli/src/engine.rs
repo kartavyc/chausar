@@ -30,6 +30,9 @@ pub struct ServeArgs {
     /// Listen on addresses other computers can reach. Use TLS or a tunnel with it.
     #[arg(long, env = "CHAUSAR_ALLOW_REMOTE")]
     pub allow_remote: bool,
+    /// Enable the OpenAI-compatible bot API.
+    #[arg(long, env = "CHAUSAR_OPENAI_COMPAT")]
+    pub openai_compat: bool,
     /// PEM certificate chain, to serve HTTPS directly.
     #[arg(long, env = "CHAUSAR_TLS_CERT", requires = "tls_key")]
     pub tls_cert: Option<PathBuf>,
@@ -50,6 +53,9 @@ impl ServeArgs {
         }
         if self.allow_remote {
             a.push("--allow-remote".into());
+        }
+        if self.openai_compat {
+            a.push("--openai-compat".into());
         }
         if let (Some(c), Some(k)) = (&self.tls_cert, &self.tls_key) {
             a.extend([
@@ -418,6 +424,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
         origins: a.origins,
         hosts: a.hosts,
         allow_remote: a.allow_remote,
+        openai_compat: a.openai_compat,
         tls: a.tls_cert.zip(a.tls_key),
     };
     chausar_server::check_reach(&cfg)

@@ -193,6 +193,7 @@ impl Module for Agents {
             settle_in(k, &ws)?;
         }
         incoming_call::recover(k)?;
+        queue::openai::recover(k)?;
         run::drive::recover(k)
     }
 }
