@@ -685,6 +685,10 @@
       "crate": "connect"
     },
     {
+      "text": "A passkey request is already in progress. Finish it or cancel it first.",
+      "crate": "server"
+    },
+    {
       "text": "A payment has no step \"{other}\".",
       "crate": "business"
     },
@@ -1015,6 +1019,10 @@
     {
       "text": "Account",
       "crate": "connect"
+    },
+    {
+      "text": "Account passkeys are available to the owner on this computer.",
+      "crate": "server"
     },
     {
       "text": "Add a claim about a candidate",
@@ -2313,6 +2321,10 @@
       "crate": "server"
     },
     {
+      "text": "Cancel an account passkey request",
+      "crate": "server"
+    },
+    {
       "text": "Cancel an event",
       "crate": "connect"
     },
@@ -2970,6 +2982,10 @@
     },
     {
       "text": "Check access to signed-in Chrome",
+      "crate": "server"
+    },
+    {
+      "text": "Check account passkeys on this computer",
       "crate": "server"
     },
     {
@@ -4837,6 +4853,10 @@
       "crate": "computer"
     },
     {
+      "text": "Could not open a local page for the passkey.",
+      "crate": "server"
+    },
+    {
       "text": "Could not open a local port for the sign-in.",
       "crate": "connect"
     },
@@ -5553,6 +5573,10 @@
       "crate": "content"
     },
     {
+      "text": "Enter a passkey name with up to 64 characters.",
+      "crate": "server"
+    },
+    {
       "text": "Enter a public HTTPS product page address without sign-in details.",
       "crate": "business"
     },
@@ -6009,8 +6033,16 @@
       "crate": "computer"
     },
     {
+      "text": "Finish a past candidate erasure",
+      "crate": "market"
+    },
+    {
       "text": "Finish a repeating routine early",
       "crate": "workflows"
+    },
+    {
+      "text": "Finish an account passkey request",
+      "crate": "server"
     },
     {
       "text": "Finish by giving your answer; it is checked and the task follows.",
@@ -10457,6 +10489,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the workspace owner can finish a past candidate erasure.",
+      "crate": "market"
+    },
+    {
       "text": "Only this workspace's files and a folder for temporary files. Not the internet.",
       "crate": "files"
     },
@@ -12261,6 +12297,10 @@
       "crate": "agents"
     },
     {
+      "text": "Remove a passkey before adding another.",
+      "crate": "server"
+    },
+    {
       "text": "Remove a playbook",
       "crate": "market"
     },
@@ -12773,6 +12813,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review the original erasure approval and the issued invoice in this workspace. If the records still disagree, review the remaining data with the workspace owner before removing it.",
+      "crate": "market"
+    },
+    {
       "text": "Review this MCP event routine before switching it on.",
       "crate": "workflows"
     },
@@ -12911,6 +12955,10 @@
     {
       "text": "Run test work",
       "crate": "server"
+    },
+    {
+      "text": "Run the cleanup again once other records have finished loading.",
+      "crate": "market"
     },
     {
       "text": "Run the dry run again and agree to what it shows now.",
@@ -14691,6 +14739,10 @@
     {
       "text": "Start again with a closed candidate",
       "crate": "careers"
+    },
+    {
+      "text": "Start an account passkey request",
+      "crate": "server"
     },
     {
       "text": "Start background side work",
@@ -16677,6 +16729,10 @@
       "crate": "computer"
     },
     {
+      "text": "The account changed. Start a new passkey request.",
+      "crate": "server"
+    },
+    {
       "text": "The account it was using is out of use. Open Settings, AI and choose the usual one.",
       "crate": "agents"
     },
@@ -17131,6 +17187,10 @@
     {
       "text": "The data was put back from a copy ({from}). Nobody is served from here until you say which service looks after people.",
       "crate": "careers"
+    },
+    {
+      "text": "The database journal is still in use.",
+      "crate": "market"
     },
     {
       "text": "The departing candidate needs a confirmed send receipt for their exact last letter.",
@@ -18925,6 +18985,10 @@
       "crate": "plans"
     },
     {
+      "text": "There is no passkey for this email account on this computer.",
+      "crate": "server"
+    },
+    {
       "text": "There is no playbook called {id} any more.",
       "crate": "plans"
     },
@@ -19319,6 +19383,10 @@
     {
       "text": "This Codex release could not start with Chausar. Keep your current version.",
       "crate": "providers"
+    },
+    {
+      "text": "This Desk record could not be matched to a completed erasure and its issued invoice.",
+      "crate": "market"
     },
     {
       "text": "This Feishu or Lark bot is linked to a personal account.",
@@ -21139,6 +21207,10 @@
     {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
       "crate": "net"
+    },
+    {
+      "text": "Use a recent email sign-in or another passkey for this change.",
+      "crate": "server"
     },
     {
       "text": "Use a request key and no more than 128 KB of text.",

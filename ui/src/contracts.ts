@@ -2503,6 +2503,10 @@ export type Cleanup = {
   outcome: CleanupOutcome;
 };
 
+export type Cleanup2 = {
+  removed: boolean;
+};
+
 export type CleanupOutcome = "pending" | "deleted" | "archived" | "retained" | "shared" | "failed";
 
 export type Cleared = {
@@ -4387,6 +4391,10 @@ export type EnableReviews = {
   daily_limit: Money;
   allow_reviews: boolean;
   proactive_messages: boolean;
+  /** Keep this percentage of each reported plan window for other work. Zero disables the reserve. */
+  reserve_percent?: number;
+  /** Separate consent to post suggestions into opted-in chats. */
+  suggest_in_chat?: boolean;
 };
 
 export type Encoding = "text" | "base64";
@@ -5060,6 +5068,11 @@ export type Finding4 = {
   message: string;
   /** True means it cannot be used as it is. */
   blocks: boolean;
+};
+
+export type FinishDepartingClientErasure = {
+  /** The archived job search Desk record. */
+  record: string;
 };
 
 export type FinishReview = "open_plan" | "action_failed" | "action_uncertain" | "file_missing" | "repeat_reply";
@@ -13307,6 +13320,7 @@ export type ReviewSelection = {
   provider: string;
   model: string;
   seen: string;
+  remaining_percent?: number | null;
 };
 
 export type ReviewStatus = {
@@ -13316,6 +13330,8 @@ export type ReviewStatus = {
   /** Reported cost plus the maximum for calls with unsettled or unknown usage. */
   counted_micros: number;
   proactive_messages: boolean;
+  reserve_percent: number;
+  suggest_in_chat: boolean;
   needs_consent: boolean;
   selection?: ReviewSelection | null;
 };
@@ -20880,6 +20896,8 @@ export interface Ops {
   "playbooks.economics": { input: EconomicsInput; output: unknown };
   /** Erase a departing candidate (delete) */
   "playbooks.erase_departing_client": { input: EraseDepartingClient; output: Forgotten2 };
+  /** Finish a past candidate erasure (delete) */
+  "playbooks.finish_departing_client_erasure": { input: FinishDepartingClientErasure; output: Cleanup2 };
   /** Store confirmed onboarding answers (write) */
   "playbooks.form_apply": { input: FormInput; output: FormChecked };
   /** Check onboarding answers (read) */
