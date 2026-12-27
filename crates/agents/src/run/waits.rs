@@ -428,6 +428,12 @@ const PRIVATE_READ: &str =
 
 fn private_notice(a: &Approval) -> Option<&'static str> {
     match (a.tool.as_str(), a.state) {
+        (crate::agent::profile_proposal::OP, ApprovalState::Done) => {
+            Some("The owner saved the profile changes. Do not repeat the proposal.")
+        }
+        (crate::agent::profile_proposal::OP, _) => {
+            Some("The profile proposal was not saved. Do not repeat the proposal.")
+        }
         (crate::toolbox::FOLLOW_UPS, ApprovalState::Done) => Some(PRIVATE_READ),
         (crate::toolbox::CHANGE_FOLLOW_UP, ApprovalState::Done) => {
             Some("The owner approved the change and it was made. Do not repeat it.")

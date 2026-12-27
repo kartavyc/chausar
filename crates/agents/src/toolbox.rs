@@ -91,6 +91,7 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
 const HANDY: &[&str] = &[
     crate::incoming_call::REQUEST,
     crate::side_work::OP,
+    crate::agent::profile_proposal::OP,
     crate::own::question::ANSWER,
     FOLLOW_UPS,
     CHANGE_FOLLOW_UP,
@@ -212,7 +213,7 @@ impl Toolbox {
         if matches!(name, FOLLOW_UPS | CHANGE_FOLLOW_UP) && !self.private_chat {
             return false;
         }
-        if name == crate::side_work::OP && !self.side_work {
+        if matches!(name, crate::side_work::OP | crate::agent::profile_proposal::OP) && !self.side_work {
             return false;
         }
         if name == crate::incoming_call::REQUEST
@@ -369,7 +370,11 @@ impl Toolbox {
             }
             let id = new_id("call");
             // An opaque selection belongs only to this request and its approval.
-            let saved = if spec.name == CHANGE_FOLLOW_UP { json!({}) } else { redact::value(input) };
+            let saved = if matches!(spec.name.as_str(), CHANGE_FOLLOW_UP | crate::agent::profile_proposal::OP) {
+                json!({})
+            } else {
+                redact::value(input)
+            };
             tx.execute(
                 "INSERT INTO run_calls(id,workspace_id,run_id,turn,name,title,effect,idempotent,digest,input,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'started',?11,?11)",
                 params![id, self.ctx.workspace()?, self.run_id, self.turn, spec.name, spec.title, enum_str(&effect)?, repeats, digest, saved.to_string(), tx.now],

@@ -10,7 +10,10 @@ fn private_tool(tool: &str) -> bool {
         || tool.starts_with("phone.")
         || matches!(
             tool,
-            "briefings.private_follow_ups" | "briefings.change_follow_up" | "messages.request_side_work"
+            "briefings.private_follow_ups"
+                | "briefings.change_follow_up"
+                | "messages.request_side_work"
+                | "agents.propose_profile"
         )
 }
 

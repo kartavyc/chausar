@@ -1,6 +1,12 @@
 import { batchHi } from "./batch-hi";
 export const hi = {
   ...batchHi,
+  "Save changes": "बदलाव सहेजें",
+  Reject: "अस्वीकार करें",
+  "Profile changes saved": "प्रोफ़ाइल के बदलाव सहेजे गए",
+  "Profile changes rejected": "प्रोफ़ाइल के बदलाव अस्वीकार किए गए",
+  "Ask the agent for a new proposal.": "एजेंट से नया प्रस्ताव माँगें।",
+  Empty: "खाली",
   "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
   "Move emails": "ईमेल ले जाएँ",
   "Approve order": "ऑर्डर मंज़ूर करें",

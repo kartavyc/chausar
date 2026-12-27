@@ -12,7 +12,8 @@ import { GrantAsked } from "@/features/permissions/grant";
 import { OWN, OwnRequest } from "./own-request";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
-import { aboutPermission, everyone } from "./who";
+import { aboutPermission, aboutProfile, everyone } from "./who";
+import { ShownList } from "./shown";
 
 const LONG = ["text", "body", "message", "content", "html", "caption", "note", "prompt"];
 const SHORT = ["subject", "title", "to", "cc", "bcc", "recipient", "name"];
@@ -64,6 +65,14 @@ export function Payload({
   const own = a.tool === OWN ? (record(a.input).act as OwnAct | undefined) : undefined;
   if (own?.program)
     return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
+  if (aboutProfile(a.tool)) {
+    const values = shown.map((line) => ({
+      ...line,
+      text: line.text || t("Empty"),
+      before: line.before === "" ? t("Empty") : line.before,
+    }));
+    return <ShownList shown={values} all />;
+  }
   return (
     <div className="flex flex-col gap-2">
       {!isPaidGeneration(a) && price && !a.summary.includes(price) && (

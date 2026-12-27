@@ -40,7 +40,15 @@ import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
-import { aboutSideWork, alwaysFor, changedAddress, covers, heading, isOrdinaryFileWrite } from "./who";
+import {
+  aboutProfile,
+  aboutSideWork,
+  alwaysFor,
+  changedAddress,
+  covers,
+  heading,
+  isOrdinaryFileWrite,
+} from "./who";
 
 const ended: Record<Exclude<Approval["state"], "pending">, Standing> = {
   approved: ["working", "Doing it now"],
@@ -60,6 +68,9 @@ type Standing = StateWords[string];
 /** How it went, once answered. A yes is only "done" when the result is in. */
 function standing(a: Approval, receipt: Receipt | undefined): Standing {
   if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
+  if (aboutProfile(a.tool) && a.state === "done") return ["done", "Profile changes saved"];
+  if (aboutProfile(a.tool) && a.state === "declined")
+    return ["quiet", "Profile changes rejected", CircleSlash];
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
   const completed =
     a.tool === "mail.move"
@@ -93,6 +104,7 @@ const toPerson: Partial<Record<Effect, string>> = {
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
   if (aboutSideWork(a.tool)) return t("Start side work");
+  if (aboutProfile(a.tool)) return t("Save changes");
   if (a.tool === "mail.move") return t("Move emails");
   if (isPaidGeneration(a)) return t("Approve order");
   const verbs: Partial<Record<Effect, string>> = {
@@ -171,6 +183,7 @@ export function ApprovalCard({
     newest.state === "pending" && (newest.expires_at <= clock || answer.error?.code === "not_allowed_now");
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const sideWork = aboutSideWork(a.tool);
+  const profile = aboutProfile(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
@@ -223,6 +236,7 @@ export function ApprovalCard({
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
+    (profile && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
     unread ||
     (edited &&
       !fresh &&
@@ -248,7 +262,10 @@ export function ApprovalCard({
             setMode("ask");
           },
         }
-      : !email && !sideWork && canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
+      : !email &&
+        !sideWork &&
+        !profile &&
+        canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
     (may.same || may.tool) && "separator",
     filesThisHour && {
       label: t("Allow for one hour"),
@@ -458,7 +475,7 @@ export function ApprovalCard({
               <Button onClick={() => setMode("edit")}>{t("Edit first")}</Button>
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>
-              {t("No")}
+              {profile ? t("Reject") : t("No")}
             </Button>
 
             {!answer.isPending && (

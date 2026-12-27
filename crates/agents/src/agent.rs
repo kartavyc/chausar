@@ -17,6 +17,7 @@ pub(crate) mod dirs;
 pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;
+pub(crate) mod profile_proposal;
 mod workspace_rules;
 pub(crate) mod yes;
 pub(crate) use ops::register;
@@ -443,6 +444,28 @@ pub fn create(tx: &Tx, ws: &str, i: AgentCreate, lead: bool) -> Result<Agent> {
     get(tx, &id)
 }
 
+fn validated_patch(
+    db: &Connection,
+    ws: &str,
+    old: &Agent,
+    i: &AgentUpdate,
+) -> Result<(String, Option<String>, Profile)> {
+    if let Some(n) = &i.name {
+        let name = needed(n, "Give the agent a name.")?;
+        if old.lead && name != old.name {
+            return Err(Error::invalid("Chausar keeps its name."));
+        }
+        name_free(db, ws, &name, &i.id)?;
+    }
+    let (name, folder, mut p) = patched(old, i);
+    check(db, ws, &name, &mut p)?;
+    // An edit to another field must never turn an old shortcut into a new grant.
+    if i.extra_dirs.is_none() && p.extra_dirs != old.profile.extra_dirs {
+        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
+    }
+    Ok((name, folder, p))
+}
+
 fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Agent> {
     let old = in_workspace(tx, ws, &i.id)?;
     for (seen, current) in [
@@ -467,20 +490,8 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
     if i.expected_skills.as_ref().is_some_and(|expected| expected != &old.profile.skills) {
         return Err(Error::conflict("This agent’s skills changed. Check them and try again."));
     }
-    if let Some(n) = &i.name {
-        let name = needed(n, "Give the agent a name.")?;
-        if old.lead && name != old.name {
-            return Err(Error::invalid("Chausar keeps its name."));
-        }
-        name_free(tx, ws, &name, &i.id)?;
-    }
     let was_plan_first = old.profile.plan_first;
-    let (name, folder, mut p) = patched(&old, &i);
-    check(tx, ws, &name, &mut p)?;
-    // An edit to another field must never turn an old shortcut into a new grant.
-    if i.extra_dirs.is_none() && p.extra_dirs != old.profile.extra_dirs {
-        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
-    }
+    let (name, folder, p) = validated_patch(tx, ws, &old, &i)?;
     tx.execute(
         "UPDATE agents SET name=?, folder=?, pinned=?, hidden=?, profile=?, updated_at=? WHERE id=?",
         params![

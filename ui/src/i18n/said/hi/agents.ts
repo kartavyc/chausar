@@ -2,6 +2,23 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review agent profile changes": "एजेंट की प्रोफ़ाइल के बदलाव देखें",
+  "Ask for profile changes from an owner chat.": "प्रोफ़ाइल में बदलाव के लिए मालिक की चैट से कहें।",
+  "Use up to 16,000 characters per proposed field and leave out secrets.":
+    "प्रस्ताव में हर फ़ील्ड को 16,000 अक्षरों से कम रखें और गुप्त जानकारी शामिल न करें।",
+  "The profile proposal is out of date. Ask the agent for a new proposal.":
+    "प्रोफ़ाइल का प्रस्ताव पुराना हो गया है। एजेंट से नया प्रस्ताव माँगें।",
+  "This proposal would leave the agent profile as it is.": "इस प्रस्ताव से एजेंट की प्रोफ़ाइल में कोई बदलाव नहीं होगा।",
+  "Change a custom agent picture in its settings.": "एजेंट की कस्टम तस्वीर उसकी सेटिंग में बदलें।",
+  "No AI account is available.": "कोई AI खाता उपलब्ध नहीं है।",
+  "Choose up to 12 backups and name the AI account for each.": "12 तक बैकअप चुनें और हर एक का AI खाता बताएँ।",
+  "AI model": "AI मॉडल",
+  "Reasoning effort": "तर्क का स्तर",
+  "Backup AI accounts, models and reasoning": "बैकअप AI खाते, मॉडल और तर्क का स्तर",
+  "Icon colour": "आइकन का रंग",
+  "The owner reviews each profile change before saving it.":
+    "मालिक प्रोफ़ाइल का हर बदलाव सहेजने से पहले उसकी समीक्षा करते हैं।",
+  "Save profile changes from the owner review.": "प्रोफ़ाइल के बदलाव मालिक की समीक्षा से सहेजें।",
   "Provider history": "प्रदाता के पास चैट का इतिहास",
   "Chausar asks the provider to delete its copy. Some providers archive it or keep a copy.":
     "Chausar प्रदाता से उसकी कॉपी मिटाने को कहता है। कुछ प्रदाता उसे संग्रह में रखते हैं या उसकी कॉपी सहेजकर रखते हैं।",

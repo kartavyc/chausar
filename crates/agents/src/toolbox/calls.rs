@@ -76,7 +76,10 @@ pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) 
 // Run history and runs.output are shared surfaces. The private page goes
 // directly to the requesting turn, including when a read needed approval.
 pub(super) fn save_output(tx: &Tx, id: &str, out: &str) -> Result<()> {
-    tx.execute("UPDATE run_calls SET output=? WHERE id=? AND name<>?", params![out, id, super::FOLLOW_UPS])?;
+    tx.execute(
+        "UPDATE run_calls SET output=? WHERE id=? AND name NOT IN (?,?)",
+        params![out, id, super::FOLLOW_UPS, crate::agent::profile_proposal::OP],
+    )?;
     Ok(())
 }
 /// The owner answered: the call the agent made has its ending.
