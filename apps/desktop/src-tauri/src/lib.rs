@@ -8,6 +8,7 @@ mod awake;
 mod chat_drop;
 mod computer;
 mod dock;
+mod element_picker;
 mod engine;
 mod notify;
 mod page_apps;
@@ -54,8 +55,9 @@ fn init_script(app: &AppHandle) -> String {
         .conn()
         .map(|c| json!({ "url": c.url, "token": c.token, "name": "This computer", "platform": "desktop" }));
     permissions::local_script(&format!(
-        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;",
-        link.map(|l| l.to_string()).unwrap_or_else(|| "null".into())
+        "var s=sessionStorage.getItem('chausar.link');var l=s?JSON.parse(s):{};if(l)window.__CHAUSAR__=l;window.__CHAUSAR_ELEMENT_PICKER__={};",
+        link.map(|l| l.to_string()).unwrap_or_else(|| "null".into()),
+        cfg!(target_os = "macos")
     ))
 }
 fn window<'a>(
@@ -502,6 +504,7 @@ pub fn run() {
             palettes::show_palettes,
             updates::desktop_update,
             dock::agent_dock,
+            element_picker::pick_element,
             engine,
             screen::select_screen,
             screen::screen_access,

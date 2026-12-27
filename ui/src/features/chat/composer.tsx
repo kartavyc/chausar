@@ -38,6 +38,7 @@ import type { Choice, Conversation, MessageSend } from "@/contracts";
 import { Audience } from "./audience";
 import { ChatModel } from "./chat-model";
 import { AskScreen } from "./ask-screen";
+import { ElementPicker, ElementPreview, quoteElement } from "./element-picker";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { sideNotice, useSideQuestion } from "./side-question";
@@ -178,6 +179,10 @@ export function Composer({
   const tray = useAttachments(draftSource, draftKey, !!scratch);
   const { files, add, attach, attachments, ready, uploading, failed, hasLocal } = tray;
   const owner = useOwner();
+  // Native text stays with this composer in this window until Send.
+  const [pickedElement, setPickedElement] = useState<{ key: string; lines: string[] }>();
+  const element = owner && pickedElement?.key === draftKey ? pickedElement : undefined;
+  if (pickedElement && pickedElement.key !== draftKey) setPickedElement(undefined);
   const setText = (value: string) => {
     if (isSide(value) || (side && value && !/^\s*\/(b(t)?)?$/i.test(value))) {
       setTemporary({ key: draftKey, text: value });
@@ -299,22 +304,23 @@ export function Composer({
   );
   const tab = suggest.tabs.chosen;
   const canSteer =
-    !tab && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
+    !tab && !element && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
   const save =
     !side &&
     !scratch &&
     !uploading &&
     !sending &&
     !hasLocal &&
+    !element &&
     (replying || text.trim() || files.length || suggest.tool || tab || suggest.pin)
       ? () => {
           park(draftSource);
           area.current?.focus();
         }
       : undefined;
-  const empty = !text.trim() && !ready.length && !tab?.elements?.some((element) => element.share);
+  const empty = !text.trim() && !ready.length && !element && !tab?.elements?.some((element) => element.share);
   const sideBlocked =
-    side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
+    side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab || !!element);
   const waiting = !side && checkingRecipient;
   const hasSideWork = useHas("messages.start_side_work");
   const returnParent = conversation?.parent_id;
@@ -332,6 +338,7 @@ export function Composer({
     !side &&
     !replying &&
     !files.length &&
+    !element &&
     !tab &&
     !suggest.pin &&
     !suggest.tool &&
@@ -349,7 +356,8 @@ export function Composer({
       waiting ||
       draftSource.get().home !== home ||
       draftSource.get().tab !== tab ||
-      (computer && tab) ||
+      (computer && (tab || element)) ||
+      (route && element) ||
       replyBlocked ||
       draftSource.get().replyTo !== replyTo ||
       empty ||
@@ -371,6 +379,7 @@ export function Composer({
     setSending(true);
     const signal = tab && suggest.tabs.signal();
     const outgoing = park(draftSource, true);
+    const dropSentElement = () => setPickedElement((current) => (current === element ? undefined : current));
     // A late receipt must not take focus from a queue edit or another chat.
     area.current?.focus();
     try {
@@ -380,8 +389,9 @@ export function Composer({
         tab && !shareExcerpt
           ? await reviewTabMention(call, tab, workspace.id, target?.id, signal, conversationId)
           : undefined;
+      const words = browser ? [text.trim(), browser.scope].filter(Boolean).join("\n\n") : text.trim();
       const draft: Draft = {
-        text: browser ? [text.trim(), browser.scope].filter(Boolean).join("\n\n") : text.trim(),
+        text: element ? quoteElement(words, element.lines) : words,
         ...(tab && shareExcerpt && { browserExcerpt: { tab, signal } }),
         ...attached,
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
@@ -409,12 +419,16 @@ export function Composer({
         await onSend(draft);
       }
       removeSaved(draftSource, outgoing);
+      if (element) dropSentElement();
     } catch (e) {
       const next = draftSource.get();
       if (asError(e).code !== "uncertain") {
         if (!hasContents(next) && !next.choice) restore(draftSource, outgoing);
         else draftSource.set((d) => recoverRejected(d, outgoing));
-      } else if (scratch) restore(draftSource, outgoing);
+      } else {
+        if (scratch) restore(draftSource, outgoing);
+        if (element) dropSentElement();
+      }
       if (computer) throw e;
       toastError(asError(e));
     } finally {
@@ -481,6 +495,7 @@ export function Composer({
           owner &&
           !text &&
           !files.length &&
+          !element &&
           !sending &&
           !working &&
           !talking &&
@@ -530,6 +545,13 @@ export function Composer({
           </p>
         )}
         <AttachmentTray state={tray} busy={sending} />
+        {element && (
+          <ElementPreview
+            lines={element.lines}
+            remove={() => setPickedElement(undefined)}
+            disabled={sending}
+          />
+        )}
         <textarea
           ref={area}
           data-message=""
@@ -560,7 +582,7 @@ export function Composer({
             key={draftKey}
             source={draftSource}
             save={save}
-            busy={sending}
+            busy={sending || !!element}
             focus={() => area.current?.focus()}
           />
         )}
@@ -649,12 +671,19 @@ export function Composer({
                     draft={draftSource}
                     conversation={conversation}
                     agent={target}
-                    disabled={sending || !!voice.mode || talking}
+                    disabled={sending || !!element || !!voice.mode || talking}
                     send={(selection, id) => send(false, { selection, id })}
                   />
                 </>
               )}
               <AskScreen shortcut={!!scratch} key={draftKey} disabled={sending} attach={attachSelection} />
+              {owner && !scratch && (
+                <ElementPicker
+                  key={"element" + draftKey}
+                  disabled={sending || !!element || !!voice.mode || talking}
+                  attach={(lines) => setPickedElement({ key: draftKey, lines })}
+                />
+              )}
               <ChatConnections key={"connect" + draftKey} text={text} />
               <VoiceButtons v={voice} />
               <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
@@ -673,7 +702,10 @@ export function Composer({
                   }
                   source={draftSource}
                   disabled={
-                    sending || voice.mode !== null || (areaKey === "home" && recipients?.length === 0)
+                    sending ||
+                    !!element ||
+                    voice.mode !== null ||
+                    (areaKey === "home" && recipients?.length === 0)
                   }
                 />
               )}
@@ -727,6 +759,7 @@ export function Composer({
             !replying &&
             text.trim() &&
             !tab &&
+            !element &&
             !suggest.pin &&
             !suggest.tool &&
             !voice.mode &&

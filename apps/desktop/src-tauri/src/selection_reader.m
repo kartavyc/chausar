@@ -4,6 +4,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Carbon/Carbon.h>
 #include <stdbool.h>
+#import "selection_access.h"
 
 typedef NS_ENUM(int, ReaderResult) {
     ReaderStarted, ReaderPermission, ReaderSecure, ReaderNoSelection,
@@ -76,10 +77,7 @@ static NSString *speech_language(NSString *text) {
 
 - (AXError)copy:(CFStringRef)name of:(AXUIElementRef)element to:(CFTypeRef *)value {
     if (![self current]) return kAXErrorCannotComplete;
-    // Set the timeout on this object only. No effect on the shell's other features.
-    AXError result = AXUIElementSetMessagingTimeout(element, 0.10f);
-    if (result != kAXErrorSuccess) return result;
-    return AXUIElementCopyAttributeValue(element, name, value);
+    return chausar_ax_copy(element, name, value);
 }
 
 - (id)focusedField {
@@ -88,7 +86,7 @@ static NSString *speech_language(NSString *text) {
     CFTypeRef value = NULL;
     AXError result = [self copy:kAXFocusedUIElementAttribute of:(__bridge AXUIElementRef)app to:&value];
     id field = CFBridgingRelease(value);
-    if (result != kAXErrorSuccess || !field || CFGetTypeID((__bridge CFTypeRef)field) != AXUIElementGetTypeID()) {
+    if (result != kAXErrorSuccess || !chausar_ax_element(field)) {
         return nil;
     }
     return field;
@@ -105,14 +103,14 @@ static NSString *speech_language(NSString *text) {
         AXError result = [self copy:kAXRoleAttribute of:element to:&value];
         id role = CFBridgingRelease(value);
         if (result != kAXErrorSuccess || ![role isKindOfClass:NSString.class]) return ReaderNoSelection;
-        if ([role isEqual:(__bridge id)kAXSecureTextFieldSubrole]) return ReaderSecure;
+        if (chausar_ax_secure(role)) return ReaderSecure;
 
         value = NULL;
         result = [self copy:kAXSubroleAttribute of:element to:&value];
         id subrole = CFBridgingRelease(value);
         if (result == kAXErrorSuccess) {
             if (![subrole isKindOfClass:NSString.class]) return ReaderNoSelection;
-            if ([subrole isEqual:(__bridge id)kAXSecureTextFieldSubrole]) return ReaderSecure;
+            if (chausar_ax_secure(subrole)) return ReaderSecure;
         } else if (result != kAXErrorNoValue && result != kAXErrorAttributeUnsupported) {
             return ReaderNoSelection;
         }
@@ -123,7 +121,7 @@ static NSString *speech_language(NSString *text) {
         value = NULL;
         result = [self copy:kAXParentAttribute of:element to:&value];
         node = CFBridgingRelease(value);
-        if (result != kAXErrorSuccess || !node || CFGetTypeID((__bridge CFTypeRef)node) != AXUIElementGetTypeID()) {
+        if (result != kAXErrorSuccess || !chausar_ax_element(node)) {
             return ReaderNoSelection;
         }
     }

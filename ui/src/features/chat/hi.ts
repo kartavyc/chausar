@@ -24,10 +24,12 @@ import { seriesHi } from "./series-hi";
 import { flowHi } from "./flow-hi";
 import { interactiveHi } from "./interactive-hi";
 import { voiceHi } from "./voice-hi";
+import { elementPickerHi } from "./element-picker-hi";
 
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...elementPickerHi,
   "Local file request": "स्थानीय फ़ाइल का अनुरोध",
   "Choose local file": "स्थानीय फ़ाइल चुनें",
   "Decline request": "अनुरोध अस्वीकार करें",
