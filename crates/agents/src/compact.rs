@@ -98,11 +98,18 @@ fn needs_continuity(db: &rusqlite::Connection, id: &str) -> Result<bool> {
 }
 
 fn pending_tokens(db: &rusqlite::Connection, id: &str) -> Result<usize> {
-    Ok(pending(db, id)?.iter().map(|m| m.2).sum())
+    Ok(pending(db, id)?.iter().map(|m| m.tokens).sum())
 }
 
-/// Messages not yet covered by the summary: position, words, tokens.
-fn pending(db: &rusqlite::Connection, conversation: &str) -> Result<Vec<(i64, String, usize)>> {
+struct PendingMessage {
+    seq: i64,
+    text: String,
+    tokens: usize,
+    reply: bool,
+}
+
+/// Messages not yet covered by the summary.
+fn pending(db: &rusqlite::Connection, conversation: &str) -> Result<Vec<PendingMessage>> {
     let upto: i64 =
         db.query_row("SELECT summary_upto FROM conversations WHERE id=?", [conversation], |r| r.get(0))?;
     let mut out = vec![];
@@ -122,7 +129,12 @@ fn pending(db: &rusqlite::Connection, conversation: &str) -> Result<Vec<(i64, St
             };
             let n = tokens(&text);
             // Lines after the first are set in, so nobody can put words in another's mouth.
-            out.push((m.seq, format!("{who}: {}", text.replace('\n', "\n  ")), n));
+            out.push(PendingMessage {
+                seq: m.seq,
+                text: format!("{who}: {}", text.replace('\n', "\n  ")),
+                tokens: n,
+                reply: matches!(m.sender, Sender::Agent { .. }),
+            });
         }
     }
     Ok(out)
@@ -175,10 +187,10 @@ fn prepare(
 ) -> Result<Option<SummaryPlan>> {
     let messages = pending(db, conversation)?;
     if let Some(limit) = threshold {
-        let total = messages.iter().map(|m| m.2).sum::<usize>();
+        let total = messages.iter().map(|m| m.tokens).sum::<usize>();
         // Only a reply that took the chat across the limit qualifies.
         // Don't repeat a failed foreground summary while the owner is away.
-        let before_reply = total - messages.last().map_or(0, |m| m.2);
+        let before_reply = total - messages.last().map_or(0, |m| m.tokens);
         if total <= limit || before_reply > limit || total > 90_000 {
             return Ok(None);
         }
@@ -202,24 +214,29 @@ fn prepare(
     )?;
     let mut keep = KEEP;
     let mut split = messages.len();
-    while split > 0 && messages[split - 1].2 <= keep {
-        keep -= messages[split - 1].2;
+    while split > 0 && messages[split - 1].tokens <= keep {
+        keep -= messages[split - 1].tokens;
         split -= 1;
     }
+    // Keep completed replies with the request they answer. An active input or
+    // the latest request stays verbatim even if a reply crosses the token budget.
+    while split > 0 && messages.get(split).is_some_and(|m| m.reply) {
+        split += 1;
+    }
     if let Some(first) = protected {
-        split = split.min(messages.partition_point(|m| m.0 < first));
+        split = split.min(messages.partition_point(|m| m.seq < first));
     }
     let fold = &messages[..split];
-    let Some(last) = fold.last().map(|m| m.0) else { return Ok(None) };
+    let Some(last) = fold.last().map(|m| m.seq) else { return Ok(None) };
     let mut text = String::new();
     let mut room = 90_000;
     // If even this is too long, the newest part matters most.
     for m in fold.iter().rev() {
-        if m.2 > room {
+        if m.tokens > room {
             break;
         }
-        room -= m.2;
-        text = format!("{}\n\n{text}", m.1);
+        room -= m.tokens;
+        text = format!("{}\n\n{text}", m.text);
     }
     if text.is_empty() {
         return Ok(None);

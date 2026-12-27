@@ -80,6 +80,7 @@ async fn compact_now_saves_a_real_summary_without_a_new_chat_message() {
 
     let compacted = d.brain.last().unwrap();
     assert!(compacted.text().contains(earlier.trim()));
+    assert_eq!(compacted.text().matches("Received.").count(), 1);
     assert!(!compacted.text().contains(newest.trim()));
     assert!(!compacted.text().contains("Old plan before reset"));
     assert!(compacted.session.is_none() && compacted.tools.is_empty());
