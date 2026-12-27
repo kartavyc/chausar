@@ -57,7 +57,7 @@ export function readLayout(raw: string | null): Layout {
   return emptyLayout;
 }
 
-// Only IDs and preferences go to disk. Rebuild all entries from current, authorized results.
+// Rebuild all entries from current, authorized results.
 // Engine groups have no IDs, so use their oldest visible member as a stable anchor.
 export function sidebarTree(
   layout: Layout,

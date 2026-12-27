@@ -261,8 +261,8 @@ export const hi: Words = {
     "{name} के अंदर की सभी चीज़ें एक स्तर ऊपर चली जाएँगी। कोई चैट, व्यक्ति या एजेंट नहीं हटेगा।",
   "Only the folders are copied.": "सिर्फ़ फ़ोल्डरों की कॉपी बनेगी।",
   "Choose another name in this folder.": "इस फ़ोल्डर में कोई दूसरा नाम चुनें।",
-  "Names stay in this window until you reload. Your layout stays on this device.":
-    "पेज फिर से लोड करने तक नाम इसी विंडो में रहेंगे। फ़ोल्डरों की व्यवस्था इस डिवाइस पर बनी रहेगी।",
+  "Folder names are temporary in this window.": "इस विंडो में फ़ोल्डर के नाम अस्थायी हैं।",
+  "Folder names stay on this device for this login.": "फ़ोल्डर के नाम इस लॉगिन के लिए इसी डिवाइस पर रहते हैं।",
   "Your agents": "आपके एजेंट",
   "Latest chat": "ताज़ा चैट",
   "Show chats": "चैट दिखाएँ",

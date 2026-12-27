@@ -1,39 +1,21 @@
 import { ArrowDown, ArrowUp, Copy, FolderInput, FolderPlus, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type DragEvent } from "react";
 import type { Agent, DirectPeople } from "@/contracts";
-import { useEngine, type Engine } from "@/engine";
+import { useEngine } from "@/engine";
 import { cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, type MenuItem } from "@/kit";
 import {
-  readLayout,
   reorder,
   sidebarTree,
   type Entry,
   type Folder,
-  type Layout,
   type SidebarChannel,
   type Pin as Position,
 } from "./sidebar-tree";
+import { useSidebarStorage } from "./sidebar-storage";
 
-// Keep user-entered labels through drawer closes, but never persist private names.
-// A new login creates a new engine even if the address is the same.
-const windows = new WeakMap<Engine, Map<string, Map<string, string>>>();
-function names(engine: Engine, scope: string) {
-  let spaces = windows.get(engine);
-  if (!spaces) windows.set(engine, (spaces = new Map()));
-  let labels = spaces.get(scope);
-  if (!labels) spaces.set(scope, (labels = new Map()));
-  return labels;
-}
 type Edit = { action: "create" | "duplicate" | "rename" | "delete"; id: string };
-function load(key: string) {
-  try {
-    return readLayout(localStorage.getItem(key));
-  } catch {
-    return readLayout(null);
-  }
-}
 export function useSidebarFolders(
   scope: string,
   workspace: string,
@@ -41,10 +23,9 @@ export function useSidebarFolders(
   chats: SidebarChannel[],
   people?: DirectPeople,
 ) {
-  const key = "chausar.sidebar.layout." + scope;
-  const labels = names(useEngine(), scope);
-  const [layout, set] = useState(() => load(key));
   const [edit, show] = useState<Edit>();
+  const dismiss = useCallback(() => show(undefined), []);
+  const { layout, labels, pending, temporary, save } = useSidebarStorage(useEngine(), scope, dismiss);
   const [draft, change] = useState("");
   const [folded, fold] = useState<string[]>([]);
   const tree = useMemo(
@@ -53,23 +34,6 @@ export function useSidebarFolders(
   );
   const dragging = useRef<{ id: string; siblings: Folder[] } | null>(null);
   const [over, highlight] = useState<string>();
-  useEffect(() => {
-    const refresh = (e: StorageEvent) => {
-      if (e.key !== key && e.key !== null) return;
-      set(load(key));
-      show(undefined);
-    };
-    window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
-  }, [key]);
-  function save(next: Layout) {
-    set(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* Still usable in a private window. */
-    }
-  }
   function closed(id: string) {
     return id.startsWith("g:") ? folded.includes(id) : layout.closed.includes(id);
   }
@@ -111,21 +75,22 @@ export function useSidebarFolders(
     .some((f) => f.label === name && (edit?.action !== "rename" || f.id !== edit.id));
   const deleting = edit?.action === "delete";
   const valid = deleting || (!!name && !conflict && (edit?.action !== "rename" || name !== editing?.label));
-  function submit() {
-    if (!valid || !edit || (edit.id && !editing)) return;
+  async function submit() {
+    if (pending || !valid || !edit || (edit.id && !editing)) return;
     const { action, id } = edit;
+    const names = new Map(labels);
     if (action === "delete") {
-      labels.delete(id);
-      save(tree.remove(id));
+      names.delete(id);
+      await save(tree.remove(id), names);
     } else if (action === "rename") {
-      labels.set(id, name);
-      set({ ...layout });
+      names.set(id, name);
+      await save(layout, names);
     } else {
       const next = { ...layout, folders: [...layout.folders], parent: { ...layout.parent } };
       // Duplicate the structure, never agents, conversations or people.
       function add(label: string, to: string, source?: string) {
         const key = "f:" + crypto.randomUUID();
-        labels.set(key, label);
+        names.set(key, label);
         next.folders.push(key);
         next.parent[key] = to;
         if (source) for (const child of tree.children(source)) add(child.label, key, child.id);
@@ -133,7 +98,7 @@ export function useSidebarFolders(
       add(name, dest, action === "duplicate" ? id : undefined);
       reveal(dest);
       next.closed = next.closed.filter((k) => k !== dest && k !== "all");
-      save(next);
+      await save(next, names);
     }
     show(undefined);
   }
@@ -274,7 +239,7 @@ export function useSidebarFolders(
     <Dialog
       open
       title={title}
-      onOpenChange={(o) => !o && show(undefined)}
+      onOpenChange={(o) => !o && !pending && dismiss()}
       about={
         deleting
           ? t("Anything in {name} moves up one level. No chats, people or agents are deleted.", {
@@ -286,8 +251,10 @@ export function useSidebarFolders(
       }
       actions={
         <>
-          <Button onClick={() => show(undefined)}>{t("Cancel")}</Button>
-          <Button kind={deleting ? "danger" : "primary"} disabled={!valid} onClick={submit}>
+          <Button disabled={pending} onClick={dismiss}>
+            {t("Cancel")}
+          </Button>
+          <Button kind={deleting ? "danger" : "primary"} disabled={pending || !valid} onClick={submit}>
             {deleting ? t("Delete folder") : t("Save")}
           </Button>
         </>
@@ -303,7 +270,11 @@ export function useSidebarFolders(
           <Field
             label={t("Folder name")}
             error={conflict ? t("Choose another name in this folder.") : undefined}
-            hint={t("Names stay in this window until you reload. Your layout stays on this device.")}
+            hint={
+              temporary || !crypto.subtle
+                ? t("Folder names are temporary in this window.")
+                : t("Folder names stay on this device for this login.")
+            }
           >
             <Input autoFocus maxLength={80} value={draft} onChange={(e) => change(e.target.value)} />
           </Field>

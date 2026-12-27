@@ -120,8 +120,10 @@ test("three levels combine agents, channels and people without copying chats or 
   ])
     expect(storage).not.toContain(text);
   await page.reload();
-  await expect(group("Folder 1").getByRole("link", { name: "Meera" })).toBeVisible();
-  await expect(group("Folder 1").getByRole("listitem").first()).toContainText("Kiln schedule");
+  await expect(group("Commissions").getByRole("link", { name: "Meera" })).toBeVisible();
+  await expect(group("Commissions").getByRole("listitem").first()).toContainText("Kiln schedule");
+  await expect(group("Next quarter").getByRole("group", { name: "Dispatch" })).toBeVisible();
+  await expect(group("Commissions").getByRole("group", { name: "Autumn" })).toHaveCount(0);
   await app.call("devices.revoke", { id: member.device_id });
   await expect(nav.getByRole("link", { name: "Meera" })).toHaveCount(0);
   await app.call("conversations.archive", { id: chat.id }, ws);
@@ -160,9 +162,9 @@ test("drag and keyboard order survive reload and moves reject cycles and deep su
   await expect(group("Press").getByRole("group", { name: "Boards" })).toContainText("Anne");
   await button("Boards").press("Space");
   await page.reload();
-  await expect(button("Folder 1")).toHaveAttribute("aria-expanded", "false");
-  await button("Folder 1").press("Enter");
-  await expect(group("Folder 3").getByRole("listitem").first()).toHaveText(before!);
+  await expect(button("Boards")).toHaveAttribute("aria-expanded", "false");
+  await button("Boards").press("Enter");
+  await expect(group("Press").getByRole("listitem").first()).toHaveText(before!);
 });
 
 test("direct navigation preserves pair-specific drafts and a new login sees only its own layout", async ({
@@ -213,7 +215,7 @@ test("direct navigation preserves pair-specific drafts and a new login sees only
   ).toHaveCount(0);
   await page.goto(app.url + "/#token=" + app.token);
   await expect(group("Pinned")).toContainText("Esha");
-  await expect(group("Folder 1")).toBeVisible();
+  await expect(group("Private schedule")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(
     "Private working note",
   );
