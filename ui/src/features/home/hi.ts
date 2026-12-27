@@ -11,12 +11,20 @@ export const hi = {
     "{workspace} के होम से शुरू होने वाली नई चैट का जवाब कौन देगा, चुनें। पुराने मसौदों और चैट के एजेंट वही रहेंगे।",
   "Chausar stays the team lead. Each agent keeps its own permissions.":
     "टीम की कमान Chausar के पास रहेगी। सभी एजेंटों की अनुमतियाँ वही रहेंगी।",
+  "You may arrive after the meeting starts": "आप मीटिंग शुरू होने के बाद पहुँच सकते हैं",
+  "Meeting at {time}": "मीटिंग {time} बजे",
+  "Arrival at {time}": "आगमन {time} बजे",
+  "Review draft": "मसौदा देखें",
+  "Check the place and times in both messages. Times use {zone}.":
+    "दोनों संदेशों में जगह और समय जाँचें। समय {zone} के अनुसार है।",
+  "I expect to arrive at {arrival} on {day}, after our {meeting} meeting starts. Could we meet a little later?":
+    "{day} को मेरे {arrival} बजे पहुँचने की उम्मीद है। हमारी मीटिंग {meeting} बजे शुरू होगी। क्या हम थोड़ी देर बाद मिल सकते हैं?",
   "Daily updates on Home": "होम पर रोज़ के सुझाव",
   "Daily updates": "रोज़ के सुझाव",
   "Up to 1": "अधिकतम 1",
   "Up to 3": "अधिकतम 3",
-  "Check deadlines, unanswered messages and deals when you open Home. Only workspace owners see these suggestions. AI runs only if you send a request.":
-    "होम खोलने पर काम की तारीखें, जवाब का इंतज़ार कर रहे संदेश और सौदे जाँचें। ये सुझाव सिर्फ़ वर्कस्पेस के मालिकों को दिखते हैं। एआई तभी चलेगा जब आप अनुरोध भेजेंगे।",
+  "Check deadlines, unanswered messages, deals and possible time conflicts in your direct chats with this agent when you open Home. Only workspace owners see these suggestions. AI runs only if you send a request.":
+    "होम खोलने पर काम की तारीखें, जवाब का इंतज़ार कर रहे संदेश, सौदे और इस एजेंट से निजी चैट में बताए गए समय का टकराव जाँचें। ये सुझाव सिर्फ़ वर्कस्पेस के मालिकों को दिखते हैं। एआई तभी चलेगा जब आप अनुरोध भेजेंगे।",
   "Resume updates": "सुझाव फिर शुरू करें",
   "Snooze until tomorrow": "कल तक रोकें",
   "Quiet hours {from} to {to}": "{from} से {to} तक सूचनाएँ बंद",

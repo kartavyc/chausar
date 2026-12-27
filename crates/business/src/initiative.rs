@@ -1,5 +1,5 @@
 //! Private Home suggestions. Only an owner looking at Home can claim slots.
-//! Never run an agent, grant access, turn on a schedule or read message text.
+//! Never run an agent, grant access, turn on a schedule or share chat text.
 mod evidence;
 
 use crate::{briefing_send, says, util};

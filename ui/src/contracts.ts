@@ -762,6 +762,14 @@ export type ApprovedOne = {
   problem?: Error | null;
 };
 
+export type ArrivalConflict = {
+  meeting_id: string;
+  meeting_at: number;
+  arrival_id: string;
+  arrival_at: number;
+  timezone: string;
+};
+
 /** What a file brought in. */
 export type Arrived = {
   workspace_id: string;
@@ -3038,9 +3046,10 @@ export type DailyUpdate = {
   title: string;
   on_date?: string | null;
   received_at?: number | null;
+  arrival?: ArrivalConflict | null;
 };
 
-export type DailyUpdateKind = "commitment" | "reply" | "opportunity";
+export type DailyUpdateKind = "commitment" | "reply" | "opportunity" | "late_arrival";
 
 export type Dashboard = {
   id: string;

@@ -1,5 +1,7 @@
 //! Only live facts. Dates in the workspace, reply ages by receipt time. Do
 //! not reuse an insight's title, body or suggested action as an instruction.
+mod arrival;
+
 use crate::util;
 use chausar_kernel::{Autonomy, Effect, Facts, Ms, Result, Tx, policy};
 use chrono::{Days, NaiveDate};
@@ -15,6 +17,7 @@ enum Kind {
     Commitment,
     Reply,
     Opportunity,
+    LateArrival,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -25,12 +28,17 @@ pub(super) struct Source {
     title: String,
     on_date: Option<String>,
     received_at: Option<Ms>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    arrival: Option<arrival::ArrivalConflict>,
 }
 
 impl Source {
     // Renaming a record, changing agent or simply waiting until the next day
     // is not new evidence. A different deadline or a new message is.
     pub(super) fn fingerprint(&self) -> String {
+        if let Some(pair) = &self.arrival {
+            return pair.fingerprint.clone();
+        }
         util::sha256_hex(format!("{}:{:?}:{:?}", self.source_id, self.on_date, self.received_at).as_bytes())
     }
 }
@@ -57,6 +65,7 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
                 title: r.get(1)?,
                 on_date: r.get(2)?,
                 received_at: None,
+                arrival: None,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -100,6 +109,7 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
                 title: r.get(1)?,
                 on_date: None,
                 received_at: r.get(2)?,
+                arrival: None,
             })
         })? {
             out.push(row?);
@@ -124,6 +134,7 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
             title: r.get(1)?,
             on_date: r.get(2)?,
             received_at: None,
+            arrival: None,
         })
     })? {
         out.push(row?);
@@ -135,11 +146,9 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
             Kind::Commitment => "comm_",
             Kind::Reply => "thr_",
             Kind::Opportunity => "oppo_",
+            Kind::LateArrival => "cnv_",
         };
-        s.source_id.starts_with(prefix)
-            && s.source_id.len() <= 64
-            && s.source_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            && s.on_date.as_ref().is_none_or(|d| util::parse_date(d).is_ok())
+        valid_id(&s.source_id, prefix) && s.on_date.as_ref().is_none_or(|d| util::parse_date(d).is_ok())
     });
     let tools: String = tx.query_row(
         "SELECT coalesce(json_extract(profile,'$.tools'),'[]') FROM agents WHERE workspace_id=? AND id=?",
@@ -147,19 +156,17 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
         |r| r.get(0),
     )?;
     let tools: Vec<String> = serde_json::from_str(&tools)?;
-    let tz = util::place(tx, ws)?.tz;
-    let mut allowed = Vec::new();
-    for item in out {
-        let tool = if matches!(item.kind, Kind::Reply) { "inbox.thread" } else { "objects.get" };
+    let place = util::place(tx, ws)?;
+    let can_read = |tool: &str, id: &str| -> Result<bool> {
         if !tools.is_empty()
             && !tools.iter().any(|rule| rule.strip_suffix('*').map_or(rule == tool, |p| tool.starts_with(p)))
         {
-            continue;
+            return Ok(false);
         }
         // A read never consumes an allowance. Don't offer a request for an
         // agent that would have to ask for access. Actual reads go through
         // normal tool dispatch and policy after an owner sends their draft.
-        let facts = Facts { object_id: Some(item.source_id.clone()), ..Default::default() };
+        let facts = Facts { object_id: Some(id.to_owned()), ..Default::default() };
         let q = policy::Question {
             workspace_id: ws,
             agent_id: Some(agent),
@@ -170,11 +177,23 @@ pub(super) fn fresh(tx: &Tx, ws: &str, today: NaiveDate, agent: &str) -> Result<
             effect: Effect::Read,
             facts: &facts,
             autonomy: Autonomy::Suggest,
-            timezone: tz.name(),
+            timezone: place.tz.name(),
         };
-        if policy::decide(tx, &q)?.rule == policy::Rule::Allow {
+        Ok(policy::decide(tx, &q)?.rule == policy::Rule::Allow)
+    };
+    let mut allowed = arrival::find(tx, ws, agent, &place, can_read)?;
+    for item in out {
+        let tool = if matches!(item.kind, Kind::Reply) { "inbox.thread" } else { "objects.get" };
+        if can_read(tool, &item.source_id)? {
             allowed.push(item);
         }
     }
     Ok(allowed)
+}
+
+fn valid_id(id: &str, prefix: &str) -> bool {
+    id.starts_with(prefix)
+        && id.len() > prefix.len()
+        && id.len() <= 64
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }

@@ -35,6 +35,10 @@ const sources = [
   "inbox",
   "inbox_threads",
   "inbox_outbox",
+  "messages",
+  "conversations",
+  "queued_messages",
+  "privacy",
   "agents",
   "policies",
   "insights",
@@ -110,7 +114,11 @@ export function usePrimary() {
     session.current = ctl.signal;
     return () => ctl.abort();
   }, [source, owner, allowed, choice?.revision]);
-  const attached = items.find((i) => i.id === draft?.update && chosen?.id === target?.id);
+  // A travel draft stays only in its review window. Even a restored or
+  // modified Home draft may never attach these private messages to a request.
+  const attached = items.find(
+    (i) => i.kind !== "late_arrival" && i.id === draft?.update && chosen?.id === target?.id,
+  );
   const check = async (update: string, agent: string) => {
     const shown = items.find((i) => i.id === update);
     const signal = session.current;
@@ -417,7 +425,7 @@ function Edit({
           />
           <p className="text-sm text-fg2">
             {t(
-              "Check deadlines, unanswered messages and deals when you open Home. Only workspace owners see these suggestions. AI runs only if you send a request.",
+              "Check deadlines, unanswered messages, deals and possible time conflicts in your direct chats with this agent when you open Home. Only workspace owners see these suggestions. AI runs only if you send a request.",
             )}
           </p>
           {daily !== "0" && (
