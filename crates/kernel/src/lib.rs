@@ -3,6 +3,7 @@
 pub mod address;
 pub mod approval;
 pub mod base;
+pub mod browser_excerpt;
 pub mod check_in;
 pub mod clock;
 pub mod db;

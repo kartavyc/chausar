@@ -530,6 +530,9 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let mut files = vec![];
     let mut teammate_files = vec![];
     for i in inputs {
+        if i.kind == crate::queue::browser_excerpt::KIND {
+            continue;
+        }
         if i.kind == teammate::INPUT {
             if let Some(id) = &i.reference {
                 teammate_files.push((i.text.clone(), id.clone()));

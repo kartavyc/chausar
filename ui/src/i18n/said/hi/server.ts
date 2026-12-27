@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Site excerpts can only be shared in a workspace without other devices or invitations.":
+    "साइट के अंश सिर्फ़ ऐसे कार्यस्थल में साझा कर सकते हैं जिससे दूसरे डिवाइस नहीं जुड़े हैं और जिसके लिए कोई खुला निमंत्रण नहीं है।",
+
   "Review client keys in this workspace": "इस कार्यस्थल की क्लाइंट कुंजियाँ देखें",
   "Only the owner on this computer can manage client keys.":
     "क्लाइंट की कुंजियाँ सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",

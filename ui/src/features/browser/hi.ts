@@ -1,5 +1,7 @@
 import { lessonHi } from "./lesson-hi";
+import { supervisedHi } from "./supervised-hi";
 export const hi = {
+  ...supervisedHi,
   "Checkout verification": "भुगतान का सत्यापन",
   "Reviewed merchant {name}": "समीक्षा में दिखा व्यापारी {name}",
   "Reviewed checkout site {site}": "समीक्षा में दिखी भुगतान साइट {site}",

@@ -20,6 +20,7 @@ import {
   toast,
 } from "@/kit";
 import { Sites } from "./sites";
+import { SupervisedProfiles } from "./supervised";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { useMay, useOwner } from "@/shell/role";
 
@@ -89,6 +90,7 @@ export function Profiles({ settings = false }: { settings?: boolean }) {
           )}
         </Load>
       </Section>
+      <SupervisedProfiles />
       {making && <MakeProfile close={() => setMaking(false)} />}
       {editing && list.data?.find((p) => p.id === editing) && (
         <EditProfile profile={list.data.find((p) => p.id === editing)!} close={() => setEditing(null)} />

@@ -35,6 +35,7 @@ mod repeat;
 mod site_reset;
 pub mod sites;
 mod snapshot_delta;
+mod supervised;
 pub mod top;
 
 use chausar_kernel::{Kernel, Migration, Module, Result, Setup};
@@ -65,6 +66,7 @@ impl Module for BrowserModule {
             Migration { module: "browser", version: 5, sql: include_str!("schema_5.sql") },
             Migration { module: "browser", version: 6, sql: include_str!("schema_6.sql") },
             Migration { module: "browser", version: 7, sql: include_str!("schema_7.sql") },
+            Migration { module: "browser", version: 8, sql: include_str!("schema_8.sql") },
         ]
     }
     fn forget(
@@ -91,6 +93,7 @@ impl Module for BrowserModule {
         site_reset::register(s);
         network::register(s);
         chrome_panel::register(s);
+        supervised::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         // Nothing starts until a tab is used; open tabs come back then.
@@ -102,6 +105,7 @@ impl Module for BrowserModule {
             Ok(())
         })?;
         private::start(k)?;
+        supervised::start(k)?;
         hub::start_sweeper(k.clone());
         Ok(())
     }

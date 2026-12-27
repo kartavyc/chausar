@@ -61,9 +61,17 @@ struct Capture {
 }
 
 async fn capture(t: &LiveTab, frame_id: &str, group: &str) -> Result<(Capture, Vec<i64>)> {
-    let session = Some(t.session.as_str());
-    let world = t
-        .cdp
+    capture_in(t.cdp.as_ref(), &t.session, frame_id, group).await
+}
+
+async fn capture_in(
+    cdp: &dyn crate::cdp::Cdp,
+    session: &str,
+    frame_id: &str,
+    group: &str,
+) -> Result<(Capture, Vec<i64>)> {
+    let session = Some(session);
+    let world = cdp
         .call(
             session,
             "Page.createIsolatedWorld",
@@ -73,8 +81,7 @@ async fn capture(t: &LiveTab, frame_id: &str, group: &str) -> Result<(Capture, V
         )
         .await?;
     let context = world["executionContextId"].as_u64().ok_or_else(unavailable)?;
-    let array = t
-        .cdp
+    let array = cdp
         .call(
             session,
             "Runtime.evaluate",
@@ -85,8 +92,7 @@ async fn capture(t: &LiveTab, frame_id: &str, group: &str) -> Result<(Capture, V
         )
         .await?;
     let object = array["result"]["objectId"].as_str().ok_or_else(unavailable)?;
-    let data = t
-        .cdp
+    let data = cdp
         .call(
             session,
             "Runtime.getProperties",
@@ -114,13 +120,31 @@ async fn capture(t: &LiveTab, frame_id: &str, group: &str) -> Result<(Capture, V
         .map(|(_, node)| node["objectId"].as_str().map(str::to_owned).ok_or_else(unavailable))
         .collect::<Result<Vec<_>>>()?;
     let ids = stream::iter(objects.into_iter().map(|object| async move {
-        let desc = t.cdp.call(session, "DOM.describeNode", json!({"objectId": object, "depth": 0})).await?;
+        let desc = cdp.call(session, "DOM.describeNode", json!({"objectId": object, "depth": 0})).await?;
         desc["node"]["backendNodeId"].as_i64().ok_or_else(unavailable)
     }))
     .buffered(8)
     .collect::<Vec<Result<i64>>>()
     .await;
     Ok((capture, ids.into_iter().collect::<Result<Vec<_>>>()?))
+}
+
+/// Reuse the picker’s isolated, visible-text capture without producing agent
+/// refs, action labels, destinations, neighboring text or live browser access.
+pub(crate) async fn supervised_text(
+    cdp: &dyn crate::cdp::Cdp,
+    session: &str,
+    frame: &str,
+) -> Result<Vec<(i64, String)>> {
+    let group = new_id("pick");
+    let capture = capture_in(cdp, session, frame, &group).await;
+    let _ = cdp.call(Some(session), "Runtime.releaseObjectGroup", json!({"objectGroup":group})).await;
+    let (capture, ids) = capture?;
+    Ok(ids
+        .into_iter()
+        .zip(capture.items)
+        .filter_map(|(node, box_info)| box_info.excerpt.map(|excerpt| (node, excerpt.text)))
+        .collect())
 }
 
 fn current(c: &Ctx, id: &str) -> Result<Arc<LiveTab>> {

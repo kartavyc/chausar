@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose an idle direct chat with this agent and review the excerpt again.":
+    "इस एजेंट के साथ ऐसी सीधी चैट चुनें जिसमें अभी काम न चल रहा हो और अंश फिर जाँचें।",
+  "The site share expired or changed. Review it again on this computer.":
+    "साइट साझा करने का समय खत्म हो गया है या जानकारी बदल गई है। इसी कंप्यूटर पर फिर समीक्षा करें।",
+
   "Start fresh in a conversation": "बातचीत नए सिरे से शुरू करें",
   "Start fresh with the agent and keep all earlier messages in this conversation.":
     "एजेंट के साथ नए सिरे से शुरू करें और इस बातचीत के सभी पुराने संदेश रखें।",

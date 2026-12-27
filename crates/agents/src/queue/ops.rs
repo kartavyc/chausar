@@ -126,6 +126,7 @@ pub(crate) fn register(s: &mut Setup) {
     super::channel_routing::register(s);
     s.machine::<QueueMachine>();
     super::computer::register(s);
+    super::browser_excerpt::register(s);
     super::route::register(s);
     super::request::register(s);
     super::skills::register(s);

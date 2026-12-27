@@ -4,6 +4,27 @@ import type { Words } from "../../said-match";
 export const hi: Words = {
   "Browser requests in this chat": "इस चैट के ब्राउज़र अनुरोध",
   "This browser request is no longer current.": "यह ब्राउज़र अनुरोध अब लागू नहीं है।",
+  "Enter an exact HTTPS origin, including the port if needed.":
+    "सटीक HTTPS मूल पता भरें। ज़रूरत हो तो पोर्ट भी लिखें।",
+  "Supervised site sharing needs a browser with a private connection on this computer.":
+    "साइट की निगरानी वाली साझेदारी के लिए इस कंप्यूटर पर निजी कनेक्शन वाला ब्राउज़र चाहिए।",
+  "Only the owner on this computer can manage supervised sites.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक निगरानी वाली साइटें संभाल सकते हैं।",
+  "List supervised browser profiles": "निगरानी वाली ब्राउज़र प्रोफ़ाइलें देखें",
+  "Make a supervised browser profile": "निगरानी वाली ब्राउज़र प्रोफ़ाइल बनाएँ",
+  "Give the supervised profile a short name.": "निगरानी वाली प्रोफ़ाइल का छोटा नाम रखें।",
+  "List supervised site assignments": "निगरानी वाली साइटों की अनुमतियाँ देखें",
+  "Assign an exact site to an agent": "एजेंट को सटीक साइट सौंपें",
+  "Revoke a supervised site assignment": "निगरानी वाली साइट की अनुमति वापस लें",
+  "Open a managed browser window for the owner": "मालिक के लिए चौसर की ब्राउज़र विंडो खोलें",
+  "Close this profile’s open browser window before opening another site.":
+    "दूसरी साइट खोलने से पहले इस प्रोफ़ाइल की खुली ब्राउज़र विंडो बंद करें।",
+  "Close a supervised browser window": "निगरानी वाली ब्राउज़र विंडो बंद करें",
+  "Forget a supervised browser profile and its sign-ins": "निगरानी वाली ब्राउज़र प्रोफ़ाइल और उसके साइन-इन मिटाएँ",
+  "Review visible text for one agent": "एक एजेंट के लिए दिखाई दे रहे पाठ की समीक्षा करें",
+  "Share a reviewed excerpt with one agent": "जाँचा हुआ अंश एक एजेंट से साझा करें",
+  "Write a question for the agent, up to 1,000 characters.": "एजेंट के लिए अधिकतम 1,000 अक्षरों का सवाल लिखें।",
+
   "Allow location on this device and try again.": "इस डिवाइस पर जगह जानने की अनुमति दें और फिर कोशिश करें।",
   "Answer a page’s location request": "जगह जानने के लिए पेज के अनुरोध का जवाब दें",
   "Answer location requests in the live tab on your device.":

@@ -85,24 +85,32 @@ impl Grants {
 /// Ask the same check used to redeem invitations. A withdrawn code,
 /// an expired one, or a second device without its sponsor grants nothing.
 fn shared(db: &Connection, ws: &str, now: Ms) -> Result<bool> {
-    let mut q = db.prepare("SELECT workspaces FROM devices WHERE role!='owner' AND revoked_at IS NULL")?;
-    let mut rows = q.query([])?;
+    shared_with(db, ws, now, false)
+}
+
+fn shared_with(db: &Connection, ws: &str, now: Ms, include_owners: bool) -> Result<bool> {
+    let mut q =
+        db.prepare("SELECT workspaces,role FROM devices WHERE (?1 OR role!='owner') AND revoked_at IS NULL")?;
+    let mut rows = q.query([include_owners])?;
     while let Some(row) = rows.next()? {
-        if teammates::seen(row.get::<_, Option<String>>(0)?.as_deref())
-            .workspaces
-            .is_none_or(|ids| ids.iter().any(|i| i == ws))
+        if row.get::<_, String>(1)? == "owner"
+            || teammates::seen(row.get::<_, Option<String>>(0)?.as_deref())
+                .workspaces
+                .is_none_or(|ids| ids.iter().any(|i| i == ws))
         {
             return Ok(true);
         }
     }
-    let mut q = db
-        .prepare("SELECT code_hash FROM pairings WHERE role!='owner' AND used_at IS NULL AND expires_at>?")?;
-    let mut rows = q.query([now])?;
+    let mut q = db.prepare(
+        "SELECT code_hash FROM pairings WHERE (?2 OR role!='owner') AND used_at IS NULL AND expires_at>?1",
+    )?;
+    let mut rows = q.query(rusqlite::params![now, include_owners])?;
     while let Some(row) = rows.next()? {
         if let Some(invite) = super::invites::by_hash(db, &row.get::<_, String>(0)?, now)?
-            && teammates::seen(Some(&invite.workspaces))
-                .workspaces
-                .is_none_or(|ids| ids.iter().any(|i| i == ws))
+            && (invite.role == "owner"
+                || teammates::seen(Some(&invite.workspaces))
+                    .workspaces
+                    .is_none_or(|ids| ids.iter().any(|i| i == ws)))
         {
             return Ok(true);
         }
@@ -110,8 +118,23 @@ fn shared(db: &Connection, ws: &str, now: Ms) -> Result<bool> {
     Ok(false)
 }
 
+fn excerpt_audience(db: &Connection, ws: &str, now: Ms) -> Result<i64> {
+    if shared_with(db, ws, now, true)? {
+        return Err(Error::conflict(
+            "Site excerpts can only be shared in a workspace without other devices or invitations.",
+        ));
+    }
+    Ok(db.query_row(
+        "SELECT coalesce(max(seq),0) FROM events
+         WHERE topic='devices' OR (workspace_id=? AND topic IN ('holds','workspaces'))",
+        [ws],
+        |r| r.get(0),
+    )?)
+}
+
 pub(super) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::SharedWorkspace(shared)));
+    s.provide(std::sync::Arc::new(chausar_kernel::browser_excerpt::Audience(excerpt_audience)));
     s.ops.add(
         Op::read("people.audiences", "Check who can read workspace chats").ui_only(),
         |c: Ctx, i: AudienceCheck| async move {

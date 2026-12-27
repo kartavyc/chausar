@@ -74,6 +74,7 @@ struct Turn<'a> {
     had: bool,
     codex: Option<super::codex::Origin>,
     reopen: Option<String>,
+    supervised_excerpt: bool,
 }
 
 pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
@@ -89,7 +90,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         return Ok(());
     }
     let model_chat = k.db().read(|c| crate::queue::openai::private_chat(c, &run.conversation_id))?;
-    let answer_only = model_chat || run.desktop_question.is_some();
+    let excerpt = k.db().read(|c| crate::queue::browser_excerpt::key(c, &run.id))?;
+    let answer_only = model_chat || run.desktop_question.is_some() || excerpt.is_some();
     let actor = Actor::Agent { agent_id: a.id.clone(), run_id: run.id.clone() };
     let turn_cancel = cancel.child_token();
     let ctx = k.ctx(actor, Some(&run.workspace_id)).with_cancel(turn_cancel.clone());
@@ -125,6 +127,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     // this one gets no such notes. Start from the visible conversation instead.
     let independent = k.db().read(|db| crate::queue::channel_routing::independent(db, &run))?;
     if run.turn == 0
+        && excerpt.is_none()
         && (independent.is_some()
             || run.computer_blocked
             || !crate::only::within(run.tools.as_deref(), "memory.search"))
@@ -138,6 +141,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         })?;
     }
     let mut s = k.db().read(|c| context::session(c, &run.conversation_id, &a.id, &r.provider_id))?;
+    if excerpt.is_some() {
+        s = Session::default();
+    }
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
@@ -166,8 +172,10 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         if let Some((run, _, session, _)) = &opened {
             let people = crate::access::of_run(tx, &run.id)?;
             scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
-            attempt = super::reopen::open(k, tx, run, &r, session)?;
-            codex = super::codex::open(k, tx, run, &r.provider_id)?;
+            if excerpt.is_none() {
+                attempt = super::reopen::open(k, tx, run, &r, session)?;
+                codex = super::codex::open(k, tx, run, &r.provider_id)?;
+            }
         }
         Ok(opened)
     })?;
@@ -218,14 +226,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     // Both the run's inherited ceiling and a more recent reduction on the agent hold.
     let reviewed = hub.is_codex(&r.provider_id)
         && run.autonomy.min(a.profile.autonomy) == chausar_kernel::Autonomy::Suggest;
-    let req = TurnRequest {
+    let mut req = TurnRequest {
         reopen,
         run_id: run.id.clone(),
         model: r.model.clone(),
         effort: r.effort,
         system,
         input,
-        history: told.history.clone(),
+        history: if excerpt.is_some() { vec![] } else { told.history.clone() },
         session: s.id.clone(),
         cwd,
         extra_dirs: if answer_only { vec![] } else { agent::dirs::for_turn(&a.profile.extra_dirs) },
@@ -264,6 +272,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         had: s.id.is_some(),
         codex,
         reopen: binding,
+        supervised_excerpt: excerpt.is_some(),
     };
 
     let (events, mut seen) = mpsc::channel(256);
@@ -283,6 +292,23 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             && (super::desktop_question::recheck(k, &t.run)? || !t.holds()? || turn_cancel.is_cancelled())
         {
             break 'work Err(Error::new(Code::Cancelled, "This work was stopped."));
+        }
+        if let Some(key) = excerpt {
+            let stale =
+                || Error::conflict("The site share expired or changed. Review it again on this computer.");
+            let Some(delivery) = k.ext::<chausar_kernel::browser_excerpt::Delivery>() else {
+                break 'work Err(stale());
+            };
+            let text = match delivery.0.take(&t.ctx, &t.run.id, &key).await {
+                Ok(text) => text,
+                Err(e) => break 'work Err(e),
+            };
+            if !t.holds()? || turn_cancel.is_cancelled() || away(&t.r)?.is_some() {
+                break 'work Err(stale());
+            }
+            if let Some(text) = (Part::WebExcerpt { text }).plain() {
+                req.input.push(Input::Text { text });
+            }
         }
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
@@ -591,6 +617,9 @@ impl Turn<'_> {
         seen: i64,
         usage: Option<&Usage>,
     ) -> Result<()> {
+        if self.supervised_excerpt {
+            return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
+        }
         let chat = &self.run.conversation_id;
         if conversation::history_changed_since(tx, chat, told.history_mark)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));

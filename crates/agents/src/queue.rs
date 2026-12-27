@@ -16,6 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+pub(crate) mod browser_excerpt;
 pub(crate) mod channel_routing;
 pub(crate) mod computer;
 mod handoff;
