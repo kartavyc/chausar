@@ -14,6 +14,8 @@ use crate::shape::{self, Shape};
 use crate::validate::keyed;
 use chausar_kernel::external::{self, ReceiptState};
 use chausar_kernel::job::{Job, JobCtx, JobHandler, Outcome};
+use chausar_kernel::kernel::AnswerForm;
+use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{
     Actor, Code, Effect, Error, HOUR, Kernel, MINUTE, Ms, Reach, Result, SECOND, ToolSpec, Tx, approval,
 };
@@ -497,6 +499,41 @@ fn trouble(now: Ms, w: &Work, repeatable: bool, e: Error) -> Verdict {
 
 // ---- thinking -----------------------------------------------------------------------------------
 
+/// Only model and agent nodes have an answer form. An ordinary tool step may
+/// also call agents.ask, but its schema belongs to the caller.
+pub(crate) fn form(db: &Connection, ws: &str, actor: &Actor) -> Result<Option<AnswerForm>> {
+    let Actor::Workflow { run_id, step: Some(tag), .. } = actor else { return Ok(None) };
+    let hash: Option<String> = db
+        .query_row(
+            "SELECT hash FROM workflow_runs WHERE id=? AND workspace_id=?",
+            [run_id.as_str(), ws],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(hash) = hash else { return Ok(None) };
+    let plan = store::plan(db, &hash)?;
+    let id = tag.split_once('@').map_or(tag.as_str(), |(id, _)| id);
+    let Some(node) = plan.find(id).map(|i| plan.node(i)) else { return Ok(None) };
+    if !matches!(node.kind, Kind::Model | Kind::Agent) {
+        return Ok(None);
+    }
+    let cfg: AgentConfig = node.config().map_err(|e| Error::internal(e.0))?;
+    if cfg.answer.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(AnswerForm {
+        check: Box::new(move |v| answer(&cfg.answer, v).map(|_| ())),
+        recovery: "Make the instructions clearer, or make that field optional.",
+    }))
+}
+
+fn answer(fields: &[Field], data: &Value) -> std::result::Result<Value, String> {
+    let empty = Map::new();
+    shape::check_fields(fields, data.as_object().unwrap_or(&empty))
+        .map(Value::Object)
+        .map_err(|bad| bad.into_iter().map(|b| b.1).collect::<Vec<_>>().join(" "))
+}
+
 async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
     let cfg: AgentConfig = match w.node.config() {
         Ok(c) => c,
@@ -523,10 +560,9 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
             cost: None,
         };
     }
-    let tries = w.resume("tries").and_then(Value::as_u64).unwrap_or(0);
     let id = match w.resume("agent_run").and_then(Value::as_str) {
         Some(id) => id.to_string(),
-        None => match ask(k, w, &cfg, input, None, 0).await {
+        None => match ask(k, w, &cfg, input).await {
             Ok(id) => id,
             Err(e) => return trouble(k.now(), w, true, e).into(),
         },
@@ -538,7 +574,7 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
     };
     let state = run["state"].as_str().unwrap_or_default();
     if !settled(state) {
-        return waiting(&id, tries).into();
+        return waiting(&id).into();
     }
     let cost = run.pointer("/used/cost_micros").and_then(Value::as_i64);
     let report = |verdict| Report { verdict, preview: None, cost };
@@ -547,51 +583,29 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
     }
     let mut output = json!({"text": run["result"].as_str().unwrap_or_default(), "run_id": id});
     if !cfg.answer.is_empty() {
-        let given = run["data"].as_object().cloned().unwrap_or_default();
-        match shape::check_fields(&cfg.answer, &given) {
-            Ok(v) => output["data"] = Value::Object(v),
-            Err(bad) => {
-                let problems = bad.into_iter().map(|b| b.1).collect::<Vec<_>>().join(" ");
-                if tries > 0 {
-                    return report(Verdict::Fail(
-                        Error::conflict(format!("The answer did not fit the form. {problems}"))
-                            .recovery("Make the instructions clearer, or make that field optional."),
-                    ));
-                }
-                return match ask(k, w, &cfg, input, Some(&problems), 1).await {
-                    Ok(next) => report(waiting(&next, 1)),
-                    Err(e) => report(trouble(k.now(), w, true, e)),
-                };
+        // The agent has already had its chance to correct the answer. Check
+        // and normalize it here too, but never start another agent run for it.
+        match answer(&cfg.answer, &run["data"]) {
+            Ok(v) => output["data"] = v,
+            Err(problems) => {
+                return report(Verdict::Fail(
+                    Error::conflict(format!("The answer did not fit the form. {problems}"))
+                        .recovery("Make the instructions clearer, or make that field optional."),
+                ));
             }
         }
     }
     report(Verdict::out(output))
 }
-fn waiting(id: &str, tries: u64) -> Verdict {
+fn waiting(id: &str) -> Verdict {
     Verdict::Wait(
         Wait::new(WaitKind::Agent, format!("agent_run:{id}"), "An agent is working on it.")
-            .data(json!({"agent_run": id, "tries": tries})),
+            .data(json!({"agent_run": id})),
     )
 }
-async fn ask(
-    k: &Kernel,
-    w: &Work,
-    cfg: &AgentConfig,
-    input: &Value,
-    problems: Option<&str>,
-    n: u32,
-) -> Result<String> {
+async fn ask(k: &Kernel, w: &Work, cfg: &AgentConfig, input: &Value) -> Result<String> {
     let mut i = Map::new();
-    let prompt = input["prompt"].as_str().unwrap_or_default();
-    i.insert(
-        "prompt".into(),
-        match problems {
-            Some(p) => json!(format!(
-                "{prompt}\n\nYour last answer did not fit: {p} Answer again, complete this time."
-            )),
-            None => json!(prompt),
-        },
-    );
+    i.insert("prompt".into(), json!(input["prompt"].as_str().unwrap_or_default()));
     for key in ["context", "agent_id", "conversation_id", "budget_micros"] {
         if !input[key].is_null() {
             i.insert(key.into(), input[key].clone());
@@ -610,7 +624,8 @@ async fn ask(
     i.insert("title".into(), json!(format!("{}: {}", w.run.title, w.node.label())));
     i.insert("background".into(), json!(true));
     // The turn makes a second go after a failure a new piece of work; a crash keeps it the same.
-    i.insert("key".into(), json!(format!("wf:{}:{}:{}:{n}", w.run.id, w.step.tag(), w.step.turn)));
+    // Keep the original first-attempt key for steps already in progress.
+    i.insert("key".into(), json!(format!("wf:{}:{}:{}:0", w.run.id, w.step.tag(), w.step.turn)));
     let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id));
     let out = ctx.call("agents.ask", Value::Object(i)).await?;
     out["run_id"].as_str().map(str::to_string).ok_or_else(|| Error::internal("agents.ask gave no run"))

@@ -104,6 +104,15 @@ pub struct AgentWait {
 /// within the caller's transaction. The result is an opaque comparison key.
 pub struct WorkflowSender(pub fn(&Connection, &str, &str) -> Result<Option<String>>);
 
+/// Extra field checks for a typed workflow step, resolved from the version it is running.
+/// Agents can then request one correction for both schema and form problems in the same run.
+pub struct WorkflowForm(pub fn(&Connection, &str, &Actor) -> Result<Option<AnswerForm>>);
+pub type CheckAnswer = Box<dyn Fn(&Value) -> Result<(), String>>;
+pub struct AnswerForm {
+    pub check: CheckAnswer,
+    pub recovery: &'static str,
+}
+
 /// How far a workflow may go when agents had a hand in it: no further than the least free of everyone
 /// who wrote it, changed it or started it. The workflows module works it out again at every step.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

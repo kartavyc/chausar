@@ -63,6 +63,7 @@ impl Module for Workflows {
     }
     fn register(&self, s: &mut Setup) {
         s.provide(std::sync::Arc::new(chausar_kernel::kernel::WorkflowSender(engine::incoming::author)));
+        s.provide(std::sync::Arc::new(chausar_kernel::kernel::WorkflowForm(engine::perform::form)));
         ops::register(s);
         engine::jobs::register(s);
         trigger::register(s);

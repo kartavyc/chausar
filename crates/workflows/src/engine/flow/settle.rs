@@ -117,9 +117,20 @@ impl Flow<'_, '_> {
                 let a = approval::get(self.tx, w.key.split_once(':').map_or("", |k| k.1))?;
                 let mut s = s;
                 // The owner may have changed the call before agreeing to it.
-                s.input = Some(json!({"tool": a.tool, "input": a.input}));
+                let typed = a.tool == "agents.ask"
+                    && matches!(s.kind, Kind::Agent | Kind::Model)
+                    && self.plan.node(i).config::<AgentConfig>().is_ok_and(|cfg| !cfg.answer.is_empty());
+                s.input = Some(if typed { a.input } else { json!({"tool": a.tool, "input": a.input}) });
                 let v = match a.state {
                     ApprovalState::Pending | ApprovalState::Approved => return Ok(()),
+                    // Approval starts the background run. Follow that same run
+                    // to its validated answer without calling agents.ask again.
+                    ApprovalState::Done if typed => {
+                        let Some(id) = a.result.as_ref().and_then(|v| v["run_id"].as_str()) else {
+                            return self.settle(s, Verdict::Fail(Error::internal("agents.ask gave no run")));
+                        };
+                        return self.put_back(s, json!({"agent_run": id}));
+                    }
                     ApprovalState::Done => Verdict::out(a.result.unwrap_or(Value::Null)),
                     ApprovalState::Failed => Verdict::Fail(
                         a.result

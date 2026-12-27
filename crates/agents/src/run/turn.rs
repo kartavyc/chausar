@@ -3,7 +3,7 @@
 use super::live::{self, Live};
 use super::waits::{self, kind};
 use super::write::Writer;
-use super::{Run, RunEvent, RunMachine, RunState, drive, flow, get};
+use super::{Run, RunEvent, RunKind, RunMachine, RunState, drive, flow, get};
 use crate::agent::{self, Agent};
 use crate::compact;
 use crate::context::{self, Assembled, Session};
@@ -13,7 +13,7 @@ use crate::plan::{self, free::Free};
 use crate::session;
 use crate::toolbox::Toolbox;
 use crate::types::*;
-use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx, kernel::WorkflowForm};
 use chausar_providers::runtime::{Ended, TurnEvent, TurnRequest, Usage};
 use chausar_providers::{ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
@@ -554,28 +554,69 @@ impl Turn<'_> {
             flow::next(tx, &run.conversation_id)?;
             return get(tx, &run.id);
         }
+        let form = if run.kind == RunKind::Ask
+            && matches!(run.actor, Actor::Workflow { .. })
+            && run.output_schema.is_some()
+            && let Some(forms) = self.k.ext::<WorkflowForm>()
+        {
+            forms.0(tx, &run.workspace_id, &run.actor)?
+        } else {
+            None
+        };
         let again = |text: String| -> Result<Run> {
-            tx.execute("UPDATE runs SET failures=?2 WHERE id=?1", params![run.id, self.run.failures + 1])?;
+            if form.is_none() {
+                tx.execute(
+                    "UPDATE runs SET failures=?2 WHERE id=?1",
+                    params![run.id, self.run.failures + 1],
+                )?;
+            }
             waits::tell(tx, &run.id, kind::CHECK, None, &text)?;
             get(tx, &run.id)
         };
-        if text.is_empty() {
+        if text.is_empty() && form.is_none() {
             if self.run.failures < 2 {
                 return again("Your last turn ended without an answer. Say what you found or did.".into());
             }
             return drive::fail(tx, run, &Error::unavailable("The model ended without an answer."));
         }
         if let Some(schema) = &run.output_schema {
-            match crate::json::fit(e.data.clone(), text, schema) {
-                Ok(v) => {
+            let answer = crate::json::fit(e.data.clone(), text, schema).and_then(|v| {
+                if let Some(form) = &form {
+                    (form.check)(&v)?;
+                }
+                Ok(v)
+            });
+            match (answer, &form) {
+                (Ok(v), _) => {
                     tx.execute("UPDATE runs SET data=? WHERE id=?", params![v.to_string(), run.id])?;
                 }
-                Err(why) if self.run.failures < 2 => {
+                (Err(why), Some(form)) => {
+                    // A provider wait or a tool turn can change failures. The correction
+                    // itself is journalled, and survives both those turns and a restart.
+                    let corrected = tx
+                        .prepare_cached("SELECT 1 FROM run_inputs WHERE run_id=? AND kind=? LIMIT 1")?
+                        .exists([run.id.as_str(), kind::CHECK])?;
+                    if corrected {
+                        // This is not a provider outage. A transient error here would
+                        // cause the workflow to start a fresh run with a fresh budget.
+                        return drive::fail(
+                            tx,
+                            run,
+                            &Error::invalid("The model did not give an answer in the form asked for.")
+                                .recovery(form.recovery),
+                        );
+                    }
+                    let problem = crate::untrusted("answer check", &why);
+                    return again(format!(
+                        "That answer cannot be used:\n{problem}\nAnswer again with one JSON object that matches this schema and nothing else:\n{schema}"
+                    ));
+                }
+                (Err(why), None) if self.run.failures < 2 => {
                     return again(format!(
                         "That answer cannot be used: {why}. Answer again with one JSON object that matches this schema and nothing else:\n{schema}"
                     ));
                 }
-                Err(why) => {
+                (Err(why), None) => {
                     return drive::fail(
                         tx,
                         run,
