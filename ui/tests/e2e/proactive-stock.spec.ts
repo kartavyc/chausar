@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import type {
   Approval,
   ConnectStep,
@@ -15,7 +15,7 @@ import type {
   WorkflowRunView,
   WorkflowView,
 } from "../../src/contracts";
-import { expect, KEYS, test } from "./fixtures";
+import { expect, KEYS, type Stage, test } from "./fixtures";
 import { listenLocal } from "./loopback";
 
 const text = "Last carton of indigo labels opened.";
@@ -150,10 +150,21 @@ async function listen(page: Page) {
   return notices;
 }
 
-test("a stockroom alert opens one ticket and asks only about the supplier, even after redelivery and restart", async ({
-  fresh: app,
+test("declining the supplier quote after redelivery and restart keeps only the shortage ticket", async ({
+  fresh,
   page,
 }, info) => {
+  await reviewStock(fresh, page, info, "No");
+});
+
+test("approving the supplier quote after redelivery and restart sends each request once", async ({
+  fresh,
+  page,
+}, info) => {
+  await reviewStock(fresh, page, info, "Send it");
+});
+
+async function reviewStock(app: Stage, page: Page, info: TestInfo, answer: "No" | "Send it") {
   test.setTimeout(60_000);
   await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await app.workspace("Indigo Print");
@@ -213,7 +224,7 @@ test("a stockroom alert opens one ticket and asks only about the supplier, even 
     const approvals = () => call("approvals.list") as Promise<Approval[]>;
     const receipts = () => call("receipts.list") as Promise<Receipt[]>;
     const notices = async () => ((await call("notices.list")) as NoticesNow).list;
-    const runs = async () => ((await call("workflows.runs", { workflow_id })) as WorkflowRunsPage).runs;
+    const runs = async () => ((await call("workflows.runs")) as WorkflowRunsPage).runs;
     const decisions = async () =>
       ((await call("permissions.decisions")) as DecisionRow[]).filter((d) => d.tool === "workflows.http");
     const delivered = await listen(page);
@@ -303,7 +314,7 @@ test("a stockroom alert opens one ticket and asks only about the supplier, even 
     const panel = page.getByRole("complementary", { name: "Details" });
     await expect(panel).toContainText(reference);
     await expect(panel).toContainText(desk.review);
-    await page.screenshot({ path: info.outputPath("supplier-review.png") });
+    if (answer === "No") await page.screenshot({ path: info.outputPath("supplier-review.png") });
 
     await page.goto("about:blank");
     await app.kill();
@@ -322,21 +333,56 @@ test("a stockroom alert opens one ticket and asks only about the supplier, even 
     expect(await receipts()).toEqual(saved);
     expect(desk.requests).toEqual([hit]);
     expect(delivered).toHaveLength(1);
-    await page.getByRole("button", { name: "No", exact: true }).click();
-    await expect.poll(approvals).toMatchObject([{ id: request.id, state: "declined" }]);
-    await expect
-      .poll(runs)
-      .toMatchObject([{ id, state: "failed", error: { node_id: "quote", code: "denied" } }]);
-    await expect(page.getByText("You said no", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: answer, exact: true }).click();
+    if (answer === "No") {
+      await expect.poll(approvals).toMatchObject([{ id: request.id, state: "declined" }]);
+      await expect
+        .poll(runs)
+        .toMatchObject([{ id, state: "failed", error: { node_id: "quote", code: "denied" } }]);
+      await expect(page.getByText("You said no", { exact: true })).toBeVisible();
+      expect(await receipts()).toEqual(saved);
+      expect((await read()).receipts).toEqual(saved);
+      expect(desk.requests).toEqual([hit]);
+    } else {
+      await expect.poll(approvals).toMatchObject([{ id: request.id, state: "done" }]);
+      await expect.poll(runs).toMatchObject([{ id, state: "done", waits: [] }]);
+      await expect(page.getByText("Sent", { exact: true })).toBeVisible();
+      await page.screenshot({ path: info.outputPath("supplier-approved.png") });
+      expect(desk.requests).toMatchObject([hit, { method: "POST", path: "/request-quote" }]);
+      const quote = desk.requests[1]!;
+      expect(quote.key).toBeTruthy();
+      expect(quote.key).not.toBe(hit.key);
+      expect(JSON.parse(quote.body)).toEqual({ item: fields.name, reference });
+      const confirmed = await receipts();
+      expect(confirmed).toMatchObject([
+        {
+          run_id: id,
+          step: "quote",
+          key: "http:" + quote.key,
+          tool: "workflows.http",
+          state: "confirmed",
+          attempts: 1,
+          request: { method: "POST", url: desk.review, body: { item: fields.name, reference } },
+          response: { status: 200, body: { reference: quote.reference } },
+        },
+        saved[0],
+      ]);
+      const done = await read();
+      expect(done.receipts).toEqual([saved[0], confirmed[0]]);
+      expect(done.steps.find((s) => s.node_id === "ticket")).toEqual(step("ticket"));
+      expect(done.steps.find((s) => s.node_id === "quote")).toMatchObject({
+        id: run.waits[0]!.step_id,
+        state: "done",
+        output: { body: { reference: quote.reference } },
+      });
+    }
+    expect(await call("workflows.list")).toMatchObject({ workflows: [{ id: workflow_id }] });
     expect(await decisions()).toEqual(audit);
     expect(await notices()).toEqual([]);
-    expect(await receipts()).toEqual(saved);
-    expect((await read()).receipts).toEqual(saved);
     expect(await call("permissions.list")).toEqual([grant]);
-    expect(desk.requests).toEqual([hit]);
     expect(delivered).toHaveLength(1);
   } finally {
     desk.service.close();
     desk.service.closeAllConnections();
   }
-});
+}

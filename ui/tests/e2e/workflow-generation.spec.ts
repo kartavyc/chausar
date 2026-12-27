@@ -1,5 +1,11 @@
 import { createServer } from "node:http";
-import type { ConnectStep, WorkflowRunsPage, WorkflowRunView, WorkflowView } from "../../src/contracts";
+import type {
+  Connection,
+  ConnectStep,
+  WorkflowRunsPage,
+  WorkflowRunView,
+  WorkflowView,
+} from "../../src/contracts";
 import { expect, KEYS, test } from "./fixtures";
 import { listenLocal } from "./loopback";
 
@@ -109,22 +115,16 @@ test("describe a daily workflow, edit its condition and reconnect only the waiti
   await app.call("settings.set", { key: "workflows.http_private_hosts", value: ["127.0.0.1"] });
   const { service, base, writes, reads } = await releaseDesk();
   try {
-    // Point both sign-in forms at loopback up front. The second connection has no credential
-    // until the owner signs in from the blocked step. No fixture writes during the journey.
-    const form = () =>
-      call("connections.start", {
-        connector: "github",
-        method: "api_key",
-        config: { base_url: base },
-      }) as Promise<ConnectStep>;
-    const first = await form();
+    const first = (await call("connections.start", {
+      connector: "github",
+      method: "api_key",
+      config: { base_url: base },
+    })) as ConnectStep;
     await call("connections.finish", {
       connection_id: first.connection_id,
       values: { token: "local-first" },
     });
-    const replacement = await form();
-    expect(replacement.step).toBe("form");
-    const accounts = () => call("connections.list", { connector: "github" });
+    const accounts = () => call("connections.list", { connector: "github" }) as Promise<Connection[]>;
 
     const url = base + "/counts";
     const prompt = `Every day ask for the bug count. Above 10, log it with PUT to ${url} and list open GitHub issues for orchid/press in parallel. Return the log reference and first issue title together.`;
@@ -181,7 +181,7 @@ test("describe a daily workflow, edit its condition and reconnect only the waiti
     await disconnect.click();
     await expect(disconnect).toHaveCount(0);
     await account.close();
-    expect(await accounts()).toMatchObject([{ id: replacement.connection_id, state: "signing_in" }]);
+    expect(await accounts()).toEqual([]);
 
     // Seven only takes the parallel path with the owner's edited threshold.
     await count.fill("7");
@@ -216,17 +216,47 @@ test("describe a daily workflow, edit its condition and reconnect only the waiti
     await expect(button("Connect it")).toBeVisible();
     await page.screenshot({ path: info.outputPath("waiting.png") });
 
-    await page.reload();
+    await page.goto("about:blank");
+    await app.kill();
+    await app.restart();
+    const restored = await run();
+    expect(restored).toMatchObject({ id: runId, state: "waiting", waits: waiting.waits });
+    expect(restored.steps.find((s) => s.node_id === "log")).toEqual(log);
+    expect(restored.receipts).toEqual(waiting.receipts);
+    expect(await accounts()).toEqual([]);
+    expect(writes).toEqual([{ bugs: 7 }]);
+    expect(reads).toEqual([]);
+
+    // The direct setup form has no endpoint field. Route only its GitHub API address
+    // to the local desk and check the saved address before entering the test token.
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const frame = JSON.parse(String(raw));
+        if (frame.op === "connections.start" && frame.input.connector === "github") {
+          frame.input.config = { ...frame.input.config, base_url: base };
+          server.send(JSON.stringify(frame));
+        } else server.send(raw);
+      });
+    });
+    await app.open(page, "/workflows/runs/" + runId, ws);
     await button("See what it needs").click();
     await expect(page.getByText("GitHub is not connected yet.", { exact: true })).toBeVisible();
     await button("Connect it").click();
-    await button("Continue setup").click();
+    await button("Advanced setup for direct workflows").click();
     const dialog = page.getByRole("dialog", { name: "Connect GitHub" });
-    await dialog.getByLabel("Personal access token").fill("local-replacement");
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
+    const token = dialog.getByLabel("Personal access token");
+    await expect(token).toBeVisible();
+    const signingIn = await accounts();
+    expect(signingIn).toMatchObject([{ state: "signing_in", method: "api_key", config: { base_url: base } }]);
+    const replacement = signingIn[0]!.id;
+    expect(replacement).not.toBe(first.connection_id);
+    await token.fill("local-replacement");
     await dialog.getByRole("button", { name: "Connect", exact: true }).click();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect.poll(async () => (await run()).state).toBe("done");
-    expect(await accounts()).toMatchObject([{ id: replacement.connection_id, state: "ready" }]);
+    expect(await accounts()).toMatchObject([{ id: replacement, state: "ready" }]);
 
     await page.goto(app.url + "/workflows/runs/" + runId);
     await page.getByRole("group", { name: /^Release summary/ }).click();
