@@ -1,9 +1,23 @@
+import { FileSkills, ImportSkill, useFileSkills } from "./import-skill";
 import { ArrowUpRight, BookOpen, SlidersHorizontal } from "lucide-react";
 import { useDeferredValue, useEffect } from "react";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Empty, List, Load, Page, Row, SearchField, Section, Segmented, Status, cx } from "@/kit";
+import {
+  Button,
+  Empty,
+  ErrorNote,
+  List,
+  Load,
+  Page,
+  Row,
+  SearchField,
+  Section,
+  Segmented,
+  Status,
+  cx,
+} from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AppChoices, useAppChoices } from "./apps";
@@ -169,6 +183,10 @@ function Browse({
           ? !!x.fits && !x.installed
           : true;
   const eligible = result.filter(check);
+  const local = useFileSkills(installed && !isStatus, words);
+  const localCount = local.items.length;
+  const showSkills = !kind || kind === "skill";
+  const showLocal = showSkills && localCount > 0;
   const items = eligible.filter((x) => !kind || x.kind === kind);
   const appQuery = words.join(" ");
   const apps = useAppChoices(
@@ -201,7 +219,8 @@ function Browse({
   const setupCount = scope.filter((x) => x.installed && x.installed.health.state !== "working").length;
   const updateCount = scope.filter((x) => x.update).length;
   const fitCount = scope.filter((x) => x.fits && !x.installed).length;
-  const showFilters = (all.length > 0 || filtered) && (!apps.list.length || !!eligible.length || !!kind);
+  const showFilters =
+    (all.length > 0 || localCount > 0 || filtered) && (!apps.list.length || !!eligible.length || !!kind);
   return (
     <>
       {data.problems.length > 0 && (
@@ -228,16 +247,20 @@ function Browse({
       {showFilters && (
         <div className="mb-6 space-y-2">
           <div role="group" aria-label={t("Kind")} className="flex flex-wrap items-center gap-1.5">
-            {bar(apps.list.length ? t("All packages") : t("All"), eligible.length, !kind, () =>
+            {bar(apps.list.length ? t("All packages") : t("All"), eligible.length + localCount, !kind, () =>
               filterBy(null),
             )}
             {order.map((k) =>
-              eligible.some((x) => x.kind === k) || filter === k
-                ? bar(kindPlural(k), eligible.filter((x) => x.kind === k).length, kind === k, () =>
-                    filterBy(k),
+              eligible.some((x) => x.kind === k) || filter === k || (k === "skill" && localCount > 0)
+                ? bar(
+                    kindPlural(k),
+                    eligible.filter((x) => x.kind === k).length + (k === "skill" ? localCount : 0),
+                    kind === k,
+                    () => filterBy(k),
                   )
                 : null,
             )}
+            {kind === "skill" && !isStatus && <ImportSkill />}
           </div>
           {(setupCount > 0 || updateCount > 0 || fitCount > 0 || isStatus) && (
             <div role="group" aria-label={t("Status")} className="flex flex-wrap items-center gap-1.5">
@@ -266,7 +289,9 @@ function Browse({
           {updates.length > 0 && <Rows title={t("Updates")} items={updates} />}
           {setup.length > 0 && <Rows title={t("Needs setup")} items={setup} />}
           {apps.show && (appQuery || kind) && <AppChoices list={apps.list} query={appQuery} />}
-          {items.length === 0 && apps.list.length === 0 && (
+          {showLocal && <FileSkills items={local.items} />}
+          {showSkills && local.error && <ErrorNote error={local.error} />}
+          {!showLocal && !local.loading && !local.error && items.length === 0 && apps.list.length === 0 && (
             <Empty
               title={
                 !filtered && installed

@@ -756,8 +756,8 @@
       {
         "id": "OB-marketplace-006",
         "status": "partial",
-        "file": "crates/agents/src/skill.rs",
-        "note": "Users can review skill versions and limit who can use them. Importing and repairing entire folders of skills is unverified."
+        "file": "ui/tests/e2e/market-import-skill.spec.ts",
+        "note": "Owners can preview and import one SKILL.md or a folder with plain text references, see agent access, resolve name conflicts and recover a lost receipt. Imported scripts are excluded. Multi-skill packs and repair of installed bundles need review."
       },
       {
         "id": "OB-marketplace-007",

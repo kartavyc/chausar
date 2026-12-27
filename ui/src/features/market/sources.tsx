@@ -1,3 +1,4 @@
+import { ImportSkill } from "./import-skill";
 import { useRef, useState } from "react";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -138,6 +139,7 @@ export function Sources() {
           {t("Daily checks run while this workspace is open. You choose which updates to install.")}
         </p>
       )}
+      <ImportSkill explain />
       {can("market.import") && <Bring />}
       {can("market.export") && <Share />}
       {adding && <AddSource onClose={() => setAdding(false)} />}

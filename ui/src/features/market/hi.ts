@@ -1,5 +1,7 @@
+import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
+  ...fileSkillHi,
   "Sales discovery": "बिक्री की तैयारी",
   "Buyer research, calls and introductions": "खरीदार, कॉल और परिचय",
   "Finance review": "वित्त की समीक्षा",
