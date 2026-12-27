@@ -479,6 +479,7 @@ impl Runtime for Claude {
             input: vec![],
             history: vec![],
             session: Some(session.into()),
+            reopen: None,
             cwd,
             extra_dirs: vec![],
             mcp: None,

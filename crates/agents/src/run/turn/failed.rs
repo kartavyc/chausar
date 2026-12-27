@@ -4,9 +4,8 @@ use super::MAX_FAILURES;
 use crate::agent::Agent;
 use crate::message;
 use crate::run::check_in::{self, Mode, Saved};
-use crate::run::live;
 use crate::run::waits::{self, WaitKind};
-use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get};
+use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get, live, reopen};
 use crate::session;
 use crate::types::*;
 use chausar_kernel::{Code, Error, Kernel, Ms, Result};
@@ -24,6 +23,22 @@ pub(super) fn failed(
     e: Error,
     provider_activity: bool,
 ) -> Result<()> {
+    // Never let a transport error of unknown outcome invite fallback, a
+    // timer or a fresh agent step. A confirmed limit keeps its normal wait.
+    let e = if run.reopen.is_some() && client.is_none() {
+        check_in::unavailable()
+    } else if run.reopen.is_some() && chausar_providers::codex::recovery::reopen_timeout(&e) {
+        Error { code: Code::Conflict, data: None, ..e }
+    } else if run.reopen.is_some()
+        || reopen::routine(run)
+            && client.is_some()
+            && (matches!(e.code, Code::Timeout | Code::Unavailable | Code::Internal)
+                || provider_activity && ProviderHub::worth_falling_back(&e))
+    {
+        reopen::uncertain()
+    } else {
+        e
+    };
     let provider =
         client.map(|r| r.provider_id.as_str()).or(run.choice.provider_id.as_deref()).unwrap_or("default");
     tracing::warn!(run = %run.id, provider, error = ?e, "a turn failed");
@@ -41,8 +56,12 @@ pub(super) fn failed(
     let failures = run.failures + 1;
     let r = k.db().write(|tx| {
         let mut now = get(tx, &run.id)?;
-        if now.state != RunState::Working {
+        if now.state != RunState::Working || now.turn != run.turn {
             return Ok(now);
+        }
+        if now.turn_open && e.code == Code::Uncertain && reopen::routine(run) {
+            crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
+            return drive::fail(tx, &now, &e);
         }
         if now.turn_open {
             drive::interrupted(tx, &now, "The model was cut off.")?;
@@ -55,6 +74,9 @@ pub(super) fn failed(
         if now.turn_open && (switchable || e.code == Code::Internal) && (provider_activity
             || tx.query_row("SELECT EXISTS(SELECT 1 FROM run_calls WHERE run_id=? AND turn=?)",
                 params![run.id,run.turn], |r| r.get::<_,bool>(0))?) {
+            if reopen::routine(run) {
+                return drive::fail(tx, &now, &reopen::uncertain());
+            }
             let stop = e.clone().recovery("A tool may have run. Check the steps before trying again. Chausar did not retry or switch accounts.");
             return drive::fail(tx, &now, &stop);
         }
@@ -63,7 +85,7 @@ pub(super) fn failed(
             && !current.profile.wait_for_ai && current.profile.fallbacks == a.profile.fallbacks {
             let choice =
                 Choice { provider_id: Some(o.provider_id.clone()), model: o.model.clone(), effort: o.effort };
-            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in, limited: None })?;
+            flow::set_json(tx, &run.id, "choice", &Saved { choice, check_in: run.check_in, limited: None, reopen: None })?;
             flow::set_json(tx, &run.id, "tried", &tried)?;
             message::note(
                 tx,
@@ -79,7 +101,7 @@ pub(super) fn failed(
             // new client, and an outage must return to ordinary timed backoff.
             now.choice.provider_id = Some(client.provider_id.clone());
             now.limited = (e.code == Code::RateLimited).then(|| client.client_id.clone());
-            let saved = Saved { choice: now.choice.clone(), check_in: now.check_in, limited: now.limited.clone() };
+            let saved = Saved { choice: now.choice.clone(), check_in: now.check_in, limited: now.limited.clone(), reopen: None };
             flow::set_json(tx, &run.id, "choice", &saved)?;
         }
         let wait = |title: String, until: Option<Ms>| -> Result<Run> {

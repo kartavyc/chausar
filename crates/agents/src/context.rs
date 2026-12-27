@@ -426,7 +426,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         text += &format!(" {l}");
     }
     let mut blocks = vec![text];
-    if run.turn <= 1 || s.id.is_none() {
+    if run.turn <= 1 || run.reopen.is_some() || s.id.is_none() {
         // A runtime that remembers writing the report may never need its history replayed.
         if run.kind == RunKind::Ask
             && conv.kind != ConversationKind::Work

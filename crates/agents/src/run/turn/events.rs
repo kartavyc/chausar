@@ -29,8 +29,11 @@ impl Turn<'_> {
             .unwrap_or_else(|| (raw.to_string(), if title.is_empty() { raw.into() } else { title.into() }))
     }
     pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled) -> Result<()> {
+        // Even a partial stream rules out a clean, unanswered restore.
+        self.reopen = None;
         match e {
             TurnEvent::CodexAccepted(accepted) => {
+                self.accepted = true;
                 if let Some(origin) = self.codex.take() {
                     crate::run::codex::remember(self.k, &self.run, &self.r.provider_id, origin, accepted)?;
                 }

@@ -24,6 +24,9 @@ pub(super) struct Saved {
     /// it was selected implicitly and the default has since changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limited: Option<String>,
+    /// Digest of the original routine handoff. Never put the session or login in a run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reopen: Option<String>,
 }
 
 pub(super) fn unavailable() -> Error {
@@ -80,7 +83,7 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         r.effort = want.effort;
     }
     let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
-    let saved = Saved { choice: pick, check_in: Some(mode), limited: None };
+    let saved = Saved { choice: pick, check_in: Some(mode), limited: None, reopen: None };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
         k.db().read(check)?;

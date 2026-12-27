@@ -325,6 +325,7 @@ impl Desk {
             input: vec![Input::Text { text: TEST.into() }],
             history: vec![],
             session: None,
+            reopen: None,
             cwd: cwd.clone(),
             extra_dirs: vec![],
             mcp: None,

@@ -114,6 +114,7 @@ async fn suggest(c: Ctx, i: SpecialistRequest) -> Result<Vec<SpecialistIdea>> {
         }],
         history: vec![],
         session: None,
+        reopen: None,
         cwd: std::env::temp_dir().join(&id),
         extra_dirs: vec![],
         mcp: None,

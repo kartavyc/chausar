@@ -115,6 +115,18 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
             }
             RunState::Working => {
                 if run.turn_open {
+                    // A crash left no proof that a routine prompt was never accepted.
+                    if super::reopen::routine(&run) {
+                        k.db().write(|tx| {
+                            if super::holds(tx, id, run.turn)? {
+                                write::close_broken(tx, id, write::CRASHED)?;
+                                toolbox::lose_turn(tx, id, run.turn)?;
+                                fail(tx, &run, &super::reopen::uncertain())?;
+                            }
+                            Ok(())
+                        })?;
+                        return Ok(());
+                    }
                     if super::codex::recover(k, &run).await? {
                         return Ok(());
                     }

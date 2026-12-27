@@ -443,6 +443,7 @@ pub fn request(
         input: vec![Input::Text { text: text.into() }],
         history: vec![],
         session: None,
+        reopen: None,
         cwd: cwd.to_path_buf(),
         extra_dirs: vec![],
         mcp: None,

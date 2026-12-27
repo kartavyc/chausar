@@ -114,6 +114,7 @@ async fn run(c: &Ctx, t: Think, inherit: bool, attempts: u32) -> Result<Thought>
             input: vec![Input::Text { text: ask }],
             history: vec![],
             session: None,
+            reopen: None,
             cwd: cwd.clone(),
             extra_dirs: vec![],
             mcp: lease.as_ref().map(|l| l.address.clone()),

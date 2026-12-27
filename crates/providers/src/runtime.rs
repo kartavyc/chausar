@@ -103,6 +103,8 @@ pub struct TurnRequest {
     /// The runtime's own session id from an earlier `Started` or `Ended`. Opaque. If the runtime no
     /// longer has it, a new one is started from `history`.
     pub session: Option<String>,
+    /// Private account check for a routine opening a saved Codex thread.
+    pub reopen: Option<crate::codex::recovery::Reopen>,
     /// Working folder the runtime may read and write.
     pub cwd: PathBuf,
     pub extra_dirs: Vec<PathBuf>,

@@ -236,6 +236,7 @@ async fn ask(c: Ctx, i: SideQuestion) -> Result<SideAnswer> {
         input: vec![Input::Text { text: prompt }],
         history: vec![],
         session: None,
+        reopen: None,
         cwd: std::env::temp_dir().join(&id),
         extra_dirs: vec![],
         mcp: None,

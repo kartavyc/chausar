@@ -14,6 +14,7 @@ pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
 mod notices;
+mod reopen;
 mod review;
 pub use review::FinishReview;
 pub mod turn;
@@ -126,6 +127,8 @@ pub struct Run {
     pub(crate) check_in: Option<check_in::Mode>,
     #[serde(skip)]
     pub(crate) limited: Option<String>,
+    #[serde(skip)]
+    pub(crate) reopen: Option<String>,
     pub tried: Vec<String>,
     /// The tightest autonomy of everyone who passed this work along.
     pub autonomy: Autonomy,
@@ -198,6 +201,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         choice: saved.choice,
         check_in: saved.check_in,
         limited: saved.limited,
+        reopen: saved.reopen,
         tried: json_col(r, "tried")?,
         autonomy: enum_col(r, "autonomy")?,
         tools: limit(r)?,

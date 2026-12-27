@@ -63,12 +63,14 @@ struct Turn<'a> {
     calls: u32,
     /// Even a provider-managed command may have changed files without a tool call.
     changed: bool,
+    accepted: bool,
     /// Names as runtimes write them, back to ours.
     names: HashMap<String, (String, String)>,
     last_words: Option<String>,
     /// A session is on record for this turn.
     had: bool,
     codex: Option<super::codex::Origin>,
+    reopen: Option<String>,
 }
 
 pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
@@ -131,9 +133,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     };
     // Open the turn: from here a restart knows something was in progress.
     let mut codex = None;
+    let mut attempt = None;
     let opened = k.db().write(|tx| {
         let opened = open(tx, &run, &r, s)?;
-        if let Some((run, ..)) = &opened {
+        if let Some((run, _, session, _)) = &opened {
+            attempt = super::reopen::open(k, tx, run, &r, session)?;
             codex = super::codex::open(k, tx, run, &r.provider_id)?;
         }
         Ok(opened)
@@ -152,7 +156,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let (steer, steered) = mpsc::channel(32);
     live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
     let cwd = agent::agent_dir(k.home(), &a)?;
+    let (reopen, binding) = attempt.unzip();
     let req = TurnRequest {
+        reopen,
         run_id: run.id.clone(),
         model: r.model.clone(),
         effort: r.effort,
@@ -187,10 +193,12 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         usage: Usage::default(),
         calls: 0,
         changed: false,
+        accepted: false,
         names,
         last_words: None,
         had: s.id.is_some(),
         codex,
+        reopen: binding,
     };
 
     let (events, mut seen) = mpsc::channel(256);
@@ -284,6 +292,17 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if let Ok(e) = &result {
         t.usage = e.usage.clone();
     }
+    // A failed restore did not consume a model turn or disprove the account.
+    if let Err(e) = &result
+        && chausar_providers::codex::recovery::reopen_timeout(e)
+        && let Some(binding) = &t.reopen
+        && t.run.reopen.is_none()
+        && delivered.is_empty()
+        && over.is_none()
+        && !turn_cancel.is_cancelled()
+    {
+        return super::reopen::wait(k, &t.run, &t.r, binding, e);
+    }
     let lost_codex = t.run.kind == super::RunKind::Chat
         && hub.is_codex(&t.r.provider_id)
         && result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
@@ -343,7 +362,15 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 live::signal(k, &r, None);
                 return Ok(());
             }
-            failed(k, &hub, &t.run, &t.agent, Some(&t.r), e, t.calls > 0 || t.changed)
+            failed(
+                k,
+                &hub,
+                &t.run,
+                &t.agent,
+                Some(&t.r),
+                e,
+                t.calls > 0 || t.changed || t.accepted && super::reopen::routine(&t.run),
+            )
         }
     }
 }
@@ -493,8 +520,11 @@ impl Turn<'_> {
             if !text.is_empty() {
                 tx.execute("UPDATE runs SET result=? WHERE id=?", params![text, run.id])?;
             }
-            if run.limited.is_some() {
-                tx.execute("UPDATE runs SET choice=json_remove(choice,'$.limited') WHERE id=?", [&run.id])?;
+            if run.limited.is_some() || run.reopen.is_some() {
+                tx.execute(
+                    "UPDATE runs SET choice=json_remove(choice,'$.limited','$.reopen') WHERE id=?",
+                    [&run.id],
+                )?;
             }
             self.decide(tx, &get(tx, &run.id)?, e, &text)
         })?;

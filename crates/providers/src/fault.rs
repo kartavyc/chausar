@@ -10,6 +10,8 @@ pub mod reason {
     pub const CONTEXT_FULL: &str = "context_full";
     /// The program or connection died mid-turn. The same session can be resumed.
     pub const LOST: &str = "lost";
+    /// The adapter timed out restoring a saved session, before dispatching any input.
+    pub const REOPEN_TIMEOUT: &str = "reopen_timeout";
     /// This computer has no internet.
     pub const OFFLINE: &str = "offline";
     /// It has, as far as we can tell, but the service did not pick up.

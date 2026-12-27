@@ -229,7 +229,28 @@ impl Codex {
             again["excludeTurns"] = true.into();
             match s.call("thread/resume", again).await {
                 Ok(r) if !reach::took(&r) => return Err(fault::no_rules(ID, NAME)),
+                Ok(r)
+                    if req.reopen.as_ref().is_some_and(|check| check.retry)
+                        && r["thread"]["id"] != thread =>
+                {
+                    return Err(fault::stopped());
+                }
                 Ok(r) => return Ok((thread.into(), false, text(&r["model"]))),
+                // No turn/start has been sent. Unload the old tool token before
+                // allowing a new attempt. An unconfirmed unload is ambiguous.
+                Err(CallError::Timeout) if req.reopen.is_some() => {
+                    let released = s
+                        .call("thread/unsubscribe", json!({"threadId":thread}))
+                        .await
+                        .map_err(|_| fault::down(ID, NAME))?;
+                    if released["status"] != "unsubscribed" {
+                        return Err(fault::down(ID, NAME));
+                    }
+                    return Err(fault::down(ID, NAME).data(json!({
+                        "provider": ID, "reason": fault::reason::REOPEN_TIMEOUT
+                    })));
+                }
+                Err(e) if req.reopen.as_ref().is_some_and(|r| r.retry) => return Err(failed(e, &s.peer)),
                 // Deleted, archived or from another computer: carry on in a new one.
                 Err(CallError::Refused(e)) => {
                     tracing::info!(error = %e.message, "Codex session could not be resumed")
@@ -378,6 +399,16 @@ impl Runtime for Codex {
         if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
             return Err(fault::auth(ID, NAME));
         }
+        if let Some(check) = &req.reopen {
+            match check.verified(&account) {
+                Some(true) if req.session.as_deref().is_some_and(ours) => {}
+                Some(false) => return Err(fault::stopped()),
+                _ if check.retry => return Err(fault::stopped()),
+                // An ordinary first attempt can still use a login the protocol
+                // cannot identify. It cannot authorize a later retry.
+                _ => req.reopen = None,
+            }
+        }
         let private = Private::new()?;
         let (thread, fresh, model) = tokio::select! {
             r = self.open(&s, &req, private.path()) => r?,
@@ -434,6 +465,12 @@ impl Runtime for Codex {
                     .for_each(|a| a.extend(input(std::slice::from_ref(&ask))));
             }
             _ => {}
+        }
+        if let Some(check) = req.reopen.as_ref().filter(|check| check.retry) {
+            let live = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
+            if check.verified(&live) != Some(true) || req.cancel.is_cancelled() {
+                return Err(fault::stopped());
+            }
         }
         let started = s.call("turn/start", p).await.map_err(|e| failed(e, &s.peer))?;
         let turn =

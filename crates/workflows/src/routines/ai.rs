@@ -88,7 +88,6 @@ pub(super) fn resolve(db: &Connection, ws: &str, actor: &Actor) -> Result<Option
         return Ok(None);
     }
     let run = store::run(db, run_id)?;
-    let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     if run.workspace_id != ws
         || run.routine_id.as_ref() != Some(workflow_id)
         || run.mode != Mode::Live
@@ -97,6 +96,9 @@ pub(super) fn resolve(db: &Connection, ws: &str, actor: &Actor) -> Result<Option
     {
         return Err(changed());
     }
+    // A routine in a chat has no model override. Its original occurrence
+    // must still be live, including while a saved session waits to reopen.
+    let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     let r = get(db, ws, workflow_id)?;
     let matches = match run.cause.source {
         Source::Schedule => {

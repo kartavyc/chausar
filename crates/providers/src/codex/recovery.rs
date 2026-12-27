@@ -11,6 +11,11 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::time::Duration;
 
+pub fn reopen_timeout(error: &chausar_kernel::Error) -> bool {
+    error.code == chausar_kernel::Code::Unavailable
+        && crate::fault::why(error) == Some(crate::fault::reason::REOPEN_TIMEOUT)
+}
+
 pub fn lost(error: &chausar_kernel::Error) -> bool {
     crate::fault::why(error) == Some(crate::fault::reason::LOST)
 }
@@ -101,6 +106,24 @@ pub struct Access {
     connected: Ms,
     grant: Option<Ms>,
     home: String,
+}
+
+/// Local to a single dispatch. Only an identifiable personal login can
+/// confirm the same account before another attempt to open the thread.
+pub struct Reopen {
+    pub access: Access,
+    pub retry: bool,
+    /// The run or its access may have been withdrawn while the RPC was pending.
+    pub allowed: Box<dyn Fn(&Access) -> bool + Send + Sync>,
+}
+
+impl Reopen {
+    pub(super) fn verified(&self, account: &Value) -> Option<bool> {
+        if !(self.allowed)(&self.access) {
+            return Some(false);
+        }
+        identity(account).map(|(_, label)| label == self.access.label)
+    }
 }
 
 impl ProviderHub {
