@@ -1,4 +1,8 @@
 export const inviteHi = {
+  "Ask the owner of the computer you want to join for a one-time invitation link. You can review access before joining.":
+    "जिस कंप्यूटर से जुड़ना है उसके मालिक से एक बार इस्तेमाल होने वाला निमंत्रण लिंक माँगें। जुड़ने से पहले आप अपना एक्सेस जाँच सकते हैं।",
+  "To reconnect to {name}, forget this server here first, then use a new invitation.":
+    "{name} से फिर जुड़ने के लिए पहले यहाँ से इस सर्वर को हटाएँ, फिर नए निमंत्रण का इस्तेमाल करें।",
   "Return to this computer": "इस कंप्यूटर पर लौटें",
   "Server access and sign out": "सर्वर का एक्सेस और साइन आउट",
   "Join by invitation": "निमंत्रण से जुड़ें",

@@ -49,7 +49,7 @@ These are supporting references from earlier research. The first two sections ke
 
 | Reference | Task in Chausar | Local check | What to check next |
 | --- | --- | --- | --- |
-| [Rakazo](https://github.com/elie222/rakazo) | Work with a team, take meeting notes and switch computers. | chat-team, chat-meeting, chat-meeting-online, chat-meeting-recovery, phone, agent-computers, mcp-accounts | Separate meeting attendance from note taking, telephony from in-app calls and viewing a computer from controlling it. |
+| [Rakazo](https://github.com/elie222/rakazo) | Work with a team, take meeting notes and switch computers. | chat-team, invitation, account-access, chat-meeting, chat-meeting-online, chat-meeting-recovery, phone, agent-computers, mcp-accounts | Separate meeting attendance from note taking, telephony from in-app calls and viewing a computer from controlling it. |
 | [Benson source](https://github.com/kenveroworks/benson) | Address a spoken request to one agent and interrupt playback. | voice-turns, voice-keyboard | Verify microphone echo, side conversations and reconnects with real hardware. |
 | [Blood Browser](https://github.com/context-dot-dev/blood-browser) | Read the current page and return control to its owner. | browser-reader, chat-browser | Test a changed frame, private form fields and cancellation during navigation. |
 | [Hafez’s examples](https://x.com/a_hafez12/status/2137017775830839491) | Move between an assistant conversation and the browser it is using. | chat-browser, computer-home | Confirm an expired session cannot keep controlling the browser. |

@@ -130,3 +130,50 @@ test("a fresh desktop joins another engine explicitly without changing its own l
   await expect(page.getByRole("heading", { name: "Which AI should do the work?" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open " + new URL(app.url).host })).toHaveCount(0);
 });
+
+test("a disconnected desktop asks for an invitation link and forgets cancelled input", async ({
+  page,
+  fresh,
+}) => {
+  await page.addInitScript((url) => {
+    Object.assign(window, {
+      __CHAUSAR__: { url, token: "fictional-revoked-token", name: "Test host", platform: "desktop" },
+    });
+  }, fresh.url);
+  await page.goto(fresh.url);
+  await expect(page.getByText(/To reconnect to Test host/)).toBeVisible();
+  await expect(page.getByLabel("Code or link")).toHaveCount(0);
+  const join = page.getByRole("button", { name: "Join by invitation" });
+  await join.click();
+  const field = page.getByLabel("One-time invitation link");
+  await field.fill("ABCD-1234");
+  await expect(page.getByRole("button", { name: "Review invitation" })).toBeDisabled();
+  await field.fill("https://team.example.invalid/pair#code=ABCD-1234");
+  await expect(page.getByRole("button", { name: "Review invitation" })).toBeEnabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await join.click();
+  await expect(field).toHaveValue("");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("ABCD-1234");
+});
+
+test("the host's own web page still accepts a short code for review", async ({ page, fresh }) => {
+  const ws = await fresh.workspace("Sample invitation");
+  const p = (await fresh.call("devices.pair_start", {
+    name: "Visitor",
+    role: "viewer",
+    workspaces: [ws],
+  })) as Pairing;
+  await page.goto(fresh.url);
+  const code = page.getByLabel("Code or link");
+  await code.fill("invalid");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await connect.click();
+  const problem = page.getByText(/That is not a code or a link/);
+  await expect(problem).toBeVisible();
+  await code.fill(p.code);
+  await expect(problem).toHaveCount(0);
+  await connect.click();
+  await expect(page.getByRole("button", { name: "Join server" })).toBeVisible();
+  await expect(page.getByText("Sample invitation")).toBeVisible();
+  expect(await fresh.call("devices.list", {})).toEqual([]);
+});

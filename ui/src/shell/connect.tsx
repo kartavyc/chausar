@@ -11,6 +11,7 @@ import { List, Row } from "@/kit/list";
 import { useStore } from "@/kit/store";
 
 export function ConnectScreen({ denied }: { denied?: { id: string; name: string; message: string } }) {
+  const desktop = !!window.__CHAUSAR__;
   const { servers: known } = useStore(servers);
   const [text, setText] = useState("");
   const [joining, setJoining] = useState(false);
@@ -18,10 +19,6 @@ export function ConnectScreen({ denied }: { denied?: { id: string; name: string;
   const others = known.filter((s) => s.id !== denied?.id);
   const submit = () => {
     const typed = text.trim();
-    if (window.__CHAUSAR__) {
-      setJoining(true);
-      return;
-    }
     // A code from "Add a device". The engine's own page trades it for this device's key.
     const code = /^[a-z0-9]{4}-?[a-z0-9]{4}$/i.exec(typed)?.[0];
     if (code) return window.location.assign(`${window.location.origin}/pair#code=${code.toUpperCase()}`);
@@ -40,30 +37,52 @@ export function ConnectScreen({ denied }: { denied?: { id: string; name: string;
         {denied ? t("{name} does not know this device", { name: denied.name }) : t("Connect this device")}
       </h1>
       <p className="mt-1.5 text-fg2">
-        {t("Where Chausar is already open, go to Settings, Phones and computers, and press Add a device.")}
+        {desktop
+          ? t(
+              "Ask the owner of the computer you want to join for a one-time invitation link. You can review access before joining.",
+            )
+          : t("Where Chausar is already open, go to Settings, Phones and computers, and press Add a device.")}
       </p>
-      {joining && <Join initial={text} onClose={() => setJoining(false)} />}
-      <form
-        className="mt-6 flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <Field label={t("Code or link")} error={error}>
-          <Input
-            autoFocus
-            value={text}
-            placeholder="4ZQE-WSVK"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </Field>
-        <Button kind="primary" size="lg" type="submit" why={!text.trim() && t("Type the code first")}>
-          {t("Connect")}
-        </Button>
-      </form>
+      {desktop ? (
+        <>
+          {denied && (
+            <p className="mt-2 text-sm text-fg2">
+              {t("To reconnect to {name}, forget this server here first, then use a new invitation.", {
+                name: denied.name,
+              })}
+            </p>
+          )}
+          <Button kind="primary" size="lg" className="mt-6" onClick={() => setJoining(true)}>
+            {t("Join by invitation")}
+          </Button>
+          {joining && <Join onClose={() => setJoining(false)} />}
+        </>
+      ) : (
+        <form
+          className="mt-6 flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <Field label={t("Code or link")} error={error}>
+            <Input
+              autoFocus
+              value={text}
+              placeholder="4ZQE-WSVK"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => {
+                setText(e.target.value);
+                setError(null);
+              }}
+            />
+          </Field>
+          <Button kind="primary" size="lg" type="submit" why={!text.trim() && t("Type the code first")}>
+            {t("Connect")}
+          </Button>
+        </form>
+      )}
       <div className="mt-4">
         <InstallApp compact />
       </div>

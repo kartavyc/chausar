@@ -33,9 +33,9 @@ export function WelcomeInvites() {
   );
 }
 
-export function Join({ onClose, initial = "" }: { onClose: () => void; initial?: string }) {
+export function Join({ onClose }: { onClose: () => void }) {
   const saved = useStore(servers);
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState("");
   const [review, show] = useState<Review>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState<string>();
