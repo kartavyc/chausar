@@ -160,14 +160,14 @@ test("a crowded brief discloses its limit and keeps opposite follow-ups separate
   await expect(brief).toContainText("This brief covers a selection of linked records.");
   await expect(brief.getByRole("button", { name: "Show all 64" })).toBeVisible();
   for (const [title, right, wrong] of [
-    ["Return samples", "prioritise on our side", "share an update"],
-    ["Approve samples", "share an update", "prioritise on our side"],
-  ]) {
+    ["Return samples", /prioritise on our side/, /share an update/],
+    ["Approve samples", /share an update/, /prioritise on our side/],
+  ] as const) {
     await brief.getByRole("button", { name: "Draft a follow-up about " + title }).click();
     const dialog = page.getByRole("dialog", { name: "Draft a follow-up" });
     const words = dialog.getByRole("textbox", { name: "Message" });
-    await expect(words).toHaveValue(new RegExp(right));
-    await expect(words).not.toHaveValue(new RegExp(wrong));
+    await expect(words).toHaveValue(right);
+    await expect(words).not.toHaveValue(wrong);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   }
