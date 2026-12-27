@@ -61,7 +61,12 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
             params![ws, src, it.external_id, tx.now],
         )?;
         if first == 0 {
-            out.duplicates += 1;
+            if !polled
+                || c.connector != crate::adapters::teams::ID
+                || !super::teams::file_edit(tx, c, &src, it)?
+            {
+                out.duplicates += 1;
+            }
             continue;
         }
         if it.ours {
@@ -116,21 +121,8 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], polled: bool) -> Resul
                     .dedupe(format!("resolve:{person_id}")),
             )?;
         }
-        let opted_out = !it.group
-            && rules::is_opt_out(&it.text)
-            && opt_out(
-                tx,
-                ws,
-                &person_id,
-                &format!(
-                    "They wrote \"{}\" on {}.",
-                    it.text.trim().chars().take(40).collect::<String>(),
-                    c.connector
-                ),
-            )?;
-        if opted_out {
-            tx.enqueue(NewJob::new(ws, CONSENT_JOB, json!({ "person_id": person_id, "channel": c.connector, "address": it.from, "message_id": id })))?;
-        }
+        let opted_out =
+            !it.group && rules::is_opt_out(&it.text) && record_opt_out(tx, c, it, &person_id, &id)?;
         let addressed = rules::addressed(it.group, it.mentioned, &mode);
         if is_held(tx, &person_id) {
             // Their own new act, kept. Nothing wakes an agent or a workflow: the owner is told.
@@ -380,6 +372,37 @@ pub fn stop_follow_ups(tx: &Tx, thread_id: &str, why: &str) -> Result<usize> {
     Ok(ids.len())
 }
 
+pub(super) fn record_opt_out(
+    tx: &Tx,
+    c: &Connection,
+    it: &Inbound,
+    person_id: &str,
+    message_id: &str,
+) -> Result<bool> {
+    let ws = &c.workspace_id;
+    let note =
+        format!("They wrote \"{}\" on {}.", it.text.trim().chars().take(40).collect::<String>(), c.connector);
+    if !opt_out(tx, ws, person_id, &note)? {
+        return Ok(false);
+    }
+    if c.connector == crate::adapters::teams::ID {
+        // Another edit can land before the consent job reads the evidence.
+        let evidence: String = it.text.chars().take(500).collect();
+        tx.execute(
+            "UPDATE inbox_messages SET meta=json_set(meta,'$.teams_opt_out_text',?) WHERE id=?",
+            params![evidence, message_id],
+        )?;
+    }
+    tx.enqueue(NewJob::new(
+        ws,
+        CONSENT_JOB,
+        json!({
+            "person_id": person_id, "channel": c.connector, "address": it.from, "message_id": message_id,
+        }),
+    ))?;
+    Ok(true)
+}
+
 /// Stop all contact with a person at once: follow-ups stop and queued messages are discarded.
 /// Returns false when they had already opted out.
 pub fn opt_out(tx: &Tx, ws: &str, person_id: &str, note: &str) -> Result<bool> {
@@ -496,7 +519,12 @@ impl JobHandler for Consent {
         let p: P = job.payload()?;
         let ws = job.workspace()?.to_string();
         let text: String = job.read(|c| {
-            Ok(c.query_row("SELECT text FROM inbox_messages WHERE id=?", [&p.message_id], |r| r.get(0))?)
+            Ok(c.query_row(
+                "SELECT CASE WHEN ?2='teams' THEN coalesce(json_extract(meta,'$.teams_opt_out_text'),text)
+                        ELSE text END FROM inbox_messages WHERE id=?1",
+                params![p.message_id, p.channel],
+                |r| r.get(0),
+            )?)
         })?;
         let ctx: Ctx = job.k.ctx(Actor::system("inbox"), Some(&ws));
         let address = normalise(&p.channel, &p.address);

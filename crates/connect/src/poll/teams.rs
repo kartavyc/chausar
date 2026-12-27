@@ -117,10 +117,10 @@ pub(crate) async fn poll(c: &Conn, cursor: Option<Value>) -> Result<Option<Batch
     let graph = Graph::open(c).await?;
     let actual = graph.verify_account().await?;
     let through = c.ctx.k.now();
-    // Revisit the last few minutes for messages which became visible late. The
-    // inbox's durable provider IDs collapse overlaps and repeated deliveries.
+    // Revisit recent changes, including edits to messages filed before this
+    // window. The enrollment still limits which original messages can enter.
     let after = on.checked_at.map_or(on.after, |last| on.after.max(last - 5 * MINUTE));
-    let items = graph.scan(&actual.id, after, through, &on.id).await?;
+    let items = graph.scan(&actual.id, after, through, &on).await?;
     on.checked_at = Some(through);
     Ok(Some(Batch { items, cursor: Some(serde_json::to_value(on)?), more: false }))
 }

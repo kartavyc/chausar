@@ -1,5 +1,7 @@
 //! Fictional work accounts and delegated Graph calls, over loopback only.
 mod common;
+#[path = "teams/review_changes.rs"]
+mod review_changes;
 
 use axum::{
     Json, Router,
@@ -43,6 +45,9 @@ struct Graph {
     messages: Mutex<Vec<Value>>,
     sends: Mutex<Vec<Value>>,
     post_uncertain: AtomicBool,
+    pause_account: AtomicBool,
+    account_entered: Notify,
+    release_account: Notify,
     pause_chat: AtomicBool,
     entered: Notify,
     release: Notify,
@@ -70,6 +75,10 @@ fn bearer(h: &HeaderMap) {
 
 async fn me(State(g): S, headers: HeaderMap) -> Json<Value> {
     bearer(&headers);
+    if g.pause_account.swap(false, Ordering::SeqCst) {
+        g.account_entered.notify_one();
+        g.release_account.notified().await;
+    }
     let id = if g.different_account.load(Ordering::SeqCst) { OTHER } else { ACCOUNT };
     Json(json!({"id":id,"userPrincipalName":"owner@example.invalid","displayName":"Example Owner"}))
 }
@@ -119,17 +128,24 @@ async fn messages(
 ) -> Json<Value> {
     bearer(&headers);
     assert_eq!(chat, CHAT, "Only direct chats should reach message reads.");
-    assert_eq!(q["$orderby"], "createdDateTime desc");
     let mut rows = g.messages.lock().unwrap().clone();
-    rows.sort_by(|a, b| b["createdDateTime"].as_str().cmp(&a["createdDateTime"].as_str()));
     if q["$top"] == "1" {
+        assert_eq!(q["$orderby"], "createdDateTime desc");
+        rows.sort_by_key(|m| std::cmp::Reverse(graph_time(m, "createdDateTime")));
         rows.truncate(1);
     } else {
-        // A provider can return overlapping pages or ignore a filter.
-        assert!(q["$filter"].starts_with("createdDateTime gt "));
+        assert_eq!(q["$orderby"], "lastModifiedDateTime desc");
+        let since = q["$filter"].strip_prefix("lastModifiedDateTime gt ").unwrap();
+        let since = chrono::DateTime::parse_from_rfc3339(since).unwrap();
+        rows.retain(|m| graph_time(m, "lastModifiedDateTime") > since);
+        rows.sort_by_key(|m| std::cmp::Reverse(graph_time(m, "lastModifiedDateTime")));
         g.reads.fetch_add(1, Ordering::SeqCst);
     }
     Json(json!({"value": rows}))
+}
+
+fn graph_time(message: &Value, field: &str) -> chrono::DateTime<chrono::FixedOffset> {
+    chrono::DateTime::parse_from_rfc3339(message[field].as_str().unwrap()).unwrap()
 }
 
 async fn send(
@@ -152,7 +168,7 @@ async fn send(
 fn incoming(id: &str, author: &str, at: i64, text: &str) -> Value {
     let at = chrono::DateTime::from_timestamp_millis(at).unwrap().to_rfc3339();
     json!({
-        "chatId":CHAT, "id":id, "messageType":"message", "createdDateTime":at,
+        "chatId":CHAT, "id":id, "messageType":"message", "createdDateTime":at, "lastModifiedDateTime":at,
         "from":{"user":{"id":author,"userIdentityType":"aadUser","displayName":"An untrusted display name"}},
         "body":{"contentType":"text","content":text},
     })
@@ -180,6 +196,10 @@ impl Connector for LoopbackTeams {
 }
 
 async fn fixture() -> (Kernel, Ctx, Arc<Graph>, String) {
+    fixture_with(common::Outreach::default()).await
+}
+
+async fn fixture_with(outreach: common::Outreach) -> (Kernel, Ctx, Arc<Graph>, String) {
     let g = Arc::new(Graph::default());
     let url = common::serve(
         Router::new()
@@ -200,7 +220,8 @@ async fn fixture() -> (Kernel, Ctx, Arc<Graph>, String) {
     oauth.token_url = format!("{url}/token");
     let k = testkit::kernel(vec![
         Box::new(chausar_connect::Connect::with(vec![Arc::new(LoopbackTeams { adapter, manifest })])),
-        Box::new(common::Outreach::default()),
+        Box::new(chausar_server::ServerModule::default()),
+        Box::new(outreach),
     ])
     .await;
     let c = testkit::owner(&k);

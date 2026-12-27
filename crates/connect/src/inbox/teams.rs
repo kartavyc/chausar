@@ -1,5 +1,8 @@
 //! Only the owner can review and send a reply to a message filed by Teams sync.
 
+mod edits;
+pub(super) use edits::file_edit;
+
 use super::*;
 use crate::{
     adapters::teams::{self, Graph, ID},
@@ -7,7 +10,9 @@ use crate::{
     content_hash,
     poll::teams::{Enrollment, enrollment},
 };
-use chausar_kernel::{Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, external, shown::Shown};
+use chausar_kernel::{
+    Code, Ctx, Dispatch, Effect, Facts, MINUTE, Op, external, kernel::OwnerDevices, shown::Shown,
+};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::json;
 use std::sync::LazyLock;
@@ -103,15 +108,38 @@ pub(super) fn route(db: &rusqlite::Connection, t: &Thread) -> Result<String> {
     Ok(target(db, t)?.route(t))
 }
 
+fn owner_grant(ctx: &Ctx, db: &rusqlite::Connection) -> Result<Option<String>> {
+    teams::owner(ctx)?;
+    if !ctx.is_paired() {
+        return Ok(None);
+    }
+    // An authenticated call can outlast its paired device's owner grant.
+    let denied = teams::owner_required;
+    let id = ctx.protected_device().ok_or_else(denied)?;
+    let owners = ctx.k.ext::<OwnerDevices>().ok_or_else(denied)?;
+    Ok(Some((owners.0)(db, id)?.ok_or_else(denied)?.grant))
+}
+
 /// A receipt key lasts across restarts. A review, by contrast, asks for
 /// another look after a restart or ten minutes.
-fn proof(ws: &str, i: &TeamsReview, route: &str) -> Hmac<sha2::Sha256> {
+fn proof(ws: &str, i: &TeamsReview, route: &str, owner: Option<&str>) -> Hmac<sha2::Sha256> {
     static KEY: LazyLock<[u8; 32]> = LazyLock::new(rand::random);
     let mut digest = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(KEY.as_slice()).expect("review key");
     digest.update(
-        json!([ws, route, i.thread_id, i.reply_revision, i.text, i.from, i.to, i.recipient, i.expires_at])
-            .to_string()
-            .as_bytes(),
+        json!([
+            ws,
+            owner,
+            route,
+            i.thread_id,
+            i.reply_revision,
+            i.text,
+            i.from,
+            i.to,
+            i.recipient,
+            i.expires_at
+        ])
+        .to_string()
+        .as_bytes(),
     );
     digest
 }
@@ -123,6 +151,7 @@ fn review(ctx: &Ctx, i: TeamsReply) -> Result<TeamsReview> {
     }
     let ws = ctx.workspace()?;
     ctx.read(|db| {
+        let owner = owner_grant(ctx, db)?;
         let t = thread(db, ws, &i.thread_id)?;
         let dest = target(db, &t)?;
         let (revision, block) = assist::review(db, &t)?;
@@ -140,24 +169,26 @@ fn review(ctx: &Ctx, i: TeamsReply) -> Result<TeamsReview> {
             expires_at: ctx.k.now() + 10 * MINUTE,
             proof: String::new(),
         };
-        out.proof = hex::encode(proof(ws, &out, &route).finalize().into_bytes());
+        out.proof = hex::encode(proof(ws, &out, &route, owner.as_deref()).finalize().into_bytes());
         Ok(out)
     })
 }
 
 fn check(
+    ctx: &Ctx,
     db: &rusqlite::Connection,
     ws: &str,
     i: &TeamsReview,
-    now: Ms,
     sending: Option<&str>,
 ) -> Result<(Thread, Target)> {
+    let owner = owner_grant(ctx, db)?;
+    let now = ctx.k.now();
     let t = thread(db, ws, &i.thread_id)?;
     let dest = target(db, &t)?;
     if i.expires_at <= now
         || i.proof.len() != 64
         || !hex::decode(&i.proof)
-            .is_ok_and(|bytes| proof(ws, i, &dest.route(&t)).verify_slice(&bytes).is_ok())
+            .is_ok_and(|bytes| proof(ws, i, &dest.route(&t), owner.as_deref()).verify_slice(&bytes).is_ok())
         || dest.from != i.from
         || dest.peer != i.to
     {
@@ -199,13 +230,13 @@ fn pending(db: &rusqlite::Connection, ws: &str, scope: &str) -> Result<()> {
 async fn send(ctx: Ctx, i: TeamsReview) -> Result<Message> {
     teams::owner(&ctx)?;
     let ws = ctx.workspace()?;
-    let (t, dest) = ctx.read(|db| check(db, ws, &i, ctx.k.now(), None))?;
+    let (t, dest) = ctx.read(|db| check(&ctx, db, ws, &i, None))?;
     let scope = dest.scope(&t);
     let key = format!("{SEND}:{}", content_hash(&json!([scope, dest.message, i.text])));
     let hub = crate::poll::hub(&ctx)?;
     let _chat = hub.refresh_lock(&format!("{SEND}:{ws}:{scope}")).lock_owned().await;
     ctx.read(|db| {
-        check(db, ws, &i, ctx.k.now(), None)?;
+        check(&ctx, db, ws, &i, None)?;
         pending(db, ws, &scope)
     })?;
     let conn = hub.conn(&ctx, dest.row.clone())?;
@@ -224,15 +255,15 @@ async fn send(ctx: Ctx, i: TeamsReview) -> Result<Message> {
         return Err(teams::changed());
     }
     let id = ctx.write(|tx| {
-        check(tx, ws, &i, tx.now, None)?;
+        check(&ctx, tx, ws, &i, None)?;
         completion::claim_reviewed(tx, &t, &key, &i.text, &[])
     })?;
     let mut link_guard = None;
     let request = async {
-        // Pause, repair or disconnect may win while the provider reads are in flight.
+        // A device revoke, pause, repair or disconnect can win while provider reads are in flight.
         link_guard = Some(hub.sign_in_lock(&dest.row.id).lock_owned().await);
         if let Err(e) = ctx.read(|db| {
-            check(db, ws, &i, ctx.k.now(), Some(&id))?;
+            check(&ctx, db, ws, &i, Some(&id))?;
             guard::last_look(&ctx, db, ID, &dest.peer, Some("reply"), None)
         }) {
             return Dispatch::Rejected(e);

@@ -127,7 +127,17 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
             _ => Some(DraftBlock::NoIncoming),
         }
     };
-    let ids: Vec<_> = messages.iter().map(|m| &m.id).collect();
+    let ids: Vec<_> = messages
+        .iter()
+        .map(|m| {
+            if t.channel == crate::adapters::teams::ID
+                && let Some(edit) = m.meta["teams_edit_revision"].as_str()
+            {
+                return json!([m.id, edit]);
+            }
+            json!(m.id)
+        })
+        .collect();
     let recent: Vec<_> = messages
         .iter()
         .rev()

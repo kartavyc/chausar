@@ -1,7 +1,10 @@
 //! Delegated Microsoft Graph access to same-tenant, one-to-one Teams text chats.
 
 use super::*;
-use crate::connection::{self, ConnectionState};
+use crate::{
+    connection::{self, ConnectionState},
+    poll::teams::Enrollment,
+};
 use chausar_kernel::{Ctx, Dispatch, Ms, Secret};
 use std::sync::LazyLock;
 use url::Url;
@@ -84,9 +87,13 @@ impl Teams {
 
 pub(crate) fn owner(ctx: &Ctx) -> Result<()> {
     if !matches!(ctx.actor, chausar_kernel::Actor::Owner) {
-        return Err(Error::new(Code::Denied, "Only the owner can manage Teams inbox sync and replies."));
+        return Err(owner_required());
     }
     Ok(())
+}
+
+pub(crate) fn owner_required() -> Error {
+    Error::new(Code::Denied, "Only the owner can manage Teams inbox sync and replies.")
 }
 
 pub(crate) fn auth() -> Error {
@@ -262,11 +269,11 @@ impl<'a> Graph<'a> {
         account: &str,
         after: Ms,
         through: Ms,
-        enrollment: &str,
+        enrollment: &Enrollment,
     ) -> Result<Vec<Inbound>> {
         let mut remaining = 160;
         let mut chats = std::collections::BTreeMap::new();
-        self.pages(self.chats_url(true, "50")?, &mut remaining, enrollment, |values| {
+        self.pages(self.chats_url(true, "50")?, &mut remaining, &enrollment.id, |values| {
             for row in values {
                 if let Some(chat) = DirectChat::read(row, account) {
                     if chats.insert(chat.id.clone(), chat.clone()).is_some_and(|prior| prior != chat) {
@@ -282,13 +289,23 @@ impl<'a> Graph<'a> {
         let mut bytes = 0;
         let since = chrono::DateTime::from_timestamp_millis(after).ok_or_else(unavailable)?.to_rfc3339();
         for chat in chats.values() {
-            let mut url = self.messages_url(&chat.id, "50")?;
-            url.query_pairs_mut().append_pair("$filter", &format!("createdDateTime gt {since}"));
-            self.pages(url, &mut remaining, enrollment, |values| {
+            let mut url = self.messages_url(&chat.id, "50", "lastModifiedDateTime desc")?;
+            url.query_pairs_mut().append_pair("$filter", &format!("lastModifiedDateTime gt {since}"));
+            self.pages(url, &mut remaining, &enrollment.id, |values| {
                 for v in values {
-                    if let Some(item) =
-                        chat.inbound(v, enrollment).filter(|i| i.sent_at > after && i.sent_at <= through)
-                    {
+                    if let Some(item) = chat.inbound(v, &enrollment.id) {
+                        let changed = v["lastModifiedDateTime"]
+                            .as_str()
+                            .and_then(rfc3339)
+                            .max(item.meta["teams_edited_at"].as_i64())
+                            .unwrap_or(item.sent_at);
+                        if item.sent_at <= enrollment.after
+                            || item.sent_at > through
+                            || changed <= after
+                            || changed > through
+                        {
+                            continue;
+                        }
                         bytes += item.text.len();
                         if bytes > MAX_PASS_BYTES {
                             return Err(unavailable());
@@ -300,13 +317,19 @@ impl<'a> Graph<'a> {
             })
             .await?;
         }
-        items.sort_by(|a, b| (a.sent_at, &a.external_id).cmp(&(b.sent_at, &b.external_id)));
+        items.sort_by(|a, b| {
+            (a.sent_at, &a.external_id, a.meta["teams_edited_at"].as_i64()).cmp(&(
+                b.sent_at,
+                &b.external_id,
+                b.meta["teams_edited_at"].as_i64(),
+            ))
+        });
         Ok(items)
     }
 
-    fn messages_url(&self, id: &str, top: &str) -> Result<Url> {
+    fn messages_url(&self, id: &str, top: &str, order: &str) -> Result<Url> {
         let mut url = self.endpoint(&["chats", id, "messages"])?;
-        url.query_pairs_mut().append_pair("$orderby", "createdDateTime desc").append_pair("$top", top);
+        url.query_pairs_mut().append_pair("$orderby", order).append_pair("$top", top);
         Ok(url)
     }
 
@@ -321,7 +344,7 @@ impl<'a> Graph<'a> {
         }
         chat["members"] = members["value"].clone();
         let chat = DirectChat::read(&chat, account).ok_or_else(changed)?;
-        let response = self.get(self.messages_url(id, "1")?).await?;
+        let response = self.get(self.messages_url(id, "1", "createdDateTime desc")?).await?;
         let [latest] = values(&response)? else { return Err(changed()) };
         chat.inbound(latest, enrollment).ok_or_else(changed)
     }
@@ -469,6 +492,7 @@ impl DirectChat {
             sent_at: rfc3339(v["createdDateTime"].as_str()?)?,
             meta: json!({
                 "teams_enrollment": enrollment,
+                "teams_edited_at": v["lastEditedDateTime"].as_str().and_then(rfc3339),
                 "teams_message": crate::content_hash(&json!([self.tenant, v["lastEditedDateTime"], v["body"]])),
             }),
             text,
