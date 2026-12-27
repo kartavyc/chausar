@@ -37,6 +37,7 @@ pub struct Db {
     pub(crate) media: Option<crate::paid_media::PendingMedia>,
     pub(crate) member_write: Option<MemberWrite>,
     pub(crate) agent_scope: Option<AgentScopeFn>,
+    pub(crate) chat_readers: Option<crate::kernel::ChatReaders>,
     inner: Arc<Inner>,
 }
 /// Wakes remembered; thousands pass only while many jobs end at once.
@@ -71,6 +72,7 @@ pub struct Tx<'a> {
     pub media: Option<crate::paid_media::PendingMedia>,
     member_write: Option<MemberWrite>,
     agent_scope: Option<AgentScopeFn>,
+    chat_readers: Option<crate::kernel::ChatReaders>,
     conn: &'a Connection,
     pub now: Ms,
     actor: String,
@@ -125,6 +127,7 @@ impl Db {
             media: None,
             member_write: None,
             agent_scope: None,
+            chat_readers: None,
             inner: Arc::new(Inner {
                 path: path.to_path_buf(),
                 writer: Mutex::new(open(path)?),
@@ -256,6 +259,7 @@ impl Db {
             media: self.media,
             member_write: self.member_write,
             agent_scope: self.agent_scope,
+            chat_readers: self.chat_readers,
             conn: &sql,
             now: self.inner.clock.now(),
             actor: actor.to_string(),
@@ -343,6 +347,11 @@ impl Db {
 }
 
 impl Tx<'_> {
+    pub fn chat_reader_key(&self, workspace: &str, device: &str) -> Result<String> {
+        self.chat_readers
+            .map_or_else(|| Ok(device.into()), |resolve| Ok(resolve.0(self, workspace, device)?.cursor))
+    }
+
     /// Without a device registry there is no way to verify a saved login.
     pub fn member_can_write(&self, device: &str, workspace: &str) -> Result<bool> {
         self.member_write.map_or(Ok(false), |check| check(self, device, workspace))

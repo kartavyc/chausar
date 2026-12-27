@@ -10,7 +10,7 @@ use crate::agent::{self, Agent};
 use crate::hand::Hand;
 use crate::run::{self, flow};
 use chausar_kernel::people::agents::{AgentInWorkspace, AgentLevel, AgentsNarrowed, Tie, too_far};
-use chausar_kernel::{Error, Event, Kernel, Result, Setup, Subscriber, Tx};
+use chausar_kernel::{Autonomy, Error, Event, Kernel, Result, Setup, Subscriber, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -73,10 +73,18 @@ pub(crate) fn check_chat(tx: &Tx, ws: &str, people: &[String], chat: &str) -> Re
 
 pub(crate) fn run_is_allowed(tx: &Tx, r: &run::Run) -> Result<bool> {
     let people = of_run(tx, &r.id)?;
-    let model_chat = !people.is_empty() && crate::queue::openai::private_chat(tx, &r.conversation_id)?;
+    let model_chat = crate::queue::openai::private_chat(tx, &r.conversation_id)?;
+    if model_chat
+        && (r.autonomy > Autonomy::Suggest
+            || r.tools.as_ref().is_none_or(|tools| !tools.is_empty())
+            || !r.computer_blocked)
+    {
+        return Ok(false);
+    }
     for device in &people {
-        if (model_chat || tx.agent_scope(device, &r.workspace_id)?.is_some())
-            && !tx.member_can_write(device, &r.workspace_id)?
+        if (model_chat && !crate::queue::openai::current_reader(tx, &r.conversation_id, device)?)
+            || (tx.agent_scope(device, &r.workspace_id)?.is_some()
+                && !tx.member_can_write(device, &r.workspace_id)?)
         {
             return Ok(false);
         }

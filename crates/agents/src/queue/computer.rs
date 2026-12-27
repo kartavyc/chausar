@@ -30,6 +30,7 @@ fn start(tx: &Tx, ws: &str, i: ComputerTask) -> Result<ComputerTaskStarted> {
     let chat = conversation::in_workspace(tx, ws, &i.conversation_id)?;
     let a = agent::in_workspace(tx, ws, &i.agent_id)?;
     if chat.kind != ConversationKind::Direct
+        || super::openai::private_chat(tx, &chat.id)?
         || chat.state != ConversationState::Open
         || !chat.active.is_empty()
         || chat.queued != 0

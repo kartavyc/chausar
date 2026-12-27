@@ -314,6 +314,11 @@ pub struct New<'a> {
 pub fn insert(tx: &Tx, ws: &str, n: New) -> Result<String> {
     let id = new_id("cnv");
     let (parent, at) = n.parent.map_or((None, None), |(p, s)| (Some(p), Some(s)));
+    if let Some(parent) = &parent
+        && crate::queue::openai::private_chat(tx, parent)?
+    {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     tx.execute(
         "INSERT INTO conversations(id,workspace_id,title,kind,state,pinned,parent_id,branched_at,about,last_at,origin,created_at,updated_at) VALUES(?1,?2,?3,?4,'open',0,?5,?6,?7,?8,?9,?8,?8)",
         params![id, ws, n.title, enum_str(&n.kind)?, parent, at, n.about.map(|a| serde_json::to_string(&a)).transpose()?, tx.now, n.origin],
@@ -455,6 +460,7 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
 
 pub fn remove(tx: &Tx, id: &str) -> Result<()> {
     let v = get(tx, id)?;
+    let private = crate::queue::openai::private_chat(tx, id)?;
     // Forgetting a record also removes its discussions. Manual deletion
     // checks for children separately so a yes can never delete more.
     if v.channel_id.is_none() {
@@ -470,7 +476,8 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
         [id],
     )?;
     tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
-    tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, json!({})))?;
+    let data = if private { json!({"model_client":true}) } else { json!({}) };
+    tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, data))?;
     Ok(())
 }
 /// Give it a title from the first thing said, once.
@@ -606,6 +613,11 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let old = in_workspace(tx, &ws, &i.id)?;
+                if (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids) || i.about.is_some())
+                    && crate::queue::openai::private_chat(tx, &i.id)?
+                {
+                    return Err(chausar_kernel::people::nothing_here());
+                }
                 if old.channel_id.is_some() && (i.agent_ids.is_some() || i.about.is_some()) {
                     return Err(Error::invalid("Change the team in the main chat."));
                 }

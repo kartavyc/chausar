@@ -6,26 +6,39 @@ use crate::conversation::{self, ConversationKind};
 use crate::message::{self, NewMessage};
 use crate::run::{self, RunKind, flow, waits::kind};
 use crate::types::{Part, Sender};
-use chausar_kernel::{Actor, Ctx, Error, Event, Kernel, Result, Role, Setup, new_id};
+use chausar_kernel::people::{nothing_here, readers::ReaderAccess};
+use chausar_kernel::{Actor, Ctx, Error, Event, Kernel, Result, Setup, Tx, new_id};
 use chausar_server::{MODEL_CHAT_PREFIX, ModelClientWork};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
+
+mod privacy;
 
 pub(crate) fn private(origin: &str) -> bool {
     origin.starts_with(MODEL_CHAT_PREFIX)
 }
 
 pub(crate) fn private_chat(db: &Connection, id: &str) -> Result<bool> {
-    Ok(db
-        .prepare_cached("SELECT origin FROM conversations WHERE id=?")?
-        .query_row([id], |r| r.get::<_, String>(0))
-        .optional()?
-        .is_some_and(|origin| private(&origin)))
+    privacy::is_private(db, id)
+}
+
+pub(crate) fn current_reader(tx: &Tx, chat: &str, device: &str) -> Result<bool> {
+    privacy::visible_for(tx, chat, |ws| {
+        if tx.member_can_write(device, ws)? { Ok(Some(tx.chat_reader_key(ws, device)?)) } else { Ok(None) }
+    })
+}
+
+fn origin(ws: &str, reader: &str, agent: &str) -> String {
+    // A device name, token or caller-supplied conversation never becomes a lookup key.
+    // The existing reader key changes when a workspace grant is lost.
+    let key = Sha256::digest(format!("{ws}\0{reader}\0{agent}"));
+    format!("{MODEL_CHAT_PREFIX}{}", hex::encode(key))
 }
 
 pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(ModelClientWork { stop, owns_event }));
+    s.provide(Arc::new(ReaderAccess(privacy::record_visible)));
 }
 
 const CLIENT_TITLE: &str = "Model client";
@@ -70,37 +83,59 @@ fn owns_event(k: &Kernel, e: &Event) -> Result<bool> {
     })
 }
 
-pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<MessageSent> {
+pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result<MessageSent> {
     let ws = c.workspace()?;
-    let [agent] = input.to.as_slice() else {
-        return Err(Error::invalid("Choose one bot to reply."));
-    };
+    if request.is_some() && c.is_paired() && c.actor == Actor::Owner {
+        return Err(nothing_here());
+    }
     let text = input.text.trim();
     if text.is_empty() || text.len() > 400_000 {
         return Err(Error::invalid("Write something or attach a file."));
     }
     c.write(|tx| {
+        let selected = if request.is_some() {
+            None
+        } else {
+            Some(conversation::in_workspace(tx, ws, &input.conversation_id)?)
+        };
+        let to = if input.to.is_empty() {
+            selected.as_ref().map_or(input.to.as_slice(), |chat| chat.agent_ids.as_slice())
+        } else {
+            &input.to
+        };
+        let [agent] = to else {
+            return Err(Error::invalid("Choose one bot to reply."));
+        };
+        if !input.files.is_empty()
+            || !input.skills.is_empty()
+            || input.requested_tool.is_some()
+            || input.page_excerpt.is_some()
+            || input.expect_files.as_ref().is_some_and(|files| !files.is_empty())
+            || input.expect_skills.as_ref().is_some_and(|skills| !skills.is_empty())
+        {
+            return Err(Error::invalid("Send text only in this conversation."));
+        }
+        if input.expected_agents.as_deref().is_some_and(|expected| expected != to) {
+            return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+        }
         let a = agent::in_workspace(tx, ws, agent)?;
         if a.hidden || a.state != AgentState::Active {
             return Err(Error::not_found("agent", agent));
         }
         crate::access::check_caller(tx, ws, std::slice::from_ref(agent))?;
-        let reader = match &c.actor {
-            Actor::Owner if !c.is_paired() => "owner".to_owned(),
-            Actor::Person { role: Role::Member, .. } => {
-                conversation::read_key(c, tx)?.ok_or_else(chausar_kernel::people::nothing_here)?
-            }
-            _ => return Err(chausar_kernel::people::nothing_here()),
-        };
-        // Use an opaque binding. A device name, token or caller-supplied conversation never
-        // becomes a lookup key. The reader key changes when a workspace grant is lost.
-        let key = Sha256::digest(format!("{ws}\0{reader}\0{agent}"));
-        let origin = format!("{MODEL_CHAT_PREFIX}{}", hex::encode(key));
+        if let Actor::Person { device_id, .. } = &c.actor
+            && !tx.member_can_write(device_id, ws)?
+        {
+            return Err(nothing_here());
+        }
+        let reader = privacy::reader_key(&c.k, tx, &c.actor, ws)?.ok_or_else(nothing_here)?;
+        let origin = origin(ws, &reader, agent);
         let existing: Option<String> = tx
             .query_row(
-                "SELECT c.id FROM conversations c WHERE workspace_id=? AND origin=? AND kind='direct'
+                "SELECT c.id FROM conversations c WHERE workspace_id=? AND origin=? AND (?3 IS NULL OR id=?3)
+             AND kind='direct'
              AND parent_id IS NULL AND channel_id IS NULL AND about IS NULL ORDER BY created_at, id LIMIT 1",
-                params![ws, origin],
+                params![ws, origin, selected.as_ref().map(|chat| &chat.id)],
                 |r| r.get(0),
             )
             .optional()?;
@@ -126,6 +161,7 @@ pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<Message
                 }
                 id
             }
+            None if selected.is_some() => return Err(nothing_here()),
             None => conversation::insert(
                 tx,
                 ws,
@@ -139,12 +175,18 @@ pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<Message
                 },
             )?,
         };
+        if let Some(reply) = &input.reply_to
+            && message::get(tx, reply)?.conversation_id != chat
+        {
+            return Err(Error::not_found("message", reply));
+        }
         let message_id = new_id("msg");
         let sender = Sender::of(&c.actor);
         message::insert(
             tx,
             NewMessage {
                 id: Some(message_id.clone()),
+                reply_to: input.reply_to,
                 ..NewMessage::new(ws, &chat, &sender, vec![Part::text(text)])
             },
         )?;
@@ -153,7 +195,7 @@ pub(super) fn send(c: &Ctx, request: &str, input: MessageSend) -> Result<Message
             Some(message_id.clone()),
             "",
         );
-        run.key = Some(format!("{MODEL_CHAT_PREFIX}{request}"));
+        run.key = request.map(|request| format!("{MODEL_CHAT_PREFIX}{request}"));
         let run_id = flow::start(tx, ws, run)?;
         flow::next(tx, &chat)?;
         Ok(MessageSent { message_id, run_id: Some(run_id), delivery: Delivery::Started, reason: None })

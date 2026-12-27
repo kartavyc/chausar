@@ -157,12 +157,24 @@ pub struct Agent {
     pub updated_at: Ms,
 }
 
-const SELECT: &str = "SELECT a.*, (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
-  (SELECT id FROM runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_id,
-  (SELECT state FROM runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id AND r.state IN ('queued','working','checking','waiting','blocked') ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
+// Agent cards and model discovery are shared. Private replies show their activity in the chat.
+const SELECT: &str = "WITH RECURSIVE model_chats(id) AS (
+    SELECT id FROM conversations WHERE origin GLOB 'model-client:*'
+    UNION SELECT p.value FROM conversations c, json_each(json_array(c.parent_id,c.channel_id)) p
+      WHERE p.value IS NOT NULL AND EXISTS(SELECT 1 FROM events e WHERE e.entity_id=p.value
+        AND e.topic='conversations' AND e.kind='deleted' AND e.data->>'$.model_client'=1)
+    UNION SELECT c.id FROM conversations c JOIN model_chats m ON c.parent_id=m.id OR c.channel_id=m.id
+  ), shared_runs AS NOT MATERIALIZED (
+    SELECT id,workspace_id,agent_id,state,updated_at FROM runs
+    WHERE state IN ('queued','working','checking','waiting','blocked') AND conversation_id NOT IN model_chats
+  )
+  SELECT a.*, (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
+  (SELECT id FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_id,
+  (SELECT state FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
   (SELECT count(*) FROM messages m JOIN conversations c ON c.id=m.conversation_id
     LEFT JOIN conversation_reads person ON person.conversation_id=c.id AND person.device_id=?1
     WHERE m.agent_id=a.id AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END AND c.state<>'archived'
+      AND c.id NOT IN model_chats
       AND (c.kind<>'work' OR (c.routine_run_id IS NOT NULL AND
         CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))) AS unread FROM agents a";
 
@@ -551,7 +563,16 @@ fn advance(c: &Ctx, id: &str, e: AgentEvent) -> Result<Agent> {
         }
         tx.advance::<AgentMachine>(id, e, None)?;
         match e {
-            AgentEvent::Archive => crate::run::stop_agent(tx, id, "The agent was archived.")?,
+            AgentEvent::Archive => {
+                let runs =
+                    crate::run::many(tx, &format!("agent_id=?1 AND state IN {}", crate::run::OPEN), [id])?;
+                crate::run::flow::stop_all(
+                    tx,
+                    crate::run::for_reader(c, tx, runs)?,
+                    "The agent was archived.",
+                    false,
+                )?;
+            }
             AgentEvent::Resume | AgentEvent::Restore => crate::run::resume_agent(tx, id)?,
             AgentEvent::Pause => {}
         }

@@ -330,7 +330,7 @@ pub fn stop(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run
     stop_all(tx, vec![get(tx, id)?], reason, hold_queue)
 }
 /// Stop several runs at once, so a chat gets one notice about the paid orders they leave behind.
-pub(super) fn stop_all(tx: &Tx, runs: Vec<Run>, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
+pub(crate) fn stop_all(tx: &Tx, runs: Vec<Run>, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     let (mut out, mut asked) = (vec![], vec![]);
     for r in runs {
         let ended = halt(tx, &r.id, reason, hold_queue)?;

@@ -141,6 +141,7 @@ fn review(c: &Ctx, db: &Connection, ws: &str, i: &ForwardSource, now: Ms) -> Res
     if workspace.kind != WorkspaceKind::Business
         || workspace.state != WorkspaceState::Active
         || !channel(&destination)
+        || crate::queue::openai::private_chat(db, &destination.id)?
     {
         return Err(changed());
     }

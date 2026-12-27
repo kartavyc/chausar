@@ -302,12 +302,20 @@ pub(crate) async fn resume(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     // The same conversations `run::resume_agent` sets going, by name.
     let waiting: Vec<String> = c.read(|db| {
         let mut q = db.prepare(
-            "SELECT c.title FROM conversations c WHERE c.id IN (
+            "SELECT c.id,c.title FROM conversations c WHERE c.id IN (
                SELECT conversation_id FROM runs WHERE agent_id=?1 AND state='queued'
                UNION SELECT q.conversation_id FROM queued_messages q JOIN conversations room ON room.id=q.conversation_id JOIN conversation_agents x ON x.conversation_id=coalesce(room.channel_id,room.id) WHERE x.agent_id=?1 AND q.state='waiting')
              ORDER BY c.title, c.id",
         )?;
-        Ok(q.query_map([&id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        let mut waiting = Vec::new();
+        let mut rows = q.query([&id])?;
+        while let Some(row) = rows.next()? {
+            let chat: String = row.get(0)?;
+            if c.k.reader_can_see(db, &c.actor, &chat)? {
+                waiting.push(row.get(1)?);
+            }
+        }
+        Ok(waiting)
     })?;
     let mut out = vec![Shown::new("Agent", &a.name)];
     out.extend(

@@ -149,6 +149,9 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, push) = c.write(|tx| {
         let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        if super::openai::private_chat(tx, &conv.id)? {
+            return Err(chausar_kernel::people::nothing_here());
+        }
         if m.requested_tool.is_some()
             || !m.files.is_empty()
             || !m.skills.is_empty()
@@ -196,6 +199,9 @@ fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
     let ws = c.workspace()?;
     c.write(|tx| {
         let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        if super::openai::private_chat(tx, &conv.id)? {
+            return Err(chausar_kernel::people::nothing_here());
+        }
         if m.reply_to.is_some()
             || m.to.len() > 1
             || matches!(conv.kind, ConversationKind::Group | ConversationKind::Work)

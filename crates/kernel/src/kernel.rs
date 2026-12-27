@@ -70,6 +70,7 @@ pub struct ChatReader {
     pub cursor: String,
     pub devices: Vec<String>,
 }
+#[derive(Clone, Copy)]
 pub struct ChatReaders(pub fn(&Connection, &str, &str) -> Result<ChatReader>);
 
 /// The owning module checks a direct message pointer in the same transaction
@@ -558,6 +559,7 @@ impl Kernel {
         }
         db.member_write = setup.member_write;
         db.agent_scope = setup.agent_scope;
+        db.chat_readers = setup.ext.get(&TypeId::of::<ChatReaders>()).and_then(|v| v.downcast_ref()).copied();
         // A queue advances inside a transaction, including on restart. Pass
         // only the pure catalogue reader through, never a live client.
         db.choices = setup
@@ -1116,6 +1118,7 @@ impl Ctx {
         self.awake()?;
         let (spec, source) = self.resolve(name).await?;
         crate::shape::check(&spec.input_schema, &input)?;
+        let reader_check = crate::people::readers::check(self, &input)?;
         let mut door = None;
         if let Actor::Person { role, .. } = &self.actor {
             let refused = |allowed: bool| {
@@ -1188,14 +1191,21 @@ impl Ctx {
                 self.authorise(&ws, &spec, &source, &facts, &input, None).await?;
             }
         }
-        if let Some(door) = door {
-            let door = Arc::new(door);
-            let mut run = self.fresh();
-            run.person_door = Some(door.clone());
-            let out = run.dispatch(&spec, source, input).await;
-            return crate::people::answer(&run, name, &door, out);
+        let mut run = if door.is_some() { self.fresh() } else { self.clone() };
+        if let Some(check) = reader_check {
+            run = run.with_write_check(check);
         }
-        self.dispatch(&spec, source, input).await
+        let door = door.map(Arc::new);
+        if door.is_some() {
+            run.person_door = door.clone();
+        }
+        let out = run.dispatch(&spec, source, input).await;
+        let out = match door {
+            Some(door) => crate::people::answer(&run, name, &door, out),
+            None => out,
+        };
+        let out = out?;
+        crate::people::readers::answer(&run, out)
     }
 
     /// For an operation kept to the owner's yes (`Op::owners_yes`): a refusal by a rule still

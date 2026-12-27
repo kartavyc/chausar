@@ -293,10 +293,10 @@ pub(crate) fn register(s: &mut Setup) {
                     "SELECT m.id, m.conversation_id, c.title, m.sender, m.agent_id, snippet(messages_fts,0,'[',']','…',16) AS s, m.created_at, m.device_id
                      FROM messages_fts f JOIN messages m ON m.seq=f.rowid JOIN conversations c ON c.id=m.conversation_id
                      WHERE messages_fts MATCH ?1 AND m.workspace_id=?2 AND (?3 IS NULL OR m.conversation_id=?3) AND (?4 IS NULL OR m.agent_id=?4)
-                     AND (?6 OR NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0 AND p.body->>'$.type'='automated_update'))
-                     ORDER BY bm25(messages_fts), m.seq DESC LIMIT ?5",
+                     AND (?5 OR NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0 AND p.body->>'$.type'='automated_update'))
+                     ORDER BY bm25(messages_fts), m.seq DESC",
                 )?;
-                let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, i.limit.unwrap_or(30).clamp(1, 200), human], |r| {
+                let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, human], |r| {
                     Ok(MessageHit {
                         message_id: r.get(0)?,
                         conversation_id: r.get(1)?,
@@ -306,7 +306,18 @@ pub(crate) fn register(s: &mut Setup) {
                         at: r.get(6)?,
                     })
                 })?;
-                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                let limit = i.limit.unwrap_or(30).clamp(1, 200) as usize;
+                let mut hits = Vec::new();
+                for hit in rows {
+                    let hit = hit?;
+                    if c.k.reader_can_see(db, &c.actor, &hit.conversation_id)? {
+                        hits.push(hit);
+                        if hits.len() == limit {
+                            break;
+                        }
+                    }
+                }
+                Ok(hits)
             })
         },
     );

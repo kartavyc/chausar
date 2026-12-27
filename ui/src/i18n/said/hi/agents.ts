@@ -844,6 +844,6 @@ export const hi: Words = {
   "Model client": "मॉडल क्लाइंट",
   "The model client disconnected.": "मॉडल क्लाइंट का कनेक्शन टूट गया।",
   "Choose a different conversation origin.": "बातचीत का कोई दूसरा स्रोत चुनें।",
-  "Send replies to this chat from its model client.": "इस चैट में उसके मॉडल क्लाइंट से जवाब भेजें।",
+  "Send text only in this conversation.": "इस बातचीत में केवल टेक्स्ट भेजें।",
   "Wait for the current reply or resume the chat.": "मौजूदा जवाब का इंतज़ार करें या चैट फिर से शुरू करें।",
 };

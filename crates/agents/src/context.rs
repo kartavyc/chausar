@@ -353,7 +353,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let w = base::workspace(c, &run.workspace_id)?;
     let conv = conversation::get(c, &run.conversation_id)?;
     let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
-    let model_client = crate::queue::openai::private(&conv.origin);
+    let model_client = crate::queue::openai::private_chat(c, &conv.id)?;
     let independent = crate::queue::channel_routing::independent(c, run)?;
     let last = match independent {
         Some(request) => request,

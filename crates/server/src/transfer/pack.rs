@@ -125,6 +125,8 @@ fn portable_rows(plan: &Plan, t: &Travels, has_model_chats: bool) -> (String, Ve
     let local = format!(
         "WITH RECURSIVE model_chats(id) AS (
            SELECT id FROM conversations WHERE workspace_id=?1 AND origin GLOB '{}*'
+           UNION SELECT entity_id FROM events WHERE workspace_id=?1 AND topic='conversations'
+             AND kind='deleted' AND data->>'$.model_client'=1
            UNION SELECT c.id FROM conversations c JOIN model_chats m ON c.parent_id=m.id OR c.channel_id=m.id
            WHERE c.workspace_id=?1
          ), model_messages(id) AS (
@@ -205,14 +207,17 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
             .map_err(|_| Error::not_found("workspace", ws))?;
         let plan = Plan::of(c)?;
         if !plan.unknown.is_empty() || !plan.unrouted.is_empty() {
-            return Err(Error::internal("Some records of this engine have no decided way to travel.").detail(
-                format!("no fate: {:?}; no route: {:?}", plan.unknown, plan.unrouted),
-            ));
+            return Err(Error::internal("Some records of this engine have no decided way to travel.")
+                .detail(format!("no fate: {:?}; no route: {:?}", plan.unknown, plan.unrouted)));
         }
         let travel: Vec<_> = plan.arriving(ticket.is_some()).cloned().collect();
         let has_model_chats = plan.get("conversations").is_some()
-            && c.prepare_cached("SELECT 1 FROM conversations WHERE workspace_id=?1 AND origin GLOB ?2")?
-                .exists([ws, &format!("{}*", crate::MODEL_CHAT_PREFIX)])?;
+            && c.prepare_cached(
+                "SELECT 1 FROM conversations WHERE workspace_id=?1 AND origin GLOB ?2
+                 UNION ALL SELECT 1 FROM events WHERE workspace_id=?1 AND topic='conversations'
+                  AND kind='deleted' AND data->>'$.model_client'=1",
+            )?
+            .exists([ws, &format!("{}*", crate::MODEL_CHAT_PREFIX)])?;
         let header = Header {
             format: FORMAT,
             workspace_id: ws.into(),
@@ -231,10 +236,12 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 .filter(|(tb, _, _)| *tb == t.table)
                 .filter_map(|(_, col, s)| cols.iter().position(|c| c == col).map(|i| (i, *s)))
                 .collect();
-            let message_id = (t.table == "inbox_messages").then(|| cols.iter().position(|c| c == "id")).flatten();
+            let message_id =
+                (t.table == "inbox_messages").then(|| cols.iter().position(|c| c == "id")).flatten();
             // A receipt only belongs to the originating engine and device. Preserve the
             // column for schema compatibility, but never write its value to the spool or archive.
-            let local_receipt = (t.table == "files").then(|| cols.iter().position(|c| c == "upload_key")).flatten();
+            let local_receipt =
+                (t.table == "files").then(|| cols.iter().position(|c| c == "upload_key")).flatten();
             let mut w = BufWriter::new(std::fs::File::create(&spool)?);
             serde_json::to_writer(&mut w, &cols)?;
             w.write_all(b"\n")?;
@@ -247,7 +254,9 @@ pub fn export(k: &Kernel, ws: &str, ticket: Option<&str>, out: &Path) -> Result<
                 for i in 0..cols.len() {
                     line.push(if Some(i) == local_receipt { Value::Null } else { to_json(r.get_ref(i)?) });
                 }
-                if t.table=="content_generations" { super::portable_generation(&cols,&mut line); }
+                if t.table == "content_generations" {
+                    super::portable_generation(&cols, &mut line);
+                }
                 for (i, s) in &hashes {
                     if let Some(h) = line[*i].as_str().filter(|h| bytes::is_sha(h)) {
                         wanted.entry(*s).or_default().insert(h.to_string());

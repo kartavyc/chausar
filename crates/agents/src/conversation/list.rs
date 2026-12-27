@@ -48,32 +48,34 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
     }
     c.read(|db| {
         let mut q = db.prepare_cached(&format!(
-            "{SELECT}, CASE WHEN ?8 AND ?6 IS NOT NULL AND EXISTS (
+            "{SELECT}, CASE WHEN ?7 AND ?6 IS NOT NULL AND EXISTS (
                 SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.agent_id=?6
                 AND m.seq>CASE WHEN ?1 IS NULL THEN c.read_upto ELSE coalesce(person.read_upto,0) END
              ) THEN ?6 END AS unread_from_agent
              {FROM} WHERE c.workspace_id=?3 AND (?4 OR c.state<>'archived') AND (?5 OR c.kind<>'work'
-             OR (?8 AND c.routine_run_id IS NOT NULL AND
+             OR (?7 AND c.routine_run_id IS NOT NULL AND
                  CASE WHEN ?1 IS NULL THEN c.owner_visited_at ELSE person.visited_at END IS NOT NULL))
              AND (?6 IS NULL OR EXISTS(SELECT 1 FROM conversation_agents x WHERE x.conversation_id=coalesce(c.channel_id,c.id) AND x.agent_id=?6))
-             AND (?9 IS NULL OR c.channel_id=?9)
-             AND (?10 IS NULL OR (c.pinned,c.last_at,c.id)<(?11,?12,?10))
-             ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC LIMIT ?7"
+             AND (?8 IS NULL OR c.channel_id=?8)
+             AND (?9 IS NULL OR (c.pinned,c.last_at,c.id)<(?10,?11,?9))
+             ORDER BY c.pinned DESC, c.last_at DESC, c.id DESC"
         ))?;
         let current = reader(c, db)?;
         let (cursor, devices) = read_params(current.as_ref())?;
         // Only people have their own read position.
         let human = matches!(c.actor, Actor::Owner | Actor::Person { .. });
-        // In history the page fills after matching titles and filtering access.
-        let sql_limit = if history.is_some() { -1 } else { i64::from(limit) };
         let mut rows = q.query(params![
             cursor, devices, ws, input.include_archived, input.include_work, input.agent_id,
-            sql_limit, human, input.channel_id, before.map(|v| &v.id),
+            human, input.channel_id, before.map(|v| &v.id),
             before.map(|v| v.pinned), before.map(|v| v.last_at),
         ])?;
         let mut out = Vec::new();
         while let Some(row) = rows.next()? {
             if !title.is_empty() && !row.get::<_, String>("title")?.to_lowercase().contains(&title) {
+                continue;
+            }
+            let id: String = row.get("id")?;
+            if !c.k.reader_can_see(db, &c.actor, &id)? {
                 continue;
             }
             let chat = load(db, row)?;

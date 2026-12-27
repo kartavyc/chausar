@@ -146,6 +146,9 @@ pub(crate) fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Message
 /// means several agents, not a private membership list. Side and working
 /// threads, imported history and hidden agents are not sharing destinations.
 pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated: Ms) -> Result<bool> {
+    if crate::queue::openai::private_chat(c, chat)? {
+        return Ok(false);
+    }
     Ok(c.query_row(
         "SELECT EXISTS(
          SELECT 1 FROM messages m JOIN conversations c ON c.id=m.conversation_id

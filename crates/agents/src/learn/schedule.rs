@@ -114,7 +114,7 @@ pub(super) fn available(db: &Connection, c: &Conversation, archive: bool) -> Res
 
 pub(super) fn valid_scope(db: &Connection, c: &Conversation, archive: bool) -> Result<bool> {
     let state = if archive { ConversationState::Archived } else { ConversationState::Open };
-    if !direct(c) || c.state != state {
+    if !direct(c) || c.state != state || crate::queue::openai::private_chat(db, &c.id)? {
         return Ok(false);
     }
     Ok(agent::in_workspace(db, &c.workspace_id, &c.agent_ids[0])
@@ -138,7 +138,7 @@ pub fn consider(tx: &Tx, run: &Run) -> Result<()> {
         return Ok(());
     }
     let c = conversation::in_workspace(tx, &w.id, &run.conversation_id)?;
-    if !direct(&c) || c.state != ConversationState::Open {
+    if !direct(&c) || c.state != ConversationState::Open || crate::queue::openai::private_chat(tx, &c.id)? {
         return Ok(());
     }
     let reached = timing.turns > 0 && Batch::next(tx, &c, i64::MAX)?.reaches(timing.turns);

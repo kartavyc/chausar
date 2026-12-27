@@ -556,7 +556,10 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
 
 pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
     if let Some(request) = c.model_request() {
-        return openai::send(c, request, i);
+        return openai::send(c, Some(request), i);
+    }
+    if !i.conversation_id.is_empty() && c.read(|db| openai::private_chat(db, &i.conversation_id))? {
+        return openai::send(c, None, i);
     }
     send_to(c, i, None).await
 }
@@ -580,8 +583,8 @@ pub(crate) async fn send_checked(
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
         let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
-        if openai::private(&conv.origin) {
-            return Err(Error::conflict("Send replies to this chat from its model client."));
+        if openai::private_chat(tx, &conv.id)? {
+            return Err(Error::conflict("Wait for the current reply or resume the chat."));
         }
         if conv.kind == ConversationKind::Group {
             conversation::channel::writer(tx,c,&ws)?;

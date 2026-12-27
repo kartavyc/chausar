@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 
 pub(crate) mod actions;
 pub mod agents;
+pub mod readers;
 
 /// The workspaces someone may see.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +182,9 @@ impl Kernel {
         if e.topic == "chat_follow_ups" {
             return false;
         }
+        if !self.reader_event(actor, e) {
+            return false;
+        }
         if matches!(actor, Actor::Owner | Actor::System { .. }) {
             return true;
         }
@@ -201,6 +205,9 @@ impl Kernel {
     }
     /// Whether a signal may go to `actor`.
     pub fn may_hear_signal(&self, actor: &Actor, theirs: &Theirs, s: &crate::Signal) -> bool {
+        if !self.reader_signal(actor, s) {
+            return false;
+        }
         if matches!(actor, Actor::Owner | Actor::System { .. }) {
             return true;
         }
