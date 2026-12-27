@@ -49,6 +49,13 @@ function confirmsFirst(
 
 // A computer task must never fall back to an ordinary send, even on older hosts.
 export async function sendDraft(call: ReturnType<typeof useCall>, c: Conversation, d: Draft) {
+  if (d.returnTo)
+    return call("messages.start_side_work", {
+      conversation_id: c.id,
+      parent_id: d.returnTo.parent,
+      agent_id: d.returnTo.agent,
+      text: d.text,
+    });
   if (d.computer) {
     const agent = d.to[0] ?? c.agent_ids[0];
     if (!agent || c.kind !== "direct" || c.agent_ids.length !== 1 || agent !== c.agent_ids[0])

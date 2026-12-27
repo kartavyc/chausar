@@ -82,6 +82,8 @@ pub enum CardKind {
     Skill,
     /// A routine this chat waits for. `id` is the card's own, read with `runs.routine_card`.
     Routine,
+    /// An opted-in side reply, read live from its original conversation.
+    SideResult,
 }
 
 /// What the sender saw when choosing a file. Never resolve a file from the hash alone.

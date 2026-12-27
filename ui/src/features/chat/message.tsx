@@ -53,6 +53,7 @@ import { agentName, cleanName } from "@/features/agents/names";
 import { Face, identityColour, useAgents, usePeople } from "@/features/agents/use-agents";
 import { type Transcript, useParts } from "./live";
 import { Parts, textOf } from "./parts";
+import { isSideResult } from "./side-result";
 import { PosterOrigin } from "./visual-reply";
 import type { PosterLink } from "./business-data";
 import { MessageSources } from "./sources";
@@ -115,7 +116,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const items = useMessageMenu(p, menuButton, () => setEditing(true), composePost);
   const teamPost = parts.some((p) => p.type === "team_post");
-  const replies = useMay("messages.send") && !teamPost && !!p.onReply;
+  const replies = useMay("messages.send") && !teamPost && !parts.some(isSideResult) && !!p.onReply;
   const mine = p.mine;
   const imported = parts.some((part) => part.type === "imported_turn");
   const name = imported ? t("Imported conversation") : agent ? agentName(agent) : (from ?? "Chausar");

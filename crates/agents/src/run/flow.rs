@@ -269,6 +269,7 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
         crate::learn::consider(tx, &run)?;
     }
     if run.state == RunState::Done {
+        crate::message::side_result::post(tx, &run)?;
         super::deliverables::release(tx, &run)?;
         crate::queue::pass_floor(tx, &run)?;
     }

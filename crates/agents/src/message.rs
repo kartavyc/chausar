@@ -9,6 +9,7 @@ use serde_json::json;
 
 pub(crate) mod image;
 mod ops;
+pub(crate) mod side_result;
 mod team_post;
 pub(crate) use ops::register;
 pub use ops::{
@@ -143,12 +144,11 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
     )?)
 }
 
-/// A human post counts for readers, never as model input. Keep it out of
-/// history limits and memory evidence.
-/// Test the part rather than the id because branches get fresh message ids.
+/// Reader-only messages stay out of model history, memory evidence and the
+/// cap on consecutive agent turns. Branches give messages fresh ids.
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
-    AND json_extract(p.body,'$.type')='team_post')";
+    AND (p.body->>'$.type'='team_post' OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 /// Model history between two positions, oldest first.
 pub fn range(
@@ -255,6 +255,9 @@ pub fn insert(tx: &Tx, m: NewMessage) -> Result<String> {
     if matches!(m.parts.as_slice(), [Part::TeamPost { .. }]) {
         event["team_post"] = json!(true);
     }
+    if matches!(m.parts.as_slice(), [Part::Card { kind: CardKind::SideResult, .. }]) {
+        event["side_result"] = json!(true);
+    }
     tx.emit(NewEvent::new(m.workspace_id, "messages", "created", &id, event))?;
     Ok(id)
 }
@@ -317,11 +320,16 @@ pub fn note(tx: &Tx, ws: &str, conversation: &str, parts: Vec<Part>) -> Result<S
     insert(tx, NewMessage::new(ws, conversation, &Sender::Chausar, parts))
 }
 
+// A side result belongs to its original main chat, including when that chat is branched.
+pub(crate) const COPY_HISTORY: &str = "state<>'writing' AND NOT EXISTS (
+    SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
+    AND p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')";
+
 /// Copy finished messages up to `upto` into another conversation.
 pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {
-    let mut q = tx.prepare(
-        "SELECT id FROM messages WHERE conversation_id=? AND seq<=? AND state<>'writing' ORDER BY seq",
-    )?;
+    let mut q = tx.prepare(&format!(
+        "SELECT id FROM messages WHERE conversation_id=? AND seq<=? AND {COPY_HISTORY} ORDER BY seq"
+    ))?;
     let ids: Vec<String> =
         q.query_map(params![from, upto], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut map = std::collections::HashMap::new();

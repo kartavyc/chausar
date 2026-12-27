@@ -528,6 +528,15 @@ pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
 // Only runs.steer explicitly names work such as an agent-to-agent relay.
 // A chat correction must not implicitly redirect such a request.
 pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) -> Result<MessageSent> {
+    send_checked(c, i, named_run, None).await
+}
+
+pub(crate) async fn send_checked(
+    c: &Ctx,
+    i: MessageSend,
+    named_run: Option<&str>,
+    return_to: Option<&str>,
+) -> Result<MessageSent> {
     let ws = c.workspace()?.to_string();
     let mode = i.mode.unwrap_or_default();
     let expected = i.expected_agents.clone();
@@ -540,6 +549,9 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
         }
         if expected.as_ref().is_some_and(|ids| *ids != conv.agent_ids) {
             return Err(Error::conflict("The agent for this message changed. Check the chat again."));
+        }
+        if let Some(parent) = return_to {
+            message::side_result::check_start(tx, &conv, parent)?;
         }
         conversation::reopen(tx, &conv)?;
         let conv = conversation::get(tx, &conv.id)?;
@@ -588,6 +600,9 @@ pub(crate) async fn send_to(c: &Ctx, i: MessageSend, named_run: Option<&str>) ->
         };
         if !busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
             let run_id = deliver(tx, &conv, &m)?;
+            if let (Some(parent), Some(run)) = (return_to, &run_id) {
+                message::side_result::remember(tx, run, parent)?;
+            }
             flow::next(tx, &conv.id)?;
             return Ok((MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None));
         }

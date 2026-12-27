@@ -48,6 +48,7 @@ export const queueHi = {
   "Add to current reply from {name}": "{name} के मौजूदा जवाब में जोड़ें",
   "Add to current reply": "मौजूदा जवाब में जोड़ें",
   "Move to new chat": "नई चैट में ले जाएँ",
+  "Move to side chat": "अलग चैट में ले जाएँ",
   "Send to the same agent without this chat’s history.": "इस बातचीत का इतिहास शामिल किए बिना उसी एजेंट को भेजें।",
   "This reply could not take the message. It was saved for the next turn.":
     "यह संदेश मौजूदा जवाब में शामिल नहीं हो पाया। इसे अगली बारी के लिए सहेज लिया गया है।",

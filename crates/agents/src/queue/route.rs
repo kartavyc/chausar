@@ -192,21 +192,23 @@ fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
     })
 }
 
-fn new_chat(c: Ctx, i: QueueNewChat) -> Result<Conversation> {
+fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
     let ws = c.workspace()?;
     c.write(|tx| {
         let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if m.reply_to.is_some()
             || m.to.len() > 1
             || matches!(conv.kind, ConversationKind::Group | ConversationKind::Work)
+            || (side && (conv.kind != ConversationKind::Direct || conv.parent_id.is_some() || m.requested_tool.is_some()))
             || conv.agent_ids.as_slice() != std::slice::from_ref(&i.expected_agent_id)
             || agent::in_workspace(tx, ws, &i.expected_agent_id)?.state != agent::AgentState::Active {
             return Err(Error::conflict("Only a separate message for one active agent can start a new chat."));
         }
-        // Preserve the selected provider and original attachment revisions. No parent,
-        // copied transcript, quotes or hidden context from the original conversation.
+        // Preserve the selected provider and attachment revisions. A side chat
+        // gets a tab under its parent. Neither route copies the source history.
         let child = conversation::create(tx, ws, conversation::ConversationCreate {
             agent_ids: conv.agent_ids,
+            parent_id: side.then(|| conv.id.clone()),
             ..Default::default()
         })?;
         if conv.choice.is_some() {
@@ -299,6 +301,10 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::write("messages.queue_new_chat", "Move a waiting message to a new chat").ui_only().for_team(),
-        |c: Ctx, i: QueueNewChat| async move { new_chat(c, i) },
+        |c: Ctx, i: QueueNewChat| async move { new_chat(c, i, false) },
+    );
+    s.ops.add(
+        Op::write("messages.queue_side_chat", "Move a waiting message to a side chat").ui_only().for_team(),
+        |c: Ctx, i: QueueNewChat| async move { new_chat(c, i, true) },
     );
 }

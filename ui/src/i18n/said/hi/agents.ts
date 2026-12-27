@@ -3,6 +3,14 @@ import type { Words } from "../../said-match";
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   "That follow-up no longer exists.": "वह फ़ॉलो-अप अब मौजूद नहीं है।",
+  "Start side work and return the result": "अलग चैट में काम शुरू करें और नतीजा वापस भेजें",
+  "Read a finished side result": "अलग चैट का पूरा नतीजा पढ़ें",
+  "This result can only return to a main chat with the same readers.":
+    "यह नतीजा उसी मुख्य चैट में भेजा जा सकता है जिसे यही लोग पढ़ सकते हैं।",
+  "The side chat must be open and idle to send a result back.":
+    "नतीजा वापस भेजने के लिए अलग चैट खुली होनी चाहिए और उसमें कोई काम चल या रुका नहीं होना चाहिए।",
+  "Only the owner can send a side result to the main chat.": "सिर्फ़ मालिक अलग चैट का नतीजा मुख्य चैट में भेज सकते हैं।",
+  "Move a waiting message to a side chat": "कतार का संदेश अलग चैट में ले जाएँ",
   "The owner changed which agents this person can use.": "मालिक ने इस व्यक्ति के लिए उपलब्ध एजेंट बदल दिए हैं।",
   "List your teammate follow-ups": "टीम के काम के अपने फ़ॉलो-अप देखें",
   "Track a teammate follow-up": "टीम के काम के फ़ॉलो-अप पर नज़र रखें",

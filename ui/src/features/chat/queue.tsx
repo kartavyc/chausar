@@ -17,6 +17,7 @@ import {
   type QueuedMessage,
   useAction,
   useCurrentServer,
+  useHas,
   useOp,
   usePatch,
   useWorkspace,
@@ -28,6 +29,7 @@ import { SavedTool } from "./use-tool-choice";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, IconButton, Menu, Textarea, cx, toast } from "@/kit";
 import { go } from "@/shell/router";
+import { openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { useWho } from "@/features/agents/use-agents";
 
@@ -46,18 +48,23 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   const destination =
     here && chat.kind !== "group" && chat.agent_ids.length === 1 ? chat.agent_ids[0] : undefined;
   const fresh = useAction("messages.queue_new_chat", { quiet: true });
+  const side = useAction("messages.queue_side_chat", { quiet: true });
+  const canSide = useHas("messages.queue_side_chat") && chat.kind === "direct" && !chat.parent_id;
   const steer = useAction("messages.queue_steer", { quiet: true });
-  const transfer = (m: QueuedMessage, agent: string) => {
+  const transfer = (m: QueuedMessage, agent: string, beside: boolean) => {
     steer.reset();
-    fresh.mutate(
+    const action = beside ? side : fresh;
+    (beside ? fresh : side).reset();
+    action.mutate(
       { id: m.id, expected_text: m.text, expected_agent_id: agent },
       {
-        onSuccess: (child) => go(`/chat/${child.id}`),
+        onSuccess: (child) => (beside ? openPanel("conversation", child.id) : go(`/chat/${child.id}`)),
       },
     );
   };
   const join = (m: QueuedMessage, reply: ActiveRun) => {
     fresh.reset();
+    side.reset();
     steer.mutate(
       { id: m.id, expected_text: m.text, expected_run_id: reply.id, expected_turn: reply.turn },
       {
@@ -67,7 +74,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
       },
     );
   };
-  const error = steer.error ?? fresh.error;
+  const error = steer.error ?? fresh.error ?? side.error;
   const q = useOp(
     "messages.queue",
     { conversation_id: conversation },
@@ -105,6 +112,7 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
               onClick={() => {
                 steer.reset();
                 fresh.reset();
+                side.reset();
               }}
             >
               {t("Dismiss")}
@@ -149,10 +157,15 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
                 join={join}
                 transfer={
                   destination && m.state === "waiting" && !m.reply_to
-                    ? () => transfer(m, destination)
+                    ? () => transfer(m, destination, false)
                     : undefined
                 }
-                routing={fresh.isPending || steer.isPending}
+                transferSide={
+                  canSide && destination && m.state === "waiting" && !m.reply_to && !m.requested_tool
+                    ? () => transfer(m, destination, true)
+                    : undefined
+                }
+                routing={fresh.isPending || side.isPending || steer.isPending}
                 joining={steer.isPending && steer.variables.id === m.id}
                 i={i}
                 n={list.length}
@@ -215,6 +228,7 @@ function Waiting({
   onlyActive,
   join,
   transfer,
+  transferSide,
   routing,
   joining,
   i,
@@ -235,6 +249,7 @@ function Waiting({
   onlyActive: boolean;
   join: (m: QueuedMessage, reply: ActiveRun) => void;
   transfer?: () => void;
+  transferSide?: () => void;
   routing: boolean;
   joining: boolean;
   i: number;
@@ -260,6 +275,8 @@ function Waiting({
   const interrupt = onlyActive && replies.length === 1 ? replies[0]?.run : undefined;
   const canReorder = movable && can("messages.queue_reorder");
   const canTransfer = mine && transfer && can("messages.queue_new_chat") && can("conversations.create");
+  const canTransferSide =
+    mine && transferSide && can("messages.queue_side_chat") && can("conversations.create");
   const pending =
     routing ||
     sendAgain.isPending ||
@@ -436,7 +453,7 @@ function Waiting({
         ) : (
           <IconButton size="sm" disabled={pending} icon={Pencil} label={t("Change")} onClick={start} />
         ))}
-      {(canReorder || canTransfer) && (
+      {(canReorder || canTransfer || canTransferSide) && (
         <Menu
           trigger={
             <IconButton size="sm" disabled={pending} icon={MoreHorizontal} label={t("Move")} plainTip />
@@ -454,7 +471,13 @@ function Waiting({
               disabled: i === n - 1,
               onSelect: () => move(m.id, i + 1),
             },
-            canReorder && canTransfer && "separator",
+            canReorder && (canTransfer || canTransferSide) && "separator",
+            canTransferSide && {
+              label: t("Move to side chat"),
+              hint: t("Send to the same agent without this chat’s history."),
+              icon: SquarePen,
+              onSelect: transferSide,
+            },
             canTransfer && {
               label: t("Move to new chat"),
               hint: t("Send to the same agent without this chat’s history."),

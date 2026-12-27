@@ -432,7 +432,10 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
     if at <= upto && summary.is_some() {
         // Sequence numbers differ in the copy: find the copy of the last summarised message.
         let covered: i64 = tx.query_row(
-            "SELECT count(*) FROM messages WHERE conversation_id=? AND seq<=?",
+            &format!(
+                "SELECT count(*) FROM messages WHERE conversation_id=? AND seq<=? AND {}",
+                message::COPY_HISTORY
+            ),
             params![old.id, at],
             |r| r.get(0),
         )?;

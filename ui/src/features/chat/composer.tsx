@@ -18,6 +18,7 @@ import {
   type Message,
   asError,
   useCall,
+  useHas,
   useOp,
   useWorkspace,
 } from "@/engine";
@@ -61,6 +62,7 @@ export type Draft = {
   to: string[];
   reply_to?: string;
   choice?: Choice;
+  returnTo?: { parent: string; agent: string };
 };
 export type ComposerHandle = {
   continuation: () => void;
@@ -311,7 +313,30 @@ export function Composer({
   const sideBlocked =
     side && (!aside.enabled || files.length > 0 || !!suggest.pin || !!suggest.tool || !!tab);
   const waiting = !side && checkingRecipient;
-  const send = async (other = false, computer?: { selection: Selection; id: string }) => {
+  const hasSideWork = useHas("messages.start_side_work");
+  const returnParent = conversation?.parent_id;
+  const returnAgent = conversation?.agent_ids[0];
+  const returnTo =
+    owner &&
+    hasSideWork &&
+    conversation?.kind === "side" &&
+    conversation.state === "open" &&
+    returnParent &&
+    returnAgent &&
+    conversation.agent_ids.length === 1 &&
+    !conversation.active.length &&
+    !conversation.queued &&
+    !side &&
+    !replying &&
+    !files.length &&
+    !tab &&
+    !suggest.pin &&
+    !suggest.tool &&
+    !voice.mode &&
+    !talking
+      ? { parent: returnParent, agent: returnAgent }
+      : undefined;
+  const send = async (other = false, computer?: { selection: Selection; id: string }, withResult = false) => {
     if (
       waiting ||
       draftSource.get().home !== home ||
@@ -324,6 +349,7 @@ export function Composer({
       failed ||
       uploading ||
       sending ||
+      (withResult && !returnTo) ||
       sideBlocked
     )
       return;
@@ -358,6 +384,7 @@ export function Composer({
                 ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
                 : { to }),
         reply_to: replyTo,
+        returnTo: withResult ? returnTo : undefined,
         ...(!conversationId && owner && choice ? { choice } : {}),
       });
       removeSaved(draftSource, outgoing);
@@ -538,6 +565,17 @@ export function Composer({
               ? t("Remove the failed attachment or retry it before sending.")
               : t("Remove the failed attachment or add it again before sending.")}
           </p>
+        )}
+        {returnTo && !empty && (
+          <Button
+            kind="ghost"
+            size="sm"
+            className="mx-2 mt-1 self-start"
+            disabled={waiting || suggest.blocked || failed || uploading || sending}
+            onClick={() => void send(false, undefined, true)}
+          >
+            {t("Send and post result in main chat")}
+          </Button>
         )}
         <div className="@container/controls flex flex-wrap items-center gap-0.5 p-1.5">
           <input

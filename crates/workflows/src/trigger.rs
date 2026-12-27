@@ -305,8 +305,8 @@ fn skip_automatic_work(e: &Event) -> bool {
     // A settled notification only refreshes history. It must not turn a
     // stopped or failed routine into another request for automatic work.
     (e.topic == "routines" && e.kind == "settled")
-        // A team post asks for no automatic work, even for all messages.
-        || (e.topic == "messages" && e.data["team_post"] == true)
+        // These messages are for readers only, even for rules that match every message.
+        || (e.topic == "messages" && (e.data["team_post"] == true || e.data["side_result"] == true))
         || imported_row(e)
 }
 

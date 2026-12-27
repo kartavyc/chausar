@@ -89,6 +89,7 @@ fn visible(c: &Ctx, m: Message) -> Message {
 pub(crate) fn register(s: &mut Setup) {
     super::image::register(s);
     s.machine::<MessageMachine>();
+    super::side_result::register(s);
     super::team_post::register(s);
     let o = &mut s.ops;
     o.add(

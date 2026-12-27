@@ -161,6 +161,24 @@ pub(crate) fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
     // A chat with nobody in it cannot say whose it was.
     Ok(Some(if there && !agents.is_empty() { Tie::Agents(agents) } else { Tie::Gone }))
 }
+
+/// Both records must require the same agent grants, including their past participants.
+pub(crate) fn same_chat_readers(c: &Connection, ws: &str, a: &str, b: &str) -> Result<bool> {
+    let (Some(Tie::Agents(a)), Some(Tie::Agents(b))) = (conversation(c, a)?, conversation(c, b)?) else {
+        return Ok(false);
+    };
+    if a != b {
+        return Ok(false);
+    }
+    let mut visible =
+        c.prepare_cached("SELECT 1 FROM agents WHERE workspace_id=? AND id=? AND NOT hidden")?;
+    for id in a {
+        if !visible.exists(params![ws, id])? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 fn both(a: Option<Tie>, b: Option<Tie>) -> Option<Tie> {
     match (a, b) {
         (Some(Tie::Gone), _) | (_, Some(Tie::Gone)) => Some(Tie::Gone),

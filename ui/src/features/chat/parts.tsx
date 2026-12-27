@@ -38,6 +38,7 @@ import { ChartOrigin, VisualReply } from "./visual-reply";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { Attached, drawn } from "./attached";
 import { RoutineCard } from "./routine-card";
+import { SideResult, isSideResult } from "./side-result";
 import { Plan, type Step, Steps } from "./steps";
 import { ToolTable } from "./tool-table";
 import { PaidOrder } from "./paid-media";
@@ -122,6 +123,10 @@ export function Parts({
       </Fragment>
     ) : b.kind === "files" ? (
       <Files key={i} files={b.files} parts={parts} authored={authored} />
+    ) : isSideResult(b.part) ? (
+      messageId ? (
+        <SideResult key={i} id={messageId} />
+      ) : null
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (
         <Suggestion key={i} reference={b.part.id} message={messageId} />
@@ -207,7 +212,7 @@ function One({
   }
 }
 
-const cardWords: Record<CardKind, string> = {
+const cardWords: Record<CardKind | "side_result", string> = {
   approval: "Request",
   object: "Record",
   workflow: "Workflow",
@@ -221,6 +226,7 @@ const cardWords: Record<CardKind, string> = {
   agent: "Agent",
   skill: "Skill",
   routine: "Routine",
+  side_result: "Result from a side chat",
 };
 function Card({ kind, id }: { kind: CardKind; id: string }) {
   if (kind === "connection") return <RequiredConnection target={id} />;
