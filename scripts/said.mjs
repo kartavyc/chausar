@@ -69,6 +69,7 @@ export const CALLS = {
 export const SCOPED = [
   { file: "agents/src/queue/openai.rs", calls: {}, lets: [], constants: ["CLIENT_TITLE", "DISCONNECTED"] },
   { file: "server/src/audit_forwarding.rs", calls: {}, lets: [], constants: ["FORWARDING_DESCRIPTION", "DELIVERY_UNCONFIRMED"] },
+  { file: "server/src/account/handoff.rs", calls: {}, lets: [], states: ["OfferState"] },
   {
     file: "agents/src/access.rs",
     calls: {},

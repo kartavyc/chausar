@@ -2,6 +2,34 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Shared workspace naming": "साझा कार्यक्षेत्र का नाम",
+  "Offer shared workspace naming?": "साझा कार्यक्षेत्र का नाम बदलने की ज़िम्मेदारी दें?",
+  "{email} can rename {workspace} from {device} after accepting.":
+    "स्वीकार करने के बाद {email}, {device} से {workspace} का नाम बदल सकते हैं।",
+  "The offer expires after 24 hours. You can cancel it or take back naming control from this computer.":
+    "प्रस्ताव 24 घंटे बाद समाप्त होगा। इस कंप्यूटर से आप प्रस्ताव रद्द कर सकते हैं या नाम बदलने का अधिकार वापस ले सकते हैं।",
+  "Make offer": "प्रस्ताव दें",
+  "This handoff grants permission to rename this shared workspace. The host owner keeps server and device administration.":
+    "इससे इस साझा कार्यक्षेत्र का नाम बदलने की अनुमति मिलती है। सर्वर और डिवाइस का प्रशासन होस्ट के मालिक के पास रहता है।",
+  "Naming control is assigned to {email} on {device}.": "{device} पर {email} को नाम बदलने का अधिकार मिला है।",
+  "Take back naming control?": "नाम बदलने का अधिकार वापस लें?",
+  "This ends the previous naming grant and cancels any open offer.":
+    "इससे नाम बदलने की पिछली अनुमति समाप्त होगी और कोई भी खुला प्रस्ताव रद्द हो जाएगा।",
+  "Take back naming control": "नाम बदलने का अधिकार वापस लें",
+  "Waiting for {email} on {device}. The offer expires on {date}.":
+    "{device} पर {email} के जवाब का इंतज़ार है। प्रस्ताव {date} को समाप्त होगा।",
+  "Cancel naming offer": "नाम बदलने का प्रस्ताव रद्द करें",
+  "Team member device": "टीम सदस्य का डिवाइस",
+  "Verified email account": "सत्यापित ईमेल खाता",
+  "Review naming offer": "नाम बदलने के प्रस्ताव की समीक्षा करें",
+  "Connect a confirmed team member device before offering naming control.":
+    "नाम बदलने की ज़िम्मेदारी देने से पहले किसी पुष्टि किए गए टीम सदस्य का डिवाइस जोड़ें।",
+  "Sign in to the email account on this computer before offering a handoff.":
+    "ज़िम्मेदारी देने से पहले इस कंप्यूटर पर ईमेल खाते में साइन इन करें।",
+  "The owner offered you naming control for {workspace}.":
+    "मालिक ने आपको {workspace} का नाम बदलने की ज़िम्मेदारी देने का प्रस्ताव दिया है।",
+  "Verify {email} to accept on this device.": "इस डिवाइस पर स्वीकार करने के लिए {email} सत्यापित करें।",
+  "Accept naming control": "नाम बदलने की ज़िम्मेदारी स्वीकार करें",
   "Custom roles": "कस्टम भूमिकाएँ",
   "Set agent access for linked members in one workspace. Each device keeps its own access limits.":
     "एक कार्यक्षेत्र में जुड़े सदस्यों के लिए एजेंट की पहुँच तय करें। हर डिवाइस की अपनी पहुँच सीमाएँ लागू रहती हैं।",

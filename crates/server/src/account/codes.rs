@@ -104,6 +104,7 @@ pub(super) fn prune(tx: &Tx) -> Result<()> {
 pub(super) enum Purpose<'a> {
     Login(&'a Address),
     Delete(&'a str),
+    TeamName(&'a str),
 }
 
 impl Purpose<'_> {
@@ -111,21 +112,33 @@ impl Purpose<'_> {
         match self {
             Self::Login(_) => "account.request_code",
             Self::Delete(_) => "account.request_deletion_code",
+            Self::TeamName(_) => "team_names.request_code",
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Self::Login(_) => "login",
+            // The handoff uses the existing code lifecycle and rate limits. Its MAC
+            // binds a distinct purpose and offer, and cannot be used for normal sign-in.
+            Self::Login(_) | Self::TeamName(_) => "login",
             Self::Delete(_) => "delete",
         }
     }
 
+    fn device(self, c: &Ctx, db: &chausar_kernel::rusqlite::Connection, now: i64) -> Result<String> {
+        match self {
+            Self::TeamName(id) => super::handoff::recipient_email(c, db, now, id).map(|(device, _)| device),
+            _ => Ok(device(c, db)?.to_owned()),
+        }
+    }
+
     fn verifier(self, c: &Ctx, tx: &Tx, id: &str, email: &str, code: &Secret) -> Result<Hmac<Sha256>> {
-        let device = device(c, tx)?;
+        let device = self.device(c, tx, tx.now)?;
+        let device = device.as_str();
         match self {
             Self::Login(_) => mac(c, tx, &["code", id, device, email, code.expose()]),
             Self::Delete(review) => mac(c, tx, &["delete", id, device, email, review, code.expose()]),
+            Self::TeamName(offer) => mac(c, tx, &["team_name", id, device, email, offer, code.expose()]),
         }
     }
 }
@@ -149,7 +162,8 @@ fn reserve(
     proof: &Secret,
     code: &Secret,
 ) -> Result<(EmailChallenge, EmailService, String)> {
-    let device = device(c, tx)?;
+    let device = purpose.device(c, tx, tx.now)?;
+    let device = device.as_str();
     let config = service(c, tx)?.ok_or_else(missing)?;
     prune(tx)?;
     let address = match purpose {
@@ -160,6 +174,7 @@ fn reserve(
             email.clone()
         }
         Purpose::Delete(seen) => address(&deletion::recipient(c, tx, tx.now, seen)?)?,
+        Purpose::TeamName(id) => address(&super::handoff::recipient_email(c, tx, tx.now, id)?.1)?,
     };
     let email = address.text();
     let mailbox = mac(c, tx, &["mailbox", &address.key()])?.finalize().into_bytes().to_vec();
@@ -230,7 +245,7 @@ pub(super) async fn issue(c: Ctx, purpose: Purpose<'_>, proof: &str) -> Result<E
         }
         let open: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM account_requests WHERE id=? AND device=? AND state='sending')",
-            params![id, device(&c, db)?],
+            params![id, purpose.device(&c, db, c.k.now())?],
             |r| r.get(0),
         )?;
         if !open || c.k.now() >= challenge.expires_at {
@@ -282,7 +297,7 @@ pub(super) fn matches(
     code: &Secret,
     purpose: Purpose<'_>,
 ) -> Result<bool> {
-    let device = device(c, tx)?;
+    let device = purpose.device(c, tx, tx.now)?;
     let row = tx
         .query_row(
             "SELECT verifier,attempts,created_at FROM account_requests

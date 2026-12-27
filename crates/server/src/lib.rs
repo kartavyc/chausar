@@ -106,6 +106,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 13, sql: include_str!("server_13.sql") },
             Migration { module: "server", version: 14, sql: include_str!("server_14.sql") },
             Migration { module: "server", version: 15, sql: include_str!("server_15.sql") },
+            Migration { module: "server", version: 16, sql: include_str!("server_16.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }
@@ -378,7 +379,7 @@ async fn one_call(
     body: Option<Json<Value>>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Admitted { actor, device } = app.admitted(&headers)?;
-    let connection = devices::connections::attach(&app.k, &actor, guard::panel(&headers))?;
+    let connection = devices::connections::attach(&app.k, &actor, device.as_deref(), guard::panel(&headers))?;
     let ws = headers.get("x-chausar-workspace").and_then(|h| h.to_str().ok());
     let relay = headers.get("x-chausar-relay");
     let ctx = app
@@ -483,7 +484,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
     let session = match (&device, &sessions) {
         (Some(d), Some(s)) => {
             let (id, stop) = s.open(d);
-            if !devices::connections::current(&app.k, d).unwrap_or(false) {
+            if !devices::connections::current(&app.k, d, Some(&actor)).unwrap_or(false) {
                 s.close(d, id);
                 return;
             }

@@ -160,6 +160,9 @@ pub struct WorkspaceLead(pub fn(&crate::db::Tx, &str) -> Result<()>);
 /// Prepare any engine-wide tool server offers for a newly created workspace.
 pub struct WorkspaceOffers(pub fn(&crate::db::Tx, &str) -> Result<()>);
 
+/// A module can reserve a workspace name for a separately reviewed control.
+pub struct WorkspaceNameGuard(pub fn(&Ctx, &rusqlite::Connection, &Workspace) -> Result<()>);
+
 /// Resolve the active workspaces in a saved team within the caller's read snapshot.
 pub struct ManagedWorkspaces(pub fn(&rusqlite::Connection, &str) -> Result<Vec<ManagedWorkspace>>);
 
@@ -497,6 +500,11 @@ pub(crate) fn register(s: &mut Setup) {
         here(&c, Some(&i.id), "workspace", &i.id)?;
         c.write(|tx| {
             let mut w = workspace(tx, &i.id)?;
+            if i.name.as_ref().is_some_and(|name| name.trim() != w.name)
+                && let Some(guard) = c.k.ext::<WorkspaceNameGuard>()
+            {
+                (guard.0)(&c, tx, &w)?;
+            }
             w.name = i.name.unwrap_or(w.name);
             w.currency = i.currency.unwrap_or(w.currency).to_uppercase();
             w.timezone = i.timezone.unwrap_or(w.timezone);

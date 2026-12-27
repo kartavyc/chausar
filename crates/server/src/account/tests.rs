@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
 mod deletion;
+mod handoff;
 
 const EMAIL: &str = "reader+one@example.test";
 const REQUEST: &str = "account.request_code";

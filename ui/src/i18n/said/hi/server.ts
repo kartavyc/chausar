@@ -2,6 +2,34 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Waiting for the team member.": "टीम सदस्य के जवाब का इंतज़ार है।",
+  "The team member accepted.": "टीम सदस्य ने स्वीकार कर लिया।",
+  "The offer was cancelled.": "प्रस्ताव रद्द कर दिया गया।",
+  "The offer expired.": "प्रस्ताव की अवधि समाप्त हो गई।",
+  "Accept shared workspace naming": "साझा कार्यक्षेत्र का नाम बदलने की ज़िम्मेदारी स्वीकार करें",
+  "Cancel a shared workspace naming offer": "साझा कार्यक्षेत्र का नाम बदलने का प्रस्ताव रद्द करें",
+  "Cancel the open naming offer before making another.": "नया प्रस्ताव देने से पहले नाम बदलने का खुला प्रस्ताव रद्द करें।",
+  "Choose a confirmed team member device and a different email account already verified on this server.":
+    "पुष्टि किए गए टीम सदस्य का डिवाइस और इस सर्वर पर पहले से सत्यापित कोई दूसरा ईमेल खाता चुनें।",
+  "Choose a workspace name of up to 80 characters.": "कार्यस्थान के लिए 80 अक्षरों तक का नाम चुनें।",
+  "Email a shared workspace naming code": "साझा कार्यक्षेत्र का नाम बदलने की पुष्टि के लिए कोड ईमेल करें",
+  "Offer shared workspace naming": "साझा कार्यक्षेत्र का नाम बदलने की ज़िम्मेदारी देने का प्रस्ताव दें",
+  "Only the owner on this computer can hand off shared workspace naming.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक साझा कार्यक्षेत्र का नाम बदलने की ज़िम्मेदारी दे सकते हैं।",
+  "Rename the shared workspace": "साझा कार्यक्षेत्र का नाम बदलें",
+  "Review a shared workspace naming offer": "साझा कार्यक्षेत्र का नाम बदलने के प्रस्ताव की समीक्षा करें",
+  "Sign in to the email account on this computer before offering a handoff.":
+    "ज़िम्मेदारी देने से पहले इस कंप्यूटर पर ईमेल खाते में साइन इन करें।",
+  "Take back shared workspace naming": "साझा कार्यक्षेत्र का नाम बदलने का अधिकार वापस लें",
+  "The workspace name changed. Review it before saving.":
+    "कार्यस्थल का नाम बदल गया है। सहेजने से पहले इसकी समीक्षा करें।",
+  "This device already holds naming control. Take it back before making a new offer to this device.":
+    "इस डिवाइस पर पहले से नाम बदलने का अधिकार है। इस डिवाइस को नया प्रस्ताव भेजने से पहले अधिकार वापस लें।",
+  "This handoff is no longer available. Ask the owner to review it again.":
+    "यह प्रस्ताव अब उपलब्ध नहीं है। मालिक से इसकी दोबारा समीक्षा करने को कहें।",
+  "Use the shared workspace naming control to change this name.":
+    "यह नाम बदलने के लिए साझा कार्यक्षेत्र के नाम का नियंत्रण इस्तेमाल करें।",
+  "View shared workspace naming": "साझा कार्यक्षेत्र के नाम बदलने की अनुमति देखें",
   "Turn on audit forwarding": "ऑडिट इवेंट भेजना शुरू करें",
   "Turn off audit forwarding": "ऑडिट इवेंट भेजना बंद करें",
   "Check audit forwarding": "ऑडिट इवेंट भेजने की स्थिति देखें",

@@ -77,6 +77,10 @@ pub(super) async fn send(
             "Chausar sign-in code / चौसर साइन इन कोड",
             "Use this code within 10 minutes to sign in to Chausar. Never share it. If you did not request it, ignore this email.\n\nचौसर में साइन इन करने के लिए 10 मिनट के अंदर इस कोड का इस्तेमाल करें। इसे किसी के साथ साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",
         ),
+        Purpose::TeamName(_) => (
+            "Chausar shared workspace naming code / चौसर की साझा कार्यस्थल नामकरण पुष्टि",
+            "Use this code within 10 minutes on the team device where you asked to accept shared workspace naming. Keep the code to yourself. You can ignore this message if you did not request it.\n\nसाझा कार्यस्थल का नाम बदलने की ज़िम्मेदारी स्वीकार करने के लिए उसी टीम डिवाइस पर 10 मिनट के भीतर यह कोड डालें जहाँ आपने इसे माँगा था। कोड किसी से साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",
+        ),
         Purpose::Delete(_) => (
             "Chausar account deletion code / चौसर खाता मिटाने का कोड",
             "Only use this code to permanently delete your email account on the Chausar server where you requested it. It expires in 10 minutes. Never share it. If you did not request deletion, ignore this email.\n\nइस कोड का इस्तेमाल सिर्फ़ उसी चौसर सर्वर पर अपना ईमेल खाता हमेशा के लिए मिटाने के लिए करें जहाँ आपने इसे माँगा था। यह 10 मिनट में समाप्त हो जाएगा। इसे किसी के साथ साझा न करें। अगर आपने खाता मिटाने के लिए नहीं कहा था तो इस ईमेल को अनदेखा करें।",

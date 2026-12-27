@@ -2,12 +2,13 @@ import { Learning } from "./learning";
 import { SettingTarget } from "./target";
 import { workspaceName } from "@/engine/workspace-name";
 import { useState } from "react";
-import { useAction, useChosenWorkspace, useOp, useWorkspace } from "@/engine";
+import { useAction, useChosenWorkspace, useHas, useOp, useWorkspace } from "@/engine";
 import { locale, t } from "@/i18n";
 import { Button, Facts, Field, Input, List, Row, Section, Select, confirm, toast } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { BusinessDetails } from "./business-details";
 import { IncomingCallSettings } from "./incoming-calls";
+import { TeamNaming, useTeamNaming } from "./team-naming";
 
 const currencies = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD"];
 const zones = [
@@ -37,9 +38,15 @@ export function WorkspaceSettings() {
   // Currency, time zone and settings are the owner's to change (`workspaces.update`).
   const owner = useOwner();
   // A viewer reads the name and changes nothing.
-  const named = useMay("workspaces.update");
-  const [name, setName] = useState(ws.name);
+  const mayUpdate = useMay("workspaces.update");
+  const mayRename = useMay("team_names.rename");
+  const hasNaming = useHas("team_names.status");
+  const naming = useTeamNaming();
+  const grant = !owner && naming.data?.can_rename ? naming.data.grant : null;
+  const named = grant ? mayRename : mayUpdate && (owner || !hasNaming || naming.data === null);
+  const [editingName, editName] = useState<{ name: string; original: string }>();
   const update = useAction("workspaces.update");
+  const rename = useAction("team_names.rename");
   const archive = useAction("workspaces.archive");
   const restore = useAction("workspaces.restore");
   const all = useOp("workspaces.list", {});
@@ -57,19 +64,31 @@ export function WorkspaceSettings() {
   };
   return (
     <>
+      <TeamNaming status={naming} />
       <Section>
         <div className="flex flex-col gap-5">
           <Field label={t("Name")}>
             <Input
               readOnly={!named}
-              value={name}
+              value={editingName?.name ?? ws.name}
               maxLength={80}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => editName({ name: e.target.value, original: editingName?.original ?? ws.name })}
               onBlur={() => {
-                const now = name.trim();
-                if (!now) setName(ws.name);
-                else if (now !== ws.name)
-                  update.mutate({ id: ws.id, name: now }, { onSuccess: () => toast(t("Saved")) });
+                const next = editingName?.name.trim();
+                if (!named || !next || next === editingName?.original) {
+                  editName(undefined);
+                  return;
+                }
+                const result = {
+                  onSuccess: () => toast(t("Saved")),
+                  onSettled: () => editName((current) => (current === editingName ? undefined : current)),
+                };
+                if (grant)
+                  rename.mutate(
+                    { grant_id: grant.id, name: next, expected_name: editingName?.original ?? ws.name },
+                    result,
+                  );
+                else update.mutate({ id: ws.id, name: next }, result);
               }}
             />
           </Field>

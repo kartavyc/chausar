@@ -3,6 +3,7 @@
 mod codes;
 mod deletion;
 mod delivery;
+mod handoff;
 #[cfg(test)]
 mod tests;
 
@@ -232,6 +233,7 @@ pub(super) fn on_start(k: &Kernel) -> Result<()> {
             tx.execute("DELETE FROM account_sessions WHERE started_at<=?", [restore.noticed_at])?;
             tx.execute("DELETE FROM account_requests WHERE created_at<=?", [restore.noticed_at])?;
         }
+        handoff::on_start(tx)?;
         codes::prune(tx)
     })
 }
@@ -239,6 +241,7 @@ pub(super) fn on_start(k: &Kernel) -> Result<()> {
 pub(super) fn register(s: &mut Setup) {
     s.machine::<codes::EmailCode>();
     deletion::register(s);
+    handoff::register(s);
     s.ops.add(
         Op::read("account.status", "Check email sign-in on this device").ui_only(),
         |c: Ctx, _: Empty| async move {

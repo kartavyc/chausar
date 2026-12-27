@@ -29,48 +29,81 @@ impl Drop for ConnectionGuard {
 
 // The bearer may have been admitted just before deprovisioning. A second
 // check after registering for cancellation closes that window on both transports.
-pub(crate) fn current(k: &Kernel, device: &str) -> Result<bool> {
+pub(crate) fn current(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<bool> {
+    let role = match actor {
+        Some(Actor::Owner) => Some("owner"),
+        Some(Actor::Person { device_id, role }) if device_id == device => Some(match role {
+            Role::Owner => "owner",
+            Role::Member => "member",
+            Role::Viewer => "viewer",
+        }),
+        Some(_) => return Ok(false),
+        None => None,
+    };
     k.db().read(|db| {
         Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL)",
-            [device],
+            "SELECT EXISTS(SELECT 1 FROM devices WHERE id=?1 AND revoked_at IS NULL AND (?2 IS NULL OR role=?2))",
+            chausar_kernel::rusqlite::params![device, role],
             |r| r.get(0),
         )?)
     })
 }
 
 pub(crate) fn track(k: &Kernel, device: &str) -> Result<ConnectionGuard> {
+    track_actor(k, device, None)
+}
+
+fn track_actor(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<ConnectionGuard> {
     let denied = || Error::new(Code::AuthRequired, "This device was disconnected by the owner.");
     let sessions = k.ext::<Sessions>().ok_or_else(denied)?;
     let (id, stop) = sessions.open(device);
     let guard = ConnectionGuard { sessions, device: device.to_owned(), id, stop };
-    if !current(k, device)? {
+    if !current(k, device, actor)? {
         return Err(denied());
     }
     Ok(guard)
 }
 
-pub(crate) fn attach(k: &Kernel, actor: &Actor, panel: bool) -> Result<Option<ConnectionGuard>> {
-    let Actor::Person { device_id, role: Role::Member } = actor else {
-        if panel {
-            chrome::check_connection(k, actor)?;
-        }
-        return Ok(None);
-    };
-    if !panel
-        && !k.db().read(|db| {
-            Ok(db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND scim_user IS NOT NULL)",
-                [device_id],
-                |r| r.get::<_, bool>(0),
-            )?)
-        })?
-    {
-        return Ok(None);
-    }
-    let guard = track(k, device_id)?;
+pub(crate) fn attach(
+    k: &Kernel,
+    actor: &Actor,
+    device: Option<&str>,
+    panel: bool,
+) -> Result<Option<ConnectionGuard>> {
+    let connection = device.map(|id| track_actor(k, id, Some(actor))).transpose()?;
     if panel {
         chrome::check_connection(k, actor)?;
     }
-    Ok(Some(guard))
+    Ok(connection)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ServerModule;
+    use chausar_kernel::testkit;
+
+    #[tokio::test]
+    async fn stale_admission_does_not_keep_an_owner_role() {
+        let k = testkit::kernel(vec![Box::new(ServerModule::default())]).await;
+        k.db().write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at) VALUES('sample','Sample','owner','hash',0)",
+                [],
+            )?;
+            Ok(())
+        }).unwrap();
+        assert!(current(&k, "sample", Some(&Actor::Owner)).unwrap());
+        k.db()
+            .write(|tx| {
+                tx.execute("UPDATE devices SET role='member' WHERE id='sample'", [])?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(!current(&k, "sample", Some(&Actor::Owner)).unwrap());
+        assert!(attach(&k, &Actor::Owner, Some("sample"), false).is_err());
+        let member = Actor::Person { device_id: "sample".into(), role: Role::Member };
+        assert!(attach(&k, &member, Some("sample"), false).unwrap().is_some());
+        k.shutdown().await;
+    }
 }
