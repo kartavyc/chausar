@@ -37,7 +37,7 @@ pub fn team_access(db: &Connection, ws: &str, actor: &Actor, now: Ms) -> Result<
         .filter(|p| p.workspaces.as_ref().is_none_or(|v| v.iter().any(|id| id == ws)))
         .map(|p| p.id)
         .collect();
-    let revision = super::hash(&serde_json::to_string(&(ws, ids, grants, pending))?);
+    let revision = super::hash(&serde_json::to_string(&(ws, ids, grants, &pending))?);
     Ok(TeamAccess { revision, readers, pending_invite: !pending.is_empty() })
 }
 
