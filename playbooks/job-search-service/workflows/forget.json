@@ -63,6 +63,7 @@
       "record": "{{ item.id }}"
      }
     },
+    "on_error": "branch",
     "position": {
      "x": 720,
      "y": 0
@@ -88,7 +89,7 @@
    {
     "id": "not_yet",
     "kind": "end",
-    "title": "The last letter still waits, so nothing is erased yet",
+    "title": "The last letter needs a confirmed send receipt",
     "config": {},
     "position": {
      "x": 1200,
@@ -165,6 +166,11 @@
    {
     "from": "told",
     "to": "is_told"
+   },
+   {
+    "from": "told",
+    "to": "not_yet",
+    "port": "error"
    },
    {
     "from": "is_told",

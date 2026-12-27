@@ -5,6 +5,7 @@
 //! Its correspondence is kept in docs/verification/playbooks/job-search-service/.
 
 mod job_search_employer;
+mod job_search_final_notice;
 mod job_search_manual;
 mod written;
 

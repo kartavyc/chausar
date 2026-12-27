@@ -24,6 +24,7 @@ pub mod store;
 pub mod template;
 pub mod whose;
 
+mod final_notice;
 mod service_email;
 
 use chausar_kernel::{Kernel, Module, Setup};

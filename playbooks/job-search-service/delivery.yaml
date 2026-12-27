@@ -121,7 +121,7 @@ steps:
     title: End the service
     owner: owner
     consumes: [the candidate's wish to stop]
-    produces: [the last letter]
+    produces: [the last letter, js_client.final_notice_sequence, js_client.final_notice_step]
     workflow: client-replies#last_send
     approval: true
     how: Work stops when you confirm it. The last letter says what is erased, what is kept and for how long.
@@ -134,7 +134,7 @@ steps:
     workflow: forget#erase
     checks: [was_told]
     approval: true
-    how: After the last letter has left, you say yes once more and everything the desk holds about them is erased. An issued invoice is kept.
+    how: After Outreach confirms the send receipt for their last letter, you say yes once more and everything the desk holds about them is erased. An issued invoice is kept.
     if_fails: Nothing is erased before they were told, and you are reminded until it is done.
 
 checks:
@@ -156,9 +156,9 @@ checks:
     title: They were told what is erased
     applies_to: js_client
     kind: rule
-    rule: "state == 'leaving' and outreach.waiting == 0 and outreach.sent > 0"
+    rule: "state == 'leaving' and outreach.final_notice_confirmed == true"
     severity: block
-    fail: The last letter has not left yet.
+    fail: The desk has no confirmed send receipt for their last letter.
   - id: no_promises
     title: No promise and no pressure
     applies_to: message

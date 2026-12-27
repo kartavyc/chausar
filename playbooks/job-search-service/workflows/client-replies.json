@@ -2204,6 +2204,25 @@
     }
    },
    {
+    "id": "last_notice",
+    "kind": "tool",
+    "title": "Keep the exact last letter",
+    "config": {
+     "tool": "objects.update",
+     "input": {
+      "id": "{{ nodes.client.output.id }}",
+      "fields": {
+       "final_notice_sequence": "{{ nodes.last_send.output.id }}",
+       "final_notice_step": "{{ nodes.last_send.output.steps.0.id }}"
+      }
+     }
+    },
+    "position": {
+     "x": 600,
+     "y": 1680
+    }
+   },
+   {
     "id": "mark",
     "kind": "tool",
     "title": "Note what they asked for",
@@ -2754,6 +2773,10 @@
    },
    {
     "from": "last_send",
+    "to": "last_notice"
+   },
+   {
+    "from": "last_notice",
     "to": "done"
    },
    {

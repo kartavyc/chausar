@@ -64,6 +64,8 @@ types:
       - {name: asked_version, title: Version they were shown, kind: text, help: "The profile card ID or fingerprint of the papers or employer email shown to them."}
       - {name: asked_sequence, title: Outreach sequence for the question, kind: text}
       - {name: asked_message_version, title: Version of the question email, kind: text}
+      - {name: final_notice_sequence, title: Outreach sequence for the last letter, kind: text}
+      - {name: final_notice_step, title: Outreach message ID for the last letter, kind: text}
       - {name: last_report, title: Last week reported, kind: text}
       - {name: fee_agreed_on, title: Agreed to the fee on, kind: date}
       - {name: fee_words, title: The fee in the words they agreed to, kind: long_text}

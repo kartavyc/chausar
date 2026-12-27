@@ -395,6 +395,11 @@ steps:
   # Nothing is erased before the last letter has left.
   - workflow: {"id": "forget", "expect": {}}
   - approve: {"expect": 1}
+  # The confirmed send is the evidence for the erasure request.
+  - call:
+      op: "playbooks.run_check"
+      input: {"installation": "$installation", "check": "was_told", "record": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"pass": true}}
   - workflow: {"id": "forget", "choices": {"erase": "approve"}, "expect": {}}
   - call:
       op: "objects.query"

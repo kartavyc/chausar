@@ -484,10 +484,17 @@ pub fn register(s: &mut Setup) {
             .describe("Run one of the playbook's rule checks on a record or a text. Judge checks return needs_judge with their rubric."),
         |c: Ctx, i: CheckInput| async move {
             let (pb, params) = open(&c, &i.which).await?;
+            let final_notice = crate::final_notice::required(&pb, &i.check);
+            // Erasure depends on the saved record and Outreach, never on caller-supplied context.
+            let with = if final_notice { None } else { i.with.as_ref() };
             let mut ctx = match &i.record {
-                Some(r) => record(&c, &pb, r, &params, i.with.as_ref()).await?,
-                None => loose(&c, &pb, &params, i.with.as_ref()),
+                Some(r) => record(&c, &pb, r, &params, with).await?,
+                None => loose(&c, &pb, &params, with),
             };
+            if final_notice {
+                let confirmed = crate::final_notice::confirmed(&c, &pb, &ctx).await;
+                ctx["outreach"]["final_notice_confirmed"] = json!(confirmed);
+            }
             if let (Some(t), Value::Object(m)) = (&i.text, &mut ctx) {
                 m.insert("text".into(), Value::String(t.clone()));
             }

@@ -1339,7 +1339,16 @@ fn delivery(c: &mut Ctx) {
                         ]
                     } else {
                         match c.field_names(&k.applies_to) {
-                            Some(_) => c.record_roots(&k.applies_to),
+                            Some(_) => {
+                                let mut roots = c.record_roots(&k.applies_to);
+                                if crate::final_notice::required(c.pb, &k.id)
+                                    && let Some((_, Some(fields))) =
+                                        roots.iter_mut().find(|(root, _)| *root == "outreach")
+                                {
+                                    fields.push("final_notice_confirmed".into());
+                                }
+                                roots
+                            }
                             None => {
                                 c.err(
                                     "unknown_type",

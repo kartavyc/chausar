@@ -154,7 +154,10 @@ pub fn run_check(pb: &Playbook, id: &str, ctx: &Value) -> Result<CheckResult, St
         }),
         CheckKind::Rule => {
             let rule = c.rule.as_deref().ok_or("the check has no rule")?;
-            let pass = expr::run(rule, ctx)?.truthy();
+            // Saved installations can still have the old rule that counted any earlier letter.
+            let has_proof =
+                !crate::final_notice::required(pb, id) || ctx["outreach"]["final_notice_confirmed"] == true;
+            let pass = has_proof && expr::run(rule, ctx)?.truthy();
             Ok(CheckResult {
                 check: id.into(),
                 pass,
