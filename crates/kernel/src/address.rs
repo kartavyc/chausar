@@ -35,7 +35,8 @@ pub enum Family {
     Other,
 }
 
-const EMAIL: &[&str] =
+/// Connector names that store an email address as their destination.
+pub const EMAIL_CHANNELS: &[&str] =
     &["email", "mail", "e-mail", "gmail", "outlook", "smtp", "imap", "exchange", "office365", "microsoft365"];
 const SMS: &[&str] = &["sms", "mms", "rcs", "text"];
 const CALL: &[&str] = &["call", "phone", "voice"];
@@ -45,7 +46,7 @@ const PHONE: &[&str] = &["whatsapp", "signal", "twilio", "imessage"];
 pub fn family(channel: &str) -> Family {
     let c = channel.trim().to_lowercase();
     let is = |l: &[&str]| l.contains(&c.as_str());
-    if is(EMAIL) {
+    if is(EMAIL_CHANNELS) {
         Family::Email
     } else if is(SMS) || is(CALL) || is(PHONE) {
         Family::Phone
@@ -58,7 +59,7 @@ pub fn family(channel: &str) -> Family {
 pub fn consent_channel(channel: &str) -> String {
     let c = channel.trim().to_lowercase();
     let is = |l: &[&str]| l.contains(&c.as_str());
-    if is(EMAIL) {
+    if is(EMAIL_CHANNELS) {
         "email".into()
     } else if is(SMS) {
         "sms".into()

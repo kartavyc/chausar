@@ -55,7 +55,8 @@ pub(super) fn check_stage(c: &Connection, ws: &str, stage: &RecordStage<'_>) -> 
                 AND q.sequence_id=draft.id AND q.asked_at>=step.revised_at
              LEFT JOIN outreach_sequences mail ON mail.workspace_id=client.workspace_id AND mail.id=:mail
                 AND mail.about_type='js_client' AND mail.about_id=client.id AND mail.purpose='service'
-                AND mail.channel='email' AND mail.address=client.fields ->> '$.email'
+                AND mail.channel IN (SELECT value FROM json_each(:channels))
+                AND mail.address=client.fields ->> '$.email'
              LEFT JOIN outreach_steps mail_step ON mail_step.workspace_id=mail.workspace_id
                 AND mail_step.sequence_id=mail.id AND mail_step.n=1
              WHERE client.workspace_id=:ws AND client.id=:client AND client.type='js_client'
@@ -87,6 +88,7 @@ pub(super) fn check_stage(c: &Connection, ws: &str, stage: &RecordStage<'_>) -> 
             ":step": stage.fields.get("step").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()),
             ":subject": field("subject"), ":text": field("text"), ":shown": field("shown_text"),
             ":fingerprint": field("fingerprint"), ":question": field("question"),
+            ":channels": json!(chausar_kernel::address::EMAIL_CHANNELS).to_string(),
             ":mail": field("question_sequence"), ":event": event,
         })?
         .mapped(|row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, Option<String>>(2)?)))

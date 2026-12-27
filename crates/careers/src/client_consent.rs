@@ -72,7 +72,7 @@ pub(crate) fn reply(
            JOIN careers_candidates c ON c.workspace_id=o.workspace_id AND c.id=?2
            JOIN outreach_sequences s ON s.workspace_id=o.workspace_id
              AND s.id=json_extract(o.fields,'$.asked_sequence')
-             AND s.about_type=o.type AND s.about_id=o.id AND s.channel='email'
+             AND s.about_type=o.type AND s.about_id=o.id AND s.channel IN (SELECT value FROM json_each(?9))
              AND s.address=c.email COLLATE NOCASE
            JOIN outreach_steps st ON st.workspace_id=s.workspace_id AND st.sequence_id=s.id
            JOIN inbox_threads t ON t.workspace_id=s.workspace_id AND t.id=?8
@@ -103,7 +103,8 @@ pub(crate) fn reply(
             question.version,
             reply.original.id,
             receipt,
-            reply.original.thread_id
+            reply.original.thread_id,
+            serde_json::json!(chausar_kernel::address::EMAIL_CHANNELS).to_string()
         ],
         |r| r.get(0),
     )?;
