@@ -33,6 +33,7 @@ import { Audience } from "./audience";
 import { SkillTarget } from "./use-here";
 import { AddQuote } from "./apps";
 import { type ChatFind, FindHere } from "./find-here";
+import { ThreadCartButton, ThreadCartScope } from "./thread-cart";
 
 export function ConversationView({
   conversation: c,
@@ -110,7 +111,7 @@ export function ConversationView({
     <RecentWork id={c.id} draft={writes ? () => composer.current?.continuation() : undefined} />
   );
 
-  return (
+  const pane = (
     <div
       ref={speech.pane}
       data-drop-zone={ask ? zone : undefined}
@@ -119,6 +120,7 @@ export function ConversationView({
     >
       {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
       <Discussions chat={c} />
+      <ThreadCartButton />
       {find?.open && <FindHere find={find} />}
       {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
         <ChatJobs
@@ -294,6 +296,16 @@ export function ConversationView({
         </div>
       )}
     </div>
+  );
+  return (
+    <ThreadCartScope
+      key={JSON.stringify([data.reader, c.id])}
+      conversation={c.id}
+      canChat={chats}
+      showSource={(id) => void view.current?.goTo(id)}
+    >
+      {pane}
+    </ThreadCartScope>
   );
 }
 

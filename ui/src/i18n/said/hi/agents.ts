@@ -5,6 +5,20 @@ export const hi: Words = {
   "This request needs private input. Use the sign-in page or connection settings. Keep private information out of chat.":
     "इस अनुरोध के लिए निजी जानकारी चाहिए। साइन-इन पेज या कनेक्शन की सेटिंग इस्तेमाल करें। निजी जानकारी चैट में न डालें।",
   "Use a secure handoff for private input.": "निजी जानकारी देने के लिए सुरक्षित तरीके का इस्तेमाल करें।",
+  "This product comparison is unavailable.": "उत्पादों की यह तुलना उपलब्ध नहीं है।",
+  "This product is out of stock.": "यह उत्पाद स्टॉक में नहीं है।",
+  "Read a product comparison": "उत्पादों की तुलना देखें",
+  "Load a product photo": "उत्पाद की फ़ोटो लोड करें",
+  "Read your thread cart": "अपनी चैट की कार्ट देखें",
+  "Change a quantity in your thread cart": "अपनी चैट की कार्ट में मात्रा बदलें",
+  "Only a person can use the thread cart.": "चैट की कार्ट सिर्फ़ कोई व्यक्ति इस्तेमाल कर सकता है।",
+  "This product comparison changed. Open the current reply and try again.":
+    "उत्पादों की तुलना बदल गई है। मौजूदा जवाब खोलें और फिर कोशिश करें।",
+  "Reconnect this device to use the thread cart.": "चैट की कार्ट इस्तेमाल करने के लिए इस डिवाइस को फिर से जोड़ें।",
+  "Choose a quantity from 0 to 99.": "0 से 99 के बीच की मात्रा चुनें।",
+  "The cart quantity changed. Check the cart and try again.":
+    "कार्ट में मात्रा बदल गई है। कार्ट जाँचें और फिर कोशिश करें।",
+  "Remove an item before adding another to this cart.": "इस कार्ट में दूसरा उत्पाद जोड़ने से पहले एक उत्पाद हटाएँ।",
   "A call was requested recently. Send a chat message instead.":
     "कुछ देर पहले कॉल का अनुरोध किया गया था। अभी चैट संदेश भेजें।",
   "Allow or turn off incoming agent calls": "एजेंट से आने वाली कॉल चालू या बंद करें",

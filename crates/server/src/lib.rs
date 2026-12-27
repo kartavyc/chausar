@@ -25,6 +25,7 @@ pub mod servers;
 pub mod teammates;
 pub mod tls;
 pub mod transfer;
+pub mod web_photo;
 pub mod workers;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};

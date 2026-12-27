@@ -138,7 +138,7 @@ pub fn get(c: &Connection, id: &str) -> Result<Message> {
         None => Err(Error::not_found("message", id)),
     }
 }
-fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Message> {
+pub(crate) fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Message> {
     let m = get(c, id)?;
     if m.workspace_id == ws { Ok(m) } else { Err(Error::not_found("message", id)) }
 }

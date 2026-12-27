@@ -33,6 +33,7 @@ pub fn since(c: &Connection, ws: &str, mark: i64) -> Result<bool> {
 pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     let (who, ws) = (&Who::new(f)?, f.workspace_id.as_str());
     crate::incoming_call::forget(tx, ws, who)?;
+    conversation::products::forget(tx, ws, who)?;
     let tasks = theirs(tx, ws, who)?;
     // Sentences about them say nothing without them, so memories go whole.
     for (id, r) in rows(tx, "memories", "id", &["text", "subject", "about", "origin"], ws)? {

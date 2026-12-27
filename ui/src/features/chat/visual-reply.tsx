@@ -14,6 +14,7 @@ import { requestedSettings } from "../settings/targets";
 import { teammate } from "./teammate";
 import { SettingsCard } from "./settings-card";
 import { parseReplyForm, parseReplyTable } from "./reply-blocks";
+import { ProductComparison } from "./product-comparison";
 
 import type { Source } from "../dashboards/pin";
 
@@ -42,6 +43,20 @@ export function VisualReply({ language, source, line }: { language: string; sour
     () => (language === "table" && trustedBlock ? parseReplyTable(source) : undefined),
     [language, trustedBlock, source],
   );
+  if (language === "products" && line && owner && origin?.message_id === owner.message.id) {
+    return (
+      <ProductComparison
+        block={{
+          conversation_id: owner.message.conversation_id,
+          message_id: owner.message.id,
+          updated_at: owner.message.updated_at,
+          part: origin.part,
+          line,
+        }}
+        text={source}
+      />
+    );
+  }
   if (language === "teammate" && line && owner && origin?.message_id === owner.message.id) {
     const draft = teammate(owner.message, origin.part, line, source);
     if (draft)

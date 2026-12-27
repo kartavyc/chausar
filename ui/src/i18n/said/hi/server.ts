@@ -27,6 +27,7 @@ export const hi: Words = {
     "यह फ़ॉलो-अप बदल गया है। सूची रीफ़्रेश करें और इसे फिर से देखें।",
   "Only the owner or a member can use personal follow-ups.":
     "निजी फ़ॉलो-अप सिर्फ़ मालिक या सदस्य इस्तेमाल कर सकते हैं।",
+  "Could not load this product photo.": "उत्पाद की यह फ़ोटो लोड नहीं हो सकी।",
   "List custom roles for linked devices": "जुड़े डिवाइस की कस्टम भूमिकाएँ दिखाएँ",
   "Save a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका सहेजें",
   "Apply or revoke a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका लागू करें या वापस लें",

@@ -57,6 +57,10 @@ const REPLY_BLOCKS: &str = r#"
 ```
 ```table
 {"title":"Rooms","columns":[{"key":"room","label":"Room"}],"rows":[{"room":"Fern"},{"room":"Oak"}]}
+```
+- For product comparisons use a standalone products fence with 1 to 12 listings, so the reader can compare them and collect a cart. Each listing has a title and may include store, price as quoted with its currency, variant, detail, in_stock (true or false), href to the listing, and images (up to 5 direct public HTTPS photo addresses). Cite sources, omit unknown details and use only real listings and photos. The cart is a private list.
+```products
+[{"title":"Fern desk lamp","variant":"Small","detail":"Adjustable shade"}]
 ```"#;
 const TRUST: &str = "\
 What to trust

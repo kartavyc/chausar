@@ -18,6 +18,7 @@ pub(crate) mod channel;
 mod import;
 pub(crate) mod limits;
 mod list;
+pub(crate) mod products;
 mod reads;
 pub(crate) mod room_digest;
 mod routine;
@@ -553,6 +554,7 @@ fn starter(db: &Connection, ws: &str, input: TeamChatLookup) -> Result<TeamChat>
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    products::register(s);
     s.machine::<ConversationMachine>();
     channel::register(s);
     import::register(s);
