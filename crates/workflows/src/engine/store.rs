@@ -8,7 +8,7 @@ use chausar_kernel::rusqlite::{Connection, OptionalExtension, Row, params};
 use chausar_kernel::{Actor, Error, Ms, Reach, Result, Tx, db, new_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
