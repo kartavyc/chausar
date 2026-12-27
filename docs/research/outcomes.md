@@ -118,6 +118,18 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
+| Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
+| Start → First offer | Upload a fictional résumé, inspect which facts reached the provider, challenge the research, revise and activate one plan, then recover its first offer after restarting. | resume-business | 1 | cv-source.png review-plan.png first-offer.png |
+| Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Preserve separate readers’ layouts and drafts. Review a marketplace listing without submitting. | sidebar-folders | 5 | |
+| Home → My follow-ups | Compare matching record IDs across two local servers, change source preferences, revoke access, and check that two readers do not share choices or reveal mail in alerts. | home-follow-ups | 4 | |
+| Chat → Side chats | Revise a queued model without touching the main or sibling chat. Check the actual provider after a rate limit and after recovery. Keep delegated work read-only. | chat-model-side | 4 | two-queues.png actual-providers.png |
+| Chat → Check AI program | Detect a new local program and its changed version, without connecting or sending a model request. | chat-model-program | 1 | |
+| Chat → Reading position | Switch conversations with a partially visible message. Receive a reply and come back to the same line. Keep the new reply unread until the reader catches up. | chat-reading | 2 | |
+| Agents → Files and terminal | Browse authorized folders, withdraw access and try copied links as a viewer. Open a shell explicitly, reconnect and close it without entering a command. | agent-files | 3 | |
+| Dashboards → Live record pages | Filter workspace rows, inspect the source, refresh and page through a large group. Keep private rows out, reject a stale edit and prevent report tables from running scripts. | dashboard-pages | 6 | |
+| Settings → Server access history | Read a join, rename a device, change its role and workspaces, and remove it. Search the original name and check that neither codes nor device tokens appear. | access-history | 1 | |
+| Settings → Keyboard | Change and reuse shortcuts, restore defaults and reject conflicting or fixed combinations. Check keyboard feedback in Hindi. | settings-shortcuts | 4 | |
+| Settings → Appearance | Preview, import and export six colours, change chat appearance separately, then update or remove a simulated desktop theme file. | palette | 4 | |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
 

@@ -66,14 +66,14 @@
       {
         "id": "OB-agents-011",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-model.spec.ts",
-        "note": "Owners can change model and effort after the current queue finishes, revise the choice, cancel it or reset to the agent default. Tests cover restart and held messages. Limit recovery across providers remains unverified."
+        "file": "ui/tests/e2e/chat-model-side.spec.ts",
+        "note": "A queued choice can be revised or cancelled. A local HTTP rate limit sends a reply to a backup and a subsequent successful primary reply records the return. Provider-wide recovery policy remains unverified."
       },
       {
         "id": "OB-agents-012",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "Start separate tasks from a chat, check their progress, review each attempt and quote a result without sending. The task chat keeps its own draft. The same tab ordering, move-from-queue and archive controls for each thread remain open."
+        "file": "ui/tests/e2e/chat-model-side.spec.ts",
+        "note": "The chat header switches between saved side conversations with their own drafts, queues and results. Automatic result posting, arbitrary tab ordering and moving a waiting message into a side chat are incomplete."
       },
       {
         "id": "OB-agents-013",
@@ -174,8 +174,8 @@
       {
         "id": "OB-agents-029",
         "status": "partial",
-        "file": "crates/agents/tests/chat_ai.rs",
-        "note": "A conversation keeps a model choice across restarts and queued work. Check a delegated thread separately and show when it leaves and returns to its chosen model while sibling chats keep theirs."
+        "file": "ui/tests/e2e/chat-model-side.spec.ts",
+        "note": "A saved side chat keeps a provider, model, effort, fallback and return history independently of its parent and siblings. A delegated work chat shows history but cannot change its model."
       },
       {
         "id": "OB-agents-030",
@@ -271,7 +271,7 @@
         "id": "OB-messaging-010",
         "status": "partial",
         "file": "ui/tests/e2e/chat-next.spec.ts",
-        "note": "Direct chats offer optional suggestions. Tab accepts and Escape dismisses them. Generation depends on the open chat, and the full range of providers is not covered."
+        "note": "After explicit consent, a suggested question can be prepared while the owner is away. Tab drafts it and Escape dismisses it. Support for every listed provider and low-cost sampling remains open."
       },
       {
         "id": "OB-messaging-011",
@@ -414,14 +414,14 @@
       {
         "id": "OB-workspace-002",
         "status": "partial",
-        "file": "ui/src/features/agents/screen.tsx",
-        "note": "Agents can be pinned, moved or hidden. There is no unified three-level folder tree for agents, channels and people."
+        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
+        "note": "Personal folders combine people, channels and agents up to three levels. Drag and keyboard moves, separate pins, duplication, cycle rejection and reload are tested. A custom name lasts only for the open session."
       },
       {
         "id": "OB-workspace-003",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-navigation.spec.ts",
-        "note": "Use the agent menu with the keyboard or pointer to start a chat, inspect history, mark one chat read or unread, copy an ID, duplicate, group or archive. Publishing from this menu is missing."
+        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
+        "note": "Agent menu actions include opening the marketplace review without submitting the listing. The exact set of nested actions and native window behavior needs a combined check."
       },
       {
         "id": "OB-workspace-004",
@@ -522,14 +522,14 @@
       {
         "id": "OB-workspace-020",
         "status": "partial",
-        "file": "ui/tests/e2e/home-primary.spec.ts",
-        "note": "Home shows workspace suggestions with source links and snooze. Combine a person’s eligible servers, preserve source ownership on each action and retain item history without leaking work from a disconnected server."
+        "file": "ui/tests/e2e/home-follow-ups.spec.ts",
+        "note": "Today ranks three items across selected servers and checks the source again before snoozing or closing. Owner choices return to the source. Other readers keep decisions locally, and simultaneous changes are not atomic."
       },
       {
         "id": "OB-workspace-021",
-        "status": "partial",
-        "file": "crates/business/src/initiative/evidence.rs",
-        "note": "Home uses a fixed set of eligible records and replies. Offer per-person topic and source controls and check that removing an agent, mailbox or calendar invalidates pending suggestions from it."
+        "status": "tested",
+        "file": "ui/tests/e2e/home-follow-ups.spec.ts",
+        "note": "Each reader can narrow topics, servers, agents, chats, mailboxes and calendars and choose in-app alert hours. Local tests check independent readers, removed sources and content-free alerts. Operating-system alerts are outside this check."
       },
       {
         "id": "OB-workspace-022",
@@ -641,9 +641,9 @@
       },
       {
         "id": "OB-providers-015",
-        "status": "missing",
-        "file": "",
-        "note": "There is no Chausar credit balance for continuing when a subscription runs out."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "Billing reports can show credit balances and provider fallback availability. The engine has no verified path for running the next request on that balance."
       },
       {
         "id": "OB-providers-016",
@@ -684,8 +684,8 @@
       {
         "id": "OB-providers-022",
         "status": "partial",
-        "file": "crates/providers/src/manage/ops.rs",
-        "note": "Agents can read the provider list. Detection is a separate screen operation. Check safe rediscovery from a model request without giving the agent installation rights or starting a model turn."
+        "file": "ui/tests/e2e/chat-model-program.spec.ts",
+        "note": "The owner can check for a newly available or updated AI program in chat without connecting or starting a turn. An agent cannot start this check itself."
       },
       {
         "id": "OB-providers-023",
@@ -912,8 +912,8 @@
       {
         "id": "OB-computer_use-012",
         "status": "partial",
-        "file": "crates/computer/src/ops.rs",
-        "note": "Computer status includes permissions and session information. Check that an agent without working controls can explain the actual startup failure on the correct host and offer the right settings without revealing local paths."
+        "file": "crates/computer/src/capability.rs",
+        "note": "A status response can distinguish the computer in use and explain missing permissions or an unavailable display. Physical device testing and an agent response with each native failure remain outstanding."
       },
       {
         "id": "OB-computer_use-013",
@@ -1188,8 +1188,8 @@
       {
         "id": "OB-remote-009",
         "status": "partial",
-        "file": "crates/server/src/devices.rs",
-        "note": "Joining and changing access create events. There is no dedicated owner view of the last 500 membership changes."
+        "file": "ui/tests/e2e/access-history.spec.ts",
+        "note": "The owner can search and filter the last 500 device joins, departures and access changes with historical names. Storage, order, role checks and revocation despite damaged history have engine tests. Custom roles and per-agent access levels are not covered."
       },
       {
         "id": "OB-remote-010",
@@ -1326,14 +1326,14 @@
       {
         "id": "OB-dashboards-001",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-presentation.spec.ts",
-        "note": "Search boards, start from eight layouts or pin rows and plots. Pending decisions appear privately for owners. Present one or two figures at full size or keep the saved positions. Arbitrary live data sources remain unavailable."
+        "file": "ui/tests/e2e/dashboard-pages.spec.ts",
+        "note": "Owners can build live pages with filtered records, totals, charts and tables, then inspect and page through the matching source rows. A combined scheduled update and prompt-edit journey is still open."
       },
       {
         "id": "OB-dashboards-002",
         "status": "tested",
         "file": "ui/tests/e2e/dashboard-reports.spec.ts",
-        "note": "Agent-authored Markdown and static HTML reports have separate tabs. Unsupported content is refused with a reason. Unchanged pages keep their selection, the owner can restore a prior version, and reports appear in presentations and exports. Scripts, forms, external media, links and arbitrary styling are excluded."
+        "note": "Markdown and static HTML reports appear in separate protected tabs. Unsupported content is refused with a reason. Unchanged pages preserve selection and report tables support local search and sorting. Scripts, forms, links, external media and arbitrary styling are excluded."
       },
       {
         "id": "OB-dashboards-003",
@@ -1380,14 +1380,14 @@
       {
         "id": "OB-files-003",
         "status": "partial",
-        "file": "crates/agents/src/agent.rs",
-        "note": "Agents have their own folders and additional access. Their settings lack a browser for one common shared folder."
+        "file": "ui/tests/e2e/agent-files.spec.ts",
+        "note": "Agent settings browse the agent folder and explicitly shared folders. The links and agent grants must match. There is no single folder automatically shared across agents."
       },
       {
         "id": "OB-files-004",
-        "status": "partial",
-        "file": "ui/src/features/files/terminal.tsx",
-        "note": "A terminal opens inside the chosen Files folder. There is no dedicated terminal on an agent’s chat panel."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-files.spec.ts",
+        "note": "An owner opens a shell in the agent folder from a direct chat, reattaches and closes it without changing the draft. A viewer cannot use a copied link. Tests use a local server and send no shell input. The shell has the owner’s computer permissions."
       },
       {
         "id": "OB-files-005",
@@ -1663,13 +1663,13 @@
         "id": "OB-settings-002",
         "status": "partial",
         "file": "ui/tests/e2e/palette.spec.ts",
-        "note": "Choose a palette or import and export accent colours. Full theme files, transparency and independent bubble and background controls are incomplete."
+        "note": "Portable themes include six colours, contrast adjustments, background preferences and three bubble styles. Native transparency, blur, motion, fonts and logo controls remain incomplete."
       },
       {
         "id": "OB-settings-003",
         "status": "partial",
         "file": "ui/tests/e2e/palette.spec.ts",
-        "note": "Choose, preview, import and export colour accents. Desktop reads named theme files and picks up changes. The file format covers the accent and derives readable variants. Importing a whole theme remains open."
+        "note": "A named JSON file provides a six-colour theme with readable contrast and updates on change. Browser tests simulate the desktop bridge. The native parser was tested separately. Packaged file watching remains to verify."
       },
       {
         "id": "OB-settings-004",
@@ -1692,8 +1692,8 @@
       {
         "id": "OB-settings-007",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-screen.spec.ts",
-        "note": "Reassign screen selection in a focused chat without overriding a personal shortcut. System-wide Mac capture is separate and its shortcut is fixed. Control and Tab cycles recent chats."
+        "file": "ui/tests/e2e/settings-shortcuts.spec.ts",
+        "note": "Personal bindings, conflicts, fixed settings and stop keys, reset and dispatch across reload are tested. The in-chat screen shortcut is rebindable. Mac system-wide capture uses a separate fixed shortcut."
       },
       {
         "id": "OB-settings-008",
@@ -1710,8 +1710,8 @@
       {
         "id": "OB-settings-010",
         "status": "partial",
-        "file": "ui/src/features/settings/screen.tsx",
-        "note": "Settings includes providers, devices, servers and backups. Custom roles, server audit, remote updates and experimental feature panels are missing."
+        "file": "ui/tests/e2e/access-history.spec.ts",
+        "note": "Server settings include providers, devices, backups and a searchable record of access changes. Custom roles, server updates and experimental settings remain incomplete."
       },
       {
         "id": "OB-settings-011",
@@ -1907,9 +1907,9 @@
       },
       {
         "id": "OB-account-001",
-        "status": "missing",
-        "file": "ui/tests/e2e/invitation.spec.ts",
-        "note": "Desktop invitations require a full host link. A web page served by that host also accepts short pairing codes. Both show access before joining. There is no independent account service or emailed sign-in code."
+        "status": "partial",
+        "file": "crates/server/src/account/tests.rs",
+        "note": "An optional email service supports expiring one-time codes, request limits, verification and device-bound sessions for secure owners. Live delivery, an independent hosted account and workspace sign-in remain unverified."
       },
       {
         "id": "OB-account-002",
@@ -1919,21 +1919,21 @@
       },
       {
         "id": "OB-account-003",
-        "status": "missing",
-        "file": "",
-        "note": "The product has no server subscription checkout, billing portal or cancellation flow."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "The owner can review subscription details and open a verified provider checkout or management link. A production subscription, tax calculation and cancellation service remain external."
       },
       {
         "id": "OB-account-004",
-        "status": "missing",
-        "file": "",
-        "note": "Media costs are tracked but users cannot buy, redeem or transfer platform credits."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "Provider reports can show balances and activity with review links for buying, granting, redeeming and transferring credits. The provider executes transactions. Using credits for actual generation and automatic fallback remains open."
       },
       {
         "id": "OB-account-005",
-        "status": "missing",
-        "file": "",
-        "note": "No referral rewards page or rewards program is present."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "A provider can report referral rewards and supply a reviewed referral link. The app does not itself issue rewards."
       },
       {
         "id": "OB-account-006",
@@ -1949,9 +1949,9 @@
       },
       {
         "id": "OB-account-008",
-        "status": "missing",
-        "file": "",
-        "note": "Workspace events do not provide a live stream of account sessions and subscription rights."
+        "status": "partial",
+        "file": "crates/billing/tests/billing.rs",
+        "note": "An owner can refresh a scoped subscription report and receive provider changes while it is open. Synchronizing all account sessions and entitlements is still open."
       },
       {
         "id": "OB-account-009",
