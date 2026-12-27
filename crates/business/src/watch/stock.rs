@@ -6,7 +6,7 @@ use crate::insights::{self, Finding};
 use chausar_kernel::{Code, Ctx, Error, JobCtx, Ms, NewJob, Outcome, Result, Tx};
 use chausar_net::{Url, seen};
 use rusqlite::params;
-use serde_json::{Value, json};
+use serde_json::json;
 
 pub(super) const KIND: &str = "restock";
 pub(crate) const FINDING: &str = "stock_returned";

@@ -618,7 +618,6 @@ async fn start(
     stderr: Arc<Mutex<VecDeque<String>>>,
     program: Option<&str>,
 ) -> Result<(Client, Option<Ms>)> {
-    let mut expires = None;
     // Its secrets go only where the owner agreed they go; what runs is the file that was checked.
     let place = crate::mcp_place::here(ctx, s).await;
     crate::mcp_place::check(ctx, s, &place)?;
@@ -691,7 +690,7 @@ async fn start(
         Transport::Http { url, headers, legacy_sse } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
             let (extra, oauth) = http_credentials(ctx, s, url, headers).await?;
-            expires = oauth.as_ref().and_then(|(_, exp)| *exp);
+            let expires = oauth.as_ref().and_then(|(_, exp)| *exp);
             if *legacy_sse {
                 let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t)).await?;
                 let stop = t.stop_token();

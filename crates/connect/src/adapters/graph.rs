@@ -293,7 +293,6 @@ impl Connector for Outlook {
                     m["id"].as_str().unwrap_or_default(),
                     &addr,
                     m["conversationId"].as_str().map(str::to_string),
-                    source,
                 )
                 .await?
                 {
