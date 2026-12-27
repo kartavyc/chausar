@@ -1,22 +1,17 @@
 import {
-  ArrowDown,
-  ArrowUp,
   Brain,
   CirclePause,
   CirclePlay,
-  EyeOff,
   MessageSquare,
   MoreHorizontal,
   PanelsTopLeft,
-  Pin,
-  PinOff,
   Plus,
 } from "lucide-react";
-import { useAgentWindow } from "@/features/chat/dock-target";
-import { useState } from "react";
+import { useAgentActions } from "./actions";
+import { useState, useRef } from "react";
 import { type Agent, type Run, useAction, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { Button, IconButton, List, Load, Menu, Page, Row, Section, StateLabel } from "@/kit";
+import { Button, ContextMenu, IconButton, List, Load, Menu, Page, Row, Section, StateLabel } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { AgentDefaults } from "./defaults";
@@ -50,7 +45,7 @@ export default function Team() {
 function CurrentTeam() {
   const computers = useComputers();
   const { query, team } = useAgents();
-  const openAgent = useAgentWindow();
+  const controls = useAgentActions();
   const runs = useOp("runs.list", { open: true, limit: 100 }, { topics: ["messages", "tasks"] });
   const [isNew, setNew] = useQueryValue("new");
   // A new agent is the owner's decision (`agents.create` is Admin).
@@ -64,6 +59,7 @@ function CurrentTeam() {
   // The list as the engine orders it, apart from groups: moving swaps two neighbours of one group.
   const order = team.map((a) => a.id);
   const move = (a: Agent, by: -1 | 1) => {
+    if (!canArrange || a.lead) return;
     const mates = team.filter(
       (x) => (x.folder ?? "") === (a.folder ?? "") && x.pinned === a.pinned && !x.lead,
     );
@@ -72,7 +68,7 @@ function CurrentTeam() {
     const next = [...order];
     const [i, j] = [next.indexOf(a.id), next.indexOf(to.id)];
     [next[i], next[j]] = [next[j] as string, next[i] as string];
-    arrange.mutate({ ids: next });
+    return () => arrange.mutate({ ids: next });
   };
   const groups = [...new Set(team.map((a) => a.folder ?? ""))].toSorted((x, y) =>
     x === "" ? -1 : y === "" ? 1 : x.localeCompare(y),
@@ -110,9 +106,9 @@ function CurrentTeam() {
                       <Member
                         key={a.id}
                         a={a}
-                        openAgent={openAgent}
+                        controls={controls}
                         runs={nowOf(a)}
-                        move={canArrange && !a.lead ? (by) => move(a, by) : undefined}
+                        move={{ up: move(a, -1), down: move(a, 1) }}
                       />
                     ))}
                 </List>
@@ -134,13 +130,7 @@ function CurrentTeam() {
           {showHidden && (
             <List className="mt-1">
               {hidden.map((a) => (
-                <Row
-                  key={a.id}
-                  lead={<Face agent={a} size={32} />}
-                  title={agentName(a)}
-                  sub={about(a)}
-                  to={`/agents/${a.id}`}
-                />
+                <Member key={a.id} a={a} runs={[]} controls={controls} />
               ))}
             </List>
           )}
@@ -154,18 +144,13 @@ function CurrentTeam() {
           {showAway && (
             <List className="mt-1">
               {away.map((a) => (
-                <Row
-                  key={a.id}
-                  lead={<Face agent={a} size={32} />}
-                  title={agentName(a)}
-                  sub={about(a)}
-                  to={`/agents/${a.id}`}
-                />
+                <Member key={a.id} a={a} runs={[]} controls={controls} />
               ))}
             </List>
           )}
         </Section>
       )}
+      {controls.panels}
       <StopFromAddress />
       {isNew && owner && <NewAgent onClose={() => setNew(null)} />}
     </Page>
@@ -176,12 +161,12 @@ function Member({
   a,
   runs,
   move,
-  openAgent,
+  controls,
 }: {
   a: Agent;
   runs: Run[];
-  move?: (by: -1 | 1) => void;
-  openAgent: ReturnType<typeof useAgentWindow>;
+  move?: { up?: () => void; down?: () => void };
+  controls: ReturnType<typeof useAgentActions>;
 }) {
   const pause = useAction("agents.pause");
   const resume = useAction("agents.resume");
@@ -190,82 +175,96 @@ function Member({
   const paused = a.state === "paused";
   // Anyone working here may pause one; setting it going again is the owner's, and a viewer looks.
   const can = useCan();
-  const update = useAction("agents.update");
-  const owner = useOwner() === true;
+  const { openAgent } = controls;
+  const [show, setShow] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const items = controls.actions(a, () => ref, move);
+  const visible = a.state !== "archived" && !a.hidden;
   return (
-    <Row
-      lead={<Face agent={a} size={36} />}
-      stack
-      className="[&>div]:min-h-16"
-      title={
-        <>
-          {agentName(a)}
-          {a.role && !a.lead && <span className="ml-2 font-normal text-mute narrow:hidden">{a.role}</span>}
-        </>
-      }
-      sub={(waiting ?? busy)?.title ?? about(a)}
-      meta={
-        paused ? (
-          <StateLabel state="paused" />
-        ) : waiting ? (
-          <StateLabel state="needs_you" />
-        ) : busy ? (
-          <StateLabel state="working" />
-        ) : null
-      }
-      actions={
-        <>
-          {can("conversations.create") && (
-            <Button size="sm" icon={MessageSquare} onClick={() => go(`/chat/new?with=${a.id}`)}>
-              {t("Message")}
-            </Button>
-          )}
-          {openAgent && !paused && !a.hidden && (
-            <IconButton
-              size="sm"
-              icon={PanelsTopLeft}
-              label={t("Open {name} in the agent window", { name: agentName(a) })}
-              onClick={() => openAgent(a.id)}
-            />
-          )}
-          {can(paused ? "agents.resume" : "agents.pause") && (
-            <IconButton
-              size="sm"
-              className="narrow:hidden"
-              icon={paused ? CirclePlay : CirclePause}
-              label={paused ? t("Resume") : t("Pause")}
-              onClick={() => (paused ? resume : pause).mutate({ id: a.id })}
-            />
-          )}
-          {can("agents.update") && (
-            <Menu
-              trigger={
+    <ContextMenu items={items}>
+      <Row
+        onKeyDown={(e) => {
+          if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+            if (!items.some((item) => item && item !== "separator")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            ref.current?.focus();
+            setShow(true);
+          }
+        }}
+        lead={<Face agent={a} size={36} />}
+        stack
+        showActions
+        className="[&>div]:min-h-16 [&_a]:wrap-anywhere"
+        title={
+          <>
+            {agentName(a)}
+            {a.role && !a.lead && <span className="ml-2 font-normal text-mute narrow:hidden">{a.role}</span>}
+          </>
+        }
+        sub={
+          <>
+            {a.unread > 0 && (
+              <span className="mr-2 text-accent-text">{t("{n} unread", { n: a.unread })}</span>
+            )}
+            {(waiting ?? busy)?.title ?? about(a)}
+          </>
+        }
+        meta={
+          paused ? (
+            <StateLabel state="paused" />
+          ) : waiting ? (
+            <StateLabel state="needs_you" />
+          ) : busy ? (
+            <StateLabel state="working" />
+          ) : null
+        }
+        actions={
+          <>
+            {/* Keep the menu trigger visible so dialogs can always return focus to it. */}
+            <div className="hidden items-center gap-1.5 group-focus-within/row:flex group-hover/row:flex touch:flex">
+              {visible && controls.allowChat && (
+                <Button size="sm" icon={MessageSquare} onClick={() => go(`/chat/new?with=${a.id}`)}>
+                  {t("Message")}
+                </Button>
+              )}
+              {openAgent && !paused && visible && (
                 <IconButton
                   size="sm"
-                  icon={MoreHorizontal}
-                  label={t("Arrange {name}", { name: agentName(a) })}
+                  icon={PanelsTopLeft}
+                  label={t("Open {name} in the agent window", { name: agentName(a) })}
+                  onClick={() => openAgent(a.id)}
                 />
-              }
-              items={[
-                !a.lead && {
-                  label: a.pinned ? t("Unpin") : t("Keep at the top"),
-                  icon: a.pinned ? PinOff : Pin,
-                  onSelect: () => update.mutate({ id: a.id, pinned: !a.pinned }),
-                },
-                move && { label: t("Move up"), icon: ArrowUp, onSelect: () => move(-1) },
-                move && { label: t("Move down"), icon: ArrowDown, onSelect: () => move(1) },
-                !a.lead &&
-                  owner && {
-                    label: t("Keep out of the list"),
-                    icon: EyeOff,
-                    onSelect: () => update.mutate({ id: a.id, hidden: true }),
-                  },
-              ]}
-            />
-          )}
-        </>
-      }
-      to={`/agents/${a.id}`}
-    />
+              )}
+              {visible && can(paused ? "agents.resume" : "agents.pause") && (
+                <IconButton
+                  size="sm"
+                  className="narrow:hidden"
+                  icon={paused ? CirclePlay : CirclePause}
+                  label={paused ? t("Resume") : t("Pause")}
+                  onClick={() => (paused ? resume : pause).mutate({ id: a.id })}
+                />
+              )}
+            </div>
+            {items.some((item) => item && item !== "separator") && (
+              <Menu
+                open={show}
+                onOpenChange={setShow}
+                trigger={
+                  <IconButton
+                    ref={ref}
+                    size="sm"
+                    icon={MoreHorizontal}
+                    label={t("Arrange {name}", { name: agentName(a) })}
+                  />
+                }
+                items={items}
+              />
+            )}
+          </>
+        }
+        to={`/agents/${a.id}`}
+      />
+    </ContextMenu>
   );
 }

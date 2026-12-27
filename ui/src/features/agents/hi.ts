@@ -1,9 +1,11 @@
 import { memoryBudgetHi } from "./memory-budget-hi";
+import { actionHi } from "./action-hi";
 import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
 export const hi = {
   ...memoryBudgetHi,
+  ...actionHi,
   ...profileHi,
   ...computerHi,
   Default: "मूल",
@@ -408,7 +410,7 @@ export const hi = {
   "This is for notices on your computer. Turn those on in Settings.":
     "यह आपके कंप्यूटर की सूचनाओं के लिए है। उन्हें सेटिंग्स में चालू करें।",
   Details: "विवरण",
-  "Arrange {name}": "{name} को सजाएँ",
+  "Arrange {name}": "{name} के विकल्प",
   Unpin: "ऊपर से हटाएँ",
   "Move up": "ऊपर ले जाएँ",
   "Move down": "नीचे ले जाएँ",

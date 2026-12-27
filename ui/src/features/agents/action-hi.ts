@@ -1,0 +1,36 @@
+export const actionHi = {
+  "Chat history": "पिछली चैट",
+  "Move to group": "समूह बदलें",
+  "Show in the list": "सूची में दिखाएँ",
+  "Copy agent ID": "एजेंट की आईडी कॉपी करें",
+  "Agent ID copied": "एजेंट की आईडी कॉपी हुई",
+  "Couldn’t copy the agent ID.": "एजेंट की आईडी कॉपी नहीं हो सकी।",
+  "Archive and stop work": "काम रोककर संग्रह में रखें",
+  "Archive {name}?": "{name} को संग्रह में रखें?",
+  "This stops current work. Chats and completed results stay.":
+    "चल रहा काम रुक जाएगा। चैट और पूरे हो चुके नतीजे बने रहेंगे।",
+  "Direct chats, instructions and private memories will be deleted. The agent’s files stay.":
+    "सीधी चैट, निर्देश और निजी यादें मिट जाएँगी। एजेंट की फ़ाइलें बनी रहेंगी।",
+  "New chat": "नई चैट",
+  "Open in agent window": "एजेंट विंडो में खोलें",
+  "Edit details": "विवरण बदलें",
+  Notifications: "सूचनाएँ",
+  "Manage agent": "एजेंट सँभालें",
+  "Choose an existing group or type a new name. Leave blank to remove the group.":
+    "कोई समूह चुनें या नया नाम लिखें। समूह से निकालने के लिए खाली छोड़ें।",
+  "This agent changed. Reopen its menu to review the group.":
+    "यह एजेंट बदल गया है। समूह जाँचने के लिए इसका मेन्यू फिर से खोलें।",
+  "Search chat titles": "चैट के शीर्षक खोजें",
+  "Searching the first 1,000 chats, pinned first.": "पहली 1,000 चैट में खोज रहे हैं। पिन की गई चैट पहले हैं।",
+  "No matching chats": "कोई चैट नहीं मिली",
+  "No chats with this agent yet": "इस एजेंट के साथ अभी कोई चैट नहीं है",
+  "New conversation": "नई बातचीत",
+  Pinned: "पिन की गई",
+  "Team chat": "टीम चैट",
+  "Side chat": "अलग चैट",
+  "One agent": "एक एजेंट",
+  Archived: "संग्रह में",
+  "{n} unread": "{n} बिना पढ़े",
+  "History and AI usage for {chat}": "{chat} का इतिहास और एआई इस्तेमाल",
+  "Show more chats": "और चैट दिखाएँ",
+};

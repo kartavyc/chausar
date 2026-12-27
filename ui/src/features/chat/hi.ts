@@ -20,6 +20,9 @@ import { voiceHi } from "./voice-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Mark as read": "पढ़ा हुआ दिखाएँ",
+  "Mark as unread": "बिना पढ़ा दिखाएँ",
+  "The latest reply changed. Check the chat again.": "आखिरी जवाब बदल गया। चैट फिर जाँचें।",
   "Use {tool} on {server}": "{server} पर {tool} इस्तेमाल करें",
   "Filter by exact tool name": "टूल के सही नाम से छाँटें",
   "All tools ({n})": "सभी टूल ({n})",

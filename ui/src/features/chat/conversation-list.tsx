@@ -1,3 +1,4 @@
+import { useChatMark } from "./mark-chat";
 import { previews } from "@/kit/privacy";
 import { conversationPreview } from "@/features/chat/summary";
 import { Archive, ArchiveRestore, ListFilter, Pin, PinOff, Plus, Search, Users, X } from "lucide-react";
@@ -38,6 +39,7 @@ export function useListNavigation() {
 /** Every conversation, the pinned ones first. Typing looks in titles and in what was said. */
 export function ConversationList({ current, onOpen }: { current?: string; onOpen?: () => void }) {
   const draftKey = useDraftKeys();
+  const mark = useChatMark();
   const needs = useNeedsYou().conversations;
   const can = useCan();
   const { byId, actor } = useWho();
@@ -138,6 +140,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
                     key={c.id}
                     c={c}
                     actor={actor}
+                    mark={c.id === current ? undefined : mark(c)}
                     draftKey={draftKey(c.id)}
                     asleep={asleep}
                     needs={needs.has(c.id)}
@@ -165,6 +168,7 @@ export function ConversationList({ current, onOpen }: { current?: string; onOpen
 }
 
 type ItemProps = {
+  mark: ReturnType<ReturnType<typeof useChatMark>>;
   actor: ReturnType<typeof useWho>["actor"];
   draftKey: string;
   c: Conversation;
@@ -173,7 +177,7 @@ type ItemProps = {
   on: boolean;
   onOpen?: () => void;
 };
-function Item({ c, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
+function Item({ c, mark, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
   const { jumpingRef } = useListNavigation();
   const draft = useHasDraft(draftKey);
   const excerpts = useStore(previews, (p) => p.excerpts);
@@ -199,6 +203,7 @@ function Item({ c, actor, asleep, needs, on, onOpen, draftKey }: ItemProps) {
   return (
     <ContextMenu
       items={[
+        mark,
         can("conversations.update") && {
           label: c.pinned ? t("Unpin") : t("Pin"),
           icon: c.pinned ? PinOff : Pin,

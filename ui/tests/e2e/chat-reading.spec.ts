@@ -10,8 +10,11 @@ function seedReplies(app: Stage, ws: string, chat: string, start: number, end: n
       "INSERT INTO messages(id,workspace_id,conversation_id,sender,state,text,created_at,updated_at) VALUES (?,?,?,'chausar','complete',?,?,?)",
     );
     const part = db.prepare("INSERT INTO message_parts(message_id,idx,body) VALUES (?,0,?)");
+    // The worker database can serve both tests. Keep a per-chat prefix
+    // and an ascending suffix so equal timestamps still sort in seed order.
+    const prefix = chat.slice(-24);
     for (let i = start; i <= end; i++) {
-      const id = "msg_" + i.toString(16).padStart(32, "0");
+      const id = "msg_" + prefix + i.toString(16).padStart(8, "0");
       const text = "Milestone " + i + " • " + "Detailed notes for this item. ".repeat(1 + (i % 8));
       const time = Date.now() + i;
       insert.run(id, ws, chat, text, time, time);

@@ -1,5 +1,7 @@
 import { ProfileField } from "./profile-field";
-import { Archive, ArchiveRestore, CirclePause, CirclePlay, Copy, MoreHorizontal, Trash2 } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
+import { useRef } from "react";
+import { useAgentActions } from "./actions";
 import { type Agent, type AgentUpdate, useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -45,12 +47,15 @@ export default function AgentScreen({ params }: ScreenProps) {
   const now = (tab ?? "about") as Tab;
   const up = { to: "/agents", label: t("Agents") };
   const a = q.data;
+  const controls = useAgentActions(true);
+  const ref = useRef<HTMLButtonElement>(null);
   if (!a)
     return (
       <Page title={t("Agent")} up={up}>
         {q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : <Waiting />}
       </Page>
     );
+  const items = controls.actions(a, () => ref);
   return (
     <Page
       title={agentName(a)}
@@ -59,12 +64,17 @@ export default function AgentScreen({ params }: ScreenProps) {
       actions={
         <>
           {a.state !== "active" && <StateLabel state={a.state} />}
-          {a.state !== "archived" && (
+          {!a.hidden && controls.allowChat && a.state !== "archived" && (
             <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
               {t("Message")}
             </Button>
           )}
-          <More a={a} />
+          {items.some((item) => item && item !== "separator") && (
+            <Menu
+              trigger={<IconButton ref={ref} icon={MoreHorizontal} label={t("More")} plainTip />}
+              items={items}
+            />
+          )}
         </>
       }
       tools={
@@ -82,6 +92,7 @@ export default function AgentScreen({ params }: ScreenProps) {
         />
       }
     >
+      {controls.panels}
       {now === "about" ? (
         <About key={a.id} a={a} />
       ) : now === "may" ? (
@@ -94,70 +105,6 @@ export default function AgentScreen({ params }: ScreenProps) {
         <Knows agent={a} />
       )}
     </Page>
-  );
-}
-
-function More({ a }: { a: Agent }) {
-  const { id } = a;
-  const pause = useAction("agents.pause");
-  const resume = useAction("agents.resume");
-  const archive = useAction("agents.archive");
-  const restore = useAction("agents.restore");
-  const copy = useAction("agents.duplicate", { onSuccess: (n) => go(`/agents/${n.id}`) });
-  const remove = useAction("agents.remove", { onSuccess: () => go("/agents", { replace: true }) });
-  // Only what this device may do: resuming, copying and bringing back are the owner's (Admin), and
-  // so is deleting for good; a viewer only looks.
-  const can = useCan();
-  return (
-    <Menu
-      trigger={<IconButton icon={MoreHorizontal} label={t("More")} plainTip />}
-      items={[
-        a.state === "paused"
-          ? can("agents.resume") && {
-              label: t("Resume"),
-              icon: CirclePlay,
-              onSelect: () => resume.mutate({ id }),
-            }
-          : a.state === "active" &&
-            can("agents.pause") && {
-              label: t("Pause"),
-              icon: CirclePause,
-              onSelect: () => pause.mutate({ id }),
-            },
-        can("agents.duplicate") && {
-          label: t("Make a copy"),
-          icon: Copy,
-          onSelect: () => copy.mutate({ id }),
-        },
-        // The lead keeps the place running, so it can be paused and never put away.
-        !a.lead && "separator",
-        !a.lead &&
-          (a.state === "archived"
-            ? can("agents.restore") && {
-                label: t("Bring back"),
-                icon: ArchiveRestore,
-                onSelect: () => restore.mutate({ id }),
-              }
-            : can("agents.archive") && {
-                label: t("Archive"),
-                icon: Archive,
-                onSelect: () => archive.mutate({ id }),
-              }),
-        !a.lead &&
-          can("agents.remove") && {
-            label: t("Delete"),
-            icon: Trash2,
-            danger: true,
-            onSelect: () =>
-              void confirm({
-                title: t("Delete {name}?", { name: agentName(a) }),
-                about: t("Its instructions and what only it knows go for good. Finished work stays."),
-                action: t("Delete"),
-                danger: true,
-              }).then((yes) => yes && remove.mutate({ id })),
-          },
-      ]}
-    />
   );
 }
 
@@ -270,6 +217,7 @@ function Mind({ a, onChange }: { a: Agent; onChange: (v: AgentUpdate) => void })
 }
 
 function Work({ a }: { a: Agent }) {
+  const can = useCan();
   const runs = useOp("runs.list", { agent_id: a.id, limit: 100 });
   return (
     <Load
@@ -278,7 +226,12 @@ function Work({ a }: { a: Agent }) {
         <Empty
           title={t("{name} has not done anything yet", { name: agentName(a) })}
           action={
-            <Button onClick={() => go(`/chat/new?with=${a.id}`)}>{t("Give it something to do")}</Button>
+            !a.hidden &&
+            a.state !== "archived" &&
+            can("conversations.create") &&
+            can("messages.send") && (
+              <Button onClick={() => go(`/chat/new?with=${a.id}`)}>{t("Give it something to do")}</Button>
+            )
           }
         />
       }

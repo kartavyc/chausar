@@ -11,7 +11,9 @@ export function List({ children, className, ...rest }: ComponentProps<"ul">) {
   );
 }
 
-export type RowProps = {
+// Pass native handlers and refs to the list item for context menus. The
+// cover link and its neighbouring controls keep their own click handlers.
+export type RowProps = Omit<ComponentProps<"li">, "title" | "onOpen"> & {
   /** An avatar, status square or icon. */
   lead?: ReactNode;
   title: ReactNode;
@@ -44,11 +46,12 @@ export function Row({
   selected,
   children,
   className,
+  ...item
 }: RowProps) {
   const cover =
     "after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus";
   return (
-    <li className={cx("group/row", className)}>
+    <li {...item} className={cx("group/row", className)}>
       <div
         className={cx(
           "relative -mx-2 flex min-h-12 items-center gap-3 rounded-md px-2 py-2",
