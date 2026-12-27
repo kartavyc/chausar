@@ -56,6 +56,15 @@ async fn steps_read_like_the_owner_would_say_them() {
     );
     assert_eq!(say("money.summary", json!({"from": "2026-01-01"})).await, "Add up money this month");
 
+    // Briefings and private selections must not reveal the record or handle in chat steps.
+    assert_eq!(say("briefings.customer", json!({"id": id})).await, "Review one customer before a call");
+    assert_eq!(say("briefings.follow_ups", json!({})).await, "Review customers who need attention");
+    assert_eq!(say("briefings.private_follow_ups", json!({})).await, "List private follow-ups");
+    assert_eq!(
+        say("briefings.change_follow_up", json!({"id":"private-handle", "action":"dismiss"})).await,
+        "Change a private follow-up"
+    );
+
     // Every operation has its own words, short, with no field names.
     for op in k.ops().iter() {
         let name = op.spec.name.clone();

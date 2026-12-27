@@ -64,11 +64,15 @@ struct CustomerFollowUp {
 
 pub fn register(s: &mut Setup) {
     s.ops.add(
-        Op::read("briefings.customer", "Review one customer before a call").ui_only(),
+        Op::read("briefings.customer", "Review one customer before a call")
+            .facts_in(crate::says::of("briefings.customer"))
+            .ui_only(),
         |c: Ctx, i: ById| async move { brief(&c, &i.id).await },
     );
     s.ops.add(
-        Op::read("briefings.follow_ups", "Review customers who need attention").ui_only(),
+        Op::read("briefings.follow_ups", "Review customers who need attention")
+            .facts_in(crate::says::of("briefings.follow_ups"))
+            .ui_only(),
         |c: Ctx, _: Empty| async move { follow_ups(&c).await },
     );
 }

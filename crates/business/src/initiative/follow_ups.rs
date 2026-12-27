@@ -354,6 +354,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(HandleKey(Secret::new(uuid::Uuid::new_v4().to_string()))));
     s.ops.add(
         Op::read(LIST, "List private follow-ups")
+            .facts_in(crate::says::of(LIST))
             .describe("In the owner's direct chat, list open Home follow-ups. The primary agent sees permitted items across agents. Others see their own. Use the returned id with briefings.change_follow_up. For more, increase offset by 12.")
             .shows_or(|c, v| async move {
                 let i: PrivateFollowUps = chausar_kernel::op::parse(v)?;
@@ -370,11 +371,12 @@ pub(super) fn register(s: &mut Setup) {
             .facts_in(|c, v| async move {
                 // The opaque ID commits to the live item. Object-specific
                 // rules still need the actual source, even before asking.
+                let summary = crate::says::facts(&c, CHANGE, &v).summary;
                 let content = Some(util::sha256_hex(v.to_string().as_bytes()));
                 let object_id = chausar_kernel::op::parse(v)
                     .and_then(|i| c.write(|tx| select(&c, tx, &i)))
                     .ok().map(|(item, _)| item.source);
-                Facts { object_id, content, ..Facts::default() }
+                Facts { object_id, content, summary, ..Facts::default() }
             })
             .shows_or(|c, v| async move { review(&c, chausar_kernel::op::parse(v)?) }),
         |c: Ctx, i: ChangeFollowUp| async move { change(&c, i) },
