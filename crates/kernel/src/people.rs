@@ -103,6 +103,7 @@ pub const WITHOUT_A_WORKSPACE: &[(&str, Without, &str)] = &[
     ("servers.*", Without::Refused, "the owner's other engines, with every workspace"),
     ("transfer.*", Without::Refused, "moves whole workspaces"),
     ("diagnostics.*", Without::Refused, "the engine's own test work"),
+    ("billing.*", Without::Refused, "the owner’s billing account on this engine"),
     ("providers.*", Without::Refused, "the owner's AI accounts, shared by every workspace"),
     ("market.identity", Without::Refused, "the owner's publishing identity"),
     ("market.sources", Without::Refused, "the owner's catalogue sources"),

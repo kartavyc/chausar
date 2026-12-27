@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 chausar-kernel.workspace = true
 chausar-server.workspace = true
+chausar-billing = { path = "../billing" }
 chausar-providers = { path = "../providers" }
 chausar-agents = { path = "../agents" }
 chausar-business = { path = "../business" }

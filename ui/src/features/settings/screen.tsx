@@ -10,6 +10,7 @@ import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
 import { RoutineSettings } from "@/features/routines/settings";
 import { Ai } from "./ai";
+import { Billing } from "@/features/billing/screen";
 import { Usage } from "./usage";
 import { Data } from "./data";
 import { Devices } from "./devices";
@@ -27,6 +28,7 @@ type Part = { id: string; title: string; needs?: OpName; owner?: boolean; Body: 
 const parts: Part[] = [
   { id: "ai", title: "AI", needs: "providers.list", Body: Ai },
   { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
+  { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
   { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
   { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
   { id: "this-device", title: "This device", Body: ThisDevice },

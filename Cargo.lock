@@ -659,6 +659,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "chausar-billing"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chausar-kernel",
+ "chausar-net",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+]
+
+[[package]]
 name = "chausar-browser"
 version = "0.1.0"
 dependencies = [
@@ -913,6 +928,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chausar-agents",
+ "chausar-billing",
  "chausar-browser",
  "chausar-business",
  "chausar-careers",

@@ -10,6 +10,7 @@ use chausar_server::Routes;
 pub fn modules() -> Vec<Box<dyn Module>> {
     vec![
         Box::new(chausar_server::ServerModule::default()),
+        Box::new(chausar_billing::Billing),
         Box::new(chausar_providers::manage::Providers::default()),
         Box::new(chausar_agents::Agents),
         Box::new(chausar_business::Business),

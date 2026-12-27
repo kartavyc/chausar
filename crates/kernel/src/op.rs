@@ -193,6 +193,7 @@ impl Operation {
     /// signed-in session. This check is for people only. Agents have their own profile grants.
     pub fn owners_only(&self) -> bool {
         self.spec.name.starts_with("browser.")
+            || self.spec.name.starts_with("billing.")
             || self.spec.name.starts_with("computer.")
             || (!self.spec.agent && self.spec.effect > Effect::Fetch && !self.team)
     }
