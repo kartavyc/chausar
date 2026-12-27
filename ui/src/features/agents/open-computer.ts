@@ -1,6 +1,7 @@
 import { useLayoutEffect } from "react";
 import { rememberHere, useCurrentServer, useWorkspace } from "@/engine";
 import { type Server, selectComputer, servers } from "@/engine/servers";
+import { placeIn } from "@/shell/desktop";
 import { go, usePlace } from "@/shell/router";
 
 // Only a selection made in this window can activate a saved computer. A URL,
@@ -8,6 +9,7 @@ import { go, usePlace } from "@/shell/router";
 type Place = { server: Server; workspace?: string };
 type Target = { server: Server; workspace?: string; path: string; message?: string };
 type VisitState = { computerVisit?: string; settingsServer?: string };
+type Destination = { workspace?: string; message?: string; resultQuery?: URLSearchParams };
 const targets = new Map<string, Target>();
 servers.subscribe(() => {
   for (const [id, { server }] of targets) {
@@ -48,18 +50,17 @@ const recordId = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function openComputerChat(from: Place, server: Server, workspace: string, chat: string) {
   if (!recordId.test(chat)) return false;
-  return visit(from, server, "/chat/" + chat, workspace);
+  return visit(from, server, "/chat/" + chat, { workspace });
 }
 
-export function openComputerMessage(
-  from: Place,
-  server: Server,
-  workspace: string,
-  chat: string,
-  message: string,
-) {
-  if (!recordId.test(chat) || !recordId.test(message)) return false;
-  return visit(from, server, "/chat/" + chat, workspace, message);
+export function openWorkspaceResult(from: Place, server: Server, workspace: string, to: string) {
+  const address = placeIn(to);
+  if (!address) return false;
+  const { pathname, searchParams: query } = new URL(address, "http://app.invalid");
+  const message = query.get("message") ?? undefined;
+  if (message !== undefined && (!recordId.test(message) || !/^\/chat\/[a-zA-Z0-9_-]{1,128}$/.test(pathname)))
+    return false;
+  return visit(from, server, pathname, { workspace, message, resultQuery: query });
 }
 
 // Let the destination engine resolve its own last permitted workspace.
@@ -68,7 +69,12 @@ export function openComputerAgents(from: Place, server: Server) {
   return visit(from, server, "/agents");
 }
 
-function visit(from: Place, server: Server, path: string, workspace?: string, message?: string) {
+function visit(
+  from: Place,
+  server: Server,
+  path: string,
+  { workspace, message, resultQuery }: Destination = {},
+) {
   if (!selectComputer(server)) return false;
   const query = new URLSearchParams(window.location.search);
   const state = window.history.state as VisitState | null;
@@ -88,9 +94,11 @@ function visit(from: Place, server: Server, path: string, workspace?: string, me
       before && existing ? before : crypto.randomUUID(),
     );
   if (workspace) rememberHere(server.id, workspace);
-  const id = crypto.randomUUID();
+  const id = (resultQuery ? "result-" : "") + crypto.randomUUID();
   const destination = new URLSearchParams({ computer: id });
-  if (message) destination.set("message", message);
+  resultQuery?.forEach((value, key) => {
+    if (key !== "computer") destination.append(key, value);
+  });
   go(path + "?" + destination);
   bookmark({ server, workspace, message }, id);
   return true;
@@ -142,4 +150,11 @@ export function useCorrectComputer() {
     (target.workspace === ws.id || (target.workspace === undefined && path === "/agents")) &&
     matchesAddress(target, path, query)
   );
+}
+
+export function useWorkspaceResult() {
+  const { query } = usePlace();
+  const id = query.get("computer");
+  const valid = useCorrectComputer();
+  return id?.startsWith("result-") ? { id, valid } : undefined;
 }

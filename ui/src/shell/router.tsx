@@ -31,11 +31,21 @@ if (typeof window !== "undefined") window.addEventListener("popstate", changed);
 export function go(to: string, opts: { replace?: boolean } = {}) {
   const now = window.location.pathname + window.location.search;
   if (to === now) return;
+  const state = window.history.state;
+  const visit = state?.computerVisit;
+  const next =
+    visit && new URLSearchParams(window.location.search).get("computer") === visit
+      ? new URL(to, window.location.href)
+      : undefined;
+  // Tabs, panels and file views update the query string of an already verified visit.
+  const keepVisit =
+    next?.pathname === window.location.pathname && next.searchParams.get("computer") === visit;
+  const history = keepVisit ? state : {};
   if (opts.replace) {
-    window.history.replaceState({ i: indexNow() }, "", to);
+    window.history.replaceState({ ...history, i: indexNow() }, "", to);
   } else {
     length = indexNow() + 1;
-    window.history.pushState({ i: length }, "", to);
+    window.history.pushState({ ...history, i: length }, "", to);
   }
   changed();
 }

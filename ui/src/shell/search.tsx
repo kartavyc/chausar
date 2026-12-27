@@ -21,7 +21,7 @@ import { finders as extra } from "./finders";
 import { ui } from "./layout";
 import { OperationDialog } from "./operation";
 import { go } from "./router";
-import { useWorkspaceMessageSearch } from "./search-workspaces";
+import { useWorkspaceSearch } from "./search-workspaces";
 
 const close = () => ui.set((v) => (v.search === false ? v : { ...v, search: false }));
 
@@ -61,7 +61,7 @@ export function SearchDialog() {
           }}
           className={cx(
             panelLook,
-            "anim-sheet fixed left-1/2 top-[14vh] z-40 w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden [--sheet-x:0] [--sheet-y:8px] narrow:top-3",
+            "anim-sheet fixed left-1/2 top-[14vh] z-40 flex max-h-[calc(86dvh-1rem)] w-[min(40rem,calc(100vw-1.5rem))] -translate-x-1/2 flex-col overflow-hidden [--sheet-x:0] [--sheet-y:8px] narrow:top-3 narrow:max-h-[calc(100dvh-1.5rem)]",
           )}
         >
           <D.Title className="sr-only">{t("Search")}</D.Title>
@@ -105,21 +105,28 @@ function Palette({
   const mayAsk = useMay("messages.send");
   const canAsk = useHas("messages.send") && mayAsk && online;
   const found = useHits(!online || doing ? "" : query, areas);
-  const across = useWorkspaceMessageSearch(
+  const input = useRef<HTMLInputElement>(null);
+  const across = useWorkspaceSearch(
     query,
     open && online && !doing && Boolean(window.__CHAUSAR__),
     close,
+    () => input.current?.focus(),
   );
+  const remoteGroups = [...new Set(across.results.map((hit) => hit.resource.title))];
   // What Enter opens. The first line, also when results arrive late, until the arrows choose another.
   const [chosen, setChosen] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
+  const selection = useRef("");
   const shown = `${query}|${doing}|${found.groups.map((g) => g.hits.map((h) => h.id).join()).join("|")}|${across.results.map((h) => h.id).join()}|${ops?.size ?? 0}`;
   useEffect(() => {
     // New lines are scored and put in order after they mount, so look one frame later.
     const frame = requestAnimationFrame(() => {
-      const first = list.current?.querySelector("[cmdk-item]")?.getAttribute("data-value");
-      if (first && !moved.current) setChosen(first);
+      const items = Array.from(list.current?.querySelectorAll("[cmdk-item]") ?? []);
+      if (!moved.current || !items.some((item) => item.getAttribute("data-value") === selection.current)) {
+        selection.current = items[0]?.getAttribute("data-value") ?? "";
+        setChosen(selection.current);
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [shown]);
@@ -133,24 +140,33 @@ function Palette({
       loop
       shouldFilter
       label={t("Search")}
+      className="flex min-h-0 flex-col"
       filter={score}
       value={chosen}
-      onValueChange={setChosen}
+      onValueChange={(value) => {
+        selection.current = value;
+        setChosen(value);
+      }}
       onKeyDown={(e) => {
         if (e.key.startsWith("Arrow")) moved.current = true;
       }}
     >
       <K.Input
+        ref={input}
         value={text}
         onValueChange={(v) => {
           moved.current = false;
           setText(v);
         }}
         placeholder={t("Search, or type > to do something")}
-        className="h-12 w-full border-b border-line bg-transparent px-4 text-read outline-none touch:text-[16px]"
+        className="h-12 w-full shrink-0 border-b border-line bg-transparent px-4 text-read outline-none touch:text-[16px]"
       />
       {across.controls}
-      <K.List ref={list} className="max-h-[min(26rem,60vh)] overflow-y-auto p-1.5">
+      <K.List
+        ref={list}
+        label={t("Search results")}
+        className="max-h-[min(26rem,60vh)] overflow-y-auto p-1.5"
+      >
         {/* Asking for it is the better answer when nothing matches. */}
         {!asks && (
           <K.Empty className="px-3 py-8 text-center text-fg2">
@@ -173,23 +189,25 @@ function Palette({
             ))}
           </Group>
         ))}
-        {across.results.length > 0 && (
-          <Group title={t("Messages in other workspaces")}>
-            {across.results.map((h) => (
-              <Item
-                key={h.id}
-                value={"hit workspace " + h.id}
-                words={[h.title, h.excerpt]}
-                icon={<MessageSquare size={16} strokeWidth={1.75} />}
-                sub={h.excerpt}
-                origin={h.origin}
-                onSelect={h.open}
-              >
-                {h.title}
-              </Item>
-            ))}
+        {remoteGroups.map((title) => (
+          <Group key={title} title={t("{type} in other workspaces", { type: t(title) })}>
+            {across.results
+              .filter((h) => h.resource.title === title)
+              .map((h) => (
+                <Item
+                  key={h.id}
+                  value={"hit workspace " + h.id}
+                  words={hitWords(h)}
+                  icon={<h.resource.icon size={16} strokeWidth={1.75} />}
+                  sub={h.sub}
+                  origin={h.origin}
+                  onSelect={h.open}
+                >
+                  {h.title}
+                </Item>
+              ))}
           </Group>
-        )}
+        ))}
         {!doing && (
           <Group title={t("Go to")}>
             {areas.map((a) => (
@@ -268,7 +286,7 @@ function Palette({
           </K.Group>
         )}
       </K.List>
-      <footer className="flex items-center gap-4 border-t border-line px-4 py-2 text-xs text-mute touch:hidden">
+      <footer className="flex shrink-0 items-center gap-4 border-t border-line px-4 py-2 text-xs text-mute touch:hidden">
         <span>
           <Keys combo="up" /> <Keys combo="down" /> {t("to move")}
         </span>

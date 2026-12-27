@@ -4,21 +4,15 @@ import { Engine } from "@/engine";
 import { canConnect } from "@/engine/network";
 import { type Server, servers } from "@/engine/servers";
 import { useComputerBindings } from "@/features/agents/computer-keys";
-import { may } from "./role";
 
 export const searchTimeout = 4_000;
-export const messageSearchOps = [
-  "messages.search",
-  "messages.get",
-  "conversations.get",
-  "messages.list",
-] as const;
 
 export type SearchHost = {
   server: Server;
   engine: Engine;
   phase: "loading" | "unavailable" | "ready";
   spaces: Workspace[];
+  ops: ReadonlySet<string>;
 };
 
 export function maySearchHost(engine: Engine, server: Server) {
@@ -42,6 +36,7 @@ export function useSearchHosts(expanded: boolean, current: Server) {
               engine: new Engine(server),
               phase: "loading",
               spaces: [],
+              ops: new Set(),
             }))
         : [],
     [expanded, current.id, computers],
@@ -50,7 +45,7 @@ export function useSearchHosts(expanded: boolean, current: Server) {
   useLayoutEffect(() => {
     const clean = boxes.map(({ server, engine }) => {
       let request: AbortController | undefined;
-      const report = (phase: SearchHost["phase"], spaces: Workspace[] = []) =>
+      const report = (phase: SearchHost["phase"], spaces: Workspace[] = [], ops = new Set<string>()) =>
         setReports((old) => {
           const next = new Map(
             boxes.flatMap((b) => {
@@ -58,7 +53,7 @@ export function useSearchHosts(expanded: boolean, current: Server) {
               return result ? [[b.engine, result]] : [];
             }),
           );
-          return next.set(engine, { server, engine, phase, spaces });
+          return next.set(engine, { server, engine, phase, spaces, ops });
         });
       const slow = setTimeout(() => report("unavailable"), searchTimeout);
       const discover = async () => {
@@ -73,8 +68,11 @@ export function useSearchHosts(expanded: boolean, current: Server) {
             engine.call("system.operations", {}, opts),
           ]);
           if (signal.aborted || !maySearchHost(engine, server)) return;
-          const can = messageSearchOps.every((op) => ops.some((o) => o.name === op) && may(me, op));
-          report("ready", can ? spaces.filter((w) => !me.workspaces || me.workspaces.includes(w.id)) : []);
+          report(
+            "ready",
+            spaces.filter((w) => !me.workspaces || me.workspaces.includes(w.id)),
+            new Set(ops.map((o) => o.name)),
+          );
         } catch {
           if (!pass.signal.aborted) report("unavailable");
         }
@@ -90,7 +88,7 @@ export function useSearchHosts(expanded: boolean, current: Server) {
         }
       });
       const offEvent = engine.onEvent((e) => {
-        if (engine.status.state === "online" && e.topic === "workspaces") {
+        if (engine.status.state === "online" && (e.topic === "workspaces" || e.topic === "devices")) {
           report("loading");
           void discover();
         }

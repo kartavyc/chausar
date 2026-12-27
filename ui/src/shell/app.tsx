@@ -1,6 +1,7 @@
 import { ManageOffers } from "@/features/connections/offer-management";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { ComputerFrame } from "@/features/agents/computer-rail";
+import { useWorkspaceResult } from "@/features/agents/open-computer";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -232,6 +233,17 @@ function Desk() {
   useShortcut("j", () => stepRow(1), true, listKey);
   useShortcut("k", () => stepRow(-1), true, listKey);
   const { path } = usePlace();
+  const result = useWorkspaceResult();
+  const online = useStatus().state === "online";
+  const resultToFocus = online && result?.valid ? result.id : undefined;
+  useEffect(() => {
+    if (!resultToFocus) return;
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]'))
+        document.getElementById("main")?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [resultToFocus]);
   useEffect(() => ui.set((v) => ({ ...v, nav: false })), [path]);
   return (
     <>
@@ -264,11 +276,27 @@ function Desk() {
           <Offline />
           <Asleep />
           <div className="flex min-h-0 flex-1 has-[>[data-panel-maximized]]:[&>main]:hidden">
-            <PanelSlot>
+            {result && (!result.valid || !online) ? (
               <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
-                <Screen path={path} />
+                {result.valid ? (
+                  <Waiting className="mx-auto max-w-[47rem] px-6 pt-16" />
+                ) : (
+                  <Empty
+                    className="pt-[20vh]"
+                    title={t("This workspace result is unavailable")}
+                    action={<Button onClick={() => go("/")}>{t("Go to Home")}</Button>}
+                  >
+                    {t("Open Search to find it again.")}
+                  </Empty>
+                )}
               </main>
-            </PanelSlot>
+            ) : (
+              <PanelSlot>
+                <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+                  <Screen path={path} />
+                </main>
+              </PanelSlot>
+            )}
           </div>
         </div>
         {narrow && <BottomBar />}
