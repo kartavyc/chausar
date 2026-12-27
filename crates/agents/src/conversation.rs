@@ -80,6 +80,12 @@ pub struct ActiveRun {
     /// What it is waiting for, in words.
     pub waiting_for: Vec<String>,
 }
+/// An explicit reset to agent settings (choice = None) is different from no scheduled change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NextChatAi {
+    pub choice: Option<chausar_providers::Choice>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Conversation {
     pub id: String,
@@ -102,6 +108,9 @@ pub struct Conversation {
     /// The owner's choice for replies in just this conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<chausar_providers::Choice>,
+    /// Applied once every run and queued message in this chat has finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ai: Option<NextChatAi>,
     pub active: Vec<ActiveRun>,
     pub last_at: Ms,
     pub origin: String,
@@ -166,6 +175,7 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         unread: r.get("unread")?,
         queued: r.get("queued")?,
         choice: crate::chat_ai::decode(r.get("ai_choice")?)?,
+        next_ai: r.get::<_, Option<String>>("next_ai")?.map(|s| serde_json::from_str(&s)).transpose()?,
         last_at: r.get("last_at")?,
         origin: r.get("origin")?,
         created_at: r.get("created_at")?,

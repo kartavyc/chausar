@@ -57,6 +57,7 @@ pub(super) fn of_call(name: &str, title: &str, effect: Effect, input: &Value, ou
     match name {
         // The page's text comes back marked with the address the tab was at when it was read.
         "browser.read" => opened(s(&out["source"]), None),
+        "browser.run_steps" => opened(s(&out["page"]["url"]), s(&out["page"]["title"])),
         "browser.snapshot" | "browser.open" | "browser.navigate" | "browser.go" | "browser.back" => {
             opened(s(&out["url"]), s(&out["title"]))
         }

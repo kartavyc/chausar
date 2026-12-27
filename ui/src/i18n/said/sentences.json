@@ -2041,6 +2041,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change AI after this chat finishes its work",
+      "crate": "agents"
+    },
+    {
       "text": "Change a browser profile",
       "crate": "browser"
     },
@@ -2597,6 +2601,10 @@
       "crate": "content"
     },
     {
+      "text": "Check the options, key, scroll distance or text to wait for.",
+      "crate": "browser"
+    },
+    {
       "text": "Check the original for private records, account details or secrets before sharing.",
       "crate": "market"
     },
@@ -2607,6 +2615,10 @@
     {
       "text": "Check the other service, then mark it as done or not done. Chausar will not repeat it until then.",
       "crate": "kernel"
+    },
+    {
+      "text": "Check the page again and continue only with unfinished steps.",
+      "crate": "browser"
     },
     {
       "text": "Check the picture, title and timing before previewing this change.",
@@ -7845,6 +7857,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only an agent or a workflow can run a set of browser steps.",
+      "crate": "browser"
+    },
+    {
       "text": "Only an agent that is working can do this.",
       "crate": "agents"
     },
@@ -10047,6 +10063,10 @@
     {
       "text": "Run image, video and audio models from Replicate in the content studio.",
       "crate": "connect"
+    },
+    {
+      "text": "Run steps on one page",
+      "crate": "browser"
     },
     {
       "text": "Run test work",
@@ -13369,6 +13389,10 @@
       "crate": "browser"
     },
     {
+      "text": "The browser took too long. Check the page before continuing.",
+      "crate": "browser"
+    },
+    {
       "text": "The business in this file could not be read.",
       "crate": "market"
     },
@@ -14122,6 +14146,10 @@
     },
     {
       "text": "The page did not get there in time.",
+      "crate": "browser"
+    },
+    {
+      "text": "The page did not show the expected text.",
       "crate": "browser"
     },
     {
@@ -15397,6 +15425,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "This chat has finished its work. Reopen the AI picker.",
+      "crate": "agents"
+    },
+    {
       "text": "This comparison is over.",
       "crate": "careers"
     },
@@ -16089,6 +16121,10 @@
       "crate": "content"
     },
     {
+      "text": "This view of the tab is out of date or has already been used.",
+      "crate": "browser"
+    },
+    {
       "text": "This was approved on the candidate's page, so you have to send it yourself.",
       "crate": "careers"
     },
@@ -16739,6 +16775,10 @@
     {
       "text": "Use one of: {kinds}.",
       "crate": "business"
+    },
+    {
+      "text": "Use one to sixteen short browser steps at a time.",
+      "crate": "browser"
     },
     {
       "text": "Use only figures they gave.",

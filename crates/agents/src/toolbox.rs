@@ -170,6 +170,14 @@ impl Toolbox {
         })
     }
     fn within(&self, name: &str) -> bool {
+        // These tools dispatch other browser operations through the kernel. The kernel
+        // checks each step's policy but does not hold this turn's two tool lists.
+        if matches!(name, "browser.run_steps" | "browser.replay") {
+            let profile = &self.agent.profile.tools;
+            return !self.read_only
+                && (profile.is_empty() || profile.iter().any(|p| fits(p, "browser.*")))
+                && within(self.only.as_deref(), "browser.*");
+        }
         if name.starts_with("mcp.")
             && (self.mcp_blocked || self.requested.as_deref().is_some_and(|t| t != name))
         {
@@ -368,15 +376,26 @@ impl Toolbox {
                         .and_then(|d| d["approval_id"].as_str())
                         .unwrap_or_default()
                         .to_string();
+                    let sequence = matches!(spec.name.as_str(), "browser.run_steps" | "browser.replay");
+                    let completed = e.data.as_ref().and_then(|d| d["completed"].as_u64());
                     let what = e.message.trim_start_matches("Waiting for the owner: ").to_string();
                     self.ctx.write(|tx| waits::on_approval(tx, &approval::get(tx, &a)?))?;
                     self.show(CardKind::Approval, &a)?;
-                    Ok(json!({
+                    let next = if sequence {
+                        "The browser stopped for the owner's decision. Earlier steps may already have run. Chausar handles the pending request. Do not repeat the sequence or try another route. Wait for the result, then inspect the tab before considering any remaining steps."
+                    } else {
+                        "The owner has been asked. Nothing has been done yet. If they agree, Chausar does it exactly as you requested and tells you the result. Do not call it again and do not look for another way. Carry on with anything that does not depend on it, then say what you are waiting for and end your turn."
+                    };
+                    let mut result = json!({
                         "status": "waiting_for_owner",
                         "approval_id": a,
                         "request": what,
-                        "what_happens_next": "The owner has been asked. Nothing has been done yet. If they agree, Chausar does it exactly as you requested and tells you the result. Do not call it again and do not look for another way. Carry on with anything that does not depend on it, then say what you are waiting for and end your turn.",
-                    }))
+                        "what_happens_next": next,
+                    });
+                    if sequence && let Some(count) = completed {
+                        result["completed"] = json!(count);
+                    }
+                    Ok(result)
                 }
                 Code::AuthRequired | Code::Missing => {
                     let Some(c) = e.data.as_ref().and_then(|d| d["connector"].as_str()).map(str::to_string)

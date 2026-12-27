@@ -190,9 +190,14 @@ pub fn kick(tx: &Tx, run: &str) -> Result<()> {
 /// the next queued message. Does nothing while someone is working there.
 pub fn next(tx: &Tx, conversation: &str) -> Result<()> {
     let c = match conversation::get(tx, conversation) {
-        Ok(c) if c.state == ConversationState::Open => c,
+        Ok(c) => c,
         _ => return Ok(()),
     };
+    // Stop, a cancelled last message, or a finished turn can also clear a paused chat.
+    crate::chat_ai::when_idle(tx, &c)?;
+    if c.state != ConversationState::Open {
+        return Ok(());
+    }
     for _ in 0..50 {
         let busy: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND state IN ('working','checking'))",
@@ -213,6 +218,10 @@ pub fn next(tx: &Tx, conversation: &str) -> Result<()> {
             return kick(tx, &id);
         }
         if !crate::queue::deliver_next(tx, &c)? {
+            // Delivery may have retired the last item after its author lost access.
+            if c.next_ai.is_some() && c.queued > 0 {
+                crate::chat_ai::when_idle(tx, &conversation::get(tx, conversation)?)?;
+            }
             return Ok(());
         }
     }

@@ -5,6 +5,7 @@ use crate::classify::Element;
 use crate::hub::{CHALLENGE_HOSTS, LiveTab, NodeRef};
 use chausar_kernel::{Code, Error, Result};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -22,6 +23,7 @@ pub struct Snapshot {
     pub title: String,
     pub truncated: bool,
     pub refs: usize,
+    pub(crate) visible: HashSet<String>,
     /// Why the person is needed (a check for people on the page).
     pub person_needed: Option<String>,
 }
@@ -62,7 +64,14 @@ fn clip(s: &str, n: usize) -> String {
 }
 
 /// One frame's accessibility tree, written as indented lines.
-fn render(t: &LiveTab, session: &str, nodes: &[Value], out: &mut String, budget: usize) -> (usize, bool) {
+fn render(
+    t: &LiveTab,
+    session: &str,
+    nodes: &[Value],
+    out: &mut String,
+    budget: usize,
+    visible: &mut HashSet<String>,
+) -> (usize, bool) {
     use std::collections::HashMap;
     let by_id: HashMap<&str, &Value> =
         nodes.iter().filter_map(|n| n["nodeId"].as_str().map(|i| (i, n))).collect();
@@ -103,6 +112,7 @@ fn render(t: &LiveTab, session: &str, nodes: &[Value], out: &mut String, budget:
             {
                 let r = refs.assign(session, b, role, &name);
                 let _ = write!(line, " [{r}]");
+                visible.insert(r);
                 count += 1;
             }
             let value = clip(&sval(&n["value"]["value"]), NAME_MAX);
@@ -149,6 +159,7 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
     let (url, title) = location(t).await?;
     let mut out = String::new();
     let mut refs = 0;
+    let mut visible = HashSet::new();
     let mut truncated = false;
     let mut frame_urls: Vec<String> = Vec::new();
     // Same-process frames are reached through the page; others through their own sessions.
@@ -179,7 +190,7 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
             let _ = writeln!(out, "\nframe {furl}:");
             frame_urls.push(furl.clone());
         }
-        let (n, cut) = render(t, &t.session, &nodes, &mut out, SNAPSHOT_MAX);
+        let (n, cut) = render(t, &t.session, &nodes, &mut out, SNAPSHOT_MAX, &mut visible);
         refs += n;
         truncated |= cut;
     }
@@ -205,12 +216,12 @@ pub async fn snapshot(t: &LiveTab) -> Result<Snapshot> {
         };
         let nodes = ax["nodes"].as_array().cloned().unwrap_or_default();
         let _ = writeln!(out, "\nframe {}:", f.url);
-        let (n, cut) = render(t, &f.session, &nodes, &mut out, SNAPSHOT_MAX);
+        let (n, cut) = render(t, &f.session, &nodes, &mut out, SNAPSHOT_MAX, &mut visible);
         refs += n;
         truncated |= cut;
     }
     let person_needed = challenge(&frame_urls, &out);
-    Ok(Snapshot { text: out, url, title, truncated, refs, person_needed })
+    Ok(Snapshot { text: out, url, title, truncated, refs, visible, person_needed })
 }
 
 /// Whether the page is asking for proof that a person is there.

@@ -116,6 +116,9 @@ export const hi: Words = {
   "Check the current choice and try again.": "मौजूदा विकल्प जाँचें और फिर कोशिश करें।",
   "Choose Send again to release this message after Stop.": "रोकने के बाद यह संदेश भेजने के लिए फिर से भेजें चुनें।",
   "Choose an AI in an open chat.": "खुली चैट में AI चुनें।",
+  "Change AI after this chat finishes its work": "इस चैट का काम पूरा होने के बाद AI बदलें",
+  "This chat has finished its work. Reopen the AI picker.":
+    "इस चैट का काम पूरा हो गया है। AI चुनने के लिए फिर से खोलें।",
   "Choose the AI for this chat": "इस चैट के लिए AI चुनें",
   "Finish or remove pending messages before switching AI.":
     "AI बदलने से पहले लंबित संदेशों का काम पूरा होने दें या उन्हें हटाएँ।",

@@ -4,6 +4,7 @@
 //! to the owner, who takes over in the live view and hands the tab back.
 
 pub mod agreement;
+mod batch;
 pub mod cdp;
 pub mod chrome;
 mod chrome_panel;
@@ -68,6 +69,7 @@ impl Module for BrowserModule {
         s.machine::<model::DownloadMachine>();
         s.provide(Arc::new(hub::Hub::default()));
         ops::register(s);
+        batch::register(s);
         pictures::register(s);
         private::register(s);
         reader::register(s);

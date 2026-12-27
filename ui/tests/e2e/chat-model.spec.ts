@@ -13,6 +13,9 @@ const current = (app: Stage, ws: string, id: string) =>
 const expected = { provider_id: "openai", model, effort: "high" };
 async function choose(page: Page) {
   await pick(page).click();
+  await chooseInDialog(page);
+}
+async function chooseInDialog(page: Page) {
   const dialog = editor(page);
   await dialog.getByRole("combobox", { name: "AI", exact: true }).click();
   await expect(page.getByRole("option")).toHaveCount(2);
@@ -237,4 +240,58 @@ test("a different model drops inherited thinking effort and a live reply locks t
   await pick(page).click();
   await expect(editor(page)).toContainText("running or queued");
   await expect(editor(page).getByRole("combobox")).toHaveCount(0);
+});
+
+test("the next AI can be scheduled, revised or cancelled without redirecting queued work", async ({
+  fresh,
+  page,
+}, info) => {
+  const ws = await fresh.workspace("Planning studio");
+  const c = await openChat(fresh, ws);
+  await fresh.call("conversations.pause", { id: c.id }, ws);
+  const queued = (await fresh.call(
+    "messages.send",
+    { conversation_id: c.id, text: "Check these figures with the current model." },
+    ws,
+  )) as { message_id: string };
+  await fresh.open(page, "/chat/" + c.id, ws);
+  const dialog = editor(page);
+  const later = dialog.getByRole("button", { name: "Schedule change", exact: true });
+  const select = async () => {
+    await pick(page).click();
+    await dialog.getByRole("button", { name: "Choose next AI" }).click();
+    await chooseInDialog(page);
+    await later.click();
+    await expect(dialog).not.toBeVisible();
+    await expect.poll(async () => (await current(fresh, ws, c.id)).next_ai?.choice).toEqual(expected);
+  };
+  await select();
+  await page.reload();
+  await expect(pick(page)).toHaveAccessibleName(/After the queue clears.*gpt-5-fixture/);
+  await pick(page).click();
+  await expect(dialog).toContainText("including messages you add");
+  await page.screenshot({ path: info.outputPath("next-model.png") });
+  expect((await current(fresh, ws, c.id)).choice ?? null).toBeNull();
+  await dialog.getByRole("button", { name: "Change next AI" }).click();
+  await fresh.call(
+    "conversations.schedule_ai",
+    {
+      id: c.id,
+      previous_next: { choice: expected },
+      next: { choice: { provider_id: "openai", model: "small-test-1" } },
+    },
+    ws,
+  );
+  await expect(dialog).toContainText("changed in another window");
+  await expect(later).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await pick(page).click();
+  await dialog.getByRole("button", { name: "Cancel scheduled change" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect.poll(async () => (await current(fresh, ws, c.id)).next_ai ?? null).toBeNull();
+  await select();
+  await fresh.call("messages.queue_cancel", { id: queued.message_id }, ws);
+  await expect.poll(async () => (await current(fresh, ws, c.id)).choice).toEqual(expected);
+  await expect(pick(page)).toContainText(model);
+  await expect(pick(page)).not.toHaveAccessibleName(/After the queue clears/);
 });

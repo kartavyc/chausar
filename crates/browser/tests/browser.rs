@@ -2,6 +2,8 @@
 //! Chrome or Chromium is installed.
 
 mod fixture;
+#[path = "browser/sequence.rs"]
+mod sequence;
 
 use chausar_browser::BrowserModule;
 use chausar_files::FilesModule;

@@ -246,6 +246,9 @@ pub struct Done {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SnapshotOut {
     pub tab: String,
+    /// Use once with browser.run_steps on this tab. Invalid after navigation or hand-back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_id: Option<String>,
     pub url: String,
     pub title: String,
     /// The page as an outline. Act on elements by their `[eN]` ref.
@@ -1352,6 +1355,7 @@ async fn by_itself(t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> bool {
 /// Carry out an action. `level` is the effect the calling operation was allowed at.
 async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&str, &str)>) -> Result<Done> {
     let (original, t) = drive(c, tab).await?;
+    lock(&t.refs).batch = None;
     let watched_scroll = (matches!(a, Action::Scroll { .. })
         && (original.state == TabState::Agent || (original.state == TabState::Person && is_owner(c)))
         && t.watching.load(Ordering::SeqCst) > 0)
@@ -1832,6 +1836,7 @@ async fn raw(c: &Ctx, t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Res
 async fn take_snapshot(c: &Ctx, tab: &str) -> Result<SnapshotOut> {
     let (row, t) = drive(c, tab).await?;
     page::settle(&t, Duration::from_secs(3)).await;
+    let document = lock(&t.refs).document.clone();
     let s = page::snapshot(&t).await?;
     check_turn(c, tab)?;
     let mut state = row.state;
@@ -1841,14 +1846,21 @@ async fn take_snapshot(c: &Ctx, tab: &str) -> Result<SnapshotOut> {
         ask_person(c, tab, why)?;
         state = TabState::Asked;
     }
+    let dialog = lock(&t.dialog).clone();
+    let snapshot_id = if state == TabState::Agent && dialog.is_none() {
+        crate::batch::issue(c, &t, &document, &s.url, s.visible)
+    } else {
+        None
+    };
     Ok(SnapshotOut {
         tab: tab.into(),
+        snapshot_id,
         snapshot: Untrusted::new(&s.url, s.text),
         url: s.url,
         title: s.title,
         refs: s.refs,
         truncated: s.truncated,
-        dialog: lock(&t.dialog).clone(),
+        dialog,
         person_needed: s.person_needed,
         state,
     })
@@ -2650,7 +2662,7 @@ pub fn register(s: &mut Setup) {
             let starts_page = matches!(op.as_str(), "browser.open" | "browser.navigate");
             if into.is_none() {
                 let url=if starts_page {input["url"].clone()}else{json!(s.url)};
-                let t=c.call("browser.open",json!({"url":url})).await?;
+                let t=c.call("browser.open",json!({"url":url})).await.map_err(|e| crate::batch::stopped(e, done, &[]))?;
                 into=t["id"].as_str().map(str::to_string);
                 if starts_page {
                     done+=1;
@@ -2659,7 +2671,7 @@ pub fn register(s: &mut Setup) {
             }
             if starts_page {op="browser.navigate".into();}
             input["tab"]=json!(into);
-            c.call(&op, input).await.map_err(|e| e.detail(format!("step {} of {}", done + 1, all.len())))?;
+            c.call(&op, input).await.map_err(|e| crate::batch::stopped(e, done, &[]).detail(format!("step {} of {}", done + 1, all.len())))?;
             done += 1;
         }
         Ok(json!({"tab": into, "steps": done, "workspace": ws}))

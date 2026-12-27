@@ -1286,6 +1286,33 @@ export type Brought = {
   folder?: string | null;
 };
 
+export type BrowserReceipt = {
+  step: number;
+  id: string;
+};
+
+export type BrowserReport = {
+  tab: string;
+  completed: number;
+  total: number;
+  status: BrowserStop;
+  receipts: BrowserReceipt[];
+  reason?: Code | null;
+  last?: Done2 | null;
+  page?: SnapshotOut | null;
+  snapshot_error?: Code | null;
+};
+
+export type BrowserSequence = {
+  tab: string;
+  /** The single-use snapshot_id from browser.snapshot on this tab in this run. */
+  snapshot_id: string;
+  /** One to sixteen steps. Only use refs from this snapshot. Never include secrets. */
+  steps: BrowserStep[];
+  /** Return a fresh page outline when all steps finish. */
+  snapshot?: boolean;
+};
+
 /** One site in one browser profile. */
 export type BrowserSite = {
   profile_id: string;
@@ -1298,6 +1325,35 @@ export type BrowserSite = {
   standing: SiteStanding;
   updated_at: number;
 };
+
+export type BrowserStep = {
+  do: "click";
+  ref: string;
+} | {
+  do: "hover";
+  ref: string;
+} | {
+  do: "type";
+  ref: string;
+  text: string;
+} | {
+  do: "select";
+  ref: string;
+  values: string[];
+} | {
+  do: "press";
+  ref: string;
+  key: string;
+} | {
+  do: "scroll";
+  dy: number;
+} | {
+  do: "wait";
+  text: string;
+  timeout_ms?: number | null;
+};
+
+export type BrowserStop = "finished" | "tab_changed" | "inspect_tab";
 
 export type Bucket = "day" | "week" | "month" | "quarter" | "year";
 
@@ -2569,6 +2625,8 @@ export type Conversation = {
   queued: number;
   /** The owner's choice for replies in just this conversation. */
   choice?: Choice | null;
+  /** Applied once every run and queued message in this chat has finished. */
+  next_ai?: NextChatAi | null;
   active: ActiveRun[];
   last_at: number;
   origin: string;
@@ -7267,6 +7325,11 @@ export type NewPersonTask = {
   person: ResponsiblePerson;
 };
 
+/** An explicit reset to agent settings (choice = None) is different from no scheduled change. */
+export type NextChatAi = {
+  choice?: Choice | null;
+};
+
 export type NoMatch = {
   row: number;
   /** The relation that was not filled. */
@@ -11503,6 +11566,15 @@ export type Schedule2 = {
   reference: Reference;
 };
 
+export type ScheduleAi = {
+  id: string;
+  /** The current choice and scheduled change seen when the owner opened the picker. */
+  previous?: Choice | null;
+  previous_next?: NextChatAi | null;
+  /** None cancels the change. A choice of None inside the change restores agent settings. */
+  next?: NextChatAi | null;
+};
+
 export type ScheduleIn = {
   /** `facebook_page`, `instagram`, `google_business`, `linkedin`, `youtube` or `x`. */
   channel: string;
@@ -12483,6 +12555,8 @@ export type SnapshotList = {
 
 export type SnapshotOut = {
   tab: string;
+  /** Use once with browser.run_steps on this tab. Invalid after navigation or hand-back. */
+  snapshot_id?: string | null;
   url: string;
   title: string;
   /** The page as an outline. Act on elements by their `[eN]` ref. */
@@ -15894,6 +15968,8 @@ export interface Ops {
   "browser.reload": { input: TabIn; output: Done2 };
   /** Repeat a tab's steps (act) */
   "browser.replay": { input: ReplayIn; output: unknown };
+  /** Run steps on one page (act) */
+  "browser.run_steps": { input: BrowserSequence; output: BrowserReport };
   /** Picture of the page (read) */
   "browser.screenshot": { input: ShotIn; output: Shot };
   /** Scroll the page (act) */
@@ -16508,6 +16584,8 @@ export interface Ops {
   "conversations.restore": { input: ById; output: Conversation };
   /** Resume a conversation (write) */
   "conversations.resume": { input: ById; output: Conversation };
+  /** Change AI after this chat finishes its work (write) */
+  "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
   /** Suggest a follow-up question (write) */

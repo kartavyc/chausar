@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the options, key, scroll distance or text to wait for.":
+    "विकल्प, कुंजी, स्क्रॉल की दूरी या जिस टेक्स्ट का इंतज़ार है उसे जाँचें।",
+  "Check the page again and continue only with unfinished steps.": "पेज फिर से जाँचें और सिर्फ़ बचे हुए कदम पूरे करें।",
+  "Only an agent or a workflow can run a set of browser steps.":
+    "सिर्फ़ एजेंट या वर्कफ़्लो ही ब्राउज़र में एक साथ कई कदम चला सकते हैं।",
+  "Run steps on one page": "एक पेज पर कई कदम चलाएँ",
+  "The browser took too long. Check the page before continuing.":
+    "ब्राउज़र ने बहुत समय लिया। आगे बढ़ने से पहले पेज जाँचें।",
+  "The page did not show the expected text.": "पेज पर वह टेक्स्ट नहीं दिखा जिसका इंतज़ार था।",
+  "This view of the tab is out of date or has already been used.":
+    "टैब का यह दृश्य पुराना है या पहले ही इस्तेमाल किया जा चुका है।",
+  "Use one to sixteen short browser steps at a time.": "ब्राउज़र में एक बार में एक से सोलह छोटे कदम रखें।",
   "Close a private tab": "निजी टैब बंद करें",
   "Close a private tab before opening another.": "दूसरा निजी टैब खोलने से पहले एक बंद करें।",
   "Enter a web address without a username or password.": "ऐसा वेब पता डालें जिसमें यूज़रनेम या पासवर्ड न हो।",

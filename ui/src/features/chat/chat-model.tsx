@@ -1,6 +1,6 @@
-import { ChevronDown, Cpu } from "lucide-react";
+import { ChevronDown, Clock3, Cpu } from "lucide-react";
 import { useState } from "react";
-import type { Choice, Effort } from "@/contracts";
+import type { Choice, Effort, NextChatAi } from "@/contracts";
 import { type Agent, type Conversation, type Provider, useAction, useHas, useOp, usePatch } from "@/engine";
 import { backupRoute } from "@/features/ai/backups";
 import { ModelPick } from "@/features/ai/model-pick";
@@ -65,10 +65,20 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const supported = useHas("conversations.choose_ai");
   const providers = useOp("providers.list", {}, { enabled: canList });
   const choices = useOp("providers.choices", {}, { enabled: canDefaults, topics: ["providers"] });
+  const canSchedule = useHas("conversations.schedule_ai");
   const [open, show] = useState(false);
+  const [editingNext, editNext] = useState(false);
+  const [openedBusy, setOpenedBusy] = useState(false);
+  const [previousNext, rememberNext] = useState<NextChatAi | null>(null);
   const [previous, remember] = useState<Choice | null>(null);
   const [value, pick] = useState<Choice>({});
   const save = useAction("conversations.choose_ai", { quiet: true });
+  const schedule = useAction("conversations.schedule_ai", { quiet: true });
+  const saving = save.isPending || schedule.isPending;
+  const clearError = () => {
+    save.reset();
+    schedule.reset();
+  };
   const patch = usePatch();
   if (c?.kind === "work") return null;
   const list = providers.data ?? [];
@@ -79,7 +89,10 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const names = Array.from(new Set(team.map(label)));
   const current =
     names.length === 1 ? names[0]! : selected ? describe(selected, defaults, list) : t("Agent settings");
-  const locked = Boolean(c && (c.active.length || c.queued));
+  const busy = Boolean(c && (c.active.length || c.queued));
+  const next = c?.next_ai ?? null;
+  const nextLabel = next?.choice ? describe(next.choice, defaults, list) : t("Agent settings");
+  const locked = busy && !(canSchedule && editingNext);
   const read = readOnly || !owner || !supported || (!c && !onChoose) || c?.state === "archived";
   const ready = list.filter(available).map((p) => {
     // For the workspace's chosen provider, its saved model overrides the catalogue default.
@@ -91,15 +104,34 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const valid =
     !value.provider_id ||
     Boolean(provider && (!value.model || model) && (!value.effort || model?.efforts?.includes(value.effort)));
-  const stale = !same(previous, selected);
+  const moved = openedBusy !== busy;
+  const stale =
+    moved ||
+    !same(previous, selected) ||
+    Boolean(previousNext) !== Boolean(next) ||
+    !same(previousNext?.choice ?? null, next?.choice ?? null);
   const chosen = value.provider_id ? value : null;
-  const changed = !same(previous, chosen);
-  const canSave = !read && !locked && !disabled && !stale && changed && valid && !save.isPending;
+  const changed = !same(previousNext ? (previousNext.choice ?? null) : previous, chosen);
+  const cancelNext = busy && next && same(chosen, selected);
+  const canSave = !read && !locked && !disabled && !stale && changed && (valid || cancelNext) && !saving;
+  const updateNext = (target: NextChatAi | null) => {
+    if (!c || !busy || read || !canSchedule || stale || disabled || saving) return;
+    schedule.mutate(
+      { id: c.id, previous, previous_next: previousNext, next: target },
+      {
+        onSuccess: () => show(false),
+      },
+    );
+  };
   const apply = () => {
     if (!canSave) return;
     if (!c) {
       onChoose?.(chosen);
       show(false);
+      return;
+    }
+    if (busy) {
+      updateNext(cancelNext ? null : { choice: chosen });
       return;
     }
     save.mutate(
@@ -116,24 +148,29 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   // leaving the resolved provider and model in view alongside workspace access.
   const short = c && team.length === 1 ? describe(selected ?? team[0]!, defaults, list, true) : current;
   const title = t("AI for this chat");
+  const planned = next ? t("After the queue clears · {model}", { model: nextLabel }) : null;
   return (
     <>
       <button
         type="button"
-        aria-label={[current, title].join(" · ")}
-        title={current}
+        aria-label={[current, planned, title].filter(Boolean).join(" · ")}
+        title={[current, planned].filter(Boolean).join(" · ")}
         aria-haspopup="dialog"
         disabled={disabled}
         className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg touch:min-h-10"
         onClick={() => {
           remember(selected);
-          pick(selected ?? {});
-          save.reset();
+          rememberNext(next);
+          setOpenedBusy(busy);
+          editNext(false);
+          pick((next ? next.choice : selected) ?? {});
+          clearError();
           show(true);
         }}
       >
         <Cpu size={14} className="shrink-0" aria-hidden />
         <span className="truncate">{short}</span>
+        {planned && <Clock3 size={14} className="shrink-0 text-fg" aria-hidden />}
         <ChevronDown size={13} className="shrink-0" aria-hidden />
       </button>
       {open && (
@@ -141,17 +178,21 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
           open
           title={title}
           onOpenChange={(v) => {
-            if (!save.isPending) show(v);
+            if (!saving) show(v);
           }}
           actions={
             !read &&
             !locked && (
               <>
-                <Button kind="ghost" disabled={save.isPending} onClick={() => show(false)}>
+                <Button kind="ghost" disabled={saving} onClick={() => show(false)}>
                   {t("Cancel")}
                 </Button>
-                <Button kind="primary" busy={save.isPending} disabled={!canSave} onClick={apply}>
-                  {t("Use for this chat")}
+                <Button kind="primary" busy={saving} disabled={!canSave} onClick={apply}>
+                  {cancelNext
+                    ? t("Cancel scheduled change")
+                    : busy
+                      ? t("Schedule change")
+                      : t("Use for this chat")}
                 </Button>
               </>
             )
@@ -193,6 +234,36 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
               )}
             </p>
+            {busy && canSchedule && (
+              <section className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm">
+                <h3 className="flex items-start gap-2 font-medium wrap-anywhere">
+                  <Clock3 size={16} className="mt-0.5 shrink-0" aria-hidden />
+                  {planned ?? t("Change AI after this queue")}
+                </h3>
+                <p className="text-fg2">
+                  {t(
+                    "Anything running or queued keeps the current AI, including messages you add before the queue clears. Held messages must finish or be removed first.",
+                  )}
+                </p>
+                {!read && !editingNext && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" disabled={saving || stale || disabled} onClick={() => editNext(true)}>
+                      {next ? t("Change next AI") : t("Choose next AI")}
+                    </Button>
+                    {next && (
+                      <Button
+                        size="sm"
+                        kind="ghost"
+                        disabled={saving || stale || disabled}
+                        onClick={() => updateNext(null)}
+                      >
+                        {t("Cancel scheduled change")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
             {owner && canList && !providers.error && (
               <PlanChoice
                 accounts={ready}
@@ -201,16 +272,16 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                   (team.length <= 1 ? (team[0]?.provider_id ?? defaults?.provider_id) : undefined)
                 }
                 pick={
-                  read || locked || stale || disabled || save.isPending
+                  read || locked || stale || disabled || saving
                     ? undefined
                     : (id) => {
-                        save.reset();
+                        clearError();
                         pick({ provider_id: id });
                       }
                 }
               />
             )}
-            {locked && (
+            {locked && !canSchedule && (
               <p role="status">
                 {t("Wait until this chat has no work running or queued before changing its AI.")}
               </p>
@@ -224,13 +295,13 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                   <ErrorNote error={providers.error} onRetry={() => void providers.refetch()} />
                 ) : (
                   <>
-                    {(ready.length > 0 || selected) && (
+                    {(ready.length > 0 || selected || next) && (
                       <ModelPick
                         value={valid ? value : {}}
                         usual={t("Agent settings")}
                         list={ready}
                         onChange={(v) => {
-                          save.reset();
+                          clearError();
                           pick(v);
                         }}
                       />
@@ -241,13 +312,13 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                         {t("That AI or model is unavailable. Choose another or return to agent settings.")}
                       </p>
                     )}
-                    {selected && value.provider_id && (
+                    {(selected || next) && value.provider_id && (
                       <Button
                         size="sm"
                         className="self-start"
                         onClick={() => {
                           pick({});
-                          save.reset();
+                          clearError();
                         }}
                       >
                         {t("Return to agent settings")}
@@ -263,14 +334,17 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                     )}
                   </>
                 )}
-                {stale && (
-                  <p role="alert">
-                    {t("The AI changed in another window. Reopen this picker to review the latest choice.")}
-                  </p>
-                )}
-                {save.error && <ErrorNote error={save.error} />}
               </>
             )}
+            {!read && stale && (
+              <p role="alert">
+                {moved
+                  ? t("The work in this chat changed. Reopen the picker before saving.")
+                  : t("The AI changed in another window. Reopen this picker to review the latest choice.")}
+              </p>
+            )}
+            {save.error && <ErrorNote error={save.error} />}
+            {schedule.error && <ErrorNote error={schedule.error} />}
           </div>
         </Dialog>
       )}

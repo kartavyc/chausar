@@ -38,6 +38,9 @@ pub struct Refs {
     pub by_ref: HashMap<String, NodeRef>,
     pub by_node: HashMap<(String, i64), String>,
     next: u32,
+    // A new document (even at the same address) or hand-back discards both.
+    pub(crate) document: Arc<()>,
+    pub(crate) batch: Option<crate::batch::Stamp>,
 }
 impl Refs {
     /// The same element keeps the same ref for as long as the page keeps it.
@@ -76,6 +79,7 @@ pub struct LiveTab {
     pub session: String,
     pub cdp: Arc<dyn Cdp>,
     pub refs: Mutex<Refs>,
+    pub(crate) sequence: tokio::sync::Mutex<()>,
     pub dialog: Mutex<Option<Dialog>>,
     pub frames: Mutex<Vec<Frame>>,
     /// Requests under way: id and when it started.
@@ -460,6 +464,7 @@ impl Hub {
             session,
             cdp,
             refs: Mutex::default(),
+            sequence: tokio::sync::Mutex::default(),
             dialog: Mutex::default(),
             frames: Mutex::default(),
             inflight: Mutex::default(),
