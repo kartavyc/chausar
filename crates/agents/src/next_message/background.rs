@@ -25,7 +25,7 @@ const JOB: &str = "agents.suggest";
 
 fn key(ws: &str, chat: &str) -> String {
     // Settings events are engine-wide. Don't publish a chat or workspace id.
-    format!("agents.suggestions.{:x}", Sha256::digest(format!("{ws}\0{chat}")))
+    format!("agents.suggestions.{}", hex::encode(Sha256::digest(format!("{ws}\0{chat}"))))
 }
 
 fn revision(db: &Connection, ws: &str, chat: &str) -> Result<Option<String>> {
