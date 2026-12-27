@@ -195,6 +195,10 @@ impl Runtime for Held {
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         self.0.models().await
     }
+    async fn forget(&self, session: &str) -> Result<bool> {
+        // Scripted returns a synthetic session id even in these stateless tests.
+        self.0.forget(session).await
+    }
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         let result = self.0.turn(req, events).await?;
         if result.text == OFFER {
@@ -246,6 +250,7 @@ async fn a_new_message_during_sampling_retires_the_previous_offer() {
     assert!(d.ok(GET, pair).await["text"].is_null());
     assert_eq!(d.ok(GET, new_pair).await["text"], "How does the new one compare?");
     assert_eq!(d.brain.seen().len(), 4);
+    assert_eq!(d.ok(REVIEWS, json!({})).await["counted_micros"], 100);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -303,33 +308,50 @@ async fn switching_off_before_the_job_starts_avoids_the_charge() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_switch_while_away_invalidates_the_sample_without_using_the_new_model() {
     let (d, release, chat, pair) = pending_with_delivery(10, true).await;
+    d.brain.then([answer("Unexpected sample.")]);
     let other = json!({"provider_id":"held","model":"another"});
-    d.ok("conversations.choose_ai", json!({"id":chat,"choice":other})).await;
-    d.ok("conversations.choose_ai", json!({"id":chat,"previous":other})).await;
+    let changed = d.ok("conversations.choose_ai", json!({"id":chat,"choice":other})).await;
+    assert_eq!(changed["choice"]["model"], "another");
+    let restored = d.ok("conversations.choose_ai", json!({"id":chat,"previous":other})).await;
+    assert!(restored["choice"].is_null());
     release.notify_one();
     finished(&d, 1).await;
     assert!(d.ok(GET, pair).await["text"].is_null());
-    assert_eq!(d.brain.seen().len(), 2);
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 2);
+    assert!(seen.iter().all(|request| request.model.as_deref() == Some(MODEL)));
     assert_eq!(d.said(&chat).await.len(), 2);
+    assert_eq!(d.ok(REVIEWS, json!({})).await["counted_micros"], 50);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_the_primary_model_invalidates_queued_and_running_messages() {
     let (d, release, first, _) = pending_with_delivery(10, true).await;
     let second = d.chat().await;
-    d.brain.then([answer(REPLY)]);
+    d.brain.then([answer(REPLY)]).then([answer("Unexpected sample.")]);
     set(&d, &second, true).await;
     turn(&d, &second, QUESTION).await;
     assert_eq!(jobs(&d, "queued"), 1);
     let agent = id(&d.lead().await);
-    d.ok("agents.update", json!({"id":agent,"model":"another"})).await;
-    d.ok("agents.update", json!({"id":agent,"model":MODEL})).await;
+    // The header defers changes for an active agent turn. Only reviews are pending here.
+    let initial = json!({"provider_id":"held","model":MODEL});
+    let other = json!({"provider_id":"held","model":"another"});
+    let changed = d.ok("agents.update", json!({"id":agent,"ai":other,"expected_ai":initial})).await;
+    assert_eq!(changed["model"], "another");
+    assert!(changed["next_ai"].is_null());
+    let restored = d.ok("agents.update", json!({"id":agent,"ai":initial,"expected_ai":other})).await;
+    assert_eq!(restored["model"], MODEL);
+    assert!(restored["next_ai"].is_null());
     release.notify_one();
     finished(&d, 2).await;
-    assert_eq!(d.brain.seen().len(), 3);
+    let seen = d.brain.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen.iter().all(|request| request.model.as_deref() == Some(MODEL)));
     assert_eq!(d.said(&first).await.len(), 2);
     assert_eq!(d.said(&second).await.len(), 2);
-    assert_eq!(d.ok(REVIEWS, json!({})).await["needs_consent"], true);
+    let reviews = d.ok(REVIEWS, json!({})).await;
+    assert_eq!(reviews["needs_consent"], true);
+    assert_eq!(reviews["counted_micros"], 50);
 }
 
 #[tokio::test(flavor = "multi_thread")]
