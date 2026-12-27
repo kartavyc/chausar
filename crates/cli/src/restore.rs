@@ -10,6 +10,8 @@ use crate::backup::{self, DB};
 use chausar_kernel::{Actor, Code, Ctx, Error, Module, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 /// The request a running engine leaves for its next start.
@@ -366,12 +368,43 @@ pub fn on_start(home: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+// Keep the selected port for --addr, --addr=, and CHAUSAR_ADDR. Preserve every other
+// argument verbatim, including paths that cannot be represented as UTF-8.
+fn restart_args(mut args: Vec<OsString>, bound: Option<SocketAddr>) -> Vec<OsString> {
+    if let Some(addr) = bound {
+        if let Some(i) = args.iter().position(|arg| arg == "--addr") {
+            // These arguments have already been accepted by clap.
+            args[i + 1] = addr.to_string().into();
+        } else if let Some(arg) = args.iter_mut().find(|arg| arg.as_encoded_bytes().starts_with(b"--addr=")) {
+            *arg = format!("--addr={addr}").into();
+        } else {
+            args.push(format!("--addr={addr}").into());
+        }
+    }
+    args
+}
+
+#[test]
+fn a_restore_stays_on_the_same_origin() {
+    let addr = Some("[::1]:52761".parse().unwrap());
+    let args = |s: &str| s.split_whitespace().map(OsString::from).collect::<Vec<_>>();
+    for (before, after) in [
+        ("serve --addr [::1]:0 --ui app", "serve --addr [::1]:52761 --ui app"),
+        ("serve --addr=[::1]:0", "serve --addr=[::1]:52761"),
+        ("--home test serve", "--home test serve --addr=[::1]:52761"),
+    ] {
+        assert_eq!(restart_args(args(before), addr), args(after));
+    }
+    let fixed = args("serve --addr 127.0.0.1:4680");
+    assert_eq!(restart_args(fixed.clone(), None), fixed);
+}
+
 /// Start this same engine again in this same process (on Unix the process id stays, so whatever
 /// watches it sees no change), now that the lock is let go.
-pub fn start_again() -> anyhow::Result<i32> {
+pub fn start_again(bound: Option<SocketAddr>) -> anyhow::Result<i32> {
     let exe = std::env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(std::env::args_os().skip(1));
+    cmd.args(restart_args(std::env::args_os().skip(1).collect(), bound));
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

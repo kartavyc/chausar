@@ -410,8 +410,10 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     tokio::spawn(daemon::watchdog(k.clone()));
     let app = App { k: k.clone(), gate: Arc::new(DeviceGate { owner: token }) };
     let (remote, tls) = (cfg.allow_remote && !cfg.addr.ip().is_loopback(), cfg.tls.is_some());
-    let h = home.clone();
-    let served = serve(app, crate::assembly::routes(), cfg, move |addr| {
+    // A desktop on an automatically selected port reconnects to this exact origin after restore.
+    let mut bound = None;
+    let served = serve(app, crate::assembly::routes(), cfg, |addr| {
+        bound = Some(addr);
         let scheme = if tls { "https" } else { "http" };
         let host = if addr.ip().is_unspecified() {
             SocketAddr::new([127, 0, 0, 1].into(), addr.port())
@@ -424,10 +426,10 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
             addr: addr.to_string(),
             version: crate::VERSION.into(),
             started_at: chausar_kernel::Clock::System.now(),
-            home: h.display().to_string(),
+            home: home.display().to_string(),
             remote,
         };
-        if let Err(e) = daemon::write_info(&h, &info) {
+        if let Err(e) = daemon::write_info(&home, &info) {
             tracing::warn!(error = %e, "could not write engine.json");
         }
         tracing::info!(url = %info.url, version = %info.version, pid = info.pid, "Chausar engine ready");
@@ -448,7 +450,7 @@ async fn serve_engine(home: PathBuf, a: ServeArgs) -> anyhow::Result<i32> {
     served.map_err(|e| anyhow!("{e} {}", e.recovery.clone().unwrap_or_default()))?;
     if crate::restore::requested(&home) {
         tracing::info!("starting again to bring back a backup");
-        return crate::restore::start_again();
+        return crate::restore::start_again(bound.filter(|_| a.addr.port() == 0));
     }
     tracing::info!("stopped");
     Ok(0)
