@@ -19,6 +19,7 @@ import { SkillProposals } from "@/features/agents/skills";
 import { NeedsYou } from "./needs-you";
 import { Next } from "./next";
 import { WorkReview } from "./work-review";
+import { FollowUps } from "./follow-ups";
 
 import { useNeedsYou } from "./use-needs-you";
 import { MovedList } from "@/features/connections/moved";
@@ -92,6 +93,7 @@ export default function Home() {
                   }).format(now)}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
+                  <FollowUps />
                   {!fresh && <WorkReview />}
                   {talks && <UseComputer />}
                 </div>

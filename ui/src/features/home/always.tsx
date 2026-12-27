@@ -3,15 +3,23 @@ import { useHasAll } from "@/engine";
 import { DesktopNoticeClicks } from "./notice-open";
 import { NoticesPoll } from "./notices-poll";
 import { DesktopNotices } from "./desktop-notices";
+import { FollowUpAlerts } from "./follow-ups";
 
 export function Always() {
   // Tauri owns system notices, even if there are several windows or a dock.
   const central = useHasAll(["runs.notices", "notices.list"]);
-  if (window.__TAURI__) return <DesktopNoticeClicks />;
+  if (window.__TAURI__)
+    return (
+      <>
+        <DesktopNoticeClicks />
+        <FollowUpAlerts />
+      </>
+    );
   return (
     <>
       {!central && <DesktopNotices />}
       <NoticesPoll />
+      <FollowUpAlerts />
     </>
   );
 }
