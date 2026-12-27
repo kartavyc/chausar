@@ -41,7 +41,9 @@ def validate(data, catalog):
                     raise ValueError(f"{key} needs a test file")
             if product == "OpenBot":
                 req = requirements[key]
-                row = dict(row, name=req["capability"], upstream=req["evidence"],
+                if type(req.get("priority")) is not int or req["priority"] not in (1, 2, 3):
+                    raise ValueError(f"Missing or invalid priority for {key}")
+                row = dict(row, name=req["capability"], upstream=req["evidence"], priority=req["priority"],
                            area=req["area"].replace("_", " ").capitalize(), platform=req["platform"])
             if not row["name"] or not row["upstream"] or not row["area"]:
                 raise ValueError(f"Incomplete reference for {key}")
@@ -58,9 +60,22 @@ def main():
     parser.add_argument("--json", action="store_true", help="Write resolved comparison records")
     parser.add_argument("--status", choices=STATES, help="List specific findings")
     parser.add_argument("--tests", action="store_true", help="List tests supporting the tested rows")
+    parser.add_argument("--project", choices=("OpenBot", "Rakazo"), help="Select one product")
+    parser.add_argument("--priority", type=int, choices=(1, 2, 3), help="Select an OpenBot priority")
+    parser.add_argument("--by-area", action="store_true", help="Break counts down by feature area")
     args = parser.parse_args()
+    if args.priority:
+        if args.project == "Rakazo":
+            parser.error("Only OpenBot has priority ratings.")
+        args.project = "OpenBot"
+    if args.by_area and (args.tests or args.json or args.status):
+        parser.error("Use --by-area with summary counts only.")
     data = read("status/desktop-comparison.json")
     rows = validate(data, read("openbot-parity.json"))
+    if args.project:
+        rows = [r for r in rows if r["project"] == args.project]
+    if args.priority:
+        rows = [r for r in rows if r["priority"] == args.priority]
     if args.status:
         rows = [r for r in rows if r["status"] == args.status]
     if args.json:
@@ -74,10 +89,20 @@ def main():
             print(f'{r["id"]}  {r["name"]}\n  {r["note"]}')
     else:
         print("Local evidence only. Test coverage does not establish complete parity or live access.")
-        for product in ("OpenBot", "Rakazo"):
-            counts = Counter(r["status"] for r in rows if r["project"] == product)
+        for product in ([args.project] if args.project else ["OpenBot", "Rakazo"]):
+            subset = [r for r in rows if r["project"] == product]
+            counts = Counter(r["status"] for r in subset)
             totals = ", ".join(f"{counts[s]} {s}" for s in STATES)
             print(f'{product} {data[product]["revision"][:7]}  {totals}')
+            if args.by_area:
+                groups = {}
+                for row in subset:
+                    groups.setdefault(row["area"], Counter())[row["status"]] += 1
+                width = max(len(name) for name in groups)
+                print(f'{"Area":<{width}}' + "".join(f"{s:>12}" for s in (*STATES, "total")))
+                for area, group in sorted(groups.items()):
+                    print(f"{area:<{width}}" + "".join(f"{group[s]:12}" for s in STATES)
+                          + f"{sum(group.values()):12}")
 
 
 if __name__ == "__main__":
