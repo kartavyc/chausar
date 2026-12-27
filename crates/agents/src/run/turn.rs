@@ -131,7 +131,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
-    if independent.is_none() && !model_chat {
+    if independent.is_none() && !model_chat && run.desktop_question.is_none() {
         s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
     }
 
@@ -147,6 +147,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let mut scoped = false;
     let opened = k.db().write(|tx| {
         let current = get(tx, &run.id)?;
+        if super::desktop_question::stop_if_revoked(k, tx, &current)? {
+            return Ok(None);
+        }
         if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
             flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
             return Ok(None);
@@ -255,6 +258,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         if let Some(e) = &removed {
             break 'work Err(e.clone());
         }
+        if t.run.desktop_question.is_some()
+            && (super::desktop_question::recheck(k, &t.run)? || !t.holds()? || turn_cancel.is_cancelled())
+        {
+            break 'work Err(Error::new(Code::Cancelled, "This work was stopped."));
+        }
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
         let work = runtime.turn_tracked(req, events, &mut receipts);
@@ -315,7 +323,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     break r;
                 }
                 _ = tick.tick() => {
-                    if !t.holds()? {
+                    if super::desktop_question::recheck(k, &t.run)? || !t.holds()? {
                         turn_cancel.cancel();
                     }
                     if turn_cancel.is_cancelled() && ending.get_or_insert_with(Instant::now).elapsed() > GRACE {
@@ -383,7 +391,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             usage: t.usage.clone(),
         },
     )?;
-    if !t.holds()? {
+    if super::desktop_question::recheck(k, &t.run)? || !t.holds()? {
         let (session, why) = match &result {
             Ok(e) => (e.session.as_deref(), "This work was stopped."),
             Err(_) if model_chat => (None, "This work was stopped."),
@@ -580,6 +588,12 @@ impl Turn<'_> {
         let run = self.k.db().write_as(&self.ctx.actor.to_string(), |tx| {
             if !super::holds(tx, &self.run.id, self.run.turn)? {
                 return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            if self.run.desktop_question.is_some()
+                && super::desktop_question::stop_if_revoked(self.k, tx, &get(tx, &self.run.id)?)?
+            {
+                self.count(tx)?;
+                return get(tx, &self.run.id);
             }
             self.count(tx)?;
             deliver(tx, &self.run, delivered)?;

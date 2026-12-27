@@ -754,6 +754,7 @@ impl Kernel {
             authenticated_device: None,
             remote: false,
             model_request: None,
+            desktop_question: None,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -795,6 +796,8 @@ pub struct Ctx {
     remote: bool,
     /// The request bound by the OpenAI-compatible transport, never by operation input.
     model_request: Option<String>,
+    /// Set by the desktop dashboard operation after checking the installed grant.
+    desktop_question: Option<String>,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -810,6 +813,15 @@ pub struct Ctx {
     held: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Ctx {
+    pub fn with_desktop_question(mut self, key: String) -> Self {
+        self.desktop_question = Some(key);
+        self
+    }
+
+    pub fn desktop_question(&self) -> Option<&str> {
+        self.desktop_question.as_deref()
+    }
+
     pub fn with_model_request(mut self, request: String) -> Self {
         self.model_request = Some(request);
         self

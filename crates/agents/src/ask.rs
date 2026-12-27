@@ -13,6 +13,7 @@ use crate::run::{self, Run, RunKind, RunState};
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Op, Result, Setup};
 use chausar_providers::{Choice, ProviderHub};
+use chausar_server::desktop_questions as desktop;
 use rusqlite::OptionalExtension;
 use schemars::JsonSchema;
 use serde::de::Error as _;
@@ -123,9 +124,23 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
         _ => None,
     };
     let keyed = i.key.is_some();
+    let desktop_key = i.key.as_deref().filter(|key| desktop::reserved_key(key));
+    let desktop_range = if let Some(key) = desktop_key {
+        if !c.is_host_owner() || c.desktop_question() != desktop_key {
+            return Err(desktop::unavailable());
+        }
+        let (launcher, scope) = desktop::bound_scope(key).ok_or_else(desktop::unavailable)?;
+        Some(desktop::key_range(launcher, scope))
+    } else {
+        None
+    };
     let tools =
         only::narrow(only::checked(i.tools.clone())?, caller.as_ref().and_then(|c| c.tools.as_deref()));
     let run = c.write(|tx| {
+        if let Some(key) = desktop_key {
+            let check = c.k.ext::<desktop::Check>().ok_or_else(desktop::unavailable)?;
+            check.0(&c.k, tx, &ws, key)?;
+        }
         let a = match i.agent_id.as_deref().filter(|a| !a.is_empty()) {
             Some(a) => crate::access::find(tx, &ws, a)?,
             None => agent::lead(tx, &ws)?,
@@ -154,6 +169,15 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
         } else {
             None
         };
+        if let Some((first, last)) = &desktop_range {
+            let sql = format!(
+                "SELECT 1 FROM runs WHERE workspace_id=? AND kind='ask' AND key>=? AND key<? AND state IN {} LIMIT 1",
+                run::OPEN,
+            );
+            if tx.prepare_cached(&sql)?.exists([ws.as_str(), first.as_str(), last.as_str()])? {
+                return Err(Error::new(Code::Conflict, "This desktop page is already waiting for an answer."));
+            }
+        }
         incoming::admit(&c.k, tx, &ws, &a.id, &c.actor)?;
         let title = i.title.clone().unwrap_or_else(|| brief(&prompt, 80));
         let conv = match &i.conversation_id {

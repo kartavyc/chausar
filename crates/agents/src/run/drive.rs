@@ -101,6 +101,9 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
             Err(e) if e.code == Code::NotFound => return Ok(()),
             Err(e) => return Err(e),
         };
+        if super::desktop_question::recheck(k, &run)? {
+            return Ok(());
+        }
         if run.state.is_open() && !k.db().read(|db| crate::access::of_run(db, id))?.is_empty() {
             let stopped = k.db().write(|tx| {
                 let live = get(tx, id)?;
@@ -320,11 +323,15 @@ pub fn cut(tx: &Tx, run: &Run, why: &str) -> Result<()> {
 
 /// Pick up after a stop or crash, and cancel work in memory when its run is stopped.
 pub fn recover(k: &Kernel) -> Result<()> {
-    let open = k
-        .db()
-        .read(|c| many(c, "state IN ('working','checking','waiting','queued') ORDER BY created_at", []))?;
+    let open = k.db().read(|c| many(c, &format!("state IN {} ORDER BY created_at", super::OPEN), []))?;
     for run in open {
+        if run.state == RunState::Blocked && run.desktop_question.is_none() {
+            continue;
+        }
         k.db().write(|tx| {
+            if super::desktop_question::stop_if_revoked(k, tx, &run)? {
+                return Ok(());
+            }
             match run.state {
                 RunState::Working | RunState::Checking => {
                     if run.resumes >= MAX_RESUMES {
@@ -370,8 +377,20 @@ pub fn recover(k: &Kernel) -> Result<()> {
     let Some(live) = k.ext::<Live>() else { return Ok(()) };
     tokio::spawn(async move {
         let stopping = k.stopping();
+        let watch_grants = k.ext::<chausar_server::desktop_questions::Check>().is_some();
+        let mut grants = tokio::time::interval(std::time::Duration::from_secs(1));
+        grants.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            let e = tokio::select! { e = events.recv() => e, _ = stopping.cancelled() => return };
+            let e = tokio::select! {
+                e = events.recv() => e,
+                _ = stopping.cancelled() => return,
+                _ = grants.tick(), if watch_grants => {
+                    if let Err(error) = super::desktop_question::cancel_revoked(&k) {
+                        tracing::warn!(?error, "could not recheck desktop page questions");
+                    }
+                    continue;
+                }
+            };
             match e {
                 Ok(e) if e.topic == "runs" && e.data["to"] == RunState::Stopped.as_str() => {
                     live.cancel(&e.entity_id)

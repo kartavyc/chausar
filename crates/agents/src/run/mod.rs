@@ -9,6 +9,7 @@ mod check_in;
 mod codex;
 pub(crate) mod delays;
 mod deliverables;
+mod desktop_question;
 pub mod drive;
 pub mod flow;
 pub mod goal;
@@ -156,6 +157,8 @@ pub struct Run {
     pub actor: Actor,
     #[serde(skip)]
     pub(crate) side_approval: Option<String>,
+    #[serde(skip)]
+    pub(crate) desktop_question: Option<String>,
     pub created_at: Ms,
     pub started_at: Option<Ms>,
     pub ended_at: Option<Ms>,
@@ -229,6 +232,9 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         error: opt(r, "error")?,
         actor: json_col(r, "actor")?,
         side_approval: crate::side_work::approval_key(kind, r.get("key")?),
+        desktop_question: r
+            .get::<_, Option<String>>("key")?
+            .filter(|key| kind == RunKind::Ask && chausar_server::desktop_questions::reserved_key(key)),
         created_at: r.get("created_at")?,
         started_at: r.get("started_at")?,
         ended_at: r.get("ended_at")?,

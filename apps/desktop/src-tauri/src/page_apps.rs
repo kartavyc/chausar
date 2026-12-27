@@ -1,6 +1,7 @@
 //! The local registry is the authority for individual installed copies. Only the
 //! native window label selects a grant; the page has no credential or command bridge.
 mod launcher;
+mod questions;
 mod registry;
 
 use crate::engine::Engine;
@@ -46,7 +47,6 @@ pub struct Windows(Mutex<BTreeMap<String, Arc<Mutex<Session>>>>);
 #[derive(Default)]
 struct Session {
     deferred: BTreeSet<Ability>,
-    run: Option<String>,
 }
 
 impl Session {
@@ -377,52 +377,60 @@ pub async fn desktop_page_window(
             }
             WindowRequest::Ask { question, request_id } => {
                 if !grant.approved.contains(&Ability::Ask)
-                    || session.run.is_some()
                     || request_id.len() != 32
                     || !request_id.bytes().all(|c| c.is_ascii_hexdigit())
                 {
                     return Err(FAILED);
                 }
-                let answer = call(
+                call(
                     &engine,
                     &grant.workspace,
                     "dashboards.desktop_ask",
                     json!({"target": grant.input(), "question": question, "key": format!("{id}:{request_id}")}),
                 )
                 .map_err(|_| FAILED)?;
-                session.run = Some(answer["run_id"].as_str().ok_or(FAILED)?.to_owned());
             }
             WindowRequest::View | WindowRequest::Status => {}
         }
         let mut answer = Value::Null;
-        let mut pending = session.run.is_some();
+        let mut pending = false;
         let mut waiting = false;
-        if let Some(run) = &session.run {
-            let result = call(&engine, &grant.workspace, "runs.get", json!({"id": run}))?;
-            check(&grant, false)?;
-            match result["state"].as_str() {
-                Some("waiting") => waiting = true,
-                Some("done") => {
-                    pending = false;
-                    answer = json!({"text": result["result"].as_str().unwrap_or_default()});
+        if grant.approved.contains(&Ability::Ask) {
+            let result = call(
+                &engine,
+                &grant.workspace,
+                "dashboards.desktop_question",
+                json!({"target": grant.input(), "launcher": id}),
+            )?;
+            if !result.is_null() {
+                check(&grant, false)?;
+                let current = registry.read(id)?;
+                if current.scope != grant.scope || !current.approved.contains(&Ability::Ask) {
+                    return Err(UNAVAILABLE);
                 }
-                Some("stopped" | "failed" | "blocked" | "over_budget" | "interrupted") => {
-                    pending = false;
-                    answer = json!({"failed": true});
+                match result["state"].as_str() {
+                    Some("done") => {
+                        answer = json!({"text": result["text"].as_str().unwrap_or_default()});
+                        let first_seen = result["run_id"].as_str().is_some_and(|run| {
+                            questions::claim_notice(&registry, run).unwrap_or(false)
+                        });
+                        if first_seen && current.approved.contains(&Ability::Notify) {
+                            let notice = if grant.hindi {
+                                "आपके सवाल का जवाब तैयार है।"
+                            } else {
+                                "The answer to your question is ready."
+                            };
+                            crate::notify::page_answer(app, notice);
+                        }
+                    }
+                    Some("stopped" | "failed" | "over_budget") => answer = json!({"failed": true}),
+                    Some("waiting" | "blocked") => {
+                        pending = true;
+                        waiting = true;
+                    }
+                    _ => pending = true,
                 }
-                _ => {}
             }
-        }
-        if !pending && !answer.is_null() {
-            if answer["failed"] != true && grant.approved.contains(&Ability::Notify) {
-                let notice = if grant.hindi {
-                    "आपके सवाल का जवाब तैयार है।"
-                } else {
-                    "The answer to your question is ready."
-                };
-                crate::notify::page_answer(app, notice);
-            }
-            session.run = None;
         }
         Ok(json!({
             "title": grant.title, "hindi": grant.hindi, "html": view["html"],

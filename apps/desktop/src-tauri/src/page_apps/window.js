@@ -84,7 +84,8 @@ function show(result) {
   el("page").hidden = !available;
   el("question").disabled = result.pending;
   el("send").disabled = result.pending;
-  if (result.answer) shownAnswer = result.answer.failed ? t.failed : (result.answer.text || t.noAnswer);
+  if (result.ask !== "allowed") shownAnswer = "";
+  else if (result.answer) shownAnswer = result.answer.failed ? t.failed : (result.answer.text || t.noAnswer);
   text("answer", result.waiting ? t.waiting : result.pending ? t.pending : shownAnswer);
   text("records", t.records);
   el("records").hidden = !available || !result.recordsOmitted;

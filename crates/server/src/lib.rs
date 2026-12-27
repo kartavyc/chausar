@@ -11,6 +11,7 @@
 mod account;
 mod audit_forwarding;
 pub use account::desktop_scope as desktop_account_scope;
+pub mod desktop_questions;
 pub mod devices;
 mod follow_ups;
 pub mod guard;

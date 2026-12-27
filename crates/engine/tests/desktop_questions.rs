@@ -1,0 +1,205 @@
+//! Offline launcher questions through the same dashboard and agent operations as the native shell.
+use chausar_kernel::{Clock, Code, Ctx, Home, Kernel, base, testkit};
+use chausar_providers::testkit::{Scripted, Step, answer, module};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+
+const REQUEST: &str = "00000000000000000000000000000001";
+
+fn open(home: Home, provider: Arc<Scripted>) -> Kernel {
+    testkit::open(
+        home,
+        Clock::manual(testkit::START),
+        vec![
+            Box::new(chausar_server::ServerModule::default()),
+            Box::new(module(provider)),
+            Box::new(chausar_agents::Agents),
+            Box::new(chausar_dashboards::Dashboards),
+        ],
+    )
+}
+
+struct Launch {
+    id: String,
+    target: Value,
+}
+
+impl Launch {
+    async fn install(c: &Ctx) -> Self {
+        let board = c
+            .call(
+                "dashboards.save",
+                json!({"title": "Example board", "pages":[{"id":"first","title":"First page","widgets":[{"kind":"text","title":"Note","options":{"text":"Synthetic page"}}]}]}),
+            )
+            .await
+            .unwrap();
+        let mut target = json!({"id": board["id"], "page": "first", "version": board["version"]});
+        let view = c.call("dashboards.desktop_page", json!({"target":target,"render":false})).await.unwrap();
+        let id = view["launcher"].as_str().unwrap().to_owned();
+        target["scope"] = view["scope"].clone();
+        Self { id, target }
+    }
+
+    fn file(&self, k: &Kernel) -> std::path::PathBuf {
+        k.home().dir("desktop-pages").unwrap().join(format!("{}.json", self.id))
+    }
+
+    fn approve(&self, c: &Ctx, abilities: &[&str]) {
+        std::fs::write(
+            self.file(&c.k),
+            json!({
+                "id": self.id, "workspace": c.workspace().unwrap(), "target": {
+                    "id": self.target["id"], "page": self.target["page"], "version": self.target["version"]
+                }, "scope": self.target["scope"], "approved": abilities
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    async fn ask(&self, c: &Ctx, request: &str) -> chausar_kernel::Result<Value> {
+        c.call(
+            "dashboards.desktop_ask",
+            json!({"target": self.target, "question": "What changed?", "key": format!("{}:{request}", self.id)}),
+        )
+        .await
+    }
+
+    async fn status(&self, c: &Ctx) -> chausar_kernel::Result<Value> {
+        c.call("dashboards.desktop_question", json!({"target": self.target, "launcher": self.id})).await
+    }
+}
+
+async fn until(mut ready: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !ready() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the engine settles the question");
+}
+
+fn state(k: &Kernel, id: &Value) -> chausar_agents::run::RunState {
+    k.db().read(|db| Ok(chausar_agents::run::get(db, id.as_str().unwrap())?.state)).unwrap()
+}
+
+#[tokio::test]
+async fn revoked_or_switched_launcher_does_not_reach_the_provider_after_restart() {
+    for revoke in [true, false] {
+        let home = testkit::temp_home();
+        let provider = Scripted::echo();
+        let k = open(home.clone(), provider.clone());
+        let c = testkit::owner(&k);
+        let launch = Launch::install(&c).await;
+        launch.approve(&c, &["ask", "notify"]);
+        let run = launch.ask(&c, REQUEST).await.unwrap();
+        if revoke {
+            std::fs::remove_file(launch.file(&k)).unwrap();
+        } else {
+            k.db()
+                .write(|tx| base::set_setting(tx, "account:desktop_revision", &json!("synthetic next host")))
+                .unwrap();
+        }
+
+        k.shutdown().await;
+        let k = open(home, provider.clone());
+        k.start().await.unwrap();
+        let c = testkit::owner(&k);
+        assert_eq!(state(&k, &run["run_id"]), chausar_agents::run::RunState::Stopped);
+        assert_eq!(launch.status(&c).await.unwrap_err().code, Code::NotFound);
+        assert_eq!(launch.ask(&c, REQUEST).await.unwrap_err().code, Code::NotFound);
+        assert!(provider.seen().is_empty());
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn legacy_pending_question_cannot_borrow_the_current_grant() {
+    let home = testkit::temp_home();
+    let provider = Scripted::echo();
+    let k = open(home.clone(), provider.clone());
+    let c = testkit::owner(&k);
+    let launch = Launch::install(&c).await;
+    launch.approve(&c, &["ask"]);
+    let run = launch.ask(&c, REQUEST).await.unwrap();
+    // Legacy runs persisted the launch and request IDs without an account or page revision.
+    k.db()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE runs SET key=? WHERE id=?",
+                [&format!("{}:{REQUEST}", launch.id), run["run_id"].as_str().unwrap()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    k.shutdown().await;
+
+    let k = open(home, provider.clone());
+    k.start().await.unwrap();
+    assert_eq!(state(&k, &run["run_id"]), chausar_agents::run::RunState::Stopped);
+    assert!(launch.status(&testkit::owner(&k)).await.unwrap().is_null());
+    assert!(provider.seen().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn recovers_the_same_authorized_question_and_rejects_extra_authority() {
+    let home = testkit::temp_home();
+    let provider = Scripted::new([answer("One local answer.")]);
+    let k = open(home.clone(), provider.clone());
+    let c = testkit::owner(&k);
+    let launch = Launch::install(&c).await;
+    launch.approve(&c, &["notify"]);
+    assert_eq!(launch.ask(&c, REQUEST).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(launch.status(&c).await.unwrap_err().code, Code::NotFound);
+    launch.approve(&c, &["ask"]);
+    let run = launch.ask(&c, REQUEST).await.unwrap();
+    assert_eq!(launch.ask(&c, REQUEST).await.unwrap()["run_id"], run["run_id"]);
+    let other_request = "00000000000000000000000000000002";
+    assert_eq!(launch.ask(&c, other_request).await.unwrap_err().code, Code::Conflict);
+    let scope = launch.target["scope"].as_str().unwrap();
+    let reserved = chausar_server::desktop_questions::key(&launch.id, scope, other_request);
+    assert_eq!(
+        c.call("agents.ask", json!({"prompt":"Another question", "key":reserved, "tools":["*"]}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::NotFound,
+    );
+
+    k.shutdown().await;
+    let k = open(home, provider.clone());
+    let c = testkit::owner(&k);
+    let pending = launch.status(&c).await.unwrap();
+    assert_eq!(pending["state"], "queued");
+    assert_eq!(pending["run_id"], run["run_id"]);
+    k.start().await.unwrap();
+    until(|| state(&k, &run["run_id"]) == chausar_agents::run::RunState::Done).await;
+    let answer = launch.status(&c).await.unwrap();
+    assert_eq!(answer["run_id"], run["run_id"]);
+    assert_eq!(answer["text"], "One local answer.");
+    assert_eq!(provider.seen().len(), 1);
+    let seen = provider.last().unwrap();
+    assert!(seen.tools.is_empty());
+    assert!(!seen.own_tools && !seen.had_mcp);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn revocation_stops_an_active_question_with_no_window_polling() {
+    let home = testkit::temp_home();
+    let provider = Scripted::new([Step::Hang]);
+    let k = open(home, provider.clone());
+    k.start().await.unwrap();
+    let c = testkit::owner(&k);
+    let launch = Launch::install(&c).await;
+    launch.approve(&c, &["ask"]);
+    let run = launch.ask(&c, REQUEST).await.unwrap();
+    until(|| !provider.seen().is_empty()).await;
+    std::fs::remove_file(launch.file(&k)).unwrap();
+    until(|| state(&k, &run["run_id"]) == chausar_agents::run::RunState::Stopped).await;
+    assert_eq!(launch.status(&c).await.unwrap_err().code, Code::NotFound);
+    k.shutdown().await;
+}

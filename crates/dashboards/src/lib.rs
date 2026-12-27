@@ -366,12 +366,12 @@ impl Module for Dashboards {
             reader_state::erase_account,
         )));
         s.job(SNAPSHOT_JOB, SnapshotJob);
+        desktop_page::register(s);
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
         reports::register(o);
         reader_state::register(o);
-        desktop_page::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {

@@ -683,6 +683,8 @@ export const hi: Words = {
     'आप "{title}" इस्तेमाल नहीं कर सकते। मालिक ने आपको यह टूल नहीं दिया है।',
   "{e}. Allowed types: stack, row, text, stat, table, chart, list, form, button, image, progress, badge.":
     "{e}। मान्य प्रकार: stack, row, text, stat, table, chart, list, form, button, image, progress, badge.",
+  "This desktop page is already waiting for an answer.":
+    "यह डेस्कटॉप पेज पहले से जवाब का इंतज़ार कर रहा है।",
   "{name} is already waiting for this work.": "{name} पहले से इस काम का इंतज़ार कर रहा है।",
   "{name} is archived.": "{name} संग्रह में है।",
   "{name} is not taking messages now.": "{name} अभी संदेश नहीं ले रहा।",

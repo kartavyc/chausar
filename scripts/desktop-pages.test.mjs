@@ -10,7 +10,7 @@ const root = new URL(
 );
 const read = (name) => readFileSync(new URL(name, root), "utf8");
 
-function windowFixture() {
+function windowFixture(initial) {
   const map = new Map();
   const element = () => ({
     dataset: {},
@@ -70,7 +70,7 @@ function windowFixture() {
     ask: "undecided",
     notify: "undecided",
   };
-  replies.push(state);
+  replies.push({ ...state, ...initial });
   runInNewContext(read("window.js"), context);
   return { el, state, document, calls, replies, tick: () => tick() };
 }
@@ -170,4 +170,26 @@ test("an uncertain question can be retried under the same request ID", async () 
   assert.deepEqual(calls.at(-1).request, first);
   assert.equal(el("question").value, "");
   assert.equal(el("question").disabled, true);
+});
+
+test("a reopened window follows its existing question without asking again", async () => {
+  const { el, calls, replies, state, tick } = windowFixture({
+    ask: "allowed",
+    notify: "allowed",
+    pending: true,
+  });
+  await settle();
+  assert.equal(el("question").disabled, true);
+  assert.equal(el("answer").textContent, "Waiting for an answer…");
+  replies.push({ ...state, ask: "allowed", notify: "allowed", answer: { text: "Recovered answer" } });
+  tick();
+  await settle();
+  assert.equal(el("answer").textContent, "Recovered answer");
+  assert.deepEqual(calls.map(({ request }) => request.kind), ["view", "status"]);
+
+  replies.push(state);
+  tick();
+  await settle();
+  assert.equal(el("answer").textContent, "");
+  assert.equal(el("answer").hidden, true);
 });

@@ -96,14 +96,30 @@ async fn shows_only_one_exact_page_and_refuses_ambient_or_stale_access() {
     assert_eq!(view(&c, &target, true).await.unwrap_err().code, Code::NotFound);
 }
 
+fn install_question_grant(c: &Ctx, target: &Value) {
+    let root = c.k.home().dir("desktop-pages").unwrap();
+    let id = "pageapp_00000000000000000000000000000001";
+    std::fs::write(
+        root.join(format!("{id}.json")),
+        json!({
+            "id": id, "workspace": c.workspace().unwrap(), "target": {
+                "id": target["id"], "page": target["page"], "version": target["version"]
+            }, "scope": target["scope"], "approved": ["ask"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
 #[tokio::test]
 async fn checks_the_account_scope_inside_the_question_write() {
     let (k, c, mut target) = start().await;
     grant(&c, &mut target).await;
+    install_question_grant(&c, &target);
     assert_eq!(
         c.call(
             "dashboards.desktop_ask",
-            json!({"target": target, "question": "change the scope before writing", "key": "test-first"})
+            json!({"target": target, "question": "change the scope before writing", "key": "pageapp_00000000000000000000000000000001:00000000000000000000000000000001"})
         )
         .await
         .unwrap_err()
@@ -115,10 +131,11 @@ async fn checks_the_account_scope_inside_the_question_write() {
 
     target.as_object_mut().unwrap().remove("scope");
     grant(&c, &mut target).await;
+    install_question_grant(&c, &target);
     let answer = c
         .call(
             "dashboards.desktop_ask",
-            json!({"target": target, "question": "Fresh question", "key": "test-second"}),
+            json!({"target": target, "question": "Fresh question", "key": "pageapp_00000000000000000000000000000001:00000000000000000000000000000002"}),
         )
         .await
         .unwrap();

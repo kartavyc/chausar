@@ -1,7 +1,10 @@
 //! The packaged shell asks for one page, under the host owner's authority. Its
 //! launcher and isolated window hold neither an engine credential nor a general API.
+mod questions;
+
 use crate::{data, doc::Doc, hash, render, store};
-use chausar_kernel::{Code, Ctx, Error, Kernel, Op, Result, base, new_id, op::Registry};
+use chausar_kernel::{Code, Ctx, Error, Kernel, Op, Result, Setup, base, new_id};
+use chausar_server::desktop_questions as desktop;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -136,31 +139,37 @@ async fn view(c: Ctx, i: View) -> Result<ViewResult> {
     })
 }
 
-pub(super) fn register(o: &mut Registry) {
+pub(super) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(desktop::Check(questions::check_run)));
+    let o = &mut s.ops;
+    o.add(
+        Op::read("dashboards.desktop_question", "Read the desktop page question").ui_only().owner_only(),
+        questions::status,
+    );
     o.add(Op::read("dashboards.desktop_page", "Read one desktop page").ui_only(), view);
     o.add(
         Op::write("dashboards.desktop_ask", "Ask about one desktop page").ui_only(),
         |c: Ctx, i: Ask| async move {
             let ws = host(&c)?.to_owned();
             let question = i.question.trim();
-            if i.target.scope.is_none()
-                || question.is_empty()
-                || question.chars().count() > 2000
-                || i.key.len() > 90
-                || i.key.is_empty()
-            {
+            if question.is_empty() || question.chars().count() > 2000 {
                 return Err(unavailable());
             }
-            let (_, _, page) = c.read(|db| checked(&c.k, db, &ws, &i.target))?;
+            let (launcher, request) = desktop::request_parts(&i.key).ok_or_else(unavailable)?;
+            let scope = i.target.scope.as_deref().ok_or_else(unavailable)?;
+            let page = c.read(|db| questions::authorized(&c.k, db, &ws, launcher, &i.target))?;
+            let key = desktop::key(launcher, scope, request);
             let k = c.k.clone();
-            let id = i.target.id.clone();
-            c.with_write_check(move |db| checked(&k, db, &ws, &i.target).map(|_| ()))
+            let id = i.target.id;
+            let binding = key.clone();
+            c.with_desktop_question(binding.clone())
+                .with_write_check(move |db| questions::check_run(&k, db, &ws, &binding))
                 .call(
                     "agents.ask",
                     json!({
                         "about": {"type": "dashboard", "id": id},
                         "prompt": question,
-                        "key": i.key,
+                        "key": key,
                         "context": {"page": page.title},
                         "tools": [],
                         "background": true,
