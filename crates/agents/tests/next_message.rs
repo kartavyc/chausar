@@ -31,7 +31,7 @@ async fn turn(d: &Desk, chat: &str, words: &str) -> Value {
     json!({"conversation_id":chat,"question_id":sent["message_id"],"reply_id":reply["id"]})
 }
 
-fn jobs(d: &Desk, state: &str) -> usize {
+fn jobs(d: &Desk, state: &str) -> i64 {
     d.k.db()
         .read(|db| {
             Ok(db.query_row(
@@ -43,7 +43,7 @@ fn jobs(d: &Desk, state: &str) -> usize {
         .unwrap()
 }
 
-async fn finished(d: &Desk, n: usize) {
+async fn finished(d: &Desk, n: i64) {
     testkit::eventually("sample jobs ended", || jobs(d, "done") == n).await;
 }
 
