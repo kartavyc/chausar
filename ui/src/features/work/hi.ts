@@ -1,5 +1,15 @@
 import { notesHi } from "./notes-hi";
 export const hi = {
+  "Set-aside settings": "काम अलग रखने की सेटिंग",
+  "Set-aside tasks": "अलग रखे गए काम",
+  "Task set aside": "काम अलग रखा गया है",
+  "Set aside quiet tasks automatically": "लंबे समय से अछूते काम अपने आप अलग रखें",
+  "Once a day, move to-do tasks untouched for two weeks to Set-aside tasks. Scheduled follow-ups, open approvals and jobs in progress stay on the board.":
+    "दिन में एक बार, दो हफ़्तों से अछूते काम अलग रखे जाते हैं। तय फ़ॉलो-अप, बाकी मंज़ूरियाँ और चल रहे काम बोर्ड पर रहते हैं।",
+  "Open a set-aside task to see its history or restore it to the board.":
+    "अलग रखा गया काम खोलकर उसका इतिहास देख सकते हैं या उसे बोर्ड पर वापस ला सकते हैं।",
+  "No matching set-aside tasks": "अलग रखे गए कामों में कोई मेल नहीं मिला",
+  "Restore to board": "बोर्ड पर वापस लाएँ",
   "Follow-up tasks": "अगले काम",
   "Review result": "नतीजा जाँचें",
   "Check the problem": "दिक्कत देखें",

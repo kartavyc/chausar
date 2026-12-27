@@ -83,6 +83,7 @@ fn give(c: &Ctx, tx: &Tx, task: Task, to: Option<ResponsiblePerson>) -> Result<T
     if current == next {
         return Ok(task);
     }
+    super::set_aside::restore(tx, ws, &task.id)?;
     // A revision is a comparison value, not a record id that other members
     // should be able to look up in the event log.
     let revision = uuid::Uuid::now_v7().simple().to_string();

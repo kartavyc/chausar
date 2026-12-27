@@ -418,6 +418,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("suppressions", Data),
     ("task_links", Data),
     ("task_people", THIS_COMPUTER),
+    ("task_set_aside", Data),
     ("tasks", Power("due_at: tasks that start an agent when due", Asleep)),
     ("terminals", Stays { why: "Terminals and programs running on this computer.", shown: true }),
     ("transfer_arrived", ENGINE),

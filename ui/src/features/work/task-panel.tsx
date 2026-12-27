@@ -1,4 +1,4 @@
-import { useAction, useOp } from "@/engine";
+import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Facts, List, Load, Markdown, Row, Section, StateIcon, StateLabel, Time, date } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
@@ -13,18 +13,22 @@ import { FollowUps } from "./follow-ups";
 import { taskReview, taskSnapshot, useTaskTeam } from "./review";
 import { useMay } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
+import { setAsideAt } from "./set-aside";
 
 /** One task: what was asked, how it went, the proof, and what can be done with it now. */
 export default function TaskPanel({ id }: PanelProps) {
   const task = useOp("tasks.get", { id }, { topics: ["runs"] });
   const update = useAction("tasks.update");
   const again = useAction("tasks.handoff");
+  const restore = useAction("tasks.restore_set_aside");
   // A viewer sees the task and changes nothing.
   const may = useMay("tasks.update");
   const delegate = useMay("tasks.handoff");
   const { source, current, eligible } = useTaskTeam(task.data);
   const viewProgress = useMay("runs.get");
-  const pending = again.isPending || update.isPending;
+  const mayRestore = useMay("tasks.restore_set_aside");
+  const hasRestore = useHas("tasks.restore_set_aside");
+  const pending = again.isPending || update.isPending || restore.isPending;
   return (
     <Panel title={t("Task")} tabTitle={!task.error ? task.data?.title : null}>
       <Load query={task}>
@@ -33,11 +37,12 @@ export default function TaskPanel({ id }: PanelProps) {
           const canStart = delegate && eligible && x.state === "todo";
           const retry = x.agent_id ? delegate && eligible : may;
           const ready = !x.waiting_for?.length;
+          const parked = setAsideAt(x) != null;
           return (
             <>
               <h3 className="text-lg font-semibold text-balance">{x.title}</h3>
               <div className="mb-5 mt-1.5 text-sm">
-                <StateLabel state={x.state} words={taskWords} />
+                {parked ? t("Task set aside") : <StateLabel state={x.state} words={taskWords} />}
               </div>
               {x.problem && (!x.waiting_for?.length || !isDependencyProblem(x.problem)) && (
                 <p className="mb-5 rounded-md bg-inner px-3 py-2.5">{taskProblem(x.problem)}</p>
@@ -45,6 +50,11 @@ export default function TaskPanel({ id }: PanelProps) {
               <FollowUps key={`links-${x.id}`} id={x.id} />
               <Prerequisites key={`needs-${x.id}`} task={x} />
               <div className="mb-6 flex flex-wrap gap-2">
+                {parked && hasRestore && mayRestore && (
+                  <Button kind="primary" busy={restore.isPending} onClick={() => restore.mutate({ id })}>
+                    {t("Restore to board")}
+                  </Button>
+                )}
                 {ready && ((retry && (over || x.state === "stuck")) || canStart) && (
                   <Button
                     kind={x.state === "stuck" || x.state === "failed" ? "primary" : "plain"}

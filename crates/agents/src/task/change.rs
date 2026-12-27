@@ -36,6 +36,7 @@ pub fn update(tx: &Tx, ws: &str, actor: &Actor, i: TaskUpdate) -> Result<Task> {
     if let Some(expected) = &i.expected {
         expected.check(&t)?;
     }
+    super::set_aside::restore(tx, ws, &t.id)?;
     // The one doing it cannot declare itself done past its own check.
     let own = actor.run_id().is_some() && actor.run_id() == t.run_id.as_deref();
     if own && (i.event.is_some() || i.criteria.is_some() || i.outcome.is_some()) {
@@ -228,12 +229,16 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
     };
     let t = in_workspace(tx, ws, &id)?;
     may_change(tx, actor, &t)?;
+    super::set_aside::restore(tx, ws, &t.id)?;
     super::chat_follow_ups::discard(tx, &t.id)?;
     assign(tx, ws, &t, &who.id)?;
     let more = i.brief.filter(|b| !b.trim().is_empty());
     let (mine, hand) = (Hand::of(tx, actor)?, t.hand());
     let hand = if more.is_some() { hand.rewritten_by(&mine) } else { hand.set_going_by(&mine) };
-    tx.execute("UPDATE tasks SET hand=? WHERE id=?", [&serde_json::to_string(&hand)?, &t.id])?;
+    tx.execute(
+        "UPDATE tasks SET hand=?,updated_at=? WHERE id=?",
+        params![serde_json::to_string(&hand)?, tx.now, t.id],
+    )?;
     if let Some(p) = &parent {
         tx.execute("UPDATE tasks SET parent_run_id=? WHERE id=?", [&p.id, &t.id])?;
         waits::on(tx, p, WaitKind::Task, &format!("task:{id}"), &t.title, None)?;

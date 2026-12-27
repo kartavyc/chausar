@@ -118,6 +118,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 19, sql: access::MIGRATION },
             Migration { module: "agents", version: 20, sql: include_str!("conversation/limits.sql") },
             Migration { module: "agents", version: 21, sql: include_str!("task/chat_follow_ups.sql") },
+            Migration { module: "agents", version: 22, sql: include_str!("task/set_aside.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
@@ -194,6 +195,7 @@ impl Module for Agents {
 fn settle_in(k: &Kernel, ws: &str) -> Result<()> {
     k.db().write(|tx| {
         agent::lead(tx, ws)?;
+        task::set_aside::schedule(tx, ws)?;
         memory::schedule(tx, ws)
     })
 }

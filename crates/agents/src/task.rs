@@ -26,6 +26,7 @@ mod handoff;
 mod ops;
 mod people;
 mod routing;
+pub(crate) mod set_aside;
 pub use change::{delegate, delete, update};
 pub(crate) use ops::register;
 pub use ops::{TaskCreate, TaskDelegate, TaskUpdate, TasksList};
@@ -93,6 +94,9 @@ pub struct Task {
     pub created_at: Ms,
     pub ended_at: Option<Ms>,
     pub updated_at: Ms,
+    /// When the task was set aside on the Work board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_aside_at: Option<Ms>,
     /// Everyone who wrote it, changed its words or set it going.
     #[serde(skip)]
     hand: Option<Hand>,
@@ -152,6 +156,7 @@ fn load(c: &Connection, r: &Row) -> Result<Task> {
         created_at: r.get("created_at")?,
         ended_at: r.get("ended_at")?,
         updated_at: r.get("updated_at")?,
+        set_aside_at: set_aside::date(c, &id)?,
         hand: r.get::<_, Option<String>>("hand")?.map(|s| serde_json::from_str(&s)).transpose()?,
         id,
     })
@@ -194,6 +199,7 @@ fn link(tx: &Tx, ws: &str, id: &str, needs: &[String]) -> Result<()> {
                 .recovery("Remove one of the links."));
         }
         tx.execute("INSERT OR IGNORE INTO task_links(task_id,needs_id) VALUES(?,?)", [id, n])?;
+        set_aside::restore(tx, ws, n)?;
     }
     Ok(())
 }
@@ -264,6 +270,7 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
     let t = get(tx, id)?;
     let agent_id = t.agent_id.clone().ok_or_else(|| Error::invalid("Choose who should do it first."))?;
     routing::check(tx, &t.workspace_id, t.about.as_ref(), Some(&agent_id), None)?;
+    set_aside::restore(tx, &t.workspace_id, id)?;
     // Changing who owns a stuck task does not waive its prerequisites.
     if !needs_met(tx, id)? {
         if t.state == TaskState::Todo {

@@ -5,9 +5,12 @@ import { useQueryValue } from "@/shell/router";
 import { t } from "@/i18n";
 import { Button, SearchField, Select } from "@/kit";
 
+type WorkFocus = TaskFocus | "set_aside";
+
 export function useTaskSearch(agent?: string, conversation?: string) {
   const [search, setSearch] = useState("");
   const mine = useHas("tasks.people");
+  const canViewSetAside = useHas("tasks.restore_set_aside");
   const options = [
     { value: "all", label: t("All tasks") },
     ...(mine ? [{ value: "mine" as const, label: t("Mine") }] : []),
@@ -16,22 +19,34 @@ export function useTaskSearch(agent?: string, conversation?: string) {
     { value: "needs_help", label: t("Needs your help") },
     { value: "unassigned", label: t("Unassigned") },
     { value: "finished", label: conversation ? t("Finished") : t("Finished or dropped") },
-  ] satisfies { value: TaskFocus; label: string }[];
+    ...(!conversation && canViewSetAside
+      ? [{ value: "set_aside" as const, label: t("Set-aside tasks") }]
+      : []),
+  ] satisfies { value: WorkFocus; label: string }[];
   const [filter, setFilter] = useQueryValue("focus");
   const [inChat, setInChat] = useState<TaskFocus>("all");
   const focus = conversation ? inChat : (options.find(({ value }) => value === filter)?.value ?? "all");
+  const setAside = focus === "set_aside";
   const [page, go] = useState({ agent, conversation, offset: 0 });
   const offset = page.agent === agent && page.conversation === conversation ? page.offset : 0;
   const move = (next: number) => go({ agent, conversation, offset: next });
   const tasks = useOp(
     "tasks.board",
-    { agent_id: agent, conversation_id: conversation, focus, search, offset },
+    {
+      agent_id: agent,
+      conversation_id: conversation,
+      focus: setAside ? "all" : focus,
+      search,
+      offset,
+      ...(setAside ? { set_aside: true } : {}),
+    },
     { topics: ["agents", "runs", "devices"] },
   );
   const results = tasks.data;
   const filtered = !!(search || agent || focus !== "all" || offset);
   return {
     tasks,
+    setAside,
     filtered,
     overview: !search && focus === "all" && !offset && tasks.isSuccess ? results : undefined,
     controls: (

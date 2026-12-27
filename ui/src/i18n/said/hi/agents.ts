@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can manage set-aside tasks.": "सिर्फ़ मालिक अलग रखे गए काम सँभाल सकते हैं।",
+  "See automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग देखें",
+  "Change automatic task set-aside settings": "काम अपने आप अलग रखने की सेटिंग बदलें",
+  "Restore a task to the Work board": "काम को बोर्ड पर वापस लाएँ",
   "Review a local file request": "स्थानीय फ़ाइल का अनुरोध देखें",
   "Answer a local file request": "स्थानीय फ़ाइल के अनुरोध का जवाब दें",
   "Local file submitted once.": "स्थानीय फ़ाइल एक बार भेज दी गई है।",

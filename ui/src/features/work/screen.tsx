@@ -30,6 +30,7 @@ import { NewTask } from "./new-task";
 import { taskProblem, taskWords } from "./words";
 import { agentName } from "@/features/agents/names";
 import { useMay } from "@/shell/role";
+import { SetAsideSettings } from "./set-aside";
 
 const groups: { title: string; states: TaskState[]; few?: number }[] = [
   { title: "Needs your help", states: ["stuck", "failed"] },
@@ -47,12 +48,13 @@ function Board() {
   const [who, setWho] = useQueryValue("who");
   const [isNew, setNew] = useQueryValue("new");
   const may = useMay("tasks.create");
-  const { tasks, filtered, controls, pager, overview } = useTaskSearch(who ?? undefined);
+  const { tasks, filtered, controls, pager, overview, setAside } = useTaskSearch(who ?? undefined);
   return (
     <Page
       title={t("Work")}
       actions={
         <>
+          <SetAsideSettings />
           {team.length > 1 && (
             <Select
               quiet
@@ -95,11 +97,19 @@ function Board() {
         {({ tasks: list }) =>
           list.length === 0 ? (
             <Empty
-              title={filtered ? t("No matching tasks") : t("No tasks yet")}
+              title={
+                setAside
+                  ? t("No matching set-aside tasks")
+                  : filtered
+                    ? t("No matching tasks")
+                    : t("No tasks yet")
+              }
               action={
                 !filtered && may && <Button onClick={() => setNew("1")}>{t("Give someone a task")}</Button>
               }
             />
+          ) : setAside ? (
+            <Group key="set_aside" title={t("Set-aside tasks")} list={list} byId={byId} />
           ) : (
             groups.map((g) => {
               const here = list.filter((x) => g.states.includes(x.state));

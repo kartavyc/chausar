@@ -121,5 +121,5 @@ pub fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
                 .dedupe(format!("due:{id}:{at}")),
         )?;
     }
-    Ok(())
+    crate::task::set_aside::schedule(tx, ws)
 }

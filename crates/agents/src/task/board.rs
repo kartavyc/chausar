@@ -13,6 +13,8 @@ struct TaskBoard {
     agent_id: Option<String>,
     conversation_id: Option<String>,
     offset: u32,
+    /// Search tasks that were set aside, instead of the regular Work board.
+    set_aside: bool,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -57,10 +59,19 @@ fn search(c: &Ctx, i: TaskBoard) -> chausar_kernel::Result<TaskPage> {
                 };
                 Some(k)
             } else {None};
+            let is_set_aside = super::set_aside::IS_SET_ASIDE;
+            let placement = if i.set_aside {
+                is_set_aside.to_owned()
+            } else if i.conversation_id.is_none() {
+                format!("NOT {is_set_aside}")
+            } else {
+                "1".into()
+            };
             let mut q=db.prepare_cached(&format!(
                 "SELECT * FROM tasks t WHERE workspace_id=?1 AND (?2 IS NULL OR agent_id=?2)
                 AND (?6 IS NULL OR (json_extract(about,'$.type')='conversation' AND json_extract(about,'$.id')=?6))
-                AND (?7 IS NULL OR id IN (SELECT task_id FROM task_people WHERE person_key=?7)) AND {filter}
+                AND (?7 IS NULL OR id IN (SELECT task_id FROM task_people WHERE person_key=?7))
+                AND {placement} AND {filter}
                 AND (?3='' OR instr(lower(title||char(10)||brief||char(10)||coalesce(outcome,'')||char(10)||coalesce(result,'')||char(10)||coalesce(problem,'')),?3)>0
                    OR EXISTS (SELECT 1 FROM agents a WHERE a.id=t.agent_id AND a.workspace_id=t.workspace_id AND instr(lower(a.name),?3)>0))
                 ORDER BY state IN ('done','cancelled'), CASE WHEN state IN ('done','cancelled') THEN ended_at END DESC,
