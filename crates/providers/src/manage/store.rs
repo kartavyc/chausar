@@ -271,7 +271,7 @@ fn review_plan_key(id: &str) -> String {
     format!("account:review-plan:{id}")
 }
 
-pub(crate) fn review_plan_checked(db: &Connection, id: &str) -> Result<Option<Ms>> {
+pub(crate) fn review_plan_checked(db: &rusqlite::Connection, id: &str) -> Result<Option<Ms>> {
     Ok(db
         .query_row("SELECT updated_at FROM settings WHERE key=?", [review_plan_key(id)], |r| r.get(0))
         .optional()?)
