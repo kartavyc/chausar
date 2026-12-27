@@ -209,6 +209,9 @@ impl Ctx {
             Ok(id) => id,
             Err(done) => return Ok(done),
         };
+        // A dropped call leaves an uncertain receipt, even while the recovery mark is being
+        // written. A crash leaves it `sending` and startup makes it uncertain.
+        let mut listening = Listening { ctx: self, id: Some(&id) };
         // How far the data has come is kept outside it before anything leaves, so a copy made
         // before this, put back, is noticed and does not send it again (`mark`).
         let k = self.k.clone();
@@ -220,13 +223,10 @@ impl Ctx {
             self.k.db().write_as(&self.actor.to_string(), |tx| {
                 tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Fail, Some(&e.message))
             })?;
+            listening.id = None;
             return Err(e);
         }
-        // If this future is dropped here (a timeout, a cancelled run), we have stopped listening and
-        // cannot know the outcome. A crash leaves the receipt `sending` and startup does the same.
-        let mut listening = Listening { ctx: self, id: Some(&id) };
         let outcome = f().await;
-        listening.id = None;
         self.k.db().write_as(&self.actor.to_string(), |tx| match &outcome {
             Dispatch::Confirmed(v) => {
                 tx.execute("UPDATE receipts SET response=? WHERE id=?", params![v.to_string(), id])?;
@@ -244,6 +244,7 @@ impl Ctx {
                 Ok(())
             }
         })?;
+        listening.id = None;
         let receipt = self.k.db().read(|c| get(c, &id))?;
         match outcome {
             Dispatch::Confirmed(_) => Ok(receipt),
@@ -277,7 +278,8 @@ struct Listening<'a> {
 impl Drop for Listening<'_> {
     fn drop(&mut self) {
         let Some(id) = self.id else { return };
-        let lost = self.ctx.write(|tx| {
+        // Recording the outcome of a committed intent cannot depend on the caller's current grants.
+        let lost = self.ctx.k.db().write_as(&self.ctx.actor.to_string(), |tx| {
             tx.advance::<ReceiptMachine>(
                 id,
                 ReceiptEvent::LoseTrack,

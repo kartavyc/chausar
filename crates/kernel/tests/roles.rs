@@ -1,6 +1,6 @@
 //! People at paired devices are limited by their role, at every door including `tools.call`.
 
-use chausar_kernel::{Actor, Code, Role, testkit};
+use chausar_kernel::{Actor, Code, Dispatch, Role, testkit};
 use serde_json::json;
 
 fn person(k: &chausar_kernel::Kernel, role: Role) -> chausar_kernel::Ctx {
@@ -50,4 +50,34 @@ async fn viewer_reads_only_and_member_is_refused_admin() {
 
     // A device paired with the owner role is admitted as `Actor::Owner` by the server's gate.
     assert!(Role::Owner.allows(chausar_kernel::Effect::Admin));
+}
+
+#[tokio::test]
+async fn only_the_owner_can_manually_settle_a_receipt() {
+    let k = testkit::kernel(vec![]).await;
+    let owner = testkit::owner(&k);
+    let lost = owner
+        .external("demo.send", "demo:reply", "Send a reply", json!({}), || async {
+            Dispatch::Unknown("No answer".into())
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(lost.code, Code::Uncertain);
+    let data = lost.data.unwrap();
+    let id = data["receipt_id"].as_str().unwrap();
+    let member = person(&k, Role::Member);
+    let read = json!({"id": id});
+    assert_eq!(member.call("receipts.get", read.clone()).await.unwrap()["state"], "uncertain");
+    for happened in [true, false] {
+        let input = json!({"id": id, "happened": happened, "attempt": 1});
+        let wrapped = json!({"name": "receipts.settle", "input": input});
+        for (op, input) in [("receipts.settle", input), ("tools.call", wrapped)] {
+            assert_eq!(member.call(op, input).await.unwrap_err().code, Code::Denied);
+        }
+    }
+    let system = k.ctx(Actor::system("test"), Some(&testkit::first_workspace(&k)));
+    let input = json!({"id": id, "happened": true, "attempt": 1});
+    assert_eq!(system.call("receipts.settle", input.clone()).await.unwrap_err().code, Code::Denied);
+    assert_eq!(owner.call("receipts.get", read).await.unwrap()["state"], "uncertain");
+    assert_eq!(owner.call("receipts.settle", input).await.unwrap()["state"], "confirmed");
 }

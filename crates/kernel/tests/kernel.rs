@@ -270,7 +270,14 @@ async fn a_dropped_external_call_is_uncertain() {
     let o = owner(&k);
     let stop = o.cancel.child_token();
     let call = tokio::spawn({
-        let c = o.clone().with_cancel(stop.clone());
+        let n = n.clone();
+        // The grant can end after the action leaves, but the receipt still needs an outcome.
+        let c = o.clone().with_cancel(stop.clone()).with_write_check(move |_| {
+            if n.sent.load(SeqCst) > 0 {
+                return Err(Error::new(Code::Denied, "The grant ended."));
+            }
+            Ok(())
+        });
         async move { c.call("demo.send", mail("a@x.in", "hangs")).await }
     });
     eventually("sending", || n.sent.load(SeqCst) == 1).await;

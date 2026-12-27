@@ -726,8 +726,13 @@ pub(crate) fn register(s: &mut Setup) {
         Ok(r.for_reader(&c))
     });
     o.add(
-        Op::write("receipts.settle", "Settle an uncertain action").ui_only(),
+        Op::write("receipts.settle", "Settle an uncertain action").ui_only().owner_only(),
         |c: Ctx, i: ReceiptSettle| async move {
+            // Inbox mirrors the owner's decision. Connectors use their own evidence to settle.
+            if !matches!(c.actor, Actor::Owner) {
+                return Err(Error::new(crate::Code::Denied, "Only the owner can use this.")
+                    .recovery("Ask the owner if you need it."));
+            }
             let r: Receipt = c.write(|tx| {
                 let now = external::get(tx, &i.id)?;
                 here(&c, now.workspace_id.as_deref(), "receipt", &i.id)?;

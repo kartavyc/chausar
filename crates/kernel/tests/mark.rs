@@ -8,8 +8,10 @@ use chausar_kernel::testkit::{self, first_workspace};
 use chausar_kernel::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::oneshot;
 
 #[derive(Default)]
 struct Counts {
@@ -135,6 +137,80 @@ async fn the_mark_has_moved_before_anything_leaves() {
     }
     stop(&k).await;
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[derive(Default)]
+struct PausingSealer {
+    next: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
+}
+impl Sealer for PausingSealer {
+    fn seal(&self, plain: &[u8]) -> Result<Vec<u8>> {
+        let next = self.next.lock().unwrap().take();
+        if let Some((entered, resume)) = next {
+            let _ = entered.send(());
+            let _ = resume.blocking_recv();
+        }
+        testkit::PlainSealer.seal(plain)
+    }
+
+    fn open(&self, sealed: &[u8]) -> Result<Vec<u8>> {
+        testkit::PlainSealer.open(sealed)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_while_the_mark_is_written_leaves_a_resolvable_receipt() {
+    let home = tempfile::tempdir().unwrap();
+    let sealer = Arc::new(PausingSealer::default());
+    let n = Arc::new(Counts::default());
+    let k = Kernel::open(
+        Options {
+            home: Home::new(home.path()),
+            clock: Clock::manual(testkit::START),
+            sealer: sealer.clone(),
+            slots: 1,
+        },
+        vec![Box::new(Demo(n.clone()))],
+    )
+    .unwrap();
+    let owner = testkit::owner(&k);
+    let ws = first_workspace(&k);
+    // Pause sealing the next recovery mark, after open has written the initial mark.
+    let (entered, paused) = oneshot::channel();
+    let (resume, release) = oneshot::channel();
+    *sealer.next.lock().unwrap() = Some((entered, release));
+    let stop = owner.cancel.child_token();
+    let input = json!({"key": "cancelled-reply"});
+    let call = tokio::spawn({
+        let owner = owner.clone().with_cancel(stop.clone());
+        let input = input.clone();
+        async move { owner.call("demo.send", input).await }
+    });
+    tokio::time::timeout(Duration::from_secs(30), paused).await.unwrap().unwrap();
+    let seq = k.db().last_seq().unwrap();
+    let receipts = k.db().read(|db| external::list(db, &ws, None, 10)).unwrap();
+    assert_eq!(receipts.len(), 1);
+    let receipt = &receipts[0];
+    assert_eq!(receipt.state, external::ReceiptState::Sending);
+    assert_eq!(n.sent.load(SeqCst), 0);
+
+    stop.cancel();
+    assert_eq!(call.await.unwrap().unwrap_err().code, Code::Cancelled);
+    let read = json!({"id": receipt.id});
+    assert_eq!(owner.call("receipts.get", read.clone()).await.unwrap()["state"], "uncertain");
+    let retry = owner.call("demo.send", input).await.unwrap_err();
+    assert_eq!(retry.code, Code::Uncertain);
+    assert_eq!(retry.data.unwrap()["receipt_id"], receipt.id);
+    let settled = owner
+        .call("receipts.settle", json!({"id": receipt.id, "happened": false, "attempt": 1}))
+        .await
+        .unwrap();
+    assert_eq!(settled["state"], "not_done");
+    assert_eq!(settled["attempts"], 1);
+    resume.send(()).unwrap();
+    testkit::eventually("recovery mark", || mark::written(&k).is_some_and(|written| written >= seq)).await;
+    assert_eq!(owner.call("receipts.get", read).await.unwrap()["state"], "not_done");
+    assert_eq!(n.sent.load(SeqCst), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
