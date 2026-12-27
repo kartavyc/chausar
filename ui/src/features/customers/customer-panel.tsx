@@ -1,28 +1,27 @@
-import type { Money, Object as Obj } from "@/contracts";
+import type { Object as Obj } from "@/contracts";
 import { useState } from "react";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Facts, IconButton, List, Load, Menu, Row, StateLabel, date, money } from "@/kit";
+import { Button, Facts, IconButton, List, Load, Menu, Row, StateLabel, date, money } from "@/kit";
 import { MoreHorizontal } from "lucide-react";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
+import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
+import { CustomerRecords } from "./customer-records";
 import { Brief } from "./brief";
 import { ForgetDialog } from "./forget-dialog";
 import { ExportDialog, exportLabel } from "@/features/privacy/export-dialog";
 import { RecordActions } from "./record-actions";
 import { WORDS, phone } from "./words";
-import { useMay } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 
 const text = (o: Obj, k: string) => (typeof o.fields[k] === "string" ? (o.fields[k] as string) : null);
-const amount = (o: Obj, k: string) => {
-  const v = o.fields[k];
-  return v && typeof v === "object" && "minor" in v ? (v as Money) : null;
-};
 
 /** One customer, their current work, contact details and invoices. */
 export default function CustomerPanel({ id }: PanelProps) {
-  const c = useOp("objects.get", { id });
+  const owner = useOwner();
+  const c = useOp("objects.get", { id, links: owner }, { topics: ["links"] });
   const [forgetting, setForgetting] = useState(false);
   const [exporting, setExporting] = useState(false);
   // Forgetting a person for good is the owner's alone.
@@ -64,7 +63,14 @@ export default function CustomerPanel({ id }: PanelProps) {
             <p className="text-mute">{t("Customer unavailable")}</p>
           ) : (
             <div className="flex flex-col gap-6">
-              {o.state && <StateLabel state={o.state} words={WORDS} />}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {o.state && <StateLabel state={o.state} words={WORDS} />}
+                {owner && (
+                  <Button size="sm" onClick={() => openPanel("entry", o.id)}>
+                    {t("Customer record and sources")}
+                  </Button>
+                )}
+              </div>
               <Brief key={o.id + o.version} customer={o} />
               <RecordActions o={o} />
               <Facts
@@ -78,9 +84,11 @@ export default function CustomerPanel({ id }: PanelProps) {
                     t("Since"),
                     text(o, "since") && date(Date.parse(`${text(o, "since")}T00:00:00`), { year: true }),
                   ],
+                  [t("Tags"), owner && Array.isArray(o.fields.tags) && o.fields.tags.join(", ")],
                   [t("Notes"), text(o, "notes")],
                 ]}
               />
+              {owner && <CustomerRecords customer={o} />}
               <Invoices customer={o.id} />
             </div>
           )
@@ -108,10 +116,11 @@ function Invoices({ customer }: { customer: string }) {
         {(r) => (
           <List>
             {(r.rows ?? []).map((i) => {
-              const total = amount(i, "total");
+              const total = amountOf(i, "total");
               return (
                 <Row
                   key={i.id}
+                  stack
                   title={i.state === "draft" ? t("Draft invoice") : i.title}
                   meta={
                     <>

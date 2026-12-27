@@ -8,11 +8,13 @@ import { openPanel } from "@/shell/panel";
 import { FollowUps } from "./brief";
 import { AddCustomer } from "./add-customer";
 import { WORDS, phone } from "./words";
-import { useQueryValue } from "@/shell/router";
+import { useOwner } from "@/shell/role";
+import { Link, useQueryValue } from "@/shell/router";
 
 const text = (o: Obj, k: string) => (typeof o.fields[k] === "string" ? (o.fields[k] as string) : "");
 
 export default function CustomersScreen() {
+  const owner = useOwner();
   const [q, setQ] = useQueryValue("q");
   const [state, setState] = useQueryValue("state");
   const [open] = useQueryValue("open");
@@ -71,6 +73,11 @@ export default function CustomersScreen() {
               { value: "churned", label: t("Gone") },
             ]}
           />
+          {owner && (
+            <Button asChild size="sm">
+              <Link to="/records?type=lead">{t("Leads")}</Link>
+            </Button>
+          )}
           {rows.data && (
             <span className="ml-auto text-sm text-mute">
               {tn(rows.data.total, "1 customer", "{n} customers")}

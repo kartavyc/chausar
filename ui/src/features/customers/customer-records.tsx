@@ -1,0 +1,193 @@
+import { useState } from "react";
+import type { Object as Obj } from "@/contracts";
+import { useOp } from "@/engine";
+import { t } from "@/i18n";
+import { Button, ErrorNote, List, Load, Row, StateLabel, type StateWords, date, money } from "@/kit";
+import { openPanel } from "@/shell/panel";
+import { amountOf } from "../money/parts";
+import { WORDS as MONEY } from "../money/words";
+import { placeOf } from "../records/kinds";
+
+const states: StateWords = {
+  ...MONEY,
+  new: ["quiet", "New"],
+  contacted: ["quiet", "Contacted"],
+  qualified: ["quiet", "Qualified"],
+  converted: ["done", "Converted"],
+  lost: ["quiet", "Lost"],
+  signed: ["done", "Signed"],
+  cancelled: ["quiet", "Cancelled"],
+};
+
+function source(value: unknown) {
+  switch (value) {
+    case "website":
+      return t("Website");
+    case "referral":
+      return t("Referral");
+    case "social":
+      return t("Social media");
+    case "event":
+      return t("Event");
+    case "outreach":
+      return t("Outreach");
+    case "marketplace":
+      return t("Marketplace");
+    case "other":
+      return t("Other");
+    default:
+      return typeof value === "string" && value ? value : t("Source not recorded");
+  }
+}
+
+function detail(o: Obj) {
+  const f = o.fields;
+  if (o.type === "lead") return [source(f.source), f.company].filter(Boolean).join(" · ");
+  if (o.type === "recurring_plan") {
+    if (f.every === "year") return t("Every year");
+    if (f.every === "quarter") return t("Every three months");
+    if (f.every === "month") return t("Every month");
+  }
+  const day = (v: unknown) =>
+    typeof v === "string" ? date(Date.parse(`${v}T00:00:00`), { year: true }) : null;
+  if (o.type === "payment") return day(f.received_on);
+  const start = day(f.starts_on);
+  const end = day(f.ends_on);
+  if (start && end) return `${start} – ${end}`;
+  if (start) return t("Starts {date}", { date: start });
+  if (end) return t("Ends {date}", { date: end });
+  return null;
+}
+
+const amounts: Record<string, string> = { payment: "amount", contract: "value", recurring_plan: "total" };
+
+function RecordRow({ record }: { record: Obj }) {
+  const { type, fields, state, id } = record;
+  const field = amounts[type];
+  const amount = field && amountOf(record, field);
+  const sub = detail(record);
+  const reference = typeof fields.reference === "string" && fields.reference.trim();
+  const title = type === "payment" ? reference || t("Payment") : record.title;
+  return (
+    <Row
+      stack
+      title={title}
+      sub={sub && <span className="wrap-anywhere">{sub}</span>}
+      meta={
+        <>
+          {state && <StateLabel state={state} words={states} />}
+          {amount && <span className="nums">{money(amount)}</span>}
+        </>
+      }
+      onOpen={() => openPanel(placeOf(record), id)}
+    />
+  );
+}
+
+const pageSize = 5;
+
+function Records({
+  customer,
+  type,
+  title,
+  empty,
+}: {
+  customer: Obj;
+  type: "lead" | "contract" | "recurring_plan" | "payment";
+  title: string;
+  empty: string;
+}) {
+  const [offset, setOffset] = useState(0);
+  // Leads have no customer field. Only follow direct links, in either direction.
+  // A link to a lead never assigns its payments or agreements to this customer.
+  const leads =
+    type === "lead" ? [...new Set(customer.links?.filter((l) => l.type === "lead").map((l) => l.id))] : null;
+  // Page the links themselves so the ID filter stays bounded even for large lists.
+  const ids = leads?.slice(offset, offset + pageSize);
+  const q = useOp(
+    "objects.query",
+    {
+      type,
+      where: ids
+        ? [{ field: "id", op: "in", value: ids }]
+        : [{ field: "customer", op: "eq", value: customer.id }],
+      sort: [{ field: type === "payment" ? "received_on" : "updated_at", dir: "desc" }],
+      limit: pageSize,
+      offset: ids ? 0 : offset,
+    },
+    { enabled: !ids || ids.length > 0, topics: ["money"] },
+  );
+  const total = leads?.length ?? q.data?.total ?? 0;
+  const none = (
+    <p className="text-sm text-mute">{offset || total ? t("No current records on this page.") : empty}</p>
+  );
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-1 font-semibold">{title}</h3>
+      {ids?.length === 0 ? (
+        none
+      ) : q.error ? (
+        <ErrorNote error={q.error} onRetry={() => void q.refetch()} />
+      ) : (
+        <Load query={q} rows={1}>
+          {({ rows }) =>
+            rows?.length ? (
+              <List>
+                {rows.map((record) => (
+                  <RecordRow key={record.id} record={record} />
+                ))}
+              </List>
+            ) : (
+              none
+            )
+          }
+        </Load>
+      )}
+      {(offset > 0 || total > pageSize) && (
+        <div className="mt-1 flex gap-2">
+          <Button size="sm" disabled={!offset} onClick={() => setOffset(offset - pageSize)}>
+            {t("Previous")}
+          </Button>
+          <Button
+            size="sm"
+            disabled={offset + pageSize >= total}
+            onClick={() => setOffset(offset + pageSize)}
+          >
+            {t("Next")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function CustomerRecords({ customer }: { customer: Obj }) {
+  return (
+    <>
+      <Records
+        customer={customer}
+        type="lead"
+        title={t("Linked leads and sources")}
+        empty={t("No linked leads to show.")}
+      />
+      <Records
+        customer={customer}
+        type="contract"
+        title={t("Contracts")}
+        empty={t("No contracts recorded for this customer.")}
+      />
+      <Records
+        customer={customer}
+        type="recurring_plan"
+        title={t("Repeating bills")}
+        empty={t("No repeating bills yet")}
+      />
+      <Records
+        customer={customer}
+        type="payment"
+        title={t("Payment records")}
+        empty={t("No payments recorded for this customer.")}
+      />
+    </>
+  );
+}
