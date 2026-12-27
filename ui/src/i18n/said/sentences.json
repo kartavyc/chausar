@@ -1545,6 +1545,10 @@
       "crate": "files"
     },
     {
+      "text": "Ask the owner to choose another browser profile for this agent.",
+      "crate": "browser"
+    },
+    {
       "text": "Ask the owner to connect an app",
       "crate": "connect"
     },
@@ -2473,6 +2477,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check an agent’s default browser profile",
+      "crate": "browser"
+    },
+    {
       "text": "Check another engine",
       "crate": "server"
     },
@@ -2947,6 +2955,10 @@
     {
       "text": "Choose an agent and use a short name and plain instructions.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose an agent’s default browser profile",
+      "crate": "browser"
     },
     {
       "text": "Choose an amount with a currency.",
@@ -8055,6 +8067,10 @@
     {
       "text": "Only the owner can choose a connected tool for a message.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner can choose an agent’s browser profile.",
+      "crate": "browser"
     },
     {
       "text": "Only the owner can choose the usual AI.",
@@ -15409,6 +15425,10 @@
       "crate": "agents"
     },
     {
+      "text": "This agent’s browser profile is unavailable.",
+      "crate": "browser"
+    },
+    {
       "text": "This agent’s memory limit has been reached.",
       "crate": "agents"
     },
@@ -15439,6 +15459,10 @@
     {
       "text": "This backup was made while a workspace was moving to another computer, so it cannot come back.",
       "crate": "cli"
+    },
+    {
+      "text": "This browser choice changed. Reload it and choose again.",
+      "crate": "browser"
     },
     {
       "text": "This browser profile could not reach its company network.",

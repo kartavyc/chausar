@@ -1292,6 +1292,15 @@ export type Brought = {
   folder?: string | null;
 };
 
+export type BrowserAgent = {
+  agent: string;
+};
+
+export type BrowserDefault = {
+  choice: string;
+  available: boolean;
+};
+
 export type BrowserReceipt = {
   step: number;
   id: string;
@@ -7578,7 +7587,7 @@ export type OpenIn = {
 
 export type OpenIn2 = {
   url?: string;
-  /** A profile id. Leave out for the shared profile, where the owner's sign-ins for Chausar live. */
+  /** A profile id. Leave out for the agent’s default profile, normally shared. */
   profile?: string | null;
   /** Use this agent's own profile instead of the shared one. */
   own_profile?: boolean;
@@ -12001,6 +12010,14 @@ export type SetAgentDefaults = {
   defaults: NewAgentDefaults;
 };
 
+export type SetBrowserDefault = {
+  agent: string;
+  /** shared, own, or the ID of an allowed named profile. */
+  choice: string;
+  /** The last selection this person saw. */
+  expected: string;
+};
+
 export type SetContextPolicy = {
   previous: Timing;
   timing: Timing;
@@ -15975,6 +15992,10 @@ export interface Ops {
   "browser.profile_agents": { input: AgentsIn; output: Done };
   /** Make a browser profile (write) */
   "browser.profile_create": { input: ProfileIn; output: unknown };
+  /** Check an agent’s default browser profile (read) */
+  "browser.profile_default": { input: BrowserAgent; output: BrowserDefault };
+  /** Choose an agent’s default browser profile (admin) */
+  "browser.profile_default_set": { input: SetBrowserDefault; output: BrowserDefault };
   /** Make a browser profile empty again (admin) */
   "browser.profile_empty": { input: EmptyIn; output: Holds };
   /** Forget a browser profile and its sign-ins (delete) */

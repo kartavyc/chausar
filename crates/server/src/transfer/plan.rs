@@ -67,6 +67,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("briefing_notes", Data),
     ("briefing_sends", Data),
     ("briefing_settings", Power("value: when a briefing goes out by itself", Asleep)),
+    ("browser_agent_defaults", THIS_COMPUTER),
     ("browser_annotations", Data),
     ("browser_downloads", Data),
     (

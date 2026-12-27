@@ -9,6 +9,7 @@ pub mod cdp;
 pub mod chrome;
 mod chrome_panel;
 pub mod classify;
+mod defaults;
 pub mod empty;
 pub mod forget;
 pub mod gate;
@@ -55,6 +56,7 @@ impl Module for BrowserModule {
             Migration { module: "browser", version: 4, sql: include_str!("schema_4.sql") },
             Migration { module: "browser", version: 5, sql: include_str!("schema_5.sql") },
             Migration { module: "browser", version: 6, sql: include_str!("schema_6.sql") },
+            Migration { module: "browser", version: 7, sql: include_str!("schema_7.sql") },
         ]
     }
     fn forget(
@@ -69,6 +71,7 @@ impl Module for BrowserModule {
         s.machine::<model::DownloadMachine>();
         s.provide(Arc::new(hub::Hub::default()));
         ops::register(s);
+        defaults::register(s);
         batch::register(s);
         pictures::register(s);
         private::register(s);

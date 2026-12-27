@@ -53,7 +53,7 @@ pub struct AgentChanges {
 #[serde(default)]
 pub struct OpenIn {
     pub url: String,
-    /// A profile id. Leave out for the shared profile, where the owner's sign-ins for Chausar live.
+    /// A profile id. Leave out for the agent’s default profile, normally shared.
     pub profile: Option<String>,
     /// Use this agent's own profile instead of the shared one.
     pub own_profile: bool,
@@ -2104,17 +2104,22 @@ pub fn register(s: &mut Setup) {
     });
 
     o.add(
-        Op::new(Effect::Act, "browser.open", "Open a web page").describe("Open a page in a new tab of Chausar's own browser. Then use browser.snapshot to see it. An address Chausar did not see on a page, in a search or from the owner, and that could carry data (a query, a long or encoded part), counts as sending to that site.").timeout(90).facts_in(|c: Ctx, v: Value| async move { address_facts(&c, &v, "Open") }),
+        Op::new(Effect::Act, "browser.open", "Open a web page").describe("Open a page in a new tab of Chausar's own browser. Then use browser.snapshot to see it. An address Chausar did not see on a page, in a search or from the owner, and that could carry data (a query, a long or encoded part), counts as sending to that site.").timeout(90).facts_in(|c: Ctx, v: Value| async move { crate::defaults::bind(&c, &v, address_facts(&c, &v, "Open")) }),
         |c: Ctx, i: OpenIn| async move {
             let ws = c.workspace()?.to_string();
             let url = normalise_url(&i.url)?;
-            let profile = profile_for(&c, &ws, i.profile.as_deref(), i.own_profile)?;
+            let default = crate::defaults::resolve(&c, &ws, i.profile.as_deref(), i.own_profile)?;
+            let selected = default.as_deref().filter(|p| !matches!(*p, "shared" | "own"));
+            let profile = profile_for(&c, &ws, i.profile.as_deref().or(selected), i.own_profile || default.as_deref() == Some("own"))?;
             may_open(&c, &profile, &url)?;
             let id = new_id("tab");
             let h = hub(&c)?;
             let attaching = h.attaching(&id);
             let agent = c.actor.agent_id().map(str::to_string);
             c.write(|tx| {
+                if let (Some(agent), Some(choice)) = (agent.as_deref(), default.as_deref()) {
+                    crate::defaults::recheck(tx, &ws, agent, choice)?;
+                }
                 tx.execute("INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at) VALUES(?,?,?,?,?,'','agent',?,?)", params![id, ws, profile, agent, url, tx.now, tx.now])?;
                 tx.emit(NewEvent::new(&ws, "browser_tabs", "created", &id, json!({"url": url})))?;
                 Ok(())

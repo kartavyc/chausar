@@ -91,6 +91,36 @@ async fn a_profile_is_made_renamed_and_given_to_chosen_agents() {
 }
 
 #[tokio::test]
+async fn a_browser_approval_names_the_chosen_login_without_opening_anything() {
+    let k = kernel(Autonomy::Suggest).await;
+    let agent = testkit::agent(&k, "agt_1");
+    let input = json!({"url": "https://shop.example/customer?id=one"});
+    let (_, before) = agent.facts("browser.open", &input).await.unwrap();
+    assert_eq!(before.account.as_deref(), Some("Shared"));
+    owner(&k, "browser.profile_default_set", json!({"agent":"agt_1","choice":"own","expected":"shared"}))
+        .await
+        .unwrap();
+    let (_, after) = agent.facts("browser.open", &input).await.unwrap();
+    assert_ne!(after.account, before.account);
+    assert_ne!(after.content, before.content);
+    assert_eq!(owner(&k, "browser.profiles", json!({})).await.unwrap(), json!([]));
+    assert_eq!(owner(&k, "browser.tabs", json!({})).await.unwrap(), json!([]));
+    let profile = owner(&k, "browser.profile_create", json!({"name":"Store"})).await.unwrap();
+    let id = &profile["id"];
+    owner(&k, "browser.profile_agents", json!({"id":id,"agents":["agt_1"]})).await.unwrap();
+    owner(&k, "browser.profile_default_set", json!({"agent":"agt_1","choice":id,"expected":"own"}))
+        .await
+        .unwrap();
+    let (_, named) = agent.facts("browser.open", &input).await.unwrap();
+    assert!(named.account.as_deref().unwrap().starts_with("Store ("));
+    assert_ne!(after.content, named.content);
+    owner(&k, "browser.profile_agents", json!({"id":id,"agents":[]})).await.unwrap();
+    let (_, denied) = agent.facts("browser.open", &input).await.unwrap();
+    assert!(denied.unread.is_some());
+    assert!(denied.account.is_none());
+}
+
+#[tokio::test]
 async fn an_agent_uses_only_the_profiles_it_was_given_at_every_level() {
     for level in LEVELS {
         let k = kernel(level).await;
@@ -187,6 +217,8 @@ async fn an_agent_uses_only_the_profiles_it_was_given_at_every_level() {
             ("browser.profile_agents", json!({"id": id, "agents": ["agt_1", "agt_9"]})),
             ("browser.profile_create", json!({"name": "Mine"})),
             ("browser.profile_update", json!({"id": id, "name": "Mine"})),
+            ("browser.profile_default_set", json!({"agent":"agt_1","choice":"own","expected":"shared"})),
+            ("browser.profile_default", json!({"agent":"agt_1"})),
             ("browser.profile_forget", json!({"id": id})),
             ("browser.recording_remove", json!({"tab": "tab_bank"})),
         ] {

@@ -1,3 +1,4 @@
+import { defaultBrowserHi } from "./default-browser-hi";
 import { memoryBudgetHi } from "./memory-budget-hi";
 import { actionHi } from "./action-hi";
 import { profileHi } from "./profile-hi";
@@ -5,6 +6,7 @@ import { computerHi } from "./computer-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
 export const hi = {
+  ...defaultBrowserHi,
   ...briefPlanHi,
   ...memoryBudgetHi,
   ...actionHi,

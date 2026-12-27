@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask the owner to choose another browser profile for this agent.":
+    "मालिक से इस एजेंट के लिए दूसरी ब्राउज़र प्रोफ़ाइल चुनने को कहें।",
+  "Check an agent’s default browser profile": "एजेंट की डिफ़ॉल्ट ब्राउज़र प्रोफ़ाइल देखें",
+  "Choose an agent’s default browser profile": "एजेंट की डिफ़ॉल्ट ब्राउज़र प्रोफ़ाइल चुनें",
+  "Only the owner can choose an agent’s browser profile.": "सिर्फ़ मालिक एजेंट की ब्राउज़र प्रोफ़ाइल चुन सकते हैं।",
+  "This agent’s browser profile is unavailable.": "इस एजेंट की ब्राउज़र प्रोफ़ाइल उपलब्ध नहीं है।",
+  "This browser choice changed. Reload it and choose again.":
+    "ब्राउज़र का चुनाव बदल गया है। फिर से लोड करके दोबारा चुनें।",
   "Check the options, key, scroll distance or text to wait for.":
     "विकल्प, कुंजी, स्क्रॉल की दूरी या जिस टेक्स्ट का इंतज़ार है उसे जाँचें।",
   "Check the page again and continue only with unfinished steps.": "पेज फिर से जाँचें और सिर्फ़ बचे हुए कदम पूरे करें।",

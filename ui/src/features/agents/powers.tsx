@@ -26,6 +26,7 @@ import {
   toast,
 } from "@/kit";
 import { Link } from "@/shell/router";
+import { DefaultBrowser } from "./default-browser";
 import { Grant } from "@/features/permissions/grant";
 import { useOwner } from "@/shell/role";
 import { SkillProposals, SkillWindow } from "./skills";
@@ -70,6 +71,7 @@ export function Powers({ a: given }: { a: Agent }) {
       {owner === false && <p className="mb-6 text-sm text-mute">{t("Only the owner can change this.")}</p>}
       <Level a={a} save={save} />
       <Tools a={a} save={save} />
+      {owner === true && <DefaultBrowser agent={a.id} />}
       <Skills a={a} />
       <Spend a={a} save={save} />
       <Standing a={a} />

@@ -1,6 +1,8 @@
 //! The browser module driving a real Chrome against local fixture sites. Skipped, loudly, where no
 //! Chrome or Chromium is installed.
 
+#[path = "browser/default_profile.rs"]
+mod default_profile;
 mod fixture;
 #[path = "browser/sequence.rs"]
 mod sequence;
