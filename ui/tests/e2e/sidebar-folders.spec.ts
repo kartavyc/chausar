@@ -241,7 +241,7 @@ test("a copied sidebar cannot reveal names in another workspace and damaged name
       localStorage.setItem(source.replace(from, to), raw);
       localStorage.setItem(source, JSON.stringify({ ...JSON.parse(raw), sealed: "broken" }));
     },
-    [first, second],
+    [first, second] as const,
   );
   await app.open(page, "/files", second);
   await expect(group("Folder 1")).toBeVisible();

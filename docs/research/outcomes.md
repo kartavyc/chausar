@@ -113,14 +113,14 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
-| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Check reply context, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
+| Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct text reply and check attribution, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 2 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
 | Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
 | Start → First offer | Upload a fictional résumé, inspect which facts reached the provider, challenge the research, revise and activate one plan, then recover its first offer after restarting. | resume-business | 1 | cv-source.png review-plan.png first-offer.png |
-| Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Preserve separate readers’ layouts and drafts. Review a marketplace listing without submitting. | sidebar-folders | 5 | |
+| Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Restore personal folder names after reload. Keep drafts separate and reject labels copied from another workspace. Review a marketplace listing without submitting. | sidebar-folders | 6 | |
 | Home → My follow-ups | Compare matching record IDs across two local servers, change source preferences, revoke access, and check that two readers do not share choices or reveal mail in alerts. | home-follow-ups | 4 | |
 | Chat → Side chats | Revise a queued model without touching the main or sibling chat. Check the actual provider after a rate limit and after recovery. Keep delegated work read-only. | chat-model-side | 4 | two-queues.png actual-providers.png |
 | Chat → Check AI program | Detect a new local program and its changed version, without connecting or sending a model request. | chat-model-program | 1 | |
@@ -128,7 +128,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Files and terminal | Browse authorized folders, withdraw access and try copied links as a viewer. Open a shell explicitly, reconnect and close it without entering a command. | agent-files | 3 | |
 | Dashboards → Live record pages | Filter workspace rows, inspect the source, refresh and page through a large group. Keep private rows out, reject a stale edit and prevent report tables from running scripts. | dashboard-pages | 6 | |
 | Settings → Server access history | Read a join, rename a device, change its role and workspaces, and remove it. Search the original name and check that neither codes nor device tokens appear. | access-history | 1 | |
-| Settings → Keyboard | Change and reuse shortcuts, restore defaults and reject conflicting or fixed combinations. Check keyboard feedback in Hindi. | settings-shortcuts | 4 | |
+| Settings → Keyboard | Change and reuse shortcuts, restore defaults and reject conflicting or fixed combinations. Check keyboard feedback in Hindi. | settings-shortcuts | 5 | |
 | Settings → Appearance | Preview, import and export six colours, change chat appearance separately, then update or remove a simulated desktop theme file. | palette | 4 | |
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
@@ -138,16 +138,21 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Resume a team | Interrupt one specialist, restore only the unfinished work and have a separate reviewer check the delivered bytes against their sources. | chat-team-recovery | 2 | together.png blocked.png delivery.png replies-hi.png |
 | Chat → Invite to a meeting | Review a link without sending. Cancel a waiting guest, visit again and keep each visit’s transcript and private notes separate. | chat-meeting-invite | 2 | |
 | Content → Research a campaign | Follow a brief and source footage through one local generation order, three approved exports and reconciliation against saved files and cost. | content-sourced-campaign | 1 | research.png quote.png print.png receipt.png proof-0.png proof-1.png proof-2.png |
-| Workflows → Generate from chat | Edit a generated condition, restore access to the waiting branch and check the completed branch was not repeated. | workflow-generation | 1 | waiting.png confirmed.png |
+| Workflows → Generate from chat | Edit a generated condition, restart and restore access to the waiting branch and check the completed branch was not repeated. | workflow-generation | 1 | waiting.png confirmed.png |
 | Routines → Signed event | Reject duplicates and filtered events, show the secret only once and invalidate stale replacement reviews. | event-routine | 3 | edit.png review.png chat.png |
 | Inbox → Wait for a reply | Set a dated watch on a specific Gmail conversation, reopen it and cancel without sending anything. | inbox-reply-watch | 1 | |
-| Home → Proactive stock check | Deliver an event three times across a restart. Verify one permitted action, receipt and notification. Decline the unapproved request. | proactive-stock | 1 | supplier-review.png |
+| Home → Proactive stock check | Deliver an event three times across a restart. Verify one permitted action, receipt and notification. Check that declining leaves the ticket alone and approving sends one quote request. | proactive-stock | 2 | supplier-review.png supplier-approved.png |
 | Dashboards → Ask in chat | Edit a metric in chat, compare updated figures with their records after restart and protect an existing Hindi draft. | dashboard-chat | 2 | daily.png referrals.png hindi.png |
 | Careers → Candidate engagement | Check consent, evidence, job fit, approved CV handoff and the weekly report. Keep a reported application and an unverified receipt distinct from confirmation. | careers-engagement | 1 | confirmed.png weekly-report.png |
 | Settings → Customer export | Save a named customer’s data, check the contents and exercise the same path in Hindi. | privacy-export | 2 | |
 | Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 3 | |
 | Settings → Experiments | Turn on idle summaries only after the owner accepts possible costs. Exclude a member from both the control and search results. | server-experiments | 2 | |
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
+| Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
+| Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 9 | |
+| Careers → Employer outreach | Find the right candidate’s earlier approaches and review an email before approving its delivery to the local mailbox. | careers-employer-emails | 1 | |
+| Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
+| Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
 
 ## Repeat locally
 
