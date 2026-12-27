@@ -3884,9 +3884,9 @@
         "id": "RZ-157",
         "area": "Messaging",
         "name": "Group automated sender updates into a room digest",
-        "status": "missing",
-        "file": "crates/connect/src/inbox/rules.rs",
-        "note": "Group addressing and quiet hours are available. No per-sender choice of ignore, periodic digest, immediate action or ordinary participant was found.",
+        "status": "partial",
+        "file": "ui/tests/e2e/room-digest.spec.ts",
+        "note": "English and Hindi local checks exercise grouping one workflow sender, private sender controls, de-duplication, unread counts, restart and returning to immediate delivery. Independent ignore and action modes still need coverage.",
         "upstream": [
           "packages/core/src/bots/room-settings.ts",
           "apps/web/src/pages/settings/ExternalConversationSettings.tsx"
