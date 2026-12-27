@@ -1511,9 +1511,9 @@
       },
       {
         "id": "OB-automation-018",
-        "status": "missing",
-        "file": "crates/agents/src/conversation.rs",
-        "note": "Conversation lists distinguish archived and work chats. Add per-member visibility on first visit and defer automatic archiving while a question, queued message or delegated reply is outstanding."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_threads.rs",
+        "note": "Routine chats appear for each reader on their first visit. Unopened chats archive only after outstanding questions, held queues and delegated work settle. Tests cover restart, reopening automatic archives, manual archives and existing chats."
       },
       {
         "id": "OB-automation-019",
