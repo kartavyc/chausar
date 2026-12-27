@@ -16,6 +16,8 @@ mod picture;
 mod screen;
 mod screen_key;
 mod secure_key;
+#[cfg(target_os = "macos")]
+mod selection_reader;
 mod tray;
 mod updates;
 mod voice_model;
@@ -524,6 +526,8 @@ pub fn run() {
                 None::<&str>,
             )?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Chausar", true, None::<&str>)?;
+            #[cfg(target_os = "macos")]
+            let reader = selection_reader::install(app.handle())?;
             let sep = || PredefinedMenuItem::separator(app);
             let menu = Menu::with_items(
                 app,
@@ -538,6 +542,8 @@ pub fn run() {
                     &compact,
                     &sep()?,
                     &login,
+                    #[cfg(target_os = "macos")]
+                    &reader,
                     &sep()?,
                     &quit_item,
                 ],
@@ -574,6 +580,9 @@ pub fn run() {
                             let _ = login2.set_checked(a.is_enabled().unwrap_or(!on));
                         }
                     }
+                    #[cfg(target_os = "macos")]
+                    id => selection_reader::menu_event(app, id),
+                    #[cfg(not(target_os = "macos"))]
                     _ => {}
                 })
                 .build(app)?;
@@ -638,7 +647,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => show_main(app),
             #[cfg(target_os = "macos")]
-            RunEvent::Exit => awake::mac::close(app),
+            RunEvent::Exit => {
+                selection_reader::close();
+                awake::mac::close(app);
+            }
             _ => {
                 let _ = app;
             }

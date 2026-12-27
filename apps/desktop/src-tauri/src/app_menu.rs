@@ -26,6 +26,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
         }
         if available.desk {
             crate::activity::mac::language(window.app_handle(), available.hindi);
+            crate::selection_reader::language(window.app_handle(), available.hindi);
         }
         window.state::<mac::Items>().set(available);
         Ok(())

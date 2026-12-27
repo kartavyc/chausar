@@ -478,6 +478,7 @@ dependencies = [
 name = "chausar-desktop"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "mac-notification-sys",
  "objc2",
  "objc2-app-kit",
