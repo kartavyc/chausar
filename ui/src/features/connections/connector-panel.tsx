@@ -294,7 +294,7 @@ function Account({
           >
             {x.state === "ready" && <Belongs x={x} />}
             {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
-              <WhatsAppChats id={id} />
+              <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
             )}
             <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
               {(x.state === "ready" || (x.state === "needs_attention" && x.account)) && (

@@ -88,7 +88,7 @@ export default function CustomerPanel({ id }: PanelProps) {
                   [t("Notes"), text(o, "notes")],
                 ]}
               />
-              {owner && <CustomerRecords customer={o} />}
+              {owner && <CustomerRecords key={o.id} customer={o} />}
               <Invoices customer={o.id} />
             </div>
           )

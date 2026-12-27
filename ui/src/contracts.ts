@@ -5544,10 +5544,10 @@ export type InboxMessage = {
   id: string;
   thread_id: string;
   direction: Direction;
-  /** `owner`, `agent:<id>`, `system:<name>`, or the sender's identity id. */
+  /** `owner`, `agent:<id>`, `system:<name>`, `linked_device` or the sender's identity id. */
   author: string;
   identity_id?: string | null;
-  /** Untrusted when `direction` is `in`. */
+  /** Untrusted for incoming messages and texts imported from a linked device. */
   text: string;
   subject?: string | null;
   attachments: Attachment[];
@@ -15548,6 +15548,7 @@ export type WhatsAppChat = {
 export type WhatsAppImport = {
   id: string;
   chat: string;
+  include_sent?: boolean;
 };
 
 export type WhatsAppImported = {
