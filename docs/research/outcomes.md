@@ -1,6 +1,6 @@
 # What a person should be able to finish
 
-Use this map for the changed desktop paths. Each row names the minimum number of cases in its test file. The proof is the assertion in the test, plus a saved file where indicated. A picture alone cannot verify permission checks, a finished export or a private workspace.
+Use this map for the changed desktop paths. See the [acceptance scenarios](acceptance.md) for the longer journeys and outstanding checks. Each row names the minimum number of cases in its test file. The proof is the assertion in the test, plus a saved file where indicated. A picture alone cannot verify permission checks, a finished export or a private workspace.
 
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |

@@ -57,7 +57,7 @@ function fixture(t) {
         ],
       }),
     );
-  return { run, setSources, report };
+  return { root, run, setSources, report };
 }
 
 test("two references can use the same check without reducing the release suite", (t) => {
@@ -90,4 +90,23 @@ test("every workflow for a source must exist and run once", (t) => {
     setSources(invalid);
     assert.notEqual(run("--references", "--files").status, 0);
   }
+});
+
+test("all eleven scenarios must exist and point to known checks", (t) => {
+  const { root, run } = fixture(t);
+  const path = join(root, "docs/research/acceptance.md");
+  const writeRows = (ids) =>
+    writeFileSync(
+      path,
+      [...ids]
+        .map((id) => "| " + id + ". Task | Review | work, chat | Inspect |")
+        .join("\n"),
+    );
+  const list = () => run("--scenarios", "--files");
+  writeRows("ABCDEFGHIJK");
+  assert.equal(list().stdout.trim(), "chat.spec.ts work.spec.ts");
+  writeRows("ABCDEFGHIJ");
+  assert.notEqual(list().status, 0);
+  writeRows("ABCDEFGHIJJ");
+  assert.notEqual(list().status, 0);
 });

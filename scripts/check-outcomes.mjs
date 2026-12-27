@@ -37,22 +37,31 @@ for (const line of rows) {
 }
 
 // Keep each source tied to an executable workflow, even when the test is renamed.
+const args = process.argv.slice(2);
+const scenarios = args[0] === "--scenarios";
 const sources = readFileSync(
-  join(root, "docs/research/feature-sources.md"),
+  join(
+    root,
+    "docs/research",
+    scenarios ? "acceptance.md" : "feature-sources.md",
+  ),
   "utf8",
 );
 const bySource = new Map();
 for (const line of sources.split("\n")) {
-  if (!line.startsWith("|") || /^\| (Reference \||---)/.test(line)) continue;
+  if (!line.startsWith("|") || /^\| ((?:Reference|Scenario) \||---)/.test(line))
+    continue;
   const [source, task, file, next] = line
     .split("|")
     .slice(1, -1)
     .map((s) => s.trim());
-  const url = source?.match(/^\[[^\]]+\]\((https:\/\/[^)]+)\)$/)?.[1];
+  const key = scenarios
+    ? source?.match(/^([A-K])\. .+$/)?.[1]
+    : source?.match(/^\[[^\]]+\]\((https:\/\/[^)]+)\)$/)?.[1];
   const names = file?.split(",").map((id) => id.trim() + ".spec.ts");
   if (
-    !url ||
-    bySource.has(url) ||
+    !key ||
+    bySource.has(key) ||
     !task ||
     !next ||
     !names?.every((name) => checks.has(name)) ||
@@ -60,12 +69,13 @@ for (const line of sources.split("\n")) {
   ) {
     throw Error("Check the source and its desktop test for " + source);
   }
-  bySource.set(url, names);
+  bySource.set(key, names);
 }
+if (scenarios && bySource.size !== 11)
+  throw Error("Expected one row per acceptance scenario from A to K.");
 if (!bySource.size) throw Error("No product references found.");
 
-const args = process.argv.slice(2);
-if (args[0] === "--references") {
+if (scenarios || args[0] === "--references") {
   args.shift();
   const selected = new Set([...bySource.values()].flat());
   for (const name of checks.keys()) {
