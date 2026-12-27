@@ -72,7 +72,8 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
-| Chat → Drafts | Reload attachments, interrupt an upload and inspect a delivery without a receipt. Never resubmit a delivered turn. | chat-drafts | 5 | shelf.png quote.png |
+| Chat → Shared drafts | Switch accounts in one tab while editing a queued message. Keep the draft, edit and workspace private to their author. | chat-shared | 6 | people.png shared.png |
+| Chat → Drafts | Reload attachments, interrupt an upload and recover a rejected message during a queue edit. Keep an uncertain delivery separate and never resubmit it. | chat-drafts | 7 | shelf.png quote.png |
 | Chat → Correct a task | Correct the second of two simultaneous replies. Inspect each provider’s input and verify a correction reaches its recipient once. Hold unrelated items. | chat-queue-steer | 7 | queue.png member.png |
 | Browser → Read | Export a page without form values. Warn when the page is too large. | browser-reader | 2 | read.png reader-narrow.png |
 | Home → Use computer | Start from Home, preserve the main draft and check the permission settings. | computer-home | 10 | computer-start.png computer-settings.png computer-narrow.png |

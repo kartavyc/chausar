@@ -377,9 +377,9 @@
       },
       {
         "id": "OB-messaging-028",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-drafts.spec.ts",
-        "note": "Direct chat restores uploads and separates an uncertain delivery from new text. Check recovery with a queued edit open in a side thread, a different group draft and duplicate attachment references after reload."
+        "note": "Reloading preserves per-recipient and side-thread drafts, including an open queue edit. A rejected message rejoins compatible text and uploaded versions once. Unconfirmed sends stay separate for review. Local-only files still need reattachment after reload."
       },
       {
         "id": "OB-messaging-029",
@@ -689,9 +689,9 @@
       },
       {
         "id": "OB-providers-023",
-        "status": "unverified",
-        "file": "crates/providers/tests/manage.rs",
-        "note": "A sign-in can wake waiting work. Check that replacing an endpoint or credential removes only obsolete holds after the new client is ready and leaves other providers and already accepted actions alone."
+        "status": "tested",
+        "file": "crates/agents/tests/provider_limits.rs",
+        "note": "A verified replacement client can release its own obsolete waits in authorized workspaces. Tests cover delayed failures, stopped runs, unchanged clients and restart. Older waits without a saved client identity keep the original deadline."
       },
       {
         "id": "OB-providers-024",
@@ -1523,9 +1523,9 @@
       },
       {
         "id": "OB-automation-020",
-        "status": "unverified",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "The check can suppress unchanged inputs and history records runs. Verify two actual runs with identical answers both reach subsequent chat context while recovery of one run adds no duplicate."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_reports.rs",
+        "note": "Two identical reports carry distinct occurrence IDs in new and resumed chat context. Replaying one after restart does not duplicate it. A different workspace cannot read either result."
       },
       {
         "id": "OB-automation-021",

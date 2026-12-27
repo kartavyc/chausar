@@ -40,7 +40,7 @@ Run `node scripts/check-outcomes.mjs --references --files` from the repository r
 | [OpenBot product](https://open.bot) | Preview the first request, choose a specialist and review a scheduling conflict from chat. | first-choice, first-start, provider-discovery, specialists, home-arrival | Check time to first useful result for a new user. |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | Schedule work and identify which run produced a result. | workflow-history, routine-history, check-in-ai | Recheck a missed run after physical sleep and a time zone change. |
 | [Codex](https://github.com/openai/codex) | Steer the current turn without releasing other queued work. | chat-queue-steer | Recover the same task after provider interruption. |
-| [T3 Code](https://github.com/pingdotgg/t3code) | Recover drafts and attachments after switching conversations. | chat-drafts, chat-controls, home-recipient | Recheck competing windows, uploads and account boundaries. |
+| [T3 Code](https://github.com/pingdotgg/t3code) | Recover drafts and attachments after switching conversations. | chat-drafts, chat-shared, chat-controls, home-recipient | Recheck competing windows, uploads and account boundaries. |
 | [n8n](https://github.com/n8n-io/n8n) | Insert a workflow step and undo it safely. | workflow-insertion, workflow-preflight | Inspect inputs and recover one failed branch without replaying its siblings. |
 
 ## Related examples and named products
