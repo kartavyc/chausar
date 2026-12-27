@@ -160,7 +160,11 @@ pub(super) fn register(s: &mut Setup) {
             .ui_only(),
         |c: Ctx, i: ConfirmTeamDevice| async move {
             owner_only(&c)?;
-            c.write(|tx| confirm(tx, &i))
+            c.write(|tx| {
+                let result = confirm(tx, &i)?;
+                super::history::record(super::history::confirmed(tx, &c, &i.id));
+                Ok(result)
+            })
         },
     );
     s.ops.add(

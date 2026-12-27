@@ -122,9 +122,11 @@ pub fn set(c: &Ctx, i: &SetWorkspaces) -> Result<bool> {
             .optional()?;
         let Some(role) = role else { return Ok(false) };
         let role: Role = serde_json::from_value(Value::String(role)).unwrap_or(Role::Viewer);
+        let prior = crate::devices::history::current(tx, &i.id)?;
         let v = stored(tx, role, &i.choice)?;
         crate::devices::team_access::change(tx, &i.id, role, &v)?;
         tx.execute("UPDATE devices SET workspaces=? WHERE id=?", params![v, i.id])?;
+        crate::devices::history::record(crate::devices::history::changed(tx, c, &i.id, prior));
         tx.emit(chausar_kernel::NewEvent {
             workspace_id: None,
             topic: "devices".into(),

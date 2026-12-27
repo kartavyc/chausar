@@ -201,6 +201,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("dashboard_versions", Data),
     ("dashboards", Power("schedule: snapshots taken on a schedule", Asleep)),
     ("decisions", HISTORY),
+    ("device_access_history", ENGINE),
     ("device_teams", ENGINE),
     ("devices", ENGINE),
     ("direct_messages", ENGINE),

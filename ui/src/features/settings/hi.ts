@@ -2,6 +2,22 @@ import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 export const hi = {
+  "Access history": "ऐक्सेस का इतिहास",
+  "Device joined": "डिवाइस जुड़ा",
+  "Role changed": "भूमिका बदली",
+  "Workspace access changed": "कार्यस्थल का ऐक्सेस बदला",
+  "Team member confirmed": "टीम सदस्य की पुष्टि हुई",
+  "Signed out": "साइन आउट किया",
+  "Access removed": "ऐक्सेस हटाया",
+  "Chrome access ended": "Chrome का ऐक्सेस समाप्त हुआ",
+  "The latest 500 changes on this server, newest first.": "इस सर्वर के पिछले 500 बदलाव, नए बदलाव पहले।",
+  "Search access history": "ऐक्सेस का इतिहास खोजें",
+  "Search devices and workspaces": "डिवाइस और कार्यस्थल खोजें",
+  "Type of change": "बदलाव का प्रकार",
+  "All changes": "सभी बदलाव",
+  "Changed by {name}": "बदलाव करने वाले: {name}",
+  "No changes match this search.": "इस खोज से कोई बदलाव मेल नहीं खाता।",
+  "No changes to access yet.": "ऐक्सेस में अभी तक कोई बदलाव नहीं हुआ।",
   "Show exact tool names": "टूल के सही नाम दिखाएँ",
   "Show the names recorded for each step in chat and in How this was made. Applies across workspaces on this device.":
     "चैट और ‘यह कैसे बना’ में हर चरण के लिए दर्ज टूल का नाम दिखाएँ। यह विकल्प इस डिवाइस के सभी कार्यस्थानों पर लागू होता है।",

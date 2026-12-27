@@ -599,3 +599,6 @@ async fn only_a_current_non_owner_reader_or_usable_invite_marks_a_workspace_shar
 
 #[path = "devices/chrome.rs"]
 mod chrome;
+
+#[path = "devices/history.rs"]
+mod history;

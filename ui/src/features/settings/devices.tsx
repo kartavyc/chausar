@@ -1,3 +1,4 @@
+import { AccessHistory } from "./access-history";
 import type { ExtraDevice } from "./team-access";
 import { useTicket } from "./ticket";
 import { TwoPeople } from "./two-people";
@@ -57,9 +58,12 @@ export function Devices() {
       <Section
         title={t("Paired with this Chausar")}
         aside={
-          <Button icon={Plus} onClick={() => setAdding(true)}>
-            {t("Add a device")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <AccessHistory />
+            <Button icon={Plus} onClick={() => setAdding(true)}>
+              {t("Add a device")}
+            </Button>
+          </div>
         }
       >
         <Load

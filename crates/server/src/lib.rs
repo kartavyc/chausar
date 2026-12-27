@@ -90,6 +90,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 7, sql: include_str!("server_7.sql") },
             Migration { module: "server", version: 8, sql: include_str!("server_8.sql") },
             Migration { module: "server", version: 9, sql: include_str!("server_9.sql") },
+            Migration { module: "server", version: 10, sql: include_str!("server_10.sql") },
         ]
     }
     fn register(&self, s: &mut Setup) {

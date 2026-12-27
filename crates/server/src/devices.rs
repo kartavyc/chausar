@@ -7,6 +7,7 @@
 mod audience;
 pub(crate) mod chrome;
 mod direct;
+pub(crate) mod history;
 pub(crate) mod invites;
 pub use audience::{check_upload, team_access};
 mod sign_out;
@@ -348,6 +349,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
             .optional()?)
     })));
     s.member_write(crate::teammates::member_can_write);
+    history::register(s);
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     teams::register(s);
@@ -472,6 +474,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                     every: i.every,
                 });
                 let n = c.write(|tx| {
+                    let prior = history::current(tx, &i.id)?;
                     if let Some(w) = crate::teammates::on_role_change(tx, &i.id, i.role, choice.as_ref())? {
                         team_access::change(tx, &i.id, i.role, &w)?;
                         tx.execute("UPDATE devices SET workspaces=? WHERE id=?", params![w, i.id])?;
@@ -488,6 +491,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                             entity_id: i.id.clone(),
                             data: json!({ "role": i.role }),
                         })?;
+                        history::record(history::changed(tx, &c, &i.id, prior));
                         if i.role != Role::Member {
                             task_people::reset(tx, &i.id)?;
                         }
@@ -538,6 +542,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                         params![tx.now, i.id],
                     )?;
                     if n > 0 {
+                        history::record(history::removed(tx, &i.id, c.protected_device(), "removed"));
                         tx.emit(chausar_kernel::NewEvent {
                             workspace_id: None,
                             topic: "devices".into(),
@@ -616,6 +621,7 @@ pub async fn pair(
         )?;
         tx.execute("UPDATE pairings SET used_at=?, device_id=? WHERE id=?", params![tx.now, id, pid])?;
         task_people::additional(tx, &pid, &id)?;
+        history::record(history::joined(tx, &id));
         tx.emit(chausar_kernel::NewEvent {
             workspace_id: None,
             topic: "devices".into(),

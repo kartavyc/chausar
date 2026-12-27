@@ -29,6 +29,7 @@ pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
                     if n == 0 {
                         return Err(Error::new(Code::Denied, "This device no longer has that access."));
                     }
+                    super::history::record(super::history::removed(tx, device_id, Some(device_id), "left"));
                     teams::changed(tx, "revoked", device_id)
                 })?;
                 Ok(Revoked { ok: true, closed: sessions.drop_device(device_id) })

@@ -61,6 +61,7 @@ fn change(tx: &Tx, enabled: bool) -> Result<Vec<String>> {
         .query_map(params![tx.now, PLATFORM], |r| r.get::<_, String>(0))?
         .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
     for id in &ids {
+        super::history::record(super::history::removed(tx, id, None, "chrome"));
         teams::changed(tx, "revoked", id)?;
     }
     teams::changed(tx, "chrome_access", "chrome")?;
