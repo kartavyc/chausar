@@ -153,9 +153,14 @@ for (const hi of [false, true]) {
     });
     await expect(repair).toBeVisible();
     await expect(
-      panel.getByText(hi ? "Make samples तक जाने वाली लाइन ठीक करें।" : "Repair the line to Make samples.", {
-        exact: true,
-      }),
+      panel.getByText(
+        hi
+          ? "Review brief से Make samples तक जाने वाला approve रास्ता मौजूद नहीं है।"
+          : "The path approve from Review brief to Make samples is missing.",
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     await expect
       .poll(async () => (await get()).problems)

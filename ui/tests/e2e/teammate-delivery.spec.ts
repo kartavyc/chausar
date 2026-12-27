@@ -205,7 +205,9 @@ test("a teammate reaction leaves the request open and one reply delivers the exa
   expect(delivered[0]).toContain(schedule);
   expect(delivered[0]).toContain(imageUrl);
 
-  await page.getByRole("link", { name: "Opening hours", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp("/chat/" + d.lead.conversation_id));
+  await expect(page.getByRole("heading", { name: "Opening hours", exact: true })).toBeVisible();
   const result = row(page, "Chausar").filter({ hasText: "The entrance opens at nine." });
   await expect(result).toContainText("A teammate shared files for this reply.");
   await expect(result).toContainText(

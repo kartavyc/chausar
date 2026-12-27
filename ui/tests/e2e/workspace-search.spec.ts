@@ -202,9 +202,11 @@ test("Hindi desktop search keeps available results, discards late answers and cl
   releases.forEach((release) => release());
   await expect(dialog.getByRole("option", { name: /फूलों का ऑर्डर/ })).toHaveCount(0);
   await run.click();
-  await expect(dialog.getByRole("option", { name: /गुलाब का ऑर्डर/ })).toContainText(
-    "साझा संग्रह · " + paired.server.id,
-  );
+  const source = "साझा संग्रह · " + paired.server.id;
+  await expect(dialog.getByRole("option", { name: "गुलाब का ऑर्डर " + source, exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("option", { name: "गुलाब का ऑर्डर लाल गुलाब भेजें। " + source, exact: true }),
+  ).toBeVisible();
 
   await second.kill();
   await expect(dialog.getByText("कार्यक्षेत्र उपलब्ध नहीं हैं")).toBeVisible();
