@@ -1,7 +1,7 @@
 //! Windows, through UI Automation driven by PowerShell. Unverified: written to the documented
 //! API but never run on Windows. It compiles everywhere because it only builds command lines.
 
-use super::{App, Computer, Guide, Node, Permissions, Window};
+use super::{App, Capture, Computer, Guide, Node, Permissions, Window};
 use chausar_kernel::{Error, Result};
 use serde_json::Value;
 use std::process::Command;
@@ -133,7 +133,7 @@ impl Computer for Windows {
     fn scroll(&self, _x: f64, _y: f64, _dx: f64, _dy: f64) -> Result<()> {
         Err(unverified("Scrolling"))
     }
-    fn screenshot(&self, _window: Option<u32>, _region: Option<[f64; 4]>) -> Result<Vec<u8>> {
+    fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
         Err(unverified("Screen pictures"))
     }
     fn owner_at(&self, _x: f64, _y: f64) -> Result<Option<i32>> {

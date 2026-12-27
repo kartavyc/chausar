@@ -346,7 +346,7 @@ async fn preview(c: &Ctx, i: ViewPreview) -> Result<WindowPicture> {
         let target = live.then(|| live::Target::pin(computer, &app, window)).transpose()?;
         let picture = match &target {
             Some(t) => t.picture(computer, false),
-            None => ops::window_picture(computer, pid, Some(window), None),
+            None => ops::window_picture(computer, &app, Some(window), None),
         };
         computer.put_back();
         let bytes = picture?;

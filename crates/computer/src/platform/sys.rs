@@ -1,16 +1,19 @@
 //! The only unsafe code in Chausar's computer control: calls into macOS's accessibility API
-//! (ApplicationServices) and the screen-recording permission check (CoreGraphics).
+//! (ApplicationServices) and in-memory capture (CoreGraphics and ScreenCaptureKit).
 //!
 //! Every pointer from a `Copy` or `Create` function is owned and handed straight to a
 //! core-foundation wrapper (`wrap_under_create_rule`), which releases it when dropped. Nothing here
 //! keeps a raw pointer past the call that produced it. `Element` is not `Send`: use it on one thread.
 #![allow(unsafe_code)]
 
+use super::{App, Window};
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
+use core_foundation::data::{CFData, CFDataRef};
 use core_foundation::number::CFNumber;
 use core_foundation::string::{CFString, CFStringRef};
+use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use std::ffi::c_void;
 
 type AXError = i32;
@@ -179,11 +182,9 @@ impl Element {
     }
 }
 
-/// One on-screen window: id, owner pid, owner name, title (needs screen recording), bounds, layer.
-pub type RawWindow = (u32, i32, String, Option<String>, [f64; 4], i64);
-
-/// The on-screen windows, front to back. Works without any permission; titles need screen recording.
-pub fn windows() -> Vec<RawWindow> {
+/// Front to back. Keep unshareable windows in the list so that an
+/// implicit choice of the first window can never skip to the next one.
+pub fn windows() -> Vec<(Window, bool)> {
     use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
     use core_graphics::window::{
         copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
@@ -219,14 +220,73 @@ pub fn windows() -> Vec<RawWindow> {
                 unsafe { CFDictionary::wrap_under_get_rule(b.as_CFTypeRef() as CFDictionaryRef) };
             Some([num(&b, "X")?, num(&b, "Y")?, num(&b, "Width")?, num(&b, "Height")?])
         });
-        out.push((
-            num(&d, "kCGWindowNumber").unwrap_or(0.0) as u32,
-            num(&d, "kCGWindowOwnerPID").unwrap_or(0.0) as i32,
-            text(&d, "kCGWindowOwnerName").unwrap_or_default(),
-            text(&d, "kCGWindowName").filter(|s| !s.is_empty()),
-            bounds.unwrap_or_default(),
-            num(&d, "kCGWindowLayer").unwrap_or(0.0) as i64,
-        ));
+        let window = Window {
+            id: num(&d, "kCGWindowNumber").unwrap_or_default() as u32,
+            pid: num(&d, "kCGWindowOwnerPID").unwrap_or_default() as i32,
+            app: text(&d, "kCGWindowOwnerName").unwrap_or_default(),
+            title: text(&d, "kCGWindowName").filter(|s| !s.is_empty()),
+            bounds: bounds.unwrap_or_default(),
+            layer: num(&d, "kCGWindowLayer").unwrap_or(-1.0) as i64,
+        };
+        let shareable = matches!(num(&d, "kCGWindowSharingState"), Some(1.0 | 2.0));
+        out.push((window, shareable));
     }
     out
+}
+
+unsafe extern "C" {
+    fn ChausarCopyWindowPNG(
+        id: u32,
+        pid: i32,
+        bounds: CGRect,
+        bundle: CFStringRef,
+        title: CFStringRef,
+    ) -> CFDataRef;
+    fn ChausarCopyRegionPNG(bounds: CGRect) -> CFDataRef;
+}
+
+fn rectangle([x, y, w, h]: [f64; 4]) -> Option<CGRect> {
+    (w > 0. && h > 0. && [x, y, x + w, y + h].into_iter().all(f64::is_finite))
+        .then(|| CGRect::new(&CGPoint::new(x, y), &CGSize::new(w, h)))
+}
+
+// SAFETY: callers pass a retained CFData from a Copy function, or null.
+unsafe fn png(data: CFDataRef) -> Option<Vec<u8>> {
+    if data.is_null() {
+        return None;
+    }
+    // SAFETY: take ownership of the one retained reference.
+    let data = unsafe { CFData::wrap_under_create_rule(data) };
+    data.starts_with(b"\x89PNG\r\n\x1a\n").then(|| data.bytes().to_vec())
+}
+
+pub fn window_png(app: &App, window: &Window) -> Option<Vec<u8>> {
+    let bounds = rectangle(window.bounds)?;
+    let current = || {
+        let mut found = windows().into_iter().filter(|(w, _)| w.id == window.id);
+        matches!(found.next(), Some((w, true)) if w == *window) && found.next().is_none()
+    };
+    if !window.belongs_to(app) || !current() {
+        return None;
+    }
+    let bundle = CFString::new(app.bundle_id.as_deref().unwrap_or_default());
+    let title = CFString::new(window.title.as_deref().unwrap_or_default());
+    // SAFETY: both strings live through the synchronous call. No callback
+    // borrows Rust memory. The bridge returns owned data or null.
+    let bytes = unsafe {
+        png(ChausarCopyWindowPNG(
+            window.id,
+            app.pid,
+            bounds,
+            bundle.as_concrete_TypeRef(),
+            title.as_concrete_TypeRef(),
+        ))
+    }?;
+    (screen_capture_allowed() && current()).then_some(bytes)
+}
+
+pub fn region_png(area: [f64; 4]) -> Option<Vec<u8>> {
+    let bounds = rectangle(area)?;
+    // SAFETY: value argument only. The bridge returns owned data or null.
+    unsafe { png(ChausarCopyRegionPNG(bounds)) }
 }

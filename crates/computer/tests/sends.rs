@@ -6,7 +6,7 @@
 
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
-use chausar_computer::platform::{App, Computer, Node, Permissions, Window};
+use chausar_computer::platform::{App, Capture, Computer, Node, Permissions, Window};
 use chausar_kernel::{Autonomy, Code, Ctx, Kernel, Module, Result, Setup, testkit};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -144,7 +144,7 @@ impl Computer for FakeChat {
     fn scroll(&self, _x: f64, _y: f64, _dx: f64, _dy: f64) -> Result<()> {
         Ok(())
     }
-    fn screenshot(&self, _w: Option<u32>, _r: Option<[f64; 4]>) -> Result<Vec<u8>> {
+    fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
         Ok(vec![])
     }
     fn owner_at(&self, x: f64, y: f64) -> Result<Option<i32>> {

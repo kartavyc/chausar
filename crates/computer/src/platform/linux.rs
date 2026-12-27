@@ -2,7 +2,7 @@
 //! `gdbus`, and the desktop portal for screenshots on Wayland. Unverified: never run on Linux. It
 //! compiles everywhere because it only builds command lines.
 
-use super::{App, Computer, Guide, Node, Permissions, Window};
+use super::{App, Capture, Computer, Guide, Node, Permissions, Window};
 use chausar_kernel::{Error, Result};
 use std::process::Command;
 
@@ -141,7 +141,7 @@ impl Computer for Linux {
         )
         .map(|_| ())
     }
-    fn screenshot(&self, _window: Option<u32>, _region: Option<[f64; 4]>) -> Result<Vec<u8>> {
+    fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
         Err(unverified("Screen pictures"))
     }
     fn owner_at(&self, _x: f64, _y: f64) -> Result<Option<i32>> {

@@ -4,7 +4,7 @@
 
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
-use chausar_computer::platform::{App, Computer, LiveView, MenuCmd, Node, Permissions, Window};
+use chausar_computer::platform::{App, Capture, Computer, LiveView, MenuCmd, Node, Permissions, Window};
 use chausar_kernel::{Autonomy, Ctx, Error, Kernel, Module, Result, Setup, testkit};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -27,6 +27,7 @@ pub struct World {
     pub moves_after: Option<usize>,
     /// The PNG a picture returns.
     pub picture: Vec<u8>,
+    pub capture_error: bool,
     /// The field in focus cannot be read.
     pub focus_unreadable: bool,
     pub generation: Option<u64>,
@@ -59,6 +60,7 @@ impl Default for World {
             did: vec![],
             moves_after: None,
             picture: vec![],
+            capture_error: false,
             focus_unreadable: false,
             generation: None,
             indicator: false,
@@ -200,8 +202,19 @@ impl Computer for Fake {
         self.log(format!("pointer scroll {x} {y}"));
         Ok(())
     }
-    fn screenshot(&self, _: Option<u32>, _: Option<[f64; 4]>) -> Result<Vec<u8>> {
-        self.log("picture".into());
+    fn screenshot(&self, target: Capture<'_>) -> Result<Vec<u8>> {
+        match target {
+            Capture::Window(app, window) => {
+                let mut w = self.0.lock().unwrap();
+                assert_eq!(app, &w.app);
+                assert!(w.windows.contains(window));
+                w.did.push("picture".into());
+                if w.capture_error {
+                    return Err(Error::unavailable("capture failed"));
+                }
+            }
+            Capture::Region(_) => self.log("region".into()),
+        }
         let pause = self.0.lock().unwrap().during_capture.take();
         if let Some(f) = pause {
             f();

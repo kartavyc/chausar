@@ -4,7 +4,7 @@
 
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
-use chausar_computer::platform::{App, Computer, Node, Permissions, Window};
+use chausar_computer::platform::{App, Capture, Computer, Node, Permissions, Window};
 use chausar_kernel::{Autonomy, Code, Ctx, Kernel, Module, Result, Setup, testkit};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -109,7 +109,7 @@ impl Computer for Mail {
     fn scroll(&self, _: f64, _: f64, _: f64, _: f64) -> Result<()> {
         Ok(())
     }
-    fn screenshot(&self, _: Option<u32>, _: Option<[f64; 4]>) -> Result<Vec<u8>> {
+    fn screenshot(&self, _: Capture<'_>) -> Result<Vec<u8>> {
         Ok(vec![])
     }
     fn owner_at(&self, _: f64, _: f64) -> Result<Option<i32>> {

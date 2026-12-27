@@ -53,6 +53,32 @@ pub struct Window {
     pub layer: i64,
 }
 
+impl Window {
+    pub(crate) fn belongs_to(&self, app: &App) -> bool {
+        let [x, y, w, h] = self.bounds;
+        self.id != 0
+            && self.layer == 0
+            && app.pid > 0
+            && self.pid == app.pid
+            && !app.name.is_empty()
+            && self.app == app.name
+            && w > 0.0
+            && h > 0.0
+            && [x, y, x + w, y + h].into_iter().all(f64::is_finite)
+    }
+
+    pub(crate) fn unique_in(&self, windows: &[Window]) -> bool {
+        windows.iter().filter(|w| w.id == self.id).eq([self])
+    }
+}
+
+/// A window capture must only ever contain that window. A screen rectangle
+/// is a separate choice made by the local owner in computer.ask_region.
+pub enum Capture<'a> {
+    Window(&'a App, &'a Window),
+    Region([f64; 4]),
+}
+
 /// One control in an app's accessibility tree.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Node {
@@ -119,7 +145,7 @@ pub trait Computer: Send + Sync {
     fn key(&self, pid: i32, combo: &str) -> Result<()>;
     fn scroll(&self, x: f64, y: f64, dx: f64, dy: f64) -> Result<()>;
     /// PNG of a window, or of a region in screen points.
-    fn screenshot(&self, window: Option<u32>, region: Option<[f64; 4]>) -> Result<Vec<u8>>;
+    fn screenshot(&self, target: Capture<'_>) -> Result<Vec<u8>>;
     /// The process owning the control at a screen point.
     fn owner_at(&self, x: f64, y: f64) -> Result<Option<i32>>;
     /// The control under a screen point, climbing from what is drawn there (a label, an icon) to

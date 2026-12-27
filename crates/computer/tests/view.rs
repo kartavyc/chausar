@@ -399,3 +399,59 @@ async fn no_agent_workflow_teammate_or_unprotected_connection_can_share_at_any_l
         k.shutdown().await;
     }
 }
+
+#[tokio::test]
+async fn failed_or_replaced_window_never_substitutes_a_region_or_another_window() {
+    let (k, local, app) = host().await;
+    let viewer = paired(&k, &local);
+    let request = ask(&viewer).await;
+    let take = || local.call("computer.view_preview", preview(&request));
+    {
+        let mut w = app.0.lock().unwrap();
+        let mut other = w.windows[0].clone();
+        other.id = 2;
+        w.windows.insert(0, other);
+        w.capture_error = true;
+    }
+    assert!(take().await.is_err());
+    assert_eq!(app.did(), ["picture"]);
+    assert!(viewer.call("computer.view_frame", request.clone()).await.is_err());
+
+    let changed = app.clone();
+    {
+        let mut w = app.0.lock().unwrap();
+        w.capture_error = false;
+        w.during_capture = Some(Box::new(move || {
+            changed.0.lock().unwrap().windows[1].title = Some("Replacement".into());
+        }));
+    }
+    assert!(take().await.is_err());
+    assert_eq!(app.did(), ["picture", "picture"]);
+    assert!(viewer.call("computer.view_frame", request.clone()).await.is_err());
+
+    for cause in ["absent", "zero", "duplicate", "owner", "empty", "layer"] {
+        let mut input = preview(&request);
+        {
+            let mut w = app.0.lock().unwrap();
+            w.windows.truncate(1);
+            let mut window = w.windows[0].clone();
+            window.id = 1;
+            match cause {
+                "absent" => input["window"] = json!(9),
+                "zero" => {
+                    window.id = 0;
+                    input["window"] = json!(0);
+                }
+                "duplicate" => w.windows.push(window.clone()),
+                "owner" => window.app = "Other".into(),
+                "empty" => window.bounds[2] = 0.,
+                _ => window.layer = 1,
+            }
+            w.windows.push(window);
+        }
+        assert!(local.call("computer.view_preview", input).await.is_err(), "{cause}");
+    }
+    assert_eq!(app.did(), ["picture", "picture"]);
+    assert!(viewer.call("computer.view_frame", request).await.is_err());
+    k.shutdown().await;
+}

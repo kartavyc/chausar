@@ -1,8 +1,10 @@
-//! macOS: accessibility for reading and pressing controls, Core Graphics events for input, the
-//! system `screencapture` tool for pictures, `open` for launching.
+//! macOS: accessibility for reading and pressing controls, Core Graphics events for input,
+//! in-memory window capture for pictures, `open` for launching.
 
 use super::sys::{self, Element};
-use super::{App, Computer, Guide, MARK, MenuCmd, Node, Permissions, Window, no_permission, path_of};
+use super::{
+    App, Capture, Computer, Guide, MARK, MenuCmd, Node, Permissions, Window, no_permission, path_of,
+};
 use chausar_kernel::{Code, Error, Result};
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit,
@@ -150,9 +152,9 @@ impl Computer for Mac {
     fn apps(&self) -> Result<Vec<App>> {
         // Apps with a window on screen, which is what can be controlled.
         let mut seen = std::collections::BTreeMap::new();
-        for (_, pid, name, _, _, layer) in sys::windows() {
-            if layer == 0 && pid > 0 {
-                seen.entry(pid).or_insert(name);
+        for (window, _) in sys::windows() {
+            if window.layer == 0 && window.pid > 0 {
+                seen.entry(window.pid).or_insert(window.app);
             }
         }
         Ok(seen
@@ -166,11 +168,7 @@ impl Computer for Mac {
     }
 
     fn windows(&self) -> Result<Vec<Window>> {
-        Ok(sys::windows()
-            .into_iter()
-            .filter(|w| w.5 == 0)
-            .map(|(id, pid, app, title, bounds, layer)| Window { id, pid, app, title, bounds, layer })
-            .collect())
+        Ok(sys::windows().into_iter().map(|(w, _)| w).filter(|w| w.layer == 0).collect())
     }
 
     fn launch(&self, app: &str) -> Result<Option<i32>> {
@@ -347,37 +345,19 @@ impl Computer for Mac {
         r
     }
 
-    fn screenshot(&self, window: Option<u32>, region: Option<[f64; 4]>) -> Result<Vec<u8>> {
+    fn screenshot(&self, target: Capture<'_>) -> Result<Vec<u8>> {
         if !sys::screen_capture_allowed() {
             return Err(no_permission("Screen Recording", &screen_guide()));
         }
-        let out = std::env::temp_dir().join(format!(
-            "chausar-shot-{}-{}.png",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let mut cmd = Command::new("/usr/sbin/screencapture");
-        chausar_confine::env::apply(&mut cmd);
-        cmd.args(["-x", "-t", "png"]);
-        if let Some(w) = window {
-            cmd.args(["-o", "-l", &w.to_string()]);
-        } else if let Some([x, y, w, h]) = region {
-            cmd.arg(format!("-R{x},{y},{w},{h}"));
+        // This checks individual pictures only. The accessibility tree can be
+        // partial and these observations cannot attest uninterrupted identity,
+        // foreground presence or a visible Stop control between pictures.
+        match target {
+            Capture::Window(app, window) => sys::window_png(app, window)
+                .ok_or_else(|| Error::unavailable("The screen picture was not made.")),
+            Capture::Region(bounds) => sys::region_png(bounds)
+                .ok_or_else(|| Error::unavailable("Could not take a picture of the screen.")),
         }
-        cmd.arg(&out);
-        let ok = cmd
-            .status()
-            .map_err(|e| Error::unavailable("Could not take a picture of the screen.").detail(e))?
-            .success();
-        let bytes = std::fs::read(&out).map_err(|_| Error::unavailable("The screen picture was not made."));
-        let _ = std::fs::remove_file(&out);
-        if !ok {
-            return Err(Error::unavailable("The screen picture was not made."));
-        }
-        bytes
     }
 
     fn owner_at(&self, x: f64, y: f64) -> Result<Option<i32>> {

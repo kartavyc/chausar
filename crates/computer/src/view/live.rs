@@ -16,18 +16,17 @@ pub(super) struct Target {
 
 impl Target {
     pub(super) fn pin(computer: &dyn Computer, app: &App, id: u32) -> Result<Self> {
-        let window = computer.windows()?.into_iter().find(|w| w.id == id).ok_or_else(changed)?;
-        if window.pid != app.pid
-            || window.app != app.name
-            || window.layer != 0
-            || !rectangle(window.bounds)
+        let windows = computer.windows()?;
+        let window = windows.iter().find(|w| w.id == id).ok_or_else(changed)?;
+        if !window.belongs_to(app)
+            || !window.unique_in(&windows)
             || window.title.as_deref().is_none_or(|s| s.trim().is_empty())
         {
             return Err(changed());
         }
         let generation =
-            computer.live_view().and_then(|v| v.generation(app, &window, false)).ok_or_else(changed)?;
-        Ok(Self { app: app.clone(), window, generation })
+            computer.live_view().and_then(|v| v.generation(app, window, false)).ok_or_else(changed)?;
+        Ok(Self { app: app.clone(), window: window.clone(), generation })
     }
 
     pub(super) fn label(&self) -> String {
@@ -51,7 +50,7 @@ impl Target {
             || !permission.control
             || safety::blocked(&self.app).is_some()
             || !computer.apps()?.contains(&self.app)
-            || !computer.windows()?.contains(&self.window)
+            || !self.window.unique_in(&computer.windows()?)
         {
             return Err(changed());
         }
@@ -60,18 +59,13 @@ impl Target {
 
     pub(super) fn picture(&self, computer: &dyn Computer, sharing: bool) -> Result<Vec<u8>> {
         self.inspect(computer, sharing)?;
-        let pid = self.app.pid;
-        let bytes = crate::pictures::live_picture(computer, pid, &self.window)?;
+        let bytes = crate::pictures::live_picture(computer, &self.app, &self.window)?;
         self.inspect(computer, sharing)?;
         if bytes.len() > 12 * 1024 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(changed());
         }
         Ok(bytes)
     }
-}
-
-fn rectangle([x, y, w, h]: [f64; 4]) -> bool {
-    w > 0.0 && h > 0.0 && [x, y, x + w, y + h].into_iter().all(f64::is_finite)
 }
 
 pub(super) struct Stream {

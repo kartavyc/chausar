@@ -778,6 +778,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "cc",
  "chausar-confine",
  "chausar-files",
  "chausar-intent",

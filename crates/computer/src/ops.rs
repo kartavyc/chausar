@@ -3,7 +3,7 @@
 //! the point is inside that app. Each action is kept in the history.
 
 use crate::model::{ControlEvent, ControlMachine, ControlState};
-use crate::platform::{App, Computer, Node, Permissions, Window};
+use crate::platform::{App, Capture, Computer, Node, Permissions, Window};
 use crate::verdict::{judged, menu_path};
 use crate::{judge, keys, safety};
 use base64::Engine;
@@ -986,7 +986,8 @@ pub fn register(s: &mut Setup) {
             // Always of one app's window, or a region of it, so its password fields can be covered.
             let pid = i.pid.ok_or_else(|| Error::invalid("Say which app (pid)."))?;
             let (ws, app, revision) = gate(&c, pid).await?;
-            let bytes = blocking(move || window_picture(&*n.0, pid, i.window, i.region)).await?;
+            let allowed = app.clone();
+            let bytes = blocking(move || window_picture(&*n.0, &allowed, i.window, i.region)).await?;
             crate::sessions::still(&c, &ws, &safety::key(&app), revision)?;
             history(&c, &ws, Some(&app.name), &json!({"do":"screenshot"}), "done");
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -1008,7 +1009,7 @@ pub fn register(s: &mut Setup) {
         let n = native(&c)?;
         let (bytes, nodes) = blocking(move || {
             let pid = n.0.owner_at(x + w / 2.0, y + h / 2.0).ok().flatten();
-            let take = || n.0.screenshot(None, Some([x, y, w, h]));
+            let take = || n.0.screenshot(Capture::Region([x, y, w, h]));
             let bytes = match pid {
                 Some(p) => crate::pictures::safe_picture(&*n.0, p, [x, y, w, h], take)?,
                 None => take()?,
@@ -1107,21 +1108,26 @@ pub fn owner_took_over(c: &Ctx, ws: &str) -> Result<()> {
 /// window checks. Neither falls back to a rectangle of the whole desktop.
 pub(crate) fn window_picture(
     computer: &dyn Computer,
-    pid: i32,
+    app: &App,
     window: Option<u32>,
     region: Option<[f64; 4]>,
 ) -> Result<Vec<u8>> {
+    let pid = app.pid;
     let wins = computer.windows()?;
     let win = wins
         .iter()
         .find(|x| x.pid == pid && window.is_none_or(|w| x.id == w))
         .ok_or_else(|| Error::not_found("window", &pid.to_string()))?;
+    if !win.belongs_to(app) || !win.unique_in(&wins) {
+        return Err(Error::not_found("window", &pid.to_string()));
+    }
     if region.is_some_and(|r| !inside(r, win.bounds)) {
         return Err(Error::invalid("The region must lie inside the app's window."));
     }
-    let bytes =
-        crate::pictures::safe_picture(computer, pid, win.bounds, || computer.screenshot(Some(win.id), None))?;
-    if !computer.windows()?.iter().any(|w| w.pid == pid && w.id == win.id && w.bounds == win.bounds) {
+    let bytes = crate::pictures::safe_picture(computer, pid, win.bounds, || {
+        computer.screenshot(Capture::Window(app, win))
+    })?;
+    if !win.unique_in(&computer.windows()?) {
         return Err(Error::not_found("window", &pid.to_string()));
     }
     match region {

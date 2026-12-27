@@ -30,6 +30,9 @@ tracing.workspace = true
 core-foundation = "0.10"
 core-graphics = { version = "0.25", features = ["highsierra", "elcapitan"] }
 
+[build-dependencies]
+cc = "1"
+
 [dev-dependencies]
 chausar-files = { path = "../files" }
 chausar-server.workspace = true
