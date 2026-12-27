@@ -758,6 +758,29 @@ stateDiagram-v2
 | declined | yes | You said no. |
 | replaced | yes | A newer change took its place. |
 
+## chat_follow_up
+
+Stored in `chat_follow_ups`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> review
+    review --> open: track
+    review --> completed: deliver
+    review --> dismissed: dismiss
+    open --> completed: deliver
+    open --> dismissed: dismiss
+    completed --> [*]
+    dismissed --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| review |  | Ready for review. |
+| open |  | Waiting for the teammate's result. |
+| completed | yes | The teammate posted the result. |
+| dismissed | yes | The person chose not to track this work. |
+
 ## computer_control
 
 Stored in `computer_control`.

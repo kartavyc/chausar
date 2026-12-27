@@ -1,19 +1,16 @@
 import { useState } from "react";
-import type { Device, Workspace } from "@/contracts";
+import type { AgentLevel, Device, Workspace } from "@/contracts";
 import { useAction, useOp, useWorkspace, WorkspaceScope } from "@/engine";
-import type { AgentAccessLevel, AgentAssignments } from "@/engine/ops";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Load, Select } from "@/kit";
-
-type DeviceWithAgents = Device & { agents?: Partial<Record<string, AgentAssignments>> };
 
 export function ChangeDeviceAgents({
   device,
   workspaces,
   close,
 }: {
-  device: DeviceWithAgents;
+  device: Device;
   workspaces: Workspace[];
   close: () => void;
 }) {
@@ -51,7 +48,7 @@ function EditAssignments({
   select,
   close,
 }: {
-  device: DeviceWithAgents;
+  device: Device;
   room: Workspace;
   rooms: Workspace[];
   workspaces: Workspace[];
@@ -60,10 +57,10 @@ function EditAssignments({
 }) {
   const saved = device.agents?.[room.id];
   const [mode, setMode] = useState<"all" | "chosen">(saved ? "chosen" : "all");
-  const [levels, setLevels] = useState<AgentAssignments>(saved ?? {});
+  const [levels, setLevels] = useState<Record<string, AgentLevel>>(saved ?? {});
   const agents = useOp("agents.list", { include_archived: true }, { enabled: mode === "chosen" });
   const save = useAction("devices.set_agents", { onSuccess: close });
-  const options: { value: AgentAccessLevel; label: string }[] = [
+  const options: { value: AgentLevel; label: string }[] = [
     { value: "none", label: t("No access") },
     { value: "view", label: t("Read chats") },
   ];

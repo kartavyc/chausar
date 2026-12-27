@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
-import type { ReviewStatus } from "@/engine/background-review-ops";
+import type { ReviewStatus } from "@/contracts";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { locale, t } from "@/i18n";

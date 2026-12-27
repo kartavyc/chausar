@@ -378,6 +378,9 @@ export type AgentGuidance = {
   inherits_style?: boolean | null;
 };
 
+/** How far a person may go with one agent. Each level includes the ones before it. */
+export type AgentLevel = "none" | "view" | "chat" | "manage";
+
 export type AgentMessage = {
   /** Teammate's name or id. */
   to: string;
@@ -1949,6 +1952,8 @@ export type ChannelSettings = {
   folder: string;
   picture?: string | null;
   quiet: boolean;
+  active_limit?: number | null;
+  handoff_limit?: number | null;
 };
 
 export type ChannelView = {
@@ -2000,6 +2005,28 @@ export type ChatData = {
   created_at: number;
   fingerprint: string;
   selection?: ChatSelection | null;
+};
+
+export type ChatFollowUp = {
+  id: string;
+  title: string;
+  conversation_id: string;
+  request_id: string;
+  agent_id: string;
+  state: ChatFollowUpState;
+  task_state: TaskState;
+  post_id?: string | null;
+};
+
+export type ChatFollowUpState = "review" | "open" | "completed" | "dismissed";
+
+export type ChatFollowUps = {
+  items: ChatFollowUp[];
+  more: boolean;
+};
+
+export type ChatFollowUpsQuery = {
+  offset?: number;
 };
 
 export type ChatJob = {
@@ -2157,6 +2184,13 @@ export type CheckSent = {
   version?: string | null;
 };
 
+export type CheckoutReview = {
+  merchant?: string | null;
+  site?: string | null;
+  total?: Money | null;
+  changed: boolean;
+};
+
 /** What an agent or a caller asked for. Anything left out comes from the owner's default. */
 export type Choice = {
   provider_id?: string | null;
@@ -2223,6 +2257,10 @@ export type Claim = {
 };
 
 export type ClaimKind = "award" | "testimonial" | "figure";
+
+export type ClaimNotice = {
+  conversation_id: string;
+};
 
 export type Classified = {
   /** Decided in code. It always wins over `intent`. */
@@ -3404,6 +3442,8 @@ export type Device = {
   workspaces?: string[] | null;
   /** Paired before workspaces could be chosen: it sees every one until the owner chooses. */
   before_choosing: boolean;
+  /** The agents the owner chose for it, by workspace. In a workspace that is not here it can use every agent its role allows. Always empty for the owner role. */
+  agents?: Record<string, Record<string, AgentLevel>>;
 };
 
 export type DevicePosition = {
@@ -3963,6 +4003,14 @@ export type Enable = {
   candidate_ids: string[];
   /** The test person got a message and an email from here, and both were right. */
   tested?: boolean;
+};
+
+export type EnableReviews = {
+  agent_id: string;
+  seen: string;
+  daily_limit: Money;
+  allow_reviews: boolean;
+  proactive_messages: boolean;
 };
 
 export type Encoding = "text" | "base64";
@@ -5264,6 +5312,8 @@ export type GuideHelper = {
 export type HandBackIn = {
   tab?: string;
   note?: string | null;
+  /** Explicitly discard a verification page and its back navigation before releasing the tab. */
+  clear_checkout?: boolean;
 };
 
 export type Handed = {
@@ -7617,6 +7667,8 @@ export type McpTool = {
   tool: string;
   description: string;
   input_schema: unknown;
+  /** The shape of the server's structured answer, if it advertised one. */
+  output_schema?: unknown;
   /** What the server hints (`read_only`, `destructive`); a hint, not a decision. */
   hint?: string | null;
   /** What it counts as for policy. `send` until the owner says otherwise. */
@@ -7636,6 +7688,8 @@ export type Me = {
   workspaces?: string[] | null;
   /** The operations this device may call; absent when that is all of them. One that is here can still be refused for what a particular call would do. */
   may?: string[] | null;
+  /** The agents the owner chose for this device in the open workspace, and how far it may go with each. Absent when the owner has not chosen, and its role alone decides. */
+  agents?: Record<string, AgentLevel> | null;
 };
 
 export type Measure = {
@@ -11515,13 +11569,14 @@ export type QueueTool = {
 
 export type QueuedMessage = {
   sender: Sender;
-  /** Becomes the message's id when it is delivered. */
+  /** Becomes the message's id when it is delivered, except for handoffs with an existing message. */
   id: string;
   conversation_id: string;
   text: string;
   files: Part[];
   skills: string[];
   requested_tool?: RequestedTool | null;
+  handoff_to?: string[] | null;
   reply_to?: string | null;
   state: QueueState;
   reason: string;
@@ -11590,6 +11645,10 @@ export type ReadOut = {
   text?: string | null;
   base64?: string | null;
   note?: string | null;
+};
+
+export type ReadReviews = {
+  agent_id?: string | null;
 };
 
 export type ReaderBlock = {
@@ -12249,6 +12308,23 @@ export type ReviewChat = {
 };
 
 export type ReviewEmailDeletion = Record<string, unknown>;
+
+export type ReviewSelection = {
+  provider: string;
+  model: string;
+  seen: string;
+};
+
+export type ReviewStatus = {
+  revision: string;
+  agent_id?: string | null;
+  daily_limit?: Money | null;
+  /** Reported cost plus the maximum for calls with unsettled or unknown usage. */
+  counted_micros: number;
+  proactive_messages: boolean;
+  needs_consent: boolean;
+  selection?: ReviewSelection | null;
+};
 
 export type ReviewTiming = {
   /** 0 means off. */
@@ -13329,6 +13405,14 @@ export type SetAgentGuidance = {
   shared: WorkspaceGuidance;
 };
 
+export type SetAgents = {
+  id: string;
+  /** One of the workspaces the device sees. */
+  workspace_id: string;
+  /** The agents it may use there and how far. One left out is hidden from it. Without a list the choice is taken back, and its role alone decides again. */
+  agents?: Record<string, AgentLevel> | null;
+};
+
 export type SetBrowserDefault = {
   agent: string;
   /** shared, own, or the ID of an allowed named profile. */
@@ -13358,6 +13442,12 @@ export type SetPortrait = {
 export type SetReviewTiming = {
   expected: ReviewTiming;
   timing: ReviewTiming;
+};
+
+export type SetReviews = {
+  previous: string;
+  /** None stops new reviews. */
+  enable?: EnableReviews | null;
 };
 
 export type SetRole = {
@@ -14604,6 +14694,8 @@ export type Tab = {
   state: TabState;
   /** Why the agent asked for the person. */
   reason?: string | null;
+  /** The checkout the owner reviewed, while this tab is held for verification. */
+  checkout?: CheckoutReview | null;
   /** The tab that opened this one (a popup). */
   opener?: string | null;
   /** Whether the browser for this tab is running now. */
@@ -17513,6 +17605,10 @@ export interface Ops {
   "agents.arrange": { input: AgentsArrange; output: Agent[] };
   /** Ask an agent one thing (write) */
   "agents.ask": { input: Ask; output: Answer2 };
+  /** Show a private review notice (write) */
+  "agents.background_review_notice": { input: ClaimNotice; output: boolean };
+  /** See background review settings (read) */
+  "agents.background_reviews": { input: ReadReviews; output: ReviewStatus };
   /** Add an agent (admin) */
   "agents.create": { input: AgentCreate; output: Agent };
   /** See defaults for new agents (read) */
@@ -17545,6 +17641,8 @@ export interface Ops {
   "agents.restore": { input: ById; output: Agent };
   /** Resume an agent (admin) */
   "agents.resume": { input: ById; output: Agent };
+  /** Change background review settings (admin) */
+  "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
   /** Set defaults for new agents (admin) */
   "agents.set_defaults": { input: SetAgentDefaults; output: NewAgentDefaults };
   /** Change shared agent instructions and style (admin) */
@@ -18495,6 +18593,8 @@ export interface Ops {
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */
   "devices.revoke": { input: Revoke; output: Revoked };
+  /** Change which agents a device can use (admin) */
+  "devices.set_agents": { input: SetAgents; output: Done };
   /** Change access to signed-in Chrome (admin) */
   "devices.set_chrome_access": { input: ChromeAccess; output: ChromeAccess };
   /** Change what a device may do (admin) */
@@ -19535,6 +19635,8 @@ export interface Ops {
   "tasks.board": { input: TaskBoard; output: TaskPage };
   /** Background work in the chat list (read) */
   "tasks.chat_activity": { input: ChatActivityQuery; output: ChatActivity[] };
+  /** List your teammate follow-ups (read) */
+  "tasks.chat_follow_ups": { input: ChatFollowUpsQuery; output: ChatFollowUps };
   /** Background tasks in this chat (read) */
   "tasks.chat_jobs": { input: ChatJobsQuery; output: ChatJobs };
   /** Create a task (write) */
@@ -19543,6 +19645,8 @@ export interface Ops {
   "tasks.create_for_person": { input: NewPersonTask; output: Task };
   /** Give work to a teammate (write) */
   "tasks.delegate": { input: TaskDelegate; output: Task };
+  /** Dismiss a teammate follow-up (write) */
+  "tasks.dismiss_chat_follow_up": { input: ById; output: Done };
   /** Follow-ups to a task (read) */
   "tasks.follow_ups": { input: TaskFollowUpsQuery; output: TaskFollowUps };
   /** Look at a task (read) */
@@ -19557,6 +19661,8 @@ export interface Ops {
   "tasks.people": { input: Empty; output: TaskPerson[] };
   /** Suggest someone for this task (write) */
   "tasks.suggest": { input: TaskSuggestionRequest; output: TaskSuggestion };
+  /** Track a teammate follow-up (write) */
+  "tasks.track_chat_follow_up": { input: ById; output: Done };
   /** Change a task (write) */
   "tasks.update": { input: TaskUpdate; output: Task };
   /** Close a terminal (act) */

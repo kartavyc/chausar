@@ -2366,6 +2366,64 @@
     ]
   },
   {
+    "name": "chat_follow_up",
+    "table": "chat_follow_ups",
+    "states": [
+      {
+        "name": "review",
+        "terminal": false,
+        "explain": "Ready for review."
+      },
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "Waiting for the teammate's result."
+      },
+      {
+        "name": "completed",
+        "terminal": true,
+        "explain": "The teammate posted the result."
+      },
+      {
+        "name": "dismissed",
+        "terminal": true,
+        "explain": "The person chose not to track this work."
+      }
+    ],
+    "events": [
+      "track",
+      "deliver",
+      "dismiss"
+    ],
+    "transitions": [
+      [
+        "review",
+        "track",
+        "open"
+      ],
+      [
+        "review",
+        "deliver",
+        "completed"
+      ],
+      [
+        "review",
+        "dismiss",
+        "dismissed"
+      ],
+      [
+        "open",
+        "deliver",
+        "completed"
+      ],
+      [
+        "open",
+        "dismiss",
+        "dismissed"
+      ]
+    ]
+  },
+  {
     "name": "computer_control",
     "table": "computer_control",
     "states": [

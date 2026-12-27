@@ -3137,6 +3137,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose 5 to 10 different requests, each up to 400 characters. Leave out passwords and keys.",
       "crate": "agents"
     },
@@ -4575,6 +4579,10 @@
     {
       "text": "Discounts and tax rates are between 0 and 10,000 basis points (0% to 100%).",
       "crate": "business"
+    },
+    {
+      "text": "Dismiss a teammate follow-up",
+      "crate": "agents"
     },
     {
       "text": "Dismiss an insight",
@@ -7533,6 +7541,10 @@
       "crate": "kernel"
     },
     {
+      "text": "List your teammate follow-ups",
+      "crate": "agents"
+    },
+    {
       "text": "Listen on 127.0.0.1, or turn remote access on deliberately with --allow-remote (and use TLS or a tunnel).",
       "crate": "server"
     },
@@ -9163,6 +9175,10 @@
     {
       "text": "Only the owner can confirm a change to a private follow-up.",
       "crate": "business"
+    },
+    {
+      "text": "Only the owner can continue a handoff that reached its limit.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner can continue it. You can start a new run of what is live now.",
@@ -14121,6 +14137,10 @@
       "crate": "files"
     },
     {
+      "text": "That follow-up no longer exists.",
+      "crate": "agents"
+    },
+    {
       "text": "That font file cannot be read.",
       "crate": "content"
     },
@@ -18591,6 +18611,10 @@
     {
       "text": "Total",
       "crate": "business"
+    },
+    {
+      "text": "Track a teammate follow-up",
+      "crate": "agents"
     },
     {
       "text": "Transcribe on this computer without saving audio",
