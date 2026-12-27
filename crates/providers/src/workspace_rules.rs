@@ -9,6 +9,7 @@ use serde::Serialize;
 use std::path::Path;
 
 pub(crate) const NAMES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
+pub(crate) const STAGE: &str = ".chausar-rules";
 pub const LIMIT: usize = 64 * 1024;
 pub const SUPPORTED: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 

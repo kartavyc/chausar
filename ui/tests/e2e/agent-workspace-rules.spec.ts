@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { Agent } from "../../src/contracts";
@@ -132,6 +132,79 @@ test("reload preserves the owner's draft after an external edit invalidates a sa
   await reload.click();
   await expect(file).toHaveValue(newer);
   await expect(review).toBeEnabled();
+});
+
+test("the desktop editor creates a private file and reviews the current file and profile before assigning it", async ({
+  page,
+  fresh: app,
+}) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
+  const workspace = await app.workspace("Desktop Studio");
+  const agent = (await app.call(
+    "agents.create",
+    { name: "Maya", instructions: profileText },
+    workspace,
+  )) as Agent;
+  const id = agent.id;
+  const path = join(app.home, "files", workspace, agent.dir!, "AGENTS.md");
+  const readProfile = () => app.call("agents.get", { id }, workspace) as Promise<Agent>;
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.assign(window, {
+        __CHAUSAR__: { url, token, platform: "desktop" },
+        __TAURI__: {
+          core: { invoke: async () => {} },
+          event: { listen: async () => () => {} },
+        },
+      });
+    },
+    { url: app.url, token: app.token },
+  );
+  await app.open(page, `/agents/${id}`, workspace);
+  await openButton(page).click();
+  const dialog = page.getByRole("dialog");
+  const file = dialog.getByRole("textbox", { name: "File text" });
+  const review = dialog.getByRole("button", { name: "Review and apply", exact: true });
+  const reload = dialog.getByRole("button", { name: "Reload file", exact: true });
+  const apply = dialog.getByRole("button", { name: "Apply to Maya", exact: true });
+  await expect(dialog).toContainText(`${agent.dir}/AGENTS.md`);
+  await expect(dialog).toContainText("Saving creates this file.");
+  await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+
+  const edited = "Check the delivery address.";
+  await file.fill(edited);
+  await dialog.getByRole("button", { name: "Save file", exact: true }).click();
+  await expect(review).toBeEnabled();
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  expect((await readProfile()).instructions).toBe(profileText);
+  await expect(dialog).toContainText("The saved file differs from this agent’s current instructions.");
+
+  const external = "Confirm the stock count before replying.";
+  await writeFile(path, external);
+  await review.click();
+  await expect(dialog.getByRole("alert")).toContainText(changed);
+  await expect(apply).toHaveCount(0);
+  await reload.click();
+  await expect(file).toHaveValue(external);
+  await review.click();
+  await expect(dialog.getByText(profileText, { exact: true })).toBeVisible();
+
+  const profileChange = "Wait for the afternoon stock count.";
+  await app.call("agents.update", { id, instructions: profileChange }, workspace);
+  await apply.click();
+  await expect(dialog.getByRole("alert")).toContainText("This setting changed elsewhere.");
+  expect((await readProfile()).instructions).toBe(profileChange);
+  await reload.click();
+  await review.click();
+  await expect(dialog.getByText(profileChange, { exact: true })).toBeVisible();
+  await expect(dialog.getByText(external, { exact: true })).toBeVisible();
+  await apply.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "How it should work" })).toHaveValue(external);
+  expect(await readFile(path, "utf8")).toBe(external);
+
+  await openButton(page).click();
+  await expect(dialog).toContainText("The saved file matches this agent’s current instructions.");
 });
 
 test("managed rules stay in their workspace even when an agent folder has the same name", async ({

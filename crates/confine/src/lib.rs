@@ -107,22 +107,27 @@ pub fn wrap(program: &OsStr, args: &[OsString], r: &Rules) -> Option<(OsString, 
     }
 }
 
-/// A Seatbelt launch with individual paths kept out even inside an allowed work folder.
-pub fn wrap_with_hidden_files(
+/// A Seatbelt launch with files and directories kept out even inside an allowed work folder.
+pub fn wrap_with_hidden_paths(
     program: &OsStr,
     args: &[OsString],
     rules: &Rules,
-    hidden: &[PathBuf],
+    files: &[PathBuf],
+    directories: &[PathBuf],
 ) -> Option<(OsString, Vec<OsString>)> {
     if support() != Support::Seatbelt {
         return None;
     }
     let mut policy = profile(rules);
-    for path in hidden {
+    for path in files {
         // Keep the named entry closed if it is created later, as well as a target it names now.
         for path in [path.clone(), real(path)] {
             policy += &format!("(deny file-read* file-write* (literal {}))\n", quote(&path));
         }
+    }
+    for path in directories {
+        // The parent is already resolved. A shortcut at this name must not close another grant.
+        policy += &format!("(deny file-read* file-write* (subpath {}))\n", quote(path));
     }
     let mut out: Vec<OsString> = vec!["-p".into(), policy.into(), program.to_owned()];
     out.extend(args.iter().cloned());

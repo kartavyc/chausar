@@ -44,6 +44,13 @@ fn fixture() {
                     let said = match role {
                         "thief" => steal(task),
                         "tools" => use_tools(&servers[0]),
+                        "workspace-rules" => {
+                            let files: Vec<String> = serde_json::from_str(task).unwrap();
+                            json!({
+                                "instructions": m["params"]["prompt"][0]["text"],
+                                "files": files.iter().map(|path| std::fs::read_to_string(path).ok()).collect::<Vec<_>>()
+                            }).to_string()
+                        }
                         "lost" => {
                             let r = knock("CONNECT api.thing.example:443 HTTP/1.1\r\n\r\n");
                             let e = json!({ "code": -32603, "message": format!("fetch failed: {r}") });
@@ -129,6 +136,31 @@ fn weather() -> Arc<dyn ToolHost> {
     Arc::new(
         Tools::default().with("weather.today", "Weather.", json!({ "type": "object" }), |_| Ok(Value::Null)),
     )
+}
+
+#[tokio::test]
+async fn workspace_rules_reach_the_adapter_only_through_the_supplied_instructions() {
+    let place = Place::new();
+    jail::close(&place.home);
+    let extra = place.person.join("Project");
+    std::fs::create_dir(&extra).unwrap();
+    let shared = extra.join("notes.txt");
+    std::fs::write(&shared, "Project notes.").unwrap();
+    let stage = place.work.join(".chausar-rules");
+    std::fs::create_dir(&stage).unwrap();
+    let drafts = [place.work.join("AGENTS.md"), place.work.join("CLAUDE.md"), stage.join("draft")];
+    for path in &drafts {
+        std::fs::write(path, "These edits are still a draft.").unwrap();
+    }
+    let paths = [drafts.as_slice(), &[place.work.join("mine.txt"), shared]].concat();
+    let (mut req, _steer) = request(&json!(paths).to_string(), &place.work, weather());
+    let reviewed = "Use the reviewed price sheet.";
+    req.system = reviewed.into();
+    req.extra_dirs = vec![extra];
+    let end = acp(&place, "workspace-rules").turn(req, collect().0).await.unwrap();
+    let seen: Value = serde_json::from_str(&end.text).unwrap();
+    assert!(seen["instructions"].as_str().unwrap().contains(reviewed));
+    assert_eq!(seen["files"], json!([null, null, null, "mine", "Project notes."]));
 }
 
 #[tokio::test]

@@ -10,6 +10,11 @@ export const workspaceRulesHi = {
   "Save file": "फ़ाइल सहेजें",
   "Apply to {name}": "{name} पर लागू करें",
   "File text": "फ़ाइल का पाठ",
+  "Saving creates this file.": "सहेजने पर यह फ़ाइल बन जाएगी।",
+  "The saved file matches this agent’s current instructions.":
+    "सहेजी गई फ़ाइल इस एजेंट के मौजूदा निर्देशों से मेल खाती है।",
+  "The saved file differs from this agent’s current instructions.":
+    "सहेजी गई फ़ाइल इस एजेंट के मौजूदा निर्देशों से अलग है।",
   "Your unsaved file edits": "फ़ाइल में आपके बिना सहेजे बदलाव",
   "Use my draft": "मेरा मसौदा इस्तेमाल करें",
 };

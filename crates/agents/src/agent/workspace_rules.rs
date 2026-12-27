@@ -81,8 +81,10 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: SaveRules| async move {
             let ws = owner(&c)?;
             validate(&i.text)?;
-            c.read(|db| {
-                let a = in_workspace(db, ws, &i.id)?;
+            // Serialize file publication with assignment and agent archival. The disk revision
+            // still protects the edit from changes made outside this engine.
+            c.write(|tx| {
+                let a = in_workspace(tx, ws, &i.id)?;
                 let file = disk::save(c.k.home().root(), available(&a)?, &i.expected, &i.text)?;
                 validate(&file.text)?;
                 Ok(file)

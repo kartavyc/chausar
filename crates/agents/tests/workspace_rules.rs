@@ -43,7 +43,11 @@ fn approve(agent: &str, before: &Value, instructions: &str) -> Value {
 async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     let d = desk().await;
     let agent = id(&d.lead().await);
-    let path = folder(&d, &agent).join("AGENTS.md");
+    let directory = folder(&d, &agent);
+    let path = directory.join("AGENTS.md");
+    let outside = chausar_kernel::testkit::temp_home();
+    let project = outside.dir("project").unwrap().canonicalize().unwrap();
+    d.ok("agents.update", json!({"id":agent,"extra_dirs":[project],"tools":["fixture.find"]})).await;
     let base = d.ok(READ, json!({"id":agent})).await;
     assert_eq!(base["name"], "AGENTS.md");
     assert_eq!(base["exists"], false);
@@ -60,14 +64,22 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     let chat = d.chat().await;
     let first = d.say(&chat, "What is next?").await;
     d.until(first["run_id"].as_str().unwrap(), "done").await;
-    assert!(!d.brain.last().unwrap().system.contains(text));
+    let turn = d.brain.last().unwrap();
+    assert!(!turn.system.contains(text));
+    assert_eq!(turn.cwd, directory);
+    assert_eq!(turn.extra_dirs, [project.clone()]);
     assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], initial);
 
     let applied = d.ok(APPLY, approve(&agent, &saved, initial)).await;
     assert_eq!(applied["instructions"], text);
+    assert_eq!(applied["extra_dirs"], json!([project]));
+    assert_eq!(applied["tools"], json!(["fixture.find"]));
     let second = d.say(&chat, "What should we check?").await;
     d.until(second["run_id"].as_str().unwrap(), "done").await;
-    assert!(d.brain.last().unwrap().system.contains(text));
+    let turn = d.brain.last().unwrap();
+    assert!(turn.system.contains(text));
+    assert_eq!(turn.cwd, directory);
+    assert_eq!(turn.extra_dirs, [project.clone()]);
 
     write(&path, "Use the unchecked schedule.");
     let third = d.say(&chat, "What should we use?").await;
@@ -75,6 +87,18 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     let system = d.brain.last().unwrap().system;
     assert!(system.contains(text));
     assert!(!system.contains("Use the unchecked schedule."));
+
+    let other = outside.dir("another-project").unwrap();
+    fs::remove_dir(&project).unwrap();
+    symlink(other, &project).unwrap();
+    let changed = d.ok(READ, json!({"id":agent})).await;
+    assert_eq!(d.call(APPLY, approve(&agent, &changed, text)).await.unwrap_err().code, Code::Conflict);
+    let fourth = d.say(&chat, "Check today's schedule.").await;
+    d.until(fourth["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    assert!(turn.system.contains(text));
+    assert!(turn.extra_dirs.is_empty());
+    fs::remove_dir_all(outside.root()).unwrap();
 }
 
 #[tokio::test]
@@ -104,6 +128,50 @@ async fn external_edits_survive_restart_and_stale_save_and_apply_conflict() {
     d.ok("agents.update", json!({"id":agent,"instructions":"A newer profile."})).await;
     assert_eq!(d.call(APPLY, approve(&agent, &saved, "")).await.unwrap_err().code, Code::Conflict);
     assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], "A newer profile.");
+}
+
+#[tokio::test]
+async fn the_preferred_filename_and_agent_are_part_of_each_review() {
+    let d = desk().await;
+    let agent = d.agent("Studio").await;
+    let other = d.agent("Library").await;
+    let dir = folder(&d, &agent);
+    let fallback = dir.join("CLAUDE.md");
+    let preferred = dir.join("AGENTS.md");
+    let text = "Keep a list of verified orders.";
+    write(&fallback, text);
+    write(&folder(&d, &other).join("AGENTS.md"), text);
+    let first = d.ok(READ, json!({"id":agent})).await;
+    write(&preferred, text);
+    let current = d.ok(READ, json!({"id":agent})).await;
+    assert_eq!(current["name"], "AGENTS.md");
+    for (target, review) in [(&agent, &first), (&other, &current)] {
+        assert_eq!(d.call(SAVE, edit(target, review, "An edit.")).await.unwrap_err().code, Code::Conflict);
+        assert_eq!(d.call(APPLY, approve(target, review, "")).await.unwrap_err().code, Code::Conflict);
+    }
+    let saved = d.ok(SAVE, edit(&agent, &current, "  \u{3000}Keep the original order.\n")).await;
+    assert_eq!(saved["text"], "  \u{3000}Keep the original order.\n");
+    assert_eq!(d.ok(APPLY, approve(&agent, &saved, "")).await["instructions"], "Keep the original order.");
+    assert_eq!(fs::read_to_string(fallback).unwrap(), text);
+    assert_eq!(d.ok("agents.get", json!({"id":other})).await["instructions"], "");
+}
+
+#[tokio::test]
+async fn the_file_limit_is_in_utf8_bytes_and_invalid_text_does_not_replace_a_reviewed_file() {
+    let d = desk().await;
+    let agent = d.agent("Press").await;
+    let path = folder(&d, &agent).join("AGENTS.md");
+    let base = d.ok(READ, json!({"id":agent})).await;
+    let limit = "é".repeat(32 * 1024);
+    let saved = d.ok(SAVE, edit(&agent, &base, &limit)).await;
+    for invalid in [format!("{limit}a"), "One\u{202e}two".into(), "One\0two".into()] {
+        assert_eq!(d.call(SAVE, edit(&agent, &saved, &invalid)).await.unwrap_err().code, Code::InvalidInput);
+        assert_eq!(d.ok(READ, json!({"id":agent})).await, saved);
+    }
+    fs::write(&path, [0xff]).unwrap();
+    assert_eq!(d.call(READ, json!({"id":agent})).await.unwrap_err().code, Code::InvalidInput);
+    assert_eq!(d.call(APPLY, approve(&agent, &saved, "")).await.unwrap_err().code, Code::InvalidInput);
+    assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], "");
 }
 
 #[tokio::test]

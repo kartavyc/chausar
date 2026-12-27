@@ -35,7 +35,10 @@ fn fixture() {
                 "thread/resume" if role == "wrong_thread" => {
                     ok(io, json!({"thread":{"id":"other"},"activePermissionProfile":{"id":"chausar-read-only"}}))
                 }
-                "thread/resume" => ok(io, json!({ "thread": { "id": "t1" }, "model": "m1", "activePermissionProfile": { "id": "chausar" } })),
+                "thread/resume" => {
+                    assert_eq!(p["config"]["project_doc_max_bytes"], 0, "workspace drafts are not loaded on resume");
+                    ok(io, json!({ "thread": { "id": "t1" }, "model": "m1", "activePermissionProfile": { "id": "chausar" } }));
+                }
                 "thread/delete" if role == "archive_only" => {
                     io.say(json!({"id": id, "error": {"code": -32601, "message": "Method not found"}}));
                 }
@@ -66,6 +69,7 @@ fn fixture() {
                         assert_eq!(f[own] == false, held, "{own}");
                     }
                     assert_eq!(p["config"]["agents"]["enabled"], false);
+                    assert_eq!(p["config"]["project_doc_max_bytes"], 0, "workspace drafts are not loaded at start");
                     // Its rules, and no older kind of sandbox that would take their place.
                     assert!(p["sandbox"].is_null());
                     let profile = if held { "chausar-read-only" } else { "chausar" };

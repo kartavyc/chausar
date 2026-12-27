@@ -407,6 +407,7 @@ async fn it_is_started_with_nothing_of_the_owners_and_no_way_around_us() {
         assert!(!tools.contains(&outside), "{outside} goes around Chausar");
     }
     let s: Value = serde_json::from_str(log["settings"].as_str().unwrap()).unwrap();
+    assert_eq!(s["claudeMdExcludes"], json!(["**/CLAUDE.md", "**/CLAUDE.local.md"]));
     let b = &s["sandbox"];
     for (k, want) in [("enabled", true), ("failIfUnavailable", true), ("allowUnsandboxedCommands", false)] {
         assert_eq!(b[k], want, "{k}");

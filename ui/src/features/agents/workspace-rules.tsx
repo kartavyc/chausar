@@ -1,11 +1,16 @@
 import { FilePenLine } from "lucide-react";
 import { useState } from "react";
 import type { Agent, Output } from "@/contracts";
-import { asError, type EngineError, useCall, useHasAll } from "@/engine";
+import { asError, EngineError, useCall, useHasAll } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Textarea, toast } from "@/kit";
 
 type RulesFile = Output<"agents.workspace_rules">;
+
+// Match the engine's str::trim before showing what will be assigned.
+function assignedText(text: string) {
+  return text.replace(/^\p{White_Space}+/u, "").replace(/(\P{White_Space})\p{White_Space}+$/u, "$1");
+}
 
 export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: boolean }) {
   const has = useHasAll([
@@ -23,6 +28,7 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
   const [problem, fail] = useState<EngineError>();
   const id = agent.id;
   const changed = file && draft !== file.text;
+  const candidate = file && assignedText(file.text);
   const conflict = problem?.code === "conflict";
 
   if (!has) return null;
@@ -58,11 +64,20 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
       wait(false);
     }
   }
-  async function startReview() {
+  async function startReview(file: RulesFile) {
     wait(true);
     fail(undefined);
     try {
-      const current = await call("agents.get", { id });
+      const [current, latest] = await Promise.all([
+        call("agents.get", { id }),
+        call("agents.workspace_rules", { id }),
+      ]);
+      if (latest.revision !== file.revision) {
+        throw new EngineError({
+          code: "conflict",
+          message: t("The workspace instruction file changed. Reload it to review the latest version."),
+        });
+      }
       review(current.instructions ?? "");
     } catch (error) {
       fail(asError(error));
@@ -128,7 +143,7 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
                   <>
                     <Button
                       disabled={busy || conflict || !!changed || !file.exists}
-                      onClick={() => void startReview()}
+                      onClick={() => void startReview(file)}
                     >
                       {t("Review and apply")}
                     </Button>
@@ -149,7 +164,7 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
                 </Button>
                 <Button
                   kind="primary"
-                  disabled={busy || disabled || !file || reviewed === file.text.trim()}
+                  disabled={busy || disabled || !file || reviewed === candidate}
                   onClick={() => file && void apply(file, reviewed)}
                 >
                   {t("Apply to {name}", { name: agent.name })}
@@ -169,19 +184,28 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
                   </bdi>
                 </p>
                 {reviewed === undefined ? (
-                  <Field label={t("File text")}>
-                    <Textarea
-                      rows={12}
-                      dir="auto"
-                      value={draft}
-                      readOnly={busy}
-                      onChange={(e) => setDraft(e.target.value)}
-                    />
-                  </Field>
+                  <>
+                    <p className="text-sm text-mute">
+                      {!file.exists
+                        ? t("Saving creates this file.")
+                        : candidate === (agent.instructions ?? "")
+                          ? t("The saved file matches this agent’s current instructions.")
+                          : t("The saved file differs from this agent’s current instructions.")}
+                    </p>
+                    <Field label={t("File text")}>
+                      <Textarea
+                        rows={12}
+                        dir="auto"
+                        value={draft}
+                        readOnly={busy}
+                        onChange={(e) => setDraft(e.target.value)}
+                      />
+                    </Field>
+                  </>
                 ) : (
                   <>
                     <RuleText label={t("Saved version")} text={reviewed} />
-                    <RuleText label={t("File text")} text={file.text.trim()} />
+                    <RuleText label={t("File text")} text={candidate ?? ""} />
                   </>
                 )}
               </>

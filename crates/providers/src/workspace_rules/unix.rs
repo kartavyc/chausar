@@ -1,7 +1,7 @@
 //! Pin each directory before looking up the next one. Never pass an opened file's name back to
 //! a path-based writer. Publication uses no-replace renames, including when recovering a file.
 
-use super::{LIMIT, NAMES, RulesFile};
+use super::{LIMIT, NAMES, RulesFile, STAGE};
 use chausar_kernel::{Code, Error, Result};
 use rustix::{
     fs::{self, AtFlags, FileType, FlockOperation, Mode, OFlags, RenameFlags, Stat},
@@ -20,7 +20,6 @@ const DIRECTORY: OFlags =
     OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 const NEW: &str = "draft";
 const PUBLISH: &str = "publish";
-const STAGE: &str = ".chausar-rules";
 
 fn redirect() -> Error {
     Error::new(Code::Denied, "Workspace instructions need owned folders and regular files without links.")
